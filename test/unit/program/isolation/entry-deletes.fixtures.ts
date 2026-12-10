@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
@@ -58,7 +59,7 @@ const Laws = schema.extend([Seats], "EntryDeletesLaws", [Live], [key(on(Live, "r
 export const loginOf = (alongside: Alongside) => {
 	const first = query(Laws).rule((r) => {
 		const { root, step } = v(Claim, "first")
-		return r.match(Claim, { root, step }).where(r.eq(step, 0)).find({ root, step })
+		return r.match(Claim, { root, step }).where(Logic.eq(step, 0)).find({ root, step })
 	})
 	const claimer = role(Laws, "claimer", wholeEntriesOf(Laws), {
 		writes: { Claim: "insert", Hold: "insert" },

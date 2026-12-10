@@ -10,6 +10,7 @@ import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { type Anchor, type KeyFields, keyOf } from "#compiler/live/index.ts"
 import { pagedMember, workload } from "#compiler/program/workload/value.ts"
 import { int2, int4, int8 } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { compute } from "#compiler/scalar/compute/builders.ts"
@@ -298,8 +299,12 @@ const deliveredWindows = (
 	})
 
 /** A key field's predicate at its value: a boolean field held or negated, any other equal to its literal. */
-const keyed = (r: RuleValue, field: unknown, literal: unknown): unknown =>
-	typeof literal === "boolean" ? (literal ? field : compute.not(field)) : r.eq(field, literal)
+const keyed = (field: unknown, literal: unknown): unknown =>
+	typeof literal === "boolean"
+		? literal
+			? field
+			: compute.not(field)
+		: logicValue.eq(field, literal)
 
 /**
  * A program over a session's role reading a source of one of its relations' heading, `of` the relation's value (the
@@ -320,7 +325,7 @@ const relationRead = (
 	return queryOver(session.value).rule((r: RuleValue): FinishedValue => {
 		const vars = varsOver(value, "value")
 		return Arr.reduce(Rec.toEntries(key), r.match(of(value), vars), (matched, [field, literal]) =>
-			matched.where(keyed(r, vars[field], literal))
+			matched.where(keyed(vars[field], literal))
 		).find(vars)
 	})
 }

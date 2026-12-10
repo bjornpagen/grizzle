@@ -9,7 +9,7 @@ import { Array as Arr, Option } from "effect"
 import type { UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
 import { type UncheckedDelta, unitLocalityText } from "#compiler/core/causes.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -246,7 +246,7 @@ const sessionSnapshotsOf = (snapshots: typeof TestSnapshot | typeof testSnapshot
 				.match(snapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.where(
-					r.le(began, at),
+					Logic.le(began, at),
 					r.not(TestSuspension, { child, k, stage }),
 					r.not(TestEnd, { child, stage })
 				)
@@ -260,7 +260,7 @@ const sessionSnapshotsOf = (snapshots: typeof TestSnapshot | typeof testSnapshot
 				.match(snapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.match(TestSuspension, { at: suspended, child, k, stage })
-				.where(r.le(began, at), r.le(at, suspended))
+				.where(Logic.le(began, at), Logic.le(at, suspended))
 				.find({ at, began, child, k, n, package: p, item, stage })
 		})
 		.rule((r) => {
@@ -271,7 +271,7 @@ const sessionSnapshotsOf = (snapshots: typeof TestSnapshot | typeof testSnapshot
 				.match(snapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.match(TestEnd, { at: end, child, k, stage })
-				.where(r.le(began, at), r.le(at, end))
+				.where(Logic.le(began, at), Logic.le(at, end))
 				.find({ at, began, child, k, n, package: p, item, stage })
 		})
 
@@ -509,7 +509,7 @@ const derivedOf = (shape: Shape) => {
 							.match(ItemSession, { child, n, package: p, item, stage })
 							.match(controls, { child, maxAttempts, n, package: p, item })
 							.where(
-								r.eq(maxAttempts, 0n),
+								Logic.eq(maxAttempts, 0n),
 								r.not(Item, { adaptive: true, package: p, item }),
 								r.not(TestEnd, { child, stage })
 							)
@@ -537,7 +537,7 @@ const derivedOf = (shape: Shape) => {
 							.where(
 								r.not(Item, { adaptive: true, package: p, item }),
 								r.not(TestEnd, { child, stage }),
-								r.lt(Type.base(made), maxAttempts)
+								Logic.lt(Type.base(made), maxAttempts)
 							)
 							.find({ child, n, package: p, item })
 					})
@@ -622,7 +622,7 @@ const derivedOf = (shape: Shape) => {
 					return r
 						.match(TestSession, { child, stage })
 						.match(Visit, { at, child, k, stage })
-						.where(r.gt(k, 1), r.gt(at, 100))
+						.where(Logic.gt(k, 1), Logic.gt(at, 100))
 						.find({ child, stage })
 				})
 			)

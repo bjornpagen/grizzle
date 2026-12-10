@@ -278,7 +278,6 @@ const contextOf = (source: SourceDesc): ContextDesc | undefined => {
 		case "query":
 		case "step":
 		case "param":
-		case "paramOf":
 		case "call":
 		case "callField":
 		case "arm":

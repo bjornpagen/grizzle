@@ -24,8 +24,10 @@ import {
 	numeric,
 	vector
 } from "#compiler/public/fields.ts"
+import { param as queryParam } from "#compiler/public/query.ts"
 import { key, on, type Relation, type Statement, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	type OrderedValue,
 	type QueryValue,
@@ -390,20 +392,20 @@ export const factsChangeSet = (
 }
 
 /** The comparison `op` over two terms, through the rule builder's own member. */
-const compare = (r: RuleValue, op: CompareOp, left: unknown, right: unknown): unknown => {
+const compare = (op: CompareOp, left: unknown, right: unknown): unknown => {
 	switch (op) {
 		case "eq":
-			return r.eq(left, right)
+			return logicValue.eq(left, right)
 		case "ne":
-			return r.ne(left, right)
+			return logicValue.ne(left, right)
 		case "lt":
-			return r.lt(left, right)
+			return logicValue.lt(left, right)
 		case "le":
-			return r.le(left, right)
+			return logicValue.le(left, right)
 		case "gt":
-			return r.gt(left, right)
+			return logicValue.gt(left, right)
 		case "ge":
-			return r.ge(left, right)
+			return logicValue.ge(left, right)
 	}
 }
 
@@ -426,7 +428,7 @@ const argTermValue = (a: ArgTerm, term: (v: Var) => unknown): unknown =>
 	a.kind === "var" ? term(a.var) : paddingTerm(a.padding, term)
 
 /** The scalar term of a computed head key, through the catalogue's admission cores. */
-const computedTerm = (r: RuleValue, t: ComputedTerm, term: (v: Var) => unknown): unknown => {
+const computedTerm = (t: ComputedTerm, term: (v: Var) => unknown): unknown => {
 	switch (t.kind) {
 		case "base":
 			return computeCore.base(term(t.arg))
@@ -434,7 +436,7 @@ const computedTerm = (r: RuleValue, t: ComputedTerm, term: (v: Var) => unknown):
 			return computeCore.cast(term(t.arg), numeric)
 		case "cond":
 			return computeCore.cond(
-				compare(r, t.op, term(t.arg), hostValue(t.than, t.arg.field.type)),
+				compare(t.op, term(t.arg), hostValue(t.than, t.arg.field.type)),
 				term(t.arg),
 				hostValue(t.otherwise, t.arg.field.type)
 			)
@@ -469,7 +471,7 @@ const headTerm = (r: RuleValue, h: HeadItem, term: (v: Var) => unknown): unknown
 		case "count":
 			return r.count()
 		case "computed":
-			return computedTerm(r, h.term, term)
+			return computedTerm(h.term, term)
 		case "literal":
 			return hostValue(h.literal, h.type)
 		case "fold":
@@ -504,7 +506,7 @@ const closureQuery = (built: BuiltSchema, value: SchemaValue, closure: Closure):
 				const e = varsOver(edge, "edge")
 				return r
 					.match(edge, { [from]: e[from], [to]: e[to] })
-					.where(r.lt(e[from], e[to]))
+					.where(logicValue.lt(e[from], e[to]))
 					.find({ src: e[from], dst: e[to] })
 			}
 		],
@@ -515,7 +517,7 @@ const closureQuery = (built: BuiltSchema, value: SchemaValue, closure: Closure):
 				return r
 					.match(self, { src: path["src"], dst: path["dst"] })
 					.match(edge, { [from]: path["dst"], [to]: e[to] })
-					.where(r.lt(path["dst"], e[to]))
+					.where(logicValue.lt(path["dst"], e[to]))
 					.find({ src: path["src"], dst: e[to] })
 			}
 		]
@@ -543,7 +545,7 @@ const ruleCallback =
 			}
 			return terms.get(v.id)
 		}
-		const param = (p: Param): unknown => r.param(p.name, paramDescriptor(p, built.roster))
+		const param = (p: Param): unknown => queryParam(p.name, paramDescriptor(p, built.roster))
 		const operand = (o: Operand<ParentColumn>, type: ScalarType): unknown => {
 			switch (o.kind) {
 				case "var":
@@ -583,7 +585,7 @@ const ruleCallback =
 					return r.interior((inner: RuleValue) => ruleCallback(built, value, stage, {})(inner))
 				}
 				case "relation param":
-					return r.relation(source.param.name, built.relation(source.param.relation))
+					return r.relation(source.param.name, built.relation(source.param.relation).fields)
 				case "closure":
 					return closureQuery(built, value, source)
 			}
@@ -602,18 +604,18 @@ const ruleCallback =
 			ruled = ruled.match(source, bindings)
 		}
 		const comparison = (c: Comparison): unknown =>
-			compare(r, c.op, term(c.left), operand(c.right, c.left.field.type))
+			compare(c.op, term(c.left), operand(c.right, c.left.field.type))
 		const predicates = [
 			...Arr.map(rule.where, comparison),
 			...Arr.map(rule.between, (b) =>
-				r.between(
+				logicValue.between(
 					term(b.left),
 					operand(b.low, b.left.field.type),
 					operand(b.high, b.left.field.type)
 				)
 			),
 			...Arr.map(rule.inSets, (s) =>
-				r.in(
+				logicValue.in(
 					term(s.left),
 					Arr.map(s.values, (l) => hostValue(l, s.left.field.type))
 				)
@@ -622,7 +624,7 @@ const ruleCallback =
 			...Arr.map(rule.pointIns, (p) => r.pointIn(term(p.point), term(p.range))),
 			...Arr.map(rule.connectives, (j) => {
 				const args = Arr.map(j.args, comparison)
-				return j.kind === "and" ? r.and(args) : r.or(args)
+				return j.kind === "and" ? logicValue.and(args) : logicValue.or(args)
 			}),
 			...Arr.map(rule.negations, (n) => {
 				const bindings: Record<string, unknown> = {}
@@ -706,8 +708,8 @@ export const buildMixed = (built: BuiltSchema, value: SchemaValue, root: MixedRo
  * and each query by query(S).rule(...), v, match, where, not, find and the aggregates, then orderBy, take, named,
  * attach (in the delivery each attachment states) and a final orderBy, exactly as an
  * application chains them. A rule's derived sources are built where the match that reads them is: an earlier read's
- * query and its Query.bind, r.interior, r.relation and query(S).recursive; its filters are r.eq ... r.ge, r.between,
- * r.in, r.allen, r.pointIn and r.not in one where; its scalar terms Type.base, Type.cast, Logic.cond,
+ * query and its Query.bind, r.interior, r.relation and query(S).recursive; its filters are Logic.eq ... Logic.ge, Logic.between,
+ * Logic.in, r.allen, r.pointIn and r.not in one where; its scalar terms Type.base, Type.cast, Logic.cond,
  * Num.div, and Logic.when over Num.within or Num.nonnegative guarding a typmod's cast, Num.sqrt and
  * Num.power; its aggregates r.count, r.sum, r.mean, r.min and r.max, over a variable or a padding of one. The
  * builders record Descriptions, and everything grizzle does with them (checking, lowering, running, decoding) is under

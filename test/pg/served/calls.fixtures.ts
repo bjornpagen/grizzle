@@ -6,7 +6,7 @@ import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, type FunctionBody, fn, relation, rows, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -96,7 +96,7 @@ export const programsOf = (language: Language) => {
 	const explode = explodeOf(language)
 	const linesOf = query(s).rule((r) => {
 		const { pos, txt } = v(Item, "line")
-		return r.match(Item, { item: r.param("item", int4), pos, txt }).find({ pos, txt })
+		return r.match(Item, { item: param("item", int4), pos, txt }).find({ pos, txt })
 	})
 	/** Every item's lines, a rows argument no value of the statement restricts. */
 	const everyLine = query(s).rule((r) => {
@@ -110,7 +110,7 @@ export const programsOf = (language: Language) => {
 		 * call at a row (lower/optimize/cte-policy readWhole), its cost its own stage's (cte-policy ownCost, `Call`).
 		 */
 		twice: query(s).rule((r) => {
-			const run = Fn.rows(explode, { program: everyLine, shift: r.param("shift", int4) })
+			const run = Fn.rows(explode, { program: everyLine, shift: param("shift", int4) })
 			const { pos, out } = v(run, "run")
 			const { pos: again } = v(run, "again")
 			return r.match(run, { pos, out }).match(run, { pos: again, out }).find({ pos, again, out })

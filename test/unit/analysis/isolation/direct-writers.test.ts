@@ -37,7 +37,7 @@ import { installationWrites } from "#compiler/program/isolation/borrows.ts"
 import { borrowRefused } from "#compiler/program/isolation/certification.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -82,7 +82,7 @@ const worldOf = (c: Case) => {
 		{ writes: { Visited: "write" }, contexts: [], scope: {} }
 	)
 	const note = query(member).rule((r) =>
-		r.find({ doc: r.param("doc", int4), no: r.param("no", int4), seen: r.param("seen", int4) })
+		r.find({ doc: param("doc", int4), no: param("no", int4), seen: param("seen", int4) })
 	)
 	const admin = role(
 		Seen,
@@ -97,7 +97,7 @@ const worldOf = (c: Case) => {
 	const record = workload(admin, {
 		record: ChangeSet.empty(admin).insert(
 			admin.relations.Visit,
-			query(admin).rule((r) => r.find({ no: r.param("no", int4), seq: r.param("seq", int4) }))
+			query(admin).rule((r) => r.find({ no: param("no", int4), seq: param("seq", int4) }))
 		)
 	})
 	return { Seen, member, admin, zed, put, record }

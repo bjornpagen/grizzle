@@ -34,7 +34,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation as defineRelation, schema, unit } from "#compiler/public/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -89,11 +89,11 @@ const credit = (s: LedgerSchema) =>
 			Account,
 			query(s).rule((r) => {
 				const { balance } = v(Account, "account")
-				return r.match(Account, { id: r.param("id", Account.fields.id), balance }).find({
-					id: r.param("id", Account.fields.id),
+				return r.match(Account, { id: param("id", Account.fields.id), balance }).find({
+					id: param("id", Account.fields.id),
 					balance: Logic.when(
 						Num.within(
-							Num.add(balance, r.param("amount", int8)),
+							Num.add(balance, param("amount", int8)),
 							-9223372036854775808n,
 							9223372036854775807n
 						),
@@ -120,7 +120,7 @@ const post = (s: LedgerSchema) => {
 			const { id, account, amount } = v(Pending, "pending")
 			return r
 				.match(Pending, { id, account, amount })
-				.where(r.eq(account, r.param("account", Pending.fields.account)))
+				.where(Logic.eq(account, param("account", Pending.fields.account)))
 				.find({ id, account, amount })
 		})
 	return ChangeSet.empty(s)

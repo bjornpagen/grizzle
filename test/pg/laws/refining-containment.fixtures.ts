@@ -222,7 +222,7 @@ const Refining = schema(
 		contained(on(LowInUnit, "g", "v"), on(UnitTarget, "g", "v")),
 		contained(
 			on(
-				select(NaturalInBigJudged, (s) => s.eq(s.kind, 1)),
+				select(NaturalInBigJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -230,7 +230,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(LowInBigJudged, (s) => s.eq(s.kind, 1)),
+				select(LowInBigJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -238,7 +238,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(UnitInBigJudged, (s) => s.eq(s.kind, 1)),
+				select(UnitInBigJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -246,7 +246,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(BigInNaturalJudged, (s) => s.eq(s.kind, 1)),
+				select(BigInNaturalJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -254,7 +254,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(LowInNaturalJudged, (s) => s.eq(s.kind, 1)),
+				select(LowInNaturalJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -262,7 +262,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(UnitInNaturalJudged, (s) => s.eq(s.kind, 1)),
+				select(UnitInNaturalJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -270,7 +270,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(BigInLowJudged, (s) => s.eq(s.kind, 1)),
+				select(BigInLowJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -278,7 +278,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(NaturalInLowJudged, (s) => s.eq(s.kind, 1)),
+				select(NaturalInLowJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -286,7 +286,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(UnitInLowJudged, (s) => s.eq(s.kind, 1)),
+				select(UnitInLowJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -294,7 +294,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(BigInUnitJudged, (s) => s.eq(s.kind, 1)),
+				select(BigInUnitJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -302,7 +302,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(NaturalInUnitJudged, (s) => s.eq(s.kind, 1)),
+				select(NaturalInUnitJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),
@@ -310,7 +310,7 @@ const Refining = schema(
 		),
 		contained(
 			on(
-				select(LowInUnitJudged, (s) => s.eq(s.kind, 1)),
+				select(LowInUnitJudged, (s) => Logic.eq(s.kind, 1)),
 				"g",
 				"v"
 			),

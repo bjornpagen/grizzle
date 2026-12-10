@@ -15,6 +15,7 @@ import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { Bit, Money, int8 } from "#compiler/public/fields.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -1473,7 +1474,7 @@ const soleMemberFaults: ReadonlyArray<ChangeSetFault> = [
 ]
 
 /** The value a parameter is bound or passed: one of its field's values, or an amount. */
-const paramValue = (relation: RelName, p: ParamSpec): Lit =>
+const paramLiteral = (relation: RelName, p: ParamSpec): Lit =>
 	p.field === undefined
 		? { text: "5n", value: 5n }
 		: Arr.headNonEmpty(fieldInfo(relation, p.field).values)
@@ -1481,7 +1482,9 @@ const paramValue = (relation: RelName, p: ParamSpec): Lit =>
 /** Each parameter a built ChangeSet declares, with the value bound or passed for it. */
 const paramValuesOf = (b: BuiltSpec): ReadonlyArray<readonly [string, Lit]> =>
 	Arr.flatMap(b.members, (m) =>
-		m.kind === "query" ? Arr.map(m.params, (p) => [p.name, paramValue(m.relation, p)] as const) : []
+		m.kind === "query"
+			? Arr.map(m.params, (p) => [p.name, paramLiteral(m.relation, p)] as const)
+			: []
 	)
 
 /** A member of one relation: every member but an appended one, which inserts an owner and its members. */
@@ -2077,7 +2080,7 @@ class Rendering {
 					if (param.field === undefined) {
 						this.uses.add("int8")
 					}
-					return `const ${param.name} = r.param(${jsonText(param.name)}, ${param.field === undefined ? "int8" : `${p.relation}.fields.${param.field}`}); `
+					return `const ${param.name} = param(${jsonText(param.name)}, ${param.field === undefined ? "int8" : `${p.relation}.fields.${param.field}`}); `
 				})
 				const record = (fields: ReadonlyArray<readonly [string, HeadTerm]>): string =>
 					`{ ${Arr.join(
@@ -2252,7 +2255,7 @@ const describedQuery = (m: Extract<MemberSpec, { readonly kind: "query" }>) =>
 				(p) =>
 					[
 						p.name,
-						r.param(p.name, p.field === undefined ? int8 : descriptors[m.relation][p.field])
+						paramValue(p.name, p.field === undefined ? int8 : descriptors[m.relation][p.field])
 					] as const
 			)
 		)

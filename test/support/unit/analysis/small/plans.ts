@@ -262,7 +262,6 @@ const wholeMatches = (matches: RuleDesc["matches"]): boolean =>
 			case "context":
 			case "delta":
 			case "interior":
-			case "paramOf":
 			case "row":
 			case "self":
 				return false

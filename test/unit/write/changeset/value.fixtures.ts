@@ -47,6 +47,7 @@ import {
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { arraySlot } from "#compiler/ir/slots.ts"
+import { param } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -155,20 +156,20 @@ const memberQuery = (shape: MemberShape, over: object): QueryValue => {
 		case "byId":
 			return query(over).rule((r: RuleValue) => {
 				const { account, kind } = v(Task, "task")
-				const id = r.param("p", Task.fields.id)
+				const id = param("p", Task.fields.id)
 				return r.match(Task, { id, account, kind }).find({ id, account, kind })
 			})
 		case "spelled":
 			return query(over).rule((r: RuleValue) => {
 				const { account } = v(Task, "task")
-				const id = r.param("p#1", Task.fields.id)
+				const id = param("p#1", Task.fields.id)
 				return r.match(Task, { id, account, kind: "Manual" }).find({ id, account, kind: "Manual" })
 			})
 		case "operator":
 			return query(over).rule((r: RuleValue) =>
-				r.match(Task, { id: r.param("p", Task.fields.id), kind: "Manual" }).find({
-					task: r.param("p", ManualTask.fields.task),
-					operator: r.param("s", ManualTask.fields.operator)
+				r.match(Task, { id: param("p", Task.fields.id), kind: "Manual" }).find({
+					task: param("p", ManualTask.fields.task),
+					operator: param("s", ManualTask.fields.operator)
 				})
 			)
 		case "noted":
@@ -176,7 +177,7 @@ const memberQuery = (shape: MemberShape, over: object): QueryValue => {
 				const { id } = v(Task, "task")
 				return r
 					.match(Task, { id })
-					.find({ task: id, note: r.param("s", ManualTask.fields.operator) })
+					.find({ task: id, note: param("s", ManualTask.fields.operator) })
 			})
 	}
 }
@@ -207,7 +208,7 @@ const readBack =
 			case "removed":
 				return query(over).rule((r: RuleValue) => {
 					const { account, kind } = v(delta.removed(Task), "removedTask")
-					const id = r.param("p", Task.fields.id)
+					const id = param("p", Task.fields.id)
 					return r.match(delta.removed(Task), { id, account, kind }).find({ id, account, kind })
 				})
 			case "addedExtra":
@@ -1923,7 +1924,9 @@ export const withNotes = (): ChangeSetValue =>
 		TaskNote,
 		query(Work).rule((r: RuleValue) => {
 			const { task, note: body } = v(TaskNote, "taskNote")
-			return r.match(r.relation("notes", TaskNote), { task, note: body }).find({ task, note: body })
+			return r
+				.match(r.relation("notes", TaskNote.fields), { task, note: body })
+				.find({ task, note: body })
 		})
 	)
 

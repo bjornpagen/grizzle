@@ -8,7 +8,7 @@ import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
 import { domain, instant, range, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
@@ -144,7 +144,7 @@ export const window = compiled(
 		const { id, slot } = v(Shift, "shift")
 		return r
 			.match(Shift, { id, slot })
-			.where(r.allen(slot, ALLEN.intersects, r.param("w", Shift.fields.slot)))
+			.where(r.allen(slot, ALLEN.intersects, param("w", Shift.fields.slot)))
 			.find({ id })
 	})
 )
@@ -152,7 +152,7 @@ export const window = compiled(
 export const equated = compiled(
 	query(Shifts).rule((r) => {
 		const { id } = v(Shift, "shift")
-		return r.match(Shift, { id, slot: r.param("s", Shift.fields.slot) }).find({ id })
+		return r.match(Shift, { id, slot: param("s", Shift.fields.slot) }).find({ id })
 	})
 )
 

@@ -12,8 +12,9 @@ import type {
 	PriorSnapshot,
 	InstallationState
 } from "#compiler/deploy/snapshot/types.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { CreateIndex, CreateStoredTable, Expr } from "#compiler/sql/ast.ts"
 import { lit, types, rowCount } from "#compiler/sql/build.ts"
@@ -114,7 +115,7 @@ const versionOf = (change: Change, version: "first" | "second") => {
 		const { doc, at, a, b } = v(T, "t")
 		return r
 			.match(T, { doc, at, a, b })
-			.where(r.eq(a, r.param("a", int4)))
+			.where(Logic.eq(a, param("a", int4)))
 			.find({ doc, at, b })
 	})
 	const selected = (a: number) =>

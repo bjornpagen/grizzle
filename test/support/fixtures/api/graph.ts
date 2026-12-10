@@ -1,6 +1,6 @@
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
@@ -30,7 +30,7 @@ export const Walks = query(Network).recursive("Walks", {
 			const { id } = v(Person, "person")
 			return r
 				.match(Person, { id })
-				.where(r.eq(id, r.param("start", Id)))
+				.where(Logic.eq(id, param("start", Id)))
 				.find({ person: id, hops: Type.literal(int4, 0) })
 		}
 	],
@@ -42,7 +42,7 @@ export const Walks = query(Network).recursive("Walks", {
 				.match(self, { person, hops })
 				.match(Follows, { from: person, to })
 				.match(Person, { id: to })
-				.where(r.lt(hops, 4))
+				.where(Logic.lt(hops, 4))
 				.find({ person: to, hops: Num.add(hops, Type.literal(int4, 1)) })
 		}
 	]
@@ -50,7 +50,7 @@ export const Walks = query(Network).recursive("Walks", {
 
 /** The parameter bound explicitly at the import. */
 export const Reachable = query(Network).rule((r) => {
-	const source = Walks.bind({ start: r.param("person", Id) })
+	const source = Walks.bind({ start: param("person", Id) })
 	const { person } = v(source, "source")
 	return r.match(source, { person }).find({ person })
 })
@@ -59,15 +59,13 @@ export const Reachable = query(Network).rule((r) => {
 export const withinTwoFollows = query(Network)
 	.rule((r) => {
 		const { to } = v(Follows, "follows")
-		return r
-			.match(Follows, { from: r.param("person", Follows.fields.from), to })
-			.find({ person: to })
+		return r.match(Follows, { from: param("person", Follows.fields.from), to }).find({ person: to })
 	})
 	.rule((r) => {
 		const { to: middle } = v(Follows, "middle")
 		const { to } = v(Follows, "follows")
 		return r
-			.match(Follows, { from: r.param("person", Follows.fields.from), to: middle })
+			.match(Follows, { from: param("person", Follows.fields.from), to: middle })
 			.match(Follows, { from: middle, to })
 			.find({ person: to })
 	})

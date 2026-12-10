@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
@@ -51,9 +51,9 @@ export const movedLookups = (name: string) => {
 		query(writer).rule((r) => {
 			const { person } = v(mine.Account, "account")
 			return r
-				.match(mine.Account, { clerk: r.param("clerk", int4), person })
+				.match(mine.Account, { clerk: param("clerk", int4), person })
 				.where(r.not(mine.Need, { person }))
-				.find({ person, n: r.param("n", int4) })
+				.find({ person, n: param("n", int4) })
 		})
 	)
 	const move = ChangeSet.empty(writer).put(mine.Account, [])

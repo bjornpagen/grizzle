@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -28,8 +29,8 @@ export const fixedGen: Gen<Fixed> = (source) =>
 const memberOf = (fixed: Fixed): QueryValue =>
 	queryOver(Anchored).rule((r: RuleValue) => {
 		const item = varsOver(Item, "item")
-		const child = fixed === "none" ? item["child"] : r.param("child", int4)
-		const n = fixed === "key" ? r.param("n", int4) : item["n"]
+		const child = fixed === "none" ? item["child"] : param("child", int4)
+		const n = fixed === "key" ? param("n", int4) : item["n"]
 		return r.match(Item, { child, n, due: item["due"] }).find({ child, n, due: item["due"] })
 	})
 

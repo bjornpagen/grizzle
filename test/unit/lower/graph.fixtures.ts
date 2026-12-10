@@ -14,9 +14,9 @@ import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { metaSpecOf, type NodeOf } from "#compiler/ir/rel.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { Bit, closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
@@ -95,7 +95,7 @@ const Walks = query(Network).recursive("Walks", {
 			const { id } = v(Person, "person")
 			return r
 				.match(Person, { id })
-				.where(r.eq(id, r.param("start", Id)))
+				.where(Logic.eq(id, param("start", Id)))
 				.find({ person: id, hops: Type.literal(int4, 0) })
 		}
 	],
@@ -107,7 +107,7 @@ const Walks = query(Network).recursive("Walks", {
 				.match(self, { person, hops })
 				.match(Follows, { from: person, to })
 				.match(Person, { id: to })
-				.where(r.lt(hops, 4))
+				.where(Logic.lt(hops, 4))
 				.find({ person: to, hops: Num.add(hops, Type.literal(int4, 1)) })
 		}
 	]
@@ -162,8 +162,8 @@ export const pushQuery = (column: Column, spelling: Spelling, twice: boolean): u
 				const { origin: o2 } = v(Reach, "second")
 				const first =
 					spelling === "where"
-						? r.match(Reach, { origin, person }).where(r.eq(origin, r.param("p", Id)))
-						: r.match(Reach, { origin: r.param("p", Id), person })
+						? r.match(Reach, { origin, person }).where(Logic.eq(origin, param("p", Id)))
+						: r.match(Reach, { origin: param("p", Id), person })
 				return twice
 					? first.match(Reach, { origin: o2, person }).find({ person })
 					: first.find({ person })
@@ -174,35 +174,35 @@ export const pushQuery = (column: Column, spelling: Spelling, twice: boolean): u
 				const { person: p2 } = v(Reach, "second")
 				const first =
 					spelling === "where"
-						? r.match(Reach, { origin, person }).where(r.eq(person, r.param("p", Id)))
-						: r.match(Reach, { origin, person: r.param("p", Id) })
+						? r.match(Reach, { origin, person }).where(Logic.eq(person, param("p", Id)))
+						: r.match(Reach, { origin, person: param("p", Id) })
 				return twice
 					? first.match(Reach, { origin, person: p2 }).find({ origin })
 					: first.find({ origin })
 			})
 		case "Walks.person":
 			return query(Network).rule((r) => {
-				const walks = Walks.bind({ start: r.param("start", Id) })
-				const again = Walks.bind({ start: r.param("start", Id) })
+				const walks = Walks.bind({ start: param("start", Id) })
+				const again = Walks.bind({ start: param("start", Id) })
 				const { person, hops } = v(walks, "walks")
 				const { person: p2 } = v(again, "again")
 				const first =
 					spelling === "where"
-						? r.match(walks, { person, hops }).where(r.eq(person, r.param("p", Id)))
-						: r.match(walks, { person: r.param("p", Id), hops })
+						? r.match(walks, { person, hops }).where(Logic.eq(person, param("p", Id)))
+						: r.match(walks, { person: param("p", Id), hops })
 				return twice
 					? first.match(again, { person: p2, hops }).find({ hops })
 					: first.find({ hops })
 			})
 		case "Walks.hops":
 			return query(Network).rule((r) => {
-				const walks = Walks.bind({ start: r.param("start", Id) })
-				const again = Walks.bind({ start: r.param("start", Id) })
+				const walks = Walks.bind({ start: param("start", Id) })
+				const again = Walks.bind({ start: param("start", Id) })
 				const { person, hops } = v(walks, "walks")
 				const { hops: h2 } = v(again, "again")
 				const first =
 					spelling === "where"
-						? r.match(walks, { person, hops }).where(r.eq(hops, Type.literal(int4, 2)))
+						? r.match(walks, { person, hops }).where(Logic.eq(hops, Type.literal(int4, 2)))
 						: r.match(walks, { person, hops: Type.literal(int4, 2) })
 				return twice
 					? first.match(again, { person, hops: h2 }).find({ person })
@@ -315,16 +315,19 @@ export const alikeQuery = (part: Part, conjuncts: Conjuncts): unknown =>
 		const pair = (() => {
 			switch (part) {
 				case "literal":
-					return [r.eq(origin, "a"), r.eq(origin, "b")] as const
+					return [Logic.eq(origin, "a"), Logic.eq(origin, "b")] as const
 				case "parameter":
 					return [
-						r.eq(origin, r.param("p", Link.fields.from)),
-						r.eq(origin, r.param("q", Link.fields.from))
+						Logic.eq(origin, param("p", Link.fields.from)),
+						Logic.eq(origin, param("q", Link.fields.from))
 					] as const
 				case "operator":
-					return [r.eq(origin, "a"), r.ne(origin, "a")] as const
+					return [Logic.eq(origin, "a"), Logic.ne(origin, "a")] as const
 				case "field":
-					return [r.eq(Weight.at("light", origin), 1), r.eq(Weight.at("heavy", origin), 1)] as const
+					return [
+						Logic.eq(Weight.at("light", origin), 1),
+						Logic.eq(Weight.at("heavy", origin), 1)
+					] as const
 				case "completions":
 					return [
 						Bit.subset(Bit.singleton(origin), Allowed.row("north")),
@@ -337,7 +340,7 @@ export const alikeQuery = (part: Part, conjuncts: Conjuncts): unknown =>
 		const [first, second] = pair
 		return r
 			.match(KindReach, { origin, kind })
-			.where(conjuncts === "one" ? first : r.and([first, second]))
+			.where(conjuncts === "one" ? first : Logic.and([first, second]))
 			.find({ kind })
 	})
 

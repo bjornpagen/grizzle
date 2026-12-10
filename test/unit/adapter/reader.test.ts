@@ -13,8 +13,9 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { RelationParamDecl } from "#compiler/ir/products.ts"
 import type { RelationColumn } from "#compiler/lower/conservative/types.ts"
 import { int4 } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
-import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue, type RuleValue } from "#compiler/query/build/rule.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -61,19 +62,22 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
 							const { id, [kind.field]: x } = varsOver(Sample, "sample")
 							const pinned = r.interior((r2: RuleValue) => {
 								const { id: handle } = varsOver(Color, "color")
-								return r2.match(Color, { id: handle }).where(r2.eq(handle, inner)).find({ handle })
+								return r2
+									.match(Color, { id: handle })
+									.where(logicValue.eq(handle, inner))
+									.find({ handle })
 							})
 							return r
 								.match(Sample, { id, color: outer, [kind.field]: x })
 								.match(pinned, { handle: outer })
-								.where(r.eq(x, r.param("p", kind.type)))
+								.where(logicValue.eq(x, paramValue("p", kind.type)))
 								.find({ id })
 						})
 						.rule((r: RuleValue) => {
 							const { id, whole } = varsOver(Sample, "sample")
 							return r
 								.match(Sample, { id, whole })
-								.where(r.eq(whole, r.param("q", int4)))
+								.where(logicValue.eq(whole, paramValue("q", int4)))
 								.find({ id })
 						})
 					const template = succeeded(compileTemplate(q, Pinned, testCompile))

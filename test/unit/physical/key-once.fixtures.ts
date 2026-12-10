@@ -7,6 +7,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
@@ -95,7 +96,7 @@ const checkOf = (chain: Chain) =>
 		const last = read(chain.depth)
 		switch (chain.end) {
 			case "equality":
-				return r.eq(last, r.b)
+				return Logic.eq(last, r.b)
 			case "member of a row":
 				return Bit.subset(Bit.singleton(r.b), Admits.row(last))
 			case "a row read whole":

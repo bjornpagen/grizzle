@@ -2,8 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 
@@ -38,7 +39,7 @@ const appSittings = query(Upper).rule((r) => {
 	const { child, key: stage } = v(Stage, "own")
 	return r
 		.match(Stage, { child, key: stage })
-		.where(r.eq(child, r.param("child", int4)))
+		.where(Logic.eq(child, param("child", int4)))
 		.find({ child, stage })
 })
 
@@ -76,7 +77,7 @@ export const writeOf = (members: Readers, binding: Binding): unknown => {
 			out,
 			query(Upper).rule((r) => {
 				const open = openVisit.bind({
-					sittings: appSittings.bind({ child: r.param("child", int4) })
+					sittings: appSittings.bind({ child: param("child", int4) })
 				})
 				const { child, stage } = v(open, "open")
 				return r.match(open, { child, stage }).find({ child, stage })

@@ -3,8 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { float8, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -61,7 +62,7 @@ export const Zeros = schema(
 /** M's facts of a relation parameter, matched whole. */
 const rowsOfM = query(Zeros).rule((r) => {
 	const { k, g, x } = v(M, "m")
-	return r.match(r.relation("rows", M), { k, g, x }).find({ k, g, x })
+	return r.match(r.relation("rows", M.fields), { k, g, x }).find({ k, g, x })
 })
 
 /** The writes of a case, each under its name in the workload, beside the load of its stored facts. */
@@ -78,7 +79,7 @@ const programs = Object.freeze({
 			(parent) =>
 				query(Zeros).rule((r) => {
 					const { id, x } = v(C, "c")
-					return r.match(C, { id, x }).where(r.eq(x, parent.x)).find({ id, x })
+					return r.match(C, { id, x }).where(Logic.eq(x, parent.x)).find({ id, x })
 				}),
 			"array"
 		),
@@ -89,9 +90,9 @@ const programs = Object.freeze({
 			const { k, g, x } = v(M, "m")
 			return r
 				.match(M, { k, g, x })
-				.where(r.eq(g, r.param("g", int8)))
-				.where(r.eq(k, r.param("k", int8)))
-				.find({ k, g, x: r.param("x", float8) })
+				.where(Logic.eq(g, param("g", int8)))
+				.where(Logic.eq(k, param("k", int8)))
+				.find({ k, g, x: param("x", float8) })
 		})
 	),
 	putScoped: ChangeSet.empty(Zeros)
@@ -102,8 +103,8 @@ const programs = Object.freeze({
 				const { k, g, x } = v(M, "m")
 				return r
 					.match(M, { k, g, x })
-					.where(r.eq(g, r.param("g", int8)))
-					.where(r.not(r.relation("rows", M), { k }))
+					.where(Logic.eq(g, param("g", int8)))
+					.where(r.not(r.relation("rows", M.fields), { k }))
 					.find({ k, g, x })
 			})
 		),

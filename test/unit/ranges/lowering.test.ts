@@ -26,7 +26,7 @@ import { catchCompileError } from "#compiler/core/canonical.ts"
 import { identity } from "#compiler/core/identity.ts"
 
 import { range, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { pointIn } from "#compiler/query/build/terms.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -65,11 +65,9 @@ export const rangeParametersAndWindowsAdmitsAPointInOfTwoParametersExactlyWhereT
 						const built = catchCompileError(() =>
 							query(Ranges).rule((r) => {
 								const { id } = v(Slot, "slot")
-								const point = pointType === "int4" ? r.param("point", int4) : r.param("point", int8)
+								const point = pointType === "int4" ? param("point", int4) : param("point", int8)
 								const window =
-									endpoint === "int4"
-										? r.param("window", range(int4))
-										: r.param("window", range(int8))
+									endpoint === "int4" ? param("window", range(int4)) : param("window", range(int8))
 								return r.match(Slot, { id }).where(pointIn(point, window)).find({ id })
 							})
 						)

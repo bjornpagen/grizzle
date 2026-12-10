@@ -552,41 +552,15 @@ export const sourceInfo = (value: unknown, label: string, env: ScalarEnv): Sourc
 }
 
 /**
- * A relation-valued parameter: a heading of at least one field descriptor, as a relation has, or an ordinary relation
- * whose heading types it. Its value holds its heading of carriers, the fields' descriptors.
+ * A relation-valued parameter: a heading of at least one field descriptor, as a relation has (a relation's own heading
+ * is `R.fields`). Its value holds its heading of carriers, the fields' descriptors.
  */
 export const relationParam = <C extends Carriers>(
 	name: string,
-	headingArg: unknown,
-	carriers: C,
+	headingArg: C,
 	env: ScalarEnv,
 	label: string
 ): Made & { readonly heading: C } => {
-	if (hasProperties(headingArg)) {
-		const kind = relationKindOf(headingArg)
-		if (kind === "derived" || derivedDraftOf(headingArg) !== undefined) {
-			throw malformed(
-				label,
-				"a heading of field descriptors or an ordinary relation, not a derived relation"
-			)
-		}
-		if (isOrdinaryOrClosed(headingArg)) {
-			const desc = relationDescOf(headingArg, label)
-			if (desc.kind !== "relation") {
-				throw malformed(
-					label,
-					"a heading of field descriptors or an ordinary relation, not a closed relation"
-				)
-			}
-			return registerSource({
-				desc: { kind: "paramOf", name, relation: desc.name },
-				heading: relationHeading(headingArg, env, label),
-				carriers,
-				scope: anywhere,
-				label: `parameter ${name}`
-			})
-		}
-	}
 	if (!isPlainRecord(headingArg)) {
 		throw malformed(label, "a heading: a record of field descriptors")
 	}
@@ -604,7 +578,7 @@ export const relationParam = <C extends Carriers>(
 	return registerSource({
 		desc: { kind: "param", name, heading: descs },
 		heading: fieldsHeading(descs, headingArg, env),
-		carriers,
+		carriers: headingArg,
 		scope: anywhere,
 		label: `parameter ${name}`
 	})

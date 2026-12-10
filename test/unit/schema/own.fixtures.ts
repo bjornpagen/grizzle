@@ -20,6 +20,7 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { natural } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, queryValueDesc, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import {
@@ -99,7 +100,7 @@ export const Work = schema(
 		mirrorsBuilder(
 			onBuilder(AutomaticTask, ["task"]),
 			onBuilder(
-				selectBuilder(Task, (t: KindRow) => t.eq(t.kind, "Automatic"), []),
+				selectBuilder(Task, (t: KindRow) => logicValue.eq(t.kind, "Automatic"), []),
 				["id"]
 			),
 			[]
@@ -107,7 +108,7 @@ export const Work = schema(
 		mirrorsBuilder(
 			onBuilder(ManualTask, ["task"]),
 			onBuilder(
-				selectBuilder(Task, (t: KindRow) => t.eq(t.kind, "Manual"), []),
+				selectBuilder(Task, (t: KindRow) => logicValue.eq(t.kind, "Manual"), []),
 				["id"]
 			),
 			[]
@@ -230,15 +231,15 @@ export type LimitsRow = Row & { readonly limit: Row["id"]; readonly maximum: Row
 export const limitsPredicate = (r: LimitsRow, p: LimitsPredicate, rewrite: boolean): unknown => {
 	switch (p.kind) {
 		case "at least":
-			return r.ge(r[p.field], p.n)
+			return logicValue.ge(r[p.field], p.n)
 		case "equal":
-			return r.eq(r[p.field], p.n)
+			return logicValue.eq(r[p.field], p.n)
 		case "within maximum":
-			return r.le(r.limit, r.maximum)
+			return logicValue.le(r.limit, r.maximum)
 		case "and":
 		case "or": {
 			const args = Arr.map(p.args, (a) => limitsPredicate(r, a, rewrite))
-			return r[p.kind](rewrite ? rotated(args, p.rotate) : args)
+			return logicValue[p.kind](rewrite ? rotated(args, p.rotate) : args)
 		}
 	}
 }

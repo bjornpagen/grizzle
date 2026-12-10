@@ -17,6 +17,7 @@ import {
 } from "effect"
 import { runIdentity, sourceIdentity, writeRunRecord } from "#bench/cold/identity.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, Bit, bit, closedId, date, drawn, natural } from "#compiler/public/fields.ts"
 import {
 	check,
@@ -114,9 +115,9 @@ const Outline = relation(
 /** The frameworks a crosswalk targets. */
 const CrosswalkHub = relation("CrosswalkHub", { framework: Id }, ["framework"])
 
-const outlineMembers = select(Outline, (o) => o.gt(o.start, 0n))
-const items = select(Standard, (s) => s.eq(s.kind, "item"))
-const frameworks = select(Standard, (s) => s.eq(s.kind, "framework"))
+const outlineMembers = select(Outline, (o) => Logic.gt(o.start, 0n))
+const items = select(Standard, (s) => Logic.eq(s.kind, "item"))
+const frameworks = select(Standard, (s) => Logic.eq(s.kind, "framework"))
 
 const build = (name: string) =>
 	schema(
@@ -131,7 +132,7 @@ const build = (name: string) =>
 			tree(Outline, "parent", "at", "children"),
 			contained(on(Outline, "framework"), on(frameworks, "id")),
 			check("OutlineRoot", Outline, (o) =>
-				o.or([o.gt(o.start, 0n), o.eq(o.standard, o.framework)])
+				Logic.or([Logic.gt(o.start, 0n), Logic.eq(o.standard, o.framework)])
 			),
 			contained(on(Outline, "standard", "children"), on(Standard, "id", "children")),
 			contained(

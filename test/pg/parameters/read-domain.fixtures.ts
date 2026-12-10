@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, int8, mintOf } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { Id, toId } from "#test/support/ids.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -38,20 +38,20 @@ const byAmount = query(Priced).rule((r) => {
 	const { id, amount } = v(Price, "price")
 	return r
 		.match(Price, { id, amount })
-		.where(r.eq(amount, r.param("amount", Cents)))
+		.where(Logic.eq(amount, param("amount", Cents)))
 		.find({ id })
 })
 
 /** Every price beside the share `share`, of a domain only the parameter is cast to. */
 const shared = query(Priced).rule((r) => {
 	const { id } = v(Price, "price")
-	return r.match(Price, { id }).find({ id, share: r.param("share", Share) })
+	return r.match(Price, { id }).find({ id, share: param("share", Share) })
 })
 
 /** Every price beside the ratio `ratio`, of a domain of its own definition only the parameter is cast to. */
 const rated = query(Priced).rule((r) => {
 	const { id } = v(Price, "price")
-	return r.match(Price, { id }).find({ id, ratio: r.param("ratio", Ratio) })
+	return r.match(Price, { id }).find({ id, ratio: param("ratio", Ratio) })
 })
 
 export const stored = [

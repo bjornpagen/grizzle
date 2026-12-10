@@ -11,8 +11,8 @@
  *
  * 1. Phantom P threading. The parameters a query needs are read from the terms it uses, never an open map of unknown
  *    values. Every term, predicate, aggregate and producer carries a phantom parameter map P (below).
- *    `r.param("account", uuid)` is a term of uuid's host type whose map is `{ account: Uuid }`; it meets a term of
- *    exactly its type (`r.param("amount", Cents)` for a Cents field), and stands wherever a term of its type stands,
+ *    `param("account", uuid)` is a term of uuid's host type whose map is `{ account: Uuid }`; it meets a term of
+ *    exactly its type (`param("amount", Cents)` for a Cents field), and stands wherever a term of its type stands,
  *    first included, since the Description records its descriptor. Each Rule method intersects the maps of its operands into
  *    `Rule<S, P>`, find carries P into Finished, and QueryBuilder.rule into `Query<S, Head, Ev, P>`;
  *    ParamsOf<Q> reads it back. A relation parameter, `r.relation(name, heading)`, is a ParamSource whose matching
@@ -176,7 +176,7 @@ export interface InputOrigin {
 }
 
 /**
- * A parameter, `r.param(name, descriptor)`: an input term of its descriptor's host type and facts. The Description
+ * A parameter, `param(name, descriptor)`: an input term of its descriptor's host type and facts. The Description
  * records a parameter by name and descriptor, so it stands wherever a term of its type stands, first included.
  */
 export interface ParamOrigin extends InputOrigin {
@@ -264,7 +264,7 @@ export interface TermBase extends Built, Domained<unknown>, Proving<Facts>, Lang
  *   type, which it states again as a carrier's domain (Domained). A domain and its bare base are incompatible in
  *   joins, comparisons and containments, and a covariant T would let inference widen `Term<Cents>` to `Term<bigint>`.
  * - P, the parameter map, is what the term needs bound before it can run: `unknown` for a variable or a constant,
- *   `{ account: Uuid }` for `r.param("account", uuid)`. Every combinator intersects the maps of its operands, so a
+ *   `{ account: Uuid }` for `param("account", uuid)`. Every combinator intersects the maps of its operands, so a
  *   rule's parameters are the union of the parameters its terms use. P is contravariant (ParamNeeds): a term that
  *   needs more is the wider type, so where TypeScript reduces a union of terms to its widest members (a conditional's
  *   branches, an array literal's elements) it keeps the one that needs more, and keeps both where neither needs all
@@ -998,7 +998,7 @@ export type ParamsOfEach<Xs> = Xs extends readonly [infer H, ...infer Rest]
 		: unknown
 
 /**
- * A scalar parameter's entry in a parameter map: the type `r.param(name, descriptor)` declared it at, the descriptor's
+ * A scalar parameter's entry in a parameter map: the type `param(name, descriptor)` declared it at, the descriptor's
  * domain D, the identity a term binding it meets (Meets), its SQL type Sql, and its language L, every value of its
  * type, which a JavaScript value binding it and the argument a caller passes for it are one of. Two uses of one name
  * intersect: their languages intersect, and two SQL types leave the entry never, which no argument satisfies. A

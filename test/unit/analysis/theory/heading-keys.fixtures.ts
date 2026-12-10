@@ -6,6 +6,7 @@ import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
@@ -118,7 +119,7 @@ const keyOver = <S extends RuleReadDerived & Showing<Over, StartHeading>>(
 	over: S,
 	c: HeadingCase
 ) => {
-	const side = c.selected ? select(over, (x) => x.not(x.eq(x.at, 0))) : over
+	const side = c.selected ? select(over, (x) => Logic.not(Logic.eq(x.at, 0))) : over
 	switch (c.terms) {
 		case "number, generation, at":
 			return key(on(side, "number", "generation", "at"))

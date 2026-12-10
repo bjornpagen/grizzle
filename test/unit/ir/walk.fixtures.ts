@@ -155,7 +155,6 @@ const sourceOf = (inner: Gen<InferredExpr>, imported: Imported): Gen<InferredSou
 			bind: source.draw(record(bound(inner)))
 		}),
 		map(name, (n) => ({ kind: "param", name: n, heading: { x: integer } })),
-		map(name, (n) => ({ kind: "paramOf", name: n, relation: "R" })),
 		constant({ kind: "interior", id: "i" }),
 		constant({ kind: "self" }),
 		constant({ kind: "delta", side: "added", relation: "R" }),
@@ -600,7 +599,7 @@ interface OwnSite {
  * imported query (a member `query`) and outside a member `termless` names, walked as data by no stage's, rule's or
  * source's spelling. It reads no imported query's stage.
  */
-export const ownSites = (q: InferredQuery): ReadonlyArray<OwnSite> => {
+const ownSites = (q: InferredQuery): ReadonlyArray<OwnSite> => {
 	const out: Array<OwnSite> = []
 	const reach = (v: unknown): void => {
 		if (Arr.isArray(v)) {
@@ -630,10 +629,7 @@ export const ownSites = (q: InferredQuery): ReadonlyArray<OwnSite> => {
 export const ownParamNames = (q: InferredQuery): ReadonlySet<unknown> =>
 	new Set(
 		Arr.map(
-			Arr.filter(
-				ownSites(q),
-				(site) => site.kind === "param" || site.kind === "paramOf" || site.kind === "relationParam"
-			),
+			Arr.filter(ownSites(q), (site) => site.kind === "param" || site.kind === "relationParam"),
 			(site) => site.name
 		)
 	)
@@ -826,7 +822,9 @@ export const queryAims: Arr.NonEmptyReadonlyArray<readonly [QueryFeature, Gen<Wa
 	["a take bound to a parameter", walkedBy(stageQuery("take", paramBound))],
 	[
 		"a relation parameter as a source",
-		walkedBy(matching(() => ({ kind: "paramOf", name: "a", relation: "R" })))
+		walkedBy(
+			matching(() => ({ kind: "param", name: "a", heading: { id: { kind: "pg", type: "int4" } } }))
+		)
 	],
 	[
 		"an imported query read",

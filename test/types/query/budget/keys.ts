@@ -86,7 +86,7 @@ const step = 10
  *   (PERF-TYPES-tools/pins-*.log), the head's entries read once per head with a key's needs walked at once cost least
  *   at every pin: walked once per needed variable, 2,664 and 3,878; with the inputs' needs walked apart from the
  *   key's, 2,355 and 3,487. Of the facts cut's forms (METISREDS-logs/keys-rosterin.log), find's record narrowed by
- *   r.in over the facts read whole cost 2,293 and 3,417; read by their parts, with the narrowing, 2,240 and 3,306;
+ *   Logic.in over the facts read whole cost 2,293 and 3,417; read by their parts, with the narrowing, 2,240 and 3,306;
  *   at REPLAYFIX's exact-bound car (2026-11-26, over ousxtqsu on train C's 1170fa12 and its empty-level car), every type
  *   budget run with each program's count logged, width 8, load in the hundreds: a composite key 2,240 a query, a bound
  *   query beside a composite key 3,306, as the bounds stood; at the merged tree of every lane (52df3631e,

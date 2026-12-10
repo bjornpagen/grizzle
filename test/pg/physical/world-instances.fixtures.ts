@@ -17,8 +17,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -58,14 +59,14 @@ export const builtOf = (name: string) => {
 	const Long = reader.relations[longEntry]
 	/** Each two places of Seen at document `doc`: Seen read twice in one statement. */
 	const pairs = query(reader).rule((r) => {
-		const doc = r.param("doc", int4)
+		const doc = param("doc", int4)
 		const { k: a } = v(Seen, "first")
 		const { k: b } = v(Seen, "second")
 		return r.match(Seen, { doc, k: a }).match(Seen, { doc, k: b }).find({ a, b })
 	})
 	/** Each three places of Seen at document `doc`: Seen read three times in one statement. */
 	const triples = query(reader).rule((r) => {
-		const doc = r.param("doc", int4)
+		const doc = param("doc", int4)
 		const { k: a } = v(Seen, "first")
 		const { k: b } = v(Seen, "second")
 		const { k: c } = v(Seen, "third")
@@ -81,7 +82,7 @@ export const builtOf = (name: string) => {
 			const { doc, k } = v(Seen, "seen")
 			return r
 				.match(Seen, { doc, k })
-				.where(r.eq(doc, r.param("doc", int4)))
+				.where(Logic.eq(doc, param("doc", int4)))
 				.find({ doc, k })
 		})
 		.attach(
@@ -98,18 +99,18 @@ export const builtOf = (name: string) => {
 	const copy = ChangeSet.empty(reader).insert(
 		reader.relations.Note,
 		query(reader).rule((r) => {
-			const doc = r.param("doc", int4)
+			const doc = param("doc", int4)
 			const { k: a } = v(Seen, "first")
 			const { k: b } = v(Seen, "second")
 			return r
 				.match(Seen, { doc, k: a })
 				.match(Seen, { doc, k: b })
-				.find({ doc: r.param("to", int4), k: b })
+				.find({ doc: param("to", int4), k: b })
 		})
 	)
 	/** Each two places of the long-named entry at document `doc`: a view of PostgreSQL's longest name read twice. */
 	const longPairs = query(reader).rule((r) => {
-		const doc = r.param("doc", int4)
+		const doc = param("doc", int4)
 		const { k: a } = v(Long, "first")
 		const { k: b } = v(Long, "second")
 		return r.match(Long, { doc, k: a }).match(Long, { doc, k: b }).find({ a, b })

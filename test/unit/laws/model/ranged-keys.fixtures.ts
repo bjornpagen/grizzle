@@ -9,6 +9,7 @@ import { Array as Arr } from "effect"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { PrimaryKeyObject, UniqueGuard, UniqueObject } from "#compiler/laws/model/uniques.ts"
 import { int8, range } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { int4 } from "#compiler/scalar/pg.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -18,7 +19,7 @@ import {
 	onBuilder,
 	selectBuilder
 } from "#compiler/schema/statements.ts"
-import type { rowHelpers, RowTerm } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
 
@@ -76,13 +77,13 @@ export const rangedCaseGen: Gen<ReadonlyArray<RangedKey>> = (source) => {
 export const rangedKeyText = (k: RangedKey): string =>
 	`${k.range ? "range" : "key"} (${Arr.join(k.range ? [...k.scalars, "during"] : k.scalars, ", ")})${k.selected ? " over kind 1" : ""}${k.referenced ? " referenced" : ""}`
 
-type RRow = { readonly kind: RowTerm } & typeof rowHelpers
+type RRow = { readonly kind: RowTerm }
 
 /** The schema whose relation R, keyed by id, states `keys`, each referenced one by a relation S of its own whose `t`,
  * or (t, u), is contained in it. */
 export const rangedSchemaOf = (keys: ReadonlyArray<RangedKey>) => {
 	const R = relation("R", { id: Id, a: Id, b: Id, kind: int4, during: range(int8) }, ["id"], [])
-	const kindOne = selectBuilder(R, (r: RRow) => r.eq(r.kind, 1), [])
+	const kindOne = selectBuilder(R, (r: RRow) => logicValue.eq(r.kind, 1), [])
 	const sources = Arr.map(keys, (k, i) =>
 		k.referenced ? [relation(`S${i}`, { id: Id, t: Id, u: Id }, ["id"], [])] : []
 	)

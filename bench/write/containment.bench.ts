@@ -25,6 +25,7 @@ import {
 	writePhases
 } from "#bench/write/support/writes.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4, int8 } from "#compiler/public/fields.ts"
 import { closed, contained, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -37,7 +38,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
  * and absence in B, not a full join of every witness pair. Use two indexed EXISTS tests over the complete captured X
  * tuple. Source insertion and target deletion can threaten the law; source deletion and target insertion repair it".
  * The admitted case is a selected source contained in a keyed target: `contained(on(select(Shift, (r) =>
- * r.eq(r.status, "approved")), "employee", "week"), on(Timesheet, "employee", "week"))`. It is a native foreign key,
+ * Logic.eq(r.status, "approved")), "employee", "week"), on(Timesheet, "employee", "week"))`. It is a native foreign key,
  * MATCH SIMPLE, from Shift's law columns, each its field where the shift is approved and null elsewhere, into
  * Timesheet's key; its referencing columns are indexed. PostgreSQL's own RI checks are the two indexed tests: a source
  * insertion probes Timesheet's key, and a target deletion probes Shift through the referencing columns' index.
@@ -58,7 +59,7 @@ const Shift = relation(
 /** Every approved shift has its timesheet: the law the gate measures. */
 const covered = contained(
 	on(
-		select(Shift, (r) => r.eq(r.status, "approved")),
+		select(Shift, (r) => Logic.eq(r.status, "approved")),
 		"employee",
 		"week"
 	),

@@ -2,6 +2,7 @@
 import { finite, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
@@ -19,7 +20,10 @@ const otherSide: ReadonlyArray<Handle> = ["b", "c"]
 const apart = check("Apart", R, (r) => Bit.disjoint(r.flags, Bit.of(Flag, apartFrom)))
 const within = check("Within", R, (r) => Bit.subset(r.flags, Bit.of(Flag, withinOf)))
 const split = check("Split", R, (r) =>
-	r.or([Bit.subset(r.flags, Bit.of(Flag, withinOf)), Bit.subset(r.flags, Bit.of(Flag, otherSide))])
+	Logic.or([
+		Bit.subset(r.flags, Bit.of(Flag, withinOf)),
+		Bit.subset(r.flags, Bit.of(Flag, otherSide))
+	])
 )
 export const Sets = schema("SetChecks", [Flag, R], [apart, within, split])
 

@@ -8,8 +8,10 @@ import { Crypto, Num, Text } from "#compiler/public/compute.ts"
 import { generated, sha256, float8, int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplateOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
@@ -109,7 +111,7 @@ const cellQuery = (cell: Cell): unknown =>
 		const vars = varsOver(Ref, "ref")
 		const row = Rec.fromEntries(Arr.map(bound[cell.binds], (c) => [c, vars[c]] as const))
 		return Arr.reduce(cell.pinned, r.match(Ref, row), (matched, c) =>
-			matched.where(r.eq(vars[c], r.param(c, paramTypes[c].value)))
+			matched.where(logicValue.eq(vars[c], paramValue(c, paramTypes[c].value)))
 		).find(row)
 	})
 
@@ -140,7 +142,7 @@ const cellLines = (cell: Cell, index: number): ReadonlyArray<string> => {
 		`\treturn r.match(Ref, ${row})${Arr.join(
 			Arr.map(
 				cell.pinned,
-				(c) => `.where(r.eq(f.${c}, r.param("${c}", ${paramTypes[c].spelled})))`
+				(c) => `.where(Logic.eq(f.${c}, param("${c}", ${paramTypes[c].spelled})))`
 			),
 			""
 		)}.find(${row})`,

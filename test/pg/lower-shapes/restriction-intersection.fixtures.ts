@@ -5,8 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -85,7 +86,7 @@ const controlRead = query(Ledger)
 	.rule((r) => {
 		const { child, n, stage } = v(ItemSession, "session")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Sitting, { sitting: param("sitting", i), child, stage })
 			.match(ItemSession, { child, n, stage })
 			.find({ child, n, stage })
 	})
@@ -103,7 +104,7 @@ const controlRead = query(Ledger)
 					const { n: other, held } = v(control, "own")
 					return r
 						.match(control, { child: head.child, stage: head.stage, n: other, held })
-						.where(r.eq(other, head.n))
+						.where(Logic.eq(other, head.n))
 						.find({ other, held })
 				}),
 		"array"
@@ -129,7 +130,7 @@ const probeRead = query(Ledger)
 	.rule((r) => {
 		const { probe, x, y, stage } = v(Probe, "probe")
 		return r
-			.match(Probe, { batch: r.param("batch", i), probe, x, y, stage })
+			.match(Probe, { batch: param("batch", i), probe, x, y, stage })
 			.find({ probe, x, y, stage })
 	})
 	.attach(

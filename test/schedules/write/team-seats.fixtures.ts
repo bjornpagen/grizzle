@@ -3,8 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
@@ -48,31 +49,31 @@ const seats = (squad: boolean) => (name: string) => {
 	const mine = writer.relations
 	const counted = query(writer).rule((r) => {
 		const { id } = v(mine.Seat, "seat")
-		return r.match(mine.Seat, { id, crew: r.param("team", int4) }).find({ seats: r.count() })
+		return r.match(mine.Seat, { id, crew: param("team", int4) }).find({ seats: r.count() })
 	})
 	const seat = ChangeSet.empty(writer).insert(
 		mine.Seat,
 		query(writer)
 			.rule((r) => {
-				const count = counted.bind({ team: r.param("team", int4) })
+				const count = counted.bind({ team: param("team", int4) })
 				const { seats: held } = v(count, "count")
 				return r
-					.match(mine.Team, { team: r.param("team", int4) })
+					.match(mine.Team, { team: param("team", int4) })
 					.match(count, { seats: held })
-					.where(r.lt(held, BigInt(seatsPerTeam)))
-					.find({ id: r.param("id", int4), crew: r.param("team", int4) })
+					.where(Logic.lt(held, BigInt(seatsPerTeam)))
+					.find({ id: param("id", int4), crew: param("team", int4) })
 			})
 			.rule((r) =>
 				r
-					.match(mine.Team, { team: r.param("team", int4) })
-					.where(r.not(mine.Seat, { crew: r.param("team", int4) }))
-					.find({ id: r.param("id", int4), crew: r.param("team", int4) })
+					.match(mine.Team, { team: param("team", int4) })
+					.where(r.not(mine.Seat, { crew: param("team", int4) }))
+					.find({ id: param("id", int4), crew: param("team", int4) })
 			)
 	)
 	const enrol = ChangeSet.empty(writer).insert(mine.Seat, [])
 	const team = ChangeSet.empty(writer).insert(
 		mine.Team,
-		query(writer).rule((r) => r.find({ team: r.param("team", int4) }))
+		query(writer).rule((r) => r.find({ team: param("team", int4) }))
 	)
 	const found = ChangeSet.sequence(team, seat)
 	const gate = ChangeSet.empty(writer).insert(mine.Gate, [])

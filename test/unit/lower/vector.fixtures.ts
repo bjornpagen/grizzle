@@ -25,9 +25,10 @@ import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 
-import { Distance, Type } from "#compiler/public/compute.ts"
+import { Distance, Logic, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { compute } from "#compiler/scalar/compute/builders.ts"
@@ -197,20 +198,20 @@ const searchCandidates = queryOver(Search)
 		return r
 			.match(DocumentEmbedding, { document, revision, value })
 			.match(DocumentCurrent, { document, revision })
-			.match(Document, { id: document, account: r.param("account", Document.fields.account) })
+			.match(Document, { id: document, account: param("account", Document.fields.account) })
 			.find({
 				document,
 				revision,
-				distance: compute.cosineDistance(value, r.param("vector", DocumentEmbedding.fields.value))
+				distance: compute.cosineDistance(value, param("vector", DocumentEmbedding.fields.value))
 			})
 	})
 	.approximateNearest({ by: "distance", take: 20 })
 
 /** The candidates of a parameter's account and vector, bound in a rule. */
-const candidatesIn = (r: RuleValue) =>
+const candidatesIn = () =>
 	searchCandidates.bind({
-		account: r.param("account", Id),
-		vector: r.param("vector", DocumentEmbedding.fields.value)
+		account: param("account", Id),
+		vector: param("vector", DocumentEmbedding.fields.value)
 	})
 
 const childQuery = (child: Child, document: unknown): QueryValue => {
@@ -238,7 +239,7 @@ const childQuery = (child: Child, document: unknown): QueryValue => {
 		}
 		case "its own candidate":
 			return queryOver(Search).rule((r: RuleValue) => {
-				const near = candidatesIn(r)
+				const near = candidatesIn()
 				const { distance } = varsOver(near, "near")
 				return r.match(near, { document, distance }).find({ distance })
 			})
@@ -252,13 +253,13 @@ const childQuery = (child: Child, document: unknown): QueryValue => {
 				} = varsOver(DocumentEmbedding, "documentEmbedding")
 				const distance = compute.cosineDistance(
 					value,
-					r.param("vector", DocumentEmbedding.fields.value)
+					param("vector", DocumentEmbedding.fields.value)
 				)
 				return child === "a search over a source that binds the parent"
 					? r.match(DocumentEmbedding, { document, revision, value }).find({ revision, distance })
 					: r
 							.match(DocumentEmbedding, { document: embedded, revision, value })
-							.where(r.eq(embedded, document))
+							.where(logicValue.eq(embedded, document))
 							.find({ revision, distance })
 			})
 	}
@@ -389,7 +390,7 @@ export const narrowedSearches = {
 				const stageSource = r.interior((r) => {
 					const inner = v(Item, "inner")
 					return r
-						.match(Item, { id: inner.id, owner: r.param("p0", Item.fields.owner), n: inner.n })
+						.match(Item, { id: inner.id, owner: param("p0", Item.fields.owner), n: inner.n })
 						.find({ id: inner.id, n: inner.n })
 				})
 				const item = v(Item, "item")
@@ -406,10 +407,10 @@ export const narrowedSearches = {
 					})
 					.match(stageSource, { id: stage.id, n: stage.n })
 					.match(Slot, { item: slot.item, during: slot.during, embedding: slot.embedding })
-					.where(r.eq(item.id, stage.id), r.pointIn(item.n, r.param("p1", Slot.fields.during)))
+					.where(Logic.eq(item.id, stage.id), r.pointIn(item.n, param("p1", Slot.fields.during)))
 					.find({
 						h0: item.id,
-						h1: Distance.cosine(slot.embedding, r.param("p2", Slot.fields.embedding))
+						h1: Distance.cosine(slot.embedding, param("p2", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "h1", take: 1 }),
@@ -444,10 +445,10 @@ export const narrowedSearches = {
 						embedding: secondSlot.embedding
 					})
 					.match(Tones, { tone: Tone.handle("low") })
-					.where(r.eq(tag.item, slot.item))
+					.where(Logic.eq(tag.item, slot.item))
 					.find({
 						h0: Tone.handle("low"),
-						h1: Distance.cosine(secondSlot.embedding, r.param("p0", Slot.fields.embedding))
+						h1: Distance.cosine(secondSlot.embedding, param("p0", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "h1", take: 1 }),
@@ -467,12 +468,12 @@ export const narrowedSearches = {
 				const item = v(Item, "item")
 				const stage = v(stageSource, "stage")
 				const slot = v(Slot, "slot")
-				const ownedSource = Owned.bind({ owner: r.param("p2", Item.fields.id) })
+				const ownedSource = Owned.bind({ owner: param("p2", Item.fields.id) })
 				const owned = v(ownedSource, "owned")
 				return r
 					.match(Item, {
-						id: r.param("p0", Item.fields.id),
-						owner: r.param("p1", Item.fields.owner),
+						id: param("p0", Item.fields.id),
+						owner: param("p1", Item.fields.owner),
 						n: item.n,
 						m: item.n,
 						tone: item.tone,
@@ -483,13 +484,13 @@ export const narrowedSearches = {
 					.match(Slot, { item: slot.item, during: slot.during, embedding: slot.embedding })
 					.match(Tones, { tone: Tone.handle("low") })
 					.where(
-						r.eq(Tone.handle("low"), item.tone),
-						r.eq(item.n, r.param("p3", Item.fields.n)),
-						r.eq(item.n, stage.n)
+						Logic.eq(Tone.handle("low"), item.tone),
+						Logic.eq(item.n, param("p3", Item.fields.n)),
+						Logic.eq(item.n, stage.n)
 					)
 					.find({
 						h0: item.n,
-						h1: Distance.cosine(slot.embedding, r.param("p4", Slot.fields.embedding))
+						h1: Distance.cosine(slot.embedding, param("p4", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "h1", take: 1 })
@@ -539,7 +540,7 @@ export const keyedThroughTheSearch = {
 						item: slot.item,
 						n,
 						slots: day.slots,
-						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+						distance: Distance.cosine(slot.embedding, param("q", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "distance", take: 3 }),
@@ -562,7 +563,7 @@ export const keyedThroughTheSearch = {
 						n,
 						slots: day.slots,
 						otherSlots: otherDay.slots,
-						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+						distance: Distance.cosine(slot.embedding, param("q", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "distance", take: 3 }),
@@ -584,7 +585,7 @@ export const keyedThroughTheSearch = {
 					.find({
 						during: slot.during,
 						slots: day.slots,
-						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+						distance: Distance.cosine(slot.embedding, param("q", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "distance", take: 3 }),
@@ -609,7 +610,7 @@ export const keyedThroughTheSearch = {
 						during: slot.during,
 						slots: day.slots,
 						periodSlots: period.slots,
-						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+						distance: Distance.cosine(slot.embedding, param("q", Slot.fields.embedding))
 					})
 			})
 			.approximateNearest({ by: "distance", take: 3 })

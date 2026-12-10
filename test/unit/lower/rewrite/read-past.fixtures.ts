@@ -11,8 +11,9 @@ import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { annotatedInput, rewritePasses } from "#compiler/lower/optimize/pipeline.ts"
 import { ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
@@ -45,7 +46,7 @@ const ReadPast = schema("ReadPast", [Kind, Mark, Row], [])
 /** The f of the row at the key `p`, delivered as a key: the sub-read a region binds at its own row's key. */
 const atKey = query(ReadPast).rule((r) => {
 	const { f } = v(Row, "a")
-	return r.match(Row, { k: r.param("p", Row.fields.k), f }).find({ k: f })
+	return r.match(Row, { k: param("p", Row.fields.k), f }).find({ k: f })
 })
 
 /**
@@ -54,7 +55,7 @@ const atKey = query(ReadPast).rule((r) => {
  */
 const positive = query(ReadPast).rule((r) => {
 	const { k, f } = v(Row, "a")
-	return r.match(Row, { k, f }).where(r.gt(f, 0n)).find({ k, f })
+	return r.match(Row, { k, f }).where(Logic.gt(f, 0n)).find({ k, f })
 })
 
 /**

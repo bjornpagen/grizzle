@@ -60,7 +60,7 @@ export interface RelationSpec {
 
 /**
  * A side of a law: a relation, its paired fields in pair order, and the field values its selector fixes, the
- * selection `select(R, (r) => r.and([r.eq(r.f, v), ...]))` states.
+ * selection `select(R, (r) => Logic.and([Logic.eq(r.f, v), ...]))` states.
  */
 export interface SideSpec {
 	readonly relation: string

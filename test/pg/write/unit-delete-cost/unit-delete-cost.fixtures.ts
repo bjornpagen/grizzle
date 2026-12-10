@@ -15,8 +15,9 @@ import {
 	openFull
 } from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, tree, unit, wholeWritesOf } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -66,8 +67,8 @@ const byKindOf = (s: Schema) =>
 	query(s).rule((r) => {
 		const { start, kind } = v(Node, "n")
 		return r
-			.match(Node, { pkg: r.param("pkg", int8), path: r.param("path", Name), start, kind })
-			.where(r.ge(kind, r.param("kind", int8)))
+			.match(Node, { pkg: param("pkg", int8), path: param("path", Name), start, kind })
+			.where(Logic.ge(kind, param("kind", int8)))
 			.find({ start })
 	})
 

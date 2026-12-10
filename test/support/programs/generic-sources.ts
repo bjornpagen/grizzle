@@ -2,7 +2,8 @@
  * The names the generic-source agreement's generated program reads (test/support/agreement/generic-sources.ts), its
  * prelude (test/support/prelude.ts): the program imports these alone, each through this module.
  */
-export { query, v } from "#compiler/public/query.ts"
+export { Logic, Text } from "#compiler/public/compute.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export {
 	check,
 	contained,

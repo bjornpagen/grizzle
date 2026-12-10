@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -176,7 +176,7 @@ const besideAttempts = query(Written).rule((r) => {
 })
 
 /** The session the call names: the write's `sittings`. */
-const named = query(Written).rule((r) => r.find({ session: r.param("session", int4) }))
+const named = query(Written).rule((r) => r.find({ session: param("session", int4) }))
 
 /**
  * The sessions of the attempts opened at the call's value: the write's `sittings`, sessions stored rows hold, so no value
@@ -185,7 +185,7 @@ const named = query(Written).rule((r) => r.find({ session: r.param("session", in
  */
 const openedAt = query(Written).rule((r) => {
 	const { session, attempt } = v(Attempt, "attempt")
-	return r.match(Attempt, { session, attempt, opened: r.param("opened", int4) }).find({ session })
+	return r.match(Attempt, { session, attempt, opened: param("opened", int4) }).find({ session })
 })
 
 /**
@@ -196,7 +196,7 @@ const atOpened = query(Written).rule((r) => {
 	const { session, attempt, variable, value } = v(inForce, "outcome")
 	const { attempt: opening } = v(Attempt, "opening")
 	return r
-		.match(Attempt, { session, attempt: opening, opened: r.param("opened", int4) })
+		.match(Attempt, { session, attempt: opening, opened: param("opened", int4) })
 		.match(inForce, { session, attempt, variable, value })
 		.find({ session, attempt, variable, value })
 })

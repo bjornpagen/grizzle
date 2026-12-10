@@ -6,7 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { natural, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -79,7 +79,7 @@ const Order = derived(
 			return r
 				.match(Suspension, { at: earlier, child: next.child, k, stage: next.stage })
 				.match(Visit, { at: next.at, child: next.child, k: next.k, stage: next.stage })
-				.where(r.eq(Type.base(next.k), Num.add(Type.base(k), 1n)))
+				.where(Logic.eq(Type.base(next.k), Num.add(Type.base(k), 1n)))
 				.find({
 					child: next.child,
 					earlier,

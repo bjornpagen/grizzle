@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -75,7 +75,7 @@ const allowanceRead = query(Ledger)
 		const { child, n, package: pkg, path, stage } = v(Session, "session")
 		return r
 			.match(Session, { child, n, package: pkg, path, stage })
-			.where(r.eq(child, r.param("child", i)), r.eq(stage, r.param("stage", i)))
+			.where(Logic.eq(child, param("child", i)), Logic.eq(stage, param("stage", i)))
 			.find({ child, n, package: pkg, path })
 	})
 	.attach(

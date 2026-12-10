@@ -6,7 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { rowsRead } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -47,14 +47,14 @@ const holderJoined = query(AtKeys)
 	.rule((r) => {
 		const { k, x, y } = v(joined, "first")
 		return r
-			.match(Holder, { id: r.param("id", i), k })
+			.match(Holder, { id: param("id", i), k })
 			.match(joined, { k, x, y })
 			.find({ k, v: x })
 	})
 	.rule((r) => {
 		const { k, x, y } = v(joined, "second")
 		return r
-			.match(Holder, { id: r.param("id", i), k })
+			.match(Holder, { id: param("id", i), k })
 			.match(joined, { k, x, y })
 			.find({ k, v: y })
 	})

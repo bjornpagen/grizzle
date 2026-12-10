@@ -14,8 +14,9 @@ import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -139,7 +140,7 @@ const bottomOf = (floor: number) =>
 			.match(sittings, { child, stage })
 			.match(Session, { child, item, stage })
 			.match(Attempt, { child, item, at })
-			.where(r.ge(at, floor))
+			.where(Logic.ge(at, floor))
 			.find({ child, item, at: r.max(at) })
 	})
 
@@ -160,7 +161,7 @@ const aboveOf = (floor: number, below: ReturnType<typeof bottomOf>) =>
 			.match(Session, { child, item, stage })
 			.match(Attempt, { child, item, at })
 			.match(held, { child, item, at: latest })
-			.where(r.ge(at, floor), r.ge(at, 2))
+			.where(Logic.ge(at, floor), Logic.ge(at, 2))
 			.find({ child, item, at: r.max(at) })
 	})
 
@@ -168,8 +169,11 @@ const aboveOf = (floor: number, below: ReturnType<typeof bottomOf>) =>
 const stagesOf = (floor: number) =>
 	query(Ledger).rule((r) => {
 		const { item, stage } = v(Session, "staged")
-		const child = r.param("child", int4)
-		return r.match(Session, { child, item, stage }).where(r.ge(stage, floor)).find({ child, stage })
+		const child = param("child", int4)
+		return r
+			.match(Session, { child, item, stage })
+			.where(Logic.ge(stage, floor))
+			.find({ child, stage })
 	})
 
 /**
@@ -191,13 +195,13 @@ const programOf = (shape: Shape, copies: Copies) => {
 			return r
 				.match(chain, { child, item, at })
 				.match(Value, { child, item, at, v: x })
-				.where(r.ge(x, j))
+				.where(Logic.ge(x, j))
 				.find({ item, v: x })
 		})
 	return query(Ledger).rule((r) => {
 		const { a, b } = v(Pair, "pair")
-		const p = r.param("p", int4)
-		const q = r.param("q", int4)
+		const p = param("p", int4)
+		const q = param("q", int4)
 		const childOf = (j: number) => {
 			const second = j % 2 === 1
 			switch (shape.binding) {

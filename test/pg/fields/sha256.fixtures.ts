@@ -3,8 +3,9 @@
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Sha256, sha256, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { btreeMaxItemSize } from "#compiler/schema/representability.ts"
@@ -36,7 +37,7 @@ const programs = Object.freeze({
 		const { digest, path } = v(Media, "m")
 		return r
 			.match(Media, { digest, path })
-			.where(r.eq(digest, r.param("digest", sha256)))
+			.where(Logic.eq(digest, param("digest", sha256)))
 			.find({ path })
 	})
 })

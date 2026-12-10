@@ -1,4 +1,5 @@
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import {
 	type AnyRelation,
@@ -59,7 +60,7 @@ interface StaffingParams {
 const staffed = (selector: boolean) =>
 	contained(
 		on(
-			select(Assignment, (a) => (selector ? a.active : a.not(a.active))),
+			select(Assignment, (a) => (selector ? a.active : Logic.not(a.active))),
 			"worker"
 		),
 		on(Worker, "id")
@@ -68,14 +69,14 @@ const staffed = (selector: boolean) =>
 const issued = (selector: boolean) =>
 	contained(
 		on(
-			select(Badge, (b) => (selector ? b.issued : b.not(b.issued))),
+			select(Badge, (b) => (selector ? b.issued : Logic.not(b.issued))),
 			"desk"
 		),
 		on(Desk, "id")
 	)
 
 /**
- * Staffing: `contained(on(select(Assignment, (a) => a.eq(a.active, sel)), "worker"), on(Worker, "id"))`, and a second,
+ * Staffing: `contained(on(select(Assignment, (a) => Logic.eq(a.active, sel)), "worker"), on(Worker, "id"))`, and a second,
  * independent law of the same shape into a relation that is all key, `Badge` into `Desk`.
  */
 const staffingOf = (p: StaffingParams) => (name: string) =>
@@ -114,7 +115,7 @@ interface RotaParams {
 /** The shifts a status selects, by employee and week: the side the containment and the key both read. */
 const shiftWeeks = (status: ShiftStatus) =>
 	on(
-		select(Shift, (s) => s.eq(s.status, status)),
+		select(Shift, (s) => Logic.eq(s.status, status)),
 		"employee",
 		"week"
 	)
@@ -125,7 +126,7 @@ const oneShift = (status: ShiftStatus) => key(shiftWeeks(status))
 
 /**
  * Rota: a composite text and uuid projection selected by a closed handle, `contained(on(select(Shift, (s) =>
- * s.eq(s.status, st)), "employee", "week"), on(Sheet, "employee", "week"))`, whose projection is no key of Shift but,
+ * Logic.eq(s.status, st)), "employee", "week"), on(Sheet, "employee", "week"))`, whose projection is no key of Shift but,
  * keyed, one of its selected shifts, which shares the containment's generated columns.
  */
 const rotaOf = (p: RotaParams) => (name: string) =>
@@ -156,7 +157,7 @@ interface TreeParams {
 const nodeParent = (live: boolean) =>
 	contained(
 		on(
-			select(Node, (n) => (live ? n.live : n.not(n.live))),
+			select(Node, (n) => (live ? n.live : Logic.not(n.live))),
 			"parent"
 		),
 		on(Node, "id")
@@ -181,14 +182,14 @@ interface ReasonsParams {
 
 const offCycleLines = (selector: boolean) =>
 	on(
-		select(Line, (l) => (selector ? l.offCycle : l.not(l.offCycle))),
+		select(Line, (l) => (selector ? l.offCycle : Logic.not(l.offCycle))),
 		"id"
 	)
 /** A reason explains one line: the mirrors' child side is a candidate key of Reason, beside its id. */
 const reasonLine = on(Reason, "line")
 const reasonKey = key(reasonLine)
 
-/** Reasons: `mirrors(on(select(Line, (l) => l.eq(l.offCycle, sel)), "id"), on(Reason, "line"))`. */
+/** Reasons: `mirrors(on(select(Line, (l) => Logic.eq(l.offCycle, sel)), "id"), on(Reason, "line"))`. */
 const reasonsOf = (p: ReasonsParams) => (name: string) =>
 	schema(name, Rec.values(reasonsRelations), [
 		reasonKey,
@@ -216,14 +217,14 @@ interface BatchesParams {
 
 const urgentBatches = (selector: boolean) =>
 	on(
-		select(Batch, (b) => (selector ? b.urgent : b.not(b.urgent))),
+		select(Batch, (b) => (selector ? b.urgent : Logic.not(b.urgent))),
 		"id",
 		"tenant"
 	)
 const noteBatch = on(Note, "batch", "account")
 const noteKey = key(noteBatch)
 
-/** Batches: `mirrors(on(select(Batch, (b) => b.eq(b.urgent, sel)), "id", "tenant"), on(Note, "batch", "account"))`. */
+/** Batches: `mirrors(on(select(Batch, (b) => Logic.eq(b.urgent, sel)), "id", "tenant"), on(Note, "batch", "account"))`. */
 const batchesOf = (p: BatchesParams) => (name: string) =>
 	schema(name, Rec.values(batchesRelations), [
 		noteKey,
@@ -253,19 +254,19 @@ interface SignalsParams {
 
 /** The tickets of level 3, of English, of high priority, and of level 2 or more but not of low priority. */
 const levelTickets = on(
-	select(Ticket, (t) => t.eq(t.level, 3)),
+	select(Ticket, (t) => Logic.eq(t.level, 3)),
 	"id"
 )
 const englishTickets = on(
-	select(Ticket, (t) => t.eq(t.lang, "en")),
+	select(Ticket, (t) => Logic.eq(t.lang, "en")),
 	"id"
 )
 const urgentTickets = on(
-	select(Ticket, (t) => t.eq(t.priority, "high")),
+	select(Ticket, (t) => Logic.eq(t.priority, "high")),
 	"id"
 )
 const watchedTickets = on(
-	select(Ticket, (t) => t.and([t.ge(t.level, 2), t.ne(t.priority, "low")])),
+	select(Ticket, (t) => Logic.and([Logic.ge(t.level, 2), Logic.ne(t.priority, "low")])),
 	"id"
 )
 const escalationTicket = on(Escalation, "ticket")

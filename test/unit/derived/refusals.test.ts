@@ -34,6 +34,8 @@ import { Array as Arr, Effect, Option } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 
 import { assert, assertVariant, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { Logic } from "#compiler/public/compute.ts"
+import { param } from "#compiler/public/query.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { admitDerived } from "#compiler/schema/relation.ts"
@@ -189,11 +191,11 @@ export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDes
 						const column = Arr.headNonEmpty(nonEmpty(base.columns, "a column")).name
 						const parameterized = queryOver(gen.value).rule((r: RuleValue) => {
 							const vars = varsOver(base.value, "base")
-							const p = r.param(`p${mutation.parameter}`, Id)
-							const q = r.param(`q${mutation.parameter}`, Id)
+							const p = param(`p${mutation.parameter}`, Id)
+							const q = param(`q${mutation.parameter}`, Id)
 							return r
 								.match(base.value, { [column]: vars[column] })
-								.where(r.eq(p, q))
+								.where(Logic.eq(p, q))
 								.find({ [column]: vars[column] })
 						})
 						assert.throws(

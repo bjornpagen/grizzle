@@ -4,8 +4,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -55,7 +56,7 @@ const marked = query(Ledger).rule((r) => {
 const pairsRead = query(Ledger)
 	.rule((r) => {
 		const { child, stage } = v(Sitting, "sitting")
-		return r.match(Sitting, { sitting: r.param("sitting", i), child, stage }).find({ child, stage })
+		return r.match(Sitting, { sitting: param("sitting", i), child, stage }).find({ child, stage })
 	})
 	.attach(
 		"pairs",
@@ -68,7 +69,7 @@ const pairsRead = query(Ledger)
 					.match(ItemSession, { child: head.child, stage: head.stage, n })
 					.match(marked, { child: head.child, stage: head.stage, n, at, score })
 					.match(marked, { child: head.child, stage: head.stage, n: next, at, score: other })
-					.where(r.lt(n, next))
+					.where(Logic.lt(n, next))
 					.find({ n, at, next, score, other })
 			}),
 		"array"
@@ -209,7 +210,7 @@ const suspendedAfter = query(Suspensions).rule((r) => {
 	const { child, stage, k, at } = v(Suspension, "suspension")
 	return r
 		.match(Suspension, { child, stage, k, at })
-		.where(r.ge(at, r.param("instant", i)))
+		.where(Logic.ge(at, param("instant", i)))
 		.find({ child, stage, k })
 })
 

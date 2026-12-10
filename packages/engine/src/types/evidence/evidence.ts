@@ -246,7 +246,7 @@ type DeterminedBy<Need, Known> = Lost extends Need ? false : [Need] extends [Kno
 /**
  * What a filter states of the rule's variables whatever value it has, as the engine's filter does (logical/props.ts
  * filterDependencies): an equality between a variable and a value fixed per binding (an input, or a computation over
- * inputs alone) fixes the variable, `r.eq(account, r.param("account"))` as a match binding account to the parameter
+ * inputs alone) fixes the variable, `Logic.eq(account, param("account"))` as a match binding account to the parameter
  * would (Fixed); and one between two variables makes each determine the other (a Dep each way). A predicate records its
  * statements as a phantom (Stating); where collects them, a conjunction passes its conjuncts' on, and anything else
  * states nothing. The statements are carried contravariantly: a predicate that states more is the narrower type, so
@@ -274,7 +274,7 @@ interface ParentValue<out O> {
 	readonly parent: O
 }
 
-/** What r.eq(a, b) states: the variable side fixed when the other needs nothing determined, else two variables equal. */
+/** What Logic.eq(a, b) states: the variable side fixed when the other needs nothing determined, else two variables equal. */
 export type EqualityStates<A, B> = [Needs<B, never>] extends [never]
 	? FixedTo<OriginKey<A>, ValueOf<B>>
 	: [Needs<A, never>] extends [never]
@@ -283,7 +283,7 @@ export type EqualityStates<A, B> = [Needs<B, never>] extends [never]
 type FixedTo<K, V> = [K] extends [never] ? never : Fixed<K & string, V>
 
 /**
- * A variable, by origin key, whose values a filter restricts to Values: a roster term r.in or Logic.in holds to some of
+ * A variable, by origin key, whose values a filter restricts to Values: a roster term Logic.in or Logic.in holds to some of
  * its handles, as the engine's WHERE holds it, so the head that finds the variable finds those handles alone (FoundOf).
  */
 interface Restricted<out Key extends string, out Values> {
@@ -347,7 +347,7 @@ type StatesOfEach<X> =
 type FixedKeys<St> = St extends Fixed<infer K, unknown> ? K : never
 type EqualitiesOf<St> = St extends Dep<string, string> ? St : never
 /**
- * What a predicate states whatever value it has: over a union of predicates, `flag ? r.eq(a, p) : r.eq(b, q)`, only what
+ * What a predicate states whatever value it has: over a union of predicates, `flag ? Logic.eq(a, p) : Logic.eq(b, q)`, only what
  * every member states, since either may be the one that runs: a variable every member fixes, to the names they share or
  * to unknown, and an equality every member states.
  */
@@ -570,7 +570,7 @@ export type ProofsOf<Contained extends true, Reflexive extends boolean> = Proofs
 >
 
 /**
- * A filter that is one of several predicates, either of which may run, `flag ? r.eq(a, p) : r.eq(b, q)`: what each
+ * A filter that is one of several predicates, either of which may run, `flag ? Logic.eq(a, p) : Logic.eq(b, q)`: what each
  * reading states (Reading), beside what all of them state, which the rule's statements hold already (MustState).
  */
 export interface Split<out Readings> {
@@ -2056,7 +2056,7 @@ type HeadingFieldOf<R, G> = R extends { readonly heading: infer C }
  * one parent variable is read; every parent variable read has its origin in R, some one scope's fact holding each, as
  * reflexiveOne tries each scan the parent's columns were read from; and every filter is true when the child's fact is
  * the parent's own: a variable bound at field f, and a parent variable of origin R.f, both read the fact's f, so
- * `r.le(t.id, s.id)` holds and `r.lt(t.at, s.at)` fails. A scope's origins are fields of one fact (terms.ts
+ * `Logic.le(t.id, s.id)` holds and `Logic.lt(t.at, s.at)` fails. A scope's origins are fields of one fact (terms.ts
  * HeadOrigins), so every parent variable of origin R in that scope reads the one fact, and over a self-join parent each
  * scope proves its own fact's group, a field both facts hold, bound at its own field in each, read in either (HeldAt).
  */

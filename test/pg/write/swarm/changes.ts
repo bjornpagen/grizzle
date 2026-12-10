@@ -425,7 +425,7 @@ export const changeSetOf = (
 					kind: "query",
 					query: query(value).rule((r) => {
 						const row = v(read, "row")
-						const world = r.param(worldName, Id)
+						const world = param(worldName, Id)
 						const x = defined(row["v"], "the v of the relation a query reads")
 						const bound: Readonly<Record<string, typeof x | typeof world>> = {
 							[worldName]: world,

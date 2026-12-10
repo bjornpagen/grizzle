@@ -108,7 +108,9 @@ const checkOf = (asked: Asked) =>
 					return Bit.subset(Bit.singleton(r.at), row)
 				case "picked":
 					return Bit.subset(
-						Bit.singleton(Logic.cond(r.eq(r.flag, Flag.handle("a")), r.at, Position.handle("p2"))),
+						Bit.singleton(
+							Logic.cond(Logic.eq(r.flag, Flag.handle("a")), r.at, Position.handle("p2"))
+						),
 						row
 					)
 				case "handle":

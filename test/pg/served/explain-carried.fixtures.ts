@@ -3,7 +3,7 @@
 import { element } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -50,7 +50,7 @@ export const programsOf = (name: string) => {
 		query(base).rule((r) => {
 			const taken = r.relation("taken", { child: Attempt.fields.child, n: Attempt.fields.n })
 			const { child, n } = v(taken, "taken")
-			return r.match(taken, { child, n }).find({ child, n, score: r.param("score", int4) })
+			return r.match(taken, { child, n }).find({ child, n, score: param("score", int4) })
 		})
 	)
 	return {

@@ -6,9 +6,9 @@ import { checkQuery } from "#compiler/check/index.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { keyFieldNames } from "#compiler/ir/law.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { type Uuid, int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { Id } from "#test/support/ids.ts"
@@ -152,7 +152,7 @@ const walksBelow = (bound: number) =>
 				const { id } = v(V, "v")
 				return r
 					.match(V, { id })
-					.where(r.eq(id, r.param("start", Id)))
+					.where(Logic.eq(id, param("start", Id)))
 					.find({ node: id, hops: lit(0) })
 			}
 		],
@@ -164,7 +164,7 @@ const walksBelow = (bound: number) =>
 					.match(self, { node, hops })
 					.match(E, { from: node, to })
 					.match(V, { id: to })
-					.where(r.lt(hops, bound))
+					.where(Logic.lt(hops, bound))
 					.find({ node: to, hops: Num.add(hops, lit(1)) })
 			}
 		]
@@ -191,7 +191,7 @@ const rootArm = (r: NetRule) => {
 	const { id } = v(V, "v")
 	return r
 		.match(V, { id })
-		.where(r.eq(id, r.param("start", Id)))
+		.where(Logic.eq(id, param("start", Id)))
 		.find({ node: id })
 }
 
@@ -220,7 +220,7 @@ const Open = query(Net).recursive("Open", {
 			return r
 				.match(self, { node })
 				.match(E, { from: node, to })
-				.where(r.ne(to, r.param("avoid", Id)))
+				.where(Logic.ne(to, param("avoid", Id)))
 				.find({ node: to })
 		}
 	]
@@ -235,7 +235,7 @@ const countdownFrom = (seed: number) =>
 				const { id } = v(V, "v")
 				return r
 					.match(V, { id })
-					.where(r.eq(id, r.param("start", Id)))
+					.where(Logic.eq(id, param("start", Id)))
 					.find({ node: id, left: lit(seed) })
 			}
 		],
@@ -246,7 +246,7 @@ const countdownFrom = (seed: number) =>
 				return r
 					.match(self, { node, left })
 					.match(E, { from: node, to })
-					.where(r.gt(left, 0))
+					.where(Logic.gt(left, 0))
 					.find({ node: to, left: Num.sub(left, lit(1)) })
 			}
 		]
@@ -262,13 +262,13 @@ const Upstream = query(Net).recursive("Upstream", {
 	row: { node: Id },
 	base: [
 		(r) => {
-			const source = Reach.bind({ start: r.param("start", Id) })
+			const source = Reach.bind({ start: param("start", Id) })
 			const { node } = v(source, "source")
 			const { from } = v(E, "e")
 			return r
 				.match(source, { node })
 				.match(E, { from, to: node })
-				.where(r.eq(node, r.param("target", Id)))
+				.where(Logic.eq(node, param("target", Id)))
 				.find({ node: from })
 		}
 	],
@@ -293,7 +293,7 @@ const Pairs = query(Net).recursive("Pairs", {
 			const { b } = v(self, "self")
 			const { from } = v(E, "e")
 			return r
-				.match(self, { a: r.param("start", Id), b })
+				.match(self, { a: param("start", Id), b })
 				.match(E, { from, to: b })
 				.find({ a: from, b })
 		}

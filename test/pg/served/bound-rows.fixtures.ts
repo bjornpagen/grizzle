@@ -14,8 +14,9 @@ import { Array as Arr, Effect, Order } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { context, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -122,8 +123,8 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 			return r
 				.match(scorers, { scorer })
 				.match(Awaiting, { child, n })
-				.where(r.eq(child, r.param("child", int4)))
-				.find({ child, n, scorer, score: r.param("score", int4) })
+				.where(Logic.eq(child, param("child", int4)))
+				.find({ child, n, scorer, score: param("score", int4) })
 		})
 	)
 	const settled = ChangeSet.empty(delivery).insert(
@@ -135,7 +136,7 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 			return r
 				.match(scorers, { scorer })
 				.match(Scored, { child, n, scorer })
-				.where(r.eq(child, r.param("child", int4)))
+				.where(Logic.eq(child, param("child", int4)))
 				.find({ child, n })
 		})
 	)
@@ -145,7 +146,7 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 			const { child, n } = v(Scored, "scored")
 			return r
 				.match(Scored, { child, n })
-				.where(r.eq(child, r.param("child", int4)))
+				.where(Logic.eq(child, param("child", int4)))
 				.find({ child, n })
 		})
 	)
@@ -159,14 +160,14 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 				return r
 					.match(scorers, { scorer })
 					.match(Scored, { child, n, scorer })
-					.where(r.eq(child, r.param("child", int4)))
+					.where(Logic.eq(child, param("child", int4)))
 					.find({ child, n })
 			})
 			.rule((r) => {
 				const { child, n } = v(Scored, "scoredAll")
 				return r
 					.match(Scored, { child, n })
-					.where(r.eq(child, r.param("child", int4)))
+					.where(Logic.eq(child, param("child", int4)))
 					.find({ child, n })
 			})
 	)
@@ -194,7 +195,7 @@ const appOf = (installed: ReturnType<typeof levelsOf>["installed"]) => {
 		const { child, key } = v(Stage, "own")
 		return r
 			.match(Stage, { child, key })
-			.where(r.eq(child, r.param("child", int4)))
+			.where(Logic.eq(child, param("child", int4)))
 			.find({ child, stage: key })
 	})
 	const admittedScorer = query(installed).rule((r) => {
@@ -218,7 +219,7 @@ const programsOf = (name: string) => {
 				TestMoment,
 				query(installed).rule((r) => {
 					const open = ledger.openVisit.bind({
-						sittings: app.appSittings.bind({ child: r.param("child", int4) })
+						sittings: app.appSittings.bind({ child: param("child", int4) })
 					})
 					const { child, stage } = v(open, "suspending")
 					return r.match(open, { child, stage }).find({ child, stage })
@@ -228,7 +229,7 @@ const programsOf = (name: string) => {
 				TestSuspension,
 				query(installed).rule((r) => {
 					const open = ledger.openVisit.bind({
-						sittings: app.appSittings.bind({ child: r.param("child", int4) })
+						sittings: app.appSittings.bind({ child: param("child", int4) })
 					})
 					const { child, stage, k } = v(open, "suspended")
 					return r.match(open, { child, stage, k }).find({ child, stage, k })
@@ -239,7 +240,7 @@ const programsOf = (name: string) => {
 		/** The open visits of the child's own sittings, read through the import's bind. */
 		openBound: query(installed).rule((r) => {
 			const open = ledger.openVisit.bind({
-				sittings: app.appSittings.bind({ child: r.param("child", int4) })
+				sittings: app.appSittings.bind({ child: param("child", int4) })
 			})
 			const { child, stage, k } = v(open, "open")
 			return r.match(open, { child, stage, k }).find({ child, stage, k })
@@ -257,7 +258,7 @@ const programsOf = (name: string) => {
 			ChangeSet.empty(installed).insert(
 				Stage,
 				query(installed).rule((r) =>
-					r.find({ child: r.param("child", int4), key: r.param("decided", int4) })
+					r.find({ child: param("child", int4), key: param("decided", int4) })
 				)
 			),
 			ledger.takeTest.bind({ taken: app.appSittings })

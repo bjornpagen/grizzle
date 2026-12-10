@@ -7,8 +7,9 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import type { NodeOf, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 
 /** An attempt of a child at its item `n`, at its instant: the parent rows. */
@@ -23,8 +24,8 @@ export const ParentBinds = schema("ParentBinds", [Attempt, Mark], [])
 const marksOf = query(ParentBinds).rule((r) => {
 	const { n, mark } = v(Mark, "marked")
 	return r
-		.match(Mark, { child: r.param("c", Mark.fields.child), n, mark })
-		.find({ child: r.param("c", Mark.fields.child), n, mark })
+		.match(Mark, { child: param("c", Mark.fields.child), n, mark })
+		.find({ child: param("c", Mark.fields.child), n, mark })
 })
 
 /** The child its parameter `c` names wherever it attempted an item: a relation of sittings, as edullm's sittingOf. */
@@ -32,7 +33,7 @@ const sittingOf = query(ParentBinds).rule((r) => {
 	const { child } = v(Attempt, "sitting")
 	return r
 		.match(Attempt, { child })
-		.where(r.eq(child, r.param("c", Attempt.fields.child)))
+		.where(Logic.eq(child, param("c", Attempt.fields.child)))
 		.find({ child })
 })
 

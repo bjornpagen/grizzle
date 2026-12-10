@@ -43,11 +43,11 @@ const schemaOf = (c: Case) => {
 	const low = query(Base)
 		.rule((r) => {
 			const { package: unit, g, w } = v(U, "u")
-			return r.match(U, { package: unit, g, w }).where(r.le(w, 5)).find({ package: unit, g, w })
+			return r.match(U, { package: unit, g, w }).where(Logic.le(w, 5)).find({ package: unit, g, w })
 		})
 		.rule((r) => {
 			const { package: unit, g, w } = v(U, "u")
-			return r.match(U, { package: unit, g, w }).where(r.gt(w, 9)).find({ package: unit, g, w })
+			return r.match(U, { package: unit, g, w }).where(Logic.gt(w, 9)).find({ package: unit, g, w })
 		})
 	const D = derived(
 		"D",

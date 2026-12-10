@@ -164,7 +164,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
 - **Where a domain's value comes from.** A fact's field, a parameter's argument, a closed relation's row, a typed
   constant (`Type.literal(Cents, toCents(5n))`), a conditional's other arm and a variant arm's field are values of the
   host type: a plain `bigint`, or another domain's value, is a type error there. A value compared with a domain's
-  term, in a filter, a comparison or a selection, is its base's, `r.ge(cents, 0n)`, since a comparison makes no value.
+  term, in a filter, a comparison or a selection, is its base's, `Logic.ge(cents, 0n)`, since a comparison makes no value.
 - **The database makes a domain's values under its key.** Every place a value of a domain is made from values of
   other types takes the key after its own arguments, as `mintOf` takes it on the host: a cast,
   `Type.cast(Num.add(a, b), Cents, centsKey)`; a field grizzle fills, `drawn(TestNumber, testNumberKey)` and
@@ -421,7 +421,7 @@ const QtiValue = g.variant(
 		pair: { least: Identifier, greatest: Identifier },
 		string: { value: Prose }
 	},
-	{ pair: (a) => a.le(a.least, a.greatest) }
+	{ pair: (a) => Logic.le(a.least, a.greatest) }
 )
 const Single = g.relation.generated(
 	"Single",
@@ -525,7 +525,7 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
 - **A sum of relations is no variant.** A variant's arms are values of one column. Where an arm's data is a relation
   of its own, one other relations refer to by its key, the sum is of relations: keep the tag a field of the header, and
   mirror each arm relation with the header's rows of its handle or handles, `mirrors(on(Arm, ...key),
-  on(select(Header, (h) => h.eq(h.tag, "arm")), ...key))`, or `h.in(h.tag, ["a", "b"])` for an arm two handles share,
+  on(select(Header, (h) => Logic.eq(h.tag, "arm")), ...key))`, or `Logic.in(h.tag, ["a", "b"])` for an arm two handles share,
   one statement per arm relation. Its two containments state exactly one arm row per header of those handles and none
   of another, since the header's tag holds one value per key. A query reads an arm under the headers of its handle:
   the parent matches the header with its tag fixed to the handle, `r.match(Header, { tag: "arm", ... })`, and attaches
@@ -647,8 +647,8 @@ export const BoxOffice = g.schema(
 		g.contained(g.on(Run, "stage"), g.on(Stage, "name")),
 		g.contained(g.on(Run, "show"), g.on(Show, "id")),
 		g.key(g.on(Ticket, "show", "holder")),
-		g.check("SomeSeats", Show, (s) => s.ge(s.seats, 1n)),
-		g.check("NoOversell", Show, (s) => s.le(s.tickets, s.seats)),
+		g.check("SomeSeats", Show, (s) => Logic.ge(s.seats, 1n)),
+		g.check("NoOversell", Show, (s) => Logic.le(s.tickets, s.seats)),
 		g.unit("Show", { id: ShowCode }),
 		g.mutable(Show)
 	]
@@ -668,7 +668,7 @@ key, so two runs on one stage never share a night.
 | Foreign key    | `contained(on(Ticket, "show"), on(Show, "id"))`                           | every ticket's `show` is a show's `id`                                        |
 | Both ways      | `mirrors(on(A, "x"), on(B, "y"))`                                         | `contained(a, b)` and `contained(b, a)`, the two rules it stands for          |
 | Coverage       | `contained` between two `range` fields                                    | the target's ranges cover each source range                                   |
-| Row check      | `check("SomeSeats", Show, (s) => s.ge(s.seats, 1n))`                         | the condition holds on every row                                              |
+| Row check      | `check("SomeSeats", Show, (s) => Logic.ge(s.seats, 1n))`                         | the condition holds on every row                                              |
 | Counted family | `counted(on(Ticket, "show"), fin(Show, "tickets"))`                       | each show's `tickets` is the number of tickets that name it                   |
 | Ordered family | `ordered(on(Line, "order", "at"), fin(Order, "n"))`                       | each order's lines hold `at` exactly 0 … n − 1                                |
 | Tree           | `tree(Node, "parent", "at", "children")`                                  | Node keyed (doc, start): each `doc`'s rows one tree, `[start, end)` each row's pre-order interval |
@@ -691,7 +691,7 @@ A rule pairs its sides' terms in order. A side is `on(source, ...terms)`.
   is not. A containment's target holds a key of its table whose selection's conditions are all the target's, its terms
   among the target's terms, or among its terms and the fields the target fixes. A target's selection fixes a field
   beyond its terms by one condition, outside the key's selection, that equates the field to a value or to one of the
-  target's terms: `contained(on(A, "id"), on(select(B, (b) => b.and([b.eq(b.kind, "x"), b.eq(b.root, b.id)])), "id"))`
+  target's terms: `contained(on(A, "id"), on(select(B, (b) => Logic.and([Logic.eq(b.kind, "x"), Logic.eq(b.root, b.id)])), "id"))`
   holds where every A's id is a B of kind `"x"` that is its own root, and B's primary key `id` keys the target. A
   target no key holds is refused when the schema compiles.
 - **Generic helpers.** A rule may be written in a helper generic over the tables it reads,
@@ -718,7 +718,7 @@ export const Place = g.relation(
 )
 
 /** The places whose holder has not been called yet. */
-const waiting = g.select(Place, (p) => p.not(p.called))
+const waiting = g.select(Place, (p) => Logic.not(p.called))
 
 export const Waitlist = g.schema.extend(
 	[BoxOffice],
@@ -828,7 +828,7 @@ export const TypedHref = g.derived(
 )
 
 /** The typed hrefs of items. */
-const items = g.select(TypedHref, (t) => t.eq(t.type, "item"))
+const items = g.select(TypedHref, (t) => Logic.eq(t.type, "item"))
 
 export const ContentPackage = g.schema.extend(
 	[Content],
@@ -836,7 +836,7 @@ export const ContentPackage = g.schema.extend(
 	[TypedHref],
 	[
 		g.check("ItemsInside", TypedHref, (t) =>
-			t.not(t.and([t.eq(t.type, "item"), t.not(t.internal)]))
+			Logic.not(Logic.and([Logic.eq(t.type, "item"), Logic.not(t.internal)]))
 		),
 		g.contained(g.on(items, "path"), g.on(PackageFile, "path")),
 		g.contained(
@@ -854,7 +854,7 @@ and no write keeps one in step: `derived(name, query)` stores nothing, and a que
 definition too.
 
 - **What a side's query may be.** Matches, `where` conditions and the head's fields: joins, selections, projections
-  and semijoins, a union of such rules, and negations. `r.not(Q, …)`, alone or inside `r.and([...])`, negates a table, a
+  and semijoins, a union of such rules, and negations. `r.not(Q, …)`, alone or inside `Logic.and([...])`, negates a table, a
   query of such rules or a derived relation whose query is one, which may negate in turn, so a rule can read "the rows
   of R with no S", "the rows of R that no join of S and U names" and "the sittings no ending and no standing
   invalidation names", an invalidation standing where no reinstatement names it. A negation of a union negates each of
@@ -892,8 +892,8 @@ definition too.
   refuses it ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)).
 - **An order across relations is a row check over their join.** A sitting's visits lie after its start and, once it
   has one, before its end: `AfterStart` derives each visit beside its sitting's start, `check("VisitAfterStart",
-  AfterStart, (s) => s.ge(Range.lower(s.during), s.at))`, and `BeforeEnd` each visit beside its end, its
-  check `s.le(Range.upper(s.during), s.at)`. A sitting with no end has no fact of `BeforeEnd`, so its end
+  AfterStart, (s) => Logic.ge(Range.lower(s.during), s.at))`, and `BeforeEnd` each visit beside its end, its
+  check `Logic.le(Range.upper(s.during), s.at)`. A sitting with no end has no fact of `BeforeEnd`, so its end
   bound asks nothing of it: an open interval is the absence of its end, never a range unbounded above, and every range
   stays bounded and non-empty. The judge holds each bound at COMMIT, whether the transaction writes a visit, a start or
   an end, and the host judges a row of either as PostgreSQL does (`rowEvaluator`).
@@ -1111,7 +1111,7 @@ ever wrapped. pred reads a natural alone.
   key `(doc, start)` is the document order: a document in order is one scan of it, and a row's descendants, its tree's
   rows whose `start` lies in its interval, one range scan, with no recursion. A fold over the tree steps on
   `on(T, "doc", "parent", …)` and ends on `on(T, "doc", "start", …)`; a copy down the tree is
-  `contained(on(select(T, (t) => t.gt(t.start, 0n)), "doc", "parent", "x"), on(T, "doc", "start", "y"))`, `x`
+  `contained(on(select(T, (t) => Logic.gt(t.start, 0n)), "doc", "parent", "x"), on(T, "doc", "start", "y"))`, `x`
   accumulated: the root, which has no parent, holds `x`'s start.
 - **A chain is a fold whose step is a field.** A copy may read a field that reads the copy back through its row, a
   generated field over it: `was` accumulated from the predecessor's `state` along
@@ -1853,7 +1853,7 @@ export const Docs = g.schema("Docs", [Doc, Line, folded, shifted], [])
 
 const linesOf = g.query(Docs).rule((r) => {
 	const { pos, txt } = g.v(Line, "line")
-	return r.match(Line, { doc: r.param("doc", DocSlug), pos, txt }).find({ pos, txt })
+	return r.match(Line, { doc: param("doc", DocSlug), pos, txt }).find({ pos, txt })
 })
 
 /** Every document's lines, shifted by its own shift, each beside its word folded again. */
@@ -1894,7 +1894,7 @@ export const Words = g.schema("Words", [Line, Short, Long, parted], [])
 
 const wordsOf = g.query(Words).rule((r) => {
 	const { pos, txt } = g.v(Line, "line")
-	return r.match(Line, { doc: r.param("doc", DocSlug), pos, txt }).find({ pos, txt })
+	return r.match(Line, { doc: param("doc", DocSlug), pos, txt }).find({ pos, txt })
 })
 
 /** A document's lines, each filed under its word's length. */
@@ -1902,7 +1902,7 @@ export const file = g.ChangeSet.empty(Words)
 	.insert(
 		Short,
 		g.query(Words).rule((r) => {
-			const doc = r.param("doc", DocSlug)
+			const doc = param("doc", DocSlug)
 			const { short } = g.Fn.row(parted, { program: wordsOf.bind({ doc }) })
 			const { pos, txt } = g.v(short, "short")
 			return r.match(short, { pos, txt }).find({ doc, pos, txt })
@@ -1911,7 +1911,7 @@ export const file = g.ChangeSet.empty(Words)
 	.insert(
 		Long,
 		g.query(Words).rule((r) => {
-			const doc = r.param("doc", DocSlug)
+			const doc = param("doc", DocSlug)
 			const { long } = g.Fn.row(parted, { program: wordsOf.bind({ doc }) })
 			const { pos, txt } = g.v(long, "long")
 			return r.match(long, { pos, txt }).find({ doc, pos, txt })
@@ -2090,7 +2090,7 @@ or into a target no write changes); a lower side read by a pred or a range term,
   relation parameter, `r.relation("sittings", heading)`, is bound to a query of a level above it, so the higher level's
   guard runs inside the lower level's write, in its transaction, with no read by the host before it. In a rule over the
   higher level,
-  `openVisit.bind({ sittings: appSittings.bind({ child: r.param("child", LearnerId) }) })` binds an import's parameter
+  `openVisit.bind({ sittings: appSittings.bind({ child: param("child", LearnerId) }) })` binds an import's parameter
   to a bound query, which is bound first as a match's is; and `suspendTest.bind({ sittings: appSittings })` binds a
   ChangeSet's, an input of the call read once before the first stratum of the ChangeSet it is bound on by every member
   and read-back of it that uses it ([Writes](reads-and-writes.md#writes)): bound on the whole call, as metis binds the item its assignment
@@ -2106,7 +2106,7 @@ or into a target no write changes); a lower side read by a pred or a range term,
 - **The empty level is below every root.** `schema.empty` is the level of no relation and no rule, below every root: a
   query over it is a query over every schema and every role, which holds it whole whatever it holds: every level's
   reader of queries admits it beside its own, so no level's levels grow by it. A read of no relation, a row of its parameters and
-  constants alone, is written over it, `query(schema.empty).rule((r) => r.find({ at: r.param("at", int8) }))`, and
+  constants alone, is written over it, `query(schema.empty).rule((r) => r.find({ at: param("at", int8) }))`, and
   runs on every role, so the role serving it holds nothing for it: den's role serves a schedule's input derived from
   its key so while holding nothing of the app's. It installs nothing and names no migrations directory. A level that
   declares nothing over a base is no empty level: it holds the base's relations, and a role runs a program over it only

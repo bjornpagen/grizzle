@@ -26,7 +26,7 @@ const boxCases: ReadonlyArray<TermOfCase> = [
 	{
 		what: "a function over a term reading its caller's parameters, P its type parameter",
 		statement:
-			'query(S).rule((r) => { const add = <P>(t: TermOf<typeof int8, P, unknown>) => Num.add(t, 1n); return r.find({ x: add(r.param("p", int8)) }) })',
+			'query(S).rule((r) => { const add = <P>(t: TermOf<typeof int8, P, unknown>) => Num.add(t, 1n); return r.find({ x: add(param("p", int8)) }) })',
 		verdict: admitted
 	},
 	{
@@ -38,7 +38,7 @@ const boxCases: ReadonlyArray<TermOfCase> = [
 	{
 		what: "a function over a term reading no parameter, P unknown, called with a parameter",
 		statement:
-			'query(S).rule((r) => { const add = (t: TermOf<typeof int8, unknown, unknown>) => Num.add(t, 1n); return r.find({ x: add(r.param("p", int8)) }) })',
+			'query(S).rule((r) => { const add = (t: TermOf<typeof int8, unknown, unknown>) => Num.add(t, 1n); return r.find({ x: add(param("p", int8)) }) })',
 		verdict: refused
 	},
 	{

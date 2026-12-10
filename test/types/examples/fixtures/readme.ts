@@ -166,7 +166,7 @@ export const openTasks = g.query(Tracker).rule((r) => {
 	const { project, number, title } = g.v(Task, "task")
 	return r
 		.match(Task, { project, number, title, done: false })
-		.where(r.eq(project, r.param("project", ProjectKey)))
+		.where(g.Logic.eq(project, g.param("project", ProjectKey)))
 		.find({ number, title })
 })
 
@@ -267,7 +267,7 @@ const subtree = g.query(Drive).recursive("Subtree", {
 			const { id } = g.v(Folder, "folder")
 			return r
 				.match(Folder, { id })
-				.where(r.eq(id, r.param("root", FolderId)))
+				.where(g.Logic.eq(id, g.param("root", FolderId)))
 				.find({ folder: id })
 		}
 	],
@@ -285,7 +285,7 @@ const subtree = g.query(Drive).recursive("Subtree", {
 
 /** Bytes per folder under a root. */
 export const folderSizes = g.query(Drive).rule((r) => {
-	const tree = subtree.bind({ root: r.param("root", FolderId) })
+	const tree = subtree.bind({ root: g.param("root", FolderId) })
 	const { folder } = g.v(tree, "tree")
 	const { name, bytes } = g.v(File, "file")
 	return r
@@ -383,7 +383,7 @@ export const Credits = g.schema(
 	[
 		grantDebits,
 		g.fold(grantDebits, g.Monoid.sum, g.on(Debit, "grant", "amount"), g.on(Grant, "id", "spent")),
-		g.check("WithinGrant", Grant, (g1) => g1.le(g1.spent, g1.amount)),
+		g.check("WithinGrant", Grant, (g1) => g.Logic.le(g1.spent, g1.amount)),
 		g.unit("Grant", { id: PaymentId }),
 		g.mutable(Grant)
 	]
@@ -427,7 +427,7 @@ export const Books = g.schema(
 			g.on(Posting, "entry", "amount"),
 			g.on(Entry, "id", "total")
 		),
-		g.check("Balanced", Entry, (e) => e.eq(e.total, 0n))
+		g.check("Balanced", Entry, (e) => g.Logic.eq(e.total, 0n))
 	]
 )
 
@@ -469,7 +469,7 @@ export const invoice = g.query(Invoices).rule((r) => {
 	const { id, state } = g.v(Invoice, "invoice")
 	return r
 		.match(Invoice, { id, state })
-		.where(r.eq(id, r.param("id", InvoiceId)))
+		.where(g.Logic.eq(id, g.param("id", InvoiceId)))
 		.find({ id, state })
 })
 
@@ -478,10 +478,10 @@ export const pay = g.ChangeSet.empty(Invoices).put(
 	Invoice,
 	g.query(Invoices).rule((r) => {
 		const { org } = g.v(Invoice, "invoice")
-		return r.match(Invoice, { id: r.param("invoice", InvoiceId), org, status: "open" }).find({
-			id: r.param("invoice", InvoiceId),
+		return r.match(Invoice, { id: g.param("invoice", InvoiceId), org, status: "open" }).find({
+			id: g.param("invoice", InvoiceId),
 			org,
-			state: InvoiceState.make("paid", { charge: r.param("charge", ChargeId) })
+			state: InvoiceState.make("paid", { charge: g.param("charge", ChargeId) })
 		})
 	})
 )
@@ -494,10 +494,12 @@ g.query(Invoices)
 	// @ts-expect-error -- refusal: a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles
 	.orderBy(["status", "asc"])
 
-g.check("PaidOrLater", Invoice, (i) =>
-	// @ts-expect-error -- refusal: a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles
-	i.ge(i.status, "paid")
-)
+/** A check ordering an unordered roster's handles, which Logic refuses as it builds the comparison. */
+export const paidOrLater = () =>
+	g.check("PaidOrLater", Invoice, (i) =>
+		// @ts-expect-error -- refusal: a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles
+		g.Logic.ge(i.status, "paid")
+	)
 
 export const Cashier = g.role(Invoices, "cashier", g.wholeEntriesOf(Invoices), {
 	writes: { Invoice: "write" },
@@ -533,7 +535,7 @@ export const Auth = g.schema("Auth", [SignIn, ApiKey], [g.key(g.on(ApiKey, "dige
 
 export const signIn = g.ChangeSet.empty(Auth).insert(
 	SignIn,
-	g.query(Auth).rule((r) => r.find({ user: r.param("user", UserId) }))
+	g.query(Auth).rule((r) => r.find({ user: g.param("user", UserId) }))
 )
 
 export const Gate = g.role(Auth, "gate", g.wholeEntriesOf(Auth), {
@@ -601,7 +603,7 @@ export const callLog = g
 	.rule((r) => {
 		const { id, model, at, cost } = g.v(Call, "call")
 		return r
-			.match(Call, { id, workspace: r.param("workspace", Workspace), model, at, cost })
+			.match(Call, { id, workspace: g.param("workspace", Workspace), model, at, cost })
 			.find({ id, model, at, cost })
 	})
 	.orderBy(["at", "desc"])
@@ -621,7 +623,7 @@ export const Reporting = g.schema.extend([Usage], "Reporting", [ModelSpend], [])
 export const spendByModel = g.query(Reporting).rule((r) => {
 	const { model, calls, spend } = g.v(ModelSpend, "row")
 	return r
-		.match(ModelSpend, { workspace: r.param("workspace", Workspace), model, calls, spend })
+		.match(ModelSpend, { workspace: g.param("workspace", Workspace), model, calls, spend })
 		.find({ model, calls, spend })
 })
 
@@ -662,7 +664,7 @@ export const myCourses = g.query(School).rule((r) => {
 	const { course } = g.v(Enrollment, "enrollment")
 	const { title } = g.v(Course, "c")
 	return r
-		.match(Enrollment, { student: r.param("student", UserId), course })
+		.match(Enrollment, { student: g.param("student", UserId), course })
 		.match(Course, { slug: course, title })
 		.find({ course, title })
 })

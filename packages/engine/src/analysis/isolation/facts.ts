@@ -98,7 +98,7 @@ export interface FamilyGroup {
  * holds a value, the row's field holds that value; it holds none (NULL) only where φ fails, and no term of the
  * language is NULL, so a read that binds the column to a value the call holds binds the field to it too. Where it holds
  * a value φ holds, so the row holds each field a conjunct of φ equates with a constant at that constant (`pins`): a
- * selected side's `select(R, (r) => r.eq(r.series, "test"))` holds `series` at `'test'` in every row it keys. Where
+ * selected side's `select(R, (r) => Logic.eq(r.series, "test"))` holds `series` at `'test'` in every row it keys. Where
  * every conjunct of φ is such an equation (`pinned`), the converse holds too: a row holding each pinned field at its
  * constant and `field` at a value holds the column at that value, so a read binding them reads the rows at the column
  * (program/isolation/extract.ts lawColumnsBound).

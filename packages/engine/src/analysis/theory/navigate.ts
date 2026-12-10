@@ -201,8 +201,8 @@ const originOf = (
 }
 
 /**
- * The type column `column` of `source` holds (analysis/theory/columns.ts QueryColumns): a relation's field, a delta's
- * or a relation parameter's relation's, off the schema; an imported query's or a step's column at the variable a rule of
+ * The type column `column` of `source` holds (analysis/theory/columns.ts QueryColumns): a relation's field or a
+ * delta's relation's, off the schema; an imported query's or a step's column at the variable a rule of
  * it delivers there, by the column a match of that rule binds the variable at, so a column the schema types takes no
  * check; else as the checker types the query's heading, once for its identity (QueryColumns `type`), undefined where
  * that check refuses the query read apart. Undefined for any other source.
@@ -216,8 +216,6 @@ const sourceType = (
 		case "relation":
 			return columns.field(source.name, column)
 		case "delta":
-			return columns.field(source.relation, column)
-		case "paramOf":
 			return columns.field(source.relation, column)
 		case "query":
 		case "step": {
@@ -1090,7 +1088,6 @@ class Navigator {
 				)
 			case "step":
 			case "param":
-			case "paramOf":
 			case "call":
 			case "callField":
 			case "arm":
@@ -1359,7 +1356,7 @@ class Navigator {
 	 * import binds is defined by the equation `#inline` states of it (Flat `equations`), the import's own head term for
 	 * its column, of the column's type, so the variable keeps its type wherever it stands; any other equality of it
 	 * stays a condition of that term. Defined by the first equality of it instead, one with a term of another refinement
-	 * of the column's base carrier, `r.eq(stage, Type.base(number))`, or the value a reader restricted the import to
+	 * of the column's base carrier, `Logic.eq(stage, Type.base(number))`, or the value a reader restricted the import to
 	 * (`boundInside`), it took that term's type, and a read of the import delivered its column at the base where it
 	 * states the domain: metis's judge of a first budget met the timing limits' stage as a bigint at TestBudget's step,
 	 * refused as operands of two types. A variable no inlined import binds, one a probe's region or another condition
@@ -1928,7 +1925,6 @@ class Navigator {
 			}
 			case "step":
 			case "param":
-			case "paramOf":
 			case "call":
 			case "callField":
 			case "arm":
@@ -2149,7 +2145,7 @@ const navigatedRule = (
 	const fixed = fixedTerms(rule)
 	const navigator = new Navigator(loc, columns, sharing, interned)
 	/**
-	 * The variables the call's own rows bind, a relation input's match (`param`, `paramOf`): values the rule holds as it
+	 * The variables the call's own rows bind, a relation input's match (`param`): values the rule holds as it
 	 * holds its parameters, at which every import the rule reads apart is restricted (`restrictedApart`), its chain
 	 * starting where those rows bind it, once for each set of its columns they bind (Navigation `navigated`). No import
 	 * binds them, so no two imports are correlated to each other. Navigated from no value, an import that joins, read
@@ -2158,9 +2154,7 @@ const navigatedRule = (
 	 */
 	const inputs = new Set(
 		rule.matches.flatMap((m) =>
-			m.source.kind === "param" || m.source.kind === "paramOf"
-				? Object.values(m.bindings).flatMap((e) => [...readsOf(e)])
-				: []
+			m.source.kind === "param" ? Object.values(m.bindings).flatMap((e) => [...readsOf(e)]) : []
 		)
 	)
 	/** The variables the matches bind that navigation reads where they stand, never apart as a chain. */

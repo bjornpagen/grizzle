@@ -15,6 +15,7 @@ import { isReviewerRecheck, readMeta } from "#compiler/deploy/render/folder.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -103,8 +104,8 @@ const familyOf = (name: string) => {
 		`${name}_top`,
 		[Childless, Capped, Toys],
 		[
-			check("Childless_none", Childless, (d) => d.lt(d.p, 0)),
-			check("Capped_within", Capped, (d) => d.le(d.c, d.cap))
+			check("Childless_none", Childless, (d) => Logic.lt(d.p, 0)),
+			check("Capped_within", Capped, (d) => Logic.le(d.c, d.cap))
 		]
 	)
 	return { Parent, Toys, Top }
@@ -137,7 +138,7 @@ const notedOf = (
 		"Stacked",
 		query(Marking).rule((r) => {
 			const { g, p, t, cap } = v(family.Toys, "toy")
-			return r.match(family.Toys, { g, p, t, cap }).where(r.ge(cap, 1)).find({ g, p, t, cap })
+			return r.match(family.Toys, { g, p, t, cap }).where(Logic.ge(cap, 1)).find({ g, p, t, cap })
 		})
 	)
 	const Note: AnyRelation =
@@ -150,7 +151,7 @@ const notedOf = (
 		[Marking],
 		`${name}_marks`,
 		change === "stacked" ? [Marked, Stacked] : [Marked],
-		[check("Marked_low", Marked, (d) => d.ge(d.mark, 1))]
+		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1))]
 	)
 	return {
 		schema: schema.extend(
@@ -179,7 +180,7 @@ const markedOf = (name: string, family: ReturnType<typeof familyOf>): Version =>
 		[Marking],
 		`${name}_marks`,
 		[Marked],
-		[check("Marked_low", Marked, (d) => d.ge(d.mark, 1n))]
+		[check("Marked_low", Marked, (d) => Logic.ge(d.mark, 1n))]
 	)
 	return {
 		schema: schema.extend([Marks], `${name}_note`, [Note], [unit("Noted", { n: int4 })]),

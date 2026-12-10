@@ -5,7 +5,7 @@ import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Effect, Option } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { Registration } from "#test/support/live/system.ts"
@@ -51,14 +51,14 @@ export const notebook = (name: string) => {
 		{
 			tagged: query(base).rule((r) => {
 				const { id } = v(Note, "note")
-				return r.match(Note, { id, tag: r.param("tag", Text) }).find({ id })
+				return r.match(Note, { id, tag: param("tag", Text) }).find({ id })
 			}),
 			all: query(base).rule((r) => {
 				const { id, tag } = v(Note, "note")
 				return r.match(Note, { id, tag }).find({ id, tag })
 			}),
 			[probeAtMember]: query(base).rule((r) => {
-				const id = r.param("id", int4)
+				const id = param("id", int4)
 				return r.match(Probe, { id }).find({ id })
 			}),
 			add: ChangeSet.empty(base).insert(Note, [])

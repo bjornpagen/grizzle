@@ -86,7 +86,12 @@ const schemaOf = (c: Case) => {
 				})
 		})
 	)
-	return schema.extend([base], "derived_keys_1", [S], [check("Placed", S, (s) => s.ge(s.child, 0))])
+	return schema.extend(
+		[base],
+		"derived_keys_1",
+		[S],
+		[check("Placed", S, (s) => Logic.ge(s.child, 0))]
+	)
 }
 
 /** S's minimal keys, each with its fields sorted. */

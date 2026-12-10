@@ -25,7 +25,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { generated, natural, variant } from "#compiler/public/fields.ts"
-import { query, v as variable } from "#compiler/public/query.ts"
+import { param, query, v as variable } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -151,7 +151,7 @@ const nfcSchemaOf = (name: string) => {
 		copy: ChangeSet.empty(level).insert(
 			Doc,
 			query(level).rule((r) => {
-				const id = r.param("id", natural)
+				const id = param("id", natural)
 				const { code, a, b } = variable(Src, "s")
 				return r
 					.match(Src, { id, code, a, b })

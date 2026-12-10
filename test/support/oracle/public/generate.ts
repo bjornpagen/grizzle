@@ -143,7 +143,7 @@ import { pickFrom, pickGen, pickIndex, pickOf } from "#test/support/pick.ts"
  *
  * A head holds scalar terms; an aggregate's groups are keyed by them.
  *
- * A rule filters by r.and or r.or over comparisons, or over none: the constant true or false.
+ * A rule filters by Logic.and or Logic.or over comparisons, or over none: the constant true or false.
  *
  * A root rule's later match reads a relation-valued parameter, or an acyclic closure over one relation.
  *
@@ -208,7 +208,7 @@ export type SwarmFeature = (typeof swarmFeatures)[number]
 /**
  * The program forms the generator reaches beyond the language's plain rules, each named once: computed group keys,
  * domain params, typmod params, imports bound to outer vars, r.allen, r.pointIn and interiors; import, bind,
- * interior, named, compute head, between, in set, an in set of no value (a membership no row holds), r.and([]) and r.or([])
+ * interior, named, compute head, between, in set, an in set of no value (a membership no row holds), Logic.and([]) and Logic.or([])
  * of no predicate (the constants true and false), relation param and recursive.
  *
  * A root rule matches an earlier query read of the case.
@@ -671,7 +671,7 @@ interface PointInSketch {
 	readonly point: number
 }
 
-/** An r.and or r.or: which of the two, and its comparisons. */
+/** An Logic.and or Logic.or: which of the two, and its comparisons. */
 interface ConnectiveSketch {
 	readonly kind: number
 	readonly args: ReadonlyArray<CompareSketch>
@@ -923,7 +923,7 @@ const betweenGen: Gen<BetweenSketch> = (decisions) => ({
 	high: decisions.draw(operandGen)
 })
 
-/** An r.in's values: one to three, or none, its own arm, a membership no row holds. */
+/** An Logic.in's values: one to three, or none, its own arm, a membership no row holds. */
 const inSetGen: Gen<InSetSketch> = (decisions) => ({
 	left: decisions.draw(pickGen),
 	values: decisions.draw(
@@ -945,7 +945,7 @@ const pointInGen: Gen<PointInSketch> = (decisions) => ({
 	point: decisions.draw(pickGen)
 })
 
-/** An r.and or r.or over one or two comparisons, or over none, its own arm: the constant true or false. */
+/** An Logic.and or Logic.or over one or two comparisons, or over none, its own arm: the constant true or false. */
 const connectiveGen: Gen<ConnectiveSketch> = (decisions) => ({
 	kind: decisions.draw(pickGen),
 	args: decisions.draw(
@@ -1207,7 +1207,7 @@ export const plantedNameCount = plantedNames.length
  *   of one child or none; a plain child states what its drawn shape happens to prove.
  * - The builder's further forms, each behind a gate of its own: a root rule's later matches read an earlier read's
  *   query (its parameters bound to the rule's variables or to parameters of the read), an interior stage, a relation
- *   parameter or an acyclic closure; a rule filters by r.between, r.in, r.allen over range fields and r.pointIn; a
+ *   parameter or an acyclic closure; a rule filters by Logic.between, Logic.in, r.allen over range fields and r.pointIn; a
  *   head holds scalar terms, grouping an aggregate among them; a root is named; a parameter of a Tick or a
  *   numeric(5,2) field is declared with the field's own descriptor; and the arms of a union each state one head key as a
  *   literal, a JavaScript value of one field kind distinct across the arms, so each arm's rows read its own.
@@ -2198,7 +2198,7 @@ const resolvePointIn = <P>(state: RuleState<P>, sketch: PointInSketch): PointIn 
 const connectiveKinds: Arr.NonEmptyReadonlyArray<Connective["kind"]> = ["and", "or"]
 
 /**
- * An r.and or r.or over those of its comparisons that resolve and the rule admits; of none, the constant true or false.
+ * An Logic.and or Logic.or over those of its comparisons that resolve and the rule admits; of none, the constant true or false.
  */
 const resolveConnective = <P>(
 	state: RuleState<P>,
@@ -4388,7 +4388,7 @@ const columnNamed = (heading: ReadonlyArray<Column>, name: string): Column =>
  *                            . Task{Payroll: v11, Task: v12, HTTPRoute: v13, range40: v14, tick0: v15, fixed0: p.Limit}
  *                            where r.allen(v9, 1273, v14)
  *                            find {Group: v6, note: v7, Task_2_Note: v8, column0: v9,
- *                                  From: Logic.cond(r.ge(v12, 0), v12, 0)}
+ *                                  From: Logic.cond(Logic.ge(v12, 0), v12, 0)}
  *
  * Its facts hold Task's 0 in two spellings, which a direct writer stores as written. NOTE's second match binds v12 to
  * both, since fixed0 is 1 in both facts, so for each binding of its first match its head collapses the two into one

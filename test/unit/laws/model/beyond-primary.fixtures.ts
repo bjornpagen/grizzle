@@ -21,6 +21,7 @@ import type {
 } from "#compiler/laws/model/uniques.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { bool, int4 } from "#compiler/scalar/pg.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -30,7 +31,7 @@ import {
 	onBuilder,
 	selectBuilder
 } from "#compiler/schema/statements.ts"
-import type { rowHelpers, RowTerm } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
 
@@ -153,9 +154,9 @@ export const restated = (uniques: UniqueObjects): ReadonlyArray<UniqueObject> =>
 			!Arr.some(uniques.others, (w, j) => j !== i && subsumes(w, u) && (j < i || !subsumes(u, w)))
 	)
 
-type TRow = { readonly kind: RowTerm; readonly flag: RowTerm } & typeof rowHelpers
+type TRow = { readonly kind: RowTerm; readonly flag: RowTerm }
 
-type SRow = { readonly live: RowTerm } & typeof rowHelpers
+type SRow = { readonly live: RowTerm }
 
 /** The schema of a case: T with its keys, K, the S relations and their containments. */
 export const schemaOf = (c: BeyondCase) => {
@@ -176,7 +177,7 @@ export const schemaOf = (c: BeyondCase) => {
 		relation(`S${i}`, { id: Id, t: Id, u: Id, live: bool }, ["id"], [])
 	)
 	const atom = (r: TRow, a: Atom) =>
-		a.kind === "kind" ? r.eq(r.kind, a.value) : a.value ? r.flag : r.not(r.flag)
+		a.kind === "kind" ? logicValue.eq(r.kind, a.value) : a.value ? r.flag : logicValue.not(r.flag)
 	/** T, or its selection by a key's conjuncts. */
 	const sideOf = (k: KeyDraw) => {
 		const [first, second] = k.guard
@@ -185,7 +186,9 @@ export const schemaOf = (c: BeyondCase) => {
 			: selectBuilder(
 					T,
 					(r: TRow) =>
-						second === undefined ? atom(r, first) : r.and([atom(r, first), atom(r, second)]),
+						second === undefined
+							? atom(r, first)
+							: logicValue.and([atom(r, first), atom(r, second)]),
 					[]
 				)
 	}

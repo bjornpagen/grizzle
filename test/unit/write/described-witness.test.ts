@@ -27,6 +27,7 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { actionsAt, strataAt } from "#compiler/ir/stratum.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -49,7 +50,7 @@ const S = relation("S", { id: int8, x: int8 }, ["id"])
 const Described = schema(
 	"Described",
 	[T, S],
-	[unit("T", { id: int8 }), mutable(T), check("Small", T, (t) => t.le(t.x, 10n))]
+	[unit("T", { id: int8 }), mutable(T), check("Small", T, (t) => Logic.le(t.x, 10n))]
 )
 const reality = writeOver(succeeded(testArtifacts(Described, testCompile)))
 const tName = StoredRelationName("T")

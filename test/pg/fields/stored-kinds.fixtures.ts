@@ -3,8 +3,9 @@
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { instant, int4, numeric } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -75,7 +76,7 @@ const programs = Object.freeze({
 			const { id, at } = v(Delivered, "s")
 			return r
 				.match(Delivered, { id, at })
-				.where(r.eq(id, r.param("id", int4)))
+				.where(Logic.eq(id, param("id", int4)))
 				.find({ id, at })
 		})
 	),

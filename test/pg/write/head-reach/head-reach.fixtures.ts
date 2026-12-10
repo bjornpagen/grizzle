@@ -5,6 +5,7 @@
  * workload, `file`, the insert of claims with their attempts left out.
  */
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, place } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
@@ -20,7 +21,7 @@ export const claimsAt = (name: string) => {
 		const { step, attempt, kind } = v(Claim, "c")
 		return r
 			.match(Claim, { step, attempt, kind })
-			.where(r.eq(kind, 1))
+			.where(Logic.eq(kind, 1))
 			.find({ step, attempt, kind })
 	})
 	const clerk = role(

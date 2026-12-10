@@ -72,7 +72,7 @@ const customersByName = g.query(shop).rule((r) => {
 	const c = g.v(Customer, "customer")
 	return r
 		.match(Customer, { id: c.id, name: c.name })
-		.where(r.eq(c.name, r.param("name", Customer.fields.name)))
+		.where(g.Logic.eq(c.name, g.param("name", Customer.fields.name)))
 		.find({ id: c.id, name: c.name })
 })
 

@@ -6,6 +6,7 @@
 
 import { type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -71,7 +72,7 @@ const visited = (r: Rule<typeof Base>) => {
 
 const open = (r: Rule<typeof Base>) => {
 	const { matched, head, at, began } = visited(r)
-	return matched.where(r.le(began, at)).find(head)
+	return matched.where(Logic.le(began, at)).find(head)
 }
 
 const suspended = (r: Rule<typeof Base>) => {
@@ -79,13 +80,13 @@ const suspended = (r: Rule<typeof Base>) => {
 	const { at: until } = v(Susp, "susp")
 	return matched
 		.match(Susp, { ...key, at: until })
-		.where(r.le(began, at), r.le(at, until))
+		.where(Logic.le(began, at), Logic.le(at, until))
 		.find(head)
 }
 
 const late = (r: Rule<typeof Base>) => {
 	const { matched, head, at, began } = visited(r)
-	return matched.where(r.lt(at, began)).find(head)
+	return matched.where(Logic.lt(at, began)).find(head)
 }
 
 /** Every nonempty union of the three rules, in their order. */

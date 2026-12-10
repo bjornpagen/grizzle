@@ -48,6 +48,7 @@ import type { MemberShape } from "#compiler/ir/family.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { type AnyFamily, type RowScalars, schema, type Statement } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import {
 	generatedField,
@@ -1250,7 +1251,7 @@ const schemaOf = (
 
 /** A tree's member side reads every row but its root, the rows whose start is above zero. */
 const treeMembers = (t: AnyRelation) =>
-	selectBuilder(t, (row: Row) => row.gt(defined(row["start"], "a tree's start"), 0n), [])
+	selectBuilder(t, (row: Row) => logicValue.gt(defined(row["start"], "a tree's start"), 0n), [])
 
 /** Family `f`'s statement of its kind over its member and its slots. */
 const familyStatement = (

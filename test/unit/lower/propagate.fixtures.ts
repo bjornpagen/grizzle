@@ -9,8 +9,9 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
@@ -100,7 +101,7 @@ export const programGen: Gen<Program> = element<Program>([
 
 /** The child's stages' paths, the parameter projected as the child. */
 const due = query(Ledger).rule((r) => {
-	const child = r.param("child", Child)
+	const child = queryParam("child", Child)
 	const { stage } = v(l.Session, "s")
 	const { path } = v(l.Plan, "p")
 	return r
@@ -112,12 +113,12 @@ const due = query(Ledger).rule((r) => {
 /** The rows of `due` and of the child's sessions' first paths, each arm projecting the parameter as the child. */
 const either = query(Ledger)
 	.rule((r) => {
-		const d = due.bind({ child: r.param("child", Child) })
+		const d = due.bind({ child: queryParam("child", Child) })
 		const { child, stage, path } = v(d, "d")
 		return r.match(d, { child, stage, path }).find({ child, stage, path })
 	})
 	.rule((r) => {
-		const child = r.param("child", Child)
+		const child = queryParam("child", Child)
 		const { stage } = v(l.Session, "s")
 		return r.match(l.Session, { child, stage }).find({ child, stage, path: stage })
 	})
@@ -136,8 +137,8 @@ const anyVisit = query(Ledger)
 /** A child's last visit at a stage: the take of one of its visits there, the last path first. */
 const lastVisit = query(Ledger)
 	.rule((r) => {
-		const child = r.param("child", Child)
-		const stage = r.param("stage", int4)
+		const child = queryParam("child", Child)
+		const stage = queryParam("stage", int4)
 		const { path } = v(l.Visit, "x")
 		return r.match(l.Visit, { child, stage, path }).find({ child, stage, path })
 	})
@@ -151,7 +152,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const d = due.bind({ child: r.param("child", Child) })
+						const d = due.bind({ child: queryParam("child", Child) })
 						const { child, stage, path } = v(d, "d")
 						return r
 							.match(d, { child, stage, path })
@@ -167,15 +168,15 @@ const changeOf = (program: Program) => {
 					return r
 						.match(l.Session, { child, stage })
 						.match(l.Visit, { child, stage, path })
-						.where(r.eq(child, r.param("child", Child)))
-						.find({ child, stage, path, n: r.param("n", int4) })
+						.where(Logic.eq(child, queryParam("child", Child)))
+						.find({ child, stage, path, n: queryParam("n", int4) })
 				})
 			)
 		case "negated":
 			return ChangeSet.empty(Ledger).insert(
 				l.Visit,
 				query(Ledger).rule((r) => {
-					const d = due.bind({ child: r.param("child", Child) })
+					const d = due.bind({ child: queryParam("child", Child) })
 					const { child, stage, path } = v(d, "d")
 					return r
 						.match(d, { child, stage, path })
@@ -199,7 +200,7 @@ const changeOf = (program: Program) => {
 							const { child, stage, path } = v(visits, "w")
 							return r
 								.match(visits, { child, stage, path })
-								.where(r.eq(child, r.param("child", Child)))
+								.where(Logic.eq(child, queryParam("child", Child)))
 								.find({ child, stage, path })
 						})
 						.rule((r) => {
@@ -208,7 +209,7 @@ const changeOf = (program: Program) => {
 							return r
 								.match(l.Session, { child, stage })
 								.match(visits, { child, stage, path })
-								.where(r.eq(child, r.param("child", Child)))
+								.where(Logic.eq(child, queryParam("child", Child)))
 								.find({ child, stage, path: stage })
 						})
 				)
@@ -225,7 +226,7 @@ const changeOf = (program: Program) => {
 				const { child, stage } = v(l.Session, "s")
 				return r
 					.match(l.Session, { child, stage })
-					.where(r.eq(child, r.param("child", Child)))
+					.where(Logic.eq(child, queryParam("child", Child)))
 					.find({ child, stage })
 			})
 			return ChangeSet.empty(Ledger)
@@ -236,11 +237,11 @@ const changeOf = (program: Program) => {
 							const { child, stage, path } = v(visits, "w")
 							return r
 								.match(visits, { child, stage, path })
-								.where(r.eq(child, r.param("child", Child)))
+								.where(Logic.eq(child, queryParam("child", Child)))
 								.find({ child, stage, path })
 						})
 						.rule((r) => {
-							const mine = sessions.bind({ child: r.param("child", Child) })
+							const mine = sessions.bind({ child: queryParam("child", Child) })
 							const { child, stage: begun } = v(mine, "s")
 							const { stage, path } = v(visits, "w")
 							return r
@@ -255,7 +256,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const e = either.bind({ child: r.param("child", Child) })
+						const e = either.bind({ child: queryParam("child", Child) })
 						const { child, stage, path } = v(e, "e")
 						return r
 							.match(e, { child, stage, path })
@@ -272,7 +273,7 @@ const changeOf = (program: Program) => {
 							const { child, stage, path } = v(anyVisit, "a")
 							return r
 								.match(anyVisit, { child, stage, path })
-								.where(r.eq(child, r.param("child", Child)))
+								.where(Logic.eq(child, queryParam("child", Child)))
 								.find({ child, stage, path })
 						})
 						.rule((r) => {
@@ -281,7 +282,7 @@ const changeOf = (program: Program) => {
 							return r
 								.match(l.Session, { child, stage })
 								.match(anyVisit, { child, stage, path })
-								.where(r.eq(child, r.param("child", Child)))
+								.where(Logic.eq(child, queryParam("child", Child)))
 								.find({ child, stage, path: stage })
 						})
 				)
@@ -304,7 +305,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const d = due.bind({ child: r.param("child", Child) })
+						const d = due.bind({ child: queryParam("child", Child) })
 						const { child, stage, path } = v(d, "d")
 						const last = lastVisit.bind({ child, stage })
 						const { path: latest } = v(last, "last")
@@ -345,12 +346,12 @@ const twiceOf = (order: Twice) => {
 			query(Ledger).rule((r) => {
 				const { child, stage, path } = v(visits, "w")
 				const [first, second] = [
-					r.eq(child, r.param("child", Child)),
-					r.eq(child, r.param("other", Child))
+					Logic.eq(child, queryParam("child", Child)),
+					Logic.eq(child, queryParam("other", Child))
 				]
 				return r
 					.match(visits, { child, stage, path })
-					.where(r.and(order === "child first" ? [first, second] : [second, first]))
+					.where(Logic.and(order === "child first" ? [first, second] : [second, first]))
 					.find({ child, stage, path })
 			})
 		)
@@ -366,8 +367,8 @@ const pairedOf = (order: Twice) =>
 		.insert(l.Visit, due)
 		.read("paired", () =>
 			query(Ledger).rule((r) => {
-				const a = due.bind({ child: r.param("child", Child) })
-				const b = due.bind({ child: r.param("other", Child) })
+				const a = due.bind({ child: queryParam("child", Child) })
+				const b = due.bind({ child: queryParam("other", Child) })
 				const { child, stage, path } = v(l.Visit, "x")
 				const [first, second] = order === "child first" ? [a, b] : [b, a]
 				return r

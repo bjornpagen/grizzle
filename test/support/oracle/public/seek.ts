@@ -7,9 +7,9 @@
  * - a lookup that states a text of no byte bound equal to a value seeks by its digest, which no generated schema
  *   declares, so it is refused, unless its other equalities bind a key of its relation; a field is stated equal to a
  *   value, a literal, a parameter, a parent's field or a field another match or a negation binds, by a match's binding,
- *   by `r.eq` among the rule's filters, among an `r.and`'s comparisons or as an `r.or`'s only one, and by membership
- *   in an `r.in` list of at least one value (`equality`, `connective`, `membership`);
- * - a column a lookup ranges over, one the rule bounds against a value by `r.lt` ... `r.ge` or `r.between`, among the
+ *   by `Logic.eq` among the rule's filters, among an `Logic.and`'s comparisons or as an `Logic.or`'s only one, and by membership
+ *   in an `Logic.in` list of at least one value (`equality`, `connective`, `membership`);
+ * - a column a lookup ranges over, one the rule bounds against a value by `Logic.lt` ... `Logic.ge` or `Logic.between`, among the
  *   same filters, stays in its index, so a range over a column no entry holds is refused (`range`);
  * - a take or a page seeks by its order up to the first key that, with those before it, holds a key of its rows, and
  *   a prefix no entry holds is refused (`take seek`, `page seek`).
@@ -229,7 +229,7 @@ const statedRules = (rule: Rule<ParentColumn>): ReadonlyArray<Rule<ParentColumn>
 	})
 ]
 
-/** Whether a connective's comparisons are the rule's own filters: an `r.and`'s, or an `r.or`'s only one. */
+/** Whether a connective's comparisons are the rule's own filters: an `Logic.and`'s, or an `Logic.or`'s only one. */
 const binds = (j: Connective): boolean => j.kind === "and" || j.args.length === 1
 
 /** The rule's comparisons that bind: its filters', and the connectives' that bind (`binds`). */
@@ -434,9 +434,9 @@ const textOf = (o: Operand<never>): Option.Option<string> =>
 
 /**
  * The equality refusals a rule's filters require of its one text variable `v`, a text of no byte bound: every filter
- * an `r.eq` or an `r.ne` of `v` and a text, among its filters, an `r.and`'s or an `r.or`'s only one (`binds`), or an
- * `r.in` of `v` and texts, and `v`'s values some text satisfies, so no reading of them folds the rule to no row. Each
- * `r.eq` among the filters is an `equality`, among a connective's a `connective`, and an `r.in` a `membership`.
+ * an `Logic.eq` or an `Logic.ne` of `v` and a text, among its filters, an `Logic.and`'s or an `Logic.or`'s only one (`binds`), or an
+ * `Logic.in` of `v` and texts, and `v`'s values some text satisfies, so no reading of them folds the rule to no row. Each
+ * `Logic.eq` among the filters is an `equality`, among a connective's a `connective`, and an `Logic.in` a `membership`.
  */
 const equalitiesRequired = (rule: Rule<never>, v: Var): ReadonlyArray<RefusalReason> => {
 	const nested = Arr.flatMap(rule.connectives, (j) => j.args)
@@ -492,8 +492,8 @@ const equalitiesRequired = (rule: Rule<never>, v: Var): ReadonlyArray<RefusalRea
  * of the relation bound, no other access serves it, so it is read by the one its text asks, and refused for it.
  * - a set read by the text bound, filtering nothing (`equality`), or by one text variable's equalities alone
  *   (`equalitiesRequired`);
- * - a set read by ranges of one text variable against texts alone, `r.lt` ... `r.ge` among its filters and
- *   `r.between`s (`range`);
+ * - a set read by ranges of one text variable against texts alone, `Logic.lt` ... `Logic.ge` among its filters and
+ *   `Logic.between`s (`range`);
  * - a take delivered as it is, filtering nothing, whose order leads by a text variable (`take seek`): any prefix of it
  *   holds the text;
  * - a set delivered in an order led by a text variable, paged, filtering nothing (`page seek`).

@@ -40,6 +40,7 @@ import {
 	headOf,
 	headOnlyOperand,
 	heldPredicate,
+	negatedPredicate,
 	registerCarried,
 	registerHead,
 	registerUntyped,
@@ -196,7 +197,7 @@ export const literalTerm = <const X extends HeadValue>(
 }
 
 /**
- * A scalar parameter, r.param(name, descriptor): a term over the parameter of the descriptor's type, carried by the
+ * A scalar parameter, param(name, descriptor): a term over the parameter of the descriptor's type, carried by the
  * descriptor. The Description records it by name and descriptor, and it stands wherever a
  * term of that type stands, first included.
  */
@@ -319,13 +320,13 @@ export const compare =
 		if (computable(a, [b])) {
 			return computeCore[op](a, b)
 		}
-		booleanOperands(`r.${op}`, [b])
-		const left = firstTerm(a, `r.${op}`)
+		booleanOperands(`Logic.${op}`, [b])
+		const left = firstTerm(a, `Logic.${op}`)
 		return predicateValue({
 			kind: "compare",
 			op,
 			left: left.expr,
-			right: operand(b, left.typing, `r.${op}`)
+			right: operand(b, left.typing, `Logic.${op}`)
 		})
 	}
 
@@ -333,13 +334,13 @@ export const between = (a: unknown, low: unknown, high: unknown): PredicateValue
 	if (computable(a, [low, high])) {
 		return computeCore.between(a, low, high)
 	}
-	booleanOperands("r.between", [low, high])
-	const x = firstTerm(a, "r.between")
+	booleanOperands("Logic.between", [low, high])
+	const x = firstTerm(a, "Logic.between")
 	return predicateValue({
 		kind: "between",
 		arg: x.expr,
-		low: operand(low, x.typing, "r.between low"),
-		high: operand(high, x.typing, "r.between high")
+		low: operand(low, x.typing, "Logic.between low"),
+		high: operand(high, x.typing, "Logic.between high")
 	})
 }
 
@@ -347,12 +348,12 @@ export const membership = (a: unknown, values: unknown): PredicateValue => {
 	if (termOf(a)?.typing.kind === "typed") {
 		return computeCore.in(a, values)
 	}
-	const x = firstTerm(a, "r.in")
+	const x = firstTerm(a, "Logic.in")
 	if (!isList(values)) {
-		throw malformed("r.in", "a finite list of literals")
+		throw malformed("Logic.in", "a finite list of literals")
 	}
-	booleanOperands("r.in", values)
-	const literals = values.map((v) => literalAgainst(x.typing, v, "r.in"))
+	booleanOperands("Logic.in", values)
+	const literals = values.map((v) => literalAgainst(x.typing, v, "Logic.in"))
 	return predicateValue({ kind: "in", arg: x.expr, values: literals })
 }
 
@@ -367,28 +368,43 @@ export const predicateOperand = (value: unknown, label: string): OpenExpr => {
 	}
 	throw malformed(
 		label,
-		"a predicate built from comparisons, r.and, r.or, r.not or Logic, or a boolean term"
+		"a predicate built from Logic's comparisons and connectives or r.not, or a boolean term"
 	)
 }
 
-/** r.and and r.or, over one list of predicates, total: of none the constant true and false, of one that predicate
- * (connectiveExpr). */
+/** Logic.and and Logic.or, over one list of predicates, total: of none the constant true and false, of one that
+ * predicate (connectiveExpr). */
 const connective =
 	(kind: "and" | "or") =>
 	(ps: unknown): PredicateValue => {
 		if (!isList(ps)) {
-			throw malformed(`r.${kind}`, `one list of predicates: r.${kind}([p, q])`)
+			throw malformed(`Logic.${kind}`, `one list of predicates: Logic.${kind}([p, q])`)
 		}
 		return predicateValue(
 			connectiveExpr(
 				kind,
-				ps.map((p) => predicateOperand(p, `r.${kind}`))
+				ps.map((p) => predicateOperand(p, `Logic.${kind}`))
 			)
 		)
 	}
 
 export const and = connective("and")
 export const or = connective("or")
+
+/**
+ * Logic.not: what a predicate or a boolean term states negated (scalar/compute/term.ts negatedPredicate), a predicate's
+ * NOT or a boolean's equality with false, over a term the builder typed or one it could not, for the checker to type.
+ */
+export const negation = (p: unknown): PredicateValue => {
+	const expr = negatedPredicate(p)
+	if (expr === undefined) {
+		throw malformed(
+			"Logic.not",
+			"a predicate built from Logic's comparisons and connectives, or a boolean term"
+		)
+	}
+	return predicateValue(expr)
+}
 
 const rangeTerm = (value: unknown, label: string): RecordedTerm => {
 	const t = firstTerm(value, label)
@@ -405,7 +421,7 @@ const rangeTerm = (value: unknown, label: string): RecordedTerm => {
 const rangeOperand = (value: unknown, anchor: Typing, label: string): OpenExpr => {
 	const other = termOf(value)
 	if (other === undefined) {
-		throw malformed(label, "a range term or a range parameter, r.param(name, range(...))")
+		throw malformed(label, "a range term or a range parameter, param(name, range(...))")
 	}
 	if (other.typing.kind === "typed") {
 		if (rangeOf(other.typing.type) === undefined) {
@@ -442,7 +458,7 @@ export const pointIn = (point: unknown, range: unknown): PredicateValue => {
 	const p = firstTerm(point, "r.pointIn")
 	const s = termOf(range)
 	if (s === undefined) {
-		throw malformed("r.pointIn", "a range term or a range parameter, r.param(name, range(...))")
+		throw malformed("r.pointIn", "a range term or a range parameter, param(name, range(...))")
 	}
 	if (s.typing.kind === "typed") {
 		const info = rangeOf(s.typing.type)

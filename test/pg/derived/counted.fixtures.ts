@@ -9,6 +9,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, type Scope, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -114,7 +115,7 @@ const LaterTally = derived(
 		const { store, source, test, kind } = v(PullTest, "t")
 		return r
 			.match(PullTest, { store, source, test, kind })
-			.where(r.ge(test, 2))
+			.where(Logic.ge(test, 2))
 			.find({ store, source, n: r.count() })
 	})
 )

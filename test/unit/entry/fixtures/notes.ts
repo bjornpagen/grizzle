@@ -24,7 +24,7 @@ export const published = g.query(Notes).rule((r) => {
 	const { slug, body } = g.v(Note, "note")
 	return r
 		.match(Note, { slug, body, status: "Published" })
-		.where(r.eq(slug, r.param("slug", Slug)))
+		.where(g.Logic.eq(slug, g.param("slug", Slug)))
 		.find({ slug, body })
 })
 

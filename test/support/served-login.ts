@@ -16,10 +16,13 @@ import { contextFieldAdmits, type FieldDecl, type SchemaDesc } from "#compiler/i
 import { clockedMember, workload } from "#compiler/program/workload/value.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, mintOf, int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { context, login, role, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { contextDescOf } from "#compiler/schema/world.ts"
@@ -526,7 +529,7 @@ const clockedRead = (drawn: DrawnSchema): unknown => {
 			const fact = varsOver(target, "fact")
 			return r
 				.match(target, fact)
-				.where(r.ge(r.param("now", Instant), Type.literal(Instant, toInstant(0n))))
+				.where(Logic.ge(param("now", Instant), Type.literal(Instant, toInstant(0n))))
 				.find(fact)
 		}),
 		{ now: "millis" }
@@ -571,9 +574,9 @@ const worldReadOf = (
 							return r
 								.match(mine, fact)
 								.where(
-									r.eq(
+									logicValue.eq(
 										fact[entry.key],
-										r.param(
+										paramValue(
 											entryKeyParam,
 											descriptorOf(drawn, { relation: entry.target, field: entry.key })
 										)

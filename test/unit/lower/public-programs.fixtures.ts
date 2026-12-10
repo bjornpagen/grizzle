@@ -21,6 +21,7 @@ import {
 import { queryInput } from "#compiler/program/input.ts"
 import { closedId, float8, int4, vector } from "#compiler/public/fields.ts"
 import { closed, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -294,7 +295,7 @@ export const plantedRead = (
 	const items = queryOver(Items).rule((r: RuleValue) => {
 		const vars = varsOver(Item, "item")
 		const matched = r.match(Item, vars)
-		return (p.filtered ? matched.where(r.lt(vars["x"], 3)) : matched).find(
+		return (p.filtered ? matched.where(logicValue.lt(vars["x"], 3)) : matched).find(
 			Rec.fromEntries(Arr.map(found, (name) => [name, vars[name]]))
 		)
 	})

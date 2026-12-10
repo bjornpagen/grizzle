@@ -54,7 +54,7 @@ const resultsHeader: ReadonlyArray<string> = [
 	'export const Account = relation.generated("Account", { id: Id, units: int8 }, ["id"], (r) => ({',
 	"\tcopied: generated(int8, r.units)",
 	"}))",
-	'export const Accounts = schema("Accounts", [Account], [check("Positive", Account, (a) => a.gt(a.units, 0n))])',
+	'export const Accounts = schema("Accounts", [Account], [check("Positive", Account, (a) => Logic.gt(a.units, 0n))])',
 	"export const unitsText = codecText(Account.fields.units)",
 	"export const evaluator = rowEvaluator(Accounts)",
 	"export const preview = insertPreview(Accounts)",

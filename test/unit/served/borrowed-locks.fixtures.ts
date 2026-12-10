@@ -13,7 +13,7 @@ import { type BorrowLock, sameLock } from "#compiler/core/certificate.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -62,18 +62,18 @@ const censusLogin = (c: Census) => {
 		{ writes: { Hour: "insert", Tally: "insert" }, contexts: [], scope: {} }
 	)
 	const hourOf = query(schema.empty).rule((r) =>
-		r.find({ at: r.param("at", int8), bell: r.param("bell", Name) })
+		r.find({ at: param("at", int8), bell: param("bell", Name) })
 	)
 	const hours = ChangeSet.empty(den).insert(
 		Hour,
 		query(den).rule((r) => {
-			const derived = hourOf.bind({ at: r.param("hourAt", int8), bell: r.param("hourBell", Name) })
+			const derived = hourOf.bind({ at: param("hourAt", int8), bell: param("hourBell", Name) })
 			const { at, bell } = v(derived, "derived")
 			return r
 				.match(derived, { at, bell })
 				.where(
 					r.not(Hour, {
-						at: c.negated === "the inserted row's own key" ? at : r.param("otherAt", int8),
+						at: c.negated === "the inserted row's own key" ? at : param("otherAt", int8),
 						bell
 					})
 				)
@@ -83,7 +83,7 @@ const censusLogin = (c: Census) => {
 	const census = c.tally
 		? hours.insert(
 				Tally,
-				query(den).rule((r) => r.find({ desk: r.param("desk", int8), n: r.param("n", int8) }))
+				query(den).rule((r) => r.find({ desk: param("desk", int8), n: param("n", int8) }))
 			)
 		: hours
 	const workloads = [workload(den, { census })]

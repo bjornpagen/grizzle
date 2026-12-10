@@ -6,6 +6,7 @@ import { Array as Arr } from "effect"
 import { statedKeys } from "#compiler/physical/indexes/coverage.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -79,11 +80,11 @@ const insideOf = (negated: boolean) =>
 			return (
 				negated
 					? matched.where(
-							r.le(began, at),
+							Logic.le(began, at),
 							r.not(TU, { child, k, stage }),
 							r.not(TE, { child, stage })
 						)
-					: matched.where(r.le(began, at))
+					: matched.where(Logic.le(began, at))
 			).find({ at, began, child, k, n, stage })
 		})
 		.rule((r) => {
@@ -94,7 +95,7 @@ const insideOf = (negated: boolean) =>
 				.match(snapshots, { at, child, n, stage })
 				.match(TV, { at: began, child, k, stage })
 				.match(TU, { at: until, child, k, stage })
-				.where(r.le(began, at), r.le(at, until))
+				.where(Logic.le(began, at), Logic.le(at, until))
 				.find({ at, began, child, k, n, stage })
 		})
 		.rule((r) => {
@@ -105,7 +106,7 @@ const insideOf = (negated: boolean) =>
 				.match(snapshots, { at, child, n, stage })
 				.match(TV, { at: began, child, k, stage })
 				.match(TE, { at: end, child, stage })
-				.where(r.le(began, at), r.le(at, end))
+				.where(Logic.le(began, at), Logic.le(at, end))
 				.find({ at, began, child, k, n, stage })
 		})
 
@@ -117,7 +118,7 @@ const nestedInside = query(Base)
 		return r
 			.match(nestedSnapshots, { at, child, n, stage })
 			.match(TV, { at: began, child, k, stage })
-			.where(r.le(began, at), r.not(TU, { child, k, stage }))
+			.where(Logic.le(began, at), r.not(TU, { child, k, stage }))
 			.find({ at, began, child, k, n, stage })
 	})
 	.rule((r) => {
@@ -128,7 +129,7 @@ const nestedInside = query(Base)
 			.match(nestedSnapshots, { at, child, n, stage })
 			.match(TV, { at: began, child, k, stage })
 			.match(TU, { at: until, child, k, stage })
-			.where(r.le(began, at), r.le(at, until))
+			.where(Logic.le(began, at), Logic.le(at, until))
 			.find({ at, began, child, k, n, stage })
 	})
 
@@ -162,7 +163,7 @@ const shapes = {
 			[Base],
 			"Bounds_1",
 			[Timed],
-			[check("In_time", Timed, (t) => t.le(t.ran, t.remaining))]
+			[check("In_time", Timed, (t) => Logic.le(t.ran, t.remaining))]
 		)
 	},
 	unnegated: () => {
@@ -184,7 +185,7 @@ const shapes = {
 			[Base],
 			"Bounds_1",
 			[Timed],
-			[check("In_time", Timed, (t) => t.le(t.ran, t.remaining))]
+			[check("In_time", Timed, (t) => Logic.le(t.ran, t.remaining))]
 		)
 	},
 	"given alone": () => {
@@ -204,7 +205,7 @@ const shapes = {
 			[Base],
 			"Bounds_1",
 			[Timed],
-			[check("In_time", Timed, (t) => t.le(t.ran, t.remaining))]
+			[check("In_time", Timed, (t) => Logic.le(t.ran, t.remaining))]
 		)
 	},
 	nested: () => {
@@ -223,7 +224,7 @@ const shapes = {
 			[Base],
 			"Bounds_1",
 			[Timed],
-			[check("In_time", Timed, (t) => t.le(t.ran, t.remaining))]
+			[check("In_time", Timed, (t) => Logic.le(t.ran, t.remaining))]
 		)
 	}
 } as const

@@ -2,9 +2,10 @@
 
 import { Array as Arr, Record as Rec } from "effect"
 import { float8, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetDesc, changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -107,9 +108,9 @@ export const readOf = (shape: Shape) => {
 			})
 		const conditioned =
 			shape.placing === "tested by a condition of its own"
-				? matched.where(r.lt(factor["e"], 6))
+				? matched.where(logicValue.lt(factor["e"], 6))
 				: shape.placing === "joined to the rest by a condition"
-					? matched.where(r.lt(factor["e"], rest["b"]))
+					? matched.where(logicValue.lt(factor["e"], rest["b"]))
 					: matched
 		return shape.reader === "a projection of the rest alone"
 			? conditioned.find({ ra: rest["a"], rb: rest["b"] })
@@ -204,7 +205,7 @@ const listedAt = queryOver(Called).rule((r: RuleValue) => {
 	const row = varsOver(Listed, "row")
 	const other = varsOver(Rest, "other")
 	return r
-		.match(Listed, { id: r.param("p", Listed.fields.id), list: row["list"], n: row["n"] })
+		.match(Listed, { id: param("p", Listed.fields.id), list: row["list"], n: row["n"] })
 		.match(Rest, { a: other["a"] })
 		.find({ list: row["list"], n: row["n"], oa: other["a"] })
 })
@@ -285,7 +286,7 @@ const carriedWrite = ChangeSet.sequence(
 ).bind({
 	given: query(Carried).rule((r) => {
 		const { a } = v(Rest, "keyed")
-		return r.match(Rest, { a, b: r.param("b", int4) }).find({ t: a })
+		return r.match(Rest, { a, b: param("b", int4) }).find({ t: a })
 	})
 })
 

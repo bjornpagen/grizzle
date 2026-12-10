@@ -44,8 +44,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	type Among,
@@ -93,12 +94,12 @@ type Feature = "a level over a membership" | "a level over an equality"
 const either = query(S)
 	.rule((r) => {
 		const { k1, k2, x } = v(B, "b")
-		return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2 })
+		return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2 })
 	})
 	.rule((r) => {
 		const { k1, k2, y } = v(C, "c")
 		const { x } = v(B, "b2")
-		return r.match(C, { k1, k2, y }).match(B, { k1, k2, x }).where(r.lt(y, x)).find({ k1, k2 })
+		return r.match(C, { k1, k2, y }).match(B, { k1, k2, x }).where(Logic.lt(y, x)).find({ k1, k2 })
 	})
 
 const joined = query(S).rule((r) => {
@@ -111,22 +112,22 @@ const joined = query(S).rule((r) => {
 const xSide = query(S)
 	.rule((r) => {
 		const { k1, k2, x } = v(B, "b")
-		return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2, x })
+		return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2, x })
 	})
 	.rule((r) => {
 		const { k1, k2, y } = v(C, "c")
-		return r.match(C, { k1, k2, y }).where(r.gt(y, 0)).find({ k1, k2, x: y })
+		return r.match(C, { k1, k2, y }).where(Logic.gt(y, 0)).find({ k1, k2, x: y })
 	})
 
 /** The keys of C's rows of a negative y and of B's of a negative x, each with its value as y. */
 const ySide = query(S)
 	.rule((r) => {
 		const { k1, k2, y } = v(C, "c")
-		return r.match(C, { k1, k2, y }).where(r.lt(y, 0)).find({ k1, k2, y })
+		return r.match(C, { k1, k2, y }).where(Logic.lt(y, 0)).find({ k1, k2, y })
 	})
 	.rule((r) => {
 		const { k1, k2, x } = v(B, "b")
-		return r.match(B, { k1, k2, x }).where(r.lt(x, 0)).find({ k1, k2, y: x })
+		return r.match(B, { k1, k2, x }).where(Logic.lt(x, 0)).find({ k1, k2, y: x })
 	})
 
 /** `xSide` and `ySide` at their shared keys: a region of two unions, both binding k1 and k2. */
@@ -138,13 +139,13 @@ const pairs = query(S).rule((r) => {
 
 const scanned = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
-	return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2 })
+	return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2 })
 })
 
 /** B's positive rows with their x, a query `twice` reads twice. */
 const positive = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
-	return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2, x })
+	return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2, x })
 })
 
 /** The keys at which B holds two positive rows: `positive` read twice at the same keys. */
@@ -154,7 +155,7 @@ const twice = query(S).rule((r) => {
 	return r
 		.match(positive, { k1, k2, x: x1 })
 		.match(positive, { k1, k2, x: x2 })
-		.where(r.lt(x1, x2))
+		.where(Logic.lt(x1, x2))
 		.find({ k1, k2 })
 })
 
@@ -167,7 +168,7 @@ const folded = query(S).rule((r) => {
 const minus = query(S)
 	.rule((r) => {
 		const { k1, k2, x } = v(B, "b")
-		return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2 })
+		return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2 })
 	})
 	.rule((r) => {
 		const { k1, k2, y } = v(C, "c")
@@ -191,8 +192,8 @@ const pairedTwice = query(S).rule((r) => {
 	return r
 		.match(paired, { k1, k2, x: x1, y: y1 })
 		.match(paired, { k1, k2, x: x2, y: y2 })
-		.where(r.lt(x1, x2))
-		.where(r.lt(y1, y2))
+		.where(Logic.lt(x1, x2))
+		.where(Logic.lt(y1, y2))
 		.find({ k1, k2 })
 })
 
@@ -201,7 +202,7 @@ const atX = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
 	return r
 		.match(B, { k1, k2, x })
-		.where(r.eq(x, r.param("x", int4)))
+		.where(Logic.eq(x, param("x", int4)))
 		.find({ k1, k2 })
 })
 
@@ -210,7 +211,7 @@ const driven = query(S).rule((r) => {
 	const { k1, k2, v: value } = v(A, "a")
 	return r
 		.match(A, { k1, k2, v: value })
-		.match(atX.bind({ x: r.param("x", int4) }), { k1, k2 })
+		.match(atX.bind({ x: param("x", int4) }), { k1, k2 })
 		.find({ k1, k2, value })
 })
 
@@ -218,7 +219,7 @@ const driven = query(S).rule((r) => {
 const attached = query(S)
 	.rule((r) => {
 		const { k1, k2, v: value } = v(A, "a")
-		return r.match(A, { k1, k2, v: value }).where(r.gt(k2, 0)).find({ k1, k2, value })
+		return r.match(A, { k1, k2, v: value }).where(Logic.gt(k2, 0)).find({ k1, k2, value })
 	})
 	.attach(
 		"either",
@@ -234,7 +235,7 @@ const attached = query(S)
 const latest = query(S)
 	.rule((r) => {
 		const { k1, k2, v: value } = v(A, "a")
-		return r.match(A, { k1, k2, v: value }).where(r.gt(k2, 0)).find({ k1, k2, value })
+		return r.match(A, { k1, k2, v: value }).where(Logic.gt(k2, 0)).find({ k1, k2, value })
 	})
 	.attach(
 		"latest",
@@ -253,7 +254,7 @@ const latest = query(S)
 const attachedJoin = query(S)
 	.rule((r) => {
 		const { k1, k2, v: value } = v(A, "a")
-		return r.match(A, { k1, k2, v: value }).where(r.gt(k2, 0)).find({ k1, k2, value })
+		return r.match(A, { k1, k2, v: value }).where(Logic.gt(k2, 0)).find({ k1, k2, value })
 	})
 	.attach(
 		"pairs",
@@ -269,7 +270,7 @@ const attachedJoin = query(S)
 const attachedPaired = query(S)
 	.rule((r) => {
 		const { k1, k2, v: value } = v(A, "a")
-		return r.match(A, { k1, k2, v: value }).where(r.gt(k2, 0)).find({ k1, k2, value })
+		return r.match(A, { k1, k2, v: value }).where(Logic.gt(k2, 0)).find({ k1, k2, value })
 	})
 	.attach(
 		"paired",

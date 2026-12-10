@@ -105,7 +105,6 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): InlinedQuer
 			case "series":
 				return { ...s, low: expr(s.low), high: expr(s.high) }
 			case "param":
-			case "paramOf":
 			case "interior":
 			case "self":
 			case "delta":

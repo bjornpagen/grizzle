@@ -68,7 +68,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.1.1.1.1.0.0.1.1.1.0.0.0.0.1.0.1.1.0.1.1.0.0.0.0.1.1.0.1.1.1.1.1.0.0.1.1.1.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.q.7.0.1.0.1.1.0.2.0.0.0.1.1"
 				),
 				reason:
-					"rotating seed 0xeac02319, case 1617, shrunk: Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, r.param(\"p0\", Cell.fields.body)), Type.base(cell.body)), a match against a Pattern, which refines its subject to text of the subject's and the pattern's languages, a text of no domain, so the engine refuses the branch's concatenation beside a Body parameter, where the types gave the branch's subject Body and admitted it",
+					"rotating seed 0xeac02319, case 1617, shrunk: Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, param(\"p0\", Cell.fields.body)), Type.base(cell.body)), a match against a Pattern, which refines its subject to text of the subject's and the pattern's languages, a text of no domain, so the engine refuses the branch's concatenation beside a Body parameter, where the types gave the branch's subject Body and admitted it",
 				since: "2026-12-03"
 			},
 			{
@@ -124,7 +124,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:7.0.1.1.1.0.1.1.1.0.0.0.1.1.1.1.1.1.1.1.0.1.1.0.1.1.1.1.1.1.1.1.1.0.0.1.1.1.1.1.1.1.1.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.11.8.0.0.0.0.1.0.0.0.2.0.0.0"
 				),
 				reason:
-					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x45e3be87, case 86), shrunk: Logic.when(Num.isFinite(r.param(\"p0\", Cell.fields.small)), (g) => Num.add(g, 0), r.param(\"p0\", Cell.fields.small)), a when's branch's call judged as a case of its own, its guarded parameter at no subject, which the engine builds as no term and refuses as a literal first, where TypeScript reads a term first and refuses the guard alone: a branch's call over its subject is judged inside its when, under the guard's subject, none where TypeScript types the guard never (branchVerdict)",
+					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x45e3be87, case 86), shrunk: Logic.when(Num.isFinite(param(\"p0\", Cell.fields.small)), (g) => Num.add(g, 0), param(\"p0\", Cell.fields.small)), a when's branch's call judged as a case of its own, its guarded parameter at no subject, which the engine builds as no term and refuses as a literal first, where TypeScript reads a term first and refuses the guard alone: a branch's call over its subject is judged inside its when, under the guard's subject, none where TypeScript types the guard never (branchVerdict)",
 				since: "2026-12-08"
 			},
 			{
@@ -132,7 +132,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.1.1.1.1.1.1.1.1.1.1.1.1.1.0.1.1.0.1.0.0.1.1.1.1.1.0.1.1.1.1.1.1.0.0.1.1.1.0.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.10.7.0.0.0.0.0.0.0.2.0.0.0"
 				),
 				reason:
-					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(r.param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), r.param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: a branch\'s call over its subject is judged inside its when, as the engine builds it over the guard\'s subject (branchVerdict)',
+					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: a branch\'s call over its subject is judged inside its when, as the engine builds it over the guard\'s subject (branchVerdict)',
 				since: "2026-12-08"
 			},
 			{

@@ -32,6 +32,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import { onlyOf } from "#compiler/ir/scalar.ts"
 import { type VariantArms, variant } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { termCarrier, typedTermOf } from "#compiler/scalar/compute/term.ts"
 import { describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import type { ArmChecks } from "#compiler/types/fields/field.ts"
@@ -208,10 +209,9 @@ export const aVariantsArmsAreTheSubsetOfItsRosterTheyName = property.exhaust(fin
 /** What a term over a variant's arms reaches: its arms, every handle or some. */
 type ReadFeature = "every handle" | "a subset"
 
-/** A row a check is given: its arm's field `value`, beside the row helpers. */
+/** A row a check is given: its arm's field `value`. */
 interface CheckedRow {
 	readonly value: unknown
-	readonly eq: (a: unknown, b: unknown) => unknown
 }
 
 /** The SQL type a term is carried by, none for a value that is no term. */
@@ -242,7 +242,7 @@ export const aVariantsTermsReadTheArmsItsAdmissionReadAndNoOther = property.exha
 					trusted<ArmChecks<"Marked", VariantArms<typeof Mark>, Handle>>(
 						Rec.singleton(first, (row: CheckedRow) => {
 							checked.push(sqlOf(row.value))
-							return row.eq(row.value, 1)
+							return logicValue.eq(row.value, 1)
 						})
 					)
 				)

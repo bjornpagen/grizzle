@@ -10,6 +10,7 @@ import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { domain, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -102,7 +103,7 @@ const Graded = derived(
 		const { package: p, item: i, max } = v(Item, "i")
 		return r
 			.match(Item, { package: p, item: i, max })
-			.where(r.ge(max, 0))
+			.where(Logic.ge(max, 0))
 			.find({ package: p, item: i, max })
 	})
 )

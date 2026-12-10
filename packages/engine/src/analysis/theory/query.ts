@@ -904,7 +904,6 @@ class Flattener {
 			case "step":
 				return this.#unread(relation, verb, { kind: "step" })
 			case "param":
-			case "paramOf":
 				return this.#unread(relation, verb, { kind: "param" })
 			case "context":
 				return this.#unread(relation, verb, { kind: "context" })
@@ -2065,7 +2064,6 @@ const liveQuery = (query: InferredQuery, live: LiveReading): InferredQuery => {
 			case "split":
 			case "series":
 			case "param":
-			case "paramOf":
 			case "interior":
 			case "self":
 			case "delta":

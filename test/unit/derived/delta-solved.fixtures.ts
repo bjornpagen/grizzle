@@ -9,7 +9,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import type { InferredQuery, InferredRule, InferredStage } from "#compiler/ir/desc.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -51,7 +51,7 @@ const derivedOf = (shape: Shape) => {
 					return r
 						.match(Mark, { doc, at, n, v: x })
 						.match(Mark, { doc, at, n: later, v: y })
-						.where(r.eq(later, Num.add(n, 1)))
+						.where(Logic.eq(later, Num.add(n, 1)))
 						.find({ doc, at, n: later, v: y, w: x })
 				})
 			)
@@ -66,7 +66,7 @@ const derivedOf = (shape: Shape) => {
 						.match(Doc, { doc, at, v: x })
 						.match(Link, { doc, at, toAt })
 						.match(Mark, { doc, at, n, v: w })
-						.where(r.eq(toAt, Num.add(n, 1)))
+						.where(Logic.eq(toAt, Num.add(n, 1)))
 						.find({ doc, at, x, w })
 				})
 			)

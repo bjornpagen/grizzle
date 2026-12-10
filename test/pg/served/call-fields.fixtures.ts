@@ -19,7 +19,7 @@ import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { float8, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
@@ -112,21 +112,21 @@ export const programsOf = (name: string) => {
 	const itemsOf = query(level).rule((r) => {
 		const { slot, k, v: x, mark } = v(Item, "item")
 		return r
-			.match(Item, { session: r.param("session", int4), slot, k, v: x, mark })
+			.match(Item, { session: param("session", int4), slot, k, v: x, mark })
 			.find({ slot, k, v: x, mark })
 	})
 	const alone = query(level).rule((r) => {
 		const read = Fn.row(machine, {
-			items: itemsOf.bind({ session: r.param("session", int4) }),
-			seed: r.param("seed", int8)
+			items: itemsOf.bind({ session: param("session", int4) }),
+			seed: param("seed", int8)
 		}).a
 		const { k, v: x } = v(read, "a")
 		return r.match(read, { k, v: x }).find({ k, v: x })
 	})
 	const pair = query(level).rule((r) => {
 		const fields = Fn.row(machine, {
-			items: itemsOf.bind({ session: r.param("session", int4) }),
-			seed: r.param("seed", int8)
+			items: itemsOf.bind({ session: param("session", int4) }),
+			seed: param("seed", int8)
 		})
 		const { k, v: x } = v(fields.a, "a")
 		const { k: j, f } = v(fields.b, "b")
@@ -135,16 +135,16 @@ export const programsOf = (name: string) => {
 	const either = query(level)
 		.rule((r) => {
 			const read = Fn.row(machine, {
-				items: itemsOf.bind({ session: r.param("session", int4) }),
-				seed: r.param("seed", int8)
+				items: itemsOf.bind({ session: param("session", int4) }),
+				seed: param("seed", int8)
 			}).a
 			const { k, v: x } = v(read, "a")
 			return r.match(read, { k, v: x }).find({ k, v: x })
 		})
 		.rule((r) => {
 			const read = Fn.row(machine, {
-				items: itemsOf.bind({ session: r.param("session", int4) }),
-				seed: r.param("seed", int8)
+				items: itemsOf.bind({ session: param("session", int4) }),
+				seed: param("seed", int8)
 			}).c
 			const { k, v: x } = v(read, "c")
 			return r.match(read, { k, v: x }).find({ k, v: x })
@@ -165,8 +165,8 @@ export const programsOf = (name: string) => {
 			OutA,
 			query(level).rule((r) => {
 				const read = Fn.row(machine, {
-					items: itemsOf.bind({ session: r.param("session", int4) }),
-					seed: r.param("seed", int8)
+					items: itemsOf.bind({ session: param("session", int4) }),
+					seed: param("seed", int8)
 				}).a
 				const { k, v: x } = v(read, "a")
 				return r.match(read, { k, v: x }).find({ k, v: x })
@@ -176,8 +176,8 @@ export const programsOf = (name: string) => {
 			OutB,
 			query(level).rule((r) => {
 				const read = Fn.row(machine, {
-					items: itemsOf.bind({ session: r.param("session", int4) }),
-					seed: r.param("seed", int8)
+					items: itemsOf.bind({ session: param("session", int4) }),
+					seed: param("seed", int8)
 				}).b
 				const { k, f } = v(read, "b")
 				return r.match(read, { k, f }).find({ k, f })
@@ -187,8 +187,8 @@ export const programsOf = (name: string) => {
 			OutC,
 			query(level).rule((r) => {
 				const read = Fn.row(machine, {
-					items: itemsOf.bind({ session: r.param("session", int4) }),
-					seed: r.param("seed", int8)
+					items: itemsOf.bind({ session: param("session", int4) }),
+					seed: param("seed", int8)
 				}).c
 				const { k, v: x } = v(read, "c")
 				return r.match(read, { k, v: x }).find({ k, v: x })

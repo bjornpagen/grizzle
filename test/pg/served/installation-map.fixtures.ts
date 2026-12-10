@@ -2,6 +2,7 @@
 
 import { type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { check, conversionOf, relation, schema } from "#compiler/public/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
@@ -90,7 +91,7 @@ export const coincidingSchema = (drawn: ReadonlyArray<DrawnRelation>, name: stri
 		name,
 		Arr.map(relations, (r) => r.relation),
 		Arr.flatMap(relations, (r) =>
-			Arr.map(r.drawn.checks, (c) => check(c, r.relation, (row) => row.ge(row.id, 0)))
+			Arr.map(r.drawn.checks, (c) => check(c, r.relation, (row) => Logic.ge(row.id, 0)))
 		)
 	)
 }

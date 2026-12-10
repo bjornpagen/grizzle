@@ -62,13 +62,13 @@ const boxCases: ReadonlyArray<EmptyLevelCase> = [
 	{
 		what: "a census over a role holding nothing of the base, den's request of a root derived from its key: the insert of the rows a read over the empty level, bound by the request's own parameters, finds that the role holds no row of yet",
 		statement:
-			'ChangeSet.empty(Den).insert(Hour, query(Den).rule((r) => { const derived = hourOf.bind({ at: r.param("hourAt", int8), bell: r.param("hourBell", Name) }); const { at, bell } = v(derived, "derived"); return r.match(derived, { at, bell }).where(r.not(Hour, { at, bell })).find({ at, bell }) }))',
+			'ChangeSet.empty(Den).insert(Hour, query(Den).rule((r) => { const derived = hourOf.bind({ at: param("hourAt", int8), bell: param("hourBell", Name) }); const { at, bell } = v(derived, "derived"); return r.match(derived, { at, bell }).where(r.not(Hour, { at, bell })).find({ at, bell }) }))',
 		verdict: admitted
 	},
 	{
 		what: "a rule over an extension of the base matching a read over the empty level bound by the rule's own parameters",
 		statement:
-			'query(App).rule((r) => { const derived = hourOf.bind({ at: r.param("hourAt", int8), bell: r.param("hourBell", Name) }); const { at, bell } = v(derived, "derived"); return r.match(derived, { at, bell }).find({ at, bell }) })',
+			'query(App).rule((r) => { const derived = hourOf.bind({ at: param("hourAt", int8), bell: param("hourBell", Name) }); const { at, bell } = v(derived, "derived"); return r.match(derived, { at, bell }).find({ at, bell }) })',
 		verdict: admitted
 	},
 	{
@@ -159,7 +159,7 @@ export const Thin = schema.extend([Base], "Thin", [], [])
 export const App = schema.extend([Thin], "App", [fragment([Hour], [])], [])
 export const Den = role(App, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
 export const Full = role(App, "full", { Want, Hour }, { writes: { Want: "insert", Hour: "insert" }, contexts: [], scope: {} })
-export const hourOf = query(schema.empty).rule((r) => r.find({ at: r.param("at", int8), bell: r.param("bell", Name) }))
+export const hourOf = query(schema.empty).rule((r) => r.find({ at: param("at", int8), bell: param("bell", Name) }))
 export const wantOf = query(Base).rule((r) => { const { batch, size } = v(Want, "want"); return r.match(Want, { batch, size }).find({ batch, size }) })
 export const thinWant = query(Thin).rule((r) => { const { batch, size } = v(Want, "want"); return r.match(Want, { batch, size }).find({ batch, size }) })
 `

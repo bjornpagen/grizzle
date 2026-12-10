@@ -5,8 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { rowsRead } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -68,7 +69,7 @@ const valueAt = query(Ledger).rule((r) => {
 	const { child, attempt, at } = v(AttemptValueAt, "valueAt")
 	return r
 		.match(AttemptValueAt, { child, attempt, at })
-		.where(r.eq(child, r.param("child", i)), r.eq(attempt, r.param("attempt", i)))
+		.where(Logic.eq(child, param("child", i)), Logic.eq(attempt, param("attempt", i)))
 		.find({ at })
 })
 
@@ -79,7 +80,7 @@ const valuesOf = query(Ledger).rule((r) => {
 	return r
 		.match(AttemptValueAt, { child, attempt, at })
 		.match(Value, { child, at, name, value })
-		.where(r.eq(child, r.param("child", i)), r.eq(attempt, r.param("attempt", i)))
+		.where(Logic.eq(child, param("child", i)), Logic.eq(attempt, param("attempt", i)))
 		.find({ name, value })
 })
 

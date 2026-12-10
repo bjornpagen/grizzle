@@ -27,6 +27,7 @@ import {
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	Bit,
@@ -204,7 +205,7 @@ export const treeAfter = (name: string) => {
 			),
 			contained(
 				on(
-					select(Node_, (n) => n.gt(n.start, 0n)),
+					select(Node_, (n) => Logic.gt(n.start, 0n)),
 					"doc",
 					"page",
 					"parent",

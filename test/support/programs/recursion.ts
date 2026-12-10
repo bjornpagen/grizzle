@@ -2,10 +2,11 @@
  * The names the recursion agreement's generated program reads (test/support/agreement/recursion.ts), its prelude
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
+export { Logic, Text } from "#compiler/public/compute.ts"
 export type { Brand } from "effect"
 export { int4, uuid } from "#compiler/public/fields.ts"
 export type { Marked, Uuid } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type {
 	Evidence,
 	EvidenceOfQuery,

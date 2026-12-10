@@ -34,7 +34,7 @@ import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -92,7 +92,7 @@ const loginOf = (roles: number) => {
 				workload(writer, {
 					[`add${String(at)}`]: ChangeSet.empty(writer).insert(
 						writer.relations.Note,
-						query(writer).rule((r) => r.find({ id: r.param("id", int4), p: r.param("p", Text) }))
+						query(writer).rule((r) => r.find({ id: param("id", int4), p: param("p", Text) }))
 					)
 				})
 			)

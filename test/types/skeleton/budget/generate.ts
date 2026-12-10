@@ -34,7 +34,7 @@ const relationBlock = (ns: string, i: number, relations: number): string => {
 	return `
 export const ${ns}byParent${i} = query(${ns}S).rule((r) => {
 	const { id, parent, amount, kind } = v(${ns}R${i}, "r${i}")
-	return r.match(${ns}R${i}, { id, parent, amount, kind }).where(r.eq(parent, r.param("parent", Id)), r.ge(amount, 0n)).find({ id, amount, kind })
+	return r.match(${ns}R${i}, { id, parent, amount, kind }).where(Logic.eq(parent, param("parent", Id)), Logic.ge(amount, 0n)).find({ id, amount, kind })
 }).attach("children", (p) => query(${ns}S).rule((r) => {
 	const { id } = v(${ns}R${child}, "r${child}")
 	return r.match(${ns}R${child}, { id, parent: p.id }).find({ id })

@@ -3,9 +3,9 @@
 import { type Gen, int, uniqueKeys, element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Crypto } from "#compiler/public/compute.ts"
+import { Crypto, Logic } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -62,43 +62,43 @@ const programs = Object.freeze({
 	}),
 	parameter: query(Digests).rule((r) => {
 		const { k, g } = v(T, "t")
-		return r.match(T, { k, g, t: r.param("t", Path) }).find({ k, g })
+		return r.match(T, { k, g, t: param("t", Path) }).find({ k, g })
 	}),
 	equality: query(Digests).rule((r) => {
 		const { k, g, t2 } = v(T, "t")
 		return r
 			.match(T, { k, g, t2 })
-			.where(r.eq(t2, r.param("t", Path)))
+			.where(Logic.eq(t2, param("t", Path)))
 			.find({ k, g })
 	}),
 	otherType: query(Digests).rule((r) => {
 		const { k, g, t } = v(T, "t")
 		return r
 			.match(T, { k, g, t })
-			.where(r.eq(t, r.param("w", Word)))
+			.where(Logic.eq(t, param("w", Word)))
 			.find({ k, g })
 	}),
 	membership: query(Digests).rule((r) => {
 		const { k, g, t2 } = v(T, "t")
 		return r
 			.match(T, { k, g, t2 })
-			.where(r.in(t2, ["x", "y"]))
+			.where(Logic.in(t2, ["x", "y"]))
 			.find({ k, g })
 	}),
 	joined: query(Digests).rule((r) => {
 		const { k, g, t } = v(T, "t")
 		const { u } = v(S, "s")
 		return r
-			.match(S, { s: r.param("s", int4), u })
+			.match(S, { s: param("s", int4), u })
 			.match(T, { k, g, t })
-			.where(r.eq(t, u))
+			.where(Logic.eq(t, u))
 			.find({ k, g })
 	}),
 	shared: query(Digests).rule((r) => {
 		const { k, g } = v(T, "t")
 		const { u } = v(S, "s")
 		return r
-			.match(S, { s: r.param("s", int4), u })
+			.match(S, { s: param("s", int4), u })
 			.match(T, { k, g, t2: u })
 			.find({ k, g })
 	}),
@@ -113,16 +113,16 @@ const programs = Object.freeze({
 		const { s, u } = v(S, "s")
 		return r
 			.match(S, { s, u })
-			.where(r.not(T, { g: s, t2: r.param("t", Path) }))
+			.where(r.not(T, { g: s, t2: param("t", Path) }))
 			.find({ s })
 	}),
 	imported: query(Digests).rule((r) => {
 		const { k, g } = v(Pairs, "pair")
-		return r.match(Pairs, { k, g, t: r.param("t", Path) }).find({ k, g })
+		return r.match(Pairs, { k, g, t: param("t", Path) }).find({ k, g })
 	}),
 	carriedParameter: query(Digests).rule((r) => {
 		const { k, g } = v(Texts, "text")
-		return r.match(Texts, { k, g, t2: r.param("t", Path) }).find({ k, g })
+		return r.match(Texts, { k, g, t2: param("t", Path) }).find({ k, g })
 	}),
 	carriedLiteral: query(Digests).rule((r) => {
 		const { k, g } = v(Copies, "copy")
@@ -132,7 +132,7 @@ const programs = Object.freeze({
 		const { k, g } = v(Carried, "carried")
 		const { u } = v(S, "s")
 		return r
-			.match(S, { s: r.param("s", int4), u })
+			.match(S, { s: param("s", int4), u })
 			.match(Carried, { k, g, t2: u })
 			.find({ k, g })
 	}),

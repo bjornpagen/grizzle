@@ -4,6 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import {
@@ -92,7 +93,7 @@ const schemaOf = (shape: Shape) => {
 	const law = (() => {
 		switch (shape.law) {
 			case "check":
-				return check("Positive", D, (d) => d.ge(d.b, 0))
+				return check("Positive", D, (d) => Logic.ge(d.b, 0))
 			case "contained":
 				return contained(on(S, "doc", "ref"), on(D, "doc", "b"))
 			case "tagged":

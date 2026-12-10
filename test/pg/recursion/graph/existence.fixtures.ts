@@ -9,8 +9,9 @@ import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -127,7 +128,7 @@ const FriendsOfFriends = query(Network).rule((r) => {
 		.match(Person, { id: middle })
 		.match(Follows, { from: middle, to: end })
 		.match(Person, { id: end })
-		.where(r.eq(start, r.param("person", int4)))
+		.where(Logic.eq(start, param("person", int4)))
 		.find({ person: end })
 })
 
@@ -138,7 +139,7 @@ const FollowsOnly = query(Network).rule((r) => {
 	return r
 		.match(Follows, { from: start, to: middle })
 		.match(Follows, { from: middle, to: end })
-		.where(r.eq(start, r.param("person", int4)))
+		.where(Logic.eq(start, param("person", int4)))
 		.find({ person: end })
 })
 
@@ -150,7 +151,7 @@ const Existing = query(Network).recursive("Existing", {
 			const { id } = v(Person, "person")
 			return r
 				.match(Person, { id })
-				.where(r.eq(id, r.param("person", int4)))
+				.where(Logic.eq(id, param("person", int4)))
 				.find({ person: id })
 		}
 	],

@@ -20,7 +20,7 @@ export const inserted = (): ChangeSetValue =>
 		Note,
 		query(Notes).rule((r: RuleValue) => {
 			const { id, body } = v(Note, "note")
-			return r.match(r.relation("notes", Note), { id, body }).find({ id, body })
+			return r.match(r.relation("notes", Note.fields), { id, body }).find({ id, body })
 		})
 	)
 

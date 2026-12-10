@@ -75,7 +75,9 @@ const putFacts = (c: InPlaceCase): ReadonlyArray<Fact> =>
 const rowsOf = (S: Schema) =>
 	query(S).rule((r) => {
 		const { child, sign, tick } = v(Latest, "row")
-		return r.match(r.relation("rows", Latest), { child, sign, tick }).find({ child, sign, tick })
+		return r
+			.match(r.relation("rows", Latest.fields), { child, sign, tick })
+			.find({ child, sign, tick })
 	})
 
 /** The put of a case and the parameters its call binds. */

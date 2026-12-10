@@ -20,7 +20,7 @@ export {
 } from "#compiler/public/compute.ts"
 export { domain, instant, int4, int8, natural, range } from "#compiler/public/fields.ts"
 export type { Instant } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type { HeadOf, ResultOf } from "#compiler/public/query.ts"
 export { contained, mutable, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 export type { RowEvaluator } from "#compiler/types/schema/evaluation.ts"

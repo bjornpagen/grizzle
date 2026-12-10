@@ -13,7 +13,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { defineConfig } from "#index.ts"
@@ -34,15 +34,15 @@ const Base = schema("AskedBox", [Note], [])
 const reads = {
 	byText: query(Base).rule((r) => {
 		const { id } = v(Note, "note")
-		return r.match(Note, { id, text: r.param("text", Note.fields.text) }).find({ id })
+		return r.match(Note, { id, text: param("text", Note.fields.text) }).find({ id })
 	}),
 	alsoByText: query(Base).rule((r) => {
 		const { id } = v(Note, "other")
-		return r.match(Note, { id, text: r.param("text", Note.fields.text) }).find({ id })
+		return r.match(Note, { id, text: param("text", Note.fields.text) }).find({ id })
 	}),
 	byId: query(Base).rule((r) => {
 		const { text } = v(Note, "keyed")
-		return r.match(Note, { id: r.param("id", int4), text }).find({ text })
+		return r.match(Note, { id: param("id", int4), text }).find({ text })
 	})
 } as const
 

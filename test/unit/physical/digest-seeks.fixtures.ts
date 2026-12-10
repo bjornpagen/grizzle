@@ -1,9 +1,9 @@
 /** What digest-seeks.test.ts reads: its space, each case's schema and program, and its installation. */
 
 import { boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
-import { Crypto, Text, Type } from "#compiler/public/compute.ts"
+import { Crypto, Logic, Text, Type } from "#compiler/public/compute.ts"
 import { generated, sha256, int4, numeric } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { servingWith } from "#test/support/unit/workload/install.fixtures.ts"
@@ -150,21 +150,21 @@ const programOf = (
 			return reads.rule((r) => {
 				const { k, g } = v(Texts, "text")
 				return r
-					.match(Texts, { k: c.keyed ? r.param("k", int4) : k, g, t: r.param("t", Path) })
+					.match(Texts, { k: c.keyed ? param("k", int4) : k, g, t: param("t", Path) })
 					.find({ g })
 			})
 		case "a carried literal":
 			return reads.rule((r) => {
 				const { k, g } = v(Copies, "copy")
-				return r.match(Copies, { k: c.keyed ? r.param("k", int4) : k, g, t: "x" }).find({ g })
+				return r.match(Copies, { k: c.keyed ? param("k", int4) : k, g, t: "x" }).find({ g })
 			})
 		case "a carried join":
 			return reads.rule((r) => {
 				const { k, g } = v(Carried, "carried")
 				const { u } = v(S, "s")
 				return r
-					.match(S, { s: r.param("s", int4), u })
-					.match(Carried, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.match(S, { s: param("s", int4), u })
+					.match(Carried, { k: c.keyed ? param("k", int4) : k, g, t: u })
 					.find({ g })
 			})
 		case "a carried join of another text type":
@@ -172,8 +172,8 @@ const programOf = (
 				const { k, g } = v(Branches, "branch")
 				const { w } = v(S, "s")
 				return r
-					.match(S, { s: r.param("s", int4), w })
-					.match(Branches, { k: c.keyed ? r.param("k", int4) : k, g, t: w })
+					.match(S, { s: param("s", int4), w })
+					.match(Branches, { k: c.keyed ? param("k", int4) : k, g, t: w })
 					.find({ g })
 			})
 		case "a correlated negation":
@@ -195,37 +195,35 @@ const programOf = (
 		case "a literal":
 			return reads.rule((r) => {
 				const { k, g } = v(T, "t")
-				return r.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t: "x" }).find({ g })
+				return r.match(T, { k: c.keyed ? param("k", int4) : k, g, t: "x" }).find({ g })
 			})
 		case "a parameter":
 			return reads.rule((r) => {
 				const { k, g } = v(T, "t")
-				return r
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t: r.param("t", Path) })
-					.find({ g })
+				return r.match(T, { k: c.keyed ? param("k", int4) : k, g, t: param("t", Path) }).find({ g })
 			})
 		case "an equality":
 			return reads.rule((r) => {
 				const { k, g, t } = v(T, "t")
 				return r
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.eq(t, r.param("t", Path)))
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.eq(t, param("t", Path)))
 					.find({ g })
 			})
 		case "an equality of another text type":
 			return reads.rule((r) => {
 				const { k, g, t } = v(T, "t")
 				return r
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.eq(t, r.param("t", Word)))
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.eq(t, param("t", Word)))
 					.find({ g })
 			})
 		case "a membership":
 			return reads.rule((r) => {
 				const { k, g, t } = v(T, "t")
 				return r
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.in(t, ["x", "y"]))
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.in(t, ["x", "y"]))
 					.find({ g })
 			})
 		case "a joined text":
@@ -233,9 +231,9 @@ const programOf = (
 				const { k, g, t } = v(T, "t")
 				const { u } = v(S, "s")
 				return r
-					.match(S, { s: r.param("s", int4), u })
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.eq(t, u))
+					.match(S, { s: param("s", int4), u })
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.eq(t, u))
 					.find({ g })
 			})
 		case "a joined text of a whole match":
@@ -244,8 +242,8 @@ const programOf = (
 				const { s, u } = v(S, "s")
 				return r
 					.match(S, { s, u })
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.eq(t, u))
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.eq(t, u))
 					.find({ g })
 			})
 		case "a shared variable of a whole match":
@@ -254,7 +252,7 @@ const programOf = (
 				const { s, u } = v(S, "s")
 				return r
 					.match(S, { s, u })
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t: u })
 					.find({ g, s })
 			})
 		case "a carried joined text of a whole match":
@@ -263,8 +261,8 @@ const programOf = (
 				const { s, u } = v(S, "s")
 				return r
 					.match(S, { s, u })
-					.match(Carried, { k: c.keyed ? r.param("k", int4) : k, g, t })
-					.where(r.eq(t, u))
+					.match(Carried, { k: c.keyed ? param("k", int4) : k, g, t })
+					.where(Logic.eq(t, u))
 					.find({ g })
 			})
 		case "a carried shared variable of a whole match":
@@ -273,7 +271,7 @@ const programOf = (
 				const { s, u } = v(S, "s")
 				return r
 					.match(S, { s, u })
-					.match(Carried, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.match(Carried, { k: c.keyed ? param("k", int4) : k, g, t: u })
 					.find({ g, s })
 			})
 		case "a shared variable":
@@ -281,15 +279,15 @@ const programOf = (
 				const { k, g } = v(T, "t")
 				const { u } = v(S, "s")
 				return r
-					.match(S, { s: r.param("s", int4), u })
-					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.match(S, { s: param("s", int4), u })
+					.match(T, { k: c.keyed ? param("k", int4) : k, g, t: u })
 					.find({ g })
 			})
 		case "a negated literal":
 		case "a negated parameter":
 			return reads.rule((r) => {
 				const { s, u } = v(S, "s")
-				const t = c.form === "a negated literal" ? "x" : r.param("t", Path)
+				const t = c.form === "a negated literal" ? "x" : param("t", Path)
 				return r
 					.match(S, { s, u })
 					.where(r.not(T, c.keyed ? { k: s, t } : { g: s, t }))
@@ -317,7 +315,7 @@ const importedRead = (c: DigestCase) => {
 		const read = query(Digests).rule((r) => {
 			const { k, g } = v(Texts, "text")
 			return r
-				.match(Texts, { k: c.keyed ? r.param("k", int4) : k, g, t: r.param("t", Path) })
+				.match(Texts, { k: c.keyed ? param("k", int4) : k, g, t: param("t", Path) })
 				.find({ g })
 		})
 		return servingWith(Digests, { read })
@@ -330,9 +328,7 @@ const importedRead = (c: DigestCase) => {
 	})
 	const read = query(Digests).rule((r) => {
 		const { k, g } = v(Texts, "text")
-		return r
-			.match(Texts, { k: c.keyed ? r.param("k", int4) : k, g, t: r.param("t", Path) })
-			.find({ g })
+		return r.match(Texts, { k: c.keyed ? param("k", int4) : k, g, t: param("t", Path) }).find({ g })
 	})
 	return servingWith(Digests, { read })
 }
@@ -427,7 +423,7 @@ export const installAttachedCase = (c: AttachedCase) => {
 				query(Keys).rule((r) => {
 					const { u } = v(S, "s")
 					const value =
-						c.text === "a literal" ? "x" : c.text === "a parameter" ? r.param("t", text) : u
+						c.text === "a literal" ? "x" : c.text === "a parameter" ? param("t", text) : u
 					const { g } = v(T, "t")
 					const { o } = v(O, "o")
 					const matched =

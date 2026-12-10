@@ -3,6 +3,7 @@
 import { constant, type GenValue, map, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -96,7 +97,7 @@ const Reading = relation("Reading", { id: int4, n: int4 }, ["id"])
  */
 export const builtQuery = query(schema("Order", [Reading], [])).rule((r) => {
 	const { id, n } = v(Reading, "reading")
-	return r.match(Reading, { id, n }).where(r.eq(n, 0)).find({ id, n })
+	return r.match(Reading, { id, n }).where(Logic.eq(n, 0)).find({ id, n })
 })
 
 /**

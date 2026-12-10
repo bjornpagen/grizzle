@@ -3,7 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -106,7 +108,7 @@ const itemsOf = (s: Schema): QueryValue =>
 		const { list, id, n } = varsOver(Item, "item")
 		return r
 			.match(Item, { list, id, n })
-			.where(r.eq(list, r.param("list", int4)))
+			.where(logicValue.eq(list, param("list", int4)))
 			.find({ id, n })
 	})
 

@@ -247,7 +247,7 @@ export type GeneratedRecords = Records<
 	RecordsRelation
 >
 
-/** A parameter of an owner's key field: the field's domain, SQL type and host type, as r.param of it takes them. */
+/** A parameter of an owner's key field: the field's domain, SQL type and host type, as `param` of it takes them. */
 type OwnerParam<F> =
 	F extends Field<infer H, infer S, infer D, infer _F, infer _L> ? ParamType<D, S, H> : never
 

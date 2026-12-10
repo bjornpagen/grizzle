@@ -1,5 +1,6 @@
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -51,14 +52,14 @@ export const Work = schema(
 		mirrors(
 			on(AutomaticTask, "task"),
 			on(
-				select(Task, (t) => t.eq(t.kind, "Automatic")),
+				select(Task, (t) => Logic.eq(t.kind, "Automatic")),
 				"id"
 			)
 		),
 		mirrors(
 			on(ManualTask, "task"),
 			on(
-				select(Task, (t) => t.eq(t.kind, "Manual")),
+				select(Task, (t) => Logic.eq(t.kind, "Manual")),
 				"id"
 			)
 		),
@@ -111,7 +112,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 		return r
 			.match(Task, { id, account, kind: "Automatic" })
 			.match(AutomaticTask, { task: id, budget })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ id, budget })
 	})
 
@@ -121,7 +122,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 		return r
 			.match(Task, { id, account, kind: "Automatic" })
 			.match(AutomaticTask, { task: id, budget })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ account, tasks: r.count(), budget: r.sum(budget) })
 	})
 
@@ -130,7 +131,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 			const { id } = v(Task, "task")
 			const { budget } = v(AutomaticTask, "automaticTask")
 			return r
-				.match(Task, { id, account: r.param("account", Task.fields.account), kind: "Automatic" })
+				.match(Task, { id, account: param("account", Task.fields.account), kind: "Automatic" })
 				.match(AutomaticTask, { task: id, budget })
 				.find({ id, budget })
 		})
@@ -152,7 +153,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 			const { id, account, kind } = v(Task, "task")
 			return r
 				.match(Task, { id, account, kind })
-				.where(r.eq(account, r.param("account", Id)))
+				.where(Logic.eq(account, param("account", Id)))
 				.find({ id, kind })
 		})
 		.attach(
@@ -235,7 +236,7 @@ export const labeledAutomaticTasks = query(Work).rule((r) => {
 	return r
 		.match(automaticTasks, { id, account, budget })
 		.match(Account, { id: account, name })
-		.where(r.eq(account, r.param("account", Id)))
+		.where(Logic.eq(account, param("account", Id)))
 		.find({ id, name, budget })
 })
 
@@ -288,8 +289,8 @@ export const accountsByPrefix = query(Work).rule((r) => {
 	return r
 		.match(Account, { id, name })
 		.where(
-			r.ge(name, r.param("lo", Account.fields.name)),
-			r.lt(name, r.param("hi", Account.fields.name))
+			Logic.ge(name, param("lo", Account.fields.name)),
+			Logic.lt(name, param("hi", Account.fields.name))
 		)
 		.find({ id, name })
 })
@@ -319,21 +320,21 @@ export const accountBudgets = query(Reports).rule((r) => {
 export const switchToManualPutMember = query(Work).rule((r) => {
 	const { account } = v(Task, "task")
 	return r
-		.match(Task, { id: r.param("task", Task.fields.id), account, kind: "Automatic" })
-		.find({ id: r.param("task", Id), account, kind: "Manual" })
+		.match(Task, { id: param("task", Task.fields.id), account, kind: "Automatic" })
+		.find({ id: param("task", Id), account, kind: "Manual" })
 })
 
 export const switchToManualDeleteMember = query(Work).rule((r) => {
 	const { budget } = v(AutomaticTask, "automaticTask")
 	return r
-		.match(AutomaticTask, { task: r.param("task", AutomaticTask.fields.task), budget })
-		.find({ task: r.param("task", Id), budget })
+		.match(AutomaticTask, { task: param("task", AutomaticTask.fields.task), budget })
+		.find({ task: param("task", Id), budget })
 })
 
 export const switchToManualInsertMember = query(Work).rule((r) =>
-	r.match(Task, { id: r.param("task", Task.fields.id), kind: "Automatic" }).find({
-		task: r.param("task", Id),
-		operator: r.param("operator", ManualTask.fields.operator)
+	r.match(Task, { id: param("task", Task.fields.id), kind: "Automatic" }).find({
+		task: param("task", Id),
+		operator: param("operator", ManualTask.fields.operator)
 	})
 )
 

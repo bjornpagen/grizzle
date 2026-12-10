@@ -5,6 +5,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record } from "effect"
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -72,7 +73,7 @@ const LongLines = derived(
 	"LongLines",
 	query(Docs).rule((r) => {
 		const { doc, at, words } = v(Line, "line")
-		return r.match(Line, { doc, at, words }).where(r.ge(words, 2)).find({ doc, at, words })
+		return r.match(Line, { doc, at, words }).where(Logic.ge(words, 2)).find({ doc, at, words })
 	})
 )
 

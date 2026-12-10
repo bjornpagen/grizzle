@@ -40,7 +40,11 @@ const Item = g.relation(
 export const Items = g.schema(
 	"Items",
 	[Item],
-	[g.unit("Item", { id: g.int4 }), g.mutable(Item), g.check("Counted", Item, (x) => x.ge(x.id, 1))]
+	[
+		g.unit("Item", { id: g.int4 }),
+		g.mutable(Item),
+		g.check("Counted", Item, (x) => g.Logic.ge(x.id, 1))
+	]
 )
 
 /** Every item. */
@@ -64,14 +68,14 @@ const programs = Object.freeze({
 		const item = g.v(Item, "item")
 		return r
 			.match(Item, item)
-			.where(r.ge(item.big, r.param("floor", g.int8)))
+			.where(g.Logic.ge(item.big, g.param("floor", g.int8)))
 			.find(item)
 	}),
 	named: g.query(Items).rule((r) => {
 		const item = g.v(Item, "item")
 		return r
 			.match(Item, item)
-			.where(r.eq(item.name, r.param("name", Name)))
+			.where(g.Logic.eq(item.name, g.param("name", Name)))
 			.find(item)
 	}),
 	ranked: g.paged(everyItem.orderBy(["big", "desc"], ["id", "asc"])),
@@ -81,7 +85,7 @@ const programs = Object.freeze({
 			const item = g.v(Item, "item")
 			return r
 				.match(Item, item)
-				.where(r.le(item.big, r.param("now", g.int8)))
+				.where(g.Logic.le(item.big, g.param("now", g.int8)))
 				.find(item)
 		}),
 		{ now: "millis" }

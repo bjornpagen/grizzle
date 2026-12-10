@@ -7,6 +7,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { quoteString } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -90,7 +91,7 @@ const Marked = derived(
 		return r
 			.match(Item, { package: p, item })
 			.match(Tag, { package: p, tag, kind })
-			.where(r.eq(kind, 1))
+			.where(Logic.eq(kind, 1))
 			.find({ package: p, item, tag })
 	})
 )

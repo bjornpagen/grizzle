@@ -30,6 +30,7 @@ import {
 	varsOver
 } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { admitRole, contextDescOf } from "#compiler/schema/world.ts"
 import { Id } from "#test/support/ids.ts"
@@ -197,7 +198,7 @@ const entryValue = (spec: EntrySpec): unknown => {
 				const fields: Readonly<Record<string, unknown>> = r.value.fields
 				const field = Rec.get(fields, spec.field).pipe(Option.getOrUndefined, defined)
 				return rule
-					.match(r.value, { ...vars, [spec.field]: rule.param(spec.parameter, field) })
+					.match(r.value, { ...vars, [spec.field]: paramValue(spec.parameter, field) })
 					.find(Rec.filter(vars, (_, f) => f !== spec.field))
 			})
 		}

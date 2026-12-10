@@ -8,7 +8,7 @@ import { clockedMember } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -144,7 +144,7 @@ export const bigintOf = (row: unknown, name: string): bigint => {
 }
 
 /** A reading of the clock, `now`, in the case's unit. */
-const instant = () => query(Clock).rule((r) => r.find({ now: r.param("now", Instant) }))
+const instant = () => query(Clock).rule((r) => r.find({ now: param("now", Instant) }))
 
 /** Every wanted key of the batch stamped into `target` at the call's reading. */
 const stampsOf = (target: typeof Stamp | typeof Mark) =>
@@ -154,7 +154,7 @@ const stampsOf = (target: typeof Stamp | typeof Mark) =>
 			const { key, due } = v(Wanted, "wanted")
 			return r
 				.match(Wanted, { batch: wantedBatch, key, due })
-				.find({ key, at: r.param("now", Instant) })
+				.find({ key, at: param("now", Instant) })
 		})
 	)
 
@@ -166,7 +166,7 @@ const stampsOf = (target: typeof Stamp | typeof Mark) =>
 export const clockPrograms = (unit: Unit) => ({
 	reading: clockedMember(instant(), { now: unit }),
 	both: clockedMember(
-		query(Clock).rule((r) => r.find({ us: r.param("us", int8), ms: r.param("ms", int8) })),
+		query(Clock).rule((r) => r.find({ us: param("us", int8), ms: param("ms", int8) })),
 		{ us: "micros", ms: "millis" }
 	),
 	want: ChangeSet.empty(Clock).insert(Wanted, []),
@@ -175,7 +175,7 @@ export const clockPrograms = (unit: Unit) => ({
 			const { key, due } = v(Wanted, "wanted")
 			return r
 				.match(Wanted, { key, due })
-				.where(r.le(due, r.param("now", Instant)))
+				.where(Logic.le(due, param("now", Instant)))
 				.find({ key, due })
 		}),
 		{ now: unit }
@@ -193,13 +193,13 @@ export const clockPrograms = (unit: Unit) => ({
 		return r.match(Mark, { key, at: marked }).find({ key, at: marked })
 	}),
 	before: clockedMember(
-		query(Clock).rule((r) => r.find({ now: r.param("now", Before2100) })),
+		query(Clock).rule((r) => r.find({ now: param("now", Before2100) })),
 		{
 			now: "millis"
 		}
 	),
 	after: clockedMember(
-		query(Clock).rule((r) => r.find({ now: r.param("now", After2100) })),
+		query(Clock).rule((r) => r.find({ now: param("now", After2100) })),
 		{
 			now: "millis"
 		}

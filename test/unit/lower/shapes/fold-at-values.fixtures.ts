@@ -2,8 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -45,7 +46,7 @@ const readOf = (box: Box) => {
 		const { state, hub, n } = v(crosswalk, "pair")
 		return r
 			.match(crosswalk, { state, hub, n })
-			.where(r.eq(state, r.param("end", int4)))
+			.where(Logic.eq(state, param("end", int4)))
 			.find({ state, hub, n })
 	})
 	switch (box.rules) {
@@ -56,7 +57,7 @@ const readOf = (box: Box) => {
 				const { state, hub, n } = v(crosswalk, "pair")
 				return r
 					.match(crosswalk, { state, hub, n })
-					.where(r.eq(hub, r.param("end", int4)))
+					.where(Logic.eq(hub, param("end", int4)))
 					.find({ state, hub, n })
 			})
 	}
@@ -88,7 +89,7 @@ const askedOf = (asked: Asked) => {
 		const { id, label } = v(Asks, "ask")
 		return r
 			.match(Asks, { id, n, label })
-			.where(r.eq(id, r.param("ask", int4)))
+			.where(Logic.eq(id, param("ask", int4)))
 			.match(crosswalk, { state, hub, n })
 			.find({ state, hub, n, label })
 	})
@@ -101,7 +102,7 @@ const askedOf = (asked: Asked) => {
 				const { id, label } = v(Asks, "ask")
 				return r
 					.match(Asks, { id, n, label })
-					.where(r.eq(id, r.param("other", int4)))
+					.where(Logic.eq(id, param("other", int4)))
 					.match(crosswalk, { state, hub, n })
 					.find({ state, hub, n, label })
 			})

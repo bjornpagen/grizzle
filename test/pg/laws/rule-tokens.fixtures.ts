@@ -9,6 +9,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -75,7 +76,7 @@ const tokensSchema = schema.extend(
 	[
 		contained(on(Idref, "package", "path", "token"), on(Target, "package", "path", "id")),
 		key(on(Idref, "package", "path", "start", "token")),
-		check("Short_list", Idref, (t) => t.lt(t.at, BigInt(longest)))
+		check("Short_list", Idref, (t) => Logic.lt(t.at, BigInt(longest)))
 	]
 )
 

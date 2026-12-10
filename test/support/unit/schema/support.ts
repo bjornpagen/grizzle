@@ -6,7 +6,7 @@ import { bool, float4, float8, int2, int4, int8, money, numeric } from "#compile
 import { describeField } from "#compiler/scalar/registry.ts"
 import { vector } from "#compiler/scalar/vector.ts"
 import { admittedClosedId } from "#compiler/schema/relation.ts"
-import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyClosed } from "#compiler/types/schema/relation.ts"
@@ -27,7 +27,7 @@ import {
  */
 export type Row = {
 	readonly [F in "id" | "account" | "limit" | "maximum" | "label"]: RowTerm
-} & typeof rowHelpers
+}
 
 /** The FieldDesc of a descriptor, as the registry reads it. */
 export const descOf = (descriptor: FieldBase): FieldDesc => {

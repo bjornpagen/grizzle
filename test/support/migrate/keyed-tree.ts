@@ -16,6 +16,7 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { type AnyRelation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -141,7 +142,7 @@ export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 			),
 			containedBuilder(
 				onBuilder(
-					select(Node, (n) => n.gt(n.start, 0n)),
+					select(Node, (n) => Logic.gt(n.start, 0n)),
 					["doc", "parent", "parentKind"]
 				),
 				onBuilder(Node, ["doc", "start", "kind"]),
@@ -303,7 +304,7 @@ export const keyedTreeOf = () => {
 			),
 			containedBuilder(
 				onBuilder(
-					select(Node, (n) => n.gt(n.start, 0n)),
+					select(Node, (n) => Logic.gt(n.start, 0n)),
 					["package", "path", "parent", "parentKind", "parentParentKind"]
 				),
 				onBuilder(Node, ["package", "path", "start", "kind", "parentKind"]),
@@ -313,7 +314,9 @@ export const keyedTreeOf = () => {
 				nodes,
 				monoids.count,
 				onBuilder(
-					select(Node, (n) => n.and([n.gt(n.start, 0n), n.ne(n.parentKind, n.parentParentKind)])),
+					select(Node, (n) =>
+						Logic.and([Logic.gt(n.start, 0n), Logic.ne(n.parentKind, n.parentParentKind)])
+					),
 					["package", "path", "parent", "turnsBefore", "turnsAfter"]
 				),
 				onBuilder(Node, ["package", "path", "start", "turns"]),
@@ -321,11 +324,11 @@ export const keyedTreeOf = () => {
 			),
 			containedBuilder(
 				onBuilder(
-					select(Node, (n) => n.gt(n.start, 0n)),
+					select(Node, (n) => Logic.gt(n.start, 0n)),
 					["package", "path", "parent", predBuilder("at", []), "was"]
 				),
 				onBuilder(
-					select(Node, (n) => n.gt(n.start, 0n)),
+					select(Node, (n) => Logic.gt(n.start, 0n)),
 					["package", "path", "parent", "at", "kind"]
 				),
 				[]

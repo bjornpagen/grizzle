@@ -25,6 +25,7 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
@@ -76,7 +77,7 @@ const runsOf = (code: number) =>
 		const { child, stage, at, variable } = v(Outcome, "outcome")
 		return r
 			.match(Outcome, { child, stage, at, variable })
-			.where(r.eq(variable, code))
+			.where(Logic.eq(variable, code))
 			.find({ child, stage, at })
 	})
 const GateRun = derived("GateRun", runsOf(gate))
@@ -121,7 +122,7 @@ const loginOf = (c: UpgradeCase, base: typeof Ledger | typeof Laws) => {
 						const { child, stage } = v(Session, "sitting")
 						return r
 							.match(Session, { child, stage })
-							.where(r.eq(child, param("child", int4)))
+							.where(Logic.eq(child, param("child", int4)))
 							.find({ child, stage, at: param("at", int4), variable: param("variable", int4) })
 					})
 				)

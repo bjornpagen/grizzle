@@ -1,6 +1,7 @@
 /** What the property of arm-grants.test.ts reads: its schema, its space and its model. */
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, variant } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
@@ -34,7 +35,7 @@ export const armsAt = (name: string) => {
 		const { child, number, madeBy } = v(Assignment, "assignment")
 		return r
 			.match(Assignment, { child, number, madeBy })
-			.where(r.in(Provenance.tag(madeBy), ["history"]))
+			.where(Logic.in(Provenance.tag(madeBy), ["history"]))
 			.find({ child, number, madeBy })
 	})
 	const every = query(base).rule((r) => {

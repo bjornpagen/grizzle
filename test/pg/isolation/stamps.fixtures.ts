@@ -15,7 +15,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { domain, instant, natural, place, int4 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import {
@@ -88,9 +88,9 @@ const stampShape = (name: string) => {
 	const mine = writer.relations
 	const at = query(writer).rule((r) =>
 		r.find({
-			kid: r.param("kid", KidNo),
-			part: r.param("part", natural),
-			kind: r.param("kind", natural)
+			kid: param("kid", KidNo),
+			part: param("part", natural),
+			kind: param("kind", natural)
 		})
 	)
 	const event = ChangeSet.empty(writer)
@@ -99,9 +99,9 @@ const stampShape = (name: string) => {
 			mine.Slot,
 			query(writer).rule((r) =>
 				r.find({
-					kid: r.param("kid", KidNo),
-					part: r.param("part", natural),
-					v: r.param("kind", natural)
+					kid: param("kid", KidNo),
+					part: param("part", natural),
+					v: param("kind", natural)
 				})
 			)
 		)
@@ -110,9 +110,9 @@ const stampShape = (name: string) => {
 		mine.Tick,
 		query(writer).rule((r) =>
 			r.find({
-				child: r.param("child", natural),
-				part: r.param("part", natural),
-				kind: r.param("kind", natural)
+				child: param("child", natural),
+				part: param("part", natural),
+				kind: param("kind", natural)
 			})
 		)
 	)

@@ -11,8 +11,9 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import { premiseText } from "#compiler/ir/evidence.ts"
 import { analyzeLogical, checkerEvidence, everyNode } from "#compiler/logical/annotate.ts"
 import { fixedNameKey, fixedNamesOf } from "#compiler/logical/props.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -73,8 +74,9 @@ const headZero = (r: Rule<typeof S>) => {
 /** The arm `a` of a union over S whose two equalities fix `no`, in the order `order` states them. */
 const conjoinedArm = (a: Conjoined, order: Order) => (r: Rule<typeof S>) => {
 	const { no, seq } = v(Visit, "w")
-	const p = r.param("p", int8)
-	const equal = (value: Value) => (value === "p" ? r.eq(no, p) : r.eq(no, value === "0" ? 0n : 1n))
+	const p = param("p", int8)
+	const equal = (value: Value) =>
+		value === "p" ? Logic.eq(no, p) : Logic.eq(no, value === "0" ? 0n : 1n)
 	const [x, y] = conjoined[a]
 	const [one, other] = order === "as stated" ? [x, y] : [y, x]
 	return r.match(Visit, { no, seq }).where(equal(one)).where(equal(other)).find({ no, seq })

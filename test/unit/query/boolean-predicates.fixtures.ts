@@ -1,13 +1,13 @@
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { predicateValue, termExpr } from "#compiler/scalar/compute/term.ts"
 import type { BooleanTerm, PredicateLike } from "#compiler/types/core/phantom.ts"
 import type { Rule } from "#compiler/types/query/rule.ts"
 import { Preference, Settings } from "#test/support/unit/query/fixtures.ts"
 
 /** Where a boolean stands as a predicate: alone in a where, in each connective, and as a conditional's condition. */
-export const positions = ["where", "r.and", "r.or", "Logic.and", "Logic.or", "Logic.cond"] as const
+export const positions = ["where", "Logic.and", "Logic.or", "Logic.cond"] as const
 type Position = (typeof positions)[number]
 
 /** Whether the predicate states the boolean holds or fails. */
@@ -55,11 +55,11 @@ export const spelledQuery = (
 		query(Settings).rule((r) => {
 			const { account, enabled } = v(Preference, "preference")
 			const p = spelled(
-				operand === "a boolean field" ? enabled : r.param("on", bool),
+				operand === "a boolean field" ? enabled : param("on", bool),
 				polarity,
 				spelling
 			)
-			const other = r.eq(account, r.param("account", Preference.fields.account))
+			const other = Logic.eq(account, param("account", Preference.fields.account))
 			return r
 				.match(Preference, { account, enabled })
 				.where(stand(r, p, other))
@@ -68,10 +68,6 @@ export const spelledQuery = (
 	switch (position) {
 		case "where":
 			return rule((_, p) => p)
-		case "r.and":
-			return rule((r, p, other) => r.and([p, other]))
-		case "r.or":
-			return rule((r, p, other) => r.or([p, other]))
 		case "Logic.and":
 			return rule((_, p, other) => Logic.and([other, p]))
 		case "Logic.or":
@@ -80,7 +76,7 @@ export const spelledQuery = (
 			return query(Settings).rule((r) => {
 				const { account, enabled } = v(Preference, "preference")
 				const p = spelled(
-					operand === "a boolean field" ? enabled : r.param("on", bool),
+					operand === "a boolean field" ? enabled : param("on", bool),
 					polarity,
 					spelling
 				)

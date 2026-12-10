@@ -6,7 +6,7 @@ import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { bool, float8, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
@@ -185,7 +185,7 @@ const declaredIn = (o: KeyOrders) => {
 	const wrapped = query(s).rule((r) => {
 		const { singles } = Fn.row(
 			wrap,
-			inOrder({ flow: r.param("flow", Text), singles: singlesOf }, o.wrapCall)
+			inOrder({ flow: param("flow", Text), singles: singlesOf }, o.wrapCall)
 		)
 		const q = v(singles, "single")
 		return r.match(singles, q).find(q)

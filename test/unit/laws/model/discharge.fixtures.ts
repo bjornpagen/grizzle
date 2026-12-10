@@ -174,7 +174,7 @@ export const schemaOf = (c: Case): AnySchema =>
 			key(on(G, "g", "j")),
 			contained(
 				on(
-					select(C, (r) => r.eq(r.kind, 1)),
+					select(C, (r) => Logic.eq(r.kind, 1)),
 					"g",
 					"i"
 				),
@@ -182,12 +182,12 @@ export const schemaOf = (c: Case): AnySchema =>
 			),
 			contained(
 				on(
-					select(B, (r) => r.in(r.kind, [1, 2])),
+					select(B, (r) => Logic.in(r.kind, [1, 2])),
 					"g",
 					"i"
 				),
 				on(
-					select(C, (r) => r.eq(r.kind, 2)),
+					select(C, (r) => Logic.eq(r.kind, 2)),
 					"g",
 					"i"
 				)
@@ -198,7 +198,7 @@ export const schemaOf = (c: Case): AnySchema =>
 			contained(on(C, "g", "i"), on(E, "g", "i")),
 			contained(
 				on(
-					select(C, (r) => r.eq(r.kind, 4)),
+					select(C, (r) => Logic.eq(r.kind, 4)),
 					"g",
 					"i"
 				),
@@ -206,7 +206,7 @@ export const schemaOf = (c: Case): AnySchema =>
 			),
 			contained(
 				on(
-					select(C, (r) => r.eq(r.kind, 3)),
+					select(C, (r) => Logic.eq(r.kind, 3)),
 					"i"
 				),
 				on(D, "i")
@@ -406,7 +406,7 @@ export const versionOf = (discharge: MigrationCase["before"]): AnySchema =>
 				: [
 						contained(
 							on(
-								select(C, (r) => r.eq(r.kind, 1)),
+								select(C, (r) => Logic.eq(r.kind, 1)),
 								"g",
 								"i"
 							),

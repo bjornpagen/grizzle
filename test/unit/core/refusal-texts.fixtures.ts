@@ -301,7 +301,6 @@ const checkFaultKinds: { readonly [K in CheckFault["kind"]]: K } = {
 	argumentType: "argumentType",
 	argumentValue: "argumentValue",
 	relationParamTerm: "relationParamTerm",
-	relationParamHeading: "relationParamHeading",
 	operands: "operands",
 	rangeLiteral: "rangeLiteral",
 	rangeTerm: "rangeTerm",
@@ -3566,16 +3565,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"relation parameter p bound to a relation-valued term: the importer's relation parameter, or the rows of a query"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: {
-				kind: "check",
-				fault: { kind: "relationParamHeading", relation: "R", relationKind: "derived" }
-			}
-		},
-		sentence: "a relation parameter typed by an ordinary relation's heading; R is derived"
 	},
 	{
 		reason: {

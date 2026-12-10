@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import { type RelNode } from "#compiler/ir/rel.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { Q, T } from "#test/support/unit/lower/conservative/fixtures.ts"
 
@@ -65,7 +65,7 @@ export const membership = (k0: KeyRead, k1: KeyRead, w: PayloadRead) =>
 				: k0 === "literal"
 					? { k0: "Open" as const }
 					: k0 === "param"
-						? { k0: r.param("p0", Grid.fields.k0) }
+						? { k0: param("p0", Grid.fields.k0) }
 						: k0 === "own"
 							? { k0: grid.k0 }
 							: {}
@@ -75,7 +75,7 @@ export const membership = (k0: KeyRead, k1: KeyRead, w: PayloadRead) =>
 				: k1 === "literal"
 					? { k1: "High" as const }
 					: k1 === "param"
-						? { k1: r.param("p1", Grid.fields.k1) }
+						? { k1: param("p1", Grid.fields.k1) }
 						: k1 === "own"
 							? { k1: grid.k1 }
 							: {}
@@ -120,7 +120,7 @@ export const rosterMembership = (id: KeyRead) =>
 				: id === "literal"
 					? { id: "Open" as const }
 					: id === "param"
-						? { id: r.param("p0", closedId(Kind)) }
+						? { id: param("p0", closedId(Kind)) }
 						: id === "own"
 							? { id: kind.id }
 							: {}

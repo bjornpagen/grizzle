@@ -2,6 +2,7 @@
 
 import { type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, float8, int4, Money, money } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
@@ -48,7 +49,7 @@ const readsOf = {
 		(p) =>
 			query(TotalFolds).rule((r) => {
 				const { i, x, f, m } = v(C, "c")
-				return r.match(C, { k: p.k, i, x, f, m }).where(r.ge(x, 1)).find({ n: r.count() })
+				return r.match(C, { k: p.k, i, x, f, m }).where(Logic.ge(x, 1)).find({ n: r.count() })
 			}),
 		"one"
 	),
@@ -116,7 +117,7 @@ const readsOf = {
 				return r
 					.match(C, { k: p.k, i, x, f, m })
 					.match(None, { mark })
-					.where(r.ge(x, 1))
+					.where(Logic.ge(x, 1))
 					.find({ k: p.k, n: r.count() })
 			}),
 		"one"
@@ -126,7 +127,10 @@ const readsOf = {
 		(p) =>
 			query(TotalFolds).rule((r) => {
 				const { i, x, f, m } = v(C, "c")
-				return r.match(C, { k: p.k, i, x, f, m }).where(r.eq(p.k, 2)).find({ k: p.k, n: r.count() })
+				return r
+					.match(C, { k: p.k, i, x, f, m })
+					.where(Logic.eq(p.k, 2))
+					.find({ k: p.k, n: r.count() })
 			}),
 		"one"
 	),
@@ -135,7 +139,10 @@ const readsOf = {
 		(p) =>
 			query(TotalFolds).rule((r) => {
 				const { i, x, f, m } = v(C, "c")
-				return r.match(C, { k: p.k, i, x, f, m }).where(r.ge(p.k, 2)).find({ k: p.k, n: r.count() })
+				return r
+					.match(C, { k: p.k, i, x, f, m })
+					.where(Logic.ge(p.k, 2))
+					.find({ k: p.k, n: r.count() })
 			}),
 		"one"
 	),

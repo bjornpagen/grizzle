@@ -6,6 +6,7 @@ import { Navigation } from "#compiler/analysis/theory/navigate.ts"
 import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import type { InferredRule } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -43,7 +44,7 @@ const Start = derived(
 	"Start",
 	query(Base).rule((r) => {
 		const { number, start, size } = v(Part, "part")
-		return r.match(Part, { number, start, size }).where(r.gt(size, 0)).find({ number, start })
+		return r.match(Part, { number, start, size }).where(Logic.gt(size, 0)).find({ number, start })
 	})
 )
 
@@ -74,7 +75,7 @@ const foldQueries = {
 			return r
 				.match(Part, { number, start })
 				.match(Part, { number, start: other })
-				.where(r.lt(other, start))
+				.where(Logic.lt(other, start))
 				.find({ number, start, nearest: r.max(other) })
 		}),
 		"the least above": query(StoredKeys).rule((r) => {
@@ -83,7 +84,7 @@ const foldQueries = {
 			return r
 				.match(Part, { number, start })
 				.match(Part, { number, start: other })
-				.where(r.gt(other, start))
+				.where(Logic.gt(other, start))
 				.find({ number, start, nearest: r.min(other) })
 		})
 	},
@@ -94,7 +95,7 @@ const foldQueries = {
 			return r
 				.match(Start, { number, start })
 				.match(Start, { number, start: other })
-				.where(r.lt(other, start))
+				.where(Logic.lt(other, start))
 				.find({ number, start, nearest: r.max(other) })
 		}),
 		"the least above": query(StoredKeys).rule((r) => {
@@ -103,7 +104,7 @@ const foldQueries = {
 			return r
 				.match(Start, { number, start })
 				.match(Start, { number, start: other })
-				.where(r.gt(other, start))
+				.where(Logic.gt(other, start))
 				.find({ number, start, nearest: r.min(other) })
 		})
 	}

@@ -261,7 +261,7 @@ const schemaOf = (name: string, c: LiteralCase) => {
 		name,
 		[Doc, Extra, Use],
 		[
-			...Arr.map(c.forbidden, (t, i) => check(`NotForbidden${i}`, Doc, (d) => d.ne(d.kind, t))),
+			...Arr.map(c.forbidden, (t, i) => check(`NotForbidden${i}`, Doc, (d) => Logic.ne(d.kind, t))),
 			check("NotCollapsed", Doc, (d) =>
 				Logic.ne(Text.collapse(d.kind), collapsedOf(c.forbidden[0]))
 			)

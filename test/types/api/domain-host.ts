@@ -142,7 +142,7 @@ const hostLines = (base: Base, at: number): ReadonlyArray<string> => {
 		`export const plainWritten${at} = ${write(`plain${at}`)}`,
 		`// @ts-expect-error -- refusal: ${factRefusal}`,
 		`export const otherWritten${at} = ${write(`other${at}`)}`,
-		`export const read${at} = query(S${at}).rule((r) => { const { id, value } = v(R${at}, "r"); return r.match(R${at}, { id, value }).find({ id, value, x: r.param("x", C${at}) }) })`,
+		`export const read${at} = query(S${at}).rule((r) => { const { id, value } = v(R${at}, "r"); return r.match(R${at}, { id, value }).find({ id, value, x: param("x", C${at}) }) })`,
 		`export type argument${at} = ParamArg<ParamsOf<typeof read${at}>>`,
 		`export const passed${at}: argument${at} = { x: held${at} }`,
 		`// @ts-expect-error -- refused: a parameter of a domain takes only its host type's values`,
@@ -236,7 +236,7 @@ const statementOf = (cell: ValueCell, at: number): string => {
 				`r.match(Ledger, { id, amount }).find({ c: Logic.cond(Logic.gt(id, 0), amount, ${value}) })`
 			)
 		case "a comparison":
-			return over(`r.match(Ledger, { id, amount }).where(r.ge(amount, ${value})).find({ id })`)
+			return over(`r.match(Ledger, { id, amount }).where(Logic.ge(amount, ${value})).find({ id })`)
 		case "a match's binding":
 			return `export const q${at} = query(Books).rule((r) => { const { id } = v(Ledger, "l"); return r.match(Ledger, { id, amount: ${value} }).find({ id }) })`
 	}
@@ -687,7 +687,7 @@ const mintLines = (cell: MintCell, at: number): ReadonlyArray<string> => {
 		case "clock":
 			return [
 				`// a clock of ${cell.clock.param} under ${cell.clock.keys}`,
-				`export const q${at} = query(S).rule((r) => r.find({ now: r.param("now", ${paramText[cell.clock.param]}) }))`,
+				`export const q${at} = query(S).rule((r) => r.find({ now: param("now", ${paramText[cell.clock.param]}) }))`,
 				...(clockAdmitted(cell.clock) ? [] : [`// @ts-expect-error -- refusal: ${clockRefusal}`]),
 				`export const m${at} = clocked(q${at}, { now: ${clockEntryText(cell.clock)} })`,
 				""

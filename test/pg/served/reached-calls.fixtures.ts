@@ -10,7 +10,7 @@ import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
 	type AnyRole,
@@ -186,11 +186,11 @@ const programOf = (
 				? ChangeSet.empty(top).insert(
 						Item,
 						query(top).rule((r) => {
-							const doc = r.param("doc", int4)
+							const doc = param("doc", int4)
 							const { n } = v(Item, "item")
 							return r
-								.match(Item, { doc, at: r.param("at", int4), n })
-								.find({ doc, at: r.param("to", int4), n: Fn.call(ownFn, { x: n }) })
+								.match(Item, { doc, at: param("at", int4), n })
+								.find({ doc, at: param("to", int4), n: Fn.call(ownFn, { x: n }) })
 						})
 					)
 				: query(top).rule((r) => {
@@ -202,11 +202,11 @@ const programOf = (
 				? ChangeSet.empty(top).insert(
 						Item,
 						query(top).rule((r) => {
-							const doc = r.param("doc", int4)
+							const doc = param("doc", int4)
 							const { v: value } = v(Derived, "derived")
 							return r
-								.match(Derived, { doc, at: r.param("at", int4), v: value })
-								.find({ doc, at: r.param("to", int4), n: value })
+								.match(Derived, { doc, at: param("at", int4), v: value })
+								.find({ doc, at: param("to", int4), n: value })
 						})
 					)
 				: query(top).rule((r) => {
@@ -218,11 +218,11 @@ const programOf = (
 				? ChangeSet.empty(top).insert(
 						Item,
 						query(top).rule((r) => {
-							const doc = r.param("doc", int4)
+							const doc = param("doc", int4)
 							const { v: value } = v(Nested, "nested")
 							return r
-								.match(Nested, { doc, at: r.param("at", int4), v: value })
-								.find({ doc, at: r.param("to", int4), n: value })
+								.match(Nested, { doc, at: param("at", int4), v: value })
+								.find({ doc, at: param("to", int4), n: value })
 						})
 					)
 				: query(top).rule((r) => {
@@ -234,11 +234,11 @@ const programOf = (
 				? ChangeSet.empty(top).insert(
 						Item,
 						query(top).rule((r) => {
-							const doc = r.param("doc", int4)
+							const doc = param("doc", int4)
 							const { n } = v(Item, "item")
 							return r
-								.match(Item, { doc, at: r.param("at", int4), n })
-								.find({ doc, at: r.param("to", int4), n })
+								.match(Item, { doc, at: param("at", int4), n })
+								.find({ doc, at: param("to", int4), n })
 						})
 					)
 				: query(top).rule((r) => {
@@ -281,11 +281,11 @@ const roleOf = (
 				? ChangeSet.empty(holder).insert(
 						held,
 						query(holder).rule((r) => {
-							const doc = r.param("doc", int4)
+							const doc = param("doc", int4)
 							const { v: value } = v(Entry, "entry")
 							return r
-								.match(Entry, { doc, at: r.param("at", int4), v: value })
-								.find({ doc, at: r.param("to", int4), n: value })
+								.match(Entry, { doc, at: param("at", int4), v: value })
+								.find({ doc, at: param("to", int4), n: value })
 						})
 					)
 				: query(holder).rule((r) => {

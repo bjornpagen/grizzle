@@ -25,6 +25,7 @@ import type { FieldDesc, SchemaDesc, StatementDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { ConstraintOwner } from "#compiler/ir/products.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -38,6 +39,7 @@ import {
 	schema
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { RowScalars } from "#compiler/types/schema/statements.ts"
@@ -176,9 +178,9 @@ export const Item = relation("Item", { id: int4, t: str.regex("^[a-c]{0,3}$") },
 /** A row check has no parameters, so its predicate's parameter map is unknown. */
 const predicateOf = (shape: Shape, r: RowScalars<typeof Item>): Predicate => {
 	if (shape.kind === "leaf") {
-		return shape.leaf === "ne" ? r.ne(r.t, "") : r.in(r.t, ["ca"])
+		return shape.leaf === "ne" ? logicValue.ne(r.t, "") : logicValue.in(r.t, ["ca"])
 	}
-	return r[shape.kind](Arr.map(shape.args, (arg) => predicateOf(arg, r)))
+	return logicValue[shape.kind](Arr.map(shape.args, (arg) => predicateOf(arg, r)))
 }
 export const checkOf = (shape: Shape): Statement => check("H", Item, (r) => predicateOf(shape, r))
 
@@ -293,7 +295,7 @@ const ruleSchema = (statement: RuleStatement): AnySchema =>
 		[Kept],
 		[
 			statement === "check"
-				? check("Nonzero", Kept, (x) => x.not(x.eq(x.n, 0)))
+				? check("Nonzero", Kept, (x) => Logic.not(Logic.eq(x.n, 0)))
 				: key(on(Kept, "n"))
 		]
 	)

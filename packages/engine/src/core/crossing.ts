@@ -1062,6 +1062,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-UPKEEP held a derived relation its schema's laws alone read live (analysis/derived/storage.ts DerivedReaders), recorded among manifest.json's live derived relations as `lawsAlone` (deploy/snapshot/types.ts LiveDerived), which moved the record's type and no record: the report is the compile's, which generate writes again and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "f5e7120d50c53d8238613c4a745f9faaf33763ec",
+		from: "14:98056cdb6e21b36a7d1562967d24d27d05d4e48289081a38775f415636d411d4",
+		to: "14:4b8fa90c846db227ae01e41261ac6e5152633639c4f01b2fc46f869ea2038c42",
+		change:
+			"lane R3-RULES (neon-r3 pub-laws#9) deleted a relation parameter typed by an ordinary relation, the SourceDesc arm paramOf, so a relation parameter is a heading alone, which moved the record's type and no record: no committed record holds a paramOf source, since no consumer's schema writes r.relation over a relation",
+		step: unchanged
 	}
 ]
 

@@ -33,6 +33,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { check, counted, fin, on, relation, schema, tree } from "#compiler/public/schema.ts"
 import { bindWrite, type InsertedRow } from "#compiler/runtime/write/bind.ts"
@@ -74,8 +75,8 @@ const Judged = schema(
 	[
 		tree(T, "parent", "at", "children"),
 		counted(on(M, "root", "start"), fin(T, "members")),
-		check("Member", T, (t) => t.or([t.eq(t.kind, 0n), t.ge(t.members, 1n)])),
-		check("Child", T, (t) => t.or([t.ne(t.kind, 2n), t.ge(t.children, 1n)]))
+		check("Member", T, (t) => Logic.or([Logic.eq(t.kind, 0n), Logic.ge(t.members, 1n)])),
+		check("Child", T, (t) => Logic.or([Logic.ne(t.kind, 2n), Logic.ge(t.children, 1n)]))
 	]
 )
 const reality = writeOver(succeeded(testArtifacts(Judged, testCompile)))

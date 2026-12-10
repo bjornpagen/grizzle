@@ -11,7 +11,7 @@ import {
 } from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, range } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedLaws } from "#test/support/refused.ts"
@@ -147,16 +147,16 @@ const askedOf = (S: Schema) =>
 	query(S)
 		.rule((r) =>
 			r.find({
-				room: r.param("room1", int4),
-				during: r.range(r.param("start1", int4), r.param("end1", int4)),
-				ref: r.param("ref1", int4)
+				room: param("room1", int4),
+				during: r.range(param("start1", int4), param("end1", int4)),
+				ref: param("ref1", int4)
 			})
 		)
 		.rule((r) =>
 			r.find({
-				room: r.param("room2", int4),
-				during: r.range(r.param("start2", int4), r.param("end2", int4)),
-				ref: r.param("ref2", int4)
+				room: param("room2", int4),
+				during: r.range(param("start2", int4), param("end2", int4)),
+				ref: param("ref2", int4)
 			})
 		)
 

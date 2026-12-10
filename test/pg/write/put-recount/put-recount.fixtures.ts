@@ -67,10 +67,13 @@ export const declaredSchema = (name: string) =>
 			counted(on(CopyItem, "owner"), fin(Copy, "n")),
 			ordered(on(CopyMark, "owner", "i"), fin(Copy, "m")),
 			contained(on(CopyItem, "owner", "c"), on(Copy, "owner", "g")),
-			check("FallHolds", Fall, (r) => r.or([r.lt(r.n, 3n), r.ge(r.v, 0)])),
-			check("RiseHolds", Rise, (r) => r.or([r.ge(r.n, 3n), r.ge(r.v, 0)])),
+			check("FallHolds", Fall, (r) => Logic.or([Logic.lt(r.n, 3n), Logic.ge(r.v, 0)])),
+			check("RiseHolds", Rise, (r) => Logic.or([Logic.ge(r.n, 3n), Logic.ge(r.v, 0)])),
 			check("BothHolds", Both, (r) =>
-				r.or([r.and([r.ge(r.n, 3n), r.lt(r.v, 0)]), r.and([r.lt(r.n, 3n), r.ge(r.v, 0)])])
+				Logic.or([
+					Logic.and([Logic.ge(r.n, 3n), Logic.lt(r.v, 0)]),
+					Logic.and([Logic.lt(r.n, 3n), Logic.ge(r.v, 0)])
+				])
 			),
 			mutable(Fall),
 			mutable(FallItem),

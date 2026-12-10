@@ -6,7 +6,7 @@ import type { ExtractNames, Generation } from "#compiler/program/isolation/extra
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { key, login, on, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -73,12 +73,14 @@ export const generatedLoginOf = ({ unique, source }: Drawn) => {
 	const rows =
 		source === "a parameter"
 			? query(writer).rule((r) =>
-					r.find({ b: r.param("b", int4), a: r.param("a", int4), p: r.param("p", Path) })
+					r.find({ b: queryParam("b", int4), a: queryParam("a", int4), p: queryParam("p", Path) })
 				)
 			: query(writer).rule((r) => {
 					const texts = r.relation("texts", { p: Path })
 					const { p } = v(texts, "text")
-					return r.match(texts, { p }).find({ b: r.param("b", int4), a: r.param("a", int4), p })
+					return r
+						.match(texts, { p })
+						.find({ b: queryParam("b", int4), a: queryParam("a", int4), p })
 				})
 	const add = ChangeSet.empty(writer).insert(writer.relations.R, rows)
 	const value = login(Digests, "app", [writer], {

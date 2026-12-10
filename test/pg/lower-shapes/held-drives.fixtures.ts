@@ -15,7 +15,7 @@ import {
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { type PgClassState, pgClassStates, standIn } from "#test/support/advice.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -257,12 +257,12 @@ const changeOf = (s: Schema, form: Form) => {
 					return r
 						.match(next, { package: pkg, path })
 						.match(Session, {
-							child: r.param("child", i),
-							stage: r.param("stage", i),
+							child: param("child", i),
+							stage: param("stage", i),
 							package: pkg,
 							path
 						})
-						.find({ child: r.param("child", i), stage: r.param("stage", i), package: pkg, path })
+						.find({ child: param("child", i), stage: param("stage", i), package: pkg, path })
 				})
 			)
 	}

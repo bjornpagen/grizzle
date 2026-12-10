@@ -9,8 +9,10 @@ import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { type WorkloadPhysical, withWorkload } from "#compiler/physical/access/extension.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
@@ -195,7 +197,10 @@ const prefixSearch = (relation: string, field: string) => {
 		const type = defined(Option.getOrUndefined(Rec.get(fields, field)), field)
 		return r
 			.match(value, vars)
-			.where(r.ge(vars[field], r.param("lo", type)), r.lt(vars[field], r.param("hi", type)))
+			.where(
+				logicValue.ge(vars[field], paramValue("lo", type)),
+				logicValue.lt(vars[field], paramValue("hi", type))
+			)
 			.find(vars)
 	})
 }

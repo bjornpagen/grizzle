@@ -6,6 +6,7 @@ import { Array as Arr, Formatter, String as Str } from "effect"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import {
@@ -143,7 +144,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "1 2": {
@@ -152,7 +153,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "1 3": {
@@ -161,7 +162,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "2 1": {
@@ -170,7 +171,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "2 2": {
@@ -179,7 +180,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "2 3": {
@@ -188,7 +189,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "3 1": {
@@ -197,7 +198,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "3 2": {
@@ -206,7 +207,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 		case "3 3": {
@@ -215,7 +216,7 @@ const schemaOf = (c: Chain): FixtureSchema => {
 				[Base],
 				"judge_size_1",
 				[Top],
-				[check("Small", Top, (t) => t.le(t.k, 100))]
+				[check("Small", Top, (t) => Logic.le(t.k, 100))]
 			)
 		}
 	}
@@ -411,7 +412,7 @@ const union1 = query(Base)
 	})
 	.rule((r) => {
 		const { doc, a, b, k } = v(leaf, "x0")
-		return r.match(leaf, { doc, a, b, k }).where(r.ne(k, 0)).find({ doc, a, b, k })
+		return r.match(leaf, { doc, a, b, k }).where(Logic.ne(k, 0)).find({ doc, a, b, k })
 	})
 
 const union2 = query(Base)
@@ -421,7 +422,7 @@ const union2 = query(Base)
 	})
 	.rule((r) => {
 		const { doc, a, b, k } = v(union1, "x0")
-		return r.match(union1, { doc, a, b, k }).where(r.ne(k, 0)).find({ doc, a, b, k })
+		return r.match(union1, { doc, a, b, k }).where(Logic.ne(k, 0)).find({ doc, a, b, k })
 	})
 
 const union3 = query(Base)
@@ -431,7 +432,7 @@ const union3 = query(Base)
 	})
 	.rule((r) => {
 		const { doc, a, b, k } = v(union2, "x0")
-		return r.match(union2, { doc, a, b, k }).where(r.ne(k, 0)).find({ doc, a, b, k })
+		return r.match(union2, { doc, a, b, k }).where(Logic.ne(k, 0)).find({ doc, a, b, k })
 	})
 
 const union4 = query(Base)
@@ -441,7 +442,7 @@ const union4 = query(Base)
 	})
 	.rule((r) => {
 		const { doc, a, b, k } = v(union3, "x0")
-		return r.match(union3, { doc, a, b, k }).where(r.ne(k, 0)).find({ doc, a, b, k })
+		return r.match(union3, { doc, a, b, k }).where(Logic.ne(k, 0)).find({ doc, a, b, k })
 	})
 
 const twiceUnion1 = query(Base)
@@ -459,7 +460,7 @@ const twiceUnion1 = query(Base)
 		return r
 			.match(leaf, { doc, a, b, k })
 			.match(leaf, { doc, a: b, b: b1 })
-			.where(r.ne(k, 0))
+			.where(Logic.ne(k, 0))
 			.find({ doc, a, b: b1, k })
 	})
 
@@ -478,7 +479,7 @@ const twiceUnion2 = query(Base)
 		return r
 			.match(twiceUnion1, { doc, a, b, k })
 			.match(twiceUnion1, { doc, a: b, b: b1 })
-			.where(r.ne(k, 0))
+			.where(Logic.ne(k, 0))
 			.find({ doc, a, b: b1, k })
 	})
 
@@ -497,7 +498,7 @@ const twiceUnion3 = query(Base)
 		return r
 			.match(twiceUnion2, { doc, a, b, k })
 			.match(twiceUnion2, { doc, a: b, b: b1 })
-			.where(r.ne(k, 0))
+			.where(Logic.ne(k, 0))
 			.find({ doc, a, b: b1, k })
 	})
 
@@ -516,7 +517,7 @@ const twiceUnion4 = query(Base)
 		return r
 			.match(twiceUnion3, { doc, a, b, k })
 			.match(twiceUnion3, { doc, a: b, b: b1 })
-			.where(r.ne(k, 0))
+			.where(Logic.ne(k, 0))
 			.find({ doc, a, b: b1, k })
 	})
 
@@ -530,7 +531,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 2: {
@@ -539,7 +540,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 3: {
@@ -548,7 +549,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 4: {
@@ -557,7 +558,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 		}
@@ -570,7 +571,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 2: {
@@ -579,7 +580,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 3: {
@@ -588,7 +589,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 			case 4: {
@@ -597,7 +598,7 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 					[Base],
 					"judge_size_1",
 					[Top],
-					[check("Small", Top, (t) => t.le(t.k, 100))]
+					[check("Small", Top, (t) => Logic.le(t.k, 100))]
 				)
 			}
 		}
@@ -633,7 +634,12 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 		}
 	})()
 	const Top = derived("Top", top)
-	return schema.extend([Base], "judge_size_1", [Top], [check("Small", Top, (t) => t.le(t.k, 100))])
+	return schema.extend(
+		[Base],
+		"judge_size_1",
+		[Top],
+		[check("Small", Top, (t) => Logic.le(t.k, 100))]
+	)
 }
 
 /**
@@ -850,7 +856,7 @@ const meetLevels = [meetLeaf, meetAbove1, meetAbove2] as const
 /** A rule of To reading the level at the fact's terms where the level's `b` is at least its `a`. */
 const metAt = (level: MeetLevel) => (r: Rule<typeof Base>) => {
 	const { doc, a, b } = v(level, "t0")
-	return r.match(level, { doc, a, b }).where(r.ge(b, a)).find({ doc, a })
+	return r.match(level, { doc, a, b }).where(Logic.ge(b, a)).find({ doc, a })
 }
 
 /** A rule of To reading the level at the fact's terms beside a node of kind `kind` at the level's `b`. */
@@ -878,7 +884,7 @@ const metNegating =
 const lowerOf = (level: MeetLevel) =>
 	query(Base).rule((r) => {
 		const { doc, a, b } = v(level, "w")
-		return r.match(level, { doc, a, b }).where(r.lt(b, a)).find({ doc, a })
+		return r.match(level, { doc, a, b }).where(Logic.lt(b, a)).find({ doc, a })
 	})
 
 /** To over the case's level: its first rule, `width - 1` rules beside a node, and the negating rule where `negated`. */
@@ -1114,7 +1120,7 @@ const nestedSchemaOf = (c: Nested): FixtureSchema => {
 		[
 			c.law === "a containment in Servable"
 				? contained(on(Session, "doc"), on(Servable, "doc"))
-				: check("Positive", Servable, (s) => s.gt(s.doc, 0))
+				: check("Positive", Servable, (s) => Logic.gt(s.doc, 0))
 		]
 	)
 }
@@ -1258,7 +1264,7 @@ const foldedSchemaOf = (c: Folded): FixtureSchema => {
 				[FoldBase],
 				"judge_fold_top",
 				[Last],
-				[check("Bounded", Last, (l) => l.le(l.at, 1000))]
+				[check("Bounded", Last, (l) => Logic.le(l.at, 1000))]
 			)
 		}
 		case "a check beside a relation keyed apart": {
@@ -1267,7 +1273,7 @@ const foldedSchemaOf = (c: Folded): FixtureSchema => {
 				[FoldBase],
 				"judge_fold_top",
 				[Over],
-				[check("Capped", Over, (o) => o.le(o.at, o.cap))]
+				[check("Capped", Over, (o) => Logic.le(o.at, o.cap))]
 			)
 		}
 	}

@@ -14,13 +14,13 @@ import {
 	weighted,
 	constant
 } from "@bjornpagen/testing/gen"
-import { type Wild, wild, WILD_KINDS, type WildKind } from "@bjornpagen/testing/lsw"
-import { wildOf } from "@bjornpagen/testing/lsw"
+import { type Wild, wild, WILD_KINDS, type WildKind, wildOf } from "@bjornpagen/testing/lsw"
 import { regex } from "arkregex"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ParamMap } from "#compiler/plan/common.ts"
+import { param } from "#compiler/public/query.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { query, relation, schema, range, str, unit, v, bool, int4, int8 } from "#index.ts"
 import { Id } from "#test/support/ids.ts"
@@ -111,11 +111,11 @@ export const programs = Object.freeze({
 			const { id } = v(Seed, "seed")
 			return r.match(Seed, { slot: 0, id }).find({
 				id,
-				n: r.param("n", Typed.fields.n),
-				b: r.param("b", Typed.fields.b),
-				flag: r.param("flag", Typed.fields.flag),
-				label: r.param("label", Typed.fields.label),
-				during: r.param("during", Typed.fields.during)
+				n: param("n", Typed.fields.n),
+				b: param("b", Typed.fields.b),
+				flag: param("flag", Typed.fields.flag),
+				label: param("label", Typed.fields.label),
+				during: param("during", Typed.fields.during)
 			})
 		})
 	)

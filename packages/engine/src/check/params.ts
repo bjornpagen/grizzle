@@ -57,7 +57,7 @@ const sameHeading = (a: Heading, b: Heading): boolean =>
  * declarations of its uses, or one of an imported query's, which its import's bind map replaces at every use, so
  * nothing types it.
  *
- * `r.param(name, descriptor)` declares a scalar parameter of the descriptor's type at each of its uses, and the
+ * `param(name, descriptor)` declares a scalar parameter of the descriptor's type at each of its uses, and the
  * declarations of one parameter unify within a query: they must be compatible (scalar/compute/types.ts compatible), and
  * where they differ only in a numeric typmod or a text refinement, the parameter widens to their common type, as
  * PostgreSQL's own common-type rule does. Its placeholder is bound as the base type, plain text for regex text. A

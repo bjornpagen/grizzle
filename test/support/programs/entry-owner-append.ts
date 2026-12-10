@@ -2,9 +2,10 @@
  * The names the entry-owner-append program reads (test/types/changeset/entry-owner-append.ts), its prelude
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
+export { Logic, Text } from "#compiler/public/compute.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { drawn, natural } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export {
 	context,
 	counted,

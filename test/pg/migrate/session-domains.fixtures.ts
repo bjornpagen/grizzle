@@ -97,7 +97,7 @@ const firstBase = (name: string) => {
 			mutable(Mark),
 			contained(
 				on(
-					select(Note, (x) => x.lt(x.k, 0)),
+					select(Note, (x) => Logic.lt(x.k, 0)),
 					"k"
 				),
 				on(Mark, "k")

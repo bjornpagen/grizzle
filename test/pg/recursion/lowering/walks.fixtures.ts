@@ -7,9 +7,9 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { keyFieldNames } from "#compiler/ir/law.ts"
-import { Num, type Predicate, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, type Predicate, Type } from "#compiler/public/compute.ts"
 import { type Uuid, int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, type SelfSource, type TermOf, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, type SelfSource, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
@@ -60,7 +60,7 @@ export const walksBelow = (name: string, limit: number) =>
 				const { id } = v(Person, "person")
 				return r
 					.match(Person, { id })
-					.where(r.eq(id, r.param("start", Id)))
+					.where(Logic.eq(id, param("start", Id)))
 					.find({ person: id, hops: Type.literal(int4, 0) })
 			}
 		],
@@ -72,7 +72,7 @@ export const walksBelow = (name: string, limit: number) =>
 					.match(self, { person, hops })
 					.match(Follows, { from: person, to })
 					.match(Person, { id: to })
-					.where(r.lt(hops, limit))
+					.where(Logic.lt(hops, limit))
 					.find({
 						person: to,
 						hops: Num.add(hops, Type.literal(int4, 1))
@@ -84,7 +84,7 @@ export const walksBelow = (name: string, limit: number) =>
 /** The people a walk reaches, its hop count dropped. */
 export const reachableBy = (walks: ReturnType<typeof walksBelow>) =>
 	query(Network).rule((r) => {
-		const source = walks.bind({ start: r.param("person", Id) })
+		const source = walks.bind({ start: param("person", Id) })
 		const { person } = v(source, "source")
 		return r.match(source, { person }).find({ person })
 	})
@@ -280,22 +280,22 @@ export const counterGen: Gen<CounterSketch> = (source) => {
 }
 
 /** An arm's filter: its bound over the hop count, in the direction its step counts. */
-const filterOf = (r: NetworkRule, hops: Hops, arm: Arm): Predicate => {
+const filterOf = (hops: Hops, arm: Arm): Predicate => {
 	const { bound } = arm
 	if (bound.kind === "between") {
-		return r.between(hops, bound.low, bound.high)
+		return Logic.between(hops, bound.low, bound.high)
 	}
 	const limit = bound.limit
 	if (arm.step > 0) {
 		if (bound.swapped) {
-			return bound.strict ? r.gt(lit(limit), hops) : r.ge(lit(limit), hops)
+			return bound.strict ? Logic.gt(lit(limit), hops) : Logic.ge(lit(limit), hops)
 		}
-		return bound.strict ? r.lt(hops, limit) : r.le(hops, limit)
+		return bound.strict ? Logic.lt(hops, limit) : Logic.le(hops, limit)
 	}
 	if (bound.swapped) {
-		return bound.strict ? r.lt(lit(limit), hops) : r.le(lit(limit), hops)
+		return bound.strict ? Logic.lt(lit(limit), hops) : Logic.le(lit(limit), hops)
 	}
-	return bound.strict ? r.gt(hops, limit) : r.ge(hops, limit)
+	return bound.strict ? Logic.gt(hops, limit) : Logic.ge(hops, limit)
 }
 
 const armOf = (arm: Arm) => (r: NetworkRule, self: CounterSelf) => {
@@ -304,7 +304,7 @@ const armOf = (arm: Arm) => (r: NetworkRule, self: CounterSelf) => {
 	return r
 		.match(self, { person, hops })
 		.match(Follows, arm.backward ? { from, to: person } : { from: person, to })
-		.where(filterOf(r, hops, arm))
+		.where(filterOf(hops, arm))
 		.find({
 			person: arm.backward ? from : to,
 			hops: arm.step > 0 ? Num.add(hops, lit(arm.step)) : Num.sub(hops, lit(-arm.step))
@@ -318,7 +318,7 @@ export const counterOf = (k: CounterSketch): unknown =>
 			const { id } = v(Person, "person")
 			return r
 				.match(Person, { id })
-				.where(r.eq(id, r.param("start", Id)))
+				.where(Logic.eq(id, param("start", Id)))
 				.find({ person: id, hops: lit(seed) })
 		}),
 		rec: Arr.map(k.arms, armOf)

@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, range, bool, int2, int4, int8 } from "#compiler/public/fields.ts"
 import {
 	type AnyClosed,
@@ -354,46 +355,44 @@ type Row = RowScalars<BuiltRelation>
 type RowTerm = NonNullable<Row[string]>
 
 const compared = (
-	row: Row,
 	op: RowPredicate & { readonly kind: "compare" },
 	term: RowTerm,
 	literal: number
 ): Predicate => {
 	switch (op.op) {
 		case "<":
-			return row.lt(term, literal)
+			return Logic.lt(term, literal)
 		case "<=":
-			return row.le(term, literal)
+			return Logic.le(term, literal)
 		case "=":
-			return row.eq(term, literal)
+			return Logic.eq(term, literal)
 		case "<>":
-			return row.ne(term, literal)
+			return Logic.ne(term, literal)
 		case ">=":
-			return row.ge(term, literal)
+			return Logic.ge(term, literal)
 		case ">":
-			return row.gt(term, literal)
+			return Logic.gt(term, literal)
 	}
 }
 
 const comparedWide = (
-	row: Row,
 	op: RowPredicate & { readonly kind: "compare" },
 	term: RowTerm,
 	literal: bigint
 ): Predicate => {
 	switch (op.op) {
 		case "<":
-			return row.lt(term, literal)
+			return Logic.lt(term, literal)
 		case "<=":
-			return row.le(term, literal)
+			return Logic.le(term, literal)
 		case "=":
-			return row.eq(term, literal)
+			return Logic.eq(term, literal)
 		case "<>":
-			return row.ne(term, literal)
+			return Logic.ne(term, literal)
 		case ">=":
-			return row.ge(term, literal)
+			return Logic.ge(term, literal)
 		case ">":
-			return row.gt(term, literal)
+			return Logic.gt(term, literal)
 	}
 }
 
@@ -406,7 +405,7 @@ export const selectorOf = (
 	row: Row,
 	where: Arr.NonEmptyReadonlyArray<readonly [string, unknown]>
 ): Predicate =>
-	row.and(
+	Logic.and(
 		Arr.map(where, ([field, value]) => {
 			const term = row[field]
 			if (term === undefined) {
@@ -415,7 +414,7 @@ export const selectorOf = (
 			if (typeof value === "boolean") {
 				return value ? compute.and([term]) : compute.not(term)
 			}
-			return row.eq(term, value)
+			return Logic.eq(term, value)
 		})
 	)
 
@@ -426,7 +425,7 @@ const predicateOf = (
 	domains: Readonly<Record<string, FieldDomain>>
 ): Predicate => {
 	if (predicate.kind === "and") {
-		return row.and(Arr.map(predicate.parts, (part) => predicateOf(row, part, domains)))
+		return Logic.and(Arr.map(predicate.parts, (part) => predicateOf(row, part, domains)))
 	}
 	const term = row[predicate.field]
 	const domain = domains[predicate.field]
@@ -434,8 +433,8 @@ const predicateOf = (
 		throw new Error(`a row check reads ${predicate.field}, which its relation does not hold`)
 	}
 	return isWide(domain)
-		? comparedWide(row, predicate, term, BigInt(predicate.value))
-		: compared(row, predicate, term, predicate.value)
+		? comparedWide(predicate, term, BigInt(predicate.value))
+		: compared(predicate, term, predicate.value)
 }
 
 /**

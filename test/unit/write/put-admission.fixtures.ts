@@ -5,7 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { drawn, int4, natural, range } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import {
 	type AnySchema,
 	context,
@@ -21,6 +21,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { AnyRole, EntryValue } from "#compiler/types/schema/world.ts"
@@ -181,11 +182,11 @@ const entryValueOf = (base: AnySchema, form: Form, reads: Reads): EntryValue => 
 		const compared = r.match(visits, { n })
 		switch (reads.compared) {
 			case "le":
-				return compared.where(r.le(n, reads.k))
+				return compared.where(logicValue.le(n, reads.k))
 			case "eq":
-				return compared.where(r.eq(n, reads.k))
+				return compared.where(logicValue.eq(n, reads.k))
 			case "ge":
-				return compared.where(r.ge(n, reads.k))
+				return compared.where(logicValue.ge(n, reads.k))
 		}
 	}
 	switch (form) {
@@ -329,23 +330,23 @@ export const compiledOf = (c: Drawn): Compiled => {
 					target,
 					query(writer).rule((r) =>
 						r.find({
-							doc: r.param("doc", int4),
-							no: r.param("no", int4),
-							lines: r.param("lines", range(int4)),
-							author: r.param("author", Name)
+							doc: param("doc", int4),
+							no: param("no", int4),
+							lines: param("lines", range(int4)),
+							author: param("author", Name)
 						})
 					)
 				)
 			case "pure set":
 				return empty.put(
 					target,
-					query(writer).rule((r) => r.find({ doc: r.param("doc", int4), no: r.param("no", int4) }))
+					query(writer).rule((r) => r.find({ doc: param("doc", int4), no: param("no", int4) }))
 				)
 			case "owner":
 				return empty.put(
 					target,
 					query(writer).rule((r) =>
-						r.find({ doc: r.param("doc", int4), label: r.param("label", Name) })
+						r.find({ doc: param("doc", int4), label: param("label", Name) })
 					)
 				)
 		}
@@ -390,7 +391,7 @@ export const claimedOf = (input: Input): Compiled => {
 			: empty.put(
 					Shelf,
 					query(writer).rule((r) =>
-						r.find({ doc: r.param("doc", int4), label: r.param("label", Name) })
+						r.find({ doc: param("doc", int4), label: param("label", Name) })
 					)
 				)
 	)

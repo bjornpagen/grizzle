@@ -12,6 +12,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8, variant } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -92,14 +93,14 @@ const levelsOf = (name: string) => {
 		[
 			contained(
 				on(
-					select(Budget, (b) => b.gt(b.seconds, 1n)),
+					select(Budget, (b) => Logic.gt(b.seconds, 1n)),
 					"child",
 					"seconds"
 				),
 				on(SittingLimit, "child", "seconds")
 			),
-			check("Hour", SittingLimit, (l) => l.le(l.seconds, hour)),
-			check("Untimed", UntimedBudget, (u) => u.le(u.seconds, 0n))
+			check("Hour", SittingLimit, (l) => Logic.le(l.seconds, hour)),
+			check("Untimed", UntimedBudget, (u) => Logic.le(u.seconds, 0n))
 		]
 	)
 }

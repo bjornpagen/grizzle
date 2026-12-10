@@ -1,7 +1,7 @@
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, mintOf, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { answered, clocked, paged, workload } from "#compiler/public/workload.ts"
 import { Id } from "#test/support/ids.ts"
@@ -70,7 +70,7 @@ export const Clocked = login(Shelf, "clocked", [ClockedClerk], {
 					const { id } = v(Item, "item")
 					return r
 						.match(Item, { id })
-						.where(r.ge(r.param("now", Instant), Type.literal(Instant, toInstant(0n))))
+						.where(Logic.ge(param("now", Instant), Type.literal(Instant, toInstant(0n))))
 						.find({ id })
 				}),
 				{ now: { unit: "millis", keys: [instantKey] } }

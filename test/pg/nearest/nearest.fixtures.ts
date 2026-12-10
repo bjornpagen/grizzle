@@ -5,9 +5,9 @@ import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen
 import { Array as Arr } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
-import { Distance } from "#compiler/public/compute.ts"
+import { Distance, Logic } from "#compiler/public/compute.ts"
 import { int4, vector } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -55,9 +55,9 @@ const fromItem = query(Nearest)
 		const { lesson, catalog, embedding } = v(Lesson, "lesson")
 		const item = v(Item, "item")
 		return r
-			.match(Item, { item: r.param("item", Item.fields.item), embedding: item.embedding })
+			.match(Item, { item: param("item", Item.fields.item), embedding: item.embedding })
 			.match(Lesson, { lesson, catalog, embedding })
-			.where(r.eq(catalog, r.param("catalog", Lesson.fields.catalog)))
+			.where(Logic.eq(catalog, param("catalog", Lesson.fields.catalog)))
 			.find({ lesson, distance: Distance.cosine(embedding, item.embedding) })
 	})
 	.approximateNearest({ by: "distance", take })
@@ -74,7 +74,7 @@ const sameCatalog = query(Nearest)
 		return r
 			.match(Item, { item: item.item, catalog, embedding: item.embedding })
 			.match(Lesson, { lesson, catalog, embedding })
-			.where(r.eq(item.item, r.param("item", Item.fields.item)))
+			.where(Logic.eq(item.item, param("item", Item.fields.item)))
 			.find({ lesson, distance: Distance.cosine(item.embedding, embedding) })
 	})
 	.approximateNearest({ by: "distance", take })
@@ -83,7 +83,7 @@ const sameCatalog = query(Nearest)
 const itemRow = query(Nearest).rule((r) => {
 	const { catalog, embedding } = v(Item, "item")
 	return r
-		.match(Item, { item: r.param("item", Item.fields.item), catalog, embedding })
+		.match(Item, { item: param("item", Item.fields.item), catalog, embedding })
 		.find({ catalog, embedding })
 })
 
@@ -96,10 +96,10 @@ const byVector = query(Nearest)
 		const { lesson, catalog, embedding } = v(Lesson, "lesson")
 		return r
 			.match(Lesson, { lesson, catalog, embedding })
-			.where(r.eq(catalog, r.param("catalog", Lesson.fields.catalog)))
+			.where(Logic.eq(catalog, param("catalog", Lesson.fields.catalog)))
 			.find({
 				lesson,
-				distance: Distance.cosine(embedding, r.param("vector", Lesson.fields.embedding))
+				distance: Distance.cosine(embedding, param("vector", Lesson.fields.embedding))
 			})
 	})
 	.approximateNearest({ by: "distance", take: "k" })
@@ -109,7 +109,7 @@ const seen = query(Nearest)
 	.rule((r) => {
 		const { lesson } = v(Seen, "seen")
 		return r
-			.match(Seen, { learner: r.param("learner", Seen.fields.learner), lesson })
+			.match(Seen, { learner: param("learner", Seen.fields.learner), lesson })
 			.find({ lesson })
 	})
 	.orderBy(["lesson", "desc"])

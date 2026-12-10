@@ -53,7 +53,7 @@ const familyFields = (holds: Holds): ReadonlyArray<string> => {
 
 /** The predicate a stated filter adds to its fixed region: none, or one over the free label. */
 const filterSource = (filter: Filter): string =>
-	filter === "label" ? `.where(r.ne(label, "zz"))` : ""
+	filter === "label" ? `.where(Logic.ne(label, "zz"))` : ""
 
 /** An entry's shape: what its head holds of the family, and what its filter reads. */
 interface Shape {

@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -41,7 +42,7 @@ const drawnMarks: ReadonlyArray<{ readonly box: number; readonly id: number }> =
  * call's mark under READ COMMITTED. */
 const targetOf = (): QueryValue =>
 	queryOver(Boxed).rule((r: RuleValue) => {
-		const box = r.param("box", int4)
+		const box = param("box", int4)
 		const { id } = varsOver(Item, "item")
 		return r.match(Item, { box, id }).where(r.not(Mark, { box, id })).find({ box, id })
 	})

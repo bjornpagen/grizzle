@@ -22,9 +22,9 @@ import { fillStatement } from "#compiler/physical/derived/objects.ts"
 import type { Row as DeliveredRow, Param } from "#compiler/plan/common.ts"
 import { scalarReader } from "#compiler/plan/decode.ts"
 import { columnPosition, rowCell } from "#compiler/plan/runtime.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -518,7 +518,7 @@ const supersededRevision = query(Ops).rule((r) => {
 	return r
 		.match(RecordedRevision, { number, revision })
 		.match(RecordedRevision, { number, revision: later.revision })
-		.where(r.gt(later.revision, revision))
+		.where(Logic.gt(later.revision, revision))
 		.find({ number, revision })
 })
 
@@ -554,7 +554,7 @@ const percentInForce = query(Ops).rule((r) => {
 /** A person's email, as metis's emailOf. */
 const emailOf = query(Ops).rule((r) => {
 	const { email } = v(PersonEmail, "email")
-	return r.match(PersonEmail, { person: r.param("person", Person), email }).find({ email })
+	return r.match(PersonEmail, { person: param("person", Person), email }).find({ email })
 })
 
 /**
@@ -656,15 +656,15 @@ const windowOf = (w: SittingWindow) =>
 					return body.find({ number, student, name, status })
 				case "status":
 					return body
-						.where(r.eq(status, r.param("status", closedId(Status))))
+						.where(Logic.eq(status, param("status", closedId(Status))))
 						.find({ number, student, name, status })
 				case "student":
 					return body
-						.where(r.eq(student, r.param("student", Learner)))
+						.where(Logic.eq(student, param("student", Learner)))
 						.find({ number, student, name, status })
 				case "grade":
 					return body
-						.where(r.eq(grade, r.param("grade", int4)))
+						.where(Logic.eq(grade, param("grade", int4)))
 						.find({ number, student, name, status })
 				case "email":
 					return body
@@ -728,7 +728,7 @@ const dashboard = query(Ops)
 		return r
 			.match(may, { program: "coachDashboard" })
 			.match(DashboardEntry, {
-				tab: r.param("tab", closedId(DashboardTab)),
+				tab: param("tab", closedId(DashboardTab)),
 				child: student,
 				number,
 				scored,
@@ -828,7 +828,7 @@ const dashboardJoined = query(Ops)
 		return r
 			.match(may, { program: "coachDashboardJoined" })
 			.match(DashboardEntry, {
-				tab: r.param("tab", closedId(DashboardTab)),
+				tab: param("tab", closedId(DashboardTab)),
 				child: student,
 				number,
 				scored,
@@ -921,7 +921,7 @@ const dashboardOfWindow = (atGrade: boolean) =>
 			const body = r
 				.match(may, { program: atGrade ? "coachDashboardOfGrade" : "coachDashboardOf" })
 				.match(DashboardEntry, {
-					tab: r.param("tab", closedId(DashboardTab)),
+					tab: param("tab", closedId(DashboardTab)),
 					child: student,
 					number,
 					user,
@@ -932,7 +932,7 @@ const dashboardOfWindow = (atGrade: boolean) =>
 				.match(Assignment, { child: student, number, test })
 				.match(Test, { test, name, grade })
 				.match(UserByEmail, { email, user })
-				.where(r.eq(email, r.param("email", Email)))
+				.where(Logic.eq(email, param("email", Email)))
 			return (atGrade ? body.match(UserGrade, { user, grade }) : body).find({
 				number,
 				student,
@@ -973,7 +973,7 @@ const dashboardOfGradeShown = query(Ops)
 		return r
 			.match(may, { program: "coachDashboardOfGradeShown" })
 			.match(DashboardEntry, {
-				tab: r.param("tab", closedId(DashboardTab)),
+				tab: param("tab", closedId(DashboardTab)),
 				child: student,
 				number,
 				user,
@@ -985,7 +985,7 @@ const dashboardOfGradeShown = query(Ops)
 			.match(Test, { test, name, grade })
 			.match(UserByEmail, { email, user })
 			.match(UserGrade, { user, grade, cohort })
-			.where(r.eq(email, r.param("email", Email)))
+			.where(Logic.eq(email, param("email", Email)))
 			.find({ number, student, user, name, grade, scored, at, assignedAt, email, cohort })
 	})
 	.attach(
@@ -1016,7 +1016,7 @@ const dashboardOfCohort = query(Ops)
 		return r
 			.match(may, { program: "coachDashboardOfCohort" })
 			.match(DashboardEntry, {
-				tab: r.param("tab", closedId(DashboardTab)),
+				tab: param("tab", closedId(DashboardTab)),
 				child: student,
 				number,
 				user,
@@ -1026,7 +1026,7 @@ const dashboardOfCohort = query(Ops)
 			})
 			.match(Assignment, { child: student, number, test })
 			.match(Test, { test, name, grade })
-			.match(UserGrade, { user, cohort: r.param("cohort", int4) })
+			.match(UserGrade, { user, cohort: param("cohort", int4) })
 			.find({ number, student, user, name, grade, scored, at, assignedAt })
 	})
 	.attach(
@@ -1053,11 +1053,14 @@ const queueWindow = (after: boolean) =>
 			const { step, available } = v(Queue, "queued")
 			const body = r
 				.match(may, { program: after ? "queueAfter" : "queue" })
-				.match(Queue, { kind: r.param("kind", int4), step, available })
+				.match(Queue, { kind: param("kind", int4), step, available })
 			return (
 				after
-					? body.where(r.le(available, r.param("now", int8)), r.gt(step, r.param("after", natural)))
-					: body.where(r.le(available, r.param("now", int8)))
+					? body.where(
+							Logic.le(available, param("now", int8)),
+							Logic.gt(step, param("after", natural))
+						)
+					: body.where(Logic.le(available, param("now", int8)))
 			).find({ step, available })
 		})
 		.orderBy(["available", "asc"], ["step", "asc"])
@@ -1076,7 +1079,7 @@ const queueOfKindsWindow = query(Ops)
 			.match(may, { program: "queueOfKinds" })
 			.match(QueueWorker, { worker, kind })
 			.match(Queue, { kind, step, available })
-			.where(r.eq(worker, r.param("worker", natural)), r.le(available, r.param("now", int8)))
+			.where(Logic.eq(worker, param("worker", natural)), Logic.le(available, param("now", int8)))
 			.find({ kind, step, available })
 	})
 	.orderBy(["available", "asc"], ["step", "asc"])

@@ -9,6 +9,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { domain, range, variant, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { levelOf } from "#compiler/schema/level.ts"
@@ -51,7 +52,7 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 		"Mark",
 		Side,
 		{ least: { low: int4, high: int4 }, most: { flag: bool } },
-		{ least: (a) => a.le(a.low, a.high) }
+		{ least: (a) => Logic.le(a.low, a.high) }
 	)
 	/** A variant whose arm's field is a domain, which a level's content holds beside the variant. */
 	const Scored = variant("Scored", Side, { least: { score: Score }, most: {} })

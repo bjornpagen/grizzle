@@ -27,9 +27,12 @@ import type {
 	RuleDesc,
 	SourceDesc
 } from "#compiler/ir/desc.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { Id } from "#test/support/ids.ts"
 
 type Binding =
@@ -105,12 +108,7 @@ export const importerOf = (c: ImportCase): unknown => {
 				const name = `f${i + 1}`
 				return f.kind === "free"
 					? []
-					: [
-							[
-								name,
-								f.kind === "variable" ? vars[name] : r.param(parameterName(f.name), Id)
-							] as const
-						]
+					: [[name, f.kind === "variable" ? vars[name] : param(parameterName(f.name), Id)] as const]
 			})
 		)
 		return r.match(imported, { ...bindings, f0: vars["f0"] }).find({ f0: vars["f0"] })
@@ -129,7 +127,7 @@ export const importerOf = (c: ImportCase): unknown => {
 								case "variable":
 									return [[parameterName(name), vars["f1"]] as const]
 								case "parameter":
-									return [[parameterName(name), r.param(parameterName(b.name), Id)] as const]
+									return [[parameterName(name), param(parameterName(b.name), Id)] as const]
 								case "literal":
 									return [[parameterName(name), "00000000-0000-4000-8000-000000000001"] as const]
 							}
@@ -142,7 +140,8 @@ export const importerOf = (c: ImportCase): unknown => {
 			.match(source, { f0: vars["f0"] })
 		const conditioned = Option.match(c.own, {
 			onNone: () => matched,
-			onSome: (name) => matched.where(r.eq(vars["f1"], r.param(parameterName(name), Id)))
+			onSome: (name) =>
+				matched.where(logicValue.eq(vars["f1"], paramValue(parameterName(name), Id)))
 		})
 		return conditioned.find({ f0: vars["f0"] })
 	})

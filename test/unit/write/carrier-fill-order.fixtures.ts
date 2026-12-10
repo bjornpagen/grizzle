@@ -7,7 +7,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -86,8 +86,8 @@ const actingHeading = { child: int8, n: natural } as const
 const stop = ChangeSet.empty(Views).insert(
 	Stop,
 	query(Views).rule((r) => {
-		const n = r.param("n", natural)
-		const child = r.param("child", int8)
+		const n = param("n", natural)
+		const child = param("child", int8)
 		return r.match(Open, { child, n }).find({ child, n })
 	})
 )
@@ -96,9 +96,9 @@ const stop = ChangeSet.empty(Views).insert(
 const stopAndProctor = stop.insert(
 	Proctor,
 	query(Views).rule((r) => {
-		const n = r.param("n", natural)
-		const child = r.param("child", int8)
-		return r.match(Open, { child, n }).find({ child, n, by: r.param("by", int8) })
+		const n = param("n", natural)
+		const child = param("child", int8)
+		return r.match(Open, { child, n }).find({ child, n, by: param("by", int8) })
 	})
 )
 
@@ -132,15 +132,15 @@ const endedThenStamped = ChangeSet.sequence(
 
 /** The sitting the call names by its child and number, what the abandonment binds `acting` to, as metis's namedSitting. */
 const namedSitting = query(Views).rule((r) => {
-	const n = r.param("n", natural)
-	const child = r.param("child", int8)
+	const n = param("n", natural)
+	const child = param("child", int8)
 	return r.match(Sitting, { child, n }).find({ child, n })
 })
 
 /** The stop the call names by its child and number, which the stop's own facts write a stratum before the abandonment. */
 const namedStop = query(Views).rule((r) => {
-	const n = r.param("n", natural)
-	const child = r.param("child", int8)
+	const n = param("n", natural)
+	const child = param("child", int8)
 	return r.match(Stop, { child, n }).find({ child, n })
 })
 

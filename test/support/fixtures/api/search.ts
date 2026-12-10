@@ -1,6 +1,6 @@
 import { Distance } from "#compiler/public/compute.ts"
 import { int8, vector } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	contained,
 	login,
@@ -79,11 +79,11 @@ export const scoredDocuments = query(Search).rule((r) => {
 	return r
 		.match(DocumentEmbedding, { document, revision, value })
 		.match(DocumentCurrent, { document, revision })
-		.match(Document, { id: document, account: r.param("account", Document.fields.account) })
+		.match(Document, { id: document, account: param("account", Document.fields.account) })
 		.find({
 			document,
 			revision,
-			distance: Distance.cosine(value, r.param("vector", DocumentEmbedding.fields.value))
+			distance: Distance.cosine(value, param("vector", DocumentEmbedding.fields.value))
 		})
 })
 
@@ -94,8 +94,8 @@ export const candidates = scoredDocuments.approximateNearest({ by: "distance", t
 
 export const titles = query(Search).rule((r) => {
 	const source = candidates.bind({
-		account: r.param("account", Document.fields.account),
-		vector: r.param("vector", DocumentEmbedding.fields.value)
+		account: param("account", Document.fields.account),
+		vector: param("vector", DocumentEmbedding.fields.value)
 	})
 	const { document, distance } = v(source, "source")
 	const { title } = v(Document, "document")

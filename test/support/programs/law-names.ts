@@ -2,6 +2,7 @@
  * The names the law-name program reads (test/types/api/law-names.ts), its prelude (test/support/prelude.ts): the
  * program imports these alone, each through this module.
  */
+export { Logic, Text } from "#compiler/public/compute.ts"
 export type { Effect } from "effect"
 export type { Db } from "#adapter/public/db.ts"
 export { refusedBy } from "#adapter/public/errors.ts"

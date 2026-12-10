@@ -74,7 +74,7 @@ const derivedSource = (m: number): string =>
 /** Module m's read over the role: its first relation's ids under one parent, the parameter. */
 const readSource = (m: number): string => `\tread${m}: query(Author).rule((r) => {
 		const { id, parent } = v(${relationName(m, 0)}, "x")
-		return r.match(${relationName(m, 0)}, { id, parent }).where(r.eq(parent, r.param("parent", Id))).find({ id })
+		return r.match(${relationName(m, 0)}, { id, parent }).where(Logic.eq(parent, param("parent", Id))).find({ id })
 	})`
 
 /** The program at `relations` relations, a whole number of modules past `queried`, its imports read through `entries`. */
@@ -115,7 +115,7 @@ declare const someId: IdValue
 export const write = ChangeSet.empty(Top)
 	.delete(${last}, query(Top).rule((r) => {
 		const stored = v(${last}, "stored")
-		return r.match(${last}, stored).where(r.eq(stored.parent, r.param("parent", Id))).find(stored)
+		return r.match(${last}, stored).where(Logic.eq(stored.parent, param("parent", Id))).find(stored)
 	}))
 	.insert(${last}, [{ id: someId, parent: someId, n: 1 }])
 export const App = login(Top, "app", [Author], { connections: 1000, workload: [workload(Author, reads), workload(Author, { write })] })

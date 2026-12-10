@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -58,7 +59,7 @@ const versionOf = (name: string, withW: boolean) => {
 			return r.match(P, { id, v: value }).find({ id, v: value })
 		})
 	)
-	const small = check("Small", Seen, (s) => s.lt(s.v, 10))
+	const small = check("Small", Seen, (s) => Logic.lt(s.v, 10))
 	return { schema: schema.extend([Base], `${name}_1`, [Seen], [small]), small }
 }
 

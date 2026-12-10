@@ -5,6 +5,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -108,7 +109,7 @@ const schemaOf = (shape: Shape) => {
 			case "contained":
 				return contained(on(S, "doc", "ref"), on(D, "doc", "b"))
 			case "check":
-				return check("Positive", D, (d) => d.ge(d.b, 0))
+				return check("Positive", D, (d) => Logic.ge(d.b, 0))
 			case "key":
 				return key(on(D, "doc", "b"))
 		}
@@ -572,7 +573,7 @@ const guardedSchemaOf = (g: Guarded) => {
 		[Scored],
 		[
 			check("Within", Scored, (sc) =>
-				g.check === "le" ? sc.le(sc.score, sc.bound) : sc.ge(sc.score, sc.bound)
+				g.check === "le" ? Logic.le(sc.score, sc.bound) : Logic.ge(sc.score, sc.bound)
 			)
 		]
 	)

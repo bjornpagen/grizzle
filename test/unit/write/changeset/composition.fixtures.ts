@@ -2,8 +2,9 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	changeSetOver as ChangeSet,
@@ -27,7 +28,7 @@ const guard = query(Upper).rule((r) => {
 	const { child, key: stage } = v(Stage, "own")
 	return r
 		.match(Stage, { child, key: stage })
-		.where(r.eq(child, r.param("child", int4)))
+		.where(Logic.eq(child, param("child", int4)))
 		.find({ child, stage })
 })
 
@@ -50,7 +51,7 @@ const chainOf = (depth: number) =>
 			query(Lower).rule((r) => {
 				const held = below.bind({ sittings: r.relation("sittings", sittingHeading) })
 				const { child, stage } = v(held, "sitting")
-				return r.match(held, { child, stage }).where(r.ge(stage, level)).find({ child, stage })
+				return r.match(held, { child, stage }).where(Logic.ge(stage, level)).find({ child, stage })
 			})
 	)
 
@@ -66,11 +67,11 @@ export const partOf = (i: number, depth: number, conditions: number): ChangeSetV
 			query(Lower).rule((r) => {
 				const held = chain.bind({ sittings: r.relation("sittings", sittingHeading) })
 				const { child, stage } = v(held, "visit")
-				const n = r.param(`n${i}`, int4)
+				const n = param(`n${i}`, int4)
 				return Arr.reduce(
 					Array.from({ length: conditions }, (_, c) => c),
 					r.match(held, { child, stage }),
-					(rule, c) => rule.where(r.ge(n, -1 - c))
+					(rule, c) => rule.where(Logic.ge(n, -1 - c))
 				).find({ child, stage, n })
 			})
 		)

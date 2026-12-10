@@ -72,10 +72,10 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/bind-sc
 /** T, base over it, and T's keys at the scalar parameter x or r, each a query r is bound to. */
 const bindScopeHeader = `export const T = relation("T", { k: int8, x: int8 }, ["k"])
 export const S = schema("S", [T], [])
-export const base = ChangeSet.empty(S).insert(T, query(S).rule((r) => { const rows = r.relation("r", { k: int8 }); const { k } = v(rows, "row"); return r.match(rows, { k }).find({ k, x: r.param("x", int8) }) }))
+export const base = ChangeSet.empty(S).insert(T, query(S).rule((r) => { const rows = r.relation("r", { k: int8 }); const { k } = v(rows, "row"); return r.match(rows, { k }).find({ k, x: param("x", int8) }) }))
 export const keysAt = {
-	x: query(S).rule((r) => { const { k } = v(T, "t"); return r.match(T, { k }).where(r.eq(k, r.param("x", int8))).find({ k }) }),
-	r: query(S).rule((r) => { const { k } = v(T, "t"); return r.match(T, { k }).where(r.eq(k, r.param("r", int8))).find({ k }) })
+	x: query(S).rule((r) => { const { k } = v(T, "t"); return r.match(T, { k }).where(Logic.eq(k, param("x", int8))).find({ k }) }),
+	r: query(S).rule((r) => { const { k } = v(T, "t"); return r.match(T, { k }).where(Logic.eq(k, param("r", int8))).find({ k }) })
 }
 `
 

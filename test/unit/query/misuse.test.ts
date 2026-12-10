@@ -146,6 +146,12 @@ export const theQueryBuildersUntypedCoreBuildsACanonicalDescriptionFromALiveArgu
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/query/build/rule.ts",
+				original: "!isPlainRecord(head)",
+				replacement: "isPlainRecord(head)",
+				why: "r.find refuses every head that is a record of answer columns and admits every other value: a Live head no longer builds a query, and a Wild head reaches the head's reading unrefused; the misuse search fails."
+			},
+			{
 				file: "packages/engine/src/query/build/host.ts",
 				original: "\tif (!read.ok || !read.value) {",
 				replacement: "\tif (read.ok && !read.value) {",

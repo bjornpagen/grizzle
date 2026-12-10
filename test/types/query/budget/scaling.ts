@@ -138,7 +138,7 @@ const ruleBlock = (q: number, relations: number): string => {
 	const prev = (i + relations - 1) % relations
 	return `export const owned${q} = query(S).rule((r) => {
 	const { id, parent, kind } = v(R${i}, "r")
-	return r.match(R${i}, { id, parent, kind }).where(r.eq(kind, "A")).find({ id, parent, kind })
+	return r.match(R${i}, { id, parent, kind }).where(Logic.eq(kind, "A")).find({ id, parent, kind })
 }).attach("owner", (p) => query(S).rule((r) => {
 	const { label } = v(R${prev}, "o")
 	return r.match(R${prev}, { id: p.parent, label }).find({ label })

@@ -50,6 +50,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import type { Predicate, PredicateLike } from "#compiler/types/core/phantom.ts"
 import type { RowScalars } from "#compiler/types/schema/statements.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
@@ -811,27 +812,27 @@ const schemaOf = (c: AbsentCase) => {
 		const held = of === "held"
 		switch (field) {
 			case "n":
-				return r.eq(
+				return Logic.eq(
 					held ? Pick.at("n", r.kind) : pickTerms(r).n,
 					typeof literal === "number" ? literal : r.n
 				)
 			case "d":
-				return r.eq(
+				return Logic.eq(
 					held ? Pick.at("d", r.kind) : pickTerms(r).d,
 					typeof literal === "number" ? Numeric.of(tenthsText(literal)) : r.d
 				)
 			case "t":
-				return r.eq(
+				return Logic.eq(
 					held ? Pick.at("t", r.kind) : pickTerms(r).t,
 					typeof literal === "string" ? literal : r.t
 				)
 			case "u":
-				return r.eq(
+				return Logic.eq(
 					held ? Pick.at("u", r.kind) : pickTerms(r).u,
 					typeof literal === "number" ? literal : r.u
 				)
 			case "p":
-				return r.eq(
+				return Logic.eq(
 					held ? Pick.at("p", r.kind) : pickTerms(r).p,
 					typeof literal === "string" ? literal : r.p
 				)
@@ -843,11 +844,14 @@ const schemaOf = (c: AbsentCase) => {
 			case "at":
 				return eqAt(r, read.field, read.of, literal)
 			case "flag":
-				return r.eq(flagTerm(r, read.of), typeof literal === "number" ? flagOf(literal) : r.flag)
+				return Logic.eq(
+					flagTerm(r, read.of),
+					typeof literal === "number" ? flagOf(literal) : r.flag
+				)
 			case "row":
 				return Logic.eq(FlagRel.row(flagTerm(r, read.of)), setOf(r, literal))
 			case "weight":
-				return r.eq(weightTerm(r, read.of), typeof literal === "number" ? literal : r.n)
+				return Logic.eq(weightTerm(r, read.of), typeof literal === "number" ? literal : r.n)
 			case "single":
 				return Logic.eq(Bit.singleton(flagTerm(r, read.of)), setOf(r, literal))
 			case "joined":
@@ -870,12 +874,12 @@ const schemaOf = (c: AbsentCase) => {
 			case "has":
 				return presence(r, p.key)
 			case "kind":
-				return p.ne ? r.ne(r.kind, kindOf(p.handle)) : r.eq(r.kind, kindOf(p.handle))
+				return p.ne ? Logic.ne(r.kind, kindOf(p.handle)) : Logic.eq(r.kind, kindOf(p.handle))
 			case "and":
 			case "or":
-				return r[p.kind]([predicate(p.args[0], r), predicate(p.args[1], r)])
+				return logicValue[p.kind]([predicate(p.args[0], r), predicate(p.args[1], r)])
 			case "not":
-				return r.not(predicate(p.arg, r))
+				return Logic.not(predicate(p.arg, r))
 			case "guarded":
 				return Logic.whenHolds(Pick.has(r.kind), () => predicate(p.arg, r), p.otherwise)
 		}

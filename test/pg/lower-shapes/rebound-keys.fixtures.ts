@@ -5,8 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
@@ -66,7 +67,7 @@ const ranges = query(Ledger).rule((r) => {
 	return r
 		.match(Presented, { at, child, k, package: pkg, path, stage })
 		.match(Moment, { at: next, child, stage })
-		.where(r.gt(next, at))
+		.where(Logic.gt(next, at))
 		.find({ at, child, end: r.min(next), k, package: pkg, path, stage })
 })
 
@@ -89,7 +90,7 @@ const durations = query(Ledger).rule((r) => {
 	const { item } = v(Member, "member")
 	const { until: end } = v(until, "until")
 	return r
-		.match(Claim, { claim: r.param("claim", int8), child, stage })
+		.match(Claim, { claim: param("claim", int8), child, stage })
 		.match(Session, { child, package: pkg, path: test, stage })
 		.match(Member, { package: pkg, path: test, item })
 		.match(until, { child, package: pkg, path: item, stage, until: end })

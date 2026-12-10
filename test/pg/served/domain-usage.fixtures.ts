@@ -10,7 +10,7 @@ import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, domain, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	context,
@@ -76,8 +76,8 @@ const builtOf = (name: string) => {
 	)
 	const read = query(writer).rule((q) => {
 		const { k, tags } = v(Note, "note")
-		const n = q.param("n", Words)
-		const tier = q.param("tier", closedId(Tier))
+		const n = param("n", Words)
+		const tier = param("tier", closedId(Tier))
 		return q.match(Note, { k, n, tier, tags }).match(Desk, { tier }).find({ k, tags })
 	})
 	const desk = login(base, "desk", [writer], {

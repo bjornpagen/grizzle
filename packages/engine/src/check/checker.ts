@@ -2458,7 +2458,6 @@ export class Checker {
 				return this.node({ kind: "Step", input, heading: input.heading }, loc)
 			}
 			case "param":
-			case "paramOf":
 				return this.#paramSource(src, scope, loc)
 			case "row":
 				return this.node(
@@ -3580,14 +3579,11 @@ export class Checker {
 	 * the caller's.
 	 */
 	#paramSource(
-		src: Extract<ResolvedSource, { readonly kind: "param" | "paramOf" }>,
+		src: Extract<ResolvedSource, { readonly kind: "param" }>,
 		scope: Scope,
 		loc: SourceLoc
 	): RelNode {
-		const heading =
-			src.kind === "param"
-				? this.#declaredHeading(src.heading, loc)
-				: this.#relationHeading(src.relation, loc)
+		const heading = this.#declaredHeading(src.heading, loc)
 		const resolved = this.#bound(src.cell, scope, loc)
 		switch (resolved.kind) {
 			case "param": {
@@ -3698,19 +3694,6 @@ export class Checker {
 			name,
 			type: this.fieldType(d, childLoc(loc, name))
 		}))
-	}
-
-	/** The heading of the ordinary relation a relation parameter is typed by. */
-	#relationHeading(relation: string, loc: SourceLoc): Heading {
-		const info = this.schema.relation(relation, loc)
-		if (info.kind !== "relation") {
-			refuseCheck(loc, {
-				kind: "relationParamHeading",
-				relation: info.name,
-				relationKind: info.kind
-			})
-		}
-		return headingColumns(info.heading)
 	}
 
 	/**
@@ -4097,7 +4080,6 @@ const sourceLabel = (src: ResolvedSource): string => {
 		case "step":
 			return "a navigation step"
 		case "param":
-		case "paramOf":
 			return `relation parameter ${src.cell.name}`
 		case "interior":
 			return "the interior stage"
@@ -5175,7 +5157,7 @@ class RuleCheck {
 
 	/**
 	 * A parameter binding that fixes its column. The parameter, of its declared type, meets the column (types.ts meets)
-	 * and is bound as its type's base, as the same equality written with r.eq binds it. A column whose base is another, a
+	 * and is bound as its type's base, as the same equality written with Logic.eq binds it. A column whose base is another, a
 	 * regex refinement, a numeric typmod or a range's fixed width, would cast the parameter to it, and a typmod cast
 	 * rounds: the column is a hidden variable equated with the parameter, by the filter, or, for an imported parameter
 	 * bound to an outer value, by the region, whose variable the parameter is.
@@ -5325,7 +5307,7 @@ class RuleCheck {
 	 * The two variables of the region a condition of the where states equal, `x = y` at the carrier's own equality, of
 	 * compatible types (types.ts compatible, as one variable binds columns), whose refinements and typmods may differ;
 	 * none for any other condition. metis's review of a question read each attempt's latest attempt by its member's key
-	 * and the parent's child, `r.eq(child, member.child)`, the learner's id at the sitting's person's refinement: a filter's
+	 * and the parent's child, `Logic.eq(child, member.child)`, the learner's id at the sitting's person's refinement: a filter's
 	 * equality, which joined no class, so the attempt was read for every learner who attempted the item.
 	 */
 	#variablePair(condition: ScalarExpr): EquatedSlots | undefined {

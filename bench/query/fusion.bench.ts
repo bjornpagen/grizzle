@@ -46,8 +46,9 @@ import {
 	scansOf,
 	summaryOf
 } from "#bench/query/support/plans.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 
@@ -102,7 +103,7 @@ const urgent = query(Fusion).rule((r) => {
 	const { id, account, priority } = v(Task, "task")
 	return r
 		.match(Task, { id, account, priority })
-		.where(r.gt(priority, 5))
+		.where(Logic.gt(priority, 5))
 		.find({ id, account, priority })
 })
 
@@ -112,7 +113,7 @@ const urgentInRegion = query(Fusion).rule((r) => {
 	return r
 		.match(urgent, { id, account, priority })
 		.match(Account, { id: account, region })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(region, param("region", int4)))
 		.find({ id, priority })
 })
 
@@ -128,7 +129,7 @@ const levelsInRegion = query(Fusion).rule((r) => {
 	return r
 		.match(levels, { account, priority })
 		.match(Account, { id: account, region })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(region, param("region", int4)))
 		.find({ account, levels: r.count() })
 })
 
@@ -140,7 +141,7 @@ const notedInRegion = query(Fusion).rule((r) => {
 		.match(Task, { id, account })
 		.match(Account, { id: account, region })
 		.match(Note, { task: id })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(region, param("region", int4)))
 		.find({ id })
 })
 
@@ -150,7 +151,7 @@ const unnotedInRegion = query(Fusion).rule((r) => {
 	return r
 		.match(Task, { id, account })
 		.match(Account, { id: account, region })
-		.where(r.eq(region, r.param("region", int4)), r.not(Note, { task: id }))
+		.where(Logic.eq(region, param("region", int4)), r.not(Note, { task: id }))
 		.find({ id })
 })
 
@@ -160,7 +161,7 @@ const tasksAt = query(Fusion).rule((r) => {
 	return r
 		.match(Task, { id, account, priority })
 		.match(Account, { id: account })
-		.where(r.eq(priority, r.param("p", int4)), r.lt(id, r.param("below", int8)))
+		.where(Logic.eq(priority, param("p", int4)), Logic.lt(id, param("below", int8)))
 		.find({ id, account })
 })
 
@@ -170,7 +171,7 @@ const tasksAtInRegion = query(Fusion).rule((r) => {
 	return r
 		.match(Task, { id, account, priority })
 		.match(Account, { id: account, region })
-		.where(r.eq(priority, r.param("p", int4)), r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(priority, param("p", int4)), Logic.eq(region, param("region", int4)))
 		.find({ id, account })
 })
 
@@ -178,14 +179,14 @@ const tasksAtInRegion = query(Fusion).rule((r) => {
 const accountTasks = query(Fusion).rule((r) => {
 	const { id, priority } = v(Task, "task")
 	return r
-		.match(Task, { id, account: r.param("account", Task.fields.account), priority })
+		.match(Task, { id, account: param("account", Task.fields.account), priority })
 		.find({ id, priority })
 })
 
 const firstAccountTasks = query(Fusion)
 	.rule((r) => {
 		const { id } = v(Task, "task")
-		return r.match(Task, { id, account: r.param("account", Task.fields.account) }).find({ id })
+		return r.match(Task, { id, account: param("account", Task.fields.account) }).find({ id })
 	})
 	.orderBy(["id", "asc"])
 	.take(10)
@@ -193,7 +194,7 @@ const firstAccountTasks = query(Fusion)
 const accountPriorities = query(Fusion).rule((r) => {
 	const { priority } = v(Task, "task")
 	return r
-		.match(Task, { account: r.param("account", Task.fields.account), priority })
+		.match(Task, { account: param("account", Task.fields.account), priority })
 		.find({ priority })
 })
 
@@ -203,7 +204,7 @@ const regionPriorities = query(Fusion).rule((r) => {
 	return r
 		.match(Task, { account, priority })
 		.match(Account, { id: account, region })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(region, param("region", int4)))
 		.find({ region, priority })
 })
 

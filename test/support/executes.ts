@@ -27,7 +27,7 @@ import { writesOf } from "#test/support/role-writes.ts"
  * relations whose fields are typed by their domains, laws whose CHECKs and generated columns cast into those domains,
  * and roles that hold drawn relations whole and write drawn ones of them.
  *
- * - A selected containment `contained(on(S, ref), on(select(T, (t) => t.eq(t.selector, constant)), "id"))` places T's
+ * - A selected containment `contained(on(S, ref), on(select(T, (t) => Logic.eq(t.selector, constant)), "id"))` places T's
  *   constant on S as a generated law column of the selector's base type: a closed id's is smallint and its handle an
  *   integer literal, and a set's is the set's bits domain, its value a literal cast into that domain. A role that
  *   writes S and holds no relation with a set over the selector's roster uses no field of that domain, so only S's
@@ -331,7 +331,7 @@ export const buildExecutesWorld = (w: ExecutesWorld, name: string) => {
 					on(relationOf(law.source), law.ref),
 					on(
 						select(relationOf(law.target), (t) =>
-							t.eq(
+							Logic.eq(
 								defined(t[law.selector.name], `the selector ${law.selector.name}`),
 								constantOf(law.selector, [law.handle])
 							)
@@ -341,7 +341,7 @@ export const buildExecutesWorld = (w: ExecutesWorld, name: string) => {
 				)
 			case "check":
 				return check(`Check${i}`, relationOf(law.relation), (r) =>
-					r.ne(
+					Logic.ne(
 						defined(r[law.field.name], `the checked field ${law.field.name}`),
 						constantOf(law.field, law.handles)
 					)

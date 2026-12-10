@@ -13,7 +13,7 @@ import type { BindContext, Layout } from "#compiler/core/decoder.ts"
 import { codeNames } from "#compiler/ir/codes.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import {
 	bit,
 	bytea,
@@ -78,7 +78,7 @@ export const Cell = variant(
 		Mid: { greatest: str.regex("^[a-z]+$"), least: str.regex("^[a-z]+$") },
 		High: { x: int4, y: int4 }
 	},
-	{ Mid: (a) => a.le(a.least, a.greatest) }
+	{ Mid: (a) => Logic.le(a.least, a.greatest) }
 )
 
 /**

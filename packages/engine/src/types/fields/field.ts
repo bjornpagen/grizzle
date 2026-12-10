@@ -376,8 +376,8 @@ export interface FixedRangeField<Endpoint, EndpointDomain, Sql extends RangeSql>
  * A literal compared with a term of language T. Over Numeric it is a Numeric, a bigint, or an exact decimal string
  * checked at construction; a JavaScript number is never a numeric literal; and nothing over an instant, which is the
  * database's alone. A literal compared with a domain's term is a value of the domain's base, its host type
- * unmarked (BaseOf): a comparison makes no value of the domain, so `r.eq(score, 0.5)` forges nothing. Without BaseOf,
- * `T extends Numeric ? Numeric | bigint | string : T` would make `r.eq(cents, 5n)` fail to typecheck.
+ * unmarked (BaseOf): a comparison makes no value of the domain, so `Logic.eq(score, 0.5)` forges nothing. Without BaseOf,
+ * `T extends Numeric ? Numeric | bigint | string : T` would make `Logic.eq(cents, 5n)` fail to typecheck.
  */
 export type LiteralOf<T> = [T] extends [InstantDomain]
 	? never
@@ -731,8 +731,8 @@ export interface VariantField<Name extends string, C, Arms> extends Field<
 
 /**
  * A variant's checks (variant's fourth argument): one predicate per arm of Checked, the arms with a field it checks,
- * every one where it names none, each given that arm's fields as terms beside the row helpers a row check compares them
- * with (RowScalars), reading nothing else. The constructor reads Checked off the keys of its checks record.
+ * every one where it names none, each given that arm's fields as terms (RowScalars), which a row check compares with
+ * Logic, reading nothing else. The constructor reads Checked off the keys of its checks record.
  */
 export type ArmChecks<
 	Name extends string,

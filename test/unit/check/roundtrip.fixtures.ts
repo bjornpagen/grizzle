@@ -402,7 +402,7 @@ const ownParams = (stage: JsonRecord): ReadonlyArray<Site> =>
 	sitesUnder(
 		stage,
 		[],
-		(v) => v["kind"] === "param" || v["kind"] === "paramOf",
+		(v) => v["kind"] === "param",
 		(v, key) => v["kind"] !== "query" || key !== "query"
 	)
 

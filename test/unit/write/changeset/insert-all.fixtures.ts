@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { descText } from "#compiler/ir/desc.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { role } from "#compiler/public/schema.ts"
 import {
 	changeSetOver as ChangeSet,
@@ -109,7 +109,7 @@ interface InsertAllCase {
 /** Task's facts, its key a parameter `p`, described: a query member whose parameter a bound one of its name yields to. */
 const tasksAt = query(Work).rule((r) => {
 	const { account, kind } = v(Task, "task")
-	const id = r.param("p", Task.fields.id)
+	const id = param("p", Task.fields.id)
 	return r.match(Task, { id, account, kind }).find({ id, account, kind })
 })
 

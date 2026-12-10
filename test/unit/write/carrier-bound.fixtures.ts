@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -43,8 +44,8 @@ export const expectedBound = (reach: Reach): "key" | "unit" | "unbounded" =>
 const targetOf = (reach: Reach): QueryValue =>
 	queryOver(Bounded).rule((r: RuleValue) => {
 		const item = varsOver(Item, "item")
-		const child = reach === "every item" ? item["child"] : r.param("child", int4)
-		const n = reach === "one item" ? r.param("n", int4) : item["n"]
+		const child = reach === "every item" ? item["child"] : param("child", int4)
+		const n = reach === "one item" ? param("n", int4) : item["n"]
 		return r.match(Item, { child, n }).where(r.not(Mark, { child, n })).find({ child, n })
 	})
 

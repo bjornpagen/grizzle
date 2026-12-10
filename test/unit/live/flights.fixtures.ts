@@ -10,7 +10,7 @@ import type { BatchStatement } from "#adapter/wire/batch.ts"
 import { type CallError, type CallErrorKind } from "#compiler/live/index.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
@@ -45,7 +45,7 @@ const app = role(Edu, "app", wholeEntriesOf(Edu), { writes: {}, contexts: [], sc
 
 const sittingsOf = query(Edu).rule((r) => {
 	const { id, week } = v(Sitting, "sitting")
-	return r.match(Sitting, { id, student: r.param("student", int4), week }).find({ id, week })
+	return r.match(Sitting, { id, student: param("student", int4), week }).find({ id, week })
 })
 
 const server = login(Edu, "server", [app], {

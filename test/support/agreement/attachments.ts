@@ -10,6 +10,7 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { AccountTally, Tallies } from "#test/support/agreement/deliver-tally.ts"
@@ -763,7 +764,9 @@ const childRule =
 		const filtered =
 			child.filter === undefined
 				? matched
-				: matched.where(r[child.filter.op](own[child.filter.field], p[child.filter.parent]))
+				: matched.where(
+						logicValue[child.filter.op](own[child.filter.field], p[child.filter.parent])
+					)
 		const fields: ReadonlyArray<readonly [string, unknown]> =
 			child.head.kind === "own"
 				? Arr.map(child.head.fields, (f) => [f, own[f]] as const)

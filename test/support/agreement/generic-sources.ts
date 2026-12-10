@@ -4,7 +4,9 @@ import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effe
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import type { RowScalars, Statement } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -243,11 +245,12 @@ const constructs: Readonly<Record<string, Form>> = {
 		(m) => [mirrorsBuilder(onBuilder(m, ["id"]), onBuilder(Target, ["id"]), [])]
 	),
 	"a selection contained": member([Target])(
-		(v) => `contained(on(select(${v}, (row) => row.eq(row.kind, "a")), "owner"), on(Target, "id"))`,
+		(v) =>
+			`contained(on(select(${v}, (row) => Logic.eq(row.kind, "a")), "owner"), on(Target, "id"))`,
 		(m) => [
 			containedBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.eq(row.kind, "a"), []),
+					selectBuilder(m, (row: MemberRow) => Logic.eq(row.kind, "a"), []),
 					["owner"]
 				),
 				onBuilder(Target, ["id"]),
@@ -257,11 +260,11 @@ const constructs: Readonly<Record<string, Form>> = {
 	),
 	"a selection by a list": member([Target])(
 		(v) =>
-			`contained(on(select(${v}, (row) => row.in(row.kind, ["a"])), "owner"), on(Target, "id"))`,
+			`contained(on(select(${v}, (row) => Logic.in(row.kind, ["a"])), "owner"), on(Target, "id"))`,
 		(m) => [
 			containedBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.in(row.kind, ["a"]), []),
+					selectBuilder(m, (row: MemberRow) => Logic.in(row.kind, ["a"]), []),
 					["owner"]
 				),
 				onBuilder(Target, ["id"]),
@@ -274,11 +277,11 @@ const constructs: Readonly<Record<string, Form>> = {
 		(m) => [keyBuilder(onBuilder(m, ["owner", "n"]), [])]
 	),
 	"a key over a selection": member([])(
-		(v) => `key(on(select(${v}, (row) => row.gt(row.n, 0)), "owner"))`,
+		(v) => `key(on(select(${v}, (row) => Logic.gt(row.n, 0)), "owner"))`,
 		(m) => [
 			keyBuilder(
 				onBuilder(
-					selectBuilder(m, (row: MemberRow) => row.gt(row.n, 0), []),
+					selectBuilder(m, (row: MemberRow) => Logic.gt(row.n, 0), []),
 					["owner"]
 				),
 				[]
@@ -286,8 +289,8 @@ const constructs: Readonly<Record<string, Form>> = {
 		]
 	),
 	"a check": member([])(
-		(v) => `check("Positive", ${v}, (row) => row.gt(row.n, 0))`,
-		(m) => [checkBuilder("Positive", m, (row: MemberRow) => row.gt(row.n, 0), [])]
+		(v) => `check("Positive", ${v}, (row) => Logic.gt(row.n, 0))`,
+		(m) => [checkBuilder("Positive", m, (row: MemberRow) => Logic.gt(row.n, 0), [])]
 	),
 	"a counted family and its fold": member([Folded])(
 		(v) =>
@@ -323,11 +326,11 @@ const constructs: Readonly<Record<string, Form>> = {
 	),
 	"a query's filter": overScope(
 		(v) =>
-			`return r.match(${v}, { id: x.id, n: x.n }).where(r.gt(x.n, 0)).find({ id: x.id, n: x.n })`,
+			`return r.match(${v}, { id: x.id, n: x.n }).where(Logic.gt(x.n, 0)).find({ id: x.id, n: x.n })`,
 		(r, m, x) =>
 			r
 				.match(m, { id: x["id"], n: x["n"] })
-				.where(r.gt(x["n"], 0))
+				.where(logicValue.gt(x["n"], 0))
 				.find({ id: x["id"], n: x["n"] }),
 		false
 	),

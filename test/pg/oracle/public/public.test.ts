@@ -198,20 +198,20 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				original:
 					'const binds = (j: Connective): boolean => j.kind === "and" || j.args.length === 1\n',
 				replacement: "const binds = (j: Connective): boolean => j.args.length === 1\n",
-				why: "The oracle reading an r.and's comparisons as no filter of the rule's, so it misses the equality a text of no byte bound is stated in inside a connective (docs/limits.md, Keys and indexes) and reads grizzle's refusal as one of an installation the rule admits."
+				why: "The oracle reading an Logic.and's comparisons as no filter of the rule's, so it misses the equality a text of no byte bound is stated in inside a connective (docs/limits.md, Keys and indexes) and reads grizzle's refusal as one of an installation the rule admits."
 			},
 			{
 				file: "test/support/oracle/public/seek.ts",
 				original:
 					"\tconst members: ReadonlyArray<InSet> = Arr.filter(rule.inSets, (s) => s.values.length > 0)\n",
 				replacement: "\tconst members: ReadonlyArray<InSet> = []\n",
-				why: "The oracle reading an r.in as no lookup, so it misses the membership a text of no byte bound is looked up by and reads grizzle's refusal as one of an installation the rule admits."
+				why: "The oracle reading an Logic.in as no lookup, so it misses the membership a text of no byte bound is looked up by and reads grizzle's refusal as one of an installation the rule admits."
 			},
 			{
 				file: "test/support/oracle/public/seek.ts",
 				original: "\t\t...Arr.flatMap(rule.between, betweenSides)\n",
 				replacement: "\t\t...Arr.flatMap(rule.between, () => [])\n",
-				why: "The oracle reading an r.between as no range, so it misses the range a text of no byte bound is read by and reads grizzle's refusal as one of an installation the rule admits."
+				why: "The oracle reading an Logic.between as no range, so it misses the range a text of no byte bound is read by and reads grizzle's refusal as one of an installation the rule admits."
 			},
 			{
 				file: "test/support/oracle/public/seek.ts",
@@ -230,7 +230,7 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\tif (c.kind === "inList" && !c.not) {\n',
 				replacement: '\tif (c.kind === "inList" && c.not) {\n',
-				why: "A membership read as no lookup, so a read looking a text of no byte bound up by an r.in is admitted, read whole, where the rule refuses it."
+				why: "A membership read as no lookup, so a read looking a text of no byte bound up by an Logic.in is admitted, read whole, where the rule refuses it."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

@@ -3,8 +3,9 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { WorkloadPlan } from "#compiler/program/workload/compile.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileTestWorkload, type FixtureSchema, testCompile } from "#test/support/compile.ts"
@@ -26,8 +27,8 @@ export const switchToManualDescribed = ChangeSet.empty(W.Work)
 		query(W.Work).rule((r) => {
 			const { account } = v(W.Task, "task")
 			return r
-				.match(W.Task, { id: r.param("task", W.Task.fields.id), account, kind: "Automatic" })
-				.find({ id: r.param("task", W.Task.fields.id), account, kind: "Manual" })
+				.match(W.Task, { id: param("task", W.Task.fields.id), account, kind: "Automatic" })
+				.find({ id: param("task", W.Task.fields.id), account, kind: "Manual" })
 		})
 	)
 	.delete(
@@ -35,16 +36,16 @@ export const switchToManualDescribed = ChangeSet.empty(W.Work)
 		query(W.Work).rule((r) => {
 			const { budget } = v(W.AutomaticTask, "automaticTask")
 			return r
-				.match(W.AutomaticTask, { task: r.param("task", W.AutomaticTask.fields.task), budget })
-				.find({ task: r.param("task", W.AutomaticTask.fields.task), budget })
+				.match(W.AutomaticTask, { task: param("task", W.AutomaticTask.fields.task), budget })
+				.find({ task: param("task", W.AutomaticTask.fields.task), budget })
 		})
 	)
 	.insert(
 		W.ManualTask,
 		query(W.Work).rule((r) =>
-			r.match(W.Task, { id: r.param("task", W.Task.fields.id), kind: "Automatic" }).find({
-				task: r.param("task", W.ManualTask.fields.task),
-				operator: r.param("operator", W.ManualTask.fields.operator)
+			r.match(W.Task, { id: param("task", W.Task.fields.id), kind: "Automatic" }).find({
+				task: param("task", W.ManualTask.fields.task),
+				operator: param("operator", W.ManualTask.fields.operator)
 			})
 		)
 	)
@@ -83,7 +84,7 @@ export const tasksForAccount = query(Board).rule((r) => {
 	const { id, account, priority, title } = v(BoardTask, "boardTask")
 	return r
 		.match(BoardTask, { id, account, priority, title })
-		.where(r.eq(account, r.param("account", Id)))
+		.where(Logic.eq(account, param("account", Id)))
 		.find({ id, priority, title })
 })
 
@@ -95,7 +96,7 @@ export const topThree = query(Board)
 	.rule((r) => {
 		const { id, priority } = v(BoardTask, "boardTask")
 		return r
-			.match(BoardTask, { id, account: r.param("account", BoardTask.fields.account), priority })
+			.match(BoardTask, { id, account: param("account", BoardTask.fields.account), priority })
 			.find({ id, priority })
 	})
 	.orderBy(["priority", "desc"])
@@ -105,7 +106,7 @@ export const urgentAtLeast = query(Board).rule((r) => {
 	const { id, account, priority } = v(BoardTask, "boardTask")
 	return r
 		.match(BoardTask, { id, account, priority })
-		.where(r.eq(account, r.param("account", Id)), r.ge(priority, r.param("floor", int4)))
+		.where(Logic.eq(account, param("account", Id)), Logic.ge(priority, param("floor", int4)))
 		.find({ id, priority })
 })
 
@@ -114,8 +115,8 @@ export const titlesByPrefix = query(Board).rule((r) => {
 	return r
 		.match(BoardTask, { id, title })
 		.where(
-			r.ge(title, r.param("lo", BoardTask.fields.title)),
-			r.lt(title, r.param("hi", BoardTask.fields.title))
+			Logic.ge(title, param("lo", BoardTask.fields.title)),
+			Logic.lt(title, param("hi", BoardTask.fields.title))
 		)
 		.find({ id, title })
 })

@@ -13,6 +13,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, select, type Statement } from "#compiler/public/schema.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
@@ -61,7 +62,7 @@ const loginOf = (k: number) => {
 	const keys: ReadonlyArray<Statement> = upTo(k, (j) =>
 		key(
 			on(
-				select(T, (t) => t.eq(t.kind, j)),
+				select(T, (t) => Logic.eq(t.kind, j)),
 				"a"
 			)
 		)

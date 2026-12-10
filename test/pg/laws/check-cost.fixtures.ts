@@ -25,6 +25,7 @@ import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -134,7 +135,7 @@ const Base = schema(
 		mutable(Node),
 		contained(
 			on(
-				select(Node, (n) => n.or([n.eq(n.kind, 1), n.eq(n.kind, 2)])),
+				select(Node, (n) => Logic.or([Logic.eq(n.kind, 1), Logic.eq(n.kind, 2)])),
 				"pkg",
 				"path",
 				"at"
@@ -143,7 +144,9 @@ const Base = schema(
 		),
 		contained(
 			on(
-				select(Node, (n) => n.and([n.eq(n.tag, 5), n.eq(n.grp, 5), n.eq(n.band, 5)])),
+				select(Node, (n) =>
+					Logic.and([Logic.eq(n.tag, 5), Logic.eq(n.grp, 5), Logic.eq(n.band, 5)])
+				),
 				"pkg",
 				"path",
 				"at"
@@ -235,7 +238,7 @@ const Checked = schema.extend(
 	[Mid],
 	"CheckCost_2",
 	[Fit],
-	[check("Fit", Fit, (f) => f.or([f.ne(f.attr, 1), f.eq(f.base, 1)]))]
+	[check("Fit", Fit, (f) => Logic.or([Logic.ne(f.attr, 1), Logic.eq(f.base, 1)]))]
 )
 
 /**
@@ -1025,7 +1028,7 @@ const Named = derived(
 			.match(HrefPath, { pkg, path, start: resource, target: document })
 			.match(resourceTypes, { code: type, pkg, path, start: resource })
 			.match(ListedDocument, { pkg, path: document })
-			.where(r.in(type, [naming.item, naming.test]))
+			.where(Logic.in(type, [naming.item, naming.test]))
 			.find({ document, pkg, path, record })
 	})
 )

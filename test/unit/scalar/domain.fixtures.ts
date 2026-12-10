@@ -502,7 +502,7 @@ export const resultFunction = (c: Extract<HeldCase, { readonly kind: "result" }>
 }
 
 /** A program of one parameter, `now`, a bigint, which a clocked member binds. */
-const clockedProgram = query(schema.empty).rule((r) => r.find({ now: r.param("now", int8) }))
+const clockedProgram = query(schema.empty).rule((r) => r.find({ now: param("now", int8) }))
 
 /**
  * The rule of a clocked member's binding restated, as the member is built, which knows no parameter's type: its unit

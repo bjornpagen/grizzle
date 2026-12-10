@@ -18,9 +18,12 @@ import { compilePageOf } from "#compiler/lower/shapes/page/compile.ts"
 import { type QueryTemplate } from "#compiler/program/compile.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
 import { Vector, int4 } from "#compiler/public/fields.ts"
+import { param as queryParam } from "#compiler/public/query.ts"
 import { keyLookup } from "#compiler/query/build/key.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { isQueryValue, queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -101,7 +104,7 @@ import { upTo } from "#test/support/up-to.ts"
  * (Fault): a scope's name drawn from the declared-name dictionary, or left out, or spelled through a `string`; a
  * binding of a name drawn from every relation's fields and a stranger; a match of Stray, which Agree does not hold; a
  * fold whose match keeps the keys it binds as drawn; a second arm of another heading whose fields are named as the
- * first's; a relation parameter of no field, or one taking its heading from Stray; Owned matched unbound; an Allen
+ * first's; a relation parameter of no field; Owned matched unbound; an Allen
  * predicate over a term that is no range; a head's cosine distance from Slot's embedding to a vector of other
  * dimensions, or to an integer, beside the same vector; an Allen predicate, a point's test or a producer over Slot's
  * ranges of two endpoint types, beside one of one; r.pack over a drawn variable; a range producer beside a second one
@@ -245,7 +248,6 @@ const agreementFaults = [
 	"unkeyedFold",
 	"unionTypes",
 	"emptyRelation",
-	"strayRows",
 	"unboundImport",
 	"allenTerm",
 	"cosineDims",
@@ -639,7 +641,7 @@ type Term =
 	| { readonly kind: "base"; readonly a: Term }
 	| { readonly kind: "cond"; readonly p: Pred; readonly onTrue: Term; readonly onFalse: Term }
 
-/** A rule's predicate (r.eq, r.and, ...) or Logic's (Logic.eq, Logic.and, ...). */
+/** A rule's predicate (Logic.eq, Logic.and, ...) or Logic's (Logic.eq, Logic.and, ...). */
 type Via = "rule" | "compute"
 
 type Pred =
@@ -717,12 +719,11 @@ type Flagged =
 
 /**
  * A rule's relation parameter, which every match of Rows reads: its name, and its heading, stated as fields, or as a
- * relation whose heading Rows' fields name, Batch, of Agree, or Stray, which Agree does not hold, where a case plants
- * that fault (r.relation(name, Relation)).
+ * relation's heading Rows' fields name, Batch's (r.relation(name, Batch.fields)).
  */
 type RowsDecl =
 	| { readonly kind: "fields"; readonly name: string; readonly heading: ReadonlyArray<Field> }
-	| { readonly kind: "relation"; readonly name: string; readonly relation: "Batch" | "Stray" }
+	| { readonly kind: "relation"; readonly name: string; readonly relation: "Batch" }
 
 /** The fields a relation parameter's heading holds: those it states, or its relation's, which Rows' fields name. */
 const rowsHeading = (rows: RowsDecl): ReadonlyArray<Field> =>
@@ -1250,13 +1251,12 @@ const furtherMatches = (
 	bound: ReadonlyArray<Var>,
 	rowsName: string
 ): Further => {
-	const rows =
-		d.fault === "emptyRelation" || d.fault === "strayRows" ? false : d.keep("relationParam")
+	const rows = d.fault === "emptyRelation" ? false : d.keep("relationParam")
 	const owned = d.fault === "unboundImport" || d.keep("boundImport")
 	const staged = d.keep("interiorStage")
 	const stray = d.fault === "stray"
 	const sources: ReadonlyArray<MatchSource> = [
-		...(rows || d.fault === "emptyRelation" || d.fault === "strayRows" ? ["Rows" as const] : []),
+		...(rows || d.fault === "emptyRelation" ? ["Rows" as const] : []),
 		...(owned ? ["Owned" as const] : []),
 		...(staged ? ["Stage" as const] : []),
 		...(stray ? ["Stray" as const] : [])
@@ -1267,13 +1267,11 @@ const furtherMatches = (
 		rows:
 			d.fault === "emptyRelation"
 				? { kind: "fields", name: rowsName, heading: [] }
-				: d.fault === "strayRows"
-					? { kind: "relation", name: rowsName, relation: "Stray" }
-					: rows
-						? d.keep("rowsRelation")
-							? { kind: "relation", name: rowsName, relation: "Batch" }
-							: { kind: "fields", name: rowsName, heading: fieldsOf.Rows }
-						: undefined,
+				: rows
+					? d.keep("rowsRelation")
+						? { kind: "relation", name: rowsName, relation: "Batch" }
+						: { kind: "fields", name: rowsName, heading: fieldsOf.Rows }
+					: undefined,
 		owned: [],
 		stages: []
 	}
@@ -1502,7 +1500,6 @@ const planOf = (d: Drawing, search: boolean): Plan => {
 			case "unkeyedFold":
 			case "unionTypes":
 			case "emptyRelation":
-			case "strayRows":
 			case "unboundImport":
 			case "allenTerm":
 			case "orderHidden":
@@ -1997,7 +1994,6 @@ const spelled = (d: Drawing, rule: RuleSpec): RuleSpec => {
 			case "unkeyedFold":
 			case "unionTypes":
 			case "emptyRelation":
-			case "strayRows":
 			case "unboundImport":
 			case "allenTerm":
 			case "cosineDims":
@@ -2640,7 +2636,7 @@ const daysConst = boundName(scopeOf({ field: fieldsOf.Days[0], copy: 0 }))
 const stageOwnerText = (owner: StageOwner): string => {
 	switch (owner.kind) {
 		case "param":
-			return ` owner: r.param(${jsonText(owner.name)}, Item.fields.owner),`
+			return ` owner: param(${jsonText(owner.name)}, Item.fields.owner),`
 		case "literal":
 			return ` owner: toId(${jsonText(uuidOf(owner.value))}),`
 		case "free":
@@ -2667,7 +2663,7 @@ class Rendering {
 			case "var":
 				return `${scopeOf(t.v)}.${t.v.field.name}`
 			case "param":
-				return `r.param(${jsonText(t.name)}, ${t.at.rel}.fields.${t.at.name})`
+				return `param(${jsonText(t.name)}, ${t.at.rel}.fields.${t.at.name})`
 			case "literal":
 				switch (t.type) {
 					case "int":
@@ -2711,10 +2707,10 @@ class Rendering {
 			case "pointIn":
 				return `r.pointIn(${this.term(p.point)}, ${this.term(p.range)})`
 			case "cmp":
-				return `${p.via === "rule" ? `r.${p.op}` : spelling[p.op]}(${this.term(p.a)}, ${this.term(p.b)})`
+				return `${spelling[p.op]}(${this.term(p.a)}, ${this.term(p.b)})`
 			case "and":
 			case "or":
-				return `${p.via === "rule" ? `r.${p.kind}` : spelling[p.kind]}([${this.pred(p.ps[0])}, ${this.pred(p.ps[1])}])`
+				return `${spelling[p.kind]}([${this.pred(p.ps[0])}, ${this.pred(p.ps[1])}])`
 		}
 	}
 
@@ -2787,8 +2783,8 @@ class Rendering {
 				? []
 				: [
 						{
-							text: `\t\tconst ${rowsConst} = r.relation(${jsonText(arm.rows.name)}, ${arm.rows.kind === "fields" ? this.heading(arm.rows.heading) : arm.rows.relation})`,
-							fault: this.#fault === "emptyRelation" || this.#fault === "strayRows"
+							text: `\t\tconst ${rowsConst} = r.relation(${jsonText(arm.rows.name)}, ${arm.rows.kind === "fields" ? this.heading(arm.rows.heading) : `${arm.rows.relation}.fields`})`,
+							fault: this.#fault === "emptyRelation"
 						}
 					]
 		const declare = (vs: ReadonlyArray<Var>): ReadonlyArray<Line> =>
@@ -3197,15 +3193,13 @@ const builtArm =
 							? Rec.fromEntries(
 									Arr.map(arm.rows.heading, (f) => [f.name, rowsDescriptor(f)] as const)
 								)
-							: arm.rows.relation === "Batch"
-								? Batch
-								: Stray
+							: Batch.fields
 					)
 		const stages = Arr.map(arm.stages, (owner) =>
 			r.interior((inner: RuleValue) => {
 				const vars = varsOver(Item, "inner")
 				return inner
-					.match(Item, { id: vars["id"], ...stageOwnerValue(inner, owner), n: vars["n"] })
+					.match(Item, { id: vars["id"], ...stageOwnerValue(owner), n: vars["n"] })
 					.find({ id: vars["id"], n: vars["n"] })
 			})
 		)
@@ -3260,7 +3254,7 @@ const builtArm =
 				case "var":
 					return variable(t.v)
 				case "param":
-					return r.param(t.name, descriptorOf(t.at))
+					return paramValue(t.name, descriptorOf(t.at))
 				case "literal":
 				case "constant":
 				case "handle":
@@ -3298,15 +3292,15 @@ const builtArm =
 				const [x, y] = [pred(p.ps[0]), pred(p.ps[1])]
 				return p.via === "rule"
 					? p.kind === "and"
-						? r.and([x, y])
-						: r.or([x, y])
+						? logicValue.and([x, y])
+						: logicValue.or([x, y])
 					: p.kind === "and"
 						? computeCore.and([x, y])
 						: computeCore.or([x, y])
 			}
 			const a = term(p.a)
 			const b = term(p.b)
-			const compare = p.via === "rule" ? r : computeCore
+			const compare = p.via === "rule" ? logicValue : computeCore
 			switch (p.op) {
 				case "eq":
 					return compare.eq(a, b)
@@ -3360,13 +3354,10 @@ const builtArm =
 	}
 
 /** An interior stage's owner binding through the JavaScript view of its rule `inner`: none where it is free. */
-const stageOwnerValue = (
-	inner: RuleValue,
-	owner: StageOwner
-): Readonly<Record<string, unknown>> => {
+const stageOwnerValue = (owner: StageOwner): Readonly<Record<string, unknown>> => {
 	switch (owner.kind) {
 		case "param":
-			return { owner: inner.param(owner.name, Item.fields.owner) }
+			return { owner: queryParam(owner.name, Item.fields.owner) }
 		case "literal":
 			return { owner: uuidOf(owner.value) }
 		case "free":
@@ -3596,11 +3587,6 @@ const refusalOf = (spec: QuerySpec, reason: CompileReason): RefusedQuery | undef
 		case "emptyRelation":
 			return malformed && Str.startsWith("r.relation(")(label)
 				? named("a relation parameter has at least one field, as a relation does")
-				: undefined
-		case "strayRows":
-			return refused === "the relation is not in this query's schema" &&
-				Str.startsWith("r.match(parameter ")(label)
-				? named(refused)
 				: undefined
 		case "unboundImport":
 			return malformed && "path" in reason.at && reason.at.path[0] === "bindings"
@@ -4755,7 +4741,6 @@ export const faultSpace: Steered<AgreementCase, AgreementNote | FaultNote> = ste
 	"unkeyedFold refused": planting("unkeyedFold"),
 	"unionTypes refused": planting("unionTypes"),
 	"emptyRelation refused": planting("emptyRelation"),
-	"strayRows refused": planting("strayRows"),
 	"unboundImport refused": planting("unboundImport"),
 	"allenTerm refused": planting("allenTerm"),
 	"cosineDims refused": planting("cosineDims"),

@@ -8,7 +8,7 @@
 import { Array as Arr } from "effect"
 import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -43,49 +43,49 @@ type Read =
 const subs: { readonly [R in Read]: QueryValue } = {
 	seek: query(S).rule((r) => {
 		const { n, x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), n, x }).find({ n, x })
+		return r.match(B, { g: param("p", int4), n, x }).find({ n, x })
 	}),
 	filter: query(S).rule((r) => {
 		const { n, x } = v(B, "b")
 		return r
-			.match(B, { g: r.param("p", int4), n, x })
-			.where(r.gt(x, 0))
+			.match(B, { g: param("p", int4), n, x })
+			.where(Logic.gt(x, 0))
 			.find({ n, x })
 	}),
 	join: query(S).rule((r) => {
 		const { n, x } = v(B, "b")
 		const { m } = v(C, "c")
 		return r
-			.match(B, { g: r.param("p", int4), n, x })
-			.match(C, { g: r.param("p", int4), m })
+			.match(B, { g: param("p", int4), n, x })
+			.match(C, { g: param("p", int4), m })
 			.find({ n, x: m })
 	}),
 	take: query(S)
 		.rule((r) => {
 			const { n, x } = v(B, "b")
-			return r.match(B, { g: r.param("p", int4), n, x }).find({ n, x })
+			return r.match(B, { g: param("p", int4), n, x }).find({ n, x })
 		})
 		.orderBy(["n", "asc"])
 		.take(1),
 	dropped: query(S).rule((r) => {
 		const { n, x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), n, x }).find({ x })
+		return r.match(B, { g: param("p", int4), n, x }).find({ x })
 	}),
 	unbound: query(S).rule((r) => {
 		const { x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), x }).find({ x })
+		return r.match(B, { g: param("p", int4), x }).find({ x })
 	}),
 	twice: query(S).rule((r) => {
 		const { x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), n: x, x }).find({ x })
+		return r.match(B, { g: param("p", int4), n: x, x }).find({ x })
 	}),
 	computed: query(S).rule((r) => {
 		const { x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), n: Num.add(x, 1), x }).find({ x })
+		return r.match(B, { g: param("p", int4), n: Num.add(x, 1), x }).find({ x })
 	}),
 	greatest: query(S).rule((r) => {
 		const { n, x } = v(B, "b")
-		return r.match(B, { g: r.param("p", int4), n, x }).find({ x: Logic.greatest(n, x) })
+		return r.match(B, { g: param("p", int4), n, x }).find({ x: Logic.greatest(n, x) })
 	})
 }
 
@@ -170,7 +170,7 @@ export const queryOf = (shape: Shape): QueryValue =>
 			case "F at f, at g":
 			case "F at f, at k":
 				return r
-					.match(F, { f: r.param("q", int4), k: f["k"], g: f["g"] })
+					.match(F, { f: param("q", int4), k: f["k"], g: f["g"] })
 					.match(read, found)
 					.find({ k: f["k"], ...found })
 			case "A at g":

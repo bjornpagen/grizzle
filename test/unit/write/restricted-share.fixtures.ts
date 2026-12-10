@@ -2,9 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import {
 	type Cte,
@@ -108,7 +108,7 @@ const argumentByOpen = (j: number) =>
 		return r
 			.match(p, { session, k, v: x })
 			.match(labelled, { k, name })
-			.where(r.ge(x, BigInt(j)))
+			.where(Logic.ge(x, BigInt(j)))
 			.find({ k, v: x })
 	})
 
@@ -118,12 +118,12 @@ const argumentAlone = (j: number) =>
 		const { k, name } = v(labelled, "l")
 		return r
 			.match(labelled, { k, name })
-			.where(r.ge(k, BigInt(j)))
+			.where(Logic.ge(k, BigInt(j)))
 			.find({ k, v: k })
 	})
 
 /** No rows of (k, v): an argument that reads nothing. */
-const none = query(Restricted).rule((r) => r.where(r.or([])).find({ k: 0n, v: 0n }))
+const none = query(Restricted).rule((r) => r.where(Logic.or([])).find({ k: 0n, v: 0n }))
 
 /** A member writing the call's first field, its first `reading` arguments reading the labels, for its sessions. */
 const callMember = (box: Box) =>
@@ -161,7 +161,7 @@ const openMember = query(Restricted).rule((r) => {
 })
 
 /** The session the call names: the write's `sittings`. */
-const named = query(Restricted).rule((r) => r.find({ session: r.param("session", int4) }))
+const named = query(Restricted).rule((r) => r.find({ session: param("session", int4) }))
 
 const reality = writeOver(succeeded(testArtifacts(Restricted, testCompile)))
 

@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	contained,
 	context,
@@ -76,7 +76,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 	})
 	const empty = ChangeSet.empty(writer)
 	const fresh = query(writer).rule((r) =>
-		r.find({ user: r.param("user", int4), method: r.param("method", int4) })
+		r.find({ user: param("user", int4), method: param("method", int4) })
 	)
 	const change =
 		drawn.inserted === "SignIn's host rows"
@@ -86,7 +86,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 				: empty.insert(SignIn, fresh).insert(
 						Session,
 						query(writer).rule((r) =>
-							r.find({ token: r.param("token", int4), user: r.param("user", int4) })
+							r.find({ token: param("token", int4), user: param("user", int4) })
 						)
 					)
 	const planned = changeLoginOrRefused(

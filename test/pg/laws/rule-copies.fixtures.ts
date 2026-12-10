@@ -5,8 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -105,7 +106,7 @@ const schemaOf = (shape: Shape) => {
 		[Base],
 		"rule_copies_1",
 		[FirstBudget],
-		[check("First_budget", FirstBudget, (b) => b.eq(b.remaining, b.limit))]
+		[check("First_budget", FirstBudget, (b) => Logic.eq(b.remaining, b.limit))]
 	)
 }
 
@@ -258,7 +259,7 @@ const limitsAt = query(Base)
 		const { child, test } = v(Assignment, "assignment")
 		const { seconds } = v(Limit, "limit")
 		return r
-			.match(Assignment, { number: r.param("stage", i), child, test })
+			.match(Assignment, { number: param("stage", i), child, test })
 			.match(Limit, { test, kind: 1, seconds })
 			.find({ seconds })
 	})
@@ -266,7 +267,7 @@ const limitsAt = query(Base)
 		const { child, test } = v(Assignment, "assignment")
 		const { seconds } = v(Limit, "limit")
 		return r
-			.match(Assignment, { number: r.param("stage", i), child, test })
+			.match(Assignment, { number: param("stage", i), child, test })
 			.match(Limit, { test, kind: 2, seconds })
 			.find({ seconds })
 	})
@@ -276,7 +277,7 @@ const childsBudgets = query(Base)
 		const { stage, remaining } = v(Budget, "budget")
 		const { seconds } = v(limitsAt, "limit")
 		const { used } = v(Used, "used")
-		const child = r.param("child", i)
+		const child = param("child", i)
 		return r
 			.match(Budget, { child, stage, remaining })
 			.match(limitsAt.bind({ stage }), { seconds })
@@ -287,7 +288,7 @@ const childsBudgets = query(Base)
 		const { stage, remaining } = v(Budget, "budget")
 		const { seconds } = v(limitsAt, "limit")
 		const { left } = v(Left, "left")
-		const child = r.param("child", i)
+		const child = param("child", i)
 		return r
 			.match(Budget, { child, stage, remaining })
 			.match(limitsAt.bind({ stage }), { seconds })

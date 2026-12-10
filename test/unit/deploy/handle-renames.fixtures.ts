@@ -81,7 +81,7 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 			[at("b")]: {},
 			[at("c")]: { m: int4, j: closedId(Kind, { only: [at("b"), at("c")] }) }
 		},
-		{ [at("a")]: (arm) => arm.ne(arm.k, at("c")) }
+		{ [at("a")]: (arm) => Logic.ne(arm.k, at("c")) }
 	)
 	const W = closed.relation(
 		"W",
@@ -102,9 +102,9 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 			contained(
 				on(
 					select(T, (t) =>
-						t.and([
-							t.ne(V.tag(t.v), at("b")),
-							t.ge(
+						Logic.and([
+							Logic.ne(V.tag(t.v), at("b")),
+							Logic.ge(
 								V.cases(t.v, {
 									[at("a")]: (arm) => arm.n,
 									[at("b")]: () => 0,
@@ -112,7 +112,7 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 								}),
 								0
 							),
-							t.ne(
+							Logic.ne(
 								t.v,
 								V.make(at("a"), { n: 1, k: at("b"), q: Type.literal(NotB, toNotB(at("a"))) })
 							)
@@ -146,14 +146,14 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 			contained(
 				on(
 					select(D, (d) =>
-						d.and([
-							d.ne(d.k, at("b")),
+						Logic.and([
+							Logic.ne(d.k, at("b")),
 							Bit.subset(Bit.singleton(d.k), d.s),
 							Bit.subset(d.s, Bit.of(Kind, [at("a"), at("c")])),
-							d.ne(d.o, at("c")),
-							d.ge(W.at("w", d.k), d.w),
-							d.ne(V.tag(d.v), at("b")),
-							d.ge(
+							Logic.ne(d.o, at("c")),
+							Logic.ge(W.at("w", d.k), d.w),
+							Logic.ne(V.tag(d.v), at("b")),
+							Logic.ge(
 								V.cases(d.v, {
 									[at("a")]: (arm) => arm.n,
 									[at("b")]: () => 0,
@@ -161,7 +161,7 @@ const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: bool
 								}),
 								0
 							),
-							d.ne(
+							Logic.ne(
 								d.v,
 								V.make(at("a"), { n: 1, k: at("b"), q: Type.literal(NotB, toNotB(at("a"))) })
 							)

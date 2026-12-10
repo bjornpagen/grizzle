@@ -16,7 +16,7 @@ import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { Numeric, int4, natural, numeric } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import {
@@ -120,7 +120,7 @@ const Claim = relation("Claim", { item: int4 }, ["item"])
 const Base = schema(
 	"RuleQuery",
 	[Item, Mark, Claim],
-	[check("Positive", Item, (x) => x.not(x.eq(x.kind, 0)))]
+	[check("Positive", Item, (x) => Logic.not(Logic.eq(x.kind, 0)))]
 )
 
 /**
@@ -170,9 +170,9 @@ export const schemaOf = (c: RuleCase) => {
 			case "out of":
 				return contained(on(side, "id"), on(Claim, "item"))
 			case "check":
-				return check("Nonzero", side, (x) => x.not(x.eq(x.id, 0)))
+				return check("Nonzero", side, (x) => Logic.not(Logic.eq(x.id, 0)))
 			case "check named as Item's":
-				return check("Positive", side, (x) => x.not(x.eq(x.id, 0)))
+				return check("Positive", side, (x) => Logic.not(Logic.eq(x.id, 0)))
 		}
 	})()
 	return schema.extend([Middle], "RuleQueryTop", [Read], [rule])
@@ -410,8 +410,8 @@ export const tagSchemaOf = (c: TagCase) => {
 		switch (c.rule) {
 			case "check":
 				return [
-					check("NotA", Tagged, (x) => x.not(x.eq(x.tag, "a"))),
-					check("NotA", Read, (x) => x.not(x.eq(x.tag, "a")))
+					check("NotA", Tagged, (x) => Logic.not(Logic.eq(x.tag, "a"))),
+					check("NotA", Read, (x) => Logic.not(Logic.eq(x.tag, "a")))
 				]
 			case "key":
 				return [key(on(Tagged, "tag")), key(on(Read, "tag"))]
@@ -419,14 +419,14 @@ export const tagSchemaOf = (c: TagCase) => {
 				return [
 					contained(
 						on(
-							select(Tagged, (x) => x.eq(x.tag, "a")),
+							select(Tagged, (x) => Logic.eq(x.tag, "a")),
 							"id"
 						),
 						on(Tag, "item")
 					),
 					contained(
 						on(
-							select(Read, (x) => x.eq(x.tag, "a")),
+							select(Read, (x) => Logic.eq(x.tag, "a")),
 							"id"
 						),
 						on(Tag, "item")
@@ -519,8 +519,8 @@ export const amountSchemaOf = (c: TagCase, price: Numeric) => {
 		switch (c.rule) {
 			case "check":
 				return [
-					check("NotThree", Priced, (x) => x.not(x.eq(x.amount, three))),
-					check("NotThree", Read, (x) => x.not(x.eq(x.amount, three)))
+					check("NotThree", Priced, (x) => Logic.not(Logic.eq(x.amount, three))),
+					check("NotThree", Read, (x) => Logic.not(Logic.eq(x.amount, three)))
 				]
 			case "key":
 				return [key(on(Priced, "amount")), key(on(Read, "amount"))]
@@ -528,14 +528,14 @@ export const amountSchemaOf = (c: TagCase, price: Numeric) => {
 				return [
 					contained(
 						on(
-							select(Priced, (x) => x.eq(x.amount, price)),
+							select(Priced, (x) => Logic.eq(x.amount, price)),
 							"id"
 						),
 						on(Amount, "item")
 					),
 					contained(
 						on(
-							select(Read, (x) => x.eq(x.amount, price)),
+							select(Read, (x) => Logic.eq(x.amount, price)),
 							"id"
 						),
 						on(Amount, "item")
@@ -652,9 +652,11 @@ export const negationSchemaOf = (c: NegationCase) => {
 					case "alone":
 						return items.where(negation)
 					case "conjunction":
-						return items.where(r.and([r.ne(kind, 0), negation]))
+						return items.where(Logic.and([Logic.ne(kind, 0), negation]))
 					case "nested conjunction":
-						return items.where(r.and([r.ne(kind, 0), r.and([negation, r.ne(id, 0)])]))
+						return items.where(
+							Logic.and([Logic.ne(kind, 0), Logic.and([negation, Logic.ne(id, 0)])])
+						)
 				}
 			})()
 			return filtered.find({ id })
@@ -676,7 +678,7 @@ export const negationSchemaOf = (c: NegationCase) => {
 			case "out of":
 				return contained(on(side, "id"), on(Claim, "item"))
 			case "check":
-				return check("Nonzero", side, (x) => x.not(x.eq(x.id, 0)))
+				return check("Nonzero", side, (x) => Logic.not(Logic.eq(x.id, 0)))
 			case "key":
 				return key(on(side, "id"))
 		}
@@ -752,7 +754,7 @@ export const computedSchemaOf = (c: ComputedCase) => {
 			case "out of":
 				return contained(on(Unmarked, "id"), on(Claim, "item"))
 			case "check":
-				return check("Nonzero", Unmarked, (x) => x.not(x.eq(x.id, 0)))
+				return check("Nonzero", Unmarked, (x) => Logic.not(Logic.eq(x.id, 0)))
 			case "key":
 				return key(on(Unmarked, "id"))
 		}
@@ -825,13 +827,13 @@ const thingSide = (selection: NameSelection) => {
 		case "none":
 			return Thing
 		case "kind = 1":
-			return select(Thing, (x) => x.eq(x.kind, 1))
+			return select(Thing, (x) => Logic.eq(x.kind, 1))
 		case "n > 0":
-			return select(Thing, (x) => x.gt(x.n, 0n))
+			return select(Thing, (x) => Logic.gt(x.n, 0n))
 		case "kind = 1 and id <> 0":
-			return select(Thing, (x) => x.and([x.eq(x.kind, 1), x.ne(x.id, 0)]))
+			return select(Thing, (x) => Logic.and([Logic.eq(x.kind, 1), Logic.ne(x.id, 0)]))
 		case "kind < id":
-			return select(Thing, (x) => x.lt(x.kind, x.id))
+			return select(Thing, (x) => Logic.lt(x.kind, x.id))
 	}
 }
 
@@ -841,13 +843,13 @@ const seenSide = (selection: NameSelection) => {
 		case "none":
 			return Seen
 		case "kind = 1":
-			return select(Seen, (x) => x.eq(x.kind, 1))
+			return select(Seen, (x) => Logic.eq(x.kind, 1))
 		case "n > 0":
-			return select(Seen, (x) => x.gt(x.n, 0n))
+			return select(Seen, (x) => Logic.gt(x.n, 0n))
 		case "kind = 1 and id <> 0":
-			return select(Seen, (x) => x.and([x.eq(x.kind, 1), x.ne(x.id, 0)]))
+			return select(Seen, (x) => Logic.and([Logic.eq(x.kind, 1), Logic.ne(x.id, 0)]))
 		case "kind < id":
-			return select(Seen, (x) => x.lt(x.kind, x.id))
+			return select(Seen, (x) => Logic.lt(x.kind, x.id))
 	}
 }
 

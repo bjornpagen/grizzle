@@ -16,7 +16,7 @@ import {
 	int8,
 	numeric
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	closed,
@@ -294,7 +294,7 @@ export const Payroll = schema(
 		mutable(PayRun),
 		mutable(Shift),
 		mutable(Timesheet),
-		check("NotOwnManager", ReportsTo, (x) => x.ne(x.employee, x.manager)),
+		check("NotOwnManager", ReportsTo, (x) => Logic.ne(x.employee, x.manager)),
 		contained(on(Employee, "employer"), on(Employer, "id")),
 		contained(on(ReportsTo, "employee"), on(Employee, "id")),
 		contained(on(ReportsTo, "manager"), on(Employee, "id")),
@@ -326,34 +326,34 @@ export const Payroll = schema(
 		mirrors(
 			on(Payment, "run"),
 			on(
-				select(PayRun, (r) => r.eq(r.stage, "paid")),
+				select(PayRun, (r) => Logic.eq(r.stage, "paid")),
 				"id"
 			)
 		),
 		mirrors(
 			on(Voiding, "run"),
 			on(
-				select(PayRun, (r) => r.eq(r.stage, "voided")),
+				select(PayRun, (r) => Logic.eq(r.stage, "voided")),
 				"id"
 			)
 		),
 		contained(
 			on(Reissue, "replaces"),
 			on(
-				select(PayRun, (r) => r.eq(r.stage, "voided")),
+				select(PayRun, (r) => Logic.eq(r.stage, "voided")),
 				"id"
 			)
 		),
 		contained(
 			on(
-				select(PayRun, (r) => r.eq(r.stage, "approved")),
+				select(PayRun, (r) => Logic.eq(r.stage, "approved")),
 				"id"
 			),
 			on(Approval, "run")
 		),
 		contained(
 			on(
-				select(Shift, (r) => r.eq(r.status, "approved")),
+				select(Shift, (r) => Logic.eq(r.status, "approved")),
 				"employee",
 				"week"
 			),
@@ -363,7 +363,7 @@ export const Payroll = schema(
 		contained(on(Leave, "employee", "during"), on(Employment, "employee", "during")),
 		key(
 			on(
-				select(Employment, (r) => r.eq(r.basis, "salaried")),
+				select(Employment, (r) => Logic.eq(r.basis, "salaried")),
 				"employee",
 				"during"
 			)
@@ -371,21 +371,21 @@ export const Payroll = schema(
 		contained(
 			on(Salary, "employee", "during"),
 			on(
-				select(Employment, (r) => r.eq(r.basis, "salaried")),
+				select(Employment, (r) => Logic.eq(r.basis, "salaried")),
 				"employee",
 				"during"
 			)
 		),
 		contained(
 			on(
-				select(Shift, (r) => r.eq(r.status, "approved")),
+				select(Shift, (r) => Logic.eq(r.status, "approved")),
 				"employee",
 				"during"
 			),
 			on(Employment, "employee", "during")
 		),
 		employerApprovers,
-		check("AtLeastOneApprover", Employer, (e) => e.ge(e.approvers, 1n)),
+		check("AtLeastOneApprover", Employer, (e) => Logic.ge(e.approvers, 1n)),
 		key(on(Reissue, "replaces")),
 		key(
 			on(
@@ -394,16 +394,16 @@ export const Payroll = schema(
 			)
 		),
 		lineDeposits,
-		check("AtMostFourDeposits", PayLine, (l) => l.le(l.deposits, 4n)),
+		check("AtMostFourDeposits", PayLine, (l) => Logic.le(l.deposits, 4n)),
 		fold(lineDeposits, Monoid.sum, on(Deposit, "line", "amount"), on(PayLine, "id", "deposited")),
-		check("DepositsSumToNet", PayLine, (l) => l.eq(l.deposited, l.net)),
-		check("NetWithinGross", PayLine, (l) => l.le(l.net, l.gross)),
+		check("DepositsSumToNet", PayLine, (l) => Logic.eq(l.deposited, l.net)),
+		check("NetWithinGross", PayLine, (l) => Logic.le(l.net, l.gross)),
 		timesheetShifts,
 		fold(
 			timesheetShifts,
 			Monoid.sum,
 			on(
-				select(Shift, (r) => r.eq(r.status, "approved")),
+				select(Shift, (r) => Logic.eq(r.status, "approved")),
 				"employee",
 				"week",
 				"hours"
@@ -411,7 +411,7 @@ export const Payroll = schema(
 			on(Timesheet, "employee", "week", "approvedHours")
 		),
 		check("ApprovedHoursWithinCeiling", Timesheet, (t) =>
-			t.le(t.approvedHours, Type.base(t.ceiling))
+			Logic.le(t.approvedHours, Type.base(t.ceiling))
 		)
 	]
 )
@@ -515,7 +515,7 @@ export const payslip = query(Payroll)
 		const { id, run, employee, gross, net, offCycle } = v(PayLine, "payLine")
 		return r
 			.match(PayLine, { id, run, employee, gross, net, offCycle })
-			.where(r.eq(id, r.param("line", Id)))
+			.where(Logic.eq(id, param("line", Id)))
 			.find({ id, run, employee, gross, net, offCycle })
 	})
 	.attach(
@@ -565,7 +565,7 @@ export const employeeCard = query(Payroll)
 	.rule((r) => {
 		const { id, code, name } = v(Employee, "employee")
 		return r
-			.match(Employee, { id, employer: r.param("employer", Employee.fields.employer), code, name })
+			.match(Employee, { id, employer: param("employer", Employee.fields.employer), code, name })
 			.find({ id, code, name })
 	})
 	.attach(
@@ -591,7 +591,7 @@ export const runStages = query(Payroll)
 	.rule((r) => {
 		const { id } = v(PayRun, "payRun")
 		return r
-			.match(PayRun, { id, employer: r.param("employer", PayRun.fields.employer), stage: "draft" })
+			.match(PayRun, { id, employer: param("employer", PayRun.fields.employer), stage: "draft" })
 			.find({ id, stage: Stage.handle("draft") })
 	})
 	.rule((r) => {
@@ -600,7 +600,7 @@ export const runStages = query(Payroll)
 		return r
 			.match(PayRun, {
 				id,
-				employer: r.param("employer", PayRun.fields.employer),
+				employer: param("employer", PayRun.fields.employer),
 				stage: "approved"
 			})
 			.match(Approval, { run: id, approver, at })
@@ -610,7 +610,7 @@ export const runStages = query(Payroll)
 		const { id } = v(PayRun, "payRun")
 		const { settled } = v(Payment, "payment")
 		return r
-			.match(PayRun, { id, employer: r.param("employer", PayRun.fields.employer), stage: "paid" })
+			.match(PayRun, { id, employer: param("employer", PayRun.fields.employer), stage: "paid" })
 			.match(Payment, { run: id, settled })
 			.find({ id, stage: Stage.handle("paid"), settled })
 	})
@@ -618,7 +618,7 @@ export const runStages = query(Payroll)
 		const { id } = v(PayRun, "payRun")
 		const { reason } = v(Voiding, "voiding")
 		return r
-			.match(PayRun, { id, employer: r.param("employer", PayRun.fields.employer), stage: "voided" })
+			.match(PayRun, { id, employer: param("employer", PayRun.fields.employer), stage: "voided" })
 			.match(Voiding, { run: id, reason })
 			.find({ id, stage: Stage.handle("voided"), reason })
 	})
@@ -630,7 +630,7 @@ export const ledger = query(Payroll)
 		return r
 			.match(Posting, { line, account, side, amount })
 			.match(PayLine, { id: line, run })
-			.where(r.eq(run, r.param("run", Id)))
+			.where(Logic.eq(run, param("run", Id)))
 			.find({ line, account, side, amount })
 	})
 	.orderBy(["line", "asc"], ["account", "asc"])
@@ -641,10 +641,10 @@ export const ledgerBalance = query(Payroll).rule((r) => {
 	return r
 		.match(Posting, { line, account, side, amount })
 		.match(PayLine, { id: line, run })
-		.where(r.eq(run, r.param("run", Id)))
+		.where(Logic.eq(run, param("run", Id)))
 		.find({
-			debits: r.sum(Logic.cond(r.eq(side, "debit"), Type.base(amount), 0n)),
-			credits: r.sum(Logic.cond(r.eq(side, "credit"), Type.base(amount), 0n))
+			debits: r.sum(Logic.cond(Logic.eq(side, "debit"), Type.base(amount), 0n)),
+			credits: r.sum(Logic.cond(Logic.eq(side, "credit"), Type.base(amount), 0n))
 		})
 })
 
@@ -656,7 +656,7 @@ export const splitSegments = query(Payroll).rule((r) => {
 		.match(Employee, { id: employee, employer })
 		.match(Salary, { employee, during, annual })
 		.where(
-			r.eq(run, r.param("run", Id)),
+			Logic.eq(run, param("run", Id)),
 			r.allen(during, ALLEN.overlaps | ALLEN.overlappedBy, period)
 		)
 		.find({ employee, during, annual })
@@ -666,7 +666,7 @@ export const withholdingFor = query(Payroll).rule((r) => {
 	const { id, gross } = v(PayLine, "payLine")
 	const { levy, employeeRate } = v(LevyRate, "levyRate")
 	return r
-		.match(PayLine, { id, run: r.param("run", PayLine.fields.run), gross })
+		.match(PayLine, { id, run: param("run", PayLine.fields.run), gross })
 		.match(LevyRate, { levy, employeeRate })
 		.find({
 			line: id,
@@ -694,7 +694,7 @@ export const Org = query(Payroll).recursive("Org", {
 		(r) => {
 			const { employee } = v(ReportsTo, "reportsTo")
 			return r
-				.match(ReportsTo, { employee, manager: r.param("manager", ReportsTo.fields.manager) })
+				.match(ReportsTo, { employee, manager: param("manager", ReportsTo.fields.manager) })
 				.find({ employee })
 		}
 	],
@@ -711,7 +711,7 @@ export const Org = query(Payroll).recursive("Org", {
 })
 
 export const orgOf = query(Payroll).rule((r) => {
-	const source = Org.bind({ manager: r.param("manager", ReportsTo.fields.manager) })
+	const source = Org.bind({ manager: param("manager", ReportsTo.fields.manager) })
 	const { employee } = v(source, "source")
 	return r.match(source, { employee }).find({ employee })
 })
@@ -720,30 +720,28 @@ export const withinTwo = query(Payroll)
 	.rule((r) => {
 		const { employee } = v(ReportsTo, "reportsTo")
 		return r
-			.match(ReportsTo, { employee, manager: r.param("manager", ReportsTo.fields.manager) })
+			.match(ReportsTo, { employee, manager: param("manager", ReportsTo.fields.manager) })
 			.find({ employee })
 	})
 	.rule((r) => {
 		const { employee: middle } = v(ReportsTo, "middle")
 		const { employee } = v(ReportsTo, "reportsTo")
 		return r
-			.match(ReportsTo, { employee: middle, manager: r.param("manager", ReportsTo.fields.manager) })
+			.match(ReportsTo, { employee: middle, manager: param("manager", ReportsTo.fields.manager) })
 			.match(ReportsTo, { employee, manager: middle })
 			.find({ employee })
 	})
 
 export const runTotalOf = query(Reporting).rule((r) => {
 	const { lines, gross, net } = v(RunTotal, "runTotal")
-	return r
-		.match(RunTotal, { run: r.param("run", Id), lines, gross, net })
-		.find({ lines, gross, net })
+	return r.match(RunTotal, { run: param("run", Id), lines, gross, net }).find({ lines, gross, net })
 })
 
 export const employeesByPrefix = query(Payroll).rule((r) => {
 	const { id, code, name } = v(Employee, "employee")
 	return r
-		.match(Employee, { id, employer: r.param("employer", Employee.fields.employer), code, name })
-		.where(r.ge(name, r.param("lo", LegalName)), r.lt(name, r.param("hi", LegalName)))
+		.match(Employee, { id, employer: param("employer", Employee.fields.employer), code, name })
+		.where(Logic.ge(name, param("lo", LegalName)), Logic.lt(name, param("hi", LegalName)))
 		.find({ id, code, name })
 })
 
@@ -756,15 +754,15 @@ export const approveShiftsMember = query(Payroll).rule((r) => {
 	const { during } = v(Shift, "shift")
 	return r
 		.match(Shift, {
-			employee: r.param("employee", Shift.fields.employee),
+			employee: param("employee", Shift.fields.employee),
 			during,
-			week: r.param("week", Shift.fields.week),
+			week: param("week", Shift.fields.week),
 			status: "pending"
 		})
 		.find({
-			employee: r.param("employee", Shift.fields.employee),
+			employee: param("employee", Shift.fields.employee),
 			during,
-			week: r.param("week", Shift.fields.week),
+			week: param("week", Shift.fields.week),
 			status: "approved"
 		})
 })
@@ -774,18 +772,18 @@ export const postingMember = query(Payroll)
 	.rule((r) => {
 		const { id, gross } = v(PayLine, "payLine")
 		return r
-			.match(PayLine, { id, run: r.param("run", PayLine.fields.run), gross })
+			.match(PayLine, { id, run: param("run", PayLine.fields.run), gross })
 			.find({ line: id, account: "GrossWages", side: "debit", amount: gross })
 	})
 	.rule((r) => {
 		const { id, net } = v(PayLine, "payLine")
 		return r
-			.match(PayLine, { id, run: r.param("run", PayLine.fields.run), net })
+			.match(PayLine, { id, run: param("run", PayLine.fields.run), net })
 			.find({ line: id, account: "NetPay", side: "credit", amount: net })
 	})
 	.rule((r) => {
 		const { id, gross, net } = v(PayLine, "payLine")
-		return r.match(PayLine, { id, run: r.param("run", PayLine.fields.run), gross, net }).find({
+		return r.match(PayLine, { id, run: param("run", PayLine.fields.run), gross, net }).find({
 			line: id,
 			account: "Withholding",
 			side: "credit",
@@ -801,33 +799,33 @@ export const postingMember = query(Payroll)
 export const payPutMember = query(Payroll).rule((r) => {
 	const { employer, period } = v(PayRun, "payRun")
 	return r
-		.match(PayRun, { id: r.param("run", PayRun.fields.id), employer, period, stage: "approved" })
-		.find({ id: r.param("run", Id), employer, period, stage: "paid" })
+		.match(PayRun, { id: param("run", PayRun.fields.id), employer, period, stage: "approved" })
+		.find({ id: param("run", Id), employer, period, stage: "paid" })
 })
 
 export const payPaymentMember = query(Payroll).rule((r) =>
 	r
-		.match(PayRun, { id: r.param("run", PayRun.fields.id), stage: "approved" })
-		.find({ run: r.param("run", Id), settled: r.param("now", Instant) })
+		.match(PayRun, { id: param("run", PayRun.fields.id), stage: "approved" })
+		.find({ run: param("run", Id), settled: param("now", Instant) })
 )
 
 /** reverse's put of PayRun, its deletion of Payment and its insert of Voiding. */
 export const reversePutMember = query(Payroll).rule((r) => {
 	const { employer, period } = v(PayRun, "payRun")
 	return r
-		.match(PayRun, { id: r.param("run", PayRun.fields.id), employer, period, stage: "paid" })
-		.find({ id: r.param("run", Id), employer, period, stage: "voided" })
+		.match(PayRun, { id: param("run", PayRun.fields.id), employer, period, stage: "paid" })
+		.find({ id: param("run", Id), employer, period, stage: "voided" })
 })
 
 export const reverseDeleteMember = query(Payroll).rule((r) => {
 	const { settled } = v(Payment, "payment")
 	return r
-		.match(Payment, { run: r.param("run", Payment.fields.run), settled })
-		.find({ run: r.param("run", Id), settled })
+		.match(Payment, { run: param("run", Payment.fields.run), settled })
+		.find({ run: param("run", Id), settled })
 })
 
 export const reverseVoidingMember = query(Payroll).rule((r) =>
 	r
-		.match(PayRun, { id: r.param("run", PayRun.fields.id), stage: "paid" })
-		.find({ run: r.param("run", Id), reason: r.param("reason", Voiding.fields.reason) })
+		.match(PayRun, { id: param("run", PayRun.fields.id), stage: "paid" })
+		.find({ run: param("run", Id), reason: param("reason", Voiding.fields.reason) })
 )

@@ -3,8 +3,10 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, pipe, Record as Rec, String as Str } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn as drawnField, natural, bool, int8 } from "#compiler/public/fields.ts"
 import { check, type RowScalars, schema, type Statement } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import {
 	containedBuilder,
@@ -229,7 +231,7 @@ export const buildOf = (spec: Spec): Built => {
 			case "every owner":
 				return O
 			case "owners with one member":
-				return selectBuilder(O, (o: Row) => o.eq(defined(o["n"], "n"), 1n), [])
+				return selectBuilder(O, (o: Row) => logicValue.eq(defined(o["n"], "n"), 1n), [])
 			case "flagged owners":
 				return selectBuilder(O, (o: Row) => defined(o["flag"], "flag"), [])
 		}
@@ -251,7 +253,7 @@ export const buildOf = (spec: Spec): Built => {
 			? containedBuilder(onBuilder(M, ["o", "x"]), onBuilder(owners, ["o", "x"]), [])
 			: undefined
 	const checked = spec.checked
-		? check("OneOrNone", O, (o) => o.or([o.eq(o.n, 1n), o.eq(o.x, 0n)]))
+		? check("OneOrNone", O, (o) => Logic.or([Logic.eq(o.n, 1n), Logic.eq(o.x, 0n)]))
 		: undefined
 	const statements: ReadonlyArray<Statement> = [
 		family,

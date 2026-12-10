@@ -31,7 +31,7 @@ import { lit } from "#compiler/sql/build.ts"
  * value at all, so no handle's code need stand for it. A variant's is a record of its composite, its base type: its
  * first arm, whose fields are their own placeholders (expr/variant.ts variantRecord), which its domain's CHECK need not
  * admit either. A relation of a variant column stands on placeholders only empty, since no literal is a variant's
- * (ir/expr.ts TypedLiteral): an empty literal relation of a made value (`r.where(r.or([])).find({ value: V.make(…) })`),
+ * (ir/expr.ts TypedLiteral): an empty literal relation of a made value (`r.where(Logic.or([])).find({ value: V.make(…) })`),
  * and a side of a delta no statement makes, which lowers as one (lower/conservative/delta).
  */
 const placeholderValue = (cx: LowerContext, type: ScalarType): Expr => {

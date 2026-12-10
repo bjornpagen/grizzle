@@ -200,12 +200,12 @@ const built = (c: ServedCase): Built => {
 	const lessonOf = (roots: typeof perPackage) =>
 		query(content).rule((r) => {
 			const { identifier } = v(roots, "root")
-			return r.match(roots, { package: r.param("package", int4), identifier }).find({ identifier })
+			return r.match(roots, { package: param("package", int4), identifier }).find({ identifier })
 		})
 	const lessonOfPaths = (roots: typeof perPath) =>
 		query(content).rule((r) => {
 			const { identifier } = v(roots, "root")
-			return r.match(roots, { package: r.param("package", int4), identifier }).find({ identifier })
+			return r.match(roots, { package: param("package", int4), identifier }).find({ identifier })
 		})
 	/** The learner's visit at a stage, bound by the call's parameters, and each root of its package. */
 	const visited = (() => {
@@ -215,7 +215,7 @@ const built = (c: ServedCase): Built => {
 					const { stage: at, package: p } = v(Visit, "visit")
 					const { identifier } = v(across, "root")
 					return r
-						.match(Visit, { child: r.param("child", int4), stage: at, package: p })
+						.match(Visit, { child: param("child", int4), stage: at, package: p })
 						.match(across, { identifier })
 						.find({ stage: at, identifier })
 				})
@@ -225,7 +225,7 @@ const built = (c: ServedCase): Built => {
 							const { stage: at, package: p } = v(Visit, "visit")
 							const { identifier } = v(perPackage, "root")
 							return r
-								.match(Visit, { child: r.param("child", int4), stage: at, package: p })
+								.match(Visit, { child: param("child", int4), stage: at, package: p })
 								.match(perPackage, { package: p, identifier })
 								.find({ stage: at, identifier })
 						})
@@ -234,7 +234,7 @@ const built = (c: ServedCase): Built => {
 							const lesson = lessonOf(perPackage)
 							const { identifier } = v(lesson, "lesson")
 							return r
-								.match(Visit, { child: r.param("child", int4), stage: at, package: p })
+								.match(Visit, { child: param("child", int4), stage: at, package: p })
 								.match(lesson.bind({ package: p }), { identifier })
 								.find({ stage: at, identifier })
 						})
@@ -244,7 +244,7 @@ const built = (c: ServedCase): Built => {
 							const { stage: at, package: p } = v(Visit, "visit")
 							const { identifier } = v(perPath, "root")
 							return r
-								.match(Visit, { child: r.param("child", int4), stage: at, package: p })
+								.match(Visit, { child: param("child", int4), stage: at, package: p })
 								.match(perPath, { package: p, identifier })
 								.find({ stage: at, identifier })
 						})
@@ -253,7 +253,7 @@ const built = (c: ServedCase): Built => {
 							const lesson = lessonOfPaths(perPath)
 							const { identifier } = v(lesson, "lesson")
 							return r
-								.match(Visit, { child: r.param("child", int4), stage: at, package: p })
+								.match(Visit, { child: param("child", int4), stage: at, package: p })
 								.match(lesson.bind({ package: p }), { identifier })
 								.find({ stage: at, identifier })
 						})

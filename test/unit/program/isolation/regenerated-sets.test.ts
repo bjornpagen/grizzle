@@ -41,7 +41,7 @@ import {
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param as queryParam, query } from "#compiler/public/query.ts"
 import {
 	contained,
 	login,
@@ -256,7 +256,9 @@ const putLogin = () => {
 	const admin = role(S, "admin", { T }, { writes: { T: "write" }, contexts: [], scope: {} })
 	const writer = role(S, "writer", { R, T }, { writes: { R: "write" }, contexts: [], scope: {} })
 	const rows = query(writer).rule((r) =>
-		r.match(R, { b: r.param("b", int4) }).find({ b: r.param("b", int4), p: r.param("p", int4) })
+		r
+			.match(R, { b: queryParam("b", int4) })
+			.find({ b: queryParam("b", int4), p: queryParam("p", int4) })
 	)
 	const act = ChangeSet.empty(writer).put(writer.relations.R, rows)
 	return login(S, "app", [admin, writer], {
@@ -296,13 +298,13 @@ const digestLogin = (form: "put" | "insert") => {
 					writer.relations.R,
 					query(writer).rule((r) =>
 						r
-							.match(R, { b: r.param("b", int4) })
-							.find({ b: r.param("b", int4), p: r.param("p", Path) })
+							.match(R, { b: queryParam("b", int4) })
+							.find({ b: queryParam("b", int4), p: queryParam("p", Path) })
 					)
 				)
 			: ChangeSet.empty(writer).insert(
 					writer.relations.R,
-					query(writer).rule((r) => r.find({ b: r.param("b", int4), p: r.param("p", Path) }))
+					query(writer).rule((r) => r.find({ b: queryParam("b", int4), p: queryParam("p", Path) }))
 				)
 	return login(S, "app", [admin, writer], {
 		connections: 1000,

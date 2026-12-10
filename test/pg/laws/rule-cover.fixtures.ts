@@ -11,6 +11,7 @@ import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -314,15 +315,15 @@ const bound = 5
 
 /** The first level's checks over the base's joins, each by its name. */
 const within = {
-	Direct_within: check("Direct_within", Direct, (d) => d.le(d.score, d.max)),
-	Capped_within: check("Capped_within", Capped, (d) => d.le(d.score, d.cap)),
-	Chained_within: check("Chained_within", Chained, (d) => d.le(d.value, bound)),
-	Cycled_within: check("Cycled_within", Cycled, (d) => d.le(d.value, bound)),
-	Paused_within: check("Paused_within", Paused, (p) => p.le(p.last, p.cap)),
-	Lapsed_within: check("Lapsed_within", Lapsed, (p) => p.le(p.at, p.cap)),
-	Mixed_within: check("Mixed_within", Mixed, (d) => d.ge(d.cap, 2)),
-	Crossed_within: check("Crossed_within", Crossed, (d) => d.le(d.cap, bound)),
-	Booked_within: check("Booked_within", Booked, (b) => b.le(b.cap, b.lim))
+	Direct_within: check("Direct_within", Direct, (d) => Logic.le(d.score, d.max)),
+	Capped_within: check("Capped_within", Capped, (d) => Logic.le(d.score, d.cap)),
+	Chained_within: check("Chained_within", Chained, (d) => Logic.le(d.value, bound)),
+	Cycled_within: check("Cycled_within", Cycled, (d) => Logic.le(d.value, bound)),
+	Paused_within: check("Paused_within", Paused, (p) => Logic.le(p.last, p.cap)),
+	Lapsed_within: check("Lapsed_within", Lapsed, (p) => Logic.le(p.at, p.cap)),
+	Mixed_within: check("Mixed_within", Mixed, (d) => Logic.ge(d.cap, 2)),
+	Crossed_within: check("Crossed_within", Crossed, (d) => Logic.le(d.cap, bound)),
+	Booked_within: check("Booked_within", Booked, (b) => Logic.le(b.cap, b.lim))
 } as const
 
 /** The first level: the checks over the base's joins, and the definitions the levels above read. */
@@ -367,7 +368,7 @@ const Defined = derived(
 )
 
 /** Defined's check. */
-const definedWithin = check("Defined_within", Defined, (d) => d.le(d.score, bound))
+const definedWithin = check("Defined_within", Defined, (d) => Logic.le(d.score, bound))
 
 /** The second level: Defined's check, and Unblocked, which the level above reads. */
 const Cover2 = schema.extend([Cover1], "Cover_2", [Defined, Unblocked], [definedWithin])
@@ -382,7 +383,7 @@ const Negated = derived(
 )
 
 /** Negated's check. */
-const negatedWithin = check("Negated_within", Negated, (d) => d.le(d.score, bound))
+const negatedWithin = check("Negated_within", Negated, (d) => Logic.le(d.score, bound))
 
 /** Each rule, its check over a derived relation (a rule over a query the judge holds by its probes). */
 const Cover = schema.extend([Cover2], "Cover_3", [Negated], [negatedWithin])

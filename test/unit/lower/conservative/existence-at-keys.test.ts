@@ -76,8 +76,9 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import {
 	type Among,
@@ -132,7 +133,7 @@ type Feature =
 
 const scanned = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
-	return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2 })
+	return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2 })
 })
 
 const joined = query(S).rule((r) => {
@@ -144,7 +145,7 @@ const joined = query(S).rule((r) => {
 /** B's positive rows with their x, a query `twice` reads twice. */
 const positive = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
-	return r.match(B, { k1, k2, x }).where(r.gt(x, 0)).find({ k1, k2, x })
+	return r.match(B, { k1, k2, x }).where(Logic.gt(x, 0)).find({ k1, k2, x })
 })
 
 /** The keys at which B holds two positive rows: `positive` read twice at the same keys, a node read twice. */
@@ -154,7 +155,7 @@ const twice = query(S).rule((r) => {
 	return r
 		.match(positive, { k1, k2, x: x1 })
 		.match(positive, { k1, k2, x: x2 })
-		.where(r.lt(x1, x2))
+		.where(Logic.lt(x1, x2))
 		.find({ k1, k2 })
 })
 
@@ -168,7 +169,7 @@ const pairedBelow = query(S).rule((r) => {
 	return r
 		.match(B, { k1, k2, x })
 		.match(B, { k1, k2: k2c, x: xc })
-		.where(r.lt(x, xc), r.lt(xc, r.param("x", int4)))
+		.where(Logic.lt(x, xc), Logic.lt(xc, param("x", int4)))
 		.find({ k1 })
 })
 
@@ -196,15 +197,15 @@ const signedAt = query(S)
 	.rule((r) => {
 		const { k2, x } = v(B, "b")
 		return r
-			.match(B, { k1: r.param("k", int4), k2, x })
-			.where(r.gt(x, 0))
+			.match(B, { k1: param("k", int4), k2, x })
+			.where(Logic.gt(x, 0))
 			.find({ k2 })
 	})
 	.rule((r) => {
 		const { k2, x } = v(B, "b")
 		return r
-			.match(B, { k1: r.param("k", int4), k2, x })
-			.where(r.lt(x, 0))
+			.match(B, { k1: param("k", int4), k2, x })
+			.where(Logic.lt(x, 0))
 			.find({ k2 })
 	})
 
@@ -213,7 +214,7 @@ const foldedAt = query(S).rule((r) => {
 	const { k1, k2, x } = v(B, "b")
 	return r
 		.match(B, { k1, k2, x })
-		.where(r.eq(k1, r.param("k", int4)))
+		.where(Logic.eq(k1, param("k", int4)))
 		.find({ k1, k2, n: r.count() })
 })
 
@@ -247,7 +248,7 @@ const negated = (shape: Shape) =>
 				return matched.where(r.not(folded, { k1, n: value })).find({ k1, k2 })
 			case "a fold at the statement's value":
 				return matched
-					.where(r.not(foldedAt.bind({ k: r.param("k", int4) }), { k1, k2 }))
+					.where(r.not(foldedAt.bind({ k: param("k", int4) }), { k1, k2 }))
 					.find({ k1, k2 })
 			case "a closed relation's rows":
 				return matched.where(r.not(marked, { k1, k2 })).find({ k1, k2 })
@@ -565,7 +566,7 @@ const unjoinedTwice = query(S).rule((r) => {
 /** `unjoined` at the asked k1: a constant of the occurrence that reads the test, a query a correlation binds. */
 const unjoinedAt = query(S).rule((r) => {
 	const { k2 } = v(unjoined, "u")
-	return r.match(unjoined, { k1: r.param("k", int4), k2 }).find({ k2 })
+	return r.match(unjoined, { k1: param("k", int4), k2 }).find({ k2 })
 })
 
 type HeldShape =
@@ -592,7 +593,7 @@ const heldReader = (shape: HeldShape) => {
 			return query(S).rule((r) => {
 				const { k1, k2 } = v(B, "b")
 				return r
-					.match(B, { k1, k2, x: r.param("x", int4) })
+					.match(B, { k1, k2, x: param("x", int4) })
 					.match(unjoined, { k1, k2 })
 					.find({ k1, k2 })
 			})
@@ -601,35 +602,35 @@ const heldReader = (shape: HeldShape) => {
 				const { k1, k2 } = v(B, "b")
 				return r
 					.match(unjoined, { k1, k2 })
-					.match(B, { k1, k2, x: r.param("x", int4) })
+					.match(B, { k1, k2, x: param("x", int4) })
 					.find({ k1, k2 })
 			})
 		case "through a region over it at a parameter":
 			return query(S).rule((r) => {
 				const { k2 } = v(unjoinedInC, "m")
-				return r.match(unjoinedInC, { k1: r.param("k", int4), k2 }).find({ k2 })
+				return r.match(unjoinedInC, { k1: param("k", int4), k2 }).find({ k2 })
 			})
 		case "through a fold over it at a parameter":
 			return query(S).rule((r) => {
 				const { n } = v(unjoinedCounted, "f")
-				return r.match(unjoinedCounted, { k1: r.param("k", int4), n }).find({ n })
+				return r.match(unjoinedCounted, { k1: param("k", int4), n }).find({ n })
 			})
 		case "through a union over it at a parameter":
 			return query(S).rule((r) => {
 				const { k2 } = v(unjoinedOrC, "e")
-				return r.match(unjoinedOrC, { k1: r.param("k", int4), k2 }).find({ k2 })
+				return r.match(unjoinedOrC, { k1: param("k", int4), k2 }).find({ k2 })
 			})
 		case "through a region that reads it twice at a parameter":
 			return query(S).rule((r) => {
 				const { k1b, k2 } = v(unjoinedTwice, "t")
-				return r.match(unjoinedTwice, { k1: r.param("k", int4), k1b, k2 }).find({ k1b, k2 })
+				return r.match(unjoinedTwice, { k1: param("k", int4), k1b, k2 }).find({ k1b, k2 })
 			})
 		case "at a correlation to a relation's row":
 			return query(S).rule((r) => {
 				const { k1, k2: kb } = v(B, "b")
 				const { k2 } = v(unjoinedAt, "u")
 				return r
-					.match(B, { k1, k2: kb, x: r.param("x", int4) })
+					.match(B, { k1, k2: kb, x: param("x", int4) })
 					.match(unjoinedAt.bind({ k: k1 }), { k2 })
 					.find({ k1, k2 })
 			})
@@ -892,14 +893,14 @@ const carriedReader = (shape: CarriedShape) => {
 				const { k2 } = v(unpairedInC, "m")
 				const { k2: k2b } = v(unpairedInC, "n")
 				return r
-					.match(unpairedInC, { k1: r.param("k", int4), k2 })
-					.match(unpairedInC, { k1: r.param("j", int4), k2: k2b })
+					.match(unpairedInC, { k1: param("k", int4), k2 })
+					.match(unpairedInC, { k1: param("j", int4), k2: k2b })
 					.find({ k2, k2b })
 			})
 		case "through a fold over a region that reads it twice at a parameter":
 			return query(S).rule((r) => {
 				const { n } = v(unpairedTwiceCounted, "f")
-				return r.match(unpairedTwiceCounted, { k1: r.param("k", int4), n }).find({ n })
+				return r.match(unpairedTwiceCounted, { k1: param("k", int4), n }).find({ n })
 			})
 	}
 }

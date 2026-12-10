@@ -17,7 +17,7 @@ import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput } from "#compiler/lower/conservative/types.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -314,7 +314,7 @@ export const gateQueryOf = (c: GateCase): InferredQuery =>
 			query(Gates).rule((r) => {
 				const { k } = v(A, "a")
 				const { v: value } = v(B, "b")
-				const p = r.param("p", int4)
+				const p = param("p", int4)
 				/** A slot's negation of N, none for an empty slot: each negation states its own absence, so the slots'
 				 * negations are of no one type, and the gate's return type is their union. */
 				const gate = (N: typeof N0 | typeof N1 | typeof N2, slot: Slot) => {
@@ -636,7 +636,7 @@ export const unreadQueryOf = (c: UnreadCase): InferredQuery =>
 			query(Gates).rule((r) => {
 				const { k } = v(A, "a")
 				const { v: value } = v(B, "b")
-				const p = r.param("p", int4)
+				const p = param("p", int4)
 				return r
 					.match(A, { id: p, k })
 					.match(B, { k, v: value })

@@ -2,8 +2,9 @@
 
 import { type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -21,14 +22,14 @@ type LookupSize = "small" | "large"
 const lookups = {
 	small: query(AttachmentChain).rule((r) => {
 		const { seed } = v(Seed, "seed")
-		return r.match(Seed, { id: r.param("id", int4), seed }).find({ seed })
+		return r.match(Seed, { id: param("id", int4), seed }).find({ seed })
 	}),
 	large: query(AttachmentChain).rule((r) => {
 		const { seed } = v(Seed, "seed")
 		return r
-			.match(Seed, { id: r.param("id", int4), seed })
-			.match(Seed, { id: r.param("id", int4), seed })
-			.match(Seed, { id: r.param("id", int4), seed })
+			.match(Seed, { id: param("id", int4), seed })
+			.match(Seed, { id: param("id", int4), seed })
+			.match(Seed, { id: param("id", int4), seed })
 			.find({ seed })
 	})
 } as const
@@ -80,7 +81,7 @@ const readOf = (c: Chain) => {
 			query(AttachmentChain).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 0)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 0)).find({ seed })
 			}),
 		"array"
 	)
@@ -90,7 +91,7 @@ const readOf = (c: Chain) => {
 			query(AttachmentChain).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 1)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 1)).find({ seed })
 			}),
 		"array"
 	)
@@ -100,7 +101,7 @@ const readOf = (c: Chain) => {
 			query(AttachmentChain).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 2)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 2)).find({ seed })
 			}),
 		"array"
 	)
@@ -110,7 +111,7 @@ const readOf = (c: Chain) => {
 			query(AttachmentChain).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 3)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 3)).find({ seed })
 			}),
 		"array"
 	)

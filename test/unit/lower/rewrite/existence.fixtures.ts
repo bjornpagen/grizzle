@@ -15,7 +15,8 @@ import {
 	type RelNode
 } from "#compiler/ir/rel.ts"
 import type { FramePass } from "#compiler/lower/optimize/demand/frame.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { Agree, Item, Owned, Slot } from "#test/support/agreement/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { keyConstraintName } from "#test/support/evidence.ts"
@@ -564,7 +565,7 @@ export const correlatedReaders = {
 					.match(Item, { owner: item.owner })
 					.match(ownedSource, { n: owned.n })
 					.match(Slot, { item: slot.item })
-					.where(r.eq(item.owner, slot.item))
+					.where(Logic.eq(item.owner, slot.item))
 					.find({ n: owned.n })
 			})
 	},
@@ -580,7 +581,7 @@ export const correlatedReaders = {
 					.match(Item, { owner: item.owner })
 					.match(ownedSource, { n: owned.n })
 					.match(Slot, { item: slot.item })
-					.where(r.eq(slot.item, item.owner))
+					.where(Logic.eq(slot.item, item.owner))
 					.find({ n: owned.n })
 			})
 	},
@@ -595,7 +596,7 @@ export const correlatedReaders = {
 					.match(Item, { owner: item.owner })
 					.match(ownedSource, { id: item.owner })
 					.match(Slot, { item: slot.item, embedding: slot.embedding })
-					.where(r.eq(item.owner, slot.item))
+					.where(Logic.eq(item.owner, slot.item))
 					.find({ h0: slot.embedding })
 			})
 	},
@@ -610,7 +611,7 @@ export const correlatedReaders = {
 					.match(Item, { id: slot.item })
 					.match(ownedSource, { id: slot.item })
 					.match(Slot, { item: item.id, embedding: slot.embedding })
-					.where(r.eq(slot.item, item.id))
+					.where(Logic.eq(slot.item, item.id))
 					.find({ h0: slot.item, h1: slot.embedding })
 			})
 	},
@@ -624,7 +625,7 @@ export const correlatedReaders = {
 				return r
 					.match(Item, { id: item.id })
 					.match(ownedSource, { id: owned.id })
-					.where(r.eq(item.id, owned.id))
+					.where(Logic.eq(item.id, owned.id))
 					.find({ h0: item.id })
 			})
 	},
@@ -638,7 +639,7 @@ export const correlatedReaders = {
 				return r
 					.match(Item, { id: item.id })
 					.match(ownedSource, { id: owned.id })
-					.where(r.eq(owned.id, item.id))
+					.where(Logic.eq(owned.id, item.id))
 					.find({ h0: owned.id })
 			})
 	}
@@ -879,7 +880,7 @@ export const overlapReaders = {
 			return r
 				.match(Booking, { room: a.room, during: a.during })
 				.match(Booking, { during: b.during })
-				.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
+				.where(r.allen(b.during, ALLEN.intersects, param("window", Booking.fields.during)))
 				.find({ room: a.room })
 		}),
 	"in the query it matches": () => {
@@ -887,7 +888,7 @@ export const overlapReaders = {
 			const b = v(Booking, "second")
 			return r
 				.match(Booking, { during: b.during })
-				.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
+				.where(r.allen(b.during, ALLEN.intersects, param("window", Booking.fields.during)))
 				.find({ during: b.during })
 		})
 		return query(Schedule).rule((r) => {
@@ -895,7 +896,7 @@ export const overlapReaders = {
 			const b = v(Booking, "second")
 			return r
 				.match(Booking, { room: a.room, during: a.during })
-				.match(overlapping.bind({ window: r.param("window", Booking.fields.during) }), {
+				.match(overlapping.bind({ window: param("window", Booking.fields.during) }), {
 					during: b.during
 				})
 				.find({ room: a.room })

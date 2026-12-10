@@ -7,7 +7,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { explainServerStatement, planNodes, readWork } from "#bench/harness/explain.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -55,7 +55,7 @@ const schemaOf = (name: string) => {
 		[Base],
 		`${name}_1`,
 		[Ending],
-		[check("Unforbidden", Ending, (e) => e.ne(e.kind, 1))]
+		[check("Unforbidden", Ending, (e) => Logic.ne(e.kind, 1))]
 	)
 }
 

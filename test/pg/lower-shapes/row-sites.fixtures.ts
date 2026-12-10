@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { FactSet } from "#test/support/oracle/install/load.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -36,7 +36,7 @@ const byOwner = query(Sites).rule((r) => {
 	const { doc } = v(Owner, "owner")
 	const { n } = v(perDoc, "fold")
 	return r
-		.match(Owner, { id: r.param("id", int4), doc })
+		.match(Owner, { id: param("id", int4), doc })
 		.match(perDoc, { doc, n })
 		.find({ doc, n })
 })
@@ -46,7 +46,7 @@ const byPins = query(Sites).rule((r) => {
 	const { at, doc } = v(Pin, "pin")
 	const { n } = v(perDoc, "fold")
 	return r
-		.match(Pin, { item: r.param("item", int4), at, doc })
+		.match(Pin, { item: param("item", int4), at, doc })
 		.match(perDoc, { doc, n })
 		.find({ at, doc, n })
 })
@@ -56,7 +56,7 @@ const unflaggedByPins = query(Sites).rule((r) => {
 	const { at, doc } = v(Pin, "pin")
 	const { k } = v(unflagged, "note")
 	return r
-		.match(Pin, { item: r.param("item", int4), at, doc })
+		.match(Pin, { item: param("item", int4), at, doc })
 		.match(unflagged, { doc, k })
 		.find({ at, doc, k })
 })

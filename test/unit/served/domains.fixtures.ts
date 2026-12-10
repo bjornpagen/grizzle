@@ -222,7 +222,7 @@ const loginOf = (c: TextDomainCase) => {
 	const item = param("item", int4)
 	/** The codes `judge` gives the item a parameter names. */
 	const codes = query(s).rule((r) => {
-		const run = Fn.rows(judge, { item: r.param("item", int4) })
+		const run = Fn.rows(judge, { item: param("item", int4) })
 		const { code } = v(run, "run")
 		return r.match(run, { code }).find({ code })
 	})
@@ -232,7 +232,7 @@ const loginOf = (c: TextDomainCase) => {
 		const split = r.tokens(list)
 		const { token } = v(split, "token")
 		return r
-			.match(Doc, { doc: r.param("doc", int4), list })
+			.match(Doc, { doc: param("doc", int4), list })
 			.match(split, { token })
 			.find({ token })
 	})
@@ -293,7 +293,7 @@ const loginOf = (c: TextDomainCase) => {
 					return codes
 				case "a field of a function's row found":
 					return query(s).rule((r) => {
-						const read = Fn.row(judgeRow, { item: r.param("item", int4) }).codes
+						const read = Fn.row(judgeRow, { item: param("item", int4) }).codes
 						const { code } = v(read, "read")
 						return r.match(read, { code }).find({ code })
 					})

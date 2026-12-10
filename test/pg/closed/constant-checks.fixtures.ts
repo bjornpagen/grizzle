@@ -99,7 +99,7 @@ const versionOf = (name: string, rows: Rows) => {
 	)
 	const Refused = closed.relation("Refused", { key: closedId(Key) }, ["key"], [])
 	const past = select(Draw, (d) =>
-		Logic.whenHolds(Cap.has(d.key), () => d.gt(d.items, Cap.at("cap", d.key)), false)
+		Logic.whenHolds(Cap.has(d.key), () => Logic.gt(d.items, Cap.at("cap", d.key)), false)
 	)
 	const law = contained(on(past, "key"), on(Refused, "key"))
 	return { schema: schema(name, [Key, Cap, Draw, Refused], [law]), law }

@@ -1,3 +1,4 @@
+import { Logic } from "#compiler/public/compute.ts"
 /**
  * Shelves, the source of the records properties (test/types/schema/records.test.ts, test/pg/records/records.test.ts):
  * a shelf's books, each one row of Book, an array a query attaches; each book's blurb, of at most one (an option), its
@@ -43,14 +44,14 @@ export const shelvesNamed = (name: string) =>
 			mirrors(
 				on(Paper, "book"),
 				on(
-					select(Book, (b) => b.eq(b.kind, "Paper")),
+					select(Book, (b) => Logic.eq(b.kind, "Paper")),
 					"id"
 				)
 			),
 			mirrors(
 				on(Digital, "book"),
 				on(
-					select(Book, (b) => b.eq(b.kind, "Digital")),
+					select(Book, (b) => Logic.eq(b.kind, "Digital")),
 					"id"
 				)
 			),

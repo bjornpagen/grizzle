@@ -33,7 +33,7 @@ type Feature =
 	| "refused, one payload read"
 	| "refused, one operation over a payload read"
 	| "refused, one range"
-	| "refused, under r.or"
+	| "refused, under Logic.or"
 	| "admitted, two terms"
 
 const [first, ...rest] = comparisons
@@ -56,7 +56,7 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 				"refused, one payload read",
 				"refused, one operation over a payload read",
 				"refused, one range",
-				"refused, under r.or",
+				"refused, under Logic.or",
 				"admitted, two terms"
 			] satisfies ReadonlyArray<Reached<Feature>>,
 			check: (_, c: Case<Feature>) => (comparison) =>
@@ -80,7 +80,7 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 												: "refused, one variable"
 						)
 						if (comparison.placed === "under or") {
-							c.note("refused, under r.or")
+							c.note("refused, under Logic.or")
 						}
 					}
 					assert.equal(outcomeOf(comparison), model)
@@ -89,20 +89,20 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 				kind: "specification",
 				name: "a comparison refused exactly where its operands are one term, with what the type decides of it"
 			},
-			box: "R(id, a, b, s, t, k) beside C(k, v), a payload at k0 of K(k0, k1): each eq, ne, lt, le, gt and ge of x, y, p, x + 1, C.at(v, k) or C.at(v, k) + 1 with those or 1; each between of one of them and two of those or 1; each r.allen of s, t or w with one of them under before, equals or intersects; each a conjunct of the where or a disjunct under r.or",
+			box: "R(id, a, b, s, t, k) beside C(k, v), a payload at k0 of K(k0, k1): each eq, ne, lt, le, gt and ge of x, y, p, x + 1, C.at(v, k) or C.at(v, k) + 1 with those or 1; each between of one of them and two of those or 1; each r.allen of s, t or w with one of them under before, equals or intersects; each a conjunct of the where or a disjunct under Logic.or",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/query/build/walk.ts",
 					original: "\tconst what = selfComparison(spelled)\n",
 					replacement: "\tconst what = undefined\n",
-					why: "A self-comparison is admitted: r.eq(x, x), true of every row, and r.allen(s, before, s), false of every row, compile as filters."
+					why: "A self-comparison is admitted: Logic.eq(x, x), true of every row, and r.allen(s, before, s), false of every row, compile as filters."
 				},
 				{
 					file: "packages/engine/src/query/build/self-comparison.ts",
 					original: '\t\t\treturn b.kind === "param" && a.name === b.name\n',
 					replacement: "\t\t\treturn false\n",
-					why: "A parameter is no term with itself: r.lt(p, p), false of every value, is admitted."
+					why: "A parameter is no term with itself: Logic.lt(p, p), false of every value, is admitted."
 				},
 				{
 					file: "packages/engine/src/core/causes.ts",
@@ -117,7 +117,7 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\t\treturn false\n',
 					replacement:
 						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\tcase "closedAt":\n\t\t\treturn false\n',
-					why: "A closed relation's payload is no term with itself: r.eq(C.at(v, k), C.at(v, k)), true of every row, is admitted."
+					why: "A closed relation's payload is no term with itself: Logic.eq(C.at(v, k), C.at(v, k)), true of every row, is admitted."
 				}
 			]
 		}

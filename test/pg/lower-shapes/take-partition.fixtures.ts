@@ -6,7 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -73,7 +73,7 @@ const latestRead = query(Ledger)
 	.rule((r) => {
 		const { child, n, stage } = v(ItemSession, "session")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Sitting, { sitting: param("sitting", i), child, stage })
 			.match(ItemSession, { child, n, stage })
 			.find({ child, n, stage })
 	})
@@ -101,7 +101,7 @@ const heldLatestRead = query(Ledger)
 	.rule((r) => {
 		const { child, n, stage } = v(ItemSession, "session")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Sitting, { sitting: param("sitting", i), child, stage })
 			.match(ItemSession, { child, n, stage })
 			.find({ child, n, stage })
 	})
@@ -137,7 +137,7 @@ const leaders = totals.orderBy(["total", "desc"]).take(3)
  */
 const leaderRead = query(Ledger).rule((r) => {
 	const { total } = v(leaders, "leader")
-	return r.match(leaders, { child: r.param("child", i), total }).find({ total })
+	return r.match(leaders, { child: param("child", i), total }).find({ total })
 })
 
 /** The ledger installed through its first migration, with a reader whose workload's indexes the reads earn. */

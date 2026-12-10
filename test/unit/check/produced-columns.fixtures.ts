@@ -5,8 +5,9 @@ import { Array as Arr, Record as Rec } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -40,8 +41,8 @@ export const candidates = [
 const innerOf = (taken: Taken) =>
 	query(Produced).rule((r) => {
 		const { id, period, a, b } = v(Period, "s")
-		const first = r.param("produced_period", int4)
-		const second = r.param("produced_period_2", int4)
+		const first = param("produced_period", int4)
+		const second = param("produced_period_2", int4)
 		const keys = Rec.fromEntries(
 			Arr.take(
 				[
@@ -53,8 +54,8 @@ const innerOf = (taken: Taken) =>
 		)
 		return r
 			.match(Period, { id, period, a, b })
-			.where(r.ge(a, first))
-			.where(r.ge(a, second))
+			.where(Logic.ge(a, first))
+			.where(Logic.ge(a, second))
 			.find({ x: taken === 0 ? a : period, ...keys, period: r.range(a, b) })
 	})
 

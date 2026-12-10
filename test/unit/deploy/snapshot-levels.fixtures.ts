@@ -57,14 +57,14 @@ const selectedKey = (literal: Literal) => {
 		case "bigint":
 			return key(
 				on(
-					select(R, (r) => r.gt(r.big, 0n)),
+					select(R, (r) => Logic.gt(r.big, 0n)),
 					"other"
 				)
 			)
 		case "text":
 			return key(
 				on(
-					select(R, (r) => r.eq(r.label, "ab")),
+					select(R, (r) => Logic.eq(r.label, "ab")),
 					"other"
 				)
 			)
@@ -78,14 +78,14 @@ const selectedKey = (literal: Literal) => {
 		case "uuid":
 			return key(
 				on(
-					select(R, (r) => r.ne(r.other, "00000000-0000-4000-8000-000000000000")),
+					select(R, (r) => Logic.ne(r.other, "00000000-0000-4000-8000-000000000000")),
 					"big"
 				)
 			)
 		case "closed id":
 			return key(
 				on(
-					select(R, (r) => r.eq(r.kind, "Two")),
+					select(R, (r) => Logic.eq(r.kind, "Two")),
 					"other"
 				)
 			)

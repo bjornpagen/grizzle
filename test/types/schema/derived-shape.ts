@@ -33,7 +33,7 @@ const boxCases: ReadonlyArray<DerivedShapeCase> = [
 	{
 		what: "a derived relation over Org's rows at a parameter",
 		statement:
-			'derived("Param", query(Base).rule((r) => { const { id } = v(Org, "o"); return r.match(Org, { id, n: r.param("n", int8) }).find({ id }) }))',
+			'derived("Param", query(Base).rule((r) => { const { id } = v(Org, "o"); return r.match(Org, { id, n: param("n", int8) }).find({ id }) }))',
 		verdict: {
 			kind: "refusal",
 			refusal:

@@ -172,10 +172,6 @@ export const rule: RuleDesc = {
 		},
 		{ source: { kind: "interior", id: "i1" }, bindings: { account: { kind: "var", var: "v2" } } },
 		{
-			source: { kind: "paramOf", name: "accounts", relation: "Account" },
-			bindings: { id: { kind: "var", var: "v2" } }
-		},
-		{
 			source: {
 				kind: "query",
 				query: versioned(rules(ownerRule)),

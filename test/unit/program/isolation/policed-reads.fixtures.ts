@@ -157,9 +157,9 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 	)
 	const stated = query(writer).rule((r) =>
 		r.find({
-			number: r.param("number", natural),
-			item: r.param("item", natural),
-			origin: r.param("origin", natural)
+			number: param("number", natural),
+			item: param("item", natural),
+			origin: param("origin", natural)
 		})
 	)
 	const act =

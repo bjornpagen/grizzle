@@ -8,6 +8,7 @@ import { Array as Arr } from "effect"
 import { keyValueText } from "#compiler/analysis/isolation/borrows.ts"
 import type { BorrowFault, KeyField, KeySite, KeyTuples } from "#compiler/core/certificate.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import {
 	closed,
@@ -47,7 +48,7 @@ const Runs = schema(
 		mirrors(
 			on(Pay, "run"),
 			on(
-				select(Run, (r) => r.eq(r.stage, "s0")),
+				select(Run, (r) => Logic.eq(r.stage, "s0")),
 				"id"
 			)
 		),

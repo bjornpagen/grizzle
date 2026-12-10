@@ -3,7 +3,8 @@
 import { codePoint, element, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
-import { query, v } from "#compiler/public/query.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id, toId } from "#test/support/ids.ts"
@@ -24,8 +25,8 @@ type Filter = "none" | "false"
 const scalarRead = (filter: Filter) =>
 	query(Unread).rule((r) => {
 		const { id } = v(Item, "item")
-		const matched = r.match(Item, { id, code: r.param("p", Code) })
-		return (filter === "false" ? matched.where(r.or([])) : matched).find({ id })
+		const matched = r.match(Item, { id, code: param("p", Code) })
+		return (filter === "false" ? matched.where(Logic.or([])) : matched).find({ id })
 	})
 
 /** The rows of the relation parameter `named`, an item and a code, filtered by `filter`. */
@@ -34,7 +35,7 @@ const relationRead = (filter: Filter) =>
 		const named = r.relation("named", { item: Item.fields.id, code: Code })
 		const { item, code } = v(named, "named")
 		const matched = r.match(named, { item, code })
-		return (filter === "false" ? matched.where(r.or([])) : matched).find({ item, code })
+		return (filter === "false" ? matched.where(Logic.or([])) : matched).find({ item, code })
 	})
 
 export const stored = [

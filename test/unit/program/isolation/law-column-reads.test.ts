@@ -25,7 +25,7 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { generatedColumns } from "#compiler/program/isolation/input.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { generated, int4, int8 } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -70,17 +70,17 @@ const keyOf = (drawn: Drawn) =>
 	key(
 		on(
 			select(R, (r) =>
-				r.and(
+				Logic.and(
 					Arr.map(drawn.conjuncts, (f) => {
 						switch (f) {
 							case "kind":
-								return r.eq(r.kind, 1)
+								return Logic.eq(r.kind, 1)
 							case "n":
-								return r.gt(r.n, 0)
+								return Logic.gt(r.n, 0)
 							case "site":
-								return r.gt(r.site, 0)
+								return Logic.gt(r.site, 0)
 							case "g":
-								return r.gt(r.g, 0n)
+								return Logic.gt(r.g, 0n)
 						}
 					})
 				)

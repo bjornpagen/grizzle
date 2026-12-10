@@ -9,6 +9,7 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Logic } from "#compiler/public/compute.ts"
 import { domain, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -85,7 +86,7 @@ const creditOf = (shape: Shape) => {
 						return r
 							.match(Attempt, { child, package: p, item: i, n })
 							.match(Item, { package: p, item: i, max })
-							.where(r.lt(n, 5))
+							.where(Logic.lt(n, 5))
 							.find({ child, package: p, item: i, n, max })
 					})
 					.rule((r) => {
@@ -94,7 +95,7 @@ const creditOf = (shape: Shape) => {
 						return r
 							.match(Attempt, { child, package: p, item: i, n })
 							.match(Item, { package: p, item: i, max })
-							.where(r.ge(n, 5))
+							.where(Logic.ge(n, 5))
 							.find({ child, package: p, item: i, n, max })
 					})
 			)
@@ -108,14 +109,14 @@ const creditOf = (shape: Shape) => {
 						return r
 							.match(Attempt, { child, package: p, item: i, n })
 							.match(Item, { package: p, item: i, max })
-							.where(r.lt(n, 5))
+							.where(Logic.lt(n, 5))
 							.find({ child, package: p, item: i, n, max })
 					})
 					.rule((r) => {
 						const { child, package: p, item: i, n } = v(Attempt, "b")
 						return r
 							.match(Attempt, { child, package: p, item: i, n })
-							.where(r.ge(n, 5))
+							.where(Logic.ge(n, 5))
 							.find({ child, package: p, item: i, n, max: 0 })
 					})
 			)

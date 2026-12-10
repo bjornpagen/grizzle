@@ -42,7 +42,10 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { type SchemaArtifacts } from "#compiler/program/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bit, closedId, Numeric, Money, variant, Vector } from "#compiler/public/fields.ts"
+import { param as queryParam } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -111,7 +114,6 @@ import {
 	treeBuilder,
 	unitBuilder
 } from "#compiler/schema/statements.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import { insertableNamesOf, roleBuilder as role, roleDescOf } from "#compiler/schema/world.ts"
 import { regexField, str } from "#compiler/text/field.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
@@ -2589,7 +2591,7 @@ const lawSideValue = (s: LawSide, relations: ReadonlyMap<string, AnyRelation>) =
 			: selectBuilder(
 					relationValue,
 					(row: Readonly<Record<string, unknown>>) =>
-						rowHelpers.eq(row[selection.field], selection.value),
+						logicValue.eq(row[selection.field], selection.value),
 					[]
 				)
 	return onBuilder(
@@ -3256,7 +3258,7 @@ const lawSideSource = (s: LawSide, ids: Ids): string => {
 	const source =
 		selection === undefined
 			? ids(s.relation)
-			: `Sc.select(${ids(s.relation)}, (t) => t.eq(t.${selection.field}, ${jsonText(selection.value)}))`
+			: `Sc.select(${ids(s.relation)}, (t) => Cp.Logic.eq(t.${selection.field}, ${jsonText(selection.value)}))`
 	return `Sc.on(${source}, ${Arr.join(
 		Arr.map(s.terms, (t) =>
 			t.kind === "field" ? jsonText(t.field) : `Sc.pred(${jsonText(t.field)})`
@@ -3936,7 +3938,7 @@ const definitionSource = (
 		...Arr.flatMap(extras, (x) => (x.kind === "literal" ? [] : [x.field]))
 	])
 	const where = parameter
-		? `.where(r.eq(${spec.by}, r.param("p", ${ids(spec.over)}.fields.${spec.by})))`
+		? `.where(Cp.Logic.eq(${spec.by}, Q.param("p", ${ids(spec.over)}.fields.${spec.by})))`
 		: ""
 	const head = Arr.join(
 		[
@@ -4063,7 +4065,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 				)
 				return {
 					head: [
-						`export const ${own}_imported = Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.where(r.eq(${spec.by}, r.param("p", ${ids(r.name)}.fields.${spec.by}))).find({ ${Arr.join(keys, ", ")} }) })`
+						`export const ${own}_imported = Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.where(Cp.Logic.eq(${spec.by}, Q.param("p", ${ids(r.name)}.fields.${spec.by}))).find({ ${Arr.join(keys, ", ")} }) })`
 					],
 					line: `export const ${own} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { const { ${spec.by}: outer } = Q.v(${ids(r.name)}, "outer"); const source = ${own}_imported.bind({ p: outer }); const { ${renamed} } = Q.v(source, "inner"); return r.match(${ids(r.name)}, { ${spec.by}: outer }).match(source, { ${renamed} }).find({ ${spec.by}: outer, ${Arr.join(
 						Arr.map(keys, (k) => `${k}_in`),
@@ -4100,7 +4102,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 					head: [
 						`export const ${rel} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.find({ ${Arr.join(bound, ", ")} }) }))`
 					],
-					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => w.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => w.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
+					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
 					tail: []
 				}
 			}
@@ -4112,9 +4114,9 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 				return {
 					head: [
 						`export const ${negated} = Q.query(${ids("S")}).rule((r) => { ${grouped}; return r.match(${ids(r.name)}, { ${spec.by} }).match(${ids(r.name)}, { ${spec.by} }).find({ ${spec.by} }) }).rule((r) => { ${grouped}; return r.match(${ids(r.name)}, { ${spec.by} }).find({ ${spec.by} }) })`,
-						`export const ${rel} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.where(r.and([r.not(${negated}, { ${spec.by} })])).find({ ${Arr.join(bound, ", ")} }) }))`
+						`export const ${rel} = Sc.derived("Probe", Q.query(${ids("S")}).rule((r) => { ${matched(ids)}.where(Cp.Logic.and([r.not(${negated}, { ${spec.by} })])).find({ ${Arr.join(bound, ", ")} }) }))`
 					],
-					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => w.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => w.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
+					line: `export const ${own} = Sc.schema.extend([${ids("S")}], "Ruled", [${rel}], [Sc.key(Sc.on(${rel}, ${by})), Sc.check("Probe", ${rel}, (w) => Cp.Logic.and([])), Sc.contained(Sc.on(Sc.select(${rel}, (w) => Cp.Logic.and([])), ${by}), Sc.on(${ids(r.name)}, ${by})), Sc.mirrors(Sc.on(${ids(r.name)}, ${by}), Sc.on(${rel}, ${by}))])`,
 					tail: []
 				}
 			}
@@ -4142,10 +4144,10 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 			case "keyOverDerived":
 				return oneLine(`Sc.key(Sc.on(${ids(spec.name)}, ${jsonText(spec.by)}))`)
 			case "checkOverDerived":
-				return oneLine(`Sc.check("Probe", ${ids(spec.name)}, (w) => w.and([]))`)
+				return oneLine(`Sc.check("Probe", ${ids(spec.name)}, (w) => Cp.Logic.and([]))`)
 			case "selectOverDerived":
 				return oneLine(
-					`Sc.key(Sc.on(Sc.select(${ids(spec.name)}, (w) => w.and([])), ${jsonText(spec.by)}))`
+					`Sc.key(Sc.on(Sc.select(${ids(spec.name)}, (w) => Cp.Logic.and([])), ${jsonText(spec.by)}))`
 				)
 			case "finOverDerived":
 				return oneLine(`Sc.fin(${ids(spec.name)}, "total")`)
@@ -4203,9 +4205,9 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 					Rec.fromEntries(Arr.map(bound, (f) => [f, vars[f]] as const))
 				)
 				.where(
-					rule.eq(
+					logicValue.eq(
 						vars[spec.by],
-						rule.param("p", fieldValue(fieldOf(r, spec.by).type, env.rosters, env.domains))
+						queryParam("p", fieldValue(fieldOf(r, spec.by).type, env.rosters, env.domains))
 					)
 				)
 				.find(Rec.fromEntries(Arr.map(keys, (k) => [k, vars[k]] as const)))
@@ -4291,7 +4293,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 			const vars = varsOver(own, "fact")
 			return rule
 				.match(own, Rec.fromEntries(Arr.map(bound, (f) => [f, vars[f]] as const)))
-				.where(rule.and([rule.not(negated, { [spec.by]: vars[spec.by] })]))
+				.where(Logic.and([rule.not(negated, { [spec.by]: vars[spec.by] })]))
 				.find(Rec.fromEntries(Arr.map(bound, (f) => [f, vars[f]] as const)))
 		})
 	}
@@ -4353,7 +4355,7 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 							[]
 						)
 						const own = got(env.relations, r.name)
-						const row = (w: typeof rowHelpers) => w.and([])
+						const row = () => Logic.and([])
 						return compiling(() =>
 							schema.extend(
 								[env.schema],
@@ -4385,12 +4387,12 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 			case "keyOverDerived":
 				return extended(keyBuilder(onBuilder(counts, [spec.by]), []))
 			case "checkOverDerived":
-				return extended(checkBuilder("Probe", counts, (w: typeof rowHelpers) => w.and([]), []))
+				return extended(checkBuilder("Probe", counts, () => Logic.and([]), []))
 			case "selectOverDerived":
 				return extended(
 					keyBuilder(
 						onBuilder(
-							selectBuilder(counts, (w: typeof rowHelpers) => w.and([]), []),
+							selectBuilder(counts, () => Logic.and([]), []),
 							[spec.by]
 						),
 						[]
@@ -4499,7 +4501,10 @@ const parameterizedDefinition = (spec: DerivedSpec, base: Base, env: Env) => {
 				Rec.fromEntries(Arr.map(bound, (f) => [f, vars[f]] as const))
 			)
 			.where(
-				rule.eq(vars[spec.by], rule.param("p", fieldValue(field.type, env.rosters, env.domains)))
+				logicValue.eq(
+					vars[spec.by],
+					queryParam("p", fieldValue(field.type, env.rosters, env.domains))
+				)
 			)
 			.find({ [spec.by]: vars[spec.by], total: rule.count() })
 	})
@@ -4529,13 +4534,13 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 		(p) => (p ? [faults[site]] : ["predicateProbe"])
 	)
 	const operand = (ids: Ids, self: string): string =>
-		parameter ? `r.param("p", ${ids(r.name)}.fields.${field.name})` : self
+		parameter ? `Q.param("p", ${ids(r.name)}.fields.${field.name})` : self
 	const statement = (ids: Ids): string => {
 		switch (site) {
 			case "check":
-				return `Sc.check("Probe", ${ids(r.name)}, (row) => row.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
+				return `Sc.check("Probe", ${ids(r.name)}, (row) => Cp.Logic.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
 			case "select":
-				return `Sc.select(${ids(r.name)}, (row) => row.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
+				return `Sc.select(${ids(r.name)}, (row) => Cp.Logic.eq(row.${field.name}, ${operand(ids, `row.${field.name}`)}))`
 			case "domain":
 				return `Fi.domain(Key, "Probe", ${ids(r.name)}.fields.${field.name}, (x) => Cp.Logic.eq(x, ${operand(ids, "x")}))`
 		}
@@ -4558,14 +4563,14 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 			const built = building(() =>
 				queryOver(env.schema).rule((rule: RuleValue) => {
 					const vars = varsOver(relationValue, "fact")
-					const other = (self: unknown) => (parameter ? rule.param("p", descriptor) : self)
+					const other = (self: unknown) => (parameter ? queryParam("p", descriptor) : self)
 					switch (site) {
 						case "check":
 							checkBuilder(
 								"Probe",
 								relationValue,
 								(row: Readonly<Record<string, unknown>>) =>
-									rowHelpers.eq(row[field.name], other(row[field.name])),
+									logicValue.eq(row[field.name], other(row[field.name])),
 								[]
 							)
 							break
@@ -4573,13 +4578,13 @@ const predicateProbe = (d: Drawing, base: Base): Probe => {
 							selectBuilder(
 								relationValue,
 								(row: Readonly<Record<string, unknown>>) =>
-									rowHelpers.eq(row[field.name], other(row[field.name])),
+									logicValue.eq(row[field.name], other(row[field.name])),
 								[]
 							)
 							break
 						case "domain":
 							made.push(
-								admitDomain("Probe", descriptor, [(x: unknown) => rowHelpers.eq(x, other(x))])
+								admitDomain("Probe", descriptor, [(x: unknown) => logicValue.eq(x, other(x))])
 							)
 							break
 					}
@@ -4730,8 +4735,8 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 						],
 						line:
 							site === "check"
-								? `export const ${own} = Sc.check("Probe", ${own}_lit, (row) => row.eq(row.f, ${literal.source}))`
-								: `export const ${own} = Sc.select(${own}_lit, (row) => row.eq(row.f, ${literal.source}))`,
+								? `export const ${own} = Sc.check("Probe", ${own}_lit, (row) => Cp.Logic.eq(row.f, ${literal.source}))`
+								: `export const ${own} = Sc.select(${own}_lit, (row) => Cp.Logic.eq(row.f, ${literal.source}))`,
 						tail: []
 					}
 				case "domain":
@@ -4745,7 +4750,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 				const descriptor = fieldValue(type, env.rosters, env.domains)
 				const rosters = Rec.fromEntries([...env.rosters])
 				const predicate = (row: Readonly<Record<string, unknown>>) =>
-					rowHelpers.eq(row["f"], literal.value)
+					logicValue.eq(row["f"], literal.value)
 				switch (site) {
 					case "check": {
 						const lit = relation("Lit", { id: Id, f: descriptor }, ["id"], [])
@@ -4767,7 +4772,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 					}
 					case "domain": {
 						const probe = admitDomain("Probe", descriptor, [
-							(x: unknown) => rowHelpers.eq(x, literal.value)
+							(x: unknown) => logicValue.eq(x, literal.value)
 						])
 						const holder = relation("Holder", { id: Id, f: probe }, ["id"], [])
 						return schema("P", [...Rec.values(rosters), holder], [], [])
@@ -7468,7 +7473,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 				)}], [])`
 			]
 			const imported = `${own}_q`
-			const importedLine = `export const ${imported} = Q.query(${own}_P).rule((r) => { const { id, f } = Q.v(${lit}, "inner"); return r.match(${lit}, { id, f }).where(r.eq(f, r.param("p", ${lit}.fields.f))).find({ id }) })`
+			const importedLine = `export const ${imported} = Q.query(${own}_P).rule((r) => { const { id, f } = Q.v(${lit}, "inner"); return r.match(${lit}, { id, f }).where(Cp.Logic.eq(f, Q.param("p", ${lit}.fields.f))).find({ id }) })`
 			const rule = (body: string) =>
 				`export const ${own} = Q.query(${own}_P).rule((r) => { ${body} })`
 			switch (form) {
@@ -7477,7 +7482,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					return {
 						head,
 						line: rule(
-							`const { id, f } = Q.v(${lit}, "lit"); return r.match(${lit}, { id, f }).where(r.in(f, [${literal.source}])).find({ id })`
+							`const { id, f } = Q.v(${lit}, "lit"); return r.match(${lit}, { id, f }).where(Cp.Logic.in(f, [${literal.source}])).find({ id })`
 						),
 						tail: []
 					}
@@ -7532,7 +7537,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					return {
 						head: [...head, importedLine],
 						line: rule(
-							`const { id } = Q.v(${lit}, "lit"); return r.match(${lit}, { id }).where(r.not(${lit}, { id, f: r.param("p", ${lit}.fields.f) })).find({ id })`
+							`const { id } = Q.v(${lit}, "lit"); return r.match(${lit}, { id }).where(r.not(${lit}, { id, f: Q.param("p", ${lit}.fields.f) })).find({ id })`
 						),
 						tail: [
 							`export type ${own}_params = Expect<Equals<Q.ParamsOf<typeof ${own}>, Q.ParamsOf<typeof ${imported}>>>`
@@ -7542,7 +7547,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					return {
 						head,
 						line: rule(
-							`const { id, f } = Q.v(${lit}, "lit"); return r.match(${lit}, { id, f }).match(${lit}, { id, f: r.param("p", ${lit}.fields.f) }).where(r.eq(f, r.param("p", ${lit}.fields.f))).find({ id })`
+							`const { id, f } = Q.v(${lit}, "lit"); return r.match(${lit}, { id, f }).match(${lit}, { id, f: Q.param("p", ${lit}.fields.f) }).where(Cp.Logic.eq(f, Q.param("p", ${lit}.fields.f))).find({ id })`
 						),
 						tail: [
 							`export type ${own}_params = Expect<Equals<keyof Q.ParamsOf<typeof ${own}>, "p">>`
@@ -7586,7 +7591,9 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					const vars = varsOver(lit, "inner")
 					return rule
 						.match(lit, { id: vars["id"], f: vars["f"] })
-						.where(rule.eq(vars["f"], rule.param("p", fieldValue(type, env.rosters, env.domains))))
+						.where(
+							logicValue.eq(vars["f"], queryParam("p", fieldValue(type, env.rosters, env.domains)))
+						)
 						.find({ id: vars["id"] })
 				})
 			switch (form) {
@@ -7597,7 +7604,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 							const vars = varsOver(lit, "lit")
 							return rule
 								.match(lit, { id: vars["id"], f: vars["f"] })
-								.where(rule.in(vars["f"], [literal.value]))
+								.where(logicValue.in(vars["f"], [literal.value]))
 								.find({ id: vars["id"] })
 						})
 					)
@@ -7667,7 +7674,7 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 								.where(
 									rule.not(lit, {
 										id: vars["id"],
-										f: rule.param("p", fieldValue(type, env.rosters, env.domains))
+										f: queryParam("p", fieldValue(type, env.rosters, env.domains))
 									})
 								)
 								.find({ id: vars["id"] })
@@ -7677,11 +7684,11 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 					return querying(() =>
 						queryOver(p).rule((rule: RuleValue) => {
 							const vars = varsOver(lit, "lit")
-							const param = () => rule.param("p", fieldValue(type, env.rosters, env.domains))
+							const param = () => queryParam("p", fieldValue(type, env.rosters, env.domains))
 							return rule
 								.match(lit, { id: vars["id"], f: vars["f"] })
 								.match(lit, { id: vars["id"], f: param() })
-								.where(rule.eq(vars["f"], param()))
+								.where(logicValue.eq(vars["f"], param()))
 								.find({ id: vars["id"] })
 						})
 					)
@@ -7804,7 +7811,7 @@ const fixedTargetText = (form: FixedTargetForm, src: string, tgt: string): Fixed
 			}
 		case "fixedByTerm":
 			return {
-				line: `Sc.contained(Sc.on(${src}, "t"), Sc.on(Sc.select(${tgt}, (r) => r.eq(r.ref, r.id)), "id"))`,
+				line: `Sc.contained(Sc.on(${src}, "t"), Sc.on(Sc.select(${tgt}, (r) => Cp.Logic.eq(r.ref, r.id)), "id"))`,
 				type
 			}
 		case "repeatedSideTerm":
@@ -7833,7 +7840,7 @@ const fixedTargetValue = (form: FixedTargetForm, src: AnyRelation, tgt: AnyRelat
 				onBuilder(
 					selectBuilder(
 						tgt,
-						(row: Readonly<Record<string, unknown>>) => rowHelpers.eq(row["ref"], row["id"]),
+						(row: Readonly<Record<string, unknown>>) => logicValue.eq(row["ref"], row["id"]),
 						[]
 					),
 					["id"]

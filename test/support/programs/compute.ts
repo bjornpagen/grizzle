@@ -18,7 +18,7 @@ export {
 } from "#compiler/public/compute.ts"
 export { Bit, bytea, Numeric, generated, Money, sha256, uuid } from "#compiler/public/fields.ts"
 export type { CalendarDate, Uuid, Vector } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type { HeadOf, ParamsOf, ParamType, Rule } from "#compiler/public/query.ts"
 export { relation, schema } from "#compiler/public/schema.ts"
 export { lexicalForm, str } from "#compiler/public/text.ts"

@@ -6,6 +6,7 @@ import { constant, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { check, counted, fin, fold, Monoid, on, relation, schema } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
@@ -42,7 +43,7 @@ const foldedOf = (version: "first" | "second") => (name: string) => {
 		[
 			members,
 			fold(members, Monoid.sum, on(M, "o", version === "first" ? "x" : "y"), on(O, "id", "total")),
-			check("Bounded", O, (o) => o.le(o.total, bound))
+			check("Bounded", O, (o) => Logic.le(o.total, bound))
 		]
 	)
 }

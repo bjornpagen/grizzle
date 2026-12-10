@@ -15,8 +15,9 @@ import {
 	type OpenedDb
 } from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { writeAuditViolations } from "#test/support/write-audit.ts"
@@ -68,7 +69,7 @@ const putFacts = (held: number): ReadonlyArray<Fact> => [
 const fromRows = (s: Schema) =>
 	query(s).rule((r) => {
 		const { s: at, a, c } = v(R, "row")
-		return r.match(r.relation("rows", R), { s: at, a, c }).find({ s: at, a, c })
+		return r.match(r.relation("rows", R.fields), { s: at, a, c }).find({ s: at, a, c })
 	})
 
 /** Every stored fact of R in the scope `$scope` whose key the relation parameter `rows` lacks. */
@@ -77,8 +78,8 @@ const outsideRows = (s: Schema) =>
 		const { s: at, a, c } = v(R, "stored")
 		return r
 			.match(R, { s: at, a, c })
-			.where(r.eq(at, r.param("scope", int8)))
-			.where(r.not(r.relation("rows", R), { s: at, a }))
+			.where(Logic.eq(at, param("scope", int8)))
+			.where(r.not(r.relation("rows", R.fields), { s: at, a }))
 			.find({ s: at, a, c })
 	})
 

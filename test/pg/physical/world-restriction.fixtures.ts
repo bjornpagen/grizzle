@@ -12,7 +12,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { context, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -49,7 +49,7 @@ export const builtOf = (name: string) => {
 	/** The visit of Mine at the number `no`. */
 	const mineAt = query(visitor).rule((r) => {
 		const { v: value } = v(Mine, "mine")
-		return r.match(Mine, { no: r.param("no", int4), v: value }).find({ v: value })
+		return r.match(Mine, { no: param("no", int4), v: value }).find({ v: value })
 	})
 	const programs = { mineAt }
 	return {

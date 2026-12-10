@@ -22,6 +22,7 @@ import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { closed as dynamicClosed, relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
 import { closed, relation, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { domainParts } from "#compiler/scalar/domain.ts"
@@ -432,7 +433,7 @@ const swatches = (fields: Readonly<Record<string, HeadingField>>) =>
 		const { id, n, shade } = varsOver(Paint, "p")
 		return r
 			.match(Paint, { id, n, shade })
-			.where(r.ge(n, 0))
+			.where(logicValue.ge(n, 0))
 			.find({ id, ...Rec.map(fields, (f) => (f === "closed id" ? shade : n)) })
 	})
 

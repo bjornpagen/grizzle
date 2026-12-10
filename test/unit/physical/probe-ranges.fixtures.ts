@@ -11,7 +11,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, generated, int8, natural } from "#compiler/public/fields.ts"
 import { contained, mutable, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -68,11 +68,11 @@ const schemaOf = (shape: Shape) =>
 					select(W, (w) => {
 						switch (shape.ranged) {
 							case "n":
-								return shape.comparison === "gt" ? w.gt(w.n, 0n) : w.le(w.n, 100n)
+								return shape.comparison === "gt" ? Logic.gt(w.n, 0n) : Logic.le(w.n, 100n)
 							case "a":
-								return shape.comparison === "gt" ? w.gt(w.a, 0n) : w.le(w.a, 100n)
+								return shape.comparison === "gt" ? Logic.gt(w.a, 0n) : Logic.le(w.a, 100n)
 							case "prior":
-								return shape.comparison === "gt" ? w.gt(w.prior, 0n) : w.le(w.prior, 100n)
+								return shape.comparison === "gt" ? Logic.gt(w.prior, 0n) : Logic.le(w.prior, 100n)
 						}
 					}),
 					"s",

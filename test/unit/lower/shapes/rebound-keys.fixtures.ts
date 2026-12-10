@@ -13,8 +13,9 @@ import {
 	whole
 } from "#compiler/lower/shapes/share/keys.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -81,7 +82,7 @@ const ranges = query(Ledger).rule((r) => {
 	return r
 		.match(Presented, { at, child, k, package: pkg, path, stage })
 		.match(Moment, { at: next, child, stage })
-		.where(r.gt(next, at))
+		.where(Logic.gt(next, at))
 		.find({ at, child, end: r.min(next), k, package: pkg, path, stage })
 })
 
@@ -141,7 +142,7 @@ const durationsOf = (heading: Heading) => {
 /**
  * A claimed sitting with its items' last range ends attached: the head the claim's learner (typed as `heading` says)
  * and stage, the child each fold's row whose learner and stage its where states equal to the head's, as metis's review
- * attaches each question's latest attempt by `r.eq(child, member.child)`.
+ * attaches each question's latest attempt by `Logic.eq(child, member.child)`.
  */
 const attachedOf = (heading: Heading) => {
 	const head =
@@ -149,13 +150,13 @@ const attachedOf = (heading: Heading) => {
 			? query(Ledger).rule((r) => {
 					const { child, stage } = v(PersonClaim, "claim")
 					return r
-						.match(PersonClaim, { claim: r.param("claim", int8), child, stage })
+						.match(PersonClaim, { claim: param("claim", int8), child, stage })
 						.find({ child, stage })
 				})
 			: query(Ledger).rule((r) => {
 					const { child, stage } = v(LearnerClaim, "claim")
 					return r
-						.match(LearnerClaim, { claim: r.param("claim", int8), child, stage })
+						.match(LearnerClaim, { claim: param("claim", int8), child, stage })
 						.find({ child, stage })
 				})
 	return head.attach(
@@ -165,7 +166,7 @@ const attachedOf = (heading: Heading) => {
 				const { child, stage, package: pkg, path, until: end } = v(until, "until")
 				return r
 					.match(until, { child, package: pkg, path, stage, until: end })
-					.where(r.eq(child, sitting.child), r.eq(stage, sitting.stage))
+					.where(Logic.eq(child, sitting.child), Logic.eq(stage, sitting.stage))
 					.find({ path, until: end })
 			}),
 		"array"

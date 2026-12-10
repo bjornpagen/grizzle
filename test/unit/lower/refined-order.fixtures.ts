@@ -6,7 +6,7 @@ import { builtLogin } from "#adapter/served/login.ts"
 import { type Direction } from "#compiler/core/order.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -82,13 +82,13 @@ const passedTags = (shape: Shape, direction: Direction) => {
 		return query(Refined)
 			.rule((r) => {
 				const { title } = v(Listed, "listed")
-				return r.match(Listed, { title }).find({ tag: r.param("tag", Slug) })
+				return r.match(Listed, { title }).find({ tag: param("tag", Slug) })
 			})
 			.orderBy(["tag", direction])
 	}
 	const read = query(Refined).rule((r) => {
 		const { title } = v(Listed, "listed")
-		return r.match(Listed, { title }).find({ title, tag: r.param("tag", Slug) })
+		return r.match(Listed, { title }).find({ title, tag: param("tag", Slug) })
 	})
 	return shape === "the title and the tag, by the tag"
 		? read.orderBy(["tag", direction])

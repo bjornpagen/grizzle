@@ -8,6 +8,7 @@ import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { closed, relation } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -18,7 +19,6 @@ import {
 	onBuilder,
 	selectBuilder
 } from "#compiler/schema/statements.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiled } from "#test/support/unit/physical/fin.fixtures.ts"
 import { regex } from "#test/support/unit/schema/support.ts"
@@ -102,13 +102,13 @@ const patternedSchema = (length: number, generated: boolean) => {
 			checkBuilder(
 				"Counted",
 				R,
-				(r: Readonly<Record<string, unknown>>) => rowHelpers.ge(r["id"], 0),
+				(r: Readonly<Record<string, unknown>>) => logicValue.ge(r["id"], 0),
 				[]
 			),
 			checkBuilder(
 				"Unlike",
 				R,
-				(r: Readonly<Record<string, unknown>>) => rowHelpers.ne(r["u"], Str.repeat(length)("a")),
+				(r: Readonly<Record<string, unknown>>) => logicValue.ne(r["u"], Str.repeat(length)("a")),
 				[]
 			),
 			keyBuilder(onBuilder(selected, nonEmpty(["w"], "the key's term")), [])
@@ -153,8 +153,8 @@ const leadSchemaOf = (c: LeadCase) => {
 	const R = relation("R", { id: int4, kind: int4, t: Letters, u: Letters, w: Numeral }, ["id"])
 	const among = (r: Readonly<Record<string, unknown>>) =>
 		c.members.length === 1
-			? rowHelpers.eq(r["kind"], c.members[0])
-			: rowHelpers.in(r["kind"], c.members)
+			? logicValue.eq(r["kind"], c.members[0])
+			: logicValue.in(r["kind"], c.members)
 	return schema(
 		"Lead",
 		[R],
@@ -165,9 +165,9 @@ const leadSchemaOf = (c: LeadCase) => {
 							selectBuilder(
 								R,
 								(r: Readonly<Record<string, unknown>>) =>
-									rowHelpers.and([
+									logicValue.and([
 										among(r),
-										rowHelpers.gt(rowHelpers.charLength(r["u"]), 0),
+										logicValue.gt(computeCore.charLength(r["u"]), 0),
 										computeCore.matches(r["u"], pattern)
 									]),
 								[]
@@ -182,9 +182,9 @@ const leadSchemaOf = (c: LeadCase) => {
 						"Led",
 						R,
 						(r: Readonly<Record<string, unknown>>) =>
-							rowHelpers.or([
-								rowHelpers.not(among(r)),
-								rowHelpers.gt(rowHelpers.charLength(r["t"]), 3),
+							logicValue.or([
+								logicValue.not(among(r)),
+								logicValue.gt(computeCore.charLength(r["t"]), 3),
 								computeCore.matches(r["t"], pattern)
 							]),
 						[]

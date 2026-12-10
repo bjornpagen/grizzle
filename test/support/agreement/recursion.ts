@@ -11,6 +11,8 @@ import type { CompileReason, CompileReasonTag } from "#compiler/core/errors.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type KeyClaim, type KeyClasses } from "#compiler/ir/keys.ts"
+import { param } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { int4 } from "#compiler/scalar/pg.ts"
@@ -378,7 +380,7 @@ const armSource = (arm: Arm, recursive: boolean): string => {
 	const filters = Arr.join(
 		Arr.map(arm.filters, (f) =>
 			f.kind === "param"
-				? `.where(r.${f.op}(${refSource(f.ref)}, r.param(${jsonText(f.name)}, Id)))`
+				? `.where(r.${f.op}(${refSource(f.ref)}, param(${jsonText(f.name)}, Id)))`
 				: `.where(r.not(self, ${bindingsSource(f.bindings)}))`
 		),
 		""
@@ -437,7 +439,7 @@ const builtArm = (arm: Arm, r: RuleValue, self: unknown): unknown => {
 	const filtered = Arr.reduce(arm.filters, matched, (rule, f) =>
 		rule.where(
 			f.kind === "param"
-				? r[f.op](term(f.ref), r.param(f.name, Id))
+				? logicValue[f.op](term(f.ref), param(f.name, Id))
 				: r.not(self, bound(f.bindings))
 		)
 	)

@@ -28,9 +28,12 @@ import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { int4, int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -89,8 +92,8 @@ const writeOf = (depth: number, reads: 1 | 2) => {
 		queryOver(Analyses).rule((r: RuleValue) => {
 			const item = varsOver(Item, "item")
 			return r
-				.match(Item, { session: r.param("session", int4), k: item["k"], v: item["v"] })
-				.find({ session: r.param("session", int4), k: item["k"], v: item["v"] })
+				.match(Item, { session: param("session", int4), k: item["k"], v: item["v"] })
+				.find({ session: param("session", int4), k: item["k"], v: item["v"] })
 		})
 	)
 	const readBack = (added: unknown, j: bigint) =>
@@ -98,9 +101,9 @@ const writeOf = (depth: number, reads: 1 | 2) => {
 			const a = varsOver(Out, "added")
 			const t = varsOver(chain, "top")
 			return r
-				.match(added, { session: r.param("session", int4), k: a["k"], v: a["v"] })
+				.match(added, { session: paramValue("session", int4), k: a["k"], v: a["v"] })
 				.match(chain, { session: t["session"], k: a["k"], v: t["v"] })
-				.where(r.ge(a["v"], j))
+				.where(logicValue.ge(a["v"], j))
 				.find({ k: a["k"], x: a["v"], y: t["v"], t: t["session"] })
 		})
 	const first = inserted.read("first", (d: DeltaValue) => readBack(d.added(Out), 0n))

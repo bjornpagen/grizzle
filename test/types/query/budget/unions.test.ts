@@ -32,8 +32,8 @@ export const members = growthGate(boundMembers, {
 	kills: [
 		{
 			file: "test/types/query/budget/unions.ts",
-			original: '\tholds ? `r.param("bypass", bool)` : `Logic.not(r.param("bypass", bool))`\n',
-			replacement: `\t\`r.eq(r.param("bypass", bool), \${holds})\`\n`,
+			original: '\tholds ? `param("bypass", bool)` : `Logic.not(param("bypass", bool))`\n',
+			replacement: `\t\`Logic.eq(param("bypass", bool), \${holds})\`\n`,
 			why: "The gate's arms compare the bypass parameter with a literal again, which the types refuse (a boolean term is a predicate itself): the program no longer typechecks clean."
 		},
 		{

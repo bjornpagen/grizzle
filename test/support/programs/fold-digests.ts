@@ -2,7 +2,7 @@
  * The names the fold-digests program reads (test/types/schema/fold-digests.ts), its prelude (test/support/prelude.ts):
  * the program imports these alone, each through this module.
  */
-export { Crypto } from "#compiler/public/compute.ts"
+export { Crypto, Logic, Text } from "#compiler/public/compute.ts"
 export {
 	accumulated,
 	drawn,

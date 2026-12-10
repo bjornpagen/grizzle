@@ -69,7 +69,6 @@ const spellSource = (source: OpenSource, s: Spellings, at: SourceLoc): SourceDes
 				high: spellExpr(source.high, s, childLoc(at, "high"))
 			}
 		case "param":
-		case "paramOf":
 		case "relation":
 		case "self":
 		case "delta":
@@ -159,7 +158,7 @@ const spellMatch = (m: OpenMatch, s: Spellings): MatchDesc => ({
  * The clauses are visited in the order they were written: the matches, then the predicates, then the head, so a
  * spelling that numbers first uses numbers them in reading order.
  */
-export const spellRule = (rule: OpenRule, s: Spellings): RuleDesc => {
+export const spellRule = (rule: OpenRule, s: Spellings): Omit<RuleDesc, "vars" | "interiors"> => {
 	const matches = rule.matches.map((m) => spellMatch(m, s))
 	const where = rule.where.map((w, i) => spellExpr(w, s, childLoc(rule.loc, "where", i)))
 	const head: Record<string, HeadTermDesc> = {}

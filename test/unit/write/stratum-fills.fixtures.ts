@@ -3,8 +3,9 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -76,24 +77,24 @@ export const drawnGen: Gen<Drawn> = element(drawns)
 /** The caller admitted to write: the account at the subject the call names, of an access that is not 0. */
 const admitting = (r: Rule<Writer>) => {
 	const { access } = v(Account, "admitting")
-	return r.match(Account, { subject: r.param("subject", Name), access }).where(r.ne(access, 0))
+	return r.match(Account, { subject: param("subject", Name), access }).where(Logic.ne(access, 0))
 }
 
 /** The case's ChangeSet, each action drawn through `admitting`, its member a query of its own. */
 const changeOf = (writer: Writer, drawn: Drawn): ChangeSetValue =>
 	Arr.reduce(drawn, changeSetOver.empty(writer), (change, action) => {
-		const person = (r: Rule<Writer>) => r.param("person", int4)
+		const person = () => param("person", int4)
 		switch (action) {
 			case "insert Person":
 				return change.insert(
 					Person,
-					query(writer).rule((r) => admitting(r).find({ person: person(r) }))
+					query(writer).rule((r) => admitting(r).find({ person: person() }))
 				)
 			case "put Mail":
 				return change.put(
 					Mail,
 					query(writer).rule((r) =>
-						admitting(r).find({ person: person(r), mail: r.param("mail", Name) })
+						admitting(r).find({ person: person(), mail: param("mail", Name) })
 					)
 				)
 			case "delete Tag":
@@ -102,9 +103,9 @@ const changeOf = (writer: Writer, drawn: Drawn): ChangeSetValue =>
 					query(writer).rule((r) => {
 						const { tag } = v(Tag, "tag")
 						return admitting(r)
-							.match(Tag, { person: person(r), tag })
-							.where(r.eq(tag, r.param("tag", Name)))
-							.find({ person: person(r), tag })
+							.match(Tag, { person: person(), tag })
+							.where(Logic.eq(tag, param("tag", Name)))
+							.find({ person: person(), tag })
 					})
 				)
 		}

@@ -53,7 +53,7 @@ ${Arr.join(
 		const { variable, value } = v(given, "given")
 		return r
 			.match(given, { variable, value })
-			.match(Var, { child: r.param("child", natural), stage: r.param("stage", natural), variable })
+			.match(Var, { child: param("child", natural), stage: param("stage", natural), variable })
 			.find({ variable, value })
 	})`
 	),
@@ -71,7 +71,7 @@ const guardedInsert = (m: number): string => {
 			return r
 				.match(given, { variable, value })
 				.where(r.not(refusedIn(r), {}), r.not(hiddenIn(r), { variable }))
-				.find({ child: r.param("child", natural), stage: r.param("stage", natural), variable, value })
+				.find({ child: param("child", natural), stage: param("stage", natural), variable, value })
 		})
 	)`
 }
@@ -125,7 +125,7 @@ export const S = schema.extend([Base], "S", [Stage, Var, ${Arr.join(
 	Arr.map(indices(sidecars), (j) => `Snap${j}`),
 	", "
 )}, admission], [])
-const keyIn = <L>(r: Rule<L>) => ({ child: r.param("child", natural), stage: r.param("stage", natural) })
+const keyIn = <L>(r: Rule<L>) => ({ child: param("child", natural), stage: param("stage", natural) })
 const postedIn = <L>(r: Rule<L>) => ({
 ${Arr.join(
 	Arr.map(indices(sidecars), (j) => `	posted${j}: r.relation("posted${j}", ${headingOf(j)})`),
@@ -159,7 +159,7 @@ ${Arr.join(
 		const { reasons } = runIn(r, ${validate})
 		const { code, variable } = v(reasons, "reason")
 		return r
-			.match(Stage, { child: r.param("child", natural), key: r.param("stage", natural), validateResponses: ${validate} })
+			.match(Stage, { child: param("child", natural), key: param("stage", natural), validateResponses: ${validate} })
 			.match(reasons, { code, variable })
 			.find({ code, variable })
 	})`

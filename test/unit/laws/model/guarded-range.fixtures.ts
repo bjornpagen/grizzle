@@ -2,10 +2,11 @@
 
 import { boolean, type Gen, shuffled } from "@bjornpagen/testing/gen"
 import { range, int4, int8 } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { keyBuilder, onBuilder, selectBuilder } from "#compiler/schema/statements.ts"
-import type { rowHelpers, RowTerm } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import { Id } from "#test/support/ids.ts"
 
 /** A range key of T: over every fact or a selection of them, and the scalars it compares beside its range, in order. */
@@ -19,12 +20,12 @@ export const rangeKeyGen: Gen<RangeKey> = (source) => ({
 	scalars: source.draw(shuffled(["a", "b"] as const, { min: 0, max: 2 }))
 })
 
-type TRow = { readonly kind: RowTerm } & typeof rowHelpers
+type TRow = { readonly kind: RowTerm }
 
 /** The schema whose one relation T states the range key `k`. */
 export const schemaOf = (k: RangeKey) => {
 	const T = relation("T", { id: Id, kind: int4, a: Id, b: int4, during: range(int8) }, ["id"], [])
-	const side = k.selected ? selectBuilder(T, (r: TRow) => r.eq(r.kind, 1), []) : T
+	const side = k.selected ? selectBuilder(T, (r: TRow) => logicValue.eq(r.kind, 1), []) : T
 	return schema(
 		"GuardedRange",
 		[T],

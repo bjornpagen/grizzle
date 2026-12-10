@@ -6,9 +6,9 @@ import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, fn, relation, rows, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -87,7 +87,7 @@ export const programsOf = (name: string) => {
 	const { level, Open, Program } = gradingSchema(name)
 	const linesOf = query(level).rule((r) => {
 		const { pos, txt } = v(Program, "line")
-		return r.match(Program, { session: r.param("session", int4), pos, txt }).find({ pos, txt })
+		return r.match(Program, { session: param("session", int4), pos, txt }).find({ pos, txt })
 	})
 	const graded = query(level).rule((r) => {
 		const { session, shift } = v(Open, "open")
@@ -95,7 +95,7 @@ export const programsOf = (name: string) => {
 		const { pos, out } = v(run, "run")
 		return r
 			.match(Open, { session, shift })
-			.where(r.eq(session, r.param("session", int4)))
+			.where(Logic.eq(session, param("session", int4)))
 			.match(run, { pos, out })
 			.find({ session, pos, out })
 	})
@@ -104,7 +104,7 @@ export const programsOf = (name: string) => {
 			.insert(
 				Attempt,
 				query(level).rule((r) => {
-					const one = graded.bind({ session: r.param("session", int4) })
+					const one = graded.bind({ session: param("session", int4) })
 					const { session } = v(one, "graded")
 					return r.match(one, { session }).find({ session })
 				})
@@ -112,7 +112,7 @@ export const programsOf = (name: string) => {
 			.insert(
 				Value,
 				query(level).rule((r) => {
-					const one = graded.bind({ session: r.param("session", int4) })
+					const one = graded.bind({ session: param("session", int4) })
 					const { session, pos, out } = v(one, "graded")
 					return r.match(one, { session, pos, out }).find({ session, pos, out })
 				})

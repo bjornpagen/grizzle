@@ -136,7 +136,7 @@ export const everyFact: HostSelection = { kind: "every" }
 
 /**
  * The selection of the facts whose every listed field holds one of its values, the first value of each the one a drawn
- * fact takes: select(R, (r) => r.and([r.in(r.f, values), ...])).
+ * fact takes: select(R, (r) => Logic.and([Logic.in(r.f, values), ...])).
  */
 export const fieldsIn = (
 	values: Readonly<Record<string, Arr.NonEmptyReadonlyArray<HostValue>>>
@@ -149,7 +149,7 @@ export const fieldsIn = (
 	pinned: Rec.map(values, (admitted) => admitted[0])
 })
 
-/** The selection of the facts whose fields hold these values: select(R, (r) => r.and([r.eq(r.f, v), ...])). */
+/** The selection of the facts whose fields hold these values: select(R, (r) => Logic.and([Logic.eq(r.f, v), ...])). */
 export const fieldsEqual = (values: Readonly<Record<string, HostValue>>): HostSelection =>
 	fieldsIn(Rec.map(values, (v): Arr.NonEmptyReadonlyArray<HostValue> => [v]))
 

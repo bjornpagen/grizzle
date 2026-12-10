@@ -4,9 +4,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { type FunctionBody, fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -110,12 +110,12 @@ export const programsOf = (place: Place, body: Body, name: string) => {
 	const { judge, judgeRow, judgeOne } = functionsOf(body)
 	return {
 		rows: query(s).rule((r) => {
-			const run = Fn.rows(judge, { item: r.param("item", int4) })
+			const run = Fn.rows(judge, { item: param("item", int4) })
 			const { code, word } = v(run, "run")
 			return r.match(run, { code, word }).find({ code, word })
 		}),
 		row: query(s).rule((r) => {
-			const read = Fn.row(judgeRow, { item: r.param("item", int4) }).pairs
+			const read = Fn.row(judgeRow, { item: param("item", int4) }).pairs
 			const { code, word } = v(read, "read")
 			return r.match(read, { code, word }).find({ code, word })
 		}),
@@ -123,11 +123,11 @@ export const programsOf = (place: Place, body: Body, name: string) => {
 			const { item } = v(Item, "item")
 			return r
 				.match(Item, { item })
-				.where(r.eq(item, r.param("item", int4)))
+				.where(Logic.eq(item, param("item", int4)))
 				.find({ code: Fn.call(judgeOne, { item }) })
 		}),
 		count: query(s).rule((r) => {
-			const run = Fn.rows(judge, { item: r.param("item", int4) })
+			const run = Fn.rows(judge, { item: param("item", int4) })
 			const { code, word } = v(run, "run")
 			return r.match(run, { code, word }).find({ rows: r.count() })
 		})

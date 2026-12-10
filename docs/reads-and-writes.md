@@ -36,7 +36,7 @@ export const orgPosts = g
 		const { org, slug, title } = g.v(Post, "post")
 		return r
 			.match(Post, { org, slug, title })
-			.where(r.eq(org, r.param("org", ClerkOrg)))
+			.where(Logic.eq(org, param("org", ClerkOrg)))
 			.find({ slug, title })
 	})
 	.orderBy(["title", "asc"])
@@ -48,7 +48,7 @@ export const sameTitle = g.query(Blog).rule((r) => {
 	return r
 		.match(Post, { org: post.org, slug: post.slug, title: post.title })
 		.match(Post, { org: post.org, slug: twin.slug, title: post.title })
-		.where(r.ne(post.slug, twin.slug))
+		.where(Logic.ne(post.slug, twin.slug))
 		.find({ org: post.org, post: post.slug, twin: twin.slug, title: post.title })
 })
 ```
@@ -62,10 +62,10 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 | To | Write |
 | --- | --- |
 | join | one variable in two matches |
-| filter | `r.eq`, `r.ne`, `r.lt`, `r.le`, `r.gt`, `r.ge`, `r.between`, `r.in`, `r.and`, `r.or`; an empty `r.in` list or `r.or([])` matches no row, `r.and([])` every row; a boolean term is a predicate itself, `.where(flag)`, and `Logic.not(flag)` its negation, so a boolean is never compared with a literal |
+| filter | `Logic.eq`, `Logic.ne`, `Logic.lt`, `Logic.le`, `Logic.gt`, `Logic.ge`, `Logic.between`, `Logic.in`, `Logic.and`, `Logic.or`; an empty `Logic.in` list or `Logic.or([])` matches no row, `Logic.and([])` every row; a boolean term is a predicate itself, `.where(flag)`, and `Logic.not(flag)` its negation, so a boolean is never compared with a literal |
 | exclude | `r.not(Table, { ... })`: no matching row exists |
-| flag | `r.exists(Table, { ... })`: a bool term, whether a matching row exists, bound as `r.not` is. In `find` it is each row's `true` or `false`, never absent, `find({ child, number, extended: r.exists(Extended, { child, number }) })`, one EXISTS probe a row however often the head reads it, `Logic.cond` among them; where a predicate stands it is a filter, `.where(r.exists(...))`, and `Logic.not(r.exists(...))` is `r.not(...)`; inside a filter's `r.or`, a `Logic.not` or a conditional's test it is each row's flag as in a head, and `r.not(...)` there the flag's negation, `.where(r.or([r.not(Extended, { child, number }), r.eq(child, 2)]))`. A derived relation whose head reads one is stored as any other is ([Derived tables](schema.md#derived-tables)), keyed by its match's key, which determines the flag |
-| take a parameter | `r.param("name", type)`: a term of that type |
+| flag | `r.exists(Table, { ... })`: a bool term, whether a matching row exists, bound as `r.not` is. In `find` it is each row's `true` or `false`, never absent, `find({ child, number, extended: r.exists(Extended, { child, number }) })`, one EXISTS probe a row however often the head reads it, `Logic.cond` among them; where a predicate stands it is a filter, `.where(r.exists(...))`, and `Logic.not(r.exists(...))` is `r.not(...)`; inside a filter's `r.or`, a `Logic.not` or a conditional's test it is each row's flag as in a head, and `r.not(...)` there the flag's negation, `.where(Logic.or([r.not(Extended, { child, number }), Logic.eq(child, 2)]))`. A derived relation whose head reads one is stored as any other is ([Derived tables](schema.md#derived-tables)), keyed by its match's key, which determines the flag |
+| take a parameter | `param("name", type)`: a term of that type |
 | pass a row list | `r.relation("name", fields)`: a parameter that is a list of rows, matched like a table, none where a call's `params` leave it out, as an empty array is; `Q.bind({ name: rows })` binds it to a query's rows, of a level above among them ([Levels](schema.md#levels)) |
 | aggregate | `r.count()`, `r.sum(x)`, `r.mean(x)`, `r.min(x)`, `r.max(x)`, grouped by the other columns of `find`; a min or max is one of its values, at its type, domain included |
 | combine | a second `.rule(...)`, the union of both rules' rows. Rules of different columns need a constant that tells them apart; a rule with an attachment shares its columns with no other. A take or attachment over a union of several headings is no rule of a further union, takes once and is never paged |
@@ -89,10 +89,10 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 - **`"one"` is proved three ways**, by the engine and the types alike: a declared containment from the parent's fact onto the child's key; the parent's own fact, where the child matches the very relation the parent's fields were read from, at those fields; and a partition, where the child's rules exclude each other at the parent's key and together cover it. A rule covers the parent where its match holds a row at every parent row (by either proof above) and each of its negations is drawn: another rule reads a row wherever the negated source holds one at the parent's values, that rule's own negations drawn in turn. edullm's coding is such a child, `r.match(ItemCode, { item: p.id, code }).find({ state: "coded" })` beside `r.match(Item, { id: p.id }).where(r.not(ItemCode, { item: p.id })).find({ state: "uncoded" })`, and so is a chain, each rule negating the sources the rules before it read. A source the types name is a relation or a derived relation: a query matched beside its negation is proved by the engine and refused by the types, so name it with `g.derived`.
 - **`.orderBy(...).take(k)` is a set again** to whatever composes with it: a match, a further rule, a derived relation or a role's query entry. `take(1)` returns at most one row. A query or nested `"array"` that ends in a take arrives in the take's order, ties broken by the query's key; a final `orderBy` after the take orders it anew.
 - **Variables belong to their columns.** Two variables made from one column of a table the rule matches once are refused, and the error shows the rewrite: make the variable where it is bound, or match the table again.
-- **A term is never compared with itself.** `r.eq(x, x)` and every other comparison of one term with itself, a between whose operand is one of its own bounds, and `r.allen` of a range with itself, as a rule or a ChangeSet's rows spell them, are refused, `MalformedDescription`: the term's type decides each of them on every row, true of all or of none. A rule grizzle writes over yours is never so refused.
+- **A term is never compared with itself.** `Logic.eq(x, x)` and every other comparison of one term with itself, a between whose operand is one of its own bounds, and `r.allen` of a range with itself, as a rule or a ChangeSet's rows spell them, are refused, `MalformedDescription`: the term's type decides each of them on every row, true of all or of none. A rule grizzle writes over yours is never so refused.
 - **A JavaScript value takes the type of what it meets:** its column, the term it is compared with, the field a write puts it in, or the type the query's other rules give its field. Meeting nothing, a string is text, a safe integer an int4, a bigint an int8, a `Numeric` a numeric, a `Money` money and a boolean a bool; any other value is refused. It never stands first in a comparison, and a list such as `r.in`'s holds only JavaScript values. Opposite a term, at a column, for a parameter or in a fact, it is a value of its type: in a pattern's language, a uuid's hyphenated spelling, a roster's names, so `"abc"` at a uuid column is a type error, and so is a plain `string` until `Uuid.parse` reads it. Where it becomes a domain's value, a parameter's, a fact's, a typed constant's or a conditional's arm's, it is one its key's mint made; compared with a domain's term, it is a value of the base.
 - **A typed term states its type** and stands wherever such a term does. `Status.handle("Published")` is a member of the `Status` roster, and `Type.literal(F, x)` is `x` at the type of any other descriptor `F`. A head keeps a handle's member, so `find({ status: Status.handle("Published") })` delivers `status: "Published"`; `Type.literal` delivers F's type.
-- **Terms that meet have one type:** one SQL type, one domain and one roster. A text term never meets a uuid column, and two rosters of the same members never meet. Texts of any two patterns meet: a pattern is no part of a text's type. The rules of one query deliver each field they share at one type. An equality is the one comparison that also meets two refinements of one base carrier, one SQL type once domains are stripped, roster and all: `r.eq(n, b)` of a `natural` and a `int8`, or of two domains over one base, compares them under the base's equality, as a containment's sides and a negation's binding meet. Where it holds its value is both sides', so it lies in both domains, and grizzle's own rewrites may read either side for the other at the other's type with no check and no cast. `r.ne` and the orderings meet as any comparison does: their operands are of one type, `Type.base` of a domain where one is.
+- **Terms that meet have one type:** one SQL type, one domain and one roster. A text term never meets a uuid column, and two rosters of the same members never meet. Texts of any two patterns meet: a pattern is no part of a text's type. The rules of one query deliver each field they share at one type. An equality is the one comparison that also meets two refinements of one base carrier, one SQL type once domains are stripped, roster and all: `Logic.eq(n, b)` of a `natural` and a `int8`, or of two domains over one base, compares them under the base's equality, as a containment's sides and a negation's binding meet. Where it holds its value is both sides', so it lies in both domains, and grizzle's own rewrites may read either side for the other at the other's type with no check and no cast. `Logic.ne` and the orderings meet as any comparison does: their operands are of one type, `Type.base` of a domain where one is.
 - **A value is only its value**, the same under every plan. A `Numeric` has no display scale: `1`, `1.0` and `1.00` are one value, delivered as `1`, and a `numeric(10, 2)` field holds at most two places, refusing a value of more rather than rounding it, and delivers `12.5`, not `12.50`. `new Intl.NumberFormat(undefined, { minimumFractionDigits: 2 }).format(d.toString())` prints it at the field's scale, exactly. A float keeps its zero's sign: `-0` is a value of its own, stored, computed and delivered as `-0`, equal to `0` under `=`, `DISTINCT` and a key's equality and apart from it as a fact's identity. Wherever an operation may take one float of several equal ones, a set's member, a group's key, a union's row, a recursion's state, a join variable's value, the merged zero is `+0`, so no plan picks one. A write stores the facts it states: a parameter relation's facts and a ChangeSet member's rows are sets of facts by their identity, `-0` and `0` two of them, so a `-0` a write states is stored as `-0` wherever it reads the relation, and two facts at one key that differ only in a zero's sign are refused as two facts. A read of a parameter relation delivers each of its facts, so `-0` and `0` at otherwise equal fields are two rows, a bound's `take(k)` and a page's among them, and an order whose every key ties them puts `-0` first ascending, last descending; a read's own merges, a projection that drops a field, a union or a group's key, take `+0` as every merge does. A group compares its key by `=`, so it keeps a key's zero only where a key of the facts it groups holds one fact a group, as a stored relation's key, whose unique index holds `-0` and `0` one key; a group of a parameter relation by all its fields holds its facts `-0` and `0` in one group, and takes `+0`. `min` and `max` of floats order `-0` below `0`, and a float sum or mean whose exact value is zero is `-0` exactly when every value it sums is; any other float that rounds to zero, a product, quotient, conversion or mean too small for its type, is the zero of its sign. A vector's components have one zero, `0`. A numeric quotient, power, square root or mean is PostgreSQL's for the values alone, as if no operand had trailing zeros: `Num.div(x, 3n)` is the same number whatever scale `x` was stored at.
 - **Float and money sums are exact.** A sum of `float4` or `float8` values is their exact total rounded once to the result type, and of `Money` values their exact total; a mean of floats is that total over the count, rounded once. The same rows give the same sum in any order, under any plan.
 - **Every answer is a function of the facts**, but for two exceptions, both pgvector's, and one caveat, full text search's: a search document, its matches and its ranks are PostgreSQL's parse of the facts' texts under the configuration's dictionaries and the database's builtin C.UTF-8 locale, a function of the facts on one server, which another PostgreSQL release's stemmers or stop word files may parse otherwise. `.approximateNearest` returns candidates from pgvector's index: which rows, and how many, depend on the index and the database owner's pgvector settings too. grizzle pins `hnsw.iterative_scan = strict_order`, which keeps the candidates in exact distance order, and `hnsw.max_scan_tuples` at pgvector's own 20,000, where both the scan and the stream a search's filters read stop; `hnsw.ef_search` and `hnsw.scan_mem_multiplier` are the owner's, and a scan that reaches their bounds returns fewer rows than asked. `Distance.cosine` is pgvector's own float arithmetic: one server gives the same result for the same vectors on every evaluation, but pgvector builds or CPUs may differ in the last place.
@@ -128,8 +128,8 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 - **Exact.** Integer arithmetic delivers `bigint`, an *exact integer*, and money arithmetic exact `Money`; neither overflows.
 - **Floats are IEEE 754, but for a quotient by zero:** `sqrt(-1.0)` is NaN, and `x / 0.0` is the infinity of `x`'s sign, NaN where `x` is zero or NaN, whichever zero divides, so `1 / -0.0` is `Infinity`, where IEEE 754 gives `-Infinity`. `-0.0` equals `0.0`, and equal operands give equal results under every plan, which may read a divisor from either of two equal fields.
 - **A partial operation needs its precondition proved:** division or remainder by a value that may be zero, a numeric square root of one that may be negative, a power, `widthBucket` and `minScale` of values that may be infinite, and a cast that narrows. The proof is a literal's own type, as in `Num.div(x, 7n)`; a domain that declares it, `domain(divisorKey, "Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`; or a guard, `Logic.when(Num.nonzero(b), (b) => Num.div(a, b), 0n)`, whose function receives `b` proved nonzero and whose last argument is the value where the guard does not hold. Only the function's parameter is proved, as TypeScript narrows a callback's parameter and never a term the callback captures: `(_) => Num.div(a, b)` reads `b` with its own facts, and is refused. An unproved divisor is a type error that names the guard to write. A guarded predicate is `Logic.whenHolds(guard, (x) => φ, otherwise)`, a CASE as `Logic.when` is, its otherwise a boolean or a predicate: `Logic.whenHolds(Num.nonzero(b), (b) => Logic.gt(Num.div(a, b), 1n), false)`. A closed read `C.at(f, k…)` is partial too, defined where `C` holds the key, and `C.has(k…)` is its guard ([Closed relations](schema.md)).
-- **Guards** are `Num.nonzero`, `Num.nonnegative`, `Num.positive`, `Num.isFinite` and `Num.within(x, low, high)`, each a predicate too. A guard's subject is any term, a parameter included: over `d = r.param("d", int8)`, `Logic.when(Num.nonzero(d), (d) => Num.div(x, d), 0n)` delivers `0n` where `d` is bound to zero, under every plan.
-- **A domain's facts are exactly the ones its `proves` declares.** Compilation proves each from the predicate and refuses one the predicate does not imply. A fact the predicate implies but `proves` leaves out is no fact of its values: `Num.minScale(rate)` over `domain(rateKey, "Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))` is refused, naming `{ proves: ["finite"] }` to add. A parameter of a domain has its declared facts, its binding checking every value, so `Num.div(x, Type.base(r.param("d", Divisor)))` needs no guard.
+- **Guards** are `Num.nonzero`, `Num.nonnegative`, `Num.positive`, `Num.isFinite` and `Num.within(x, low, high)`, each a predicate too. A guard's subject is any term, a parameter included: over `d = param("d", int8)`, `Logic.when(Num.nonzero(d), (d) => Num.div(x, d), 0n)` delivers `0n` where `d` is bound to zero, under every plan.
+- **A domain's facts are exactly the ones its `proves` declares.** Compilation proves each from the predicate and refuses one the predicate does not imply. A fact the predicate implies but `proves` leaves out is no fact of its values: `Num.minScale(rate)` over `domain(rateKey, "Rate", numeric(7, 6), (x) => Logic.between(x, 0n, 1n))` is refused, naming `{ proves: ["finite"] }` to add. A parameter of a domain has its declared facts, its binding checking every value, so `Num.div(x, Type.base(param("d", Divisor)))` needs no guard.
 - **A cast keeps the facts its conversion keeps**, beside those its target states. A cast into numeric of no typmod, `Type.cast(x, numeric)`, is `x::numeric`, the one conversion of a number into numeric, and its result is the computed numeric of the bound the value proves, never numeric's whole range. One that moves no value, an integer or money into an integer, numeric of no typmod or money, or numeric into numeric of no typmod, keeps every fact; one that rounds, a numeric or a float into an integer or money, any value into `numeric(p, s)` or a domain over one, or a float into numeric, keeps every fact but nonzero, since the rounding may reach zero; one into a float keeps none. So a divisor cast into a typmod is guarded again, even one already of that typmod: `Num.div(x, Type.cast(d, numeric(10, 2)))` is refused over a `d` proved nonzero, where `0.004` would round to zero. A cast into a domain adds the facts its `proves` declares.
 - **Magnitudes are proved by `Num.within`.** A narrowing's range or a power's is proved from `Num.within`'s bounds, or refused as `PartialOperation`: narrow an exact integer into an integer field with `Logic.when(Num.within(x, 0n, 1000000n), (x) => Type.cast(x, int4), 0)`.
 - **Exact and plain values share no type.** An exact value binds at a plain integer or money column, but a ChangeSet member stores one into a plain field only through that cast: a head that writes `Num.add(balance, amount)` into a `int8` field is a type error. An `exactInteger` or `exactMoney` field holds it as it is ([Tables and types](schema.md#tables-and-types)). Where PostgreSQL would widen the plain value implicitly, `Logic.cond`, `Logic.when`, `Logic.least` and `Logic.greatest` refuse an exact value beside a plain one of its family, in either order, naming the cast of the exact one into the plain one's type. A bare literal branch takes its conditional's type, an exact one's included, and is refused where it has more digits than that type holds, `MalformedDescription` naming the bound: beside `Num.add(a, b)` over two `int4` fields, an exact integer of 11 digits, `10n ** 11n` is refused naming 10^11, where compared with it, as any value of its family, it is admitted.
@@ -174,7 +174,7 @@ PostgreSQL's scalar operators, functions and casts are typed builders of terms, 
 - **`r.tokens(x)`** is a source a rule matches: the tokens of a whitespace-separated list, XML Schema's list lexical space, `x` collapsed and split at its spaces, `r.match(r.tokens(lexical), { at, token })`. Each `token` is a run of the characters `x`'s language holds but tab, LF, CR and space, text within `x`'s byte bound, so a token of a bounded text is bounded and a token of a text of XML's characters is a text of them, which a cast into a QTI identifier's type admits under a guard of its bytes; a token of any text is a run of no tab, LF, CR or space. `at` is its place among them from 0, a natural, which keys the tokens of one `x`: a derived relation of the tokens of a keyed row is keyed by the row's key and `at`, and by the row's key alone where a literal fixes `at`, so a stored one of tokens of no byte bound holds a key a B-tree entry holds. A series' element keys its rows so too; a declared function's rows (`Fn.rows`) are keyed by their whole heading. A text of whitespace alone has none. `x` is a text term of the rule's scope: a variable, a parameter or a constant, bound as a call's argument is, or a term computed from them where the match stands, as a series' end is. PostgreSQL computes the tokens where the match stands, `unnest(string_to_array(<x collapsed>, ' ')) WITH ORDINALITY`, once for each binding of the matches before it, so a list an import would store token by token, with a family and a fold to prove its split, is a derived relation instead: `derived("Idref", query(S).rule((r) => r.match(Attribute, { …, lexical }).match(r.tokens(lexical), { at, token }).find({ …, at, token })))`, its split true by definition. A rule over such a relation is judged whole where it is unit-local ([Rules over queries](schema.md#rules-over-queries)), reading the tokens of the units a transaction wrote alone; no probe reads a token back to the row that holds it, so one that is not unit-local is refused as `UnsupportedLawFamily`.
 - **`r.split(x, separator)`** is a source a rule matches: the pieces of `x` between the occurrences of `separator`, a JavaScript string of one Unicode scalar value but U+0000, the split's own constant, `r.match(r.split(path, "/"), { at, piece })`. n occurrences give n + 1 pieces, the empty ones kept, so `"a//b"` is `a`, an empty piece and `b`, and the empty text is one empty piece, as JavaScript's `String.prototype.split` reads it: `x` is always its pieces joined by the separator. Each `piece` is a stretch of the characters `x`'s language holds but the separator, text within `x`'s byte bound, so a piece of a bounded text casts into a type that excludes the separator; `at` is its place from 0, a natural, which keys the pieces of one `x` as a token's place does. A whitespace-separated list is `r.tokens`, whose runs of whitespace are one separator and whose empty list has no token. PostgreSQL computes the pieces where the match stands, `string_to_table(<separator> || x, <separator>) WITH ORDINALITY`, its first piece, the one before the separator written ahead of `x`, dropped.
 - **`r.rest(x, prefix)`** is a source a rule matches: one row, `rest`, the code points of `x` past `prefix`'s, where `x` starts with `prefix`, and none where it does not, so a match of it keeps only the bindings whose `x` has the prefix and `r.not(r.rest(x, prefix), {})` keeps the others. The text and the prefix are each a text term of the rule's scope, as a token split's text is, a computed one among them: the variable after an item ref's identifier and its period is `r.match(r.rest(reference, Text.concat(scope, ".")), { rest: variable })`. The rest is a stretch of `x`'s characters within its byte bound, and its row is keyed by what keys `x` and the prefix. PostgreSQL computes it where the match stands, `substring(x, char_length(prefix) + 1)` where `starts_with(x, prefix)`. The empty prefix is a prefix of every text, its rest the text itself; a text is a prefix of itself, its rest the empty text.
-- **`r.splitLast(x, separator)`** is a source a rule matches: one row, `before`, the code points of `x` before the last occurrence of `separator`, and `after`, those after it, where `x` holds the separator, and none where it does not, so a match of it keeps only the bindings whose `x` holds it and `r.not(r.splitLast(x, separator), {})` keeps the others. `x` is always `before`, the separator and `after` joined, `after` holds no separator, and either may be empty, a separator at either end of `x`. The separator is a JavaScript string of one Unicode scalar value but U+0000, the split's own constant, as `r.split`'s is, and its occurrences are code points: a scalar value's UTF-8 never occurs inside another character's, so `é` and a character beyond the BMP split as a comma does. `before` is a stretch of `x`'s characters, the separator among them, and `after` a stretch of them but the separator, each within `x`'s byte bound, so the text after a bounded text's last separator keys a stored relation and casts into a type that excludes the separator; its row is keyed by what keys `x`. The last piece of a text is the text after the last separator of the text with one written ahead of it, a computed text, and a path's extension as Node's `path.posix.extname` reads it, without its dot, is the text after the last dot of its last segment, where neither side of that dot is empty: `r.match(r.splitLast(Text.concat(Type.literal(Slash, "/"), path), "/"), { after: segment }).match(r.splitLast(segment, "."), { before: stem, after: extension }).where(r.ne(stem, ""), r.ne(extension, ""))`, `Slash` being `str.regex("^/$")`, so `photo.JPG` is `JPG`, `..foo` `foo` and `a.b.c` `c`, and `.bashrc`, `a/.svg` and `a.` have none. PostgreSQL computes it where the match stands, `left(x, -k)` and `right(x, k - 1)` for `k` the place of the separator in `reverse(x)` (`strpos`), where `k > 0`: one pass of each over `x`.
+- **`r.splitLast(x, separator)`** is a source a rule matches: one row, `before`, the code points of `x` before the last occurrence of `separator`, and `after`, those after it, where `x` holds the separator, and none where it does not, so a match of it keeps only the bindings whose `x` holds it and `r.not(r.splitLast(x, separator), {})` keeps the others. `x` is always `before`, the separator and `after` joined, `after` holds no separator, and either may be empty, a separator at either end of `x`. The separator is a JavaScript string of one Unicode scalar value but U+0000, the split's own constant, as `r.split`'s is, and its occurrences are code points: a scalar value's UTF-8 never occurs inside another character's, so `é` and a character beyond the BMP split as a comma does. `before` is a stretch of `x`'s characters, the separator among them, and `after` a stretch of them but the separator, each within `x`'s byte bound, so the text after a bounded text's last separator keys a stored relation and casts into a type that excludes the separator; its row is keyed by what keys `x`. The last piece of a text is the text after the last separator of the text with one written ahead of it, a computed text, and a path's extension as Node's `path.posix.extname` reads it, without its dot, is the text after the last dot of its last segment, where neither side of that dot is empty: `r.match(r.splitLast(Text.concat(Type.literal(Slash, "/"), path), "/"), { after: segment }).match(r.splitLast(segment, "."), { before: stem, after: extension }).where(Logic.ne(stem, ""), Logic.ne(extension, ""))`, `Slash` being `str.regex("^/$")`, so `photo.JPG` is `JPG`, `..foo` `foo` and `a.b.c` `c`, and `.bashrc`, `a/.svg` and `a.` have none. PostgreSQL computes it where the match stands, `left(x, -k)` and `right(x, k - 1)` for `k` the place of the separator in `reverse(x)` (`strpos`), where `k > 0`: one pass of each over `x`.
 - **`r.srcset(x)`** is a source a rule matches: the image candidates of a `srcset` attribute `x` as the HTML Standard's "parse a srcset attribute" reads them (§4.8.4.3.10), `r.match(r.srcset(srcset), { at, lead, url, descriptor })`, each candidate at its place from 0: `lead`, the ASCII whitespace (tab, LF, form feed, CR, space) and commas before it; `url`, a run of no whitespace with its trailing commas given back to the next lead, so it starts and ends with no comma; and `descriptor`, every character after the url to the first comma outside parentheses or the end of `x`, a `(` opening parentheses that the first `)` after it closes, with no nesting, and empty where the url ended with a comma. A text of whitespace and commas alone has none. **`r.srcsetTrail(x)`** is its one row, `trail`, the whitespace and commas after the last candidate, all of `x` where it has none, so each candidate's `lead`, `url` and `descriptor` in order, then `trail`, are `x`. The descriptors are kept as written, never parsed into widths and densities. Each piece is typed in its language over `x`'s characters within `x`'s byte bound, so a url casts into a type of no whitespace whose ends are no comma; the candidates are keyed by what keys `x` and `at`, the trail by what keys `x`. PostgreSQL computes both where the match stands from one regular expression of a candidate, `regexp_matches(x, candidate, 'g') WITH ORDINALITY` for the candidates and `regexp_replace(x, candidate, '', 'g')` for the trail: one pass each over `x`.
 - **`r.decodedPath(x)`** is a source a rule matches: one row, `path`, the path the percent-encoded URI path `x` spells (RFC 3986 §2.1 and §2.5), each `%HH` its octet and every other character its own UTF-8, the octets read as UTF-8, so `my%20sign.png` and `%C3%A9` decode to `my sign.png` and `é`; and none where `x` spells no path: a `%` that begins no `%HH` (`a%zz`, a `%` at the end), escaped octets that are no well-formed UTF-8 (`%FF`, a lone `%C3`, an overlong `%C0%80` or `%E0%80%80`, a surrogate `%ED%A0%80`, past U+10FFFF, or a lead and its continuations with a literal between them), an escape of U+0000, which no text holds, or of `/` (`a%2Fb`), which would join two segments, and a segment of dots alone with one written `%2E`, which would decode to a dot segment `x` does not hold. Every other character stands as written, a literal `/`, `.` or `..` among them, so decode a path after its dot segments are removed. `r.not(r.decodedPath(x), {})` keeps the texts that spell none. The path is any text within `x`'s byte bound, and its row is keyed by what keys `x`. PostgreSQL computes it where the match stands by a function of grizzle's library, which reads `x` once between its `%`s by window functions, no regular expression, at any length.
 - **`r.resolvedWithin(base, reference)`** is a source a rule matches: one row, `target`, `reference` resolved against `base` as `Text.resolveReference` resolves it (RFC 3986 §5.2.2, strict, then §5.3's recomposition), where no `..` segment of the path its resolution walks climbs past that path's root, and none where one does, so a hierarchy rooted at the base holds no target of it: from a package's document `package:///items/i.xml`, `../a.png` resolves to `package:///a.png` and `../../a.png` to none, an href above the package root, which `r.not(r.resolvedWithin(base, reference), {})` keeps. A reference of no path keeps its base's path unwalked, within it. Only a literal `.` or `..` is a dot segment, as the strict resolver reads one; RFC 3986 §6.2.2.2 reads `%2E` as `.`, so a package importer that does replaces `%2E` and `%2e` in the reference with `.` first (`Text.replace`), resolves, then decodes the target's path (`r.decodedPath`). The target is any text within both texts' bytes and a merge's `/`, which a query holds only where their patterns bound that within the most bytes one varlena holds, as for `Text.resolveReference`; its row is keyed by what keys the base and the reference. PostgreSQL computes it by a function of grizzle's library, the resolution's walk counting each `..` that finds no segment to remove, by window functions over the path's segments, no regular expression.
@@ -305,9 +305,9 @@ export const nearMissed = g
 		const { id, catalog, embedding } = g.v(Lesson, "lesson")
 		const missed = g.v(Missed, "missed")
 		return r
-			.match(Missed, { id: r.param("missed", Missed.fields.id), embedding: missed.embedding })
+			.match(Missed, { id: param("missed", Missed.fields.id), embedding: missed.embedding })
 			.match(Lesson, { id, catalog, embedding })
-			.where(r.eq(catalog, r.param("catalog", Lesson.fields.catalog)))
+			.where(Logic.eq(catalog, param("catalog", Lesson.fields.catalog)))
 			.find({ lesson: id, distance: g.Distance.cosine(embedding, missed.embedding) })
 	})
 	.approximateNearest({ by: "distance", take: 20 })
@@ -316,7 +316,7 @@ export const nearMissed = g
 export const seenBy = g.query(Tutor).rule((r) => {
 	const { lesson } = g.v(Seen, "seen")
 	return r
-		.match(Seen, { learner: r.param("learner", Seen.fields.learner), lesson })
+		.match(Seen, { learner: param("learner", Seen.fields.learner), lesson })
 		.find({ lesson })
 })
 
@@ -357,14 +357,14 @@ export const searchUnits = g
 	.query(Course)
 	.rule((r) => {
 		const { id, subject, grade, search } = g.v(Unit, "unit")
-		const q = g.Search.websearch(r.param("q", SearchText))
+		const q = g.Search.websearch(param("q", SearchText))
 		return r
 			.match(Unit, { id, subject, grade, search })
 			.where(
-				r.and([
+				Logic.and([
 					g.Search.matches(search, q),
-					r.eq(subject, r.param("subject", Unit.fields.subject)),
-					r.le(grade, r.param("grade", Unit.fields.grade))
+					Logic.eq(subject, param("subject", Unit.fields.subject)),
+					Logic.le(grade, param("grade", Unit.fields.grade))
 				])
 			)
 			.find({ unit: id, rank: g.Search.rank(search, q) })
@@ -394,14 +394,14 @@ export const nearUnits = g
 		return r
 			.match(Unit, { id, subject, grade, embedding })
 			.where(
-				r.and([
-					r.eq(subject, r.param("subject", Unit.fields.subject)),
-					r.le(grade, r.param("grade", Unit.fields.grade))
+				Logic.and([
+					Logic.eq(subject, param("subject", Unit.fields.subject)),
+					Logic.le(grade, param("grade", Unit.fields.grade))
 				])
 			)
 			.find({
 				unit: id,
-				distance: g.Distance.cosine(embedding, r.param("vector", Unit.fields.embedding))
+				distance: g.Distance.cosine(embedding, param("vector", Unit.fields.embedding))
 			})
 	})
 	.approximateNearest({ by: "distance", take: 20 })
@@ -411,9 +411,9 @@ export const unitPlaces = g
 	.query(Course)
 	.rule((r) => {
 		const near = nearUnits.bind({
-			subject: r.param("subject", Unit.fields.subject),
-			grade: r.param("grade", Unit.fields.grade),
-			vector: r.param("vector", Unit.fields.embedding)
+			subject: param("subject", Unit.fields.subject),
+			grade: param("grade", Unit.fields.grade),
+			vector: param("vector", Unit.fields.embedding)
 		})
 		const x = g.v(near, "x")
 		const y = g.v(near, "y")
@@ -421,25 +421,25 @@ export const unitPlaces = g
 			.match(near, { unit: x.unit, distance: x.distance })
 			.match(near, { unit: y.unit, distance: y.distance })
 			.where(
-				r.or([
-					r.lt(y.distance, x.distance),
-					r.and([r.eq(y.distance, x.distance), r.le(y.unit, x.unit)])
+				Logic.or([
+					Logic.lt(y.distance, x.distance),
+					Logic.and([Logic.eq(y.distance, x.distance), Logic.le(y.unit, x.unit)])
 				])
 			)
 			.find({ arm: "nearest", unit: x.unit, place: r.count() })
 	})
 	.rule((r) => {
 		const text = searchUnits.bind({
-			subject: r.param("subject", Unit.fields.subject),
-			grade: r.param("grade", Unit.fields.grade),
-			q: r.param("q", SearchText)
+			subject: param("subject", Unit.fields.subject),
+			grade: param("grade", Unit.fields.grade),
+			q: param("q", SearchText)
 		})
 		const x = g.v(text, "x")
 		const y = g.v(text, "y")
 		return r
 			.match(text, { unit: x.unit, rank: x.rank })
 			.match(text, { unit: y.unit, rank: y.rank })
-			.where(r.or([r.gt(y.rank, x.rank), r.and([r.eq(y.rank, x.rank), r.le(y.unit, x.unit)])]))
+			.where(Logic.or([Logic.gt(y.rank, x.rank), Logic.and([Logic.eq(y.rank, x.rank), Logic.le(y.unit, x.unit)])]))
 			.find({ arm: "text", unit: x.unit, place: r.count() })
 	})
 
@@ -448,10 +448,10 @@ export const hybridUnits = g
 	.query(Course)
 	.rule((r) => {
 		const places = unitPlaces.bind({
-			subject: r.param("subject", Unit.fields.subject),
-			grade: r.param("grade", Unit.fields.grade),
-			vector: r.param("vector", Unit.fields.embedding),
-			q: r.param("q", SearchText)
+			subject: param("subject", Unit.fields.subject),
+			grade: param("grade", Unit.fields.grade),
+			vector: param("vector", Unit.fields.embedding),
+			q: param("q", SearchText)
 		})
 		const { arm, unit, place } = g.v(places, "place")
 		return r.match(places, { arm, unit, place }).find({
@@ -566,7 +566,7 @@ export const ranBefore = g.query(Usage).rule((r) => {
 	const { id, at } = g.v(Call, "call")
 	return r
 		.match(Call, { id, at })
-		.where(r.le(at, r.param("now", Millis)))
+		.where(Logic.le(at, param("now", Millis)))
 		.find({ id, at })
 })
 
@@ -655,7 +655,7 @@ export const Branches = g.schema("Branches", [BranchZone, Branch], [])
 /** Each branch's minute of its local day and weekday at the database's instant. */
 export const branchClock = g.query(Branches).rule((r) => {
 	const { id, zone, opens } = g.v(Branch, "branch")
-	const wall = g.Time.wall(r.param("now", Millis), zone)
+	const wall = g.Time.wall(param("now", Millis), zone)
 	const intoDay = g.Num.mod(g.Num.add(g.Num.mod(wall, 86_400_000n), 86_400_000n), 86_400_000n)
 	const day = g.Num.div(g.Num.sub(wall, intoDay), 86_400_000n)
 	return r.match(Branch, { id, zone, opens }).find({
@@ -832,7 +832,7 @@ export const publish = g.ChangeSet.empty(Blog).put(
 		const { org, slug, author, title, body } = g.v(Post, "post")
 		return r
 			.match(Post, { org, slug, author, title, body, status: "Draft" })
-			.where(r.eq(org, r.param("org", ClerkOrg)), r.eq(slug, r.param("slug", Slug)))
+			.where(Logic.eq(org, param("org", ClerkOrg)), Logic.eq(slug, param("slug", Slug)))
 			.find({ org, slug, author, title, body, status: Status.handle("Published") })
 	})
 )
@@ -845,7 +845,7 @@ export const purge = g.ChangeSet.empty(Blog)
 			const { org, post, author, at, body } = g.v(Comment, "comment")
 			return r
 				.match(Comment, { org, post, author, at, body })
-				.where(r.eq(author, r.param("author", ClerkUser)))
+				.where(Logic.eq(author, param("author", ClerkUser)))
 				.find({ org, post, author, at, body })
 		})
 	)
@@ -906,20 +906,20 @@ const near = g
 	.query(Attendance)
 	.rule((r) =>
 		r.find({
-			child: r.param("child", LearnerId),
-			stage: r.param("stage", StageKey),
-			start: g.Type.cast(g.Type.base(r.param("now", Reading)), Moment, momentKey),
-			end: g.Type.cast(g.Num.add(g.Type.base(r.param("now", Reading)), 1n), Moment, momentKey)
+			child: param("child", LearnerId),
+			stage: param("stage", StageKey),
+			start: g.Type.cast(g.Type.base(param("now", Reading)), Moment, momentKey),
+			end: g.Type.cast(g.Num.add(g.Type.base(param("now", Reading)), 1n), Moment, momentKey)
 		})
 	)
 	.rule((r) => {
 		const { child, stage, during } = g.v(Presence, "window")
-		const now = g.Type.base(r.param("now", Reading))
+		const now = g.Type.base(param("now", Reading))
 		return r
 			.match(Presence, { child, stage, during })
 			.where(
-				r.eq(child, r.param("child", LearnerId)),
-				r.eq(stage, r.param("stage", StageKey)),
+				Logic.eq(child, param("child", LearnerId)),
+				Logic.eq(stage, param("stage", StageKey)),
 				g.Logic.gt(g.Num.add(g.Type.base(g.Range.upper(during)), 3_000_000n), now),
 				g.Logic.lt(g.Type.base(g.Range.lower(during)), g.Num.add(now, 3_000_001n))
 			)
@@ -930,9 +930,9 @@ const near = g
 const hull = g.query(Attendance).rule((r) => {
 	const { child, stage, start, end } = g.v(near, "near")
 	const bound = near.bind({
-		child: r.param("child", LearnerId),
-		stage: r.param("stage", StageKey),
-		now: r.param("now", Reading)
+		child: param("child", LearnerId),
+		stage: param("stage", StageKey),
+		now: param("now", Reading)
 	})
 	return r
 		.match(bound, { child, stage, start, end })
@@ -944,9 +944,9 @@ export const beacon = g.ChangeSet.empty(Attendance).put(
 	g.query(Attendance).rule((r) => {
 		const { child, stage, start, end } = g.v(hull, "hull")
 		const bound = hull.bind({
-			child: r.param("child", LearnerId),
-			stage: r.param("stage", StageKey),
-			now: r.param("now", Reading)
+			child: param("child", LearnerId),
+			stage: param("stage", StageKey),
+			now: param("now", Reading)
 		})
 		return r
 			.match(bound, { child, stage, start, end })
@@ -1045,14 +1045,14 @@ export const signIn = g.ChangeSet.empty(Auth)
 		g
 			.query(Auth)
 			.rule((r) =>
-				r.find({ user: r.param("user", UserId), method: r.param("method", SignIn.fields.method) })
+				r.find({ user: param("user", UserId), method: param("method", SignIn.fields.method) })
 			)
 	)
 	.insert(
 		Visit,
 		g
 			.query(Auth)
-			.rule((r) => r.find({ token: r.param("token", Token), user: r.param("user", UserId) }))
+			.rule((r) => r.find({ token: param("token", Token), user: param("user", UserId) }))
 	)
 ```
 

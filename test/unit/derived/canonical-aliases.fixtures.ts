@@ -26,6 +26,7 @@ import {
 import { Array as Arr, Order, Record as Rec } from "effect"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { mutable, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -155,7 +156,7 @@ const installed = (
 				queryOver(top).rule((r: RuleValue) => {
 					const vars = varsOver(d, `r${at}`)
 					const bindings = Rec.fromEntries(
-						Arr.map(heading, (f) => [f, bound.has(f) ? r.param(f, int8) : vars[f]] as const)
+						Arr.map(heading, (f) => [f, bound.has(f) ? param(f, int8) : vars[f]] as const)
 					)
 					const head = Rec.fromEntries(
 						Arr.flatMap(heading, (f) => (bound.has(f) ? [] : [[f, vars[f]] as const]))

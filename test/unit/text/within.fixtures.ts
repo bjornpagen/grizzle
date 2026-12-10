@@ -19,7 +19,7 @@ import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/t
 import { Array as Arr, Option } from "effect"
 import { Type } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { type Judgment, languageIncludes } from "#compiler/scalar/regex/inclusion.ts"
@@ -298,7 +298,7 @@ export const castCompiles = (c: CastCase): boolean => {
 	const read = query(Casts).rule((r) => {
 		const { x } = v(castHolders[c.from], "held")
 		return r
-			.match(castHolders[c.from], { n: r.param("n", int8), x })
+			.match(castHolders[c.from], { n: param("n", int8), x })
 			.find({ cast: Type.cast(x, castTypes[c.to]) })
 	})
 	return compileTemplate(read, undefined, testCompile).ok

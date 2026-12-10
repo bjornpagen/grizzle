@@ -3,6 +3,7 @@
  * (test/support/agreement/schemas.ts), its prelude (test/support/prelude.ts): the program reads that namespace through
  * this module alone.
  */
+export { Logic, Text } from "#compiler/public/compute.ts"
 export {
 	check,
 	closed,

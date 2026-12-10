@@ -29,7 +29,7 @@ import { admittedIdentifier, notificationText } from "#compiler/plan/runtime.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	closed,
@@ -186,7 +186,10 @@ const topOf = (openness: Openness, name: string) => {
 		"Placed",
 		query(base).rule((r) => {
 			const { shelf, doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { shelf, doc, at, v: x }).where(r.ge(x, 0)).find({ shelf, doc, at, v: x })
+			return r
+				.match(Doc, { shelf, doc, at, v: x })
+				.where(Logic.ge(x, 0))
+				.find({ shelf, doc, at, v: x })
 		})
 	)
 	/** Each link of a target at least 0, by its document and place: a selection of Link's rows, so no copy of them
@@ -196,7 +199,7 @@ const topOf = (openness: Openness, name: string) => {
 		"Unshelved",
 		query(base).rule((r) => {
 			const { shelf, doc, at, to } = v(Link, "l")
-			return r.match(Link, { shelf, doc, at, to }).where(r.ge(to, 0)).find({ doc, at, to })
+			return r.match(Link, { shelf, doc, at, to }).where(Logic.ge(to, 0)).find({ doc, at, to })
 		})
 	)
 	const Counted = derived(
@@ -257,7 +260,10 @@ const topOf = (openness: Openness, name: string) => {
 		"Linked",
 		query(base).rule((r) => {
 			const { shelf, doc, at, to } = v(Link, "l")
-			return r.match(Link, { shelf, doc, at, to }).where(r.ge(to, 0)).find({ shelf, doc, at, to })
+			return r
+				.match(Link, { shelf, doc, at, to })
+				.where(Logic.ge(to, 0))
+				.find({ shelf, doc, at, to })
 		})
 	)
 	/**
@@ -269,7 +275,10 @@ const topOf = (openness: Openness, name: string) => {
 		"Targets",
 		query(base).rule((r) => {
 			const { shelf, doc, at, to } = v(Link, "l")
-			return r.match(Link, { shelf, doc, at, to }).where(r.ge(to, 0)).find({ shelf, doc, at, to })
+			return r
+				.match(Link, { shelf, doc, at, to })
+				.where(Logic.ge(to, 0))
+				.find({ shelf, doc, at, to })
 		})
 	)
 	/** The heavy weights, a derived relation over the closed Weight alone, stored frozen at the installation
@@ -278,7 +287,7 @@ const topOf = (openness: Openness, name: string) => {
 		"Heavy",
 		query(base).rule((r) => {
 			const { w } = v(Weight, "weight")
-			return r.match(Weight, { w }).where(r.ge(w, 2)).find({ w })
+			return r.match(Weight, { w }).where(Logic.ge(w, 2)).find({ w })
 		})
 	)
 	const lower = schema.extend(
@@ -302,7 +311,7 @@ const topOf = (openness: Openness, name: string) => {
 				.match(Placed, { shelf, doc, at: origin })
 				.match(Targets, { shelf, doc, at: l.at, to: origin })
 				.match(Placed, { shelf, doc, at: l.at })
-				.where(r.eq(origin, 0))
+				.where(Logic.eq(origin, 0))
 				.find({ shelf, doc, at: l.at })
 		})
 	)
@@ -311,7 +320,10 @@ const topOf = (openness: Openness, name: string) => {
 		"Dense",
 		query(lower).rule((r) => {
 			const { shelf, doc, places } = v(Counted, "c")
-			return r.match(Counted, { shelf, doc, places }).where(r.ge(places, 2n)).find({ shelf, doc })
+			return r
+				.match(Counted, { shelf, doc, places })
+				.where(Logic.ge(places, 2n))
+				.find({ shelf, doc })
 		})
 	)
 	/**
@@ -328,7 +340,7 @@ const topOf = (openness: Openness, name: string) => {
 			return r
 				.match(Doc, { shelf, doc, at })
 				.match(Weight, { w })
-				.where(r.ge(w, 2))
+				.where(Logic.ge(w, 2))
 				.find({ shelf, doc, at, w })
 		})
 	)
@@ -638,19 +650,19 @@ const watchedOf = (openness: Openness, name: string) => {
 	const programs: Record<string, unknown> = {
 		placedAt: query(top).rule((r) => {
 			const { at, v: x } = v(Placed, "p")
-			return r.match(Placed, { doc: r.param("doc", int4), at, v: x }).find({ at, v: x })
+			return r.match(Placed, { doc: param("doc", int4), at, v: x }).find({ at, v: x })
 		}),
 		placedOf: query(top).rule((r) => {
 			const { doc, at } = v(Placed, "p")
-			return r.match(Placed, { doc, at, v: r.param("v", int4) }).find({ doc, at })
+			return r.match(Placed, { doc, at, v: param("v", int4) }).find({ doc, at })
 		}),
 		countedAt: query(top).rule((r) => {
 			const { places } = v(Counted, "c")
-			return r.match(Counted, { doc: r.param("doc", int4), places }).find({ places })
+			return r.match(Counted, { doc: param("doc", int4), places }).find({ places })
 		}),
 		unlinkedAt: query(top).rule((r) => {
 			const { at } = v(Unlinked, "u")
-			return r.match(Unlinked, { doc: r.param("doc", int4), at }).find({ at })
+			return r.match(Unlinked, { doc: param("doc", int4), at }).find({ at })
 		})
 	}
 	return { top, world: fullWorld(top, programs, []) }
@@ -887,7 +899,10 @@ const lawfulOf = (openness: Openness, name: string) => {
 		"Placed",
 		query(base).rule((r) => {
 			const { shelf, doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { shelf, doc, at, v: x }).where(r.ge(x, 0)).find({ shelf, doc, at, v: x })
+			return r
+				.match(Doc, { shelf, doc, at, v: x })
+				.where(Logic.ge(x, 0))
+				.find({ shelf, doc, at, v: x })
 		})
 	)
 	const Counted = derived(

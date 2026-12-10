@@ -127,7 +127,7 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 			{
 				file: "packages/engine/src/program/records.ts",
 				original:
-					"keyNames.map((k) => r.eq(vars[k], r.param(k, ownerField(state.ownerFields, k))))",
+					'keyNames.map((k) => compare("eq")(vars[k], param(k, ownerField(state.ownerFields, k))))',
 				replacement: "[]",
 				why: "The read binds no owner, so at each owner it reads every stored row of the records, not the one row the query found there."
 			}

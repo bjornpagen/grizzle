@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { rowsTouched } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -73,7 +74,7 @@ const regionSchema = (judged: Judged) => {
 				[Base],
 				"WholeRegion_1",
 				[Stated],
-				[check("Natural_g", Stated, (s) => s.ge(s.g, 0))]
+				[check("Natural_g", Stated, (s) => Logic.ge(s.g, 0))]
 			)
 		}
 	}

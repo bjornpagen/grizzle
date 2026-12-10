@@ -5,7 +5,8 @@ import { constant, element, type Gen, shuffled, weighted } from "@bjornpagen/tes
 import { Array as Arr, Option, Order as Ord, Record as Rec } from "effect"
 import { Num } from "#compiler/public/compute.ts"
 import { Money, int8 } from "#compiler/public/fields.ts"
-import { param } from "#compiler/public/query.ts"
+import { param, param as queryParam } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -351,7 +352,7 @@ export const caseGen: Gen<DeleteWhereCase> = (source) => {
 /** Task's facts, its key a parameter `p`, described: a query member whose parameter a bound one of its name yields to. */
 const tasksAt = queryOver(Work).rule((r: RuleValue) => {
 	const { account, kind } = varsOver(Task, "task")
-	const id = r.param("p", Task.fields.id)
+	const id = queryParam("p", Task.fields.id)
 	return r.match(Task, { id, account, kind }).find({ id, account, kind })
 })
 
@@ -398,7 +399,8 @@ export const selectionQueryOf = (over: unknown, key: Key): QueryValue =>
 			Arr.flatMap(heading, (field) =>
 				Arr.map(
 					Arr.filter(key.fields, (s) => s.field === field),
-					(s) => r.eq(defined(vars[field], "a variable of the field"), valueOf(key.name, s))
+					(s) =>
+						logicValue.eq(defined(vars[field], "a variable of the field"), valueOf(key.name, s))
 				)
 			),
 			r.match(relation, row),

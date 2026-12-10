@@ -66,7 +66,7 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 		case "refusedBy":
 		case "db":
 			return [
-				`export const S${i} = schema("S${i}", [Item], [law(${e}, check("Pos", Item, (r) => r.gt(r.n, 0)))])`
+				`export const S${i} = schema("S${i}", [Item], [law(${e}, check("Pos", Item, (r) => Logic.gt(r.n, 0)))])`
 			]
 		case "contained":
 			return [

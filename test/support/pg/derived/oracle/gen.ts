@@ -14,6 +14,7 @@ import {
 } from "#compiler/public/fields.ts"
 import type { AnyRoster, AnyDerived, AnyRelation, AnySchema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -766,7 +767,7 @@ const runRule = (
 			predicates.push(itself)
 			continue
 		}
-		predicates.push(r[op](x.term, value))
+		predicates.push(logicValue[op](x.term, value))
 	}
 	let negation = false
 	if (sketch.not >= 0) {

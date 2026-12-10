@@ -7,8 +7,10 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { calledInput } from "#compiler/live/program.ts"
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { Agree, Cell } from "#test/support/agreement/schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -92,13 +94,13 @@ const valuesOf = (
 /** A shape's query over Cell: its source in the program, and its value through the builder's JavaScript view. */
 const queryOf = (shape: Shape): { readonly source: string; readonly value: () => unknown } => {
 	const plain = (field: "integer" | "boolean" | "uuid" | "text") => ({
-		source: `query(Agree).rule((r) => { const { id, ${field} } = v(Cell, "cell"); return r.match(Cell, { id, ${field} }).where(r.eq(${field}, r.param("p", Cell.fields.${field}))).find({ id }) })`,
+		source: `query(Agree).rule((r) => { const { id, ${field} } = v(Cell, "cell"); return r.match(Cell, { id, ${field} }).where(Logic.eq(${field}, param("p", Cell.fields.${field}))).find({ id }) })`,
 		value: () =>
 			queryOver(Agree).rule((r: RuleValue) => {
 				const cell = varsOver(Cell, "cell")
 				return r
 					.match(Cell, { id: cell["id"], [field]: cell[field] })
-					.where(r.eq(cell[field], r.param("p", Cell.fields[field])))
+					.where(logicValue.eq(cell[field], paramValue("p", Cell.fields[field])))
 					.find({ id: cell["id"] })
 			})
 	})

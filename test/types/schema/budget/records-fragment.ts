@@ -45,7 +45,7 @@ const scanOf = (i: number): string => `query(S).rule((r) => {
 	return r.match(N, { p: p.id, s, x }).find({ p: p.id, s, x })
 }).attach("row", (n) => query(S).rule((r) => {
 	const { w } = v(Dr, "dr${i}")
-	return r.match(Dr, { p: n.p, w }).where(r.eq(n.s, 0)).find({ p: n.p, w })
+	return r.match(Dr, { p: n.p, w }).where(Logic.eq(n.s, 0)).find({ p: n.p, w })
 }).attach("declaration", (d) => query(S).rule((r) => {
 	const { w } = v(Xd, "xd${i}")
 	return r.match(Xd, { p: d.p, w }).find({ p: d.p, w })
@@ -79,7 +79,7 @@ const scanOf = (i: number): string => `query(S).rule((r) => {
 const queryOf = (shape: FragmentShape, i: number): string => {
 	const root = `query(S).rule((r) => {
 	const { id, n } = v(P, "p${i}")
-	return r.match(P, { id, n }).where(r.eq(id, r.param("p", Id))).find({ id, n })
+	return r.match(P, { id, n }).where(Logic.eq(id, param("p", Id))).find({ id, n })
 })`
 	switch (shape) {
 		case "flat records":

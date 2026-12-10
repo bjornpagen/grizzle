@@ -185,7 +185,7 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		const { doc, x, g } = v(T1, "t")
 		return r
 			.match(T1, { doc, x, g })
-			.where(r.ge(x, changed("view") ? -5 : 0))
+			.where(Logic.ge(x, changed("view") ? -5 : 0))
 			.find({ doc, x, g })
 	})
 	const XsView = derived("XsView", xs)
@@ -208,11 +208,11 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		"rewrite_checks_1",
 		[Gs, Xs, Hs, Totals, Kepts, XsView],
 		[
-			check("Capped", Gs, (d) => d.le(d.g, 25)),
-			check("Plain", Xs, (d) => d.ge(d.x, 0)),
-			check("Unsigned", Hs, (d) => d.not(d.h)),
-			check("Bounded", Totals, (d) => d.le(d.total, 1000n)),
-			check("Kept", Kepts, (d) => d.le(d.kept, 1000n)),
+			check("Capped", Gs, (d) => Logic.le(d.g, 25)),
+			check("Plain", Xs, (d) => Logic.ge(d.x, 0)),
+			check("Unsigned", Hs, (d) => Logic.not(d.h)),
+			check("Bounded", Totals, (d) => Logic.le(d.total, 1000n)),
+			check("Kept", Kepts, (d) => Logic.le(d.kept, 1000n)),
 			contained(on(XsView, "g"), on(G, "g"))
 		]
 	)

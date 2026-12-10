@@ -304,14 +304,14 @@ export interface Negation {
 	readonly bindings: Arr.NonEmptyReadonlyArray<{ readonly field: ProgramField; readonly var: Var }>
 }
 
-/** r.between(left, low, high): low <= left <= high. */
+/** Logic.between(left, low, high): low <= left <= high. */
 export interface Between {
 	readonly left: Var
 	readonly low: Operand<never>
 	readonly high: Operand<never>
 }
 
-/** r.in(left, values): left equals one of the values; of no value, it holds of no row. */
+/** Logic.in(left, values): left equals one of the values; of no value, it holds of no row. */
 export interface InSet {
 	readonly left: Var
 	readonly values: ReadonlyArray<TypedLiteral>
@@ -334,8 +334,8 @@ export interface PointIn {
 }
 
 /**
- * r.and([...]) or r.or([...]) over comparisons: every one holds, or at least one does. Of no comparison, r.and([]) is
- * the constant true, which holds of every row, and r.or([]) the constant false, which holds of none.
+ * Logic.and([...]) or Logic.or([...]) over comparisons: every one holds, or at least one does. Of no comparison, Logic.and([]) is
+ * the constant true, which holds of every row, and Logic.or([]) the constant false, which holds of none.
  */
 export interface Connective {
 	readonly kind: "and" | "or"
@@ -464,7 +464,7 @@ export interface Rule<P> {
 
 /**
  * Whether a rule filters its bindings by anything but its matches: a comparison, a range, a set, an Allen atom, a
- * point membership or a connective, even r.and([]), which holds of every row. The delivery proofs read it where they read
+ * point membership or a connective, even Logic.and([]), which holds of every row. The delivery proofs read it where they read
  * "no comparison".
  */
 export const hasFilter = <P>(rule: Rule<P>): boolean =>
@@ -633,8 +633,8 @@ export type ProgramRead =
  *
  * Besides stored relations and the roster, a root rule's later matches may read a derived source: an earlier read's
  * query imported through Query.bind, an interior stage of the rule (r.interior), a relation-valued parameter
- * (r.relation) or an acyclic closure (query(S).recursive); a rule filters by comparisons, ranges (r.between), sets
- * (r.in), Allen relations (r.allen) and point memberships (r.pointIn); a head may hold scalar terms; and a query may
+ * (r.relation) or an acyclic closure (query(S).recursive); a rule filters by comparisons, ranges (Logic.between), sets
+ * (Logic.in), Allen relations (r.allen) and point memberships (r.pointIn); a head may hold scalar terms; and a query may
  * be named (Query.named).
  */
 export interface ProgramCase {

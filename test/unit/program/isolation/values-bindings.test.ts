@@ -207,9 +207,9 @@ const loginOf = (write: Write) => {
 	)
 	const stated = query(member).rule((r) =>
 		r.find({
-			no: r.param("no", natural),
-			doc: r.param("doc", int4),
-			author: r.param("author", Clerk)
+			no: queryParam("no", natural),
+			doc: queryParam("doc", int4),
+			author: queryParam("author", Clerk)
 		})
 	)
 	const act =

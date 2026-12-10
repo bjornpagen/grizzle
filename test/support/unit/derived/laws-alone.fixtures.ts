@@ -8,6 +8,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -114,7 +115,7 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 		heldName,
 		query(base).rule((r) => {
 			const { doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, at, v: x })
+			return r.match(Doc, { doc, at, v: x }).where(Logic.ge(x, 0)).find({ doc, at, v: x })
 		})
 	)
 	const held = schema.extend([base], "LawsAloneHeld", [Held], [])
@@ -122,10 +123,10 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 		"Over",
 		query(held).rule((r) => {
 			const { doc, at, v: x } = v(Held, "h")
-			return r.match(Held, { doc, at, v: x }).where(r.ge(x, 1)).find({ doc, at, v: x })
+			return r.match(Held, { doc, at, v: x }).where(Logic.ge(x, 1)).find({ doc, at, v: x })
 		})
 	)
-	const small = check("HeldSmall", Held, (h) => h.le(h.v, 100))
+	const small = check("HeldSmall", Held, (h) => Logic.le(h.v, 100))
 	switch (c.readers) {
 		case "none":
 			return schema.extend([held], "LawsAloneTop", [], [])
@@ -150,7 +151,7 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 				[held],
 				"LawsAloneTop",
 				[Over],
-				[small, check("OverSmall", Over, (o) => o.le(o.v, 50))]
+				[small, check("OverSmall", Over, (o) => Logic.le(o.v, 50))]
 			)
 		case "beside a lawless reader":
 			return schema.extend([held], "LawsAloneTop", [Over], [small])
@@ -159,7 +160,7 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 				[held],
 				"LawsAloneTop",
 				[Over],
-				[check("OverSmall", Over, (o) => o.le(o.v, 50))]
+				[check("OverSmall", Over, (o) => Logic.le(o.v, 50))]
 			)
 		case "a count under a check": {
 			const Counted = derived(
@@ -173,7 +174,7 @@ export const lawsAloneSchemaOf = (c: LawsAloneCase): FixtureSchema => {
 				[base],
 				"LawsAloneTop",
 				[Counted],
-				[check("CountedSmall", Counted, (h) => h.le(h.n, 100n))]
+				[check("CountedSmall", Counted, (h) => Logic.le(h.n, 100n))]
 			)
 		}
 	}

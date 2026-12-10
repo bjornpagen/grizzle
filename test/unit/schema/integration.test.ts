@@ -71,7 +71,10 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 											"short",
 											Account,
 											(r: Row) =>
-												Logic.and([Logic.le(Text.charLength(r.slug), bound), r.ne(r.kind, handle)]),
+												Logic.and([
+													Logic.le(Text.charLength(r.slug), bound),
+													Logic.ne(r.kind, handle)
+												]),
 											[]
 										)
 						succeeded(
@@ -135,7 +138,7 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 										[]
 									)
 								case "a handle off the roster":
-									return checkBuilder("bad", Account, (r: LooseRow) => r.eq(r.kind, "c"), [])
+									return checkBuilder("bad", Account, (r: LooseRow) => Logic.eq(r.kind, "c"), [])
 								case "two domains meeting": {
 									/** A domain's name is one literal by its type: the other identity is written here. */
 									const Pair = relation("Pair", { a: Cents, b: domain(otherKey, "Other", int8) }, [

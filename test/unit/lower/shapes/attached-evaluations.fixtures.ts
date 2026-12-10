@@ -2,9 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, type TermOf, v } from "#compiler/public/query.ts"
+import { param, query, type TermOf, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -32,8 +32,8 @@ const itemsOf = (j: bigint) =>
 	query(Attached).rule((r) => {
 		const { k, v: x } = v(Item, "item")
 		return r
-			.match(Item, { session: r.param("s", int4), k, v: x })
-			.where(r.ge(x, j))
+			.match(Item, { session: param("s", int4), k, v: x })
+			.where(Logic.ge(x, j))
 			.find({ k, v: x })
 	})
 
@@ -60,7 +60,7 @@ const sessions = query(Attached).rule((r) => {
 	const { s, n } = v(Session, "session")
 	return r
 		.match(Session, { s, n })
-		.where(r.eq(s, r.param("session", int4)))
+		.where(Logic.eq(s, param("session", int4)))
 		.find({ s, n })
 })
 

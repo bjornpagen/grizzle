@@ -2,8 +2,9 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, proportional } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -247,7 +248,7 @@ const programs = Object.freeze({
 			return r
 				.match(Stage, { id, body })
 				.match(Held, { id })
-				.where(r.eq(id, r.param("id", int4)))
+				.where(Logic.eq(id, param("id", int4)))
 				.find({ id, body })
 		})
 	),

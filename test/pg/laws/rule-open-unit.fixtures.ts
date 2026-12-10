@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -96,7 +97,7 @@ const schemaOf = (shape: Shape) => {
 					const { child, slot, score } = v(Presence, "p")
 					return r
 						.match(Presence, { child, slot, score })
-						.where(r.gt(score, 0), r.not(Seat, { child, slot, open: 1 }))
+						.where(Logic.gt(score, 0), r.not(Seat, { child, slot, open: 1 }))
 						.find({ child, score })
 				})
 			)
@@ -105,8 +106,8 @@ const schemaOf = (shape: Shape) => {
 				"OpenUnitOne_1",
 				[Over, Exposed],
 				[
-					check("Capped", Over, (o) => o.le(o.score, o.cap)),
-					check("Covered", Exposed, (e) => e.le(e.score, 0))
+					check("Capped", Over, (o) => Logic.le(o.score, o.cap)),
+					check("Covered", Exposed, (e) => Logic.le(e.score, 0))
 				]
 			)
 		}
@@ -122,12 +123,12 @@ const schemaOf = (shape: Shape) => {
 					contained(on(Presence, "child", "slot"), on(Bench, "pupil", "slot")),
 					contained(
 						on(
-							select(Presence, (p) => p.gt(p.score, 0)),
+							select(Presence, (p) => Logic.gt(p.score, 0)),
 							"child",
 							"slot"
 						),
 						on(
-							select(Bench, (s) => s.eq(s.open, 1)),
+							select(Bench, (s) => Logic.eq(s.open, 1)),
 							"pupil",
 							"slot"
 						)
@@ -149,7 +150,7 @@ const schemaOf = (shape: Shape) => {
 				[Base],
 				"OpenUnitTwo_1",
 				[Over],
-				[check("Capped", Over, (o) => o.le(o.score, o.cap))]
+				[check("Capped", Over, (o) => Logic.le(o.score, o.cap))]
 			)
 		}
 	}

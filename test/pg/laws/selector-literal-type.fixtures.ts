@@ -2,7 +2,7 @@
 
 import { constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Data, Formatter } from "effect"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { int4, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, select } from "#compiler/public/schema.ts"
@@ -72,56 +72,56 @@ const Selected = schema(
 		contained(
 			on(NumericOther, "id"),
 			on(
-				select(BNumeric, (b) => b.eq(b.x, Type.literal(numeric(10, 2), "1.25"))),
+				select(BNumeric, (b) => Logic.eq(b.x, Type.literal(numeric(10, 2), "1.25"))),
 				"id"
 			)
 		),
 		contained(
 			on(NumericOtherExact, "id"),
 			on(
-				select(BNumeric, (b) => b.eq(b.x, Type.literal(numeric(10, 2), "1.30"))),
+				select(BNumeric, (b) => Logic.eq(b.x, Type.literal(numeric(10, 2), "1.30"))),
 				"id"
 			)
 		),
 		contained(
 			on(NumericOwn, "id"),
 			on(
-				select(BNumeric, (b) => b.eq(b.x, Type.literal(BNumeric.fields.x, "1.3"))),
+				select(BNumeric, (b) => Logic.eq(b.x, Type.literal(BNumeric.fields.x, "1.3"))),
 				"id"
 			)
 		),
 		contained(
 			on(NumericBare, "id"),
 			on(
-				select(BNumeric, (b) => b.eq(b.x, "1.3")),
+				select(BNumeric, (b) => Logic.eq(b.x, "1.3")),
 				"id"
 			)
 		),
 		contained(
 			on(KeyedBare, "id"),
 			on(
-				select(BKeyed, (b) => b.eq(b.x, "1.3")),
+				select(BKeyed, (b) => Logic.eq(b.x, "1.3")),
 				"id"
 			)
 		),
 		contained(
 			on(KeyedOtherExact, "id"),
 			on(
-				select(BKeyed, (b) => b.eq(b.x, Type.literal(numeric(10, 2), "1.30"))),
+				select(BKeyed, (b) => Logic.eq(b.x, Type.literal(numeric(10, 2), "1.30"))),
 				"id"
 			)
 		),
 		contained(
 			on(TextOther, "id"),
 			on(
-				select(BText, (b) => b.eq(b.x, Type.literal(Longer, "abcdef"))),
+				select(BText, (b) => Logic.eq(b.x, Type.literal(Longer, "abcdef"))),
 				"id"
 			)
 		),
 		contained(
 			on(TextOtherExact, "id"),
 			on(
-				select(BText, (b) => b.eq(b.x, Type.literal(Longer, "abc"))),
+				select(BText, (b) => Logic.eq(b.x, Type.literal(Longer, "abc"))),
 				"id"
 			)
 		)

@@ -5,8 +5,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -78,7 +79,7 @@ const RunOut = derived(
 		return r
 			.match(Clock, { child, stage, part, banked })
 			.match(Budget, { child, stage, part, micros })
-			.where(r.le(micros, banked))
+			.where(Logic.le(micros, banked))
 			.find({ child, stage, part })
 	})
 )
@@ -93,33 +94,33 @@ const partsOf = (sittings: Sittings) =>
 	sittings === "named by the call's parameters"
 		? query(School)
 				.rule((r) => {
-					const child = r.param("child", int8)
-					const stage = r.param("stage", natural)
+					const child = param("child", int8)
+					const stage = param("stage", natural)
 					const { part } = v(Clock, "namedClock")
 					return r.match(Clock, { child, stage, part }).find({ child, stage, part })
 				})
 				.rule((r) => {
-					const child = r.param("child", int8)
-					const stage = r.param("stage", natural)
+					const child = param("child", int8)
+					const stage = param("stage", natural)
 					const { part } = v(Budget, "namedBudget")
 					return r.match(Budget, { child, stage, part }).find({ child, stage, part })
 				})
 		: query(School)
 				.rule((r) => {
 					const { child } = v(Account, "clockAccount")
-					const stage = r.param("stage", natural)
+					const stage = param("stage", natural)
 					const { part } = v(Clock, "learnedClock")
 					return r
-						.match(Account, { child, user: r.param("user", int8) })
+						.match(Account, { child, user: param("user", int8) })
 						.match(Clock, { child, stage, part })
 						.find({ child, stage, part })
 				})
 				.rule((r) => {
 					const { child } = v(Account, "budgetAccount")
-					const stage = r.param("stage", natural)
+					const stage = param("stage", natural)
 					const { part } = v(Budget, "learnedBudget")
 					return r
-						.match(Account, { child, user: r.param("user", int8) })
+						.match(Account, { child, user: param("user", int8) })
 						.match(Budget, { child, stage, part })
 						.find({ child, stage, part })
 				})

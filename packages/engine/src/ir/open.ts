@@ -1,3 +1,4 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type {
 	BindingsDesc,
@@ -53,10 +54,13 @@ export interface ParentRef {
 	readonly column: string
 }
 
-/** An interior stage: the rule callback that describes it, and its id in that rule. */
+/**
+ * An interior stage: the rule callback that describes it, and its arms. Its id is the rule's to give where the rule
+ * spells it (query/build/rule.ts finishRule), so a stage no clause of the rule reads is in no Description.
+ */
 export interface InteriorRef {
 	readonly owner: BuilderScope
-	readonly id: string
+	readonly arms: NonEmptyReadonlyArray<RuleDesc>
 }
 
 /**
@@ -95,8 +99,11 @@ export type OpenMatch = MatchDesc<Located, Open>
 
 export type OpenHead = HeadTermDesc<Located, Open>
 
-/** A rule's clauses as the rule builder records them, before find spells them. */
-export type OpenRule = RuleDesc<Located, Open>
+/**
+ * A rule's clauses as the rule builder records them, before find spells them: its variables and its interior stages
+ * are what the spelling finds its clauses read (query/build/rule.ts finishRule), so it holds neither.
+ */
+export type OpenRule = Omit<RuleDesc<Located, Open>, "vars" | "interiors">
 
 /** A literal: the expression that holds no reference, so it is both a Description's and an open one. */
 export type LiteralExpr = Extract<ExprDesc, { readonly kind: "literal" }>

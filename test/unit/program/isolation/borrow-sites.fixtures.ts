@@ -14,7 +14,7 @@ import {
 } from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	contained,
 	context,
@@ -107,9 +107,9 @@ const sittingValue = (session: (typeof SESSIONS)[number]) => {
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
 		query(learner).rule((r) => {
-			const child = r.param("child", int4)
-			const stage = r.param("stage", int4)
-			const path = r.param("path", int4)
+			const child = param("child", int4)
+			const stage = param("stage", int4)
+			const path = param("path", int4)
 			const { package: pkg } = v(l.TestSession, "s")
 			return r
 				.match(l.TestSession, { child, stage, package: pkg })
@@ -166,8 +166,8 @@ const currentValue = () => {
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
 		query(learner).rule((r) => {
-			const child = r.param("child", int4)
-			const path = r.param("path", int4)
+			const child = param("child", int4)
+			const path = param("path", int4)
 			const { stage } = v(l.Current, "c")
 			const { package: pkg } = v(l.TestSession, "s")
 			return r
@@ -224,13 +224,13 @@ const anySessionValue = () => {
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
 		query(learner).rule((r) => {
-			const child = r.param("child", int4)
-			const path = r.param("path", int4)
+			const child = param("child", int4)
+			const path = param("path", int4)
 			const { package: pkg } = v(l.TestSession, "s")
 			return r
 				.match(l.TestSession, { child, package: pkg })
 				.match(l.Node, { package: pkg, path })
-				.find({ child, stage: r.param("stage", int4), path })
+				.find({ child, stage: param("stage", int4), path })
 		})
 	)
 	return login(Sitting, "app", [author, enrolment, learner], {
@@ -270,13 +270,13 @@ const buddyValue = () => {
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
 		query(learner).rule((r) => {
-			const child = r.param("child", int4)
+			const child = param("child", int4)
 			const { buddy } = v(l.Buddy, "b")
 			const { score } = v(l.Score, "s")
 			return r
 				.match(l.Buddy, { child, buddy })
 				.match(l.Score, { child: buddy, score })
-				.find({ child, stage: score, path: r.param("path", int4) })
+				.find({ child, stage: score, path: param("path", int4) })
 		})
 	)
 	return login(Pairs, "app", [enrolment, learner], {
@@ -325,7 +325,7 @@ const grantValue = () => {
 				.match(Session, { sub })
 				.match(p.Account, { clerk: sub, person })
 				.match(p.Grant, { person, program: "assign" })
-				.find({ number: r.param("number", natural), origin: r.param("origin", natural) })
+				.find({ number: param("number", natural), origin: param("origin", natural) })
 		})
 	)
 	return login(Probe, "probe_app", [admin, plain], {

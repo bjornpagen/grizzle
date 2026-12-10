@@ -29,7 +29,7 @@ import {
 	int8,
 	numeric
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Sha256 } from "#compiler/scalar/values/sha256.ts"
@@ -60,7 +60,7 @@ const Value = variant(
 		absent: {},
 		none: {}
 	},
-	{ point: (a) => a.le(a.x, a.y) }
+	{ point: (a) => Logic.le(a.x, a.y) }
 )
 
 /** A value of the variant: its tagged union. */
@@ -150,7 +150,7 @@ const Reply = variant(
 		word: { text: Word, tally: Tally },
 		silent: {}
 	},
-	{ range: (a) => a.le(a.least, a.greatest) }
+	{ range: (a) => Logic.le(a.least, a.greatest) }
 )
 
 /** A reply's value: its tagged union. */
@@ -232,17 +232,17 @@ const programs = Object.freeze({
 			})
 		})
 	}),
-	/** The cells whose value is a parameter's (r.eq over the variant). */
+	/** The cells whose value is a parameter's (Logic.eq over the variant). */
 	equalTo: query(Variants).rule((r) => {
 		const { id, value } = v(Cell, "c")
 		return r
 			.match(Cell, { id, value })
-			.where(r.eq(value, r.param("value", Value)))
+			.where(Logic.eq(value, param("value", Value)))
 			.find({ id })
 	}),
 	/** A point made of a parameter and a literal (Value.make). */
 	made: query(Variants).rule((r) =>
-		r.find({ value: Value.make("point", { x: r.param("x", int4), y: 70 }) })
+		r.find({ value: Value.make("point", { x: param("x", int4), y: 70 }) })
 	),
 	/** Each name cell's text, its arm's field read as a column (Value.arm): no row of a cell of another arm. */
 	named: query(Variants).rule((r) => {
@@ -276,11 +276,11 @@ const programs = Object.freeze({
 	}),
 	/** The image of a wide integer made of a parameter (Wide.digest), as PostgreSQL computes it. */
 	wideImage: query(Variants).rule((r) =>
-		r.find({ image: Wide.digest(Wide.make("n", { value: r.param("x", numeric(825, 0)) })) })
+		r.find({ image: Wide.digest(Wide.make("n", { value: param("x", numeric(825, 0)) })) })
 	),
 	/** The image of a narrow integer made of a parameter (Narrow.digest), as PostgreSQL computes it. */
 	narrowImage: query(Variants).rule((r) =>
-		r.find({ image: Narrow.digest(Narrow.make("n", { value: r.param("x", numeric(30, 0)) })) })
+		r.find({ image: Narrow.digest(Narrow.make("n", { value: param("x", numeric(30, 0)) })) })
 	),
 	/**
 	 * No literal: qti-pie's noWalkLiterals (packages/ledger/src/grade.ts at 3ab19845), an empty relation of two texts, a
@@ -288,7 +288,7 @@ const programs = Object.freeze({
 	 * holding a variant column: the lowering stands it on two placeholder rows under WHERE false (lower/conservative/closed).
 	 */
 	noLiterals: query(Variants).rule((r) =>
-		r.where(r.or([])).find({
+		r.where(Logic.or([])).find({
 			package: Type.literal(Name, ""),
 			path: Type.literal(Name, ""),
 			start: Type.literal(natural, 0n),
@@ -296,18 +296,22 @@ const programs = Object.freeze({
 		})
 	),
 	/** No value of Some, whose first arm in its roster's order, count, holds a bigint. */
-	noSomes: query(Variants).rule((r) => r.where(r.or([])).find({ value: Some.make("none", {}) })),
+	noSomes: query(Variants).rule((r) =>
+		r.where(Logic.or([])).find({ value: Some.make("none", {}) })
+	),
 	/** No value of Picked, whose one arm's field is a closed id of a subset that code 0, absent's, is outside. */
 	noPicks: query(Variants).rule((r) =>
-		r.where(r.or([])).find({ value: Picked.make("flag", { mark: "count" }) })
+		r.where(Logic.or([])).find({ value: Picked.make("flag", { mark: "count" }) })
 	),
 	/** No value of Wide, whose one arm holds an integer of 825 digits. */
 	noWides: query(Variants).rule((r) =>
-		r.where(r.or([])).find({ value: Wide.make("n", { value: Type.literal(numeric(825, 0), 0n) }) })
+		r
+			.where(Logic.or([]))
+			.find({ value: Wide.make("n", { value: Type.literal(numeric(825, 0), 0n) }) })
 	),
 	/** No value of Reply, whose first arm, replied, holds a domain over a double, so its record holds its zero sign. */
 	noReplies: query(Variants).rule((r) =>
-		r.where(r.or([])).find({ value: Reply.make("silent", {}) })
+		r.where(Logic.or([])).find({ value: Reply.make("silent", {}) })
 	),
 	/**
 	 * The cells an insert of cells removed, read back: a side of a delta no statement makes, which the lowering reads as
@@ -323,7 +327,7 @@ const programs = Object.freeze({
 		),
 	/** The images of a ratio made of a parameter and of its negation: one exactly where the two are one value. */
 	negations: query(Variants).rule((r) => {
-		const x = r.param("x", float8)
+		const x = param("x", float8)
 		return r.find({
 			plain: Value.digest(Value.make("ratio", { value: x })),
 			negated: Value.digest(Value.make("ratio", { value: Num.neg(x) }))

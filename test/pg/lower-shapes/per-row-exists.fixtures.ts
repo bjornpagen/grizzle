@@ -7,6 +7,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -35,7 +36,7 @@ const Stored = schema("PerRowExists", [Box], [])
  * The boxes some pair of boxes lies below, the second box's key between the first's and theirs: the two boxes bind
  * their keys alone, which only the condition relating them to the outer box reads, so they are one existence test
  * (lower/optimize/existence), a semi-join whose right side is their product, tested for each outer box (serving's
- * token 3: `r.between(c.k, b.k, a.k)` beside a box read in order and taken first).
+ * token 3: `Logic.between(c.k, b.k, a.k)` beside a box read in order and taken first).
  */
 const below = query(Stored).rule((r) => {
 	const a = v(Box, "outer")
@@ -45,7 +46,7 @@ const below = query(Stored).rule((r) => {
 		.match(Box, { k: a.k })
 		.match(Box, { k: b.k })
 		.match(Box, { k: c.k })
-		.where(r.between(c.k, b.k, a.k))
+		.where(Logic.between(c.k, b.k, a.k))
 		.find({ k: a.k })
 })
 

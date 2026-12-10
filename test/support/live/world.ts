@@ -3,7 +3,7 @@ import { array, boolean, type Gen, int, uniqueKeys, weighted } from "@bjornpagen
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, counted, fin, on, relation, schema } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
@@ -472,7 +472,7 @@ export const liveWorld = (c: LiveCase, name: string) => {
 		const Item = items[place]
 		return query(base).rule((r) => {
 			const { id, o, val } = v(Item, "item")
-			return r.match(Item, { id, g: r.param("g", int4), o, val }).find({ id, o, val })
+			return r.match(Item, { id, g: param("g", int4), o, val }).find({ id, o, val })
 		})
 	}
 	const readOf = (read: WorldRead): unknown => {
@@ -490,7 +490,7 @@ export const liveWorld = (c: LiveCase, name: string) => {
 				const Item = items[read.relation]
 				return query(base).rule((r) => {
 					const { id } = v(Item, "item")
-					return r.match(Item, { id, g: r.param("g", int4) }).find({ rows: r.count() })
+					return r.match(Item, { id, g: param("g", int4) }).find({ rows: r.count() })
 				})
 			}
 			case "ordered":
@@ -503,7 +503,7 @@ export const liveWorld = (c: LiveCase, name: string) => {
 				const Left = items[read.relation]
 				const Right = items[read.other]
 				return query(base).rule((r) => {
-					const group = r.param("g", int4)
+					const group = param("g", int4)
 					const left = v(Left, "left")
 					const right = v(Right, "right")
 					return r
@@ -520,7 +520,7 @@ export const liveWorld = (c: LiveCase, name: string) => {
 			return r.match(Probe, { id }).find({ id })
 		}),
 		[probeAtMember]: query(base).rule((r) => {
-			const id = r.param("id", int4)
+			const id = param("id", int4)
 			return r.match(Probe, { id }).find({ id })
 		})
 	}

@@ -27,6 +27,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Result } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { select } from "#compiler/public/schema.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
@@ -56,7 +57,7 @@ const evaluated = (c: ReadsCase, schema: CopiesSchema): void => {
 		evaluate(R, admitted)
 		if (c.stored === "and a selection") {
 			evaluate(
-				select(R, (r) => r.ne(r.x, 0)),
+				select(R, (r) => Logic.ne(r.x, 0)),
 				admitted
 			)
 		}
@@ -66,7 +67,7 @@ const evaluated = (c: ReadsCase, schema: CopiesSchema): void => {
 		evaluate(D1, admitted)
 		if (c.copy === "and a selection") {
 			evaluate(
-				select(D1, (d) => d.ne(d.x, 0)),
+				select(D1, (d) => Logic.ne(d.x, 0)),
 				admitted
 			)
 		}

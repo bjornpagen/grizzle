@@ -30,6 +30,7 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import type { HolderSide, Lineage, StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { domain, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -116,7 +117,7 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 				"Held",
 				query(base).rule((r) => {
 					const { child, n } = v(Visit, "visit")
-					return r.match(Visit, { child, n }).where(r.ge(n, 0)).find({ child, n })
+					return r.match(Visit, { child, n }).where(Logic.ge(n, 0)).find({ child, n })
 				})
 			)
 		case "joined":
@@ -127,7 +128,7 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 					return r
 						.match(Visit, { child, n })
 						.match(Visit, { child, n: 0 })
-						.where(r.ge(n, 0))
+						.where(Logic.ge(n, 0))
 						.find({ child, n })
 				})
 			)
@@ -138,7 +139,7 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 					const { child, n } = v(Visit, "visit")
 					return r
 						.match(Visit, { child, n })
-						.where(r.ge(n, 0), r.not(Block, { child, n }))
+						.where(Logic.ge(n, 0), r.not(Block, { child, n }))
 						.find({ child, n })
 				})
 			)
@@ -149,7 +150,7 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 					const { child, n } = v(Visit, "visit")
 					return r
 						.match(Visit, { child, n })
-						.where(r.ge(n, 0), r.not(Block, { child }))
+						.where(Logic.ge(n, 0), r.not(Block, { child }))
 						.find({ child, n })
 				})
 			)
@@ -166,7 +167,7 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 				"Held",
 				query(base).rule((r) => {
 					const { child, n } = v(seen, "seen")
-					return r.match(seen, { child, n }).where(r.ge(n, 0)).find({ child, n })
+					return r.match(seen, { child, n }).where(Logic.ge(n, 0)).find({ child, n })
 				})
 			)
 	}

@@ -24,7 +24,7 @@ import {
 	int4,
 	numeric
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, fn, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -313,7 +313,7 @@ const exactArmOf = (name: string) => {
 			return r.match(Amounts, { id, amount }).find({ id, amount })
 		}),
 		amountOf: query(writer).rule((r) =>
-			r.find({ amount: Fn.call(amountOf, { x: r.param("x", numeric(10, 1)) }) })
+			r.find({ amount: Fn.call(amountOf, { x: param("x", numeric(10, 1)) }) })
 		)
 	}
 	const desk = login(app, "desk", [writer], {

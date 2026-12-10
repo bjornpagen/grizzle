@@ -30,6 +30,7 @@ import {
 	openedUnits
 } from "#test/support/laws/model.ts"
 
+import { Logic } from "#compiler/public/compute.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { UnitBase } from "#compiler/types/schema/statements.ts"
@@ -62,15 +63,15 @@ import { upTo } from "#test/support/up-to.ts"
  * - tagged arms: Run, its stage a tagged header over the boundary rosters of two to five handles, each handle's payload
  *   relation keyed by `key(on(Pay0, "run"))`: every handle armed, one unarmed, a payload relation two handles share,
  *   one armed of five. Each arm relation is one mirrors with the runs of its handle or handles,
- *   `mirrors(on(Pay0, "run"), on(select(Run, (r) => r.eq(r.stage, "s0")), "id"))`, `r.in` for a shared payload: its
+ *   `mirrors(on(Pay0, "run"), on(select(Run, (r) => Logic.eq(r.stage, "s0")), "id"))`, `Logic.in` for a shared payload: its
  *   two containments (fin.md §7), the arm relation's key in those runs, a foreign key into the parent's law column, and
  *   those runs in the arm, a foreign key from the parent's law column, deferred on the cycle; each roster with every relation immutable and with every one mutable, and two
  *   with a mutable arm beside an immutable parent and an immutable arm beside a mutable one;
- * - range coverage: Rota(site, during) keyed by a range key, and `contained(on([select(]Visit[, (v) => v.eq(v.billable,
- *   b))], "site", "during"), on([select(]Rota[, (r) => r.eq(r.open, o))], "site", "during"))`, at most one side
+ * - range coverage: Rota(site, during) keyed by a range key, and `contained(on([select(]Visit[, (v) => Logic.eq(v.billable,
+ *   b))], "site", "during"), on([select(]Rota[, (r) => Logic.eq(r.open, o))], "site", "during"))`, at most one side
  *   selected: a PERIOD foreign key for every visit into every rota fact, from a selected visit's range law column, or
  *   into the range law column of the rota facts a selector picks, which their own range key
- *   `key(on(select(Rota, (r) => r.eq(r.open, o)), "site", "during"))` keys apart, each met by fragments of adjacent rota
+ *   `key(on(select(Rota, (r) => Logic.eq(r.open, o)), "site", "during"))` keys apart, each met by fragments of adjacent rota
  *   ranges, and Visit's candidate range key `key(on(Visit, "site", "during"))` beside its id; and the same coverage into
  *   Roster(shift, crew, place) keyed by (place, shift), `on(Roster, "place", "shift")`, whose fields are named apart
  *   from the source's and declared in another heading order, so the law pairs the sides' fields by their positions in
@@ -270,7 +271,9 @@ const drawnRuns = (p: RunsParams) => {
 			arm: mirrors(
 				on(value, "run"),
 				on(
-					select(Run, (r) => (more.length === 0 ? r.eq(r.stage, only) : r.in(r.stage, named))),
+					select(Run, (r) =>
+						more.length === 0 ? Logic.eq(r.stage, only) : Logic.in(r.stage, named)
+					),
 					"id"
 				)
 			)
@@ -505,9 +508,10 @@ export interface VisitsParams {
 
 /** The visits a `billable` value selects, and the rota and roster facts an `open` value selects. */
 const billableVisits = (billable: boolean) =>
-	select(Visit, (v) => (billable ? v.billable : v.not(v.billable)))
-const openRota = (open: boolean) => select(Rota, (r) => (open ? r.open : r.not(r.open)))
-const openRoster = (open: boolean) => select(ShiftRoster, (r) => (open ? r.open : r.not(r.open)))
+	select(Visit, (v) => (billable ? v.billable : Logic.not(v.billable)))
+const openRota = (open: boolean) => select(Rota, (r) => (open ? r.open : Logic.not(r.open)))
+const openRoster = (open: boolean) =>
+	select(ShiftRoster, (r) => (open ? r.open : Logic.not(r.open)))
 
 /** The source side of the coverage: every visit, or the visits a selector picks. */
 const visitSide = (p: VisitsParams) =>
@@ -799,7 +803,7 @@ export interface QueueParams {
 /** The work items standing at `h`, whose arm rows' items are exactly theirs. */
 const standingAt = (h: (typeof standings)[number]) =>
 	on(
-		select(Work, (w) => w.eq(w.standing, h)),
+		select(Work, (w) => Logic.eq(w.standing, h)),
 		"item"
 	)
 
@@ -934,7 +938,7 @@ export interface TimekeepingParams {
 
 /** The shifts the selector picks, which both laws read. */
 const approvedShifts = (p: TimekeepingParams) =>
-	select(Shift, (s) => (p.selector ? s.approved : s.not(s.approved)))
+	select(Shift, (s) => (p.selector ? s.approved : Logic.not(s.approved)))
 
 const shiftTimesheet = (p: TimekeepingParams) =>
 	contained(on(approvedShifts(p), "employee", "week"), on(Timesheet, "employee", "week"))
@@ -1068,7 +1072,7 @@ const TenantVoiding = relation("TenantVoiding", { tenant: int4, run: int4, reaso
 /** The runs at (tenant, id) standing at `h`, whose arm rows' (tenant, run) are exactly theirs. */
 const tenantRunsAt = (h: "paid" | "voided") =>
 	on(
-		select(TenantRun, (r) => r.eq(r.stage, h)),
+		select(TenantRun, (r) => Logic.eq(r.stage, h)),
 		"tenant",
 		"id"
 	)

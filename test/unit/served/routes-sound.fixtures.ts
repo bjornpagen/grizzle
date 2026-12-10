@@ -8,8 +8,10 @@ import type { Footprint } from "#compiler/logical/routes.ts"
 import { workloadQueryRead } from "#compiler/program/workload/compile.ts"
 import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { role, wholeEntriesOf } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -391,7 +393,7 @@ const seenWorkload = (c: ProgramCase, stored: Stored, field: ProgramField, shape
 		const fact = varsOver(entry, "fact")
 		const matched = r
 			.match(entry, shape === "facts" ? fact : Rec.filter(fact, (_, name) => keyed.has(name)))
-			.where(r.eq(fact[field.name], r.param(seenParam, read.fields[field.name])))
+			.where(logicValue.eq(fact[field.name], paramValue(seenParam, read.fields[field.name])))
 		return shape === "facts" ? matched.find(fact) : matched.find({ facts: r.count() })
 	})
 	return { built, w: workload(seer, { [programName]: program }) }

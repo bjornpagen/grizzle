@@ -33,8 +33,9 @@ import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { workload } from "#compiler/program/workload/value.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
@@ -79,7 +80,7 @@ const urgentTasks = query(Workload).rule((r) => {
 	const { id, priority } = v(Task, "task")
 	return r
 		.match(Task, { id, priority })
-		.where(r.ge(priority, r.param("min", int4)))
+		.where(Logic.ge(priority, param("min", int4)))
 		.find({ id, priority })
 })
 
@@ -87,7 +88,7 @@ const regionAccounts = query(Workload).rule((r) => {
 	const { id, region } = v(Account, "account")
 	return r
 		.match(Account, { id, region })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(Logic.eq(region, param("region", int4)))
 		.find({ id })
 })
 
@@ -95,7 +96,7 @@ const topOfAccount = query(Workload)
 	.rule((r) => {
 		const { id, priority } = v(Task, "task")
 		return r
-			.match(Task, { id, account: r.param("account", Task.fields.account), priority })
+			.match(Task, { id, account: param("account", Task.fields.account), priority })
 			.find({ id, priority })
 	})
 	.orderBy(["priority", "desc"], ["id", "asc"])
@@ -106,7 +107,7 @@ const tasksTitled = query(Workload).rule((r) => {
 	const { id, title } = v(Task, "task")
 	return r
 		.match(Task, { id, title })
-		.where(r.eq(title, r.param("title", Task.fields.title)))
+		.where(Logic.eq(title, param("title", Task.fields.title)))
 		.find({ id, title })
 })
 

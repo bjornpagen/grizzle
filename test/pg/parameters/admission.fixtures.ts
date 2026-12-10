@@ -4,8 +4,9 @@ import { codePoint, element, type Gen, oneOf, string, steeredAt } from "@bjornpa
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id, toId } from "#test/support/ids.ts"
@@ -64,7 +65,7 @@ const picked = ChangeSet.sequence(
 		Pick,
 		query(Admit).rule((r) => {
 			const { id } = v(Item, "item")
-			return r.match(Item, { shelf, id }).find({ item: id, code: r.param("p", Code) })
+			return r.match(Item, { shelf, id }).find({ item: id, code: param("p", Code) })
 		})
 	)
 )
@@ -94,7 +95,7 @@ const guarded = ChangeSet.sequence(
 		query(Admit).rule((r) => {
 			const named = r.relation("named", { item: Item.fields.id })
 			const { item } = v(named, "named")
-			return r.match(named, { item }).find({ item, code: r.param("p", Code) })
+			return r.match(named, { item }).find({ item, code: param("p", Code) })
 		})
 	)
 )
@@ -107,7 +108,7 @@ const stamped = ChangeSet.sequence(
 	freshTags,
 	ChangeSet.empty(Admit).insert(
 		Tag,
-		query(Admit).rule((r) => r.find({ id: stampId, code: r.param("p", Code) }))
+		query(Admit).rule((r) => r.find({ id: stampId, code: param("p", Code) }))
 	)
 )
 
@@ -123,7 +124,7 @@ const flagged = ChangeSet.sequence(
 		query(Admit).rule((r) => {
 			const named = r.relation("named", { id: Tag.fields.id })
 			const { id } = v(named, "named")
-			return r.match(named, { id }).find({ id, code: r.param("p", Code) })
+			return r.match(named, { id }).find({ id, code: param("p", Code) })
 		})
 	)
 )
@@ -137,8 +138,8 @@ const scanned = ChangeSet.empty(Admit).read("coded", () =>
 	query(Admit).rule((r) => {
 		const { id } = v(Item, "item")
 		return r
-			.match(Item, { id, code: r.param("p", Code) })
-			.where(r.or([]))
+			.match(Item, { id, code: param("p", Code) })
+			.where(Logic.or([]))
 			.find({ id })
 	})
 )

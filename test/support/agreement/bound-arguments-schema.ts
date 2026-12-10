@@ -1,5 +1,6 @@
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 
 /**
@@ -43,7 +44,7 @@ export const none = query(Bound).rule((r) => {
 /** The k of the items of s, a scalar parameter. */
 export const scalar = query(Bound).rule((r) => {
 	const { k } = v(Item, "item")
-	return r.match(Item, { s: r.param("s", int4), k }).find({ k })
+	return r.match(Item, { s: param("s", int4), k }).find({ k })
 })
 
 /** The k of the rows of rel, a relation parameter. */
@@ -56,7 +57,7 @@ export const relational = query(Bound).rule((r) => {
 /** none's rows, and a second arm of scalar's. */
 export const union = none.rule((r) => {
 	const { k } = v(Item, "item")
-	return r.match(Item, { s: r.param("s", int4), k }).find({ k })
+	return r.match(Item, { s: param("s", int4), k }).find({ k })
 })
 
 /** none's first n rows by k, n a parameter. */
@@ -70,7 +71,7 @@ export const attached = none.attach(
 			const { n } = v(Note, "note")
 			return r
 				.match(Note, { k: p.k, n })
-				.where(r.gt(n, r.param("m", int4)))
+				.where(Logic.gt(n, param("m", int4)))
 				.find({ n })
 		}),
 	"array"

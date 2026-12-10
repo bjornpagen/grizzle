@@ -11,7 +11,7 @@ import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -390,7 +390,7 @@ const ItemSessionOpen = derived(
 				.match(ItemSession, { child, n, package: p, item, stage })
 				.match(controls, { child, n, package: p, item, tries })
 				.where(
-					r.eq(tries, 0n),
+					Logic.eq(tries, 0n),
 					r.not(Item, { adaptive: true, package: p, item }),
 					r.not(TestEnd, { child, stage })
 				)
@@ -418,7 +418,7 @@ const ItemSessionOpen = derived(
 				.where(
 					r.not(Item, { adaptive: true, package: p, item }),
 					r.not(TestEnd, { child, stage }),
-					r.lt(Type.base(made), tries)
+					Logic.lt(Type.base(made), tries)
 				)
 				.find({ child, n, package: p, item })
 		})
@@ -439,7 +439,7 @@ const SessionSnapshot = derived(
 				.match(testSnapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.where(
-					r.le(began, at),
+					Logic.le(began, at),
 					r.not(TestSuspension, { child, k, stage }),
 					r.not(TestEnd, { child, stage })
 				)
@@ -453,7 +453,7 @@ const SessionSnapshot = derived(
 				.match(testSnapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.match(TestSuspension, { at: suspended, child, k, stage })
-				.where(r.le(began, at), r.le(at, suspended))
+				.where(Logic.le(began, at), Logic.le(at, suspended))
 				.find({ at, began, child, k, n, package: p, item, stage })
 		})
 		.rule((r) => {
@@ -464,7 +464,7 @@ const SessionSnapshot = derived(
 				.match(testSnapshots, { at, child, n, package: p, item, stage })
 				.match(TestVisit, { at: began, child, k, stage })
 				.match(TestEnd, { at: end, child, k, stage })
-				.where(r.le(began, at), r.le(at, end))
+				.where(Logic.le(began, at), Logic.le(at, end))
 				.find({ at, began, child, k, n, package: p, item, stage })
 		})
 )

@@ -3,6 +3,7 @@
 import * as gCompile from "@bjornpagen/grizzle/compile"
 import { boolean, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, mutable, on, schema, unit } from "#compiler/public/schema.ts"
@@ -73,7 +74,7 @@ const compiledOf = (w: Written) => {
 	const ofRef = (at: number) =>
 		query(wide).rule((r) => {
 			const { ref, id } = v(deleted, "d")
-			return r.match(deleted, { ref, id }).where(r.eq(ref, at)).find({ ref, id })
+			return r.match(deleted, { ref, id }).where(Logic.eq(ref, at)).find({ ref, id })
 		})
 	const change = w.deletes ? inserts.delete(deleted, ofRef(2)).delete(deleted, ofRef(3)) : inserts
 	const compiled = succeeded(compileWrite(checking(wide), descOf(change), writeOver(artifacts)))

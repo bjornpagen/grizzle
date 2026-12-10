@@ -1,8 +1,9 @@
 /** What key-set-sources.test.ts reads: its schema, its box and the cores of a case's optimized statement. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { SelectCore } from "#compiler/sql/ast.ts"
 import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
@@ -80,7 +81,7 @@ const queryOf = (read: Read) => {
 				return r
 					.match(Account, { id, region })
 					.match(counts, { account: id, k })
-					.where(r.eq(region, r.param("region", int4)))
+					.where(Logic.eq(region, param("region", int4)))
 					.find({ id, k })
 			})
 		case "a fold read at the accounts a person holds":
@@ -90,7 +91,7 @@ const queryOf = (read: Read) => {
 				return r
 					.match(Holding, { account, person, since })
 					.match(counts, { account, k })
-					.where(r.eq(person, r.param("person", int4)))
+					.where(Logic.eq(person, param("person", int4)))
 					.find({ account, since, k })
 			})
 		case "a fold read at the accounts the person its match names holds":
@@ -98,7 +99,7 @@ const queryOf = (read: Read) => {
 				const { account, since } = v(Holding, "h")
 				const { k } = v(counts, "c")
 				return r
-					.match(Holding, { account, person: r.param("person", int4), since })
+					.match(Holding, { account, person: param("person", int4), since })
 					.match(counts, { account, k })
 					.find({ account, since, k })
 			})
@@ -109,7 +110,7 @@ const queryOf = (read: Read) => {
 				return r
 					.match(Grant, { account, person, since })
 					.match(counts, { account, k })
-					.where(r.eq(person, r.param("person", int4)))
+					.where(Logic.eq(person, param("person", int4)))
 					.find({ account, since, k })
 			})
 		case "the transactions of a region's accounts":
@@ -119,7 +120,7 @@ const queryOf = (read: Read) => {
 				return r
 					.match(Tx, { account, n, amount })
 					.match(Account, { id: account, region })
-					.where(r.eq(region, r.param("region", int4)))
+					.where(Logic.eq(region, param("region", int4)))
 					.find({ account, n, amount })
 			})
 		case "the transactions of the accounts granted to a person":
@@ -129,7 +130,7 @@ const queryOf = (read: Read) => {
 				return r
 					.match(Tx, { account, n, amount })
 					.match(Grant, { account, person, since })
-					.where(r.eq(person, r.param("person", int4)))
+					.where(Logic.eq(person, param("person", int4)))
 					.find({ account, n, amount })
 			})
 	}

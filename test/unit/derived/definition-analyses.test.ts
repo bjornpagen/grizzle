@@ -29,6 +29,7 @@ import { Effect } from "effect"
 import { login } from "#compiler/program/workload/login.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { ownLogin } from "#compiler/schema/own.ts"
@@ -79,7 +80,7 @@ const atLeast = (top: unknown, j: bigint) =>
 		const t = varsOver(top, "top")
 		return r
 			.match(top, { session: t["session"], k: t["k"], v: t["v"] })
-			.where(r.ge(t["v"], j))
+			.where(logicValue.ge(t["v"], j))
 			.find({ session: t["session"], k: t["k"], v: t["v"] })
 	})
 

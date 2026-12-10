@@ -29,7 +29,9 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
 import { int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { contained, key, mutable, on, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
@@ -671,27 +673,27 @@ export const built = (s: ShapeSketch, name: string) => {
 						bindings[f] = value
 					} else {
 						bindings[f] = vars[f]
-						equalities.push(r.eq(vars[f], value))
+						equalities.push(logicValue.eq(vars[f], value))
 					}
 				}
 				for (const f of readHeading(s, read)) {
 					if (f === "doc" && bindsDoc(s, read)) {
-						bind(f, read.via === "owner" ? held["doc"] : r.param("doc", int8))
+						bind(f, read.via === "owner" ? held["doc"] : param("doc", int8))
 					} else if (f === "k0" && keyed) {
-						bind(f, r.param("k0", int8))
+						bind(f, param("k0", int8))
 					} else {
 						bindings[f] = vars[f]
 						head[f] = vars[f]
 					}
 				}
 				const owned =
-					read.via === "owner" ? r.match(owner, { id: r.param("id", int8), doc: held["doc"] }) : r
+					read.via === "owner" ? r.match(owner, { id: param("id", int8), doc: held["doc"] }) : r
 				const matched = owned.match(relation, bindings)
 				const [first, ...rest] = equalities
 				const filtered =
 					first === undefined
 						? matched
-						: matched.where(rest.length === 0 ? first : r.and(equalities))
+						: matched.where(rest.length === 0 ? first : logicValue.and(equalities))
 				return filtered.find(Rec.isEmptyRecord(head) ? { doc: bindings["doc"] } : head)
 			})
 		] as const
@@ -723,8 +725,8 @@ export const built = (s: ShapeSketch, name: string) => {
 		held: queryOver(top).rule((r: RuleValue) => {
 			const m = varsOver(member(0), "first")
 			return r
-				.match(member(0), { doc: r.param("doc", int8), k0: m["k0"], v0: m["v0"] })
-				.find({ doc: r.param("doc", int8), k0: m["k0"], v0: m["v0"] })
+				.match(member(0), { doc: param("doc", int8), k0: m["k0"], v0: m["v0"] })
+				.find({ doc: param("doc", int8), k0: m["k0"], v0: m["v0"] })
 		})
 	})
 	const content = Option.match(sightings, {
@@ -735,7 +737,7 @@ export const built = (s: ShapeSketch, name: string) => {
 				queryOver(top).rule((r: RuleValue) => {
 					const v = varsOver(l, "l")
 					return r
-						.match(l, { doc: r.param("doc", int8), n: v["n"], items: v["items"] })
+						.match(l, { doc: param("doc", int8), n: v["n"], items: v["items"] })
 						.find({ n: v["n"], items: v["items"] })
 				})
 			] as const,

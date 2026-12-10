@@ -6,8 +6,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	derived,
@@ -105,7 +106,7 @@ const chainOf = (holding: Holding) => {
 		const { k, p, s, name, el, v: x } = v(Attr, "a")
 		const read = r.match(Attr, { k, p, s, name, el, v: x })
 		return (holding === "live" ? read.match(Glob, { el }) : read)
-			.where(r.and([r.eq(name, 7n), r.or([r.eq(el, 1n), r.eq(el, 2n)])]))
+			.where(Logic.and([Logic.eq(name, 7n), Logic.or([Logic.eq(el, 1n), Logic.eq(el, 2n)])]))
 			.find({ k, p, s, el, v: x })
 	})
 	const spelled = query(Base).rule((r) => {
@@ -166,9 +167,9 @@ const changeOf = (drawn: Drawn) => {
 			? query(Views).rule((r) => {
 					const called = r.relation("units", units)
 					const { k } = v(called, "founded")
-					return r.match(called, { k }).find({ k, p: r.param("p", int8), root: 3n })
+					return r.match(called, { k }).find({ k, p: param("p", int8), root: 3n })
 				})
-			: query(Views).rule((r) => r.find({ k: r.param("k", int8), p: r.param("p", int8), root: 3n }))
+			: query(Views).rule((r) => r.find({ k: param("k", int8), p: param("p", int8), root: 3n }))
 	/**
 	 * The marks of the call's units' refs, each its target's trait, by one rule, or by two, the second the trait of the
 	 * document of its own unit its `at` names: two readers of the traits.
@@ -190,7 +191,7 @@ const changeOf = (drawn: Drawn) => {
 			return rules === 1 ? one : one.rule(at("at"))
 		}
 		const at = (column: "target" | "at") => (r: Rule<typeof Views>) => {
-			const k = r.param("k", int8)
+			const k = param("k", int8)
 			const { a, at, target } = v(Ref, "ref")
 			const { t } = v(D, "trait")
 			return r
@@ -220,8 +221,8 @@ const changeOf = (drawn: Drawn) => {
 						.find({ k, a, t })
 				})
 			: query(Views).rule((r) => {
-					const k = r.param("k", int8)
-					const at = r.param("other", int8)
+					const k = param("k", int8)
+					const at = param("other", int8)
 					const { a, target } = v(Ref, "ref")
 					const { t } = v(D, "trait")
 					return r

@@ -5,9 +5,9 @@ import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr } from "effect"
 import { int8Max } from "#compiler/core/integers.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { exactInteger, exactMoney, generated, Money, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { check, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -29,7 +29,7 @@ const Doubled = relation("Doubled", { id: int4, count: exactInteger, total: exac
  * No doubled row's count is one: count + count, an exact integer the row check computes, is never 2, which every row the
  * doubling writes keeps (its count + count is 4 count) and a row of count 1 breaks.
  */
-const notOne = check("NotOne", Doubled, (d) => d.ne(Num.add(d.count, d.count), 2n))
+const notOne = check("NotOne", Doubled, (d) => Logic.ne(Num.add(d.count, d.count), 2n))
 
 /** Each id's rows one unit: ledger rows are put again at new values, so Ledger is mutable. */
 export const Exact = schema(
@@ -58,7 +58,7 @@ const programs = Object.freeze({
 		const { id, count, total } = v(Ledger, "l")
 		return r
 			.match(Ledger, { id, count, total })
-			.find({ id, count: Num.add(count, r.param("by", exactInteger)), total })
+			.find({ id, count: Num.add(count, param("by", exactInteger)), total })
 	}),
 	double: ChangeSet.empty(Exact).insert(
 		Doubled,
@@ -66,7 +66,7 @@ const programs = Object.freeze({
 			const { id, count, total } = v(Ledger, "l")
 			return r
 				.match(Ledger, { id, count, total })
-				.where(r.eq(id, r.param("id", int4)))
+				.where(Logic.eq(id, param("id", int4)))
 				.find({ id, count: Num.add(count, count), total: Num.add(total, total) })
 		})
 	),

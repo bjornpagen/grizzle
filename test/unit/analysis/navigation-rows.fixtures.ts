@@ -10,8 +10,9 @@ import { checkQuery } from "#compiler/check/index.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { InferredQuery, InferredRule } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -203,13 +204,13 @@ const sittingHeading = { child: int4, stage: int4 } as const
 const rowsOf = (rows: Rows) =>
 	rows === "the call's parameters"
 		? query(Settle).rule((r) =>
-				r.find({ child: r.param("child", int4), stage: r.param("stage", int4) })
+				r.find({ child: param("child", int4), stage: param("stage", int4) })
 			)
 		: query(Settle).rule((r) => {
 				const { child, stage } = v(Sitting, "sitting")
 				return r
 					.match(Sitting, { child, stage })
-					.where(r.eq(child, r.param("child", int4)))
+					.where(Logic.eq(child, param("child", int4)))
 					.find({ child, stage })
 			})
 
@@ -339,9 +340,7 @@ const relationParamsOf = (q: InferredQuery): ReadonlyArray<string> =>
 	q.stage.kind === "rules"
 		? Arr.dedupe(
 				Arr.flatMap(q.stage.arms, (arm) =>
-					Arr.flatMap(arm.matches, (m) =>
-						m.source.kind === "param" || m.source.kind === "paramOf" ? [m.source.name] : []
-					)
+					Arr.flatMap(arm.matches, (m) => (m.source.kind === "param" ? [m.source.name] : []))
 				)
 			)
 		: []
@@ -493,9 +492,9 @@ const attemptedByParameter = query(Settle).rule((r) => {
 	const { stage } = v(sittings, "sitting")
 	const { item } = v(attemptedAtOne, "a")
 	return r
-		.match(sittings, { child: r.param("child", int4), stage })
-		.match(attemptedAtOne, { child: r.param("child", int4), item })
-		.find({ child: r.param("child", int4), stage: item })
+		.match(sittings, { child: param("child", int4), stage })
+		.match(attemptedAtOne, { child: param("child", int4), item })
+		.find({ child: param("child", int4), stage: item })
 })
 
 const attemptedByEquated = query(Settle).rule((r) => {
@@ -503,9 +502,9 @@ const attemptedByEquated = query(Settle).rule((r) => {
 	const { stage } = v(sittings, "sitting")
 	const { child, item } = v(attemptedAtOne, "a")
 	return r
-		.match(sittings, { child: r.param("child", int4), stage })
+		.match(sittings, { child: param("child", int4), stage })
 		.match(attemptedAtOne, { child, item })
-		.where(r.eq(child, r.param("child", int4)))
+		.where(Logic.eq(child, param("child", int4)))
 		.find({ child, stage: item })
 })
 

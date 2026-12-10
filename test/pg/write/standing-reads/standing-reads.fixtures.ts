@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -145,11 +145,11 @@ export const changeOf = (b: Built): ChangeSetValue => {
 	const s = b.schema
 	const admitted = (r: RuleValue) =>
 		r.where(
-			r.not(b.Active, { user: r.param("user", int4), test: r.param("test", int4) }),
+			r.not(b.Active, { user: param("user", int4), test: param("test", int4) }),
 			r.not(b.ActiveSlot, {
-				user: r.param("user", int4),
-				subject: r.param("subject", int4),
-				gradeRank: r.param("grade", int4)
+				user: param("user", int4),
+				subject: param("subject", int4),
+				gradeRank: param("grade", int4)
 			})
 		)
 	return ChangeSet.empty(s)
@@ -157,11 +157,11 @@ export const changeOf = (b: Built): ChangeSetValue => {
 			Assignment,
 			queryOver(s).rule((r: RuleValue) =>
 				admitted(r).find({
-					child: r.param("child", int4),
-					number: r.param("number", int4),
-					user: r.param("user", int4),
-					test: r.param("test", int4),
-					subject: r.param("subject", int4)
+					child: param("child", int4),
+					number: param("number", int4),
+					user: param("user", int4),
+					test: param("test", int4),
+					subject: param("subject", int4)
 				})
 			)
 		)
@@ -169,9 +169,9 @@ export const changeOf = (b: Built): ChangeSetValue => {
 			Origin,
 			queryOver(s).rule((r: RuleValue) =>
 				admitted(r).find({
-					child: r.param("child", int4),
-					number: r.param("number", int4),
-					origin: r.param("origin", int4)
+					child: param("child", int4),
+					number: param("number", int4),
+					origin: param("origin", int4)
 				})
 			)
 		)

@@ -3,8 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -141,7 +142,7 @@ const readAloudOf = (s: Schema): QueryValue =>
 		.rule((r: RuleValue) => {
 			const { child, number, on } = varsOver(AssignmentReadAloud, "stamp")
 			return r
-				.match(AssignmentReadAloud, { user: r.param("user", int4), child, number, on })
+				.match(AssignmentReadAloud, { user: param("user", int4), child, number, on })
 				.find({ child, number, on })
 		})
 		.rule((r: RuleValue) => {
@@ -151,9 +152,9 @@ const readAloudOf = (s: Schema): QueryValue =>
 				.match(Assignment, { child, number, test })
 				.match(Test, { test, subject, gradeRank })
 				.where(
-					r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }),
-					r.eq(subject, 7),
-					r.le(gradeRank, 2)
+					r.not(AssignmentReadAloud, { user: param("user", int4), child, number }),
+					logicValue.eq(subject, 7),
+					logicValue.le(gradeRank, 2)
 				)
 				.find({ child, number, on: true })
 		})
@@ -166,8 +167,8 @@ const readAloudOf = (s: Schema): QueryValue =>
 				.match(Test, { test, subject })
 				.match(ReadAloudNeed, { person: child, on })
 				.where(
-					r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }),
-					r.ne(subject, 7)
+					r.not(AssignmentReadAloud, { user: param("user", int4), child, number }),
+					logicValue.ne(subject, 7)
 				)
 				.find({ child, number, on })
 		})
@@ -209,28 +210,31 @@ const dueOf = (b: Built, due: Due): QueryValue => {
 		const expired = r.match(Assignment, {
 			child,
 			number,
-			user: r.param("user", int4),
+			user: param("user", int4),
 			expiresAt
 		})
 		switch (due) {
 			case "through the open assignments":
 				return expired
 					.match(openOf(s), { child, number })
-					.where(r.le(expiresAt, r.param("now", int4)))
+					.where(logicValue.le(expiresAt, param("now", int4)))
 					.find({ child, number })
 			case "by negations of its own":
 				return expired
 					.where(
 						r.not(SittingEvent, { child, number }),
 						r.not(ExpiryHeld, { child, number }),
-						r.le(expiresAt, r.param("now", int4))
+						logicValue.le(expiresAt, param("now", int4))
 					)
 					.find({ child, number })
 			case "through metis's views":
 				return expired
 					.match(b.OpenView, { child, number })
 					.match(b.ValidView, { child, number })
-					.where(r.not(SittingEvent, { child, number }), r.le(expiresAt, r.param("now", int4)))
+					.where(
+						r.not(SittingEvent, { child, number }),
+						logicValue.le(expiresAt, param("now", int4))
+					)
 					.find({ child, number })
 		}
 	})
@@ -247,11 +251,11 @@ export const changeOf = (b: Built, due: Due): ChangeSetValue => {
 			AssignmentReadAloud,
 			queryOver(s).rule((r: RuleValue) => {
 				const d = dueOf(b, due).bind({
-					user: r.param("user", int4),
-					now: r.param("now", int4)
+					user: param("user", int4),
+					now: param("now", int4)
 				})
 				const { child, number } = varsOver(d, "due")
-				const readAloud = readAloudOf(s).bind({ user: r.param("user", int4) })
+				const readAloud = readAloudOf(s).bind({ user: param("user", int4) })
 				const { on } = varsOver(readAloud, "read")
 				const target = r.relation("target", targetHeading)
 				const { test } = varsOver(target, "target")
@@ -259,12 +263,12 @@ export const changeOf = (b: Built, due: Due): ChangeSetValue => {
 					.match(target, { test })
 					.match(d, { child, number })
 					.match(readAloud, { child, number, on })
-					.where(r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }))
-					.find({ user: r.param("user", int4), child, number, on })
+					.where(r.not(AssignmentReadAloud, { user: param("user", int4), child, number }))
+					.find({ user: param("user", int4), child, number, on })
 			})
 		)
 		.bind({
-			target: queryOver(s).rule((r: RuleValue) => r.find({ test: r.param("test", int4) }))
+			target: queryOver(s).rule((r: RuleValue) => r.find({ test: param("test", int4) }))
 		})
 }
 

@@ -13,7 +13,7 @@ import type { InferredQuery } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { Distance } from "#compiler/public/compute.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	Document,
@@ -58,11 +58,11 @@ const nearest = () =>
 			return r
 				.match(DocumentEmbedding, { document, revision, value })
 				.match(DocumentCurrent, { document, revision })
-				.match(Document, { id: document, account: r.param("account", Document.fields.account) })
+				.match(Document, { id: document, account: param("account", Document.fields.account) })
 				.find({
 					document,
 					revision,
-					distance: Distance.cosine(value, r.param("vector", DocumentEmbedding.fields.value))
+					distance: Distance.cosine(value, param("vector", DocumentEmbedding.fields.value))
 				})
 		})
 		.approximateNearest({ by: "distance", take: 20 })
@@ -95,8 +95,8 @@ const chainB = () =>
 const importingAlone = () =>
 	query(Search).rule((r) => {
 		const one = chainA().bind({
-			account: r.param("account", Document.fields.account),
-			vector: r.param("vector", DocumentEmbedding.fields.value)
+			account: param("account", Document.fields.account),
+			vector: param("vector", DocumentEmbedding.fields.value)
 		})
 		const { document, distance } = v(one, "one")
 		return r.match(one, { document, distance }).find({ document, distance })
@@ -106,8 +106,8 @@ const importingAlone = () =>
 const importingBeside = (beside: () => ReturnType<typeof chainA> | ReturnType<typeof chainB>) =>
 	query(Search).rule((r) => {
 		const at = {
-			account: r.param("account", Document.fields.account),
-			vector: r.param("vector", DocumentEmbedding.fields.value)
+			account: param("account", Document.fields.account),
+			vector: param("vector", DocumentEmbedding.fields.value)
 		}
 		const one = chainA().bind(at)
 		const two = beside().bind(at)

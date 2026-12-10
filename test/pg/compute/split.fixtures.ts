@@ -9,7 +9,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { regexField } from "#compiler/text/field.ts"
@@ -140,7 +140,7 @@ const programs = Object.freeze({
 	}),
 	restParam: query(Splits).rule((r) => {
 		const { id, text, prefix } = v(Prefixed, "p")
-		const after = r.rest(text, r.param("prefix", Drawn))
+		const after = r.rest(text, param("prefix", Drawn))
 		const { rest } = v(after, "r")
 		return r.match(Prefixed, { id, text, prefix }).match(after, { rest }).find({ id, rest })
 	}),

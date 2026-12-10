@@ -40,7 +40,7 @@ export {
 	vector
 } from "#compiler/public/fields.ts"
 export type { CalendarDate, Numeric, DomainOf, Uuid } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type { ParamsOf, ParamType } from "#compiler/public/query.ts"
 export type { ArraysOf, ReadsOf, WritesOf } from "#compiler/types/changeset/changeset.ts"
 export type { Invariant, Rostered } from "#compiler/types/core/phantom.ts"

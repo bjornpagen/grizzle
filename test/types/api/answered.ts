@@ -5,7 +5,7 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import { answeredMember } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	derived,
@@ -52,7 +52,7 @@ const accounts = query(Work).rule((r) => {
 const newest = accounts.orderBy(["id", "desc"])
 const since = query(Work).rule((r) => {
 	const { id } = v(Account, "account")
-	return r.match(Account, { id, at: r.param("now", int8) }).find({ id })
+	return r.match(Account, { id, at: param("now", int8) }).find({ id })
 })
 
 /** Each value a cell hands answered: its spelling in the program, and the value the run time builds of it. */
@@ -131,7 +131,7 @@ export const accounts = query(Work).rule((r) => {
 export const newest = accounts.orderBy(["id", "desc"])
 export const since = query(Work).rule((r) => {
 	const { id } = v(Account, "account")
-	return r.match(Account, { id, at: r.param("now", int8) }).find({ id })
+	return r.match(Account, { id, at: param("now", int8) }).find({ id })
 })
 `
 

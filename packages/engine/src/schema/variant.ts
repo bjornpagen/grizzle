@@ -57,7 +57,6 @@ import {
 import { ownValue } from "#compiler/schema/protocol.ts"
 import { armSource, casesTerm } from "#compiler/schema/record.ts"
 import { closedRosterOf, isSelfWritten } from "#compiler/schema/relation.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import type {
 	ArmFields,
 	ArmHandles,
@@ -225,8 +224,8 @@ const variantColumnOf = <A>(parts: VariantParts): Column<A> =>
 /**
  * `parts` with each check `checks` states (variant's fourth argument): a record of at most one predicate callback per
  * handle of an arm with a field, each given a row of that arm's fields of the variant's VALUE as terms, each carried by
- * its field's descriptor as readArms admitted it, beside the row helpers a row check compares them with
- * (schema/terms.ts rowHelpers), and recorded as the predicate it returns, a predicate over VALUE that reads that arm's
+ * its field's descriptor as readArms admitted it, and nothing else (a check compares them with Logic, as every
+ * predicate does), and recorded as the predicate it returns, a predicate over VALUE that reads that arm's
  * fields alone, which the variant's domain's CHECK holds under the arm's code (physical/ddl/variants.ts). The VALUE is
  * of the type of the variant's Description without checks, whose refusal the variant's own definition throws where no
  * check is stated (variantField). Its reading runs the caller's code at most once (core/host.ts hostRead), each callback
@@ -284,7 +283,7 @@ const armChecks = (parts: VariantParts, checks: unknown): VariantParts => {
 			if (callback === undefined) {
 				return arm
 			}
-			const row: Record<string, unknown> = { ...rowHelpers }
+			const row: Record<string, unknown> = {}
 			for (const [name, field] of Object.entries(arm.fields)) {
 				row[name] = armField(value, arm.handle, name, field)
 			}

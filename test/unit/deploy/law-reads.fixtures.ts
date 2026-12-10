@@ -5,6 +5,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -96,7 +97,7 @@ const schemaOf = (shape: Shape, unread: "pay" | "paid" | "none") => {
 			case "contained":
 				return contained(on(S, "doc", "ref"), on(D, "doc", "at"))
 			case "check":
-				return check("Positive", D, (d) => d.ge(d.b, 0))
+				return check("Positive", D, (d) => Logic.ge(d.b, 0))
 			case "key":
 				return key(on(D, "doc", "b"))
 		}

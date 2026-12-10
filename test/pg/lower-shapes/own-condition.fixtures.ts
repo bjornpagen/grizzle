@@ -8,8 +8,9 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { ALLEN } from "#compiler/allen/mask.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8, range } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -43,7 +44,7 @@ const rooms = query(Stored).rule((r) => {
 	return r
 		.match(Booking, { room: a.room, during: a.during })
 		.match(Booking, { during: b.during })
-		.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
+		.where(r.allen(b.during, ALLEN.intersects, param("window", Booking.fields.during)))
 		.find({ room: a.room })
 })
 
@@ -76,9 +77,9 @@ const chosen = query(Stored).rule((r) => {
 		.match(Booking, { room: a.room, during: a.during })
 		.match(Booking, { during: b.during })
 		.where(
-			r.or([
-				r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)),
-				r.eq(a.room, r.param("room", Booking.fields.room))
+			Logic.or([
+				r.allen(b.during, ALLEN.intersects, param("window", Booking.fields.during)),
+				Logic.eq(a.room, param("room", Booking.fields.room))
 			])
 		)
 		.find({ room: a.room })

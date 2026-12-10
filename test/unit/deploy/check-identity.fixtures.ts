@@ -190,11 +190,11 @@ const schemaOf = (shape: Shape, version: "first" | "second") => {
 		"check_identity_1",
 		[D1, D2, D3],
 		[
-			check("Positive", D1, (d) => d.ge(d.b, bound)),
-			check("Small", D2, (d) => d.le(d.b, 100)),
+			check("Positive", D1, (d) => Logic.ge(d.b, bound)),
+			check("Small", D2, (d) => Logic.le(d.b, 100)),
 			contained(on(TierNext, "next"), on(TierRank, "tier")),
 			check("Capped", D3, (d) =>
-				Logic.whenHolds(Cap.has(d.tier), () => d.le(d.b, Cap.at("cap", d.tier)), false)
+				Logic.whenHolds(Cap.has(d.tier), () => Logic.le(d.b, Cap.at("cap", d.tier)), false)
 			),
 			check("Listed", D3, (d) => Cap.has(d.tier)),
 			check("Covered", D3, (d) => Bit.subset(Bit.singleton(d.tier), Cap.row()))

@@ -6,6 +6,7 @@ import { Array as Arr } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -110,15 +111,15 @@ const schemaOf = (shape: Shape, spelling: ReadonlyArray<ReaderName>) => {
 	const laws = {
 		a: (at: number) => ({
 			contained: contained(on(readerAt("a", at), "x"), on(Da, "a")),
-			checked: check("NonnegativeA", Da, (d) => d.ge(d.a, 0))
+			checked: check("NonnegativeA", Da, (d) => Logic.ge(d.a, 0))
 		}),
 		b: (at: number) => ({
 			contained: contained(on(readerAt("b", at), "x"), on(Db, "b")),
-			checked: check("NonnegativeB", Db, (d) => d.ge(d.b, 0))
+			checked: check("NonnegativeB", Db, (d) => Logic.ge(d.b, 0))
 		}),
 		c: (at: number) => ({
 			contained: contained(on(readerAt("c", at), "x"), on(Dc, "c")),
-			checked: check("NonnegativeC", Dc, (d) => d.ge(d.c, 0))
+			checked: check("NonnegativeC", Dc, (d) => Logic.ge(d.c, 0))
 		})
 	}
 	const read = Arr.map(readFields.slice(0, shape.read), (f, at) => laws[f](at))

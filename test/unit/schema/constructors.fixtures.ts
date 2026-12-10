@@ -17,6 +17,8 @@ import { regex as arkregex } from "arkregex"
 import { Array as Arr, pipe, Record as Rec, String as Str } from "effect"
 import type { ExprDesc, LiteralDesc, TermDesc } from "#compiler/ir/desc.ts"
 import { natural, uuid } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { untypedTerm } from "#compiler/query/build/terms.ts"
@@ -657,7 +659,7 @@ export const Counted = relation("Counted", { id: Id, n: natural }, ["id"], [])
 
 /** Task's facts of one kind, as a JavaScript caller writes the callback. */
 export const ofKind = (handle: string) => (r: Row & { readonly kind: Row["id"] }) =>
-	r.eq(r.kind, handle)
+	logicValue.eq(r.kind, handle)
 
 /** The predicate a check records for `callback` over Task: what a selection over the same callback records. */
 export const predicateOf = (callback: unknown) => {
@@ -698,7 +700,9 @@ type CheckPredicate =
 			readonly kind: "literal"
 			readonly op: Op
 			readonly left: Operand
-			readonly value: number
+			/** A bigint opposite a typed sum, which Num.add types int8 (an int4 sum widened), as Logic types a literal at
+			 * the term it meets; a number opposite a field or an untyped sum. */
+			readonly value: number | bigint
 	  }
 	| { readonly kind: "length"; readonly op: Op; readonly n: number }
 	| { readonly kind: "and" | "or"; readonly args: Arr.NonEmptyReadonlyArray<CheckPredicate> }
@@ -766,7 +770,12 @@ const atomGen: Gen<CheckPredicate> = weighted([
 				left: source.draw(operandGen),
 				value: source.draw(int(-1000, 1000))
 			}),
-			(r): CheckPredicate => ({ kind: "literal", ...r })
+			(r): CheckPredicate => ({
+				kind: "literal",
+				op: r.op,
+				left: r.left,
+				value: r.left.kind === "sum" && r.left.typed ? BigInt(r.value) : r.value
+			})
 		)
 	],
 	[
@@ -829,16 +838,16 @@ const operandExpr = (o: Operand): ExprDesc =>
 export const built = (e: Row, p: CheckPredicate): unknown => {
 	switch (p.kind) {
 		case "fields":
-			return e[p.op](operandTerm(e, p.left), e[p.right])
+			return logicValue[p.op](operandTerm(e, p.left), e[p.right])
 		case "literal":
-			return e[p.op](operandTerm(e, p.left), p.value)
+			return logicValue[p.op](operandTerm(e, p.left), p.value)
 		case "length":
-			return e[p.op](e.charLength(e.label), p.n)
+			return logicValue[p.op](computeCore.charLength(e.label), p.n)
 		case "and":
 		case "or":
-			return e[p.kind](Arr.map(p.args, (a) => built(e, a)))
+			return logicValue[p.kind](Arr.map(p.args, (a) => built(e, a)))
 		case "not":
-			return e.not(built(e, p.arg))
+			return logicValue.not(built(e, p.arg))
 	}
 }
 
@@ -894,22 +903,22 @@ export const plantedConjunct = (e: Row, defect: CheckDefect): unknown => {
 	const sum = computeCore.add(e.limit, 1)
 	switch (defect) {
 		case "a fraction for an integer field":
-			return e.ge(e.limit, 1.5)
+			return logicValue.ge(e.limit, 1.5)
 		case "a bigint for an integer field":
-			return e.ge(e.limit, 1n)
+			return logicValue.ge(e.limit, 1n)
 		case "a parameter":
-			return e.ge(e.limit, { param: "x" })
+			return logicValue.ge(e.limit, param("x", rawPg.integer))
 		case "charLength of an integer field":
-			return e.le(e.charLength(e.limit), 3)
+			return logicValue.le(computeCore.charLength(e.limit), 3)
 		case "a look-alike term":
-			return e.le({ expr: sum.expr }, e.maximum)
+			return logicValue.le({ expr: sum.expr }, e.maximum)
 		case "a spread copy of a term":
-			return e.le({ ...sum }, e.maximum)
+			return logicValue.le({ ...sum }, e.maximum)
 		case "a symbol operand":
-			return e.lt(untypedTerm(sum.expr), Symbol("x"))
+			return logicValue.lt(untypedTerm(sum.expr), Symbol("x"))
 		case "none":
 		case "a callback returning no predicate":
-			return e.ge(e.limit, 0)
+			return logicValue.ge(e.limit, 0)
 	}
 }
 

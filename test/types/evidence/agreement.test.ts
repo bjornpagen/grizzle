@@ -39,7 +39,7 @@
  *
  * The clean space aims a case at each situation it requires (test/support/agreement/queries.ts evidenceAim), an
  * equality across refining types among them: two variables of Cents and natural, and a variable of either equated with
- * Type.base of a variable, metis's `r.eq(stage, Type.base(number))`, which the types and the engine both admit at the
+ * Type.base of a variable, metis's `Logic.eq(stage, Type.base(number))`, which the types and the engine both admit at the
  * carrier.
  *
  * The witnesses of the clean space reach every construct the evidence types reason about, and those of the faulted
@@ -204,7 +204,7 @@ export const evidence = agreement(
 					"const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)",
 				replacement:
 					"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.domain !== undefined && b.domain !== undefined",
-				why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
+				why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's Logic.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
 			}
 		]
 	},
@@ -408,7 +408,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.h.0.0.0.1.1.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.0.1.0.0.0.0.1.3.1.1.0.1.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.0.0.2.2.0.2.0.3.0.0.1.1.0.0.2.0.1.0.2.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.1.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.g.0.0.0.1.1.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.0.1.0.0.0.0.1.3.1.1.0.1.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.0.0.2.2.0.2.0.3.0.0.1.1.0.0.2.0.1.0.2.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.1.0"
 			),
 			reason:
 				"an approximate search over Item pinned by its key, Owned bound at a parameter, an interior stage equated to the item's n, which a parameter fixes, Slot and the Tones union: the semi-join rewrite's restoring projection held n under its class's other name, then constant propagation made it the parameter, a projection that computes a column, where the trace stopped (seed 0x80ae3f4d, found once the first projections passed)",
@@ -424,7 +424,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.e.18.0.1.0.1.1.1.0.0.1.0.0.0.3.0.0.3.1.0.0.0.3.0.0.1.0.0.0.1.1.3.0.0.3.3.1.1.3.0.0.0.0.0.0.0.0.2.3.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.3.0.2.0.0.0.1.0.2.1.0.1.0.0.1.0.1.1.0.0.0.1.2.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.0.1.0.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.d.18.0.1.0.1.1.1.0.0.1.0.0.0.3.0.0.3.1.0.0.0.3.0.0.1.0.0.0.1.1.3.0.0.3.3.1.1.3.0.0.0.0.0.0.0.0.2.3.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.3.0.2.0.0.0.1.0.2.1.0.1.0.0.1.0.1.1.0.0.0.1.2.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.0.1.0.0"
 			),
 			reason:
 				"Item matched at Rows, the relation input, bound at a parameter, beside Slot and the Tones union, under filters pinning the item's tone to two handles: the binding reads the level empty, WHERE false beside num_nonnulls of the placeholders its conditions read, which read the WHERE's value placeholders alone and left out the arrays of the input the EXISTS over Rows unnests, so two parameter slots stood in no text (census 9, seed 0x3c5fc926, case 63)",
@@ -451,12 +451,6 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 			original: "\treturn readableOrder(steps, new Set(steps.map((p) => p.part.alias)))\n",
 			replacement: "\treturn steps\n",
 			why: "The chain takes its steps in the key's order alone, as before: the kept union's owned items, ordered before the stage whose id their correlation reads, name that stage's alias before it is in scope, and the lowering breaks its statement audit; the property fails."
-		},
-		{
-			file: "packages/engine/src/query/build/rule.ts",
-			original: "!isPlainRecord(head)",
-			replacement: "isPlainRecord(head)",
-			why: "Operator mutant deee5fdd24 at packages/engine/src/query/build/rule.ts:470 in ruleValue: `!isPlainRecord(head)` becomes `isPlainRecord(head)`; the property fails (the census, lane TESTPOLICY2)."
 		},
 		{
 			file: "packages/engine/src/query/build/state.ts",

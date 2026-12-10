@@ -193,7 +193,7 @@ export const lawsOf = (s: ProgramSchema, built: BuiltSchema, level: LawLevel): L
 		built,
 		fresh(`${generatedSchemaName}Laws`, taken),
 		{ [kindName]: Kind, [holderName]: Holder, [counterName]: Counter, [viewName]: View },
-		level.check ? [check("BaseNotNegative", Counter, (x) => x.ge(x.base, 0))] : []
+		level.check ? [check("BaseNotNegative", Counter, (x) => Logic.ge(x.base, 0))] : []
 	)
 	return {
 		schema: value,

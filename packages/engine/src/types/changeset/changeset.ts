@@ -1284,7 +1284,7 @@ type CarrierAt<R, F> = "heading" extends keyof R
 	: never
 
 /**
- * What a selection equates a field of carrier C to: a parameter, a term of origin ParamOrigin (`param`, `r.param`) that
+ * What a selection equates a field of carrier C to: a parameter, a term of origin ParamOrigin (`param`) that
  * meets the field's type (Meets), the field's own domain and SQL type; or a JavaScript value of its language, a
  * string, number, bigint, boolean, Numeric or Money, which the checker types by the field it meets, as it types a head
  * literal. A variable, a typed constant and a scalar term are no parameter, so a selection reads nothing but the

@@ -12,9 +12,9 @@ import {
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
-import { Distance, Num, Search, Type } from "#compiler/public/compute.ts"
+import { Distance, Logic, Num, Search, Type } from "#compiler/public/compute.ts"
 import { closedId, searchDocument, float8, int4, vector } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
@@ -86,19 +86,19 @@ const nearestArm = query(Catalog)
 		return r
 			.match(Lesson, { lesson, subject, grade, app, intervention, embedding })
 			.where(
-				r.and([
-					r.eq(subject, r.param("subject", Lesson.fields.subject)),
-					r.le(grade, r.param("grade", Lesson.fields.grade)),
-					r.eq(app, r.param("app", Lesson.fields.app)),
-					r.or([
-						r.eq(intervention, r.param("intervention", Lesson.fields.intervention)),
-						r.eq(intervention, "both")
+				Logic.and([
+					Logic.eq(subject, param("subject", Lesson.fields.subject)),
+					Logic.le(grade, param("grade", Lesson.fields.grade)),
+					Logic.eq(app, param("app", Lesson.fields.app)),
+					Logic.or([
+						Logic.eq(intervention, param("intervention", Lesson.fields.intervention)),
+						Logic.eq(intervention, "both")
 					])
 				])
 			)
 			.find({
 				lesson,
-				distance: Distance.cosine(embedding, r.param("vector", Lesson.fields.embedding))
+				distance: Distance.cosine(embedding, param("vector", Lesson.fields.embedding))
 			})
 	})
 	.approximateNearest({ by: "distance", take: armTake })
@@ -107,18 +107,18 @@ const nearestArm = query(Catalog)
 const textArm = query(Catalog)
 	.rule((r) => {
 		const { lesson, subject, grade, app, intervention, search } = v(Lesson, "lesson")
-		const q = Search.websearch(r.param("q", QueryText))
+		const q = Search.websearch(param("q", QueryText))
 		return r
 			.match(Lesson, { lesson, subject, grade, app, intervention, search })
 			.where(
-				r.and([
+				Logic.and([
 					Search.matches(search, q),
-					r.eq(subject, r.param("subject", Lesson.fields.subject)),
-					r.le(grade, r.param("grade", Lesson.fields.grade)),
-					r.eq(app, r.param("app", Lesson.fields.app)),
-					r.or([
-						r.eq(intervention, r.param("intervention", Lesson.fields.intervention)),
-						r.eq(intervention, "both")
+					Logic.eq(subject, param("subject", Lesson.fields.subject)),
+					Logic.le(grade, param("grade", Lesson.fields.grade)),
+					Logic.eq(app, param("app", Lesson.fields.app)),
+					Logic.or([
+						Logic.eq(intervention, param("intervention", Lesson.fields.intervention)),
+						Logic.eq(intervention, "both")
 					])
 				])
 			)
@@ -134,39 +134,44 @@ const textArm = query(Catalog)
 const places = query(Catalog)
 	.rule((r) => {
 		const route = {
-			subject: r.param("subject", Lesson.fields.subject),
-			grade: r.param("grade", Lesson.fields.grade),
-			app: r.param("app", Lesson.fields.app),
-			intervention: r.param("intervention", Lesson.fields.intervention)
+			subject: param("subject", Lesson.fields.subject),
+			grade: param("grade", Lesson.fields.grade),
+			app: param("app", Lesson.fields.app),
+			intervention: param("intervention", Lesson.fields.intervention)
 		}
-		const near = nearestArm.bind({ ...route, vector: r.param("vector", Lesson.fields.embedding) })
+		const near = nearestArm.bind({ ...route, vector: param("vector", Lesson.fields.embedding) })
 		const x = v(near, "x")
 		const y = v(near, "y")
 		return r
 			.match(near, { lesson: x.lesson, distance: x.distance })
 			.match(near, { lesson: y.lesson, distance: y.distance })
 			.where(
-				r.or([
-					r.lt(y.distance, x.distance),
-					r.and([r.eq(y.distance, x.distance), r.le(y.lesson, x.lesson)])
+				Logic.or([
+					Logic.lt(y.distance, x.distance),
+					Logic.and([Logic.eq(y.distance, x.distance), Logic.le(y.lesson, x.lesson)])
 				])
 			)
 			.find({ arm: "nearest", lesson: x.lesson, place: r.count() })
 	})
 	.rule((r) => {
 		const route = {
-			subject: r.param("subject", Lesson.fields.subject),
-			grade: r.param("grade", Lesson.fields.grade),
-			app: r.param("app", Lesson.fields.app),
-			intervention: r.param("intervention", Lesson.fields.intervention)
+			subject: param("subject", Lesson.fields.subject),
+			grade: param("grade", Lesson.fields.grade),
+			app: param("app", Lesson.fields.app),
+			intervention: param("intervention", Lesson.fields.intervention)
 		}
-		const text = textArm.bind({ ...route, q: r.param("q", QueryText) })
+		const text = textArm.bind({ ...route, q: param("q", QueryText) })
 		const x = v(text, "x")
 		const y = v(text, "y")
 		return r
 			.match(text, { lesson: x.lesson, rank: x.rank })
 			.match(text, { lesson: y.lesson, rank: y.rank })
-			.where(r.or([r.gt(y.rank, x.rank), r.and([r.eq(y.rank, x.rank), r.le(y.lesson, x.lesson)])]))
+			.where(
+				Logic.or([
+					Logic.gt(y.rank, x.rank),
+					Logic.and([Logic.eq(y.rank, x.rank), Logic.le(y.lesson, x.lesson)])
+				])
+			)
 			.find({ arm: "text", lesson: x.lesson, place: r.count() })
 	})
 
@@ -177,12 +182,12 @@ const places = query(Catalog)
 const hybrid = query(Catalog)
 	.rule((r) => {
 		const p = places.bind({
-			subject: r.param("subject", Lesson.fields.subject),
-			grade: r.param("grade", Lesson.fields.grade),
-			app: r.param("app", Lesson.fields.app),
-			intervention: r.param("intervention", Lesson.fields.intervention),
-			vector: r.param("vector", Lesson.fields.embedding),
-			q: r.param("q", QueryText)
+			subject: param("subject", Lesson.fields.subject),
+			grade: param("grade", Lesson.fields.grade),
+			app: param("app", Lesson.fields.app),
+			intervention: param("intervention", Lesson.fields.intervention),
+			vector: param("vector", Lesson.fields.embedding),
+			q: param("q", QueryText)
 		})
 		const { arm, lesson, place } = v(p, "place")
 		return r.match(p, { arm, lesson, place }).find({
@@ -211,9 +216,9 @@ const route = query(Catalog).rule((r) => {
 	return r
 		.match(Lesson, { lesson, subject, app })
 		.where(
-			r.and([
-				r.eq(app, r.param("app", Lesson.fields.app)),
-				r.eq(subject, r.param("subject", Lesson.fields.subject))
+			Logic.and([
+				Logic.eq(app, param("app", Lesson.fields.app)),
+				Logic.eq(subject, param("subject", Lesson.fields.subject))
 			])
 		)
 		.find({ lesson })

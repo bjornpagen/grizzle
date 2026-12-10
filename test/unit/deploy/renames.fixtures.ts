@@ -25,6 +25,7 @@ import {
 import { draftCodebook, reorderRefusal } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -1117,7 +1118,7 @@ const canonicalDesc = (name: string | undefined) => {
 	)
 	const ranks = query(base).rule((r) => {
 		const { at, rank } = v(Rank, "r")
-		return r.match(Rank, { at, rank }).where(r.ge(rank, 15)).find({ at, rank })
+		return r.match(Rank, { at, rank }).where(Logic.ge(rank, 15)).find({ at, rank })
 	})
 	const Ranked = derived(
 		"Ranked",

@@ -10,8 +10,10 @@ import { type FunctionVolatility, functionVolatilities } from "#compiler/core/fu
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { heading } from "#test/support/unit/ir/fixture.ts"
 import { asc, Q, T, Task } from "#test/support/unit/lower/conservative/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -150,7 +152,7 @@ const accounts = queryOver(Jobs).rule((r: RuleValue) => {
 	const { id, region } = varsOver(Account, "account")
 	return r
 		.match(Account, { id, region })
-		.where(r.eq(region, r.param("region", int4)))
+		.where(logicValue.eq(region, paramValue("region", int4)))
 		.find({ id })
 })
 
@@ -166,8 +168,8 @@ export const attachedJobs = (filters: ReadonlyArray<number>): QueryValue =>
 					return filter === 0
 						? jobs.find({ id, a, b, c, d })
 						: filter === 1
-							? jobs.where(r.gt(a, r.param("least", int4))).find({ id, a, b, c, d })
-							: jobs.where(r.lt(b, r.param("most", int4))).find({ id, a, b, c, d })
+							? jobs.where(logicValue.gt(a, paramValue("least", int4))).find({ id, a, b, c, d })
+							: jobs.where(logicValue.lt(b, paramValue("most", int4))).find({ id, a, b, c, d })
 				}),
 			"array"
 		)

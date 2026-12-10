@@ -5,8 +5,9 @@ import { Array as Arr, Option } from "effect"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import type { WriteOp } from "#compiler/ir/desc.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	counted,
@@ -44,7 +45,7 @@ const Books = schema(
 	[
 		entries,
 		fold(entries, Monoid.sum, on(Entry, "ledger", "x"), on(Ledger, "id", "t")),
-		check("Balanced", Ledger, (l) => l.eq(l.t, l.total)),
+		check("Balanced", Ledger, (l) => Logic.eq(l.t, l.total)),
 		unit("Row", { id: Id }),
 		mutable(Ledger),
 		mutable(Entry)
@@ -63,8 +64,8 @@ const restatedLedger = query(Books).rule((r) => {
 	const { id, total } = v(Ledger, "ledger")
 	return r
 		.match(Ledger, { id, total })
-		.where(r.eq(id, r.param("ledger", Id)))
-		.find({ id, total: r.param("total", int8) })
+		.where(Logic.eq(id, param("ledger", Id)))
+		.find({ id, total: param("total", int8) })
 })
 
 /** Where a write's ledgers come from: a query that may insert one, a query of stored ledgers alone, or stated facts. */

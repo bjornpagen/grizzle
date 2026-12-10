@@ -28,7 +28,7 @@ import {
 	onBuilder,
 	selectBuilder
 } from "#compiler/schema/statements.ts"
-import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -448,7 +448,7 @@ const reverseParts = (
 		)
 		const side = c.selected
 			? onBuilder(
-					selectBuilder(A, (r: { readonly live: RowTerm } & typeof rowHelpers) => r.live, []),
+					selectBuilder(A, (r: { readonly live: RowTerm }) => r.live, []),
 					names
 				)
 			: onBuilder(A, names)

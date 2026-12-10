@@ -21,8 +21,9 @@ import { childLoc } from "#compiler/core/loc.ts"
 import { decodeDesc, type FieldDesc } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { samePatterns } from "#compiler/ir/scalar.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { range, int8 } from "#compiler/public/fields.ts"
-import { type Rule, type SelfSource, v } from "#compiler/public/query.ts"
+import { param as queryParam, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
 import { schema, relation as table } from "#compiler/public/schema.ts"
 import { queryOver as untypedQuery } from "#compiler/query/build/query.ts"
 import { type Place, placeOf, succeeded } from "#test/support/assert.ts"
@@ -614,7 +615,7 @@ export const covered = (pack: boolean) =>
 				const { from, during } = v(Link, "link")
 				return r
 					.match(Link, { from, during })
-					.where(r.eq(from, r.param("start", Id)))
+					.where(Logic.eq(from, queryParam("start", Id)))
 					.find({ node: from, during })
 			}
 		],

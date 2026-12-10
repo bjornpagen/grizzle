@@ -25,8 +25,9 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { lockName } from "#compiler/analysis/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	contained,
@@ -69,7 +70,7 @@ const loginOf = (place: Place) => {
 		[Base],
 		"GroupPlaces_1",
 		[Both],
-		[check("Apart", Both, (b) => b.lt(b.s, b.s))]
+		[check("Apart", Both, (b) => Logic.lt(b.s, b.s))]
 	)
 	const writer = role(
 		S,
@@ -82,18 +83,18 @@ const loginOf = (place: Place) => {
 		mine.Closed,
 		query(writer).rule((r) =>
 			r
-				.match(mine.Moment, { s: r.param("s", int4), at: r.param("at", int4) })
-				.where(r.not(mine.Opened, { s: r.param("s", int4), at: r.param("at", int4) }))
-				.find({ k: r.param("k", int4), s: r.param("s", int4), at: r.param("at", int4) })
+				.match(mine.Moment, { s: param("s", int4), at: param("at", int4) })
+				.where(r.not(mine.Opened, { s: param("s", int4), at: param("at", int4) }))
+				.find({ k: param("k", int4), s: param("s", int4), at: param("at", int4) })
 		)
 	)
 	const open = ChangeSet.empty(writer).insert(
 		mine.Opened,
 		query(writer).rule((r) =>
 			r
-				.match(mine.Moment, { s: r.param("s", int4), at: r.param("at", int4) })
-				.where(r.not(mine.Closed, { s: r.param("s", int4), at: r.param("at", int4) }))
-				.find({ k: r.param("k", int4), s: r.param("s", int4), at: r.param("at", int4) })
+				.match(mine.Moment, { s: param("s", int4), at: param("at", int4) })
+				.where(r.not(mine.Closed, { s: param("s", int4), at: param("at", int4) }))
+				.find({ k: param("k", int4), s: param("s", int4), at: param("at", int4) })
 		)
 	)
 	return login(S, "app", [writer], {

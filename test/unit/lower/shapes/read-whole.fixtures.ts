@@ -12,7 +12,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { Fn } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { closed, fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -76,8 +76,8 @@ export const boxGen: Gen<Box> = element<Box>(
 	)
 )
 
-/** grade's rows argument in rule `r`, as `ranked` says: an import of its own, a copy at each rule. */
-const rankedOf = (ranked: Ranked, r: Rule<typeof Whole>) => {
+/** grade's rows argument, as `ranked` says: an import of its own, a copy at each rule. */
+const rankedOf = (ranked: Ranked) => {
 	switch (ranked) {
 		case "empty":
 			return query(Whole).rule((q) => {
@@ -100,9 +100,9 @@ const rankedOf = (ranked: Ranked, r: Rule<typeof Whole>) => {
 			return query(Whole)
 				.rule((q) => {
 					const { rank } = v(Tag, "ranked")
-					return q.match(Tag, { id: q.param("tag", int4), rank }).find({ k: rank })
+					return q.match(Tag, { id: param("tag", int4), rank }).find({ k: rank })
 				})
-				.bind({ tag: r.param("tag", int4) })
+				.bind({ tag: param("tag", int4) })
 	}
 }
 
@@ -114,7 +114,7 @@ const readOf = (box: Box) => {
 	const rule = (n: number) => (r: Rule<typeof Whole>) => {
 		const { id, tier } = v(Item, "item")
 		const { rank } = v(TierRank, "rank")
-		const run = Fn.row(grade, { ranked: rankedOf(box.ranked, r), at: n })
+		const run = Fn.row(grade, { ranked: rankedOf(box.ranked), at: n })
 		return r
 			.match(Item, { id, tier, n })
 			.match(TierRank, { tier, rank })

@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import {
 	closedId,
 	generated,
@@ -108,7 +109,7 @@ const typedTable = (cardinality: Cardinality, base: string) => {
 }
 
 /** The cell: one value of any base type (docs/schema.md "Variants"). */
-const QtiValue = variant("QtiValue", BaseType, leaf, { pair: (a) => a.le(a.least, a.greatest) })
+const QtiValue = variant("QtiValue", BaseType, leaf, { pair: (a) => Logic.le(a.least, a.greatest) })
 
 /** The cell form's table of `cardinality`: its key's fields and one cell, its tag a generated closed id. */
 const cellTable = (cardinality: Cardinality) => {

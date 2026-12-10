@@ -87,30 +87,30 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	{
 		what: "an insert of a query's rows leaving the clock out",
 		statement:
-			'ChangeSet.empty(S).insert(Decision, query(S).rule((r) => r.find({ child: r.param("c", int4), seed: r.param("s", int4) })))',
+			'ChangeSet.empty(S).insert(Decision, query(S).rule((r) => r.find({ child: param("c", int4), seed: param("s", int4) })))',
 		verdict: admitted
 	},
 	{
 		what: "a reference stated from a stored instant",
 		statement:
-			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).find({ child, item: r.param("i", int4), stage: at }) }))',
+			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).find({ child, item: param("i", int4), stage: at }) }))',
 		verdict: admitted
 	},
 	{
 		what: "a reference stated from a natural parameter",
 		statement:
-			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => r.find({ child: r.param("c", int4), item: r.param("i", int4), stage: r.param("x", natural) })))',
+			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => r.find({ child: param("c", int4), item: param("i", int4), stage: param("x", natural) })))',
 		verdict: { kind: "refusal", refusal: "the query's head is not a fact of the relation" }
 	},
 	{
 		what: "a reference stated from a literal",
 		statement:
-			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => r.find({ child: r.param("c", int4), item: r.param("i", int4), stage: 5n })))',
+			'ChangeSet.empty(S).insert(Session, query(S).rule((r) => r.find({ child: param("c", int4), item: param("i", int4), stage: 5n })))',
 		verdict: { kind: "refusal", refusal: "the query's head is not a fact of the relation" }
 	},
 	{
 		what: "a parameter of instant's type",
-		statement: 'query(S).rule((r) => r.find({ x: r.param("x", instant) }))',
+		statement: 'query(S).rule((r) => r.find({ x: param("x", instant) }))',
 		verdict: { kind: "refusal", refusal: inputRefusal }
 	},
 	{
@@ -156,13 +156,13 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	{
 		what: "a literal compared with an instant",
 		statement:
-			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).where(r.eq(at, 5n)).find({ child }) })',
+			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); return r.match(Decision, { child, at }).where(Logic.eq(at, 5n)).find({ child }) })',
 		verdict: { kind: "refused", why: "a literal meets no instant" }
 	},
 	{
 		what: "an instant compared with an instant",
 		statement:
-			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); const s = v(Session, "s"); return r.match(Decision, { child, at }).match(Session, { child, item: s.item, stage: s.stage }).where(r.le(s.stage, at)).find({ child }) })',
+			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); const s = v(Session, "s"); return r.match(Decision, { child, at }).match(Session, { child, item: s.item, stage: s.stage }).where(Logic.le(s.stage, at)).find({ child }) })',
 		verdict: admitted
 	},
 	{
@@ -206,7 +206,7 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	},
 	{
 		what: "a parameter of a stored instant's type",
-		statement: 'query(S).rule((r) => r.find({ x: r.param("x", instant.stored) }))',
+		statement: 'query(S).rule((r) => r.find({ x: param("x", instant.stored) }))',
 		verdict: { kind: "refusal", refusal: inputRefusal }
 	},
 	{
@@ -218,7 +218,7 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 	{
 		what: "a stored instant compared with a clock",
 		statement:
-			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); const s = v(Seen, "s"); return r.match(Decision, { child, at }).match(Seen, { child, at: s.at }).where(r.le(s.at, at)).find({ child }) })',
+			'query(S).rule((r) => { const { child, at } = v(Decision, "d"); const s = v(Seen, "s"); return r.match(Decision, { child, at }).match(Seen, { child, at: s.at }).where(Logic.le(s.at, at)).find({ child }) })',
 		verdict: admitted
 	},
 	{

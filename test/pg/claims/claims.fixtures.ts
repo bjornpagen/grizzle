@@ -5,8 +5,9 @@ import { deepEquals } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, drawn, natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -316,7 +317,7 @@ export const claimsAt = (name: string) => {
 		return r
 			.match(Assignment, { child, number, test })
 			.match(AssignmentStatus, { child, number, status })
-			.where(r.eq(number, r.param("number", natural)))
+			.where(Logic.eq(number, param("number", natural)))
 			.find({ child, number, test, status })
 	})
 	const sessions = query(views).rule((r) => {
@@ -357,7 +358,7 @@ export const claimsAt = (name: string) => {
 		return r
 			.match(Presented, { child, stage, at, k })
 			.match(Moment, { child, stage, at: next })
-			.where(r.gt(next, at))
+			.where(Logic.gt(next, at))
 			.find({ child, stage, at, k, end: r.min(next) })
 	})
 	/** A child's presentations at a stage before the call's instant: a clocked read whose child and stage are its caller's
@@ -365,11 +366,11 @@ export const claimsAt = (name: string) => {
 	const presentedOf = clocked(
 		query(views).rule((r) => {
 			const { at, k } = v(Presented, "p")
-			const child = r.param("child", Child)
-			const stage = r.param("stage", natural)
+			const child = param("child", Child)
+			const stage = param("stage", natural)
 			return r
 				.match(Presented, { child, stage, at, k })
-				.where(r.lt(at, r.param("now", natural)))
+				.where(Logic.lt(at, param("now", natural)))
 				.find({ child, stage, at, k })
 		}),
 		{ now: "micros" }
@@ -391,8 +392,8 @@ export const claimsAt = (name: string) => {
 		query(views).rule((r) => {
 			const { child } = v(Enrolled, "e")
 			return r
-				.match(Enrolled, { class: r.param("class", Name), child })
-				.find({ child, number: r.param("number", natural), test: r.param("test", Name) })
+				.match(Enrolled, { class: param("class", Name), child })
+				.find({ child, number: param("number", natural), test: param("test", Name) })
 		})
 	)
 	/** A stage's sessions of a test closed for each child enrolled in a class: units deleted whole from a query whose
@@ -402,8 +403,8 @@ export const claimsAt = (name: string) => {
 		query(views).rule((r) => {
 			const { child } = v(Enrolled, "e")
 			return r
-				.match(Enrolled, { class: r.param("class", Name), child })
-				.find({ child, stage: r.param("stage", natural), pkg: r.param("pkg", Name) })
+				.match(Enrolled, { class: param("class", Name), child })
+				.find({ child, stage: param("stage", natural), pkg: param("pkg", Name) })
 		})
 	)
 	const reads = {

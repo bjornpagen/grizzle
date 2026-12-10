@@ -11,8 +11,10 @@ import { Num } from "#compiler/public/compute.ts"
 import { closedId, int4, range } from "#compiler/public/fields.ts"
 import { v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 
@@ -32,7 +34,7 @@ type Mask = "before" | "equals" | "intersects"
 /** The comparison operators. */
 type Op = "eq" | "ne" | "lt" | "le" | "gt" | "ge"
 
-/** Where a case's comparison stands: a conjunct of the where, or a disjunct beside another under r.or. */
+/** Where a case's comparison stands: a conjunct of the where, or a disjunct beside another under Logic.or. */
 type Placed = "where" | "under or"
 
 /** A case: one comparison of the box, placed (Placed). */
@@ -164,7 +166,7 @@ export const outcomeOf = (c: Comparison): string => {
 					: term === "y"
 						? y
 						: term === "p"
-							? q.param("p", int4)
+							? paramValue("p", int4)
 							: term === "x + 1"
 								? Num.add(x, 1)
 								: term === "c"
@@ -175,16 +177,16 @@ export const outcomeOf = (c: Comparison): string => {
 											? 1n
 											: term
 			const ranged = (term: RangeTerm): unknown =>
-				term === "s" ? s : term === "t" ? t : q.param("w", R.fields.s)
+				term === "s" ? s : term === "t" ? t : paramValue("w", R.fields.s)
 			const compared =
 				c.kind === "compare"
-					? q[c.op](scalar(c.left, c.left), scalar(c.right, c.left))
+					? logicValue[c.op](scalar(c.left, c.left), scalar(c.right, c.left))
 					: c.kind === "between"
-						? q.between(scalar(c.arg, c.arg), scalar(c.low, c.arg), scalar(c.high, c.arg))
+						? logicValue.between(scalar(c.arg, c.arg), scalar(c.low, c.arg), scalar(c.high, c.arg))
 						: q.allen(ranged(c.left), ALLEN[c.mask], ranged(c.right))
 			return q
 				.match(R, { id: i, a: x, b: y, s, t, k })
-				.where(c.placed === "where" ? compared : q.or([compared, q.eq(i, 0)]))
+				.where(c.placed === "where" ? compared : logicValue.or([compared, logicValue.eq(i, 0)]))
 				.find({ i })
 		})
 	)

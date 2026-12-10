@@ -20,7 +20,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -373,7 +373,7 @@ const Spelled = derived(
 )
 
 const referenceSplit = check("Reference_split", Spelled, (s) =>
-	s.eq(s.lexical, Text.concat(Text.concat(Text.concat(s.lead, s.target), s.params), s.trail))
+	Logic.eq(s.lexical, Text.concat(Text.concat(Text.concat(s.lead, s.target), s.params), s.trail))
 )
 
 /**
@@ -399,10 +399,10 @@ const Joined = derived(
 	})
 )
 
-const joinedSplit = check("Joined_split", Joined, (j) => j.eq(j.lexical, j.joined))
+const joinedSplit = check("Joined_split", Joined, (j) => Logic.eq(j.lexical, j.joined))
 
 const inlineSplit = check("Inline_split", Inline, (s) =>
-	s.eq(s.lexical, Text.concat(s.lead, Text.concat(s.target, Text.concat(s.params, s.trail))))
+	Logic.eq(s.lexical, Text.concat(s.lead, Text.concat(s.target, Text.concat(s.params, s.trail))))
 )
 
 const splitSchema = schema.extend(

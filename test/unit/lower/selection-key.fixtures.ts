@@ -3,9 +3,9 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { Bit, bit } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { selectColumns, type SqlStatement } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
@@ -33,7 +33,7 @@ const Badges = schema(
 	[
 		key(
 			on(
-				select(Badge, (x) => x.eq(x.tiers, Bit.union(bronze(), silver))),
+				select(Badge, (x) => Logic.eq(x.tiers, Bit.union(bronze(), silver))),
 				"holder"
 			)
 		)
@@ -59,7 +59,7 @@ export const queryOf = (c: Case) => {
 	if (c.relation === "Badge") {
 		return query(Badges).rule((r) => {
 			const { id } = v(Badge, "badge")
-			const fixed = c.term ? { holder: r.param("holder", Badge.fields.holder) } : {}
+			const fixed = c.term ? { holder: param("holder", Badge.fields.holder) } : {}
 			switch (c.guard) {
 				case "held":
 					return r.match(Badge, { id, ...fixed, tiers: Bit.union(bronze(), silver) }).find({ id })
@@ -77,7 +77,7 @@ export const queryOf = (c: Case) => {
 		const ticket = { ticket: Note.fields.ticket }
 		return q.rule((r) => {
 			const { id } = v(Note, "note")
-			const fixed = c.term ? { ticket: r.param("ticket", ticket.ticket) } : {}
+			const fixed = c.term ? { ticket: param("ticket", ticket.ticket) } : {}
 			switch (c.guard) {
 				case "held":
 					return r.match(Note, { id, ...fixed, open: true }).find({ id })
@@ -90,7 +90,7 @@ export const queryOf = (c: Case) => {
 	}
 	return q.rule((r) => {
 		const { id } = v(Task, "task")
-		const fixed = c.term ? { account: r.param("account", Task.fields.account) } : {}
+		const fixed = c.term ? { account: param("account", Task.fields.account) } : {}
 		switch (c.guard) {
 			case "held":
 				return r.match(Task, { id, ...fixed, kind: "Automatic" }).find({ id })

@@ -566,7 +566,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					const { doc, at, v: x } = v(Doc, "d")
 					return r
 						.match(Doc, { doc, at, v: x })
-						.where(r.ge(x, 0))
+						.where(Logic.ge(x, 0))
 						.find({ document: doc, place: at, v: x })
 				})
 			)
@@ -591,7 +591,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 				derivedName,
 				query(base).rule((r) => {
 					const { doc, at, v: x } = v(Doc, "d")
-					return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ v: x })
+					return r.match(Doc, { doc, at, v: x }).where(Logic.ge(x, 0)).find({ v: x })
 				})
 			)
 		case "counted by document":
@@ -607,7 +607,10 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 				derivedName,
 				query(base).rule((r) => {
 					const { doc, at, v: x } = v(Doc, "d")
-					return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, places: r.count() })
+					return r
+						.match(Doc, { doc, at, v: x })
+						.where(Logic.ge(x, 0))
+						.find({ doc, places: r.count() })
 				})
 			)
 		case "counted at a value":
@@ -738,7 +741,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					})
 					.rule((r) => {
 						const { doc, at, body } = v(Note, "linked")
-						return r.match(Note, { doc, at, body }).where(r.ge(at, 0)).find({ doc, at, body })
+						return r.match(Note, { doc, at, body }).where(Logic.ge(at, 0)).find({ doc, at, body })
 					})
 			)
 		case "closed alone":
@@ -770,7 +773,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					return r
 						.match(Mark, { doc, at, n })
 						.match(Mark, { doc, at, n: next })
-						.where(r.gt(next, n))
+						.where(Logic.gt(next, n))
 						.find({ doc, at, n, end: r.min(next) })
 				})
 			)
@@ -783,7 +786,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					return r
 						.match(Mark, { doc, at, n, v: x })
 						.match(Mark, { doc, at, n: following, v: y })
-						.where(r.eq(following, Num.add(n, 1)))
+						.where(Logic.eq(following, Num.add(n, 1)))
 						.find({ doc, at, n, v: x, w: y })
 				})
 			)
@@ -796,7 +799,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					return r
 						.match(Mark, { doc, at, n })
 						.match(Mark, { doc, at, n: later })
-						.where(r.gt(later, n))
+						.where(Logic.gt(later, n))
 						.find({ doc, at, n })
 				})
 			)
@@ -840,7 +843,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					base: [
 						(r) => {
 							const { doc, at } = v(Doc, "origin")
-							return r.match(Doc, { doc, at }).where(r.eq(at, 0)).find({ doc, at })
+							return r.match(Doc, { doc, at }).where(Logic.eq(at, 0)).find({ doc, at })
 						}
 					],
 					rec: [
@@ -862,11 +865,11 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 				query(base)
 					.rule((r) => {
 						const { doc, at, n, v: x } = v(Mark, "low")
-						return r.match(Mark, { doc, at, n, v: x }).where(r.lt(n, 5)).find({ doc, at, w: x })
+						return r.match(Mark, { doc, at, n, v: x }).where(Logic.lt(n, 5)).find({ doc, at, w: x })
 					})
 					.rule((r) => {
 						const { doc, at, n, v: x } = v(Mark, "high")
-						return r.match(Mark, { doc, at, n, v: x }).where(r.ge(n, 5)).find({ doc, at, w: x })
+						return r.match(Mark, { doc, at, n, v: x }).where(Logic.ge(n, 5)).find({ doc, at, w: x })
 					})
 			)
 		case "unmarked place":
@@ -891,7 +894,7 @@ const derivedOf = (shape: Shape, base: ReturnType<typeof baseOf>) => {
 					return r
 						.match(Note, { doc, at, body })
 						.match(Mark, { doc, at })
-						.where(r.ge(at, 0))
+						.where(Logic.ge(at, 0))
 						.find({ doc, at, body })
 				})
 			return derived(

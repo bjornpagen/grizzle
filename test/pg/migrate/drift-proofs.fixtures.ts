@@ -299,12 +299,12 @@ const Element = relation("Element", { doc: int4, start: int4, parent: int4, kind
 const readStatements: { readonly [L in ReadLaw]: Statement } = {
 	"a selection in another of its relation": contained(
 		on(
-			select(Attribute, (a) => a.eq(a.name, 1)),
+			select(Attribute, (a) => Logic.eq(a.name, 1)),
 			"doc",
 			"start"
 		),
 		on(
-			select(Attribute, (a) => a.eq(a.name, 2)),
+			select(Attribute, (a) => Logic.eq(a.name, 2)),
 			"doc",
 			"start"
 		)
@@ -312,12 +312,12 @@ const readStatements: { readonly [L in ReadLaw]: Statement } = {
 	"a relation in its own key": contained(on(Element, "doc", "parent"), on(Element, "doc", "start")),
 	"a selection in another relation's": contained(
 		on(
-			select(Attribute, (a) => a.eq(a.name, 1)),
+			select(Attribute, (a) => Logic.eq(a.name, 1)),
 			"doc",
 			"start"
 		),
 		on(
-			select(Element, (e) => e.eq(e.kind, 2)),
+			select(Element, (e) => Logic.eq(e.kind, 2)),
 			"doc",
 			"start"
 		)

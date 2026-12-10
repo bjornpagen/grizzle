@@ -1,6 +1,7 @@
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -49,7 +50,7 @@ export const shopV1 = (name: string, programs: ShopWorkload) => {
 		const c = v(Customer, "customer")
 		return r
 			.match(Customer, { id: c.id, name: c.name })
-			.where(r.eq(c.name, r.param("name", Customer.fields.name)))
+			.where(Logic.eq(c.name, param("name", Customer.fields.name)))
 			.find({ id: c.id, name: c.name })
 	})
 	/** A customer's orders: served by the foreign key's reverse index, which law maintenance already requests. */
@@ -57,7 +58,7 @@ export const shopV1 = (name: string, programs: ShopWorkload) => {
 		const o = v(Order, "order")
 		return r
 			.match(Order, { id: o.id, customer: o.customer, cents: o.cents })
-			.where(r.eq(o.customer, r.param("customer", Id)))
+			.where(Logic.eq(o.customer, param("customer", Id)))
 			.find({ id: o.id, cents: o.cents })
 	})
 	const owned =
@@ -102,14 +103,14 @@ export const shopV2 = (name: string, programs: ShopWorkload) => {
 		const c = v(Customer, "customer")
 		return r
 			.match(Customer, { id: c.id, name: c.name })
-			.where(r.eq(c.name, r.param("name", Customer.fields.name)))
+			.where(Logic.eq(c.name, param("name", Customer.fields.name)))
 			.find({ id: c.id, name: c.name })
 	})
 	const ordersOf = query(s).rule((r) => {
 		const o = v(Order, "order")
 		return r
 			.match(Order, { id: o.id, customer: o.customer, cents: o.cents })
-			.where(r.eq(o.customer, r.param("customer", Id)))
+			.where(Logic.eq(o.customer, param("customer", Id)))
 			.find({ id: o.id, cents: o.cents })
 	})
 	const owned =
@@ -191,14 +192,14 @@ export const ledger = (name: string) => {
 			mirrors(
 				on(CardPayment, "payment"),
 				on(
-					select(Payment, (p) => p.eq(p.plan, "Card")),
+					select(Payment, (p) => Logic.eq(p.plan, "Card")),
 					"id"
 				)
 			),
 			mirrors(
 				on(InvoicePayment, "payment"),
 				on(
-					select(Payment, (p) => p.eq(p.plan, "Invoice")),
+					select(Payment, (p) => Logic.eq(p.plan, "Invoice")),
 					"id"
 				)
 			)
@@ -223,7 +224,7 @@ export const ledger = (name: string) => {
 		const c = v(Customer, "customer")
 		return r
 			.match(Customer, { id: c.id, name: c.name })
-			.where(r.eq(c.name, r.param("name", Customer.fields.name)))
+			.where(Logic.eq(c.name, param("name", Customer.fields.name)))
 			.find({ id: c.id, name: c.name })
 	})
 	/** The customers with at least `least` payments: a range on the derived relation's payment count. */
@@ -231,7 +232,7 @@ export const ledger = (name: string) => {
 		const { customer, payments, cents } = v(CustomerSpend, "customerSpend")
 		return r
 			.match(CustomerSpend, { customer, payments, cents })
-			.where(r.ge(payments, r.param("least", natural)))
+			.where(Logic.ge(payments, param("least", natural)))
 			.find({ customer, cents })
 	})
 	return {

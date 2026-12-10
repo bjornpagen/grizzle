@@ -80,7 +80,6 @@ import {
 	generatedExprs,
 	generationOf,
 	generationOver,
-	headingColumns,
 	keyHeads,
 	type LawField,
 	type NativeColumn,
@@ -1362,18 +1361,10 @@ const compile = (
 			return known
 		}
 		const loc = boundRowsLoc(source.name)
-		const typedBy = source.kind === "paramOf" ? checked.relation(source.relation, loc) : undefined
-		const fields =
-			source.kind === "param"
-				? Object.keys(source.heading)
-				: typedBy?.kind === "relation"
-					? headingColumns(typedBy.heading).map((c) => c.name)
-					: []
+		const fields = Object.keys(source.heading)
 		if (!isNonEmpty(fields)) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`relation parameter ${source.name} over a heading of at least one field`
+			return defect(
+				"a relation parameter's heading of no field, which its Description's decoder refuses"
 			)
 		}
 		const query = unwrap(decodeDesc("query", identityQuery(source, fields, loc)))

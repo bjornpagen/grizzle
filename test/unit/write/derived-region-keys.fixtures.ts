@@ -3,8 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8, natural } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -72,7 +73,7 @@ const RunOut = derived(
 		return r
 			.match(Clock, { child, stage, part, banked })
 			.match(Budget, { child, stage, part, micros })
-			.where(r.le(micros, banked))
+			.where(Logic.le(micros, banked))
 			.find({ child, stage, part })
 	})
 )
@@ -92,7 +93,7 @@ const clockAt = (r: Rule<typeof School>, at: "the window" | "another window") =>
 	return (
 		at === "the window"
 			? read.where(r.not(RunOut, { child, stage, part }))
-			: read.where(r.ne(window, n), r.not(RunOut, { child, stage, part }))
+			: read.where(Logic.ne(window, n), r.not(RunOut, { child, stage, part }))
 	).find({ child, stage, part, banked, window: n })
 }
 
@@ -120,13 +121,13 @@ const changeOf = (drawn: Drawn) => {
 	const sittings =
 		drawn.sittings === "named by the call's parameters"
 			? query(School).rule((r) =>
-					r.find({ child: r.param("child", int8), stage: r.param("stage", natural) })
+					r.find({ child: param("child", int8), stage: param("stage", natural) })
 				)
 			: query(School).rule((r) => {
 					const { child } = v(Account, "account")
 					return r
-						.match(Account, { child, user: r.param("user", int8) })
-						.find({ child, stage: r.param("stage", natural) })
+						.match(Account, { child, user: param("user", int8) })
+						.find({ child, stage: param("stage", natural) })
 				})
 	return ChangeSet.empty(School).put(Win, wins).put(Clock, clocks).bind({ sittings })
 }

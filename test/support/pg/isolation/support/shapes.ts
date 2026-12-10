@@ -1,7 +1,8 @@
 import { Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { Id } from "#test/support/ids.ts"
@@ -44,11 +45,9 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 	})
 	const theirs = importer.relations
 	const mine = learner.relations
-	const docOf = (n: number) => query(importer).rule((r) => r.find({ doc: r.param("doc", Id), n }))
+	const docOf = (n: number) => query(importer).rule((r) => r.find({ doc: param("doc", Id), n }))
 	const poolOf = (pool: number, size: "a" | "b") =>
-		query(importer).rule((r) =>
-			r.find({ doc: r.param("doc", Id), pool, size: r.param(size, int4) })
-		)
+		query(importer).rule((r) => r.find({ doc: param("doc", Id), pool, size: param(size, int4) }))
 	const import1 = ChangeSet.empty(importer)
 		.insert(theirs.Doc, docOf(1))
 		.insert(theirs.Pool, poolOf(0, "a"))
@@ -56,9 +55,7 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 		.insert(theirs.Doc, docOf(2))
 		.insert(
 			theirs.Pool,
-			poolOf(0, "a").rule((r) =>
-				r.find({ doc: r.param("doc", Id), pool: 1, size: r.param("b", int4) })
-			)
+			poolOf(0, "a").rule((r) => r.find({ doc: param("doc", Id), pool: 1, size: param("b", int4) }))
 		)
 	const extend = ChangeSet.empty(importer).insert(
 		theirs.Pool,
@@ -66,27 +63,27 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 			const { doc } = v(theirs.Doc, "doc")
 			return r
 				.match(theirs.Doc, { doc })
-				.where(r.eq(doc, r.param("doc", Id)))
-				.find({ doc, pool: r.param("pool", int4), size: r.param("a", int4) })
+				.where(Logic.eq(doc, param("doc", Id)))
+				.find({ doc, pool: param("pool", int4), size: param("a", int4) })
 		})
 	)
 	const counted = query(learner).rule((r) => {
 		const { pool } = v(mine.Pool, "pool")
-		return r.match(mine.Pool, { doc: r.param("doc", Id), pool }).find({ pools: r.count() })
+		return r.match(mine.Pool, { doc: param("doc", Id), pool }).find({ pools: r.count() })
 	})
 	const start = ChangeSet.sequence(
 		ChangeSet.empty(learner).insert(
 			mine.Sitting,
 			query(learner).rule((r) => {
-				const count = counted.bind({ doc: r.param("doc", Id) })
+				const count = counted.bind({ doc: param("doc", Id) })
 				const { pools } = v(count, "count")
 				return r
-					.match(mine.Doc, { doc: r.param("doc", Id) })
+					.match(mine.Doc, { doc: param("doc", Id) })
 					.match(count, { pools })
 					.find({
-						id: r.param("id", Id),
-						doc: r.param("doc", Id),
-						child: r.param("child", int4),
+						id: param("id", Id),
+						doc: param("doc", Id),
+						child: param("child", int4),
 						pools
 					})
 			})
@@ -99,7 +96,7 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 				return r
 					.match(mine.Sitting, { doc, id })
 					.match(mine.Pool, { doc, pool, size })
-					.where(r.and([r.eq(doc, r.param("doc", Id)), r.eq(id, r.param("id", Id))]))
+					.where(Logic.and([Logic.eq(doc, param("doc", Id)), Logic.eq(id, param("id", Id))]))
 					.find({ sitting: id, doc, pool, size })
 			})
 		)
@@ -107,18 +104,18 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 	const named = (pools: 1 | 2) => {
 		const sitting = query(learner).rule((r) =>
 			r.find({
-				id: r.param("id", Id),
-				doc: r.param("doc", Id),
-				child: r.param("child", int4),
+				id: param("id", Id),
+				doc: param("doc", Id),
+				child: param("child", int4),
 				pools: BigInt(pools)
 			})
 		)
 		const first = query(learner).rule((r) =>
 			r.find({
-				sitting: r.param("id", Id),
-				doc: r.param("doc", Id),
+				sitting: param("id", Id),
+				doc: param("doc", Id),
 				pool: 0,
-				size: r.param("a", int4)
+				size: param("a", int4)
 			})
 		)
 		const served =
@@ -126,10 +123,10 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 				? first
 				: first.rule((r) =>
 						r.find({
-							sitting: r.param("id", Id),
-							doc: r.param("doc", Id),
+							sitting: param("id", Id),
+							doc: param("doc", Id),
 							pool: 1,
-							size: r.param("b", int4)
+							size: param("b", int4)
 						})
 					)
 		return ChangeSet.empty(learner).insert(mine.Sitting, sitting).insert(mine.Served, served)

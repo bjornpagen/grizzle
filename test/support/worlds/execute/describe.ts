@@ -1,5 +1,6 @@
 import { Array as Arr, type Effect, Option, Predicate, Record as Rec } from "effect"
 import type { AnySchema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore, handleTerm } from "#compiler/scalar/compute/builders.ts"
@@ -196,20 +197,20 @@ const comparisonDomain = (domains: Domains, rule: Rule, term: Term): Option.Opti
 	return Option.none()
 }
 
-const compared = (r: RuleValue, op: Comparison["op"], left: unknown, right: unknown): unknown => {
+const compared = (op: Comparison["op"], left: unknown, right: unknown): unknown => {
 	switch (op) {
 		case "<":
-			return r.lt(left, right)
+			return logicValue.lt(left, right)
 		case "<=":
-			return r.le(left, right)
+			return logicValue.le(left, right)
 		case "=":
-			return r.eq(left, right)
+			return logicValue.eq(left, right)
 		case "<>":
-			return r.ne(left, right)
+			return logicValue.ne(left, right)
 		case ">=":
-			return r.ge(left, right)
+			return logicValue.ge(left, right)
 		case ">":
-			return r.gt(left, right)
+			return logicValue.gt(left, right)
 	}
 }
 
@@ -380,7 +381,6 @@ const armOf =
 		)
 		const comparisons = Arr.map(rule.comparisons, (c) =>
 			compared(
-				r,
 				c.op,
 				terms.of(c.left, comparisonDomain(scope.domains, rule, c.right)),
 				terms.of(c.right, comparisonDomain(scope.domains, rule, c.left))

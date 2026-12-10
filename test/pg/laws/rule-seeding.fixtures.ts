@@ -9,6 +9,7 @@ import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violati
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -375,7 +376,7 @@ const budget = (name: string) => {
 		[Mid],
 		`${name}_3`,
 		[Limited],
-		[check("Budgeted", Limited, (l) => l.eq(l.w, 1))]
+		[check("Budgeted", Limited, (l) => Logic.eq(l.w, 1))]
 	)
 }
 

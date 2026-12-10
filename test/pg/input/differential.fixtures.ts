@@ -23,7 +23,7 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, int8, numeric } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -72,14 +72,14 @@ const bySlug = query(Shop).rule((r) => {
 	const { id, slug } = v(Article, "article")
 	return r
 		.match(Article, { id, slug })
-		.where(r.eq(slug, r.param("slug", Slug)))
+		.where(Logic.eq(slug, queryParam("slug", Slug)))
 		.find({ id })
 })
 
 /** Every article beside the tag a parameter holds. */
 const tagged = query(Shop).rule((r) => {
 	const { id } = v(Article, "article")
-	return r.match(Article, { id }).find({ id, tag: r.param("tag", Tag) })
+	return r.match(Article, { id }).find({ id, tag: queryParam("tag", Tag) })
 })
 
 /** The prices of an amount. */
@@ -87,7 +87,7 @@ const byAmount = query(Shop).rule((r) => {
 	const { id, amount } = v(Price, "price")
 	return r
 		.match(Price, { id, amount })
-		.where(r.eq(amount, r.param("amount", Cents)))
+		.where(Logic.eq(amount, queryParam("amount", Cents)))
 		.find({ id })
 })
 
@@ -96,7 +96,7 @@ const byRate = query(Shop).rule((r) => {
 	const { id, rate } = v(Price, "price")
 	return r
 		.match(Price, { id, rate })
-		.where(r.eq(rate, r.param("rate", Rate)))
+		.where(Logic.eq(rate, queryParam("rate", Rate)))
 		.find({ id })
 })
 

@@ -20,6 +20,7 @@ import { Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { pagedMember } from "#compiler/program/workload/value.ts"
+import { param } from "#compiler/public/query.ts"
 import { queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -42,7 +43,7 @@ const idsAt = (accountOf: (r: RuleValue) => unknown) =>
 const pagedAt = (inside: boolean) => {
 	if (!inside) {
 		return catchCompileError(() =>
-			pagedMember(idsAt((r) => r.param("account", Task.fields.account)).orderBy(["id", "asc"]))
+			pagedMember(idsAt(() => param("account", Task.fields.account)).orderBy(["id", "asc"]))
 		)
 	}
 	const answers: Array<Result.Result<unknown, CompileError>> = []

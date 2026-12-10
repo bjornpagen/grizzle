@@ -11,6 +11,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { typeLabel } from "#compiler/ir/scalar.ts"
 import { constraintLawMap } from "#compiler/laws/model/model.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import {
 	closed,
 	contained as containment,
@@ -777,7 +778,7 @@ const computedOf = (row: RowScalars<WRelationValue>, field: string): Predicate =
 	if (term === undefined) {
 		throw new Error(`a computed selection reads ${field}, which its relation does not hold`)
 	}
-	return row.le(term, computeCore.add(term, 0))
+	return Logic.le(term, computeCore.add(term, 0))
 }
 
 const rosterOf = () => closed.ordered(rosterName, [...rosterHandles])

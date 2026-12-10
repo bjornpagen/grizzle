@@ -107,8 +107,8 @@ export const Computed = schema(
 		contained(on(FlatItem, "q", "due", "cu"), on(Flat, "q", "due", "until")),
 		ordered(on(DeepItem, "q", "due", "at"), fin(Deep, "items")),
 		ordered(on(DeepPart, "q", "due", "at", "bt"), fin(DeepItem, "parts")),
-		check("Listed", Flat, (f) => f.ge(f.q, 1)),
-		check("Queued", Deep, (d) => d.ge(d.q, 1))
+		check("Listed", Flat, (f) => Logic.ge(f.q, 1)),
+		check("Queued", Deep, (d) => Logic.ge(d.q, 1))
 	]
 )
 
@@ -125,7 +125,7 @@ const after = <const By extends string>(by: By) =>
 	)
 
 /** The call's reading, read back in its transaction: the parameter `now` alone, which the member binds to the clock. */
-const reading = () => query(Computed).rule((r) => r.find({ now: r.param("now", int8) }))
+const reading = () => query(Computed).rule((r) => r.find({ now: param("now", int8) }))
 
 /** Each depth's insert, its fields computed from the call's reading, reading the reading back, clocked in micros. */
 const programs = Object.freeze({

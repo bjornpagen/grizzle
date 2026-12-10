@@ -8,11 +8,14 @@ import { alterationStatement } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { compareOps } from "#compiler/ir/desc.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { natural, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import type { IndexKey, SqlStatement } from "#compiler/sql/ast.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -53,7 +56,7 @@ const BusyBudget = derived(
 		const { account, at, budget } = v(Entry, "entry")
 		return r
 			.match(Entry, { account, at, budget })
-			.where(r.gt(budget, 10n))
+			.where(Logic.gt(budget, 10n))
 			.find({ account, tasks: r.count(), budget: r.sum(budget) })
 	})
 )
@@ -97,7 +100,7 @@ const programOf = (p: Program, redefined: boolean) => {
 		const vars = varsOver(view, "accountBudget")
 		return r
 			.match(view, vars)
-			.where(r[op](vars[p.column], r.param("bound", viewColumns[p.column])))
+			.where(logicValue[op](vars[p.column], paramValue("bound", viewColumns[p.column])))
 			.find(vars)
 	})
 }

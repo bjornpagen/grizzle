@@ -9,6 +9,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { float8, int4, vector } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -51,7 +52,7 @@ const loginOf = (c: MembershipCase) => {
 		const members = Arr.take([new Float32Array([0, 1, 0]), new Float32Array([1, 0, 0])], c.members)
 		const read = query(base).rule((r) => {
 			const { v: x, f: y } = v(VectorT, "t")
-			return r.match(VectorT, { v: x, f: y }).where(r.in(x, members)).find({ x, y })
+			return r.match(VectorT, { v: x, f: y }).where(Logic.in(x, members)).find({ x, y })
 		})
 		return login(base, "server", [reader], {
 			connections: 1000,
@@ -63,7 +64,7 @@ const loginOf = (c: MembershipCase) => {
 	const members = Arr.take([1, 2], c.members)
 	const read = query(base).rule((r) => {
 		const { v: x, f: y } = v(IntT, "t")
-		return r.match(IntT, { v: x, f: y }).where(r.in(x, members)).find({ x, y })
+		return r.match(IntT, { v: x, f: y }).where(Logic.in(x, members)).find({ x, y })
 	})
 	return login(base, "server", [reader], {
 		connections: 1000,

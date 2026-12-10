@@ -169,9 +169,6 @@ export interface PredicateValue extends Made {
 	readonly expr: OpenExpr
 }
 
-export const isParam = (value: unknown): boolean =>
-	hasProperties(value) && typeof value["param"] === "string" && value["expr"] === undefined
-
 export const predicateValue = (expr: OpenExpr): PredicateValue =>
 	registerPredicate(Object.freeze({ ...builtMark, predicate: true, expr }), expr)
 

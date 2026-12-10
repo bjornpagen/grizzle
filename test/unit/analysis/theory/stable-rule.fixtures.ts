@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
-import { Fn, Type } from "#compiler/public/compute.ts"
+import { Fn, Logic, Type } from "#compiler/public/compute.ts"
 import { int4, money } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, fn, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -83,7 +83,7 @@ const schemas = {
 					.find({ id, w: Fn.call(called, { x }), u: Fn.call(called, { x: n }) })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => t.le(t.w, t.u))])
+		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
 	},
 	"function, condition": (c: Case) => {
 		const { called, Base } = baseOf(c)
@@ -94,11 +94,11 @@ const schemas = {
 				return r
 					.match(A, { id, n, x })
 					.match(W, { wid: id })
-					.where(r.le(Fn.call(called, { x }), Fn.call(called, { x: n })))
+					.where(Logic.le(Fn.call(called, { x }), Fn.call(called, { x: n })))
 					.find({ id, w: x, u: n })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => t.le(t.w, t.u))])
+		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
 	},
 	"money, head": (c: Case) => {
 		const { Base } = baseOf(c)
@@ -112,7 +112,7 @@ const schemas = {
 					.find({ id, w: Type.cast(x, money), u: Type.cast(n, money) })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => t.le(t.w, t.u))])
+		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
 	},
 	"money, condition": (c: Case) => {
 		const { Base } = baseOf(c)
@@ -123,11 +123,11 @@ const schemas = {
 				return r
 					.match(A, { id, n, x })
 					.match(W, { wid: id })
-					.where(r.le(Type.cast(x, money), Type.cast(n, money)))
+					.where(Logic.le(Type.cast(x, money), Type.cast(n, money)))
 					.find({ id, w: x, u: n })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => t.le(t.w, t.u))])
+		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
 	}
 } as const
 

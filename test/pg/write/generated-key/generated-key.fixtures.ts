@@ -25,7 +25,7 @@ import {
 import { Db } from "#adapter/public/db.ts"
 import { type LawId } from "#compiler/core/ids.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Text, Type } from "#compiler/public/compute.ts"
+import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import { drawn as drawnField, generated, natural, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -96,7 +96,7 @@ const Tag = relation.generated("Tag", { id: int4, text: KeyText }, ["id"], (r) =
 }))
 const positiveTag = key(
 	on(
-		select(Tag, (t) => t.gt(t.value, 0)),
+		select(Tag, (t) => Logic.gt(t.value, 0)),
 		"value"
 	)
 )

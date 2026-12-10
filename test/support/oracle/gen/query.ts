@@ -1355,7 +1355,7 @@ class QueryResolver {
 	}
 
 	/**
-	 * The query parameter a term's named parameter is, one per name as a program's `r.param(name, type)` is wherever it
+	 * The query parameter a term's named parameter is, one per name as a program's `param(name, type)` is wherever it
 	 * stands: a guard's subject and its occurrence in the proved branch are one parameter, which the guard refines.
 	 */
 	termParam(name: string, type: ScalarType, value: ValueSketch): ParamId {
@@ -2025,7 +2025,7 @@ class QueryResolver {
 	}
 
 	/**
-	 * An endpoint predicate over a range column, as the checker lowers r.lt(Range.lower(a), Range.upper(b)) and
+	 * An endpoint predicate over a range column, as the checker lowers Logic.lt(Range.lower(a), Range.upper(b)) and
 	 * r.pointIn(Range.lower(a), s): each endpoint the lower(anyrange) or upper(anyrange) node over its column, typed by
 	 * the range's endpoint, the comparison the endpoint carrier's, and the membership range_contains_elem(range, point),
 	 * whose range is a column of the carrier or, as a parameter or literal, takes the column's type.

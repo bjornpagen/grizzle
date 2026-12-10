@@ -14,8 +14,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
@@ -48,18 +49,18 @@ const allAt = query(Base)
 		const { kind, id, w } = v(Item, "a")
 		return r
 			.match(Item, { kind, id, w })
-			.where(r.eq(kind, 1))
-			.where(r.eq(id, r.param("p", int4)))
+			.where(Logic.eq(kind, 1))
+			.where(Logic.eq(id, param("p", int4)))
 			.find({ kind, id, w })
 	})
 	.rule((r) => {
 		const { kind, id, w } = v(Item, "b")
 		return r
 			.match(Item, { kind, id, w })
-			.where(r.eq(kind, 2))
-			.where(r.eq(w, 3))
-			.where(r.eq(w, 4))
-			.where(r.eq(id, r.param("q", int4)))
+			.where(Logic.eq(kind, 2))
+			.where(Logic.eq(w, 3))
+			.where(Logic.eq(w, 4))
+			.where(Logic.eq(id, param("q", int4)))
 			.find({ kind, id, w })
 	})
 
@@ -69,18 +70,18 @@ const takenAll = query(Base)
 		const { kind, id, w } = v(Item, "a")
 		return r
 			.match(Item, { kind, id, w })
-			.where(r.eq(kind, 1))
-			.where(r.eq(w, r.param("p", int4)))
+			.where(Logic.eq(kind, 1))
+			.where(Logic.eq(w, param("p", int4)))
 			.find({ kind, id, w })
 	})
 	.rule((r) => {
 		const { kind, id, w } = v(Item, "b")
 		return r
 			.match(Item, { kind, id, w })
-			.where(r.eq(kind, 2))
-			.where(r.eq(w, 3))
-			.where(r.eq(w, 4))
-			.where(r.eq(id, r.param("q", int4)))
+			.where(Logic.eq(kind, 2))
+			.where(Logic.eq(w, 3))
+			.where(Logic.eq(w, 4))
+			.where(Logic.eq(id, param("q", int4)))
 			.find({ kind, id, w })
 	})
 	.orderBy(["id", "asc"])
@@ -98,8 +99,8 @@ const attachedAt = query(Base)
 		const { kind, id, w } = v(Item, "a")
 		return r
 			.match(Item, { kind, id, w })
-			.where(r.eq(kind, 1))
-			.where(r.eq(id, r.param("p", int4)))
+			.where(Logic.eq(kind, 1))
+			.where(Logic.eq(id, param("p", int4)))
 			.find({ kind, id, w })
 	})
 	.attach(
@@ -109,10 +110,10 @@ const attachedAt = query(Base)
 				const { kind, w } = v(Item, "b")
 				return r
 					.match(Item, { kind, id: head.id, w })
-					.where(r.eq(kind, 2))
-					.where(r.eq(w, 3))
-					.where(r.eq(w, 4))
-					.where(r.gt(w, r.param("q", int4)))
+					.where(Logic.eq(kind, 2))
+					.where(Logic.eq(w, 3))
+					.where(Logic.eq(w, 4))
+					.where(Logic.gt(w, param("q", int4)))
 					.find({ kind, w })
 			}),
 		"array"
@@ -142,42 +143,42 @@ const builtOf = (name: string) => {
 	const emptied = query(base)
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "a")
-			return r.match(Item, { kind, id, w }).where(r.eq(kind, 1)).find({ kind, id, w })
+			return r.match(Item, { kind, id, w }).where(Logic.eq(kind, 1)).find({ kind, id, w })
 		})
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "b")
 			return r
 				.match(Item, { kind, id, w })
-				.where(r.eq(kind, 2))
-				.where(r.eq(kind, 3))
+				.where(Logic.eq(kind, 2))
+				.where(Logic.eq(kind, 3))
 				.find({ kind, id, w })
 		})
 	const emptiedAll = query(base)
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "a")
-			return r.match(Item, { kind, id, w }).where(r.eq(kind, 1)).find({ kind, id, w })
+			return r.match(Item, { kind, id, w }).where(Logic.eq(kind, 1)).find({ kind, id, w })
 		})
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "b")
 			return r
 				.match(Item, { kind, id, w })
-				.where(r.eq(kind, 2))
-				.where(r.eq(w, 3))
-				.where(r.eq(w, 4))
+				.where(Logic.eq(kind, 2))
+				.where(Logic.eq(w, 3))
+				.where(Logic.eq(w, 4))
 				.find({ kind, id, w })
 		})
 	const bounded = query(base)
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "a")
-			return r.match(Item, { kind, id, w }).where(r.eq(kind, 1)).find({ kind, id, w })
+			return r.match(Item, { kind, id, w }).where(Logic.eq(kind, 1)).find({ kind, id, w })
 		})
 		.rule((r) => {
 			const { kind, id, w } = v(Item, "b")
 			return r
 				.match(Item, { kind, id, w })
-				.where(r.eq(kind, 2))
-				.where(r.gt(w, 5))
-				.where(r.lt(w, 3))
+				.where(Logic.eq(kind, 2))
+				.where(Logic.gt(w, 5))
+				.where(Logic.lt(w, 3))
 				.find({ kind, id, w })
 		})
 	const reader = role(
@@ -193,15 +194,15 @@ const builtOf = (name: string) => {
 	const { Emptied, EmptiedAll, Bounded } = reader.relations
 	const emptiedAt = query(reader).rule((r) => {
 		const { kind, w } = v(Emptied, "e")
-		return r.match(Emptied, { kind, id: r.param("id", int4), w }).find({ kind, w })
+		return r.match(Emptied, { kind, id: param("id", int4), w }).find({ kind, w })
 	})
 	const emptiedAllAt = query(reader).rule((r) => {
 		const { kind, w } = v(EmptiedAll, "e")
-		return r.match(EmptiedAll, { kind, id: r.param("id", int4), w }).find({ kind, w })
+		return r.match(EmptiedAll, { kind, id: param("id", int4), w }).find({ kind, w })
 	})
 	const boundedAt = query(reader).rule((r) => {
 		const { kind, w } = v(Bounded, "e")
-		return r.match(Bounded, { kind, id: r.param("id", int4), w }).find({ kind, w })
+		return r.match(Bounded, { kind, id: param("id", int4), w }).find({ kind, w })
 	})
 	const programs = { emptiedAt, emptiedAllAt, boundedAt }
 	return {

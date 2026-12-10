@@ -6,8 +6,9 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { outline } from "#bench/query/support/plans.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { pageLaw } from "#test/pg/physical/page-law.ts"
 import {
@@ -42,7 +43,7 @@ const firstInRange = query(Ranges)
 		const { id, aisle, price } = v(Item, "item")
 		return r
 			.match(Item, { id, aisle, price })
-			.where(r.between(id, r.param("low", i), r.param("high", i)))
+			.where(Logic.between(id, param("low", i), param("high", i)))
 			.find({ id, aisle, price })
 	})
 	.orderBy(["aisle", "asc"], ["price", "asc"], ["id", "asc"])

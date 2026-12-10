@@ -92,10 +92,10 @@ const Account = relation.generated(
 	["id"],
 	(r) => ({ rate: generated(int4, Rate.at("rate", r.tier)) })
 )
-const positive = check("Positive", Account, (x) => x.gt(x.units, 0))
-const withinRate = check("WithinRate", Account, (x) => x.le(Type.base(x.units), x.rate))
+const positive = check("Positive", Account, (x) => Logic.gt(x.units, 0))
+const withinRate = check("WithinRate", Account, (x) => Logic.le(Type.base(x.units), x.rate))
 /** An account's two vectors differ: a row CHECK over vector fields, which the host judges by vector_cmp's order. */
-const distinct = check("Distinct", Account, (x) => x.ne(x.from, x.to))
+const distinct = check("Distinct", Account, (x) => Logic.ne(x.from, x.to))
 /** Each account's row its own unit: accounts are put, so Account is mutable. */
 const Accounts = schema(
 	"Accounts",

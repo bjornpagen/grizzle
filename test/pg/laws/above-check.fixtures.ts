@@ -5,6 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -21,7 +22,7 @@ const Seat = relation("Seat", { id: int4, count: int4, room: closedId(Rooms) }, 
 
 /** The base level: Rooms, Seat and Seat's own CHECK. */
 const baseOf = (name: string) =>
-	schema(name, [Rooms, Seat], [check("CountNatural", Seat, (x) => x.ge(x.count, 0))])
+	schema(name, [Rooms, Seat], [check("CountNatural", Seat, (x) => Logic.ge(x.count, 0))])
 
 /** The rooms the level above admits: room one alone. */
 const Room = closed.relation("Room", { room: closedId(Rooms) }, ["room"], [{ room: "one" }])
@@ -34,7 +35,7 @@ const aboveOf = (name: string, law: AboveLaw) =>
 	schema.extend([baseOf(name)], `${name}_1`, law === "closed" ? [Room] : [], [
 		law === "closed"
 			? contained(on(Seat, "room"), on(Room, "room"))
-			: check("CountSmall", Seat, (x) => x.le(x.count, 10))
+			: check("CountSmall", Seat, (x) => Logic.le(x.count, 10))
 	])
 
 /** The kind of law of the level above: a row check, or a containment into a closed relation. */

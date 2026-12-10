@@ -3,6 +3,7 @@
 import { array, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, counted, fin, fold, Monoid, on, relation, schema } from "#compiler/public/schema.ts"
@@ -47,7 +48,7 @@ export const Owners = schema(
 	[
 		family,
 		fold(family, Monoid.sum, on(CountedMember, "g", "x"), on(Owner, "id", "end")),
-		check("Balanced", Owner, (o) => o.eq(o.end, o.cap))
+		check("Balanced", Owner, (o) => Logic.eq(o.end, o.cap))
 	]
 )
 

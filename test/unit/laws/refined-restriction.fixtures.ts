@@ -65,7 +65,7 @@ const timed = (r: Rule<typeof Base>, positive: boolean) => {
 	return r
 		.match(sittings, { child, number, stage })
 		.match(Limit, { number, seconds })
-		.where(positive ? r.gt(seconds, 0n) : r.le(seconds, 0n))
+		.where(positive ? Logic.gt(seconds, 0n) : Logic.le(seconds, 0n))
 		.find({ child, stage, seconds })
 }
 
@@ -95,10 +95,10 @@ const schemaOf = (c: Case) => {
 				.match(Assignment, { number, child })
 				.where(
 					c.equality === "stage = base(number)"
-						? r.eq(stage, Type.base(number))
+						? Logic.eq(stage, Type.base(number))
 						: c.equality === "base(number) = stage"
-							? r.eq(Type.base(number), stage)
-							: r.eq(Type.base(stage), Type.base(number))
+							? Logic.eq(Type.base(number), stage)
+							: Logic.eq(Type.base(stage), Type.base(number))
 				)
 				.find({ child, stage, remaining, limit: seconds })
 		})
@@ -107,7 +107,7 @@ const schemaOf = (c: Case) => {
 		[Base],
 		"refined_restriction_1",
 		[First],
-		[check("Within", First, (f) => f.le(f.remaining, f.limit))]
+		[check("Within", First, (f) => Logic.le(f.remaining, f.limit))]
 	)
 }
 

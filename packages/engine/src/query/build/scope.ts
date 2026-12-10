@@ -1,6 +1,6 @@
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
-import type { InteriorDesc, QueryDesc } from "#compiler/ir/desc.ts"
+import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { VarRef } from "#compiler/ir/open.ts"
 import type { ScalarEnv } from "#compiler/scalar/registry.ts"
 import { isLevelOver, type Level, relationsOfLevel } from "#compiler/schema/level.ts"
@@ -103,8 +103,6 @@ export interface RuleContext {
 	readonly used: Set<VarRef>
 	/** The variables the finished rules nested in this one use, at any depth. */
 	readonly usedBelow: Set<VarRef>
-	/** The interior stages described with r.interior, in creation order: the n-th is "i<n>". */
-	readonly interiors: Array<InteriorDesc>
 	/** Whether this rule's callback is running now. */
 	active: boolean
 }
@@ -182,7 +180,6 @@ export const newRuleContext = (schema: SchemaInfo, arm: RuleArm): RuleContext =>
 		arm,
 		used: new Set(),
 		usedBelow: new Set(),
-		interiors: [],
 		active: false
 	}
 }

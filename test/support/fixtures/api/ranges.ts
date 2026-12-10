@@ -1,6 +1,6 @@
 import { ALLEN } from "#compiler/public/allen.ts"
 import { closedId, domain, range, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { Id } from "#test/support/ids.ts"
 
@@ -26,7 +26,7 @@ export const intersecting = query(Schedule).rule((r) => {
 	const { room, during } = v(Booking, "booking")
 	return r
 		.match(Booking, { room, during })
-		.where(r.allen(during, ALLEN.intersects, r.param("window", Booking.fields.during)))
+		.where(r.allen(during, ALLEN.intersects, param("window", Booking.fields.during)))
 		.find({ room, during })
 })
 

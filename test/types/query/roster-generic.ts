@@ -63,7 +63,7 @@ const rosterGenericHeader = (): ReadonlyArray<string> => [
 	"export const attributeValues = (name: string) =>",
 	"\tquery(Qti).rule((r) => {",
 	'\t\tconst { id, name: n, value } = v(Attribute, "attribute")',
-	"\t\treturn r.match(Attribute, { id, name: n, value }).where(r.eq(n, name)).find({ id, value })",
+	"\t\treturn r.match(Attribute, { id, name: n, value }).where(Logic.eq(n, name)).find({ id, value })",
 	"\t})",
 	`export type Lexical = ${Arr.join(
 		Arr.map(rosterGenericBoxItems, (c) => `typeof ${c.relation}`),

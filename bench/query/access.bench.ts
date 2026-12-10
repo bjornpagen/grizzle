@@ -55,7 +55,7 @@ import type { ConservativeParamSlot } from "#compiler/lower/conservative/types.t
 import type { SentStatement } from "#compiler/lower/shapes/index.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
@@ -115,7 +115,7 @@ const openInRange = query(Access).rule((r) => {
 	const { id, amount } = v(Entry, "entry")
 	return r
 		.match(Entry, { id, amount, kind: "Open" })
-		.where(r.ge(amount, r.param("lo", Cents)), r.lt(amount, r.param("hi", Cents)))
+		.where(Logic.ge(amount, param("lo", Cents)), Logic.lt(amount, param("hi", Cents)))
 		.find({ id, amount })
 })
 
@@ -124,7 +124,7 @@ export const byAmount = query(Access)
 	.rule((r) => {
 		const { id, amount } = v(Entry, "entry")
 		return r
-			.match(Entry, { id, account: r.param("account", Entry.fields.account), amount })
+			.match(Entry, { id, account: param("account", Entry.fields.account), amount })
 			.find({ id, amount })
 	})
 	.orderBy(["amount", "asc"], ["id", "asc"])
@@ -133,7 +133,7 @@ export const amountsOf = query(Access)
 	.rule((r) => {
 		const { amount } = v(Entry, "entry")
 		return r
-			.match(Entry, { account: r.param("account", Entry.fields.account), amount })
+			.match(Entry, { account: param("account", Entry.fields.account), amount })
 			.find({ amount })
 	})
 	.orderBy(["amount", "asc"])
@@ -142,10 +142,10 @@ export const amountsOf = query(Access)
 const codesIn = query(Access).rule((r) => {
 	const { id, code } = v(Entry, "entry")
 	return r
-		.match(Entry, { id, account: r.param("account", Entry.fields.account), code })
+		.match(Entry, { id, account: param("account", Entry.fields.account), code })
 		.where(
-			r.ge(code, r.param("lo", Entry.fields.code)),
-			r.lt(code, r.param("hi", Entry.fields.code))
+			Logic.ge(code, param("lo", Entry.fields.code)),
+			Logic.lt(code, param("hi", Entry.fields.code))
 		)
 		.find({ id, code })
 })

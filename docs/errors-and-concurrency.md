@@ -127,7 +127,7 @@ one the write sends wherever the parameter may hold a refused value (a scalar's 
 where it holds a fact) and that one, its placeholders the statement's first; where no statement is sent so, the
 write's first statement is sent there besides, writing nothing. So the refusal comes before any other statement of the
 write runs, whichever stratum reads the parameter, and no law a stratum breaks answers first. A read binds every one
-in its statement, those its query leaves unread too (a rule under the constant false `r.or([])`), so a call is refused
+in its statement, those its query leaves unread too (a rule under the constant false `Logic.or([])`), so a call is refused
 for the parameters it declares, never only for those its logic reads. A
 domain's refusal of a parameter is `refused` on the domain's law, its
 witness `unreported`, a write's and a read's (`LawRejected`) alike; a pattern's refusal of a parameter, a
@@ -244,7 +244,7 @@ it, by the one evaluator grizzle judges a refused write's rows by. Bind it once,
 grizzle answers, here and in `codecText`, `insertPreview` and `indexesOf`, is Effect's (`effect/Result`), read with
 `Result.isSuccess`, `Result.match` or `Effect.fromResult`. A row is admitted
 once, `evaluate.admit(Account, row)`, then evaluated as a row of any source of its relation, `evaluate(Account,
-admitted)` or `evaluate(select(Account, (a) => a.gt(a.units, 3)), admitted)` for a selection. A source is any relation of
+admitted)` or `evaluate(select(Account, (a) => Logic.gt(a.units, 3)), admitted)` for a selection. A source is any relation of
 the schema, stored, derived or closed, a roster among the closed ones, or a selection of one. The row is typed off the
 relation: every field but the generated ones, each its codec's value, so a domain's value is its host's, `toUnits(5)`,
 and an instant, the database's or a stored one, the `bigint` it is: an evaluation writes nothing, so a row it judges

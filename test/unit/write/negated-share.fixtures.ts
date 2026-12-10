@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
@@ -46,7 +47,7 @@ const Applications = schema.extend([Stored], "NegatedShareLevel", [Pending], [])
 
 /**
  * How a member's call rows meet the pending applications: by variables they share, or, as qti-pie's do, the instant by
- * an equality of the row's to the application's (`r.eq(at, named)`), every other column shared.
+ * an equality of the row's to the application's (`Logic.eq(at, named)`), every other column shared.
  */
 export type Meeting = "by shared variables" | "by an equality of the instant"
 
@@ -80,7 +81,7 @@ const pendingRows = (box: Box, name: string) =>
 				return r
 					.match(r.relation(name, record), { child, at: named, op, value })
 					.match(Pending, { child, at, op })
-					.where(r.eq(at, named))
+					.where(Logic.eq(at, named))
 					.find({ child, at, op, value })
 			})
 

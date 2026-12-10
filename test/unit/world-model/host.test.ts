@@ -33,6 +33,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Predicate, Record as Rec, Result } from "effect"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver as queryBuilt, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -221,7 +222,10 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 								const vars = varsOver(value, "value")
 								return Arr.reduce(fields, r.match(value, vars), (matched, f) =>
 									matched.where(
-										r.eq(vars[f.name], carrierOf(f.domain, pooled(install.base, f.domain, 0)))
+										logicValue.eq(
+											vars[f.name],
+											carrierOf(f.domain, pooled(install.base, f.domain, 0))
+										)
 									)
 								).find(vars)
 							})

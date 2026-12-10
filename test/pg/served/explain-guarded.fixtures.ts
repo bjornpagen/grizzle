@@ -3,7 +3,7 @@
 import { element } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -40,9 +40,9 @@ export const programsOf = (name: string) => {
 			query(base).rule((r) => {
 				const { person } = v(Account, "account")
 				return r
-					.match(Account, { clerk: r.param("clerk", int4), person })
+					.match(Account, { clerk: param("clerk", int4), person })
 					.where(r.not(Need, { person }))
-					.find({ person, n: r.param("n", int4) })
+					.find({ person, n: param("n", int4) })
 			})
 		),
 		move: ChangeSet.empty(base).put(Account, [])

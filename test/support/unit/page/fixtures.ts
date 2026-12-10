@@ -9,8 +9,9 @@ import {
 } from "#compiler/lower/shapes/page/compile.ts"
 import { ownSchema, type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bytea, closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -34,7 +35,7 @@ const tasksForAccount = query(Paging).rule((r) => {
 	const { id, account, priority, title } = v(Task, "task")
 	return r
 		.match(Task, { id, account, priority, title })
-		.where(r.eq(account, r.param("account", Id)))
+		.where(Logic.eq(account, param("account", Id)))
 		.find({ id, priority, title })
 })
 
@@ -51,7 +52,7 @@ export const flagged = query(Paging)
 		return r
 			.match(Task, { id, account, priority })
 			.match(Flag, { task: id, level: "High" })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ level: Level.handle("High"), id, priority })
 	})
 	.rule((r) => {
@@ -59,7 +60,7 @@ export const flagged = query(Paging)
 		return r
 			.match(Task, { id, account, title })
 			.match(Flag, { task: id, level: "Low" })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ level: Level.handle("Low"), id, title })
 	})
 	.orderBy(["id", "desc"])
@@ -74,7 +75,7 @@ export const flaggedByTitle = query(Paging)
 		return r
 			.match(Task, { id, account, priority, title })
 			.match(Flag, { task: id, level: "High" })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ level: Level.handle("High"), id, priority, title })
 	})
 	.rule((r) => {
@@ -82,7 +83,7 @@ export const flaggedByTitle = query(Paging)
 		return r
 			.match(Task, { id, account, title })
 			.match(Flag, { task: id, level: "Low" })
-			.where(r.eq(account, r.param("account", Id)))
+			.where(Logic.eq(account, param("account", Id)))
 			.find({ level: Level.handle("Low"), id, title })
 	})
 	.orderBy(["title", "asc"])

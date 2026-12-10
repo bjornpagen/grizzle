@@ -1,5 +1,6 @@
 import { builder, builderOfStatedArity } from "#compiler/core/builder.ts"
 import { callFields, callRows, callTerm } from "#compiler/query/build/call.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { compute as C } from "#compiler/scalar/compute/builders.ts"
 import { guarded } from "#compiler/scalar/compute/term.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
@@ -93,7 +94,7 @@ export const Num: NumApi = Object.freeze<NumApi>({
 
 /**
  * Logic: the comparisons, LEAST and GREATEST, the connectives and the conditionals, over any type they order or
- * compare.
+ * compare, the one spelling of a comparison and a connective wherever a predicate stands.
  */
 export const Logic: LogicApi = Object.freeze<LogicApi>({
 	cond: builder<LogicApi["cond"]>("Logic.cond", [3, 3], (p, then, otherwise) =>
@@ -105,19 +106,19 @@ export const Logic: LogicApi = Object.freeze<LogicApi>({
 	whenHolds: builder<LogicApi["whenHolds"]>("Logic.whenHolds", [3, 3], (guard, then, otherwise) =>
 		C.whenHolds(guard, then(guard[guarded]), otherwise)
 	),
-	not: builder<LogicApi["not"]>("Logic.not", [1, 1], (p) => C.not(p)),
-	and: builder<LogicApi["and"]>("Logic.and", [1, 1], (ps) => C.and(ps)),
-	or: builder<LogicApi["or"]>("Logic.or", [1, 1], (ps) => C.or(ps)),
-	eq: builder<LogicApi["eq"]>("Logic.eq", [2, 2], (a, b) => C.eq(a, b)),
-	ne: builder<LogicApi["ne"]>("Logic.ne", [2, 2], (a, b) => C.ne(a, b)),
-	lt: builder<LogicApi["lt"]>("Logic.lt", [2, 2], (a, b) => C.lt(a, b)),
-	le: builder<LogicApi["le"]>("Logic.le", [2, 2], (a, b) => C.le(a, b)),
-	gt: builder<LogicApi["gt"]>("Logic.gt", [2, 2], (a, b) => C.gt(a, b)),
-	ge: builder<LogicApi["ge"]>("Logic.ge", [2, 2], (a, b) => C.ge(a, b)),
+	not: builder<LogicApi["not"]>("Logic.not", [1, 1], (p) => logicValue.not(p)),
+	and: builder<LogicApi["and"]>("Logic.and", [1, 1], (ps) => logicValue.and(ps)),
+	or: builder<LogicApi["or"]>("Logic.or", [1, 1], (ps) => logicValue.or(ps)),
+	eq: builder<LogicApi["eq"]>("Logic.eq", [2, 2], (a, b) => logicValue.eq(a, b)),
+	ne: builder<LogicApi["ne"]>("Logic.ne", [2, 2], (a, b) => logicValue.ne(a, b)),
+	lt: builder<LogicApi["lt"]>("Logic.lt", [2, 2], (a, b) => logicValue.lt(a, b)),
+	le: builder<LogicApi["le"]>("Logic.le", [2, 2], (a, b) => logicValue.le(a, b)),
+	gt: builder<LogicApi["gt"]>("Logic.gt", [2, 2], (a, b) => logicValue.gt(a, b)),
+	ge: builder<LogicApi["ge"]>("Logic.ge", [2, 2], (a, b) => logicValue.ge(a, b)),
 	between: builder<LogicApi["between"]>("Logic.between", [3, 3], (a, low, high) =>
-		C.between(a, low, high)
+		logicValue.between(a, low, high)
 	),
-	in: builder<LogicApi["in"]>("Logic.in", [2, 2], (a, values) => C.in(a, values)),
+	in: builder<LogicApi["in"]>("Logic.in", [2, 2], (a, values) => logicValue.in(a, values)),
 	least: builderOfStatedArity<LogicApi["least"]>(
 		"Logic.least",
 		[1],
@@ -263,4 +264,3 @@ export { floatBits } from "#compiler/scalar/compute/float.ts"
 export type { AvgSql, PlainHost, QuotientSql, SumSql } from "#compiler/scalar/compute/tables.ts"
 export type { BaseOf, Facts, Meets, Predicate } from "#compiler/types/core/phantom.ts"
 export type { Scalar } from "#compiler/types/compute/scalar.ts"
-export type { ScalarHelpers } from "#compiler/types/compute/compute.ts"

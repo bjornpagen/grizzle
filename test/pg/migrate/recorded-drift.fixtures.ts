@@ -14,6 +14,7 @@ import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { installed, type ManifestObject } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalKind } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -118,7 +119,7 @@ const versionAt = (version: 0 | 1) => (name: string) => {
 		"Tabbed",
 		query(Base).rule((r) => {
 			const { k, note } = v(Fact, "fact")
-			return r.match(Fact, { k, note }).where(r.eq(note, tabbedNotes[version])).find({ k })
+			return r.match(Fact, { k, note }).where(Logic.eq(note, tabbedNotes[version])).find({ k })
 		})
 	)
 	const s = schema.extend([Base], `${name}_1`, [Tabbed], [contained(on(Tabbed, "k"), on(T, "k"))])

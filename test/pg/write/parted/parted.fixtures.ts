@@ -5,8 +5,9 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { LoadedChange } from "#adapter/served/load.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
@@ -39,7 +40,7 @@ export const Lab = schema(
 	Arr.map([S1, S2, S3, G], (S) =>
 		contained(
 			on(
-				select(S, (s) => s.ge(s.value, 0)),
+				select(S, (s) => Logic.ge(s.value, 0)),
 				"id"
 			),
 			on(H, "id")
@@ -92,7 +93,7 @@ export const changesOf = (rider: boolean) => {
 	const writes = ChangeSet.empty(Lab)
 		.insert(
 			H,
-			query(Lab).rule((r) => r.find({ id: r.param("id", H.fields.id) }))
+			query(Lab).rule((r) => r.find({ id: queryParam("id", H.fields.id) }))
 		)
 		.insert(S1, fromParam("p1"))
 		.insert(S2, fromParam("p2"))

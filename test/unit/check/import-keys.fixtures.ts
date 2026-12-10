@@ -5,8 +5,9 @@ import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -19,7 +20,7 @@ const itemsAt = query(Keys).rule((r) => {
 	const { id, a, b } = v(Item, "item")
 	return r
 		.match(Item, { id, a, b })
-		.where(r.eq(a, r.param("a", int4)), r.eq(b, r.param("b", int4)))
+		.where(Logic.eq(a, param("a", int4)), Logic.eq(b, param("b", int4)))
 		.find({ id })
 })
 
@@ -52,8 +53,8 @@ export const box: Arr.NonEmptyReadonlyArray<Bound> = nonEmpty(
 export const nodesAt = (bound: readonly [string, string, string, string]): number => {
 	const [p, q, s, t] = bound
 	const reader = query(Keys).rule((r) => {
-		const first = itemsAt.bind({ a: r.param(p, int4), b: r.param(q, int4) })
-		const second = itemsAt.bind({ a: r.param(s, int4), b: r.param(t, int4) })
+		const first = itemsAt.bind({ a: param(p, int4), b: param(q, int4) })
+		const second = itemsAt.bind({ a: param(s, int4), b: param(t, int4) })
 		const { id: one } = v(first, "first")
 		const { id: two } = v(second, "second")
 		return r.match(first, { id: one }).match(second, { id: two }).find({ one, two })

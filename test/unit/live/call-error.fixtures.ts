@@ -55,7 +55,7 @@ import type { WireJson, WireScalar } from "#compiler/live/wire.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -163,8 +163,8 @@ const joinedRead = (name: string) =>
 		const { code } = v(Tagged, "tagged")
 		return r
 			.match(Note, { id })
-			.match(r.relation(name, Tagged), { code })
-			.find({ id, code, tag: r.param(`${name}.code`, Tag) })
+			.match(r.relation(name, Tagged.fields), { code })
+			.find({ id, code, tag: queryParam(`${name}.code`, Tag) })
 	})
 
 /** Whether the relation parameter joinedRead declares is named with a dot: a feature of its search. */

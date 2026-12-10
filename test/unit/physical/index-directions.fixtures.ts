@@ -4,8 +4,9 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { type Direction, directions, opposite } from "#compiler/core/order.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
 import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
@@ -78,7 +79,7 @@ export const program = (vector: Vector, prefixed: boolean) =>
 			.rule((r) => {
 				const { id, g, a, b } = v(T, "t")
 				const matched = r.match(T, { id, g, a, b })
-				return (prefixed ? matched.where(r.eq(g, r.param("g", Id))) : matched).find({ id, a, b })
+				return (prefixed ? matched.where(Logic.eq(g, param("g", Id))) : matched).find({ id, a, b })
 			})
 			.orderBy(["a", vector[0]], ["b", vector[1]], ["id", vector[2]])
 	)

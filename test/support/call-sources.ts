@@ -11,9 +11,9 @@
  */
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { variant, bool, int4 } from "#compiler/public/fields.ts"
-import { v } from "#compiler/public/query.ts"
+import { param, v } from "#compiler/public/query.ts"
 import { closed, fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -237,7 +237,7 @@ export const cellQuery = (cell: Cell): unknown =>
 					)
 				)
 			)
-		return (cell.pinned ? matched.where(r.eq(f.id, r.param("id", int4))) : matched).find(
+		return (cell.pinned ? matched.where(Logic.eq(f.id, param("id", int4))) : matched).find(
 			Rec.fromEntries([
 				["id", f.id] as const,
 				...Arr.flatMap(fields, ({ field, delivered }) =>

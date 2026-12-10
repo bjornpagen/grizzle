@@ -95,14 +95,14 @@ const closedSubsetHeader = (): ReadonlyArray<string> => [
 		`\treturn r`,
 		`\t\t.match(${s}, { mark: held.mark, n: held.n })`,
 		"\t\t.match(Whole, { mark: whole.mark, n: whole.n })",
-		"\t\t.where(r.eq(held.mark, whole.mark))",
+		"\t\t.where(Logic.eq(held.mark, whole.mark))",
 		"\t\t.find({ mark: held.mark, n: whole.n })",
 		"})",
 		`export const param${s} = query(Marks).rule((r) => {`,
 		`\tconst held = v(${s}, "held")`,
 		`\treturn r`,
 		`\t\t.match(${s}, { mark: held.mark, n: held.n })`,
-		'\t\t.where(r.eq(held.mark, r.param("k", closedId(Mark))))',
+		'\t\t.where(Logic.eq(held.mark, param("k", closedId(Mark))))',
 		"\t\t.find({ n: held.n })",
 		"})"
 	]),
@@ -133,9 +133,9 @@ const cellLines = (use: Use, c: SubsetCell, at: number): ReadonlyArray<string> =
 				return [
 					`export const e${at} = query(Marks).rule((r) => {`,
 					`\tconst held = v(${c.relation}, "held")`,
-					`\treturn r.match(${c.relation}, { mark: held.mark, n: held.n }).where(r.eq(held.mark, ${handle})).find({ n: held.n })`,
+					`\treturn r.match(${c.relation}, { mark: held.mark, n: held.n }).where(Logic.eq(held.mark, ${handle})).find({ n: held.n })`,
 					"})",
-					`export const k${at} = check("k${at}", ${c.relation}, (o) => o.ne(o.mark, ${handle}))`
+					`export const k${at} = check("k${at}", ${c.relation}, (o) => Logic.ne(o.mark, ${handle}))`
 				]
 			case "containment":
 				return [

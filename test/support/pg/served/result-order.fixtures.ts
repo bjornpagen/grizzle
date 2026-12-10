@@ -6,8 +6,9 @@ import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effec
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -169,7 +170,7 @@ const declaredIn = (declared: ReadonlyArray<KeyField>) => (name: string) => {
 		const { shelf, a, b, c, note } = v(Item, "item")
 		return r
 			.match(Item, { shelf, a, b, c, note })
-			.where(r.eq(shelf, r.param("shelf", int4)))
+			.where(Logic.eq(shelf, param("shelf", int4)))
 			.find({ a, b, c, note })
 	})
 	const pairs = query(s).rule((r) => {

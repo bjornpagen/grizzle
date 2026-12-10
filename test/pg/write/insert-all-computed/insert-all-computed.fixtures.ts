@@ -4,6 +4,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChangeSet, type Witness } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn, natural, place, int8 } from "#compiler/public/fields.ts"
 import { param } from "#compiler/public/query.ts"
 import {
@@ -115,8 +116,8 @@ export const Publish = schema(
 			on(Mark, "package", "root", "start", "v"),
 			on(Cell, "package", "root", "start", "weight")
 		),
-		check("Marked", Cell, (c) => c.ge(c.weight, 1n)),
-		check("Weighed", Note, (n) => n.ge(n.weight, 1n))
+		check("Marked", Cell, (c) => Logic.ge(c.weight, 1n)),
+		check("Weighed", Note, (n) => Logic.ge(n.weight, 1n))
 	]
 )
 

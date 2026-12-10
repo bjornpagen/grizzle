@@ -2,8 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int2, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { OperandSelect, SetOperand, SetOperation, SqlStatement } from "#compiler/sql/ast.ts"
 import { ctesOfWith } from "#compiler/sql/ast.ts"
@@ -42,7 +43,7 @@ const ofTest = query(Assignments).rule((r) => {
 	const { number, test } = v(Assignment, "assignment")
 	return r
 		.match(Assignment, { number, test })
-		.where(r.eq(test, r.param("test", int4)))
+		.where(Logic.eq(test, param("test", int4)))
 		.find({ number })
 })
 

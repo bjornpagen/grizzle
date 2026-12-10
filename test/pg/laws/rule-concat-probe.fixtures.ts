@@ -6,7 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { loopRows, planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -53,7 +53,7 @@ const Resolved = derived(
 		return r
 			.match(Var, { package: pkg, scope, variable })
 			.match(Ref, { identifier, package: pkg, path, start })
-			.where(r.eq(identifier, Text.concat(Text.concat(scope, "."), variable)))
+			.where(Logic.eq(identifier, Text.concat(Text.concat(scope, "."), variable)))
 			.find({ package: pkg, path, scope, start, variable })
 	})
 )

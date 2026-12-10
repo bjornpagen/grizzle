@@ -5,6 +5,7 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -94,7 +95,7 @@ const Unfiled = derived(
 		const { package: p, doc, part } = v(Part, "part")
 		return r
 			.match(Part, { package: p, doc, part })
-			.where(r.ge(part, 0), r.not(Doc, { package: p, doc }))
+			.where(Logic.ge(part, 0), r.not(Doc, { package: p, doc }))
 			.find({ package: p, doc, part })
 	})
 )
@@ -104,7 +105,7 @@ const Unsheeted = derived(
 		const { package: p, doc, sheet } = v(Sheet, "sheet")
 		return r
 			.match(Sheet, { package: p, doc, sheet })
-			.where(r.ge(sheet, 0), r.not(Doc, { package: p, doc }))
+			.where(Logic.ge(sheet, 0), r.not(Doc, { package: p, doc }))
 			.find({ package: p, doc, sheet })
 	})
 )
@@ -114,7 +115,7 @@ const Unvisited = derived(
 		const { child, at, n } = v(Answer, "answer")
 		return r
 			.match(Answer, { child, at, n })
-			.where(r.ge(n, 0), r.not(Visit, { child, at }))
+			.where(Logic.ge(n, 0), r.not(Visit, { child, at }))
 			.find({ child, at, n })
 	})
 )
@@ -153,9 +154,9 @@ const Dispatch = schema.extend(
 	"Dispatch_1",
 	[Unfiled, Unsheeted, Unvisited, Documented],
 	[
-		check("Filed", Unfiled, (u) => u.lt(u.part, 0)),
-		check("Sheeted", Unsheeted, (u) => u.lt(u.sheet, 0)),
-		check("Visited", Unvisited, (u) => u.lt(u.n, 0)),
+		check("Filed", Unfiled, (u) => Logic.lt(u.part, 0)),
+		check("Sheeted", Unsheeted, (u) => Logic.lt(u.sheet, 0)),
+		check("Visited", Unvisited, (u) => Logic.lt(u.n, 0)),
 		contained(on(Note, "package", "doc"), on(Documented, "package", "doc"))
 	]
 )

@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { InstantRule } from "#compiler/core/causes.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { contained, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -38,7 +39,7 @@ export const Clocks = schema(
 
 /** A sign-in's fields but its clock, each a parameter. */
 const fresh = query(Clocks).rule((r) =>
-	r.find({ user: r.param("user", int4), method: r.param("method", int4) })
+	r.find({ user: param("user", int4), method: param("method", int4) })
 )
 /** The stored sign-ins, each field, its clock a stored instant. */
 const stored = query(Clocks).rule((r) => {
@@ -47,12 +48,12 @@ const stored = query(Clocks).rule((r) => {
 })
 /** A session's fields but its instant. */
 const session = query(Clocks).rule((r) =>
-	r.find({ token: r.param("token", int4), user: r.param("user", int4) })
+	r.find({ token: param("token", int4), user: param("user", int4) })
 )
 /** A session of each stored sign-in, its instant the sign-in's, a stored instant. */
 const sessionOfStored = query(Clocks).rule((r) => {
 	const { user, at } = v(SignIn, "signIn")
-	return r.match(SignIn, { user, at }).find({ token: r.param("token", int4), user, at })
+	return r.match(SignIn, { user, at }).find({ token: param("token", int4), user, at })
 })
 /** The stored sessions, each field. */
 const storedSessions = query(Clocks).rule((r) => {
@@ -61,12 +62,12 @@ const storedSessions = query(Clocks).rule((r) => {
 })
 /** A session's fields but its instant, its token another parameter's: a second query of Session's insert. */
 const otherSession = query(Clocks).rule((r) =>
-	r.find({ token: r.param("other", int4), user: r.param("user", int4) })
+	r.find({ token: param("other", int4), user: param("user", int4) })
 )
 /** A session of each stored sign-in under another token, its instant the sign-in's: a second query of Session's put. */
 const otherOfStored = query(Clocks).rule((r) => {
 	const { user, at } = v(SignIn, "signIn")
-	return r.match(SignIn, { user, at }).find({ token: r.param("other", int4), user, at })
+	return r.match(SignIn, { user, at }).find({ token: param("other", int4), user, at })
 })
 /** The stored visits, each field, its clock a stored instant. */
 const storedVisits = query(Clocks).rule((r) => {
@@ -75,20 +76,20 @@ const storedVisits = query(Clocks).rule((r) => {
 })
 /** A visit's fields but its clock. */
 const visit = query(Clocks).rule((r) =>
-	r.find({ user: r.param("user", int4), place: r.param("place", int4) })
+	r.find({ user: param("user", int4), place: param("place", int4) })
 )
 /** The stored visits to one place. */
 const visitsTo = query(Clocks).rule((r) => {
 	const { user, at, place } = v(Visit, "visit")
 	return r
 		.match(Visit, { user, at, place })
-		.where(r.eq(place, r.param("place", int4)))
+		.where(Logic.eq(place, param("place", int4)))
 		.find({ user, at, place })
 })
 const orphan = query(Clocks).rule((r) =>
-	r.find({ token: r.param("token", int4), user: r.param("user", int4) })
+	r.find({ token: param("token", int4), user: param("user", int4) })
 )
-const chain = query(Clocks).rule((r) => r.find({ user: r.param("user", int4) }))
+const chain = query(Clocks).rule((r) => r.find({ user: param("user", int4) }))
 
 const empty = ChangeSet.empty(Clocks)
 

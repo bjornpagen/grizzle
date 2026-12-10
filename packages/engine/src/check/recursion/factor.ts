@@ -84,7 +84,7 @@ const scopeNames = (
 		into.parents.add(p)
 	}
 	const source = (src: ResolvedSource) => {
-		if ((src.kind === "param" || src.kind === "paramOf") && !into.params.has(src.cell)) {
+		if (src.kind === "param" && !into.params.has(src.cell)) {
 			into.params.set(src.cell, { kind: "relationParam", cell: src.cell })
 		}
 	}

@@ -7,7 +7,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { descentsOf, type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -64,7 +64,7 @@ const contentRead = query(Content).rule((r) => {
 	const { start, kind } = v(Node, "node")
 	const { predecessor, value } = v(Attribute, "attribute")
 	return r
-		.match(Served, { sitting: r.param("sitting", i), package: pkg, path })
+		.match(Served, { sitting: param("sitting", i), package: pkg, path })
 		.match(Node, { package: pkg, path, start, kind })
 		.match(Attribute, { package: pkg, path, start, predecessor, value })
 		.find({ package: pkg, path, start, kind, predecessor, value })
@@ -75,7 +75,7 @@ const attachedRead = query(Content)
 		const { package: pkg, path } = v(Served, "served")
 		const { start, kind } = v(Node, "node")
 		return r
-			.match(Served, { sitting: r.param("sitting", i), package: pkg, path })
+			.match(Served, { sitting: param("sitting", i), package: pkg, path })
 			.match(Node, { package: pkg, path, start, kind })
 			.find({ package: pkg, path, start, kind })
 	})

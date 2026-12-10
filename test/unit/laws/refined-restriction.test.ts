@@ -1,5 +1,5 @@
 /**
- * A check over a derived rule that equates a domain's field with Type.base of a natural, `r.eq(stage,
+ * A check over a derived rule that equates a domain's field with Type.base of a natural, `Logic.eq(stage,
  * Type.base(number))`, beside a union of rules that delivers the domain at that stage, compiles to its installation
  * (analysis/theory/navigate.ts Navigator #defined): a variable an inlined import binds is defined by the import's own
  * head term for its column, of the column's type. Defined by the first equality of it, the judge's probe of an

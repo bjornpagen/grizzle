@@ -41,7 +41,7 @@ import { plainType } from "#compiler/scalar/native.ts"
  * - graph.seedPushdown.filter: a conjunct of a filter directly over R;
  * - graph.seedPushdown.constant: a constant an occurrence of R in a region fixes a column to, `match(R, { root: p })`;
  * - graph.seedPushdown.region: a conjunct of a filter over a region that reads only region variables bound by one
- *   occurrence of R, `match(R, { root, node }).where(r.eq(root, p))`.
+ *   occurrence of R, `match(R, { root, node }).where(Logic.eq(root, p))`.
  *
  * Each conjunct reads R's columns or its region variables and parameters, nothing correlated; and every column it reads must be
  * carried, so the predicate on the seed is the predicate on the state: a predicate over carried columns is a function

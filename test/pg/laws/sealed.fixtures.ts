@@ -9,7 +9,7 @@ import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -50,30 +50,28 @@ const sheetsShape = (name: string, sealedUnit: boolean) => {
 		.insert(
 			mine.Sheet,
 			query(writer).rule((r) =>
-				r.find({ sheet: r.param("sheet", int4), label: r.param("value", int4) })
+				r.find({ sheet: param("sheet", int4), label: param("value", int4) })
 			)
 		)
 		.insert(
 			mine.Cover,
 			query(writer).rule((r) =>
-				r.find({ sheet: r.param("sheet", int4), color: r.param("value", int4) })
+				r.find({ sheet: param("sheet", int4), color: param("value", int4) })
 			)
 		)
 		.insert(
 			mine.Cell,
 			query(writer).rule((r) =>
 				r.find({
-					sheet: r.param("sheet", int4),
-					place: r.param("value", int4),
-					amount: r.param("value", int4)
+					sheet: param("sheet", int4),
+					place: param("value", int4),
+					amount: param("value", int4)
 				})
 			)
 		)
 		.insert(
 			mine.Note,
-			query(writer).rule((r) =>
-				r.find({ sheet: r.param("sheet", int4), line: r.param("value", int4) })
-			)
+			query(writer).rule((r) => r.find({ sheet: param("sheet", int4), line: param("value", int4) }))
 		)
 	return {
 		schema: base,

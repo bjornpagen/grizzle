@@ -1,3 +1,4 @@
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, bool, int8 } from "#compiler/public/fields.ts"
 import { closed, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -31,7 +32,7 @@ export const Plans = schema(
 	[
 		key(
 			on(
-				select(Task, (x) => x.eq(x.kind, "Automatic")),
+				select(Task, (x) => Logic.eq(x.kind, "Automatic")),
 				"account"
 			)
 		),

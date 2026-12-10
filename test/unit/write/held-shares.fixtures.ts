@@ -4,8 +4,9 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, type Rule, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -83,21 +84,25 @@ export const drawnName = (drawn: Drawn): string =>
 /** The caller admitted to write: the account at the subject the call names, of an access that is not 0. */
 const admitting = (r: Rule<Writer>) => {
 	const { access } = v(Account, "admitting")
-	return r.match(Account, { subject: r.param("subject", Name), access }).where(r.ne(access, 0))
+	return r
+		.match(Account, { subject: queryParam("subject", Name), access })
+		.where(Logic.ne(access, 0))
 }
 
 /** The case's ChangeSet, each action drawn through `admitting`, its member a query of its own. */
 const changeOf = (writer: Writer, drawn: Drawn) => {
-	const person = (r: Rule<Writer>) => r.param("person", int4)
+	const person = () => queryParam("person", int4)
 	const mailOf = (param: string) =>
-		query(writer).rule((r) => admitting(r).find({ person: person(r), mail: r.param(param, Name) }))
+		query(writer).rule((r) =>
+			admitting(r).find({ person: person(), mail: queryParam(param, Name) })
+		)
 	const mail = ChangeSet.empty(writer).put(Mail, mailOf("mail"))
 	const post =
 		drawn.post === "none" ? mail : mail.put(Post, mailOf(drawn.post === "same" ? "mail" : "post"))
 	return drawn.insert
 		? post.insert(
 				Person,
-				query(writer).rule((r) => admitting(r).find({ person: person(r) }))
+				query(writer).rule((r) => admitting(r).find({ person: person() }))
 			)
 		: post
 }

@@ -5,6 +5,7 @@ import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/t
 import { Array as Arr, String as Str } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { compileLaws } from "#compiler/laws/model/model.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { closed, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -95,15 +96,15 @@ export const encodedAt = (guard: Guard, size: number): number => {
 						const atom = (a: Atom) => {
 							switch (a.kind) {
 								case "handle":
-									return a.op === "eq" ? t.eq(t.kind, first) : t.ne(t.kind, first)
+									return a.op === "eq" ? Logic.eq(t.kind, first) : Logic.ne(t.kind, first)
 								case "in":
-									return t.in(t.kind, [first])
+									return Logic.in(t.kind, [first])
 								case "closed read":
 									return a.op === "eq"
-										? t.eq(Weight.at("weight", t.kind), a.value)
-										: t.ge(Weight.at("weight", t.kind), a.value)
+										? Logic.eq(Weight.at("weight", t.kind), a.value)
+										: Logic.ge(Weight.at("weight", t.kind), a.value)
 								case "integer":
-									return a.op === "eq" ? t.eq(t.n, a.value) : t.lt(t.n, a.value)
+									return a.op === "eq" ? Logic.eq(t.n, a.value) : Logic.lt(t.n, a.value)
 							}
 						}
 						const [p, q, r] = Arr.map(guard.atoms, atom)
@@ -111,9 +112,9 @@ export const encodedAt = (guard: Guard, size: number): number => {
 							return p
 						}
 						if (r === undefined) {
-							return guard.join === "and" ? t.and([p, q]) : t.or([p, q])
+							return guard.join === "and" ? Logic.and([p, q]) : Logic.or([p, q])
 						}
-						return guard.join === "and" ? t.and([p, q, r]) : t.or([p, q, r])
+						return guard.join === "and" ? Logic.and([p, q, r]) : Logic.or([p, q, r])
 					}),
 					"a"
 				)

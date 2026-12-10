@@ -49,8 +49,9 @@ import { flight } from "#compiler/lower/conservative/types.ts"
 import { ownCheck } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { templateFor } from "#compiler/program/template.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { installedArtifacts, partSelects, schemaInputOf } from "#test/support/compile.ts"
@@ -117,7 +118,7 @@ const openArm = query(Unions).rule((r) => {
 	const { id, account, title } = v(Task, "task")
 	return r
 		.match(Task, { id, account, kind: "Open", title })
-		.where(r.eq(account, r.param("account", int8)))
+		.where(Logic.eq(account, param("account", int8)))
 		.find({ id, kind: Kind.handle("Open"), title })
 })
 
@@ -127,7 +128,7 @@ const doneArm = query(Unions).rule((r) => {
 	return r
 		.match(Task, { id, account, kind: "Done" })
 		.match(Memo, { task: id, text })
-		.where(r.eq(account, r.param("account", int8)))
+		.where(Logic.eq(account, param("account", int8)))
 		.find({ id, kind: Kind.handle("Done"), text })
 })
 
@@ -137,7 +138,7 @@ const activity = query(Unions)
 		const { id, account, title } = v(Task, "task")
 		return r
 			.match(Task, { id, account, kind: "Open", title })
-			.where(r.eq(account, r.param("account", int8)))
+			.where(Logic.eq(account, param("account", int8)))
 			.find({ id, kind: Kind.handle("Open"), title })
 	})
 	.rule((r) => {
@@ -146,7 +147,7 @@ const activity = query(Unions)
 		return r
 			.match(Task, { id, account, kind: "Done" })
 			.match(Memo, { task: id, text })
-			.where(r.eq(account, r.param("account", int8)))
+			.where(Logic.eq(account, param("account", int8)))
 			.find({ id, kind: Kind.handle("Done"), text })
 	})
 const firstActivity = activity.orderBy(["id", "asc"]).take(10)
@@ -159,7 +160,7 @@ const noteActivity = query(Unions)
 		const { id, account, title } = v(Task, "task")
 		return r
 			.match(Task, { id, account, kind: "Open", title })
-			.where(r.eq(account, r.param("account", int8)))
+			.where(Logic.eq(account, param("account", int8)))
 			.find({ id, kind: Kind.handle("Open"), title })
 	})
 	.rule((r) => {
@@ -168,7 +169,7 @@ const noteActivity = query(Unions)
 		return r
 			.match(Task, { id, account, kind: "Done" })
 			.match(Note, { task: id, text })
-			.where(r.eq(account, r.param("account", int8)))
+			.where(Logic.eq(account, param("account", int8)))
 			.find({ id, kind: Kind.handle("Done"), text })
 	})
 	.orderBy(["id", "asc"])
@@ -176,7 +177,7 @@ const noteActivity = query(Unions)
 
 /** The bounded union consumed by another query: the ids of the first ten. */
 const firstIds = query(Unions).rule((r) => {
-	const first = firstActivity.bind({ account: r.param("account", int8) })
+	const first = firstActivity.bind({ account: param("account", int8) })
 	const { id } = v(first, "first")
 	return r.match(first, { id }).find({ id })
 })
@@ -187,7 +188,7 @@ const twice = query(Unions)
 		const { id, region } = v(Account, "account")
 		return r
 			.match(Account, { id, region })
-			.where(r.eq(region, r.param("region", int4)))
+			.where(Logic.eq(region, param("region", int4)))
 			.find({ id })
 	})
 	.attach(

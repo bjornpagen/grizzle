@@ -4,7 +4,7 @@ import { array, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
@@ -32,9 +32,7 @@ const echoed = query(Notes).rule((r) => {
 /** The slug and the code two scalar parameters carry, delivered beside each note's id. */
 const tagged = query(Notes).rule((r) => {
 	const { id } = v(Note, "note")
-	return r
-		.match(Note, { id })
-		.find({ id, slug: r.param("slug", Slug), code: r.param("code", Code) })
+	return r.match(Note, { id }).find({ id, slug: param("slug", Slug), code: param("code", Code) })
 })
 
 /** A text inside a pattern about half the time: lowercase letters, or printable ASCII of any length up to twelve. */

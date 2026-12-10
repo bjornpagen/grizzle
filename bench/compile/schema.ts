@@ -6,6 +6,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import {
 	type AnySchema,
@@ -114,11 +115,11 @@ export const statementsOf = (
 	pairs: Arr.NonEmptyReadonlyArray<ReturnType<typeof closedOf>>
 ): ReadonlyArray<Statement> => [
 	key(on(r, "parent", "kind")),
-	check(`Weighed${i}`, r, (row) => row.ge(row.weight, 0)),
-	check(`Kinded${i}`, r, (row) => row.ne(row.kind, around(rosters, i).first)),
+	check(`Weighed${i}`, r, (row) => Logic.ge(row.weight, 0)),
+	check(`Kinded${i}`, r, (row) => Logic.ne(row.kind, around(rosters, i).first)),
 	contained(
 		on(
-			select(r, (row) => row.eq(row.mode, around(rosters, i + 1).first)),
+			select(r, (row) => Logic.eq(row.mode, around(rosters, i + 1).first)),
 			"kind",
 			"mode"
 		),

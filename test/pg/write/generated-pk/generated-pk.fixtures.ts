@@ -6,7 +6,7 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto, Text } from "#compiler/public/compute.ts"
 import { accumulated, drawn, generated, natural, sha256, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	contained,
 	fin,
@@ -209,7 +209,7 @@ const programs = Object.freeze({
 	childDelete: ChangeSet.empty(GeneratedKeys).delete(
 		SetString,
 		query(GeneratedKeys).rule((r) => {
-			const child = r.param("child", int4)
+			const child = param("child", int4)
 			const { variable, value, weight } = v(SetString, "s")
 			return r
 				.match(SetString, { child, variable, value, weight })
@@ -219,11 +219,11 @@ const programs = Object.freeze({
 	childReweigh: ChangeSet.empty(GeneratedKeys).put(
 		SetString,
 		query(GeneratedKeys).rule((r) => {
-			const child = r.param("child", int4)
+			const child = param("child", int4)
 			const { variable, value, weight } = v(SetString, "s")
 			return r
 				.match(SetString, { child, variable, value, weight })
-				.find({ child, variable, value, weight: r.param("weight", int4) })
+				.find({ child, variable, value, weight: param("weight", int4) })
 		})
 	),
 	setByKey: SetString,

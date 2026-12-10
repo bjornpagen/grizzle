@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
 import {
@@ -163,7 +164,7 @@ export const walkSchemaOf = (c: WalkCase) => {
 			case "other document":
 				return fed
 					.match(Node, { doc: n.doc, start: s.node, parent: n.parent })
-					.where(r.ne(n.doc, s.doc))
+					.where(Logic.ne(n.doc, s.doc))
 					.find({ doc: n.doc, node: s.node })
 			case "a fixed document":
 				return fed
@@ -213,7 +214,7 @@ export const walkSchemaOf = (c: WalkCase) => {
 			: c.law === "parent contained"
 				? contained(on(ClaimedParent, "doc", "node"), on(Reached, "doc", "node"))
 				: c.law === "check"
-					? check("Positive", Reached, (x) => x.ge(x.node, 0))
+					? check("Positive", Reached, (x) => Logic.ge(x.node, 0))
 					: key(on(Reached, "doc"))
 	return schema.extend([Edges], "UnitWalkTop", [Reached, ClaimedParent], [law])
 }

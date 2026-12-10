@@ -7,7 +7,7 @@ import { once } from "#compiler/core/lazy.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import { domain } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -216,7 +216,7 @@ export const unionOf = (arms: Arms) => {
 		})
 	const program = query(Top).rule((r) => {
 		const { id } = v(W, "w")
-		return r.match(W, { id, child: r.param("c", fields[arms.outer]) }).find({ id })
+		return r.match(W, { id, child: param("c", fields[arms.outer]) }).find({ id })
 	})
 	return { Top, program }
 }

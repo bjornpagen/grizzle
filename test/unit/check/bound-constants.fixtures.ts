@@ -3,9 +3,9 @@
 import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { refusalLoc, succeeded } from "#test/support/assert.ts"
@@ -35,23 +35,23 @@ const compared = query(Bound).rule((r) => {
 	const { id, s, t } = v(Note, "n")
 	return r
 		.match(Note, { id, s, t })
-		.where(r.eq(s, r.param("p", Any)))
+		.where(Logic.eq(s, param("p", Any)))
 		.find({ id, c: t })
 })
 const fixed = query(Bound).rule((r) => {
 	const { id, t } = v(Note, "n")
-	return r.match(Note, { id, s: r.param("p", Any), t }).find({ id, c: t })
+	return r.match(Note, { id, s: param("p", Any), t }).find({ id, c: t })
 })
 const negated = query(Bound).rule((r) => {
 	const { id, t } = v(Note, "n")
 	return r
 		.match(Note, { id, t })
-		.where(r.not(Note, { id, s: r.param("p", Any) }))
+		.where(r.not(Note, { id, s: param("p", Any) }))
 		.find({ id, c: t })
 })
 const inTheHead = query(Bound).rule((r) => {
 	const { id } = v(Note, "n")
-	return r.match(Note, { id }).find({ id, c: r.param("p", Any) })
+	return r.match(Note, { id }).find({ id, c: param("p", Any) })
 })
 
 /** The query of a case at each site: the rows of the site's query, p bound to Type.literal(Short, value). */

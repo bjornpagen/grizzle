@@ -15,7 +15,7 @@ import { Array as Arr, Data, Effect, Formatter, Option, Result, String as Str } 
 import { rowEvaluator } from "#adapter/public/host.ts"
 import { sameBytes } from "#compiler/core/digest.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Crypto } from "#compiler/public/compute.ts"
+import { Crypto, Logic } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
 import { check, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -44,7 +44,10 @@ const Note = relation.generated("Note", { id: int4, body: Body }, ["id"], (n) =>
 const digestSchema = schema(
 	"text_digest",
 	[Note],
-	[check("Digested", Note, (n) => n.eq(n.digest, Crypto.sha256(n.body))), key(on(Note, "digest"))]
+	[
+		check("Digested", Note, (n) => Logic.eq(n.digest, Crypto.sha256(n.body))),
+		key(on(Note, "digest"))
+	]
 )
 
 export const digestTemplate = migratedTemplate({

@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { planNodes, rowsTouched } from "#bench/harness/explain.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -59,7 +60,7 @@ const Typed = derived(
 		return r
 			.match(Read, { pkg, path, start, name })
 			.match(Node, { kind, pkg, path, start: name })
-			.where(r.in(kind, [3, 4]))
+			.where(Logic.in(kind, [3, 4]))
 			.find({ pkg, path, start, kind })
 	})
 )
@@ -67,7 +68,7 @@ const UnitBound = schema.extend(
 	[Base],
 	"UnitBound_1",
 	[Typed],
-	[check("Three", Typed, (t) => t.le(t.kind, 3))]
+	[check("Three", Typed, (t) => Logic.le(t.kind, 3))]
 )
 
 /** UnitBound installed through its first migration, with no login: the template every case rolls back over. */

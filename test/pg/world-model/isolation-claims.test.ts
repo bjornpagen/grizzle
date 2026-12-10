@@ -33,8 +33,8 @@ export const isolationClaims = programProperty({
 		{
 			file: "test/support/worlds/execute/session.ts",
 			original:
-				'\ttypeof literal === "boolean" ? (literal ? field : compute.not(field)) : r.eq(field, literal)\n',
-			replacement: "\tr.eq(field, literal)\n",
+				'\ttypeof literal === "boolean"\n\t\t? literal\n\t\t\t? field\n\t\t\t: compute.not(field)\n\t\t: logicValue.eq(field, literal)\n',
+			replacement: "\tlogicValue.eq(field, literal)\n",
 			why: "A role's declared read by its key compares a boolean key field with its pool value again, which every builder refuses (a boolean term is a predicate itself): the reads the role serves are refused and the case dies."
 		},
 		{

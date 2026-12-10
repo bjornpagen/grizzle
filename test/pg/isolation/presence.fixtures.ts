@@ -15,7 +15,7 @@ import { Array as Arr, Effect, Fiber, Option, Order, Record as Rec, String as St
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Range, Type } from "#compiler/public/compute.ts"
 import { domain, natural, range, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { clocked, workload } from "#compiler/public/workload.ts"
 import {
@@ -70,20 +70,20 @@ const presenceShape = (name: string) => {
 	const near = query(learner)
 		.rule((r) =>
 			r.find({
-				child: r.param("child", LearnerId),
-				stage: r.param("stage", natural),
-				start: Type.cast(Type.base(r.param("now", Reading)), Moment, momentKey),
-				end: Type.cast(Num.add(Type.base(r.param("now", Reading)), 1n), Moment, momentKey)
+				child: param("child", LearnerId),
+				stage: param("stage", natural),
+				start: Type.cast(Type.base(param("now", Reading)), Moment, momentKey),
+				end: Type.cast(Num.add(Type.base(param("now", Reading)), 1n), Moment, momentKey)
 			})
 		)
 		.rule((r) => {
 			const { child, stage, during } = v(learner.relations.Presence, "window")
-			const now = Type.base(r.param("now", Reading))
+			const now = Type.base(param("now", Reading))
 			return r
 				.match(learner.relations.Presence, { child, stage, during })
 				.where(
-					r.eq(child, r.param("child", LearnerId)),
-					r.eq(stage, r.param("stage", natural)),
+					Logic.eq(child, param("child", LearnerId)),
+					Logic.eq(stage, param("stage", natural)),
 					Logic.gt(Num.add(Type.base(Range.upper(during)), stretch), now),
 					Logic.lt(Type.base(Range.lower(during)), Num.add(now, stretch + 1n))
 				)
@@ -97,9 +97,9 @@ const presenceShape = (name: string) => {
 	const hull = query(learner).rule((r) => {
 		const { child, stage, start, end } = v(near, "near")
 		const bound = near.bind({
-			child: r.param("child", LearnerId),
-			stage: r.param("stage", natural),
-			now: r.param("now", Reading)
+			child: param("child", LearnerId),
+			stage: param("stage", natural),
+			now: param("now", Reading)
 		})
 		return r
 			.match(bound, { child, stage, start, end })
@@ -110,9 +110,9 @@ const presenceShape = (name: string) => {
 		query(learner).rule((r) => {
 			const { child, stage, start, end } = v(hull, "hull")
 			const bound = hull.bind({
-				child: r.param("child", LearnerId),
-				stage: r.param("stage", natural),
-				now: r.param("now", Reading)
+				child: param("child", LearnerId),
+				stage: param("stage", natural),
+				now: param("now", Reading)
 			})
 			return r
 				.match(bound, { child, stage, start, end })
@@ -123,9 +123,9 @@ const presenceShape = (name: string) => {
 		learner.relations.Presence,
 		query(learner).rule((r) =>
 			r.find({
-				child: r.param("child", LearnerId),
-				stage: r.param("stage", natural),
-				during: r.range(r.param("start", Moment), r.param("end", Moment))
+				child: param("child", LearnerId),
+				stage: param("stage", natural),
+				during: r.range(param("start", Moment), param("end", Moment))
 			})
 		)
 	)

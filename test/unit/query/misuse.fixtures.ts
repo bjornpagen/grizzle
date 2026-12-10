@@ -16,6 +16,8 @@ import { catchCompileError } from "#compiler/core/canonical.ts"
 import { type CompileReasonTag, isCompileError } from "#compiler/core/errors.ts"
 import type { Built } from "#compiler/core/phantom.ts"
 import { descText } from "#compiler/ir/desc.ts"
+import { param } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	queryOver as query,
 	type QueryValue,
@@ -23,6 +25,7 @@ import {
 	varsOver as v
 } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -100,14 +103,11 @@ const scoredDocuments = () =>
 		return r
 			.match(DocumentEmbedding, { document, revision, value })
 			.match(DocumentCurrent, { document, revision })
-			.match(Document, { id: document, account: r.param("account", Document.fields.account) })
+			.match(Document, { id: document, account: param("account", Document.fields.account) })
 			.find({
 				document,
 				revision,
-				distance: computeCore.cosineDistance(
-					value,
-					r.param("vector", DocumentEmbedding.fields.value)
-				)
+				distance: computeCore.cosineDistance(value, param("vector", DocumentEmbedding.fields.value))
 			})
 	})
 
@@ -174,7 +174,7 @@ const positions = [
 	{
 		kind: "inner",
 		name: "a filter's predicate",
-		live: ({ r, vars: task }) => r.eq(task["account"], r.param("a", Id)),
+		live: ({ vars: task }) => logicValue.eq(task["account"], param("a", Id)),
 		build: (arg) =>
 			ruled((r, task) =>
 				r
@@ -191,19 +191,19 @@ const positions = [
 			ruled((r, task) =>
 				r
 					.match(Task, { id: task["id"], account: task["account"] })
-					.where(r.eq(arg({ r, vars: task }), r.param("a", Id)))
+					.where(logicValue.eq(arg({ r, vars: task }), param("a", Id)))
 					.find({ id: task["id"] })
 			)
 	},
 	{
 		kind: "inner",
 		name: "a comparison's right side",
-		live: ({ r }) => r.param("a", Id),
+		live: () => param("a", Id),
 		build: (arg) =>
 			ruled((r, task) =>
 				r
 					.match(Task, { id: task["id"], account: task["account"] })
-					.where(r.eq(task["account"], arg({ r, vars: task })))
+					.where(logicValue.eq(task["account"], arg({ r, vars: task })))
 					.find({ id: task["id"] })
 			)
 	},
@@ -215,7 +215,7 @@ const positions = [
 			ruled((r, task) =>
 				r
 					.match(Task, { id: task["id"], account: task["account"] })
-					.where(r.eq(task["account"], r.param(arg({ r, vars: task }), Id)))
+					.where(logicValue.eq(task["account"], paramValue(arg({ r, vars: task }), Id)))
 					.find({ id: task["id"] })
 			)
 	},
@@ -227,7 +227,7 @@ const positions = [
 			ruled((r, task) =>
 				r
 					.match(Task, { id: task["id"], account: task["account"] })
-					.where(r.eq(task["account"], r.param("a", arg({ r, vars: task }))))
+					.where(logicValue.eq(task["account"], paramValue("a", arg({ r, vars: task }))))
 					.find({ id: task["id"] })
 			)
 	},
@@ -635,7 +635,7 @@ const staleSources = [
 									const { note: n } = v(TaskNote, "taskNote")
 									return r
 										.match(TaskNote, { task: t["id"], note: n })
-										.where(r.eq(a["id"], t["id"]))
+										.where(logicValue.eq(a["id"], t["id"]))
 										.find({ note: n })
 								}),
 							"array"

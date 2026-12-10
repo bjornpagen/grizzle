@@ -8,7 +8,7 @@
  * - an arm whose head misses or adds a state column, at that arm's head (scan.ts);
  * - a state column an arm delivers at another identity, another numeric typmod or an unproved text refinement, and a
  *   state column with no hashing (state.ts); an exact conversion is cast;
- * - feedback read twice, self outside a recursive arm's own matches, r.not(self), an aggregate or r.pack over self,
+ * - feedback read twice, self outside a recursive arm's own matches, Logic.not(self), an aggregate or r.pack over self,
  *   an approximate stage below an arm (scan.ts); an aggregate in the base, and a recursive arm reading no self, are
  *   admitted;
  * - a recursion or a union of rules read by a recursive arm that reads self, matched or negated, at any depth of what

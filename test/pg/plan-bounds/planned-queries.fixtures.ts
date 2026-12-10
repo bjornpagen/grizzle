@@ -29,6 +29,7 @@ import type { PlannedRealization, RealizedEntries } from "#compiler/plan/migrati
 import { servedFile } from "#compiler/plan/serve.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { generated, int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
 	type AnyLoginRole,
@@ -42,6 +43,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { paged } from "#compiler/public/workload.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import {
@@ -176,10 +178,9 @@ type RelationValue = Relation<
 	readonly [string, ...Array<string>]
 >
 
-/** A fact of the join as its check reads it: its v0, and the comparison the check makes of it. */
+/** A fact of the join as its check reads it: its v0. */
 interface JoinRow {
 	readonly v0: unknown
-	readonly lt: (a: unknown, b: bigint) => unknown
 }
 
 /** The case's schema under `name`, its full world's login, whose workload holds its programs, and the programs. */
@@ -234,7 +235,7 @@ const builtPlan = (s: PlanSketch, name: string) => {
 		onSome: (j) => {
 			const checks: ReadonlyArray<Statement> =
 				s.join.kind === "join" && s.join.checked
-					? [checkBuilder("Small", j, (row: JoinRow) => row.lt(row.v0, bound), [])]
+					? [checkBuilder("Small", j, (row: JoinRow) => logicValue.lt(row.v0, bound), [])]
 					: []
 			return schema.extend([base], `${name}_1`, [j], checks)
 		}
@@ -243,7 +244,7 @@ const builtPlan = (s: PlanSketch, name: string) => {
 		queryOver(top).rule((r: RuleValue) => {
 			const x = varsOver(relation, at)
 			return r
-				.match(relation, { doc: r.param("doc", int8), k0: x["k0"], v0: x["v0"] })
+				.match(relation, { doc: param("doc", int8), k0: x["k0"], v0: x["v0"] })
 				.find({ k0: x["k0"], v0: x["v0"] })
 		})
 	const programs: Readonly<Record<string, unknown>> = Rec.fromEntries([

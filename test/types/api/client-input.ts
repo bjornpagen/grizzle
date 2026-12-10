@@ -134,7 +134,7 @@ const cellLines = (cell: ClientInputCell, at: number): ReadonlyArray<string> => 
 						field,
 						relation,
 						`export const S${at} = schema("S${at}", [Kind, Arm, R${at}], [])`,
-						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, x: r.param("x", F${at}) }) })`
+						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, x: param("x", F${at}) }) })`
 					],
 					`{ params: { x: ${value} }, facts: {} }`
 				]
@@ -145,7 +145,7 @@ const cellLines = (cell: ClientInputCell, at: number): ReadonlyArray<string> => 
 						relation,
 						`export const V${at} = variant("V${at}", Arm, { a: { x: F${at} }, b: {} })`,
 						`export const S${at} = schema("S${at}", [Kind, Arm, V${at}, R${at}], [])`,
-						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, w: r.param("w", V${at}) }) })`
+						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, w: param("w", V${at}) }) })`
 					],
 					`{ params: { w: { tag: "a", x: ${value} } }, facts: {} }`
 				]

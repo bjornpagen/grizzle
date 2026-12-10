@@ -5,6 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
@@ -99,7 +100,7 @@ const Bounded = schema.extend(
 	[
 		contained(
 			on(
-				select(SessionLast, (c) => c.ge(c.last, 1)),
+				select(SessionLast, (c) => Logic.ge(c.last, 1)),
 				"child",
 				"s"
 			),
@@ -107,7 +108,7 @@ const Bounded = schema.extend(
 		),
 		contained(
 			on(
-				select(Answered, (a) => a.ge(a.child, 0)),
+				select(Answered, (a) => Logic.ge(a.child, 0)),
 				"child"
 			),
 			on(Enrolled, "child")
@@ -312,7 +313,7 @@ const rangeOf = (order: RangeOrder) =>
 				order === "shown first"
 					? r.match(Shown, { child, s, at }).match(Moment, { child, s, at: later })
 					: r.match(Moment, { child, s, at: later }).match(Shown, { child, s, at })
-			return matched.where(r.gt(later, at)).find({ child, s, at, end: r.min(later) })
+			return matched.where(Logic.gt(later, at)).find({ child, s, at, end: r.min(later) })
 		})
 	)
 

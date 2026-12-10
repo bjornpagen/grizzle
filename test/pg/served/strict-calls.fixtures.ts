@@ -23,7 +23,7 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { exprsOf } from "#compiler/ir/rel.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { closedId, sha256, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -253,7 +253,9 @@ const programsOver = (s: ReturnType<typeof strictSchema>) =>
 							const { key, other, v: value } = v(Probe, "probe")
 							return r
 								.match(Probe, { key, other, v: value })
-								.where(r.eq(Fn.call(f, { a: Pick.at("n", key), b: Pick.at("t", other) }), value))
+								.where(
+									Logic.eq(Fn.call(f, { a: Pick.at("n", key), b: Pick.at("t", other) }), value)
+								)
 								.find({ key, other, v: value })
 						})
 					] as const

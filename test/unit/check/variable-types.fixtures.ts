@@ -7,7 +7,7 @@ import { Array as Arr, Option } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -46,7 +46,7 @@ const Held = schema(
 export const deliveredBy = (holder: Refinement): ScalarType => {
 	const read = query(Held).rule((r) => {
 		const { child } = v(holders[holder], "held")
-		return r.match(holders[holder], { n: r.param("n", int8), child }).find({ child })
+		return r.match(holders[holder], { n: param("n", int8), child }).find({ child })
 	})
 	return deliveredChild(
 		succeeded(compileTemplate(read, undefined, testCompile), "the read compiles")
@@ -106,7 +106,7 @@ export const bindingFeature = (c: BindingCase): BindingOrder =>
 /** The numbers a person's id is held at: the import whose bind map reads the variable between its binders. */
 const personsOf = query(Held).rule((r) => {
 	const { n } = v(holders.person, "persons")
-	return r.match(holders.person, { n, child: r.param("person", refinements.person) }).find({ n })
+	return r.match(holders.person, { n, child: param("person", refinements.person) }).find({ n })
 })
 
 /**
@@ -117,12 +117,12 @@ const personsOf = query(Held).rule((r) => {
 export const boundOf = (c: BindingCase): Result.Result<ScalarType, CompileError> => {
 	const read = query(Held).rule((r) => {
 		const { child } = v(holders[c.first], "first")
-		const first = r.match(holders[c.first], { n: r.param("n", int8), child })
+		const first = r.match(holders[c.first], { n: param("n", int8), child })
 		const read =
 			c.reader === "none"
 				? first
 				: first.match(personsOf.bind({ person: child }), { n: v(holders.person, "read").n })
-		return read.match(holders[c.second], { n: r.param("n", int8), child }).find({ child })
+		return read.match(holders[c.second], { n: param("n", int8), child }).find({ child })
 	})
 	return Result.map(compileTemplate(read, undefined, testCompile), deliveredChild)
 }

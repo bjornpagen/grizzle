@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -76,9 +77,9 @@ const Selection = schema.extend(
 	"delta_selection_1",
 	[one, two, three, kept],
 	[
-		check("FirstAtLeastZero", one, (d) => d.ge(d.b, 0)),
-		check("SecondAtLeastZero", two, (d) => d.ge(d.b, 0)),
-		check("ThirdAtLeastZero", three, (d) => d.ge(d.b, 0))
+		check("FirstAtLeastZero", one, (d) => Logic.ge(d.b, 0)),
+		check("SecondAtLeastZero", two, (d) => Logic.ge(d.b, 0)),
+		check("ThirdAtLeastZero", three, (d) => Logic.ge(d.b, 0))
 	]
 )
 

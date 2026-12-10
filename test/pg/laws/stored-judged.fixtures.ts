@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -140,7 +141,7 @@ const judgedSchema = (seal: Seal) => {
 		[
 			contained(on(Mapped, "baseType"), on(Mappable, "baseType")),
 			contained(on(Typed, "baseType"), on(Mappable, "baseType")),
-			check("No_point", Typed, (t) => t.ne(t.baseType, "point")),
+			check("No_point", Typed, (t) => Logic.ne(t.baseType, "point")),
 			contained(on(Mapped, "pkg", "baseType"), on(Allowed, "pkg", "baseType")),
 			contained(on(Declared, "pkg", "path", "start"), on(Anchor, "pkg", "path", "start"))
 		]

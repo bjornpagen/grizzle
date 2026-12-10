@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -64,7 +65,7 @@ const Unvisited = derived(
 		const { child, at, n } = v(Answer, "a")
 		return r
 			.match(Answer, { child, at, n })
-			.where(r.ge(n, 0), r.not(Visit, { child, at }))
+			.where(Logic.ge(n, 0), r.not(Visit, { child, at }))
 			.find({ child, at, n })
 	})
 )
@@ -88,14 +89,14 @@ const sized = (pairs: Size): AnySchema => {
 		...Arr.map(pads, (p) =>
 			contained(
 				on(
-					select(p.a, (a) => a.ge(a.v, 0)),
+					select(p.a, (a) => Logic.ge(a.v, 0)),
 					"k"
 				),
 				on(p.b, "k")
 			)
 		),
 		unit("Pad", { k: int4 }),
-		check("Visited", Unvisited, (u) => u.lt(u.n, 0))
+		check("Visited", Unvisited, (u) => Logic.lt(u.n, 0))
 	]
 	return schema.extend([Learner], "JudgeEntry_1", [Unvisited, ...relations], statements)
 }

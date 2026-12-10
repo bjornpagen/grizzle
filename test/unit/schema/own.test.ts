@@ -26,6 +26,8 @@ import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { param } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { type Owned, own, ownedIdentities } from "#compiler/schema/own.ts"
@@ -184,7 +186,10 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 							Limits,
 							(r: LimitsRow) =>
 								change
-									? r.and([limitsPredicate(r, s.predicate, rewrite), r.ge(r.limit, -6n)])
+									? logicValue.and([
+											limitsPredicate(r, s.predicate, rewrite),
+											logicValue.ge(r.limit, -6n)
+										])
 									: limitsPredicate(r, s.predicate, rewrite),
 							[]
 						)
@@ -438,14 +443,14 @@ export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyDo
 								case "a built selection":
 									return selectBuilder(
 										Rated,
-										(r: Row & { readonly grade: Row["id"] }) => r.eq(r.grade, s.handle),
+										(r: Row & { readonly grade: Row["id"] }) => logicValue.eq(r.grade, s.handle),
 										[]
 									)
 								case "a built check literal":
 									return checkBuilder(
 										"Graded",
 										Rated,
-										(r: Row & { readonly grade: Row["id"] }) => r.eq(r.grade, s.handle),
+										(r: Row & { readonly grade: Row["id"] }) => logicValue.eq(r.grade, s.handle),
 										[]
 									)
 								case "a decoded row":
@@ -665,7 +670,7 @@ export const statementsOverADerivedRelationOwnsAKeyCheckContainmentEitherWayAndM
 						case "check":
 							verdict(
 								extended(
-									checkBuilder("Positive", TaskIds, (row: Row) => row.eq(row.id, row.id), [])
+									checkBuilder("Positive", TaskIds, (row: Row) => logicValue.eq(row.id, row.id), [])
 								)
 							)
 							return
@@ -781,7 +786,12 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 										Record.values(Work.relations),
 										[
 											...Work.statements,
-											checkBuilder(s.name, Task, (row: Row) => row.ne(row.account, row.id), [])
+											checkBuilder(
+												s.name,
+												Task,
+												(row: Row) => logicValue.ne(row.account, row.id),
+												[]
+											)
 										],
 										[]
 									)
@@ -818,7 +828,7 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 											query: definition(
 												queryOver(Work).rule((r: RuleValue) => {
 													const { id } = varsOver(Task, "task")
-													return r.match(Task, { id, account: r.param(s.field, Id) }).find({ id })
+													return r.match(Task, { id, account: param(s.field, Id) }).find({ id })
 												})
 											)
 										}

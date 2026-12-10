@@ -11,8 +11,9 @@ import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { descIdentity, type InferredQuery } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
@@ -66,7 +67,7 @@ const once = query(Base)
 	})
 	.rule((r) => {
 		const { doc, a, b, k } = v(leaf, "x0")
-		return r.match(leaf, { doc, a, b, k }).where(r.ne(k, 0)).find({ doc, a, b, k })
+		return r.match(leaf, { doc, a, b, k }).where(Logic.ne(k, 0)).find({ doc, a, b, k })
 	})
 
 /** A level over the leaf whose rules read it twice each, at the row's own `a` and at the first read's `b`. */
@@ -85,14 +86,14 @@ const twice = query(Base)
 		return r
 			.match(leaf, { doc, a, b, k })
 			.match(leaf, { doc, a: b, b: b1 })
-			.where(r.ne(k, 0))
+			.where(Logic.ne(k, 0))
 			.find({ doc, a, b: b1, k })
 	})
 
 /** A read of a level over the leaf at one document, a parameter. */
 const atDocument = query(Base).rule((r) => {
 	const { a, b, k } = v(once, "t")
-	return r.match(once, { doc: r.param("doc", int4), a, b, k }).find({ a, b, k })
+	return r.match(once, { doc: param("doc", int4), a, b, k }).find({ a, b, k })
 })
 
 /** The Description of a public query. */

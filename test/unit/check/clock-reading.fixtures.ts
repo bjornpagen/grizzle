@@ -4,7 +4,7 @@ import { int as between, type Gen, map } from "@bjornpagen/testing/gen"
 import { clockReadingRange, type ClockUnit } from "#compiler/core/clock.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 
@@ -75,9 +75,9 @@ export const deadlineOf = (d: Deadline) => {
 		const row = v(rows, "row")
 		return r.match(rows, { step: row.step, delay: row.delay }).find({
 			step: row.step,
-			at: r.param("now", Instant),
+			at: param("now", Instant),
 			delay: row.delay,
-			due: Type.cast(Num.add(Type.base(r.param("now", Instant)), Type.base(row.delay)), Due, dueKey)
+			due: Type.cast(Num.add(Type.base(param("now", Instant)), Type.base(row.delay)), Due, dueKey)
 		})
 	})
 	return { schema: Deadlines, changeSet: () => ChangeSet.empty(Deadlines).insert(Step, spawned) }

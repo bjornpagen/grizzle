@@ -267,10 +267,6 @@ class Collector {
 			case "param":
 				this.#input({ kind: "relationParameter", name: s.name })
 				return
-			case "paramOf":
-				this.#input({ kind: "relationParameter", name: s.name })
-				this.relations.add(s.relation)
-				return
 			case "delta":
 				this.#input({ kind: "delta", side: s.side, relation: s.relation })
 				this.deltas.add(s.relation)

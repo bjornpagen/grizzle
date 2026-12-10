@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -80,7 +81,7 @@ const Checked = schema.extend(
 	[Base],
 	"ProbeShare_1",
 	[Limited],
-	[check("Scoped", Limited, (l) => l.le(l.scope, l.remaining))]
+	[check("Scoped", Limited, (l) => Logic.le(l.scope, l.remaining))]
 )
 
 /** The schema installed through its first migration, its tables empty. */

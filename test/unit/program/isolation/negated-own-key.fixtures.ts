@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -41,21 +41,21 @@ export const censusLogin = (negated: Negated) => {
 	)
 	const den = role(base, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
 	const hourOf = query(schema.empty).rule((r) =>
-		r.find({ at: r.param("at", int8), bell: r.param("bell", Name) })
+		r.find({ at: param("at", int8), bell: param("bell", Name) })
 	)
 	const census = ChangeSet.empty(den).insert(
 		Hour,
 		query(den).rule((r) => {
 			const derived = hourOf.bind({
-				at: r.param("hourAt", int8),
-				bell: r.param("hourBell", Name)
+				at: param("hourAt", int8),
+				bell: param("hourBell", Name)
 			})
 			const { at, bell } = v(derived, "derived")
 			return r
 				.match(derived, { at, bell })
 				.where(
 					r.not(Hour, {
-						at: negated === "the inserted row's own key" ? at : r.param("otherAt", int8),
+						at: negated === "the inserted row's own key" ? at : param("otherAt", int8),
 						bell
 					})
 				)

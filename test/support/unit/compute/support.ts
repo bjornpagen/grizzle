@@ -237,7 +237,8 @@ export const testPg = {
 
 /**
  * A term's expression as a Description states it: a variable `v` made spelled by its field, a parent variable by its
- * column and an interior stage by its id, refused as the spelling of a rule refuses it (walk.ts spellExpr).
+ * column and an interior stage, which a term reads none of, by a rule's first id, refused as the spelling of a rule
+ * refuses it (walk.ts spellExpr).
  */
 export const spelledExpr = (expr: OpenExpr): ExprDesc =>
 	spellExpr(
@@ -245,7 +246,7 @@ export const spelledExpr = (expr: OpenExpr): ExprDesc =>
 		{
 			var: (ref) => ref.field,
 			parent: (ref) => ref.column,
-			interior: (ref) => ref.id
+			interior: () => "i0"
 		},
 		SourceLoc("a test term", [])
 	)

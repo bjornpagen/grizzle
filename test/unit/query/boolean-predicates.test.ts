@@ -1,6 +1,6 @@
 /**
  * A boolean term is a predicate itself (scalar/compute/term.ts heldPredicate): wherever a predicate stands, a rule's
- * where, r.and and r.or, Logic.and and Logic.or, a conditional's condition, the term holds where its value is true, and
+ * where, Logic.and and Logic.or, a conditional's condition, the term holds where its value is true, and
  * `Logic.not` of it where its value is false, and either is the one Description an equality of the boolean with that
  * constant is, the form every analysis reads as fixing the boolean (a key it pins, a constant an index seeks) and every
  * law's identity and SQL are printed from; a comparison of a boolean with a literal, the second spelling of the same
@@ -10,8 +10,9 @@
  *   spelled with the term, or Logic.not of it, has the Description of the one spelled with its equality with the
  *   constant, built as its Description before the refusal. Oracle: that Description, a second spelling of one
  *   predicate.
- * - **Refusal:** each comparison of Logic, of a rule and of a row check, over a boolean term and a JavaScript boolean
- *   opposite it, is refused as Refused, naming the term as the predicate. Oracle: the specification, one spelling.
+ * - **Refusal:** each comparison of Logic, the one spelling wherever a predicate stands, and of the scalar catalogue it
+ *   builds typed comparisons with, over a boolean term and a JavaScript boolean opposite it, is refused as Refused,
+ *   naming the term as the predicate. Oracle: the specification, one spelling.
  *
  * Features: each position under each polarity, each kind of term; each builder's refusal.
  */
@@ -23,9 +24,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { query, v } from "#compiler/public/query.ts"
-import * as RuleTerms from "#compiler/query/build/terms.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import { descOf, Preference, Settings } from "#test/support/unit/query/fixtures.ts"
 import {
 	type BooleanFeature,
@@ -74,7 +74,7 @@ export const aBooleanTermWhereAPredicateStandsIsTheDescriptionOfItsEqualityWithT
 					file: "packages/engine/src/scalar/compute/term.ts",
 					original: "\t\t: heldBoolean(entry, true)\n",
 					replacement: "\t\t: entry.expr\n",
-					why: "A rule's where, r.and and r.or hold a bare boolean, a second Description of the predicate, which no analysis reads as fixing the boolean and whose law identity and SQL differ from the equality's."
+					why: "A rule's where, Logic.and and Logic.or hold a bare boolean, a second Description of the predicate, which no analysis reads as fixing the boolean and whose law identity and SQL differ from the equality's."
 				},
 				{
 					file: "packages/engine/src/scalar/compute/builders.ts",
@@ -89,25 +89,17 @@ export const aBooleanTermWhereAPredicateStandsIsTheDescriptionOfItsEqualityWithT
 /** The comparisons each builder makes, by name. */
 const comparisons = ["eq", "ne", "lt", "le", "gt", "ge", "between", "in"] as const
 type Comparison = (typeof comparisons)[number]
-const builders = ["Logic", "a rule", "a row check"] as const
+const builders = ["Logic", "the scalar catalogue"] as const
 type Builder = (typeof builders)[number]
 type RefusalFeature = `refused by ${Builder}`
 
 /** The comparison `name` of the builder, of the boolean `b` and the JavaScript boolean `literal`. */
 const compared = (builder: Builder, name: Comparison, b: unknown, literal: boolean): unknown => {
-	const made = {
-		Logic: computeCore,
-		"a rule": {
-			eq: RuleTerms.compare("eq"),
-			ne: RuleTerms.compare("ne"),
-			lt: RuleTerms.compare("lt"),
-			le: RuleTerms.compare("le"),
-			gt: RuleTerms.compare("gt"),
-			ge: RuleTerms.compare("ge"),
-			between: RuleTerms.between,
-			in: RuleTerms.membership
-		},
-		"a row check": rowHelpers
+	const made: Readonly<
+		Record<Comparison, (a: unknown, ...operands: ReadonlyArray<unknown>) => unknown>
+	> = {
+		Logic: logicValue,
+		"the scalar catalogue": computeCore
 	}[builder]
 	switch (name) {
 		case "eq":
@@ -177,7 +169,7 @@ export const aComparisonOfABooleanTermWithALiteralIsRefusedByEveryBuilderOfAComp
 						c.note(`refused by ${builder}`)
 					}),
 			oracle: { kind: "specification", name: "one spelling of a boolean's predicate" },
-			box: "every comparison of Logic, a rule and a row check, of a boolean field with true and with false",
+			box: "every comparison of Logic and of the scalar catalogue, of a boolean field with true and with false",
 			kept: [],
 			kills: [
 				{

@@ -7,9 +7,9 @@ import { Array as Arr, Effect, Order } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
-import { Search } from "#compiler/public/compute.ts"
+import { Logic, Search } from "#compiler/public/compute.ts"
 import { searchDocument, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { heightsOf } from "#test/support/advice.ts"
@@ -53,14 +53,14 @@ export const Catalog = schema("Catalog", [Lesson, Note], [])
 /** A subject's lessons up to a grade that match a websearch query, each with both ranks. */
 const matching = query(Catalog).rule((r) => {
 	const { lesson, subject, grade, search } = v(Lesson, "lesson")
-	const q = Search.websearch(r.param("q", QueryText))
+	const q = Search.websearch(param("q", QueryText))
 	return r
 		.match(Lesson, { lesson, subject, grade, search })
 		.where(
-			r.and([
+			Logic.and([
 				Search.matches(search, q),
-				r.eq(subject, r.param("subject", Lesson.fields.subject)),
-				r.le(grade, r.param("grade", Lesson.fields.grade))
+				Logic.eq(subject, param("subject", Lesson.fields.subject)),
+				Logic.le(grade, param("grade", Lesson.fields.grade))
 			])
 		)
 		.find({ lesson, rank: Search.rank(search, q), cover: Search.rankCd(search, q) })
@@ -70,14 +70,14 @@ const matching = query(Catalog).rule((r) => {
 const ranked = query(Catalog)
 	.rule((r) => {
 		const { lesson, subject, grade, search } = v(Lesson, "lesson")
-		const q = Search.websearch(r.param("q", QueryText))
+		const q = Search.websearch(param("q", QueryText))
 		return r
 			.match(Lesson, { lesson, subject, grade, search })
 			.where(
-				r.and([
+				Logic.and([
 					Search.matches(search, q),
-					r.eq(subject, r.param("subject", Lesson.fields.subject)),
-					r.le(grade, r.param("grade", Lesson.fields.grade))
+					Logic.eq(subject, param("subject", Lesson.fields.subject)),
+					Logic.le(grade, param("grade", Lesson.fields.grade))
 				])
 			)
 			.find({ lesson, rank: Search.rank(search, q) })
@@ -88,7 +88,7 @@ const ranked = query(Catalog)
 /** The notes every word of a plain query matches, with their cover density rank. */
 const plainNotes = query(Catalog).rule((r) => {
 	const { note, search } = v(Note, "note")
-	const q = Search.plain(r.param("q", QueryText))
+	const q = Search.plain(param("q", QueryText))
 	return r
 		.match(Note, { note, search })
 		.where(Search.matches(search, q))
@@ -111,9 +111,9 @@ const ofSubject = query(Catalog).rule((r) => {
 	return r
 		.match(Lesson, { lesson, subject, grade })
 		.where(
-			r.and([
-				r.eq(subject, r.param("subject", Lesson.fields.subject)),
-				r.le(grade, r.param("grade", Lesson.fields.grade))
+			Logic.and([
+				Logic.eq(subject, param("subject", Lesson.fields.subject)),
+				Logic.le(grade, param("grade", Lesson.fields.grade))
 			])
 		)
 		.find({ lesson })

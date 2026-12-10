@@ -11,6 +11,7 @@ import {
 	lawChecks
 } from "#compiler/deploy/snapshot/violation.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -90,14 +91,14 @@ const placedSchema = (content: Content) => {
 			const { pkg, path, start, base } = v(Attr, "one")
 			return r
 				.match(Attr, { pkg, path, start, base })
-				.where(r.eq(base, 1))
+				.where(Logic.eq(base, 1))
 				.find({ pkg, path, start, base })
 		})
 		.rule((r) => {
 			const { pkg, path, start, base } = v(Attr, "two")
 			return r
 				.match(Attr, { pkg, path, start, base })
-				.where(r.eq(base, 2))
+				.where(Logic.eq(base, 2))
 				.find({ pkg, path, start, base: 0 })
 		})
 
@@ -133,14 +134,14 @@ const placedSchema = (content: Content) => {
 				.match(Elem, { pkg, path, start, kind })
 				.match(Ref, { pkg, path, start, target })
 				.match(Doc, { pkg, path: target, kind: targetKind })
-				.where(r.eq(kind, 9))
+				.where(Logic.eq(kind, 9))
 				.find({ pkg, path, template: target })
 		})
 		.rule((r) => {
 			const { pkg, path, kind } = v(Doc, "bare")
 			return r
 				.match(Doc, { pkg, path, kind })
-				.where(r.eq(kind, 2))
+				.where(Logic.eq(kind, 2))
 				.where(r.not(Elem, { pkg, path, start: 0 }))
 				.find({ pkg, path, template: path })
 		})

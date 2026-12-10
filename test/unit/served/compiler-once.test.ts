@@ -27,7 +27,7 @@ import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { answered, workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
@@ -77,7 +77,7 @@ const loginOf = (roles: number) => {
 		),
 		[`add${String(at)}`]: ChangeSet.empty(each).insert(
 			each.relations.Item,
-			query(each).rule((r) => r.find({ id: r.param("id", int4), n: r.param("n", int4) }))
+			query(each).rule((r) => r.find({ id: param("id", int4), n: param("n", int4) }))
 		)
 	})
 	const together = Arr.map(all, (each, at) => workload(each, programsOf(each, at)))

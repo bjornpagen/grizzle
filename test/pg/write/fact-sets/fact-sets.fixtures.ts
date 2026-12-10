@@ -5,8 +5,9 @@ import { element, type Gen, option, steeredAtList } from "@bjornpagen/testing/ge
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { float8, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { floatBits } from "#compiler/scalar/compute/float.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -77,7 +78,7 @@ const goneFacts = query(Facts).rule((r) => {
 	const { variable, field, value } = v(gone, "gone")
 	return r
 		.match(gone, { variable, field, value })
-		.find({ s: r.param("s", int8), variable, field, value })
+		.find({ s: param("s", int8), variable, field, value })
 })
 
 /** `given`'s facts whole, each at the call's snapshot: an insert's member beside `gone`'s deletion. */
@@ -90,7 +91,7 @@ const givenFacts = query(Facts).rule((r) => {
 	const { variable, field, value } = v(given, "given")
 	return r
 		.match(given, { variable, field, value })
-		.find({ s: r.param("s", int8), variable, field, value })
+		.find({ s: param("s", int8), variable, field, value })
 })
 
 /** `given` with its field dropped: each fact's value under its variable. */
@@ -101,7 +102,7 @@ const projected = query(Facts).rule((r) => {
 		value: float8
 	})
 	const { variable, field, value } = v(given, "given")
-	return r.match(given, { variable, field, value }).find({ s: r.param("s", int8), variable, value })
+	return r.match(given, { variable, field, value }).find({ s: param("s", int8), variable, value })
 })
 
 /** `given` matched without its field, each fact's value under its variable: the region itself may meet two facts. */
@@ -112,7 +113,7 @@ const dropped = query(Facts).rule((r) => {
 		value: float8
 	})
 	const { variable, value } = v(given, "given")
-	return r.match(given, { variable, value }).find({ s: r.param("s", int8), variable, value })
+	return r.match(given, { variable, value }).find({ s: param("s", int8), variable, value })
 })
 
 /** The union of two rules, each `given` with its field dropped. */
@@ -124,9 +125,7 @@ const unioned = query(Facts)
 			value: float8
 		})
 		const { variable, field, value } = v(given, "first")
-		return r
-			.match(given, { variable, field, value })
-			.find({ s: r.param("s", int8), variable, value })
+		return r.match(given, { variable, field, value }).find({ s: param("s", int8), variable, value })
 	})
 	.rule((r) => {
 		const given = r.relation("given", {
@@ -135,9 +134,7 @@ const unioned = query(Facts)
 			value: float8
 		})
 		const { variable, field, value } = v(given, "second")
-		return r
-			.match(given, { variable, field, value })
-			.find({ s: r.param("s", int8), variable, value })
+		return r.match(given, { variable, field, value }).find({ s: param("s", int8), variable, value })
 	})
 
 /** Each fact of `given`'s header: its variable and field, its value dropped. */
@@ -150,7 +147,7 @@ const header = query(Facts).rule((r) => {
 	const { variable, field, value } = v(given, "given")
 	return r
 		.match(given, { variable, field, value })
-		.find({ s: r.param("s", int8), variable, field, base: 1n })
+		.find({ s: param("s", int8), variable, field, base: 1n })
 })
 
 /** The writes, each under its name in the workload, beside the load of Arm's and P's stored facts. P's added and removed
@@ -457,7 +454,7 @@ const readFiltered = query(Facts).rule((r) => {
 	const { variable, field, value } = v(given, "given")
 	return r
 		.match(given, { variable, field, value })
-		.where(r.eq(variable, r.param("variable", int8)))
+		.where(Logic.eq(variable, param("variable", int8)))
 		.find({ variable, field, value })
 })
 
@@ -472,7 +469,7 @@ const readJoined = query(Facts).rule((r) => {
 	const { base } = v(Rec, "rec")
 	return r
 		.match(given, { variable, field, value })
-		.match(Rec, { s: r.param("s", int8), variable, field, base })
+		.match(Rec, { s: param("s", int8), variable, field, base })
 		.find({ variable, field, value, base })
 })
 

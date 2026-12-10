@@ -3,5 +3,5 @@
  * the program imports these alone, each through this module.
  */
 export { int8 } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export { derived, relation, schema } from "#compiler/public/schema.ts"

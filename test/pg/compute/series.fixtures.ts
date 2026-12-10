@@ -4,7 +4,7 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import { Number as EffectNumber } from "effect"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -25,8 +25,8 @@ export const Series = schema("Series", [Held], [])
 const elements = query(Series).rule((r) => {
 	const top = Type.literal(int8, 20n)
 	const bottom = Type.literal(int8, -20n)
-	const low = Logic.greatest(Logic.least(r.param("lo", int8), top), bottom)
-	const high = Logic.greatest(Logic.least(r.param("hi", int8), top), bottom)
+	const low = Logic.greatest(Logic.least(param("lo", int8), top), bottom)
+	const high = Logic.greatest(Logic.least(param("hi", int8), top), bottom)
 	const s = r.series(low, high)
 	const { at } = v(s, "element")
 	return r.match(s, { at }).find({ at, small: Type.cast(at, Small, smallKey) })

@@ -522,7 +522,7 @@ What a declaration drafts:
 - **`alternatives` and `arm(field, handle)` are gone.** A sum of values, a state and the data each state carries, is a
   variant field (docs/schema.md "Variants"); a sum of relations, arms other relations refer to, is a tagged header with one
   mirrors per arm relation, selecting its handle or handles: `mirrors(on(Arm, ...key), on(select(Header, (h) =>
-  h.eq(h.tag, "arm")), ...key))`, or `h.in(h.tag, ["a", "b"])` for an arm relation two handles share, which states
+  Logic.eq(h.tag, "arm")), ...key))`, or `Logic.in(h.tag, ["a", "b"])` for an arm relation two handles share, which states
   the same containments `alternatives` stood for. A query reads an arm under the headers of its handle: the
   parent matches the header with its tag fixed to the handle, and attaches the arm at the header's key, delivered as
   `"one"`, which the mirror proves.
@@ -941,9 +941,9 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   declares it (`domain(divisorKey, "Divisor", int8, (v) => Logic.ne(v, 0n), { proves: ["nonzero"] })`) or by a guard:
   `Logic.when(Num.nonzero(b), (b) => Num.div(a, b), 0n)`, the guards `Num.nonzero`,
   `Num.nonnegative`, `Num.positive`, `Num.isFinite` and `Num.within(x, low, high)`. A guard's subject
-  may be a parameter (`Logic.when(Num.nonzero(d), (d) => Num.div(x, d), 0n)` over `r.param("d",
+  may be a parameter (`Logic.when(Num.nonzero(d), (d) => Num.div(x, d), 0n)` over `param("d",
   int8)`), and a parameter of a domain that declares a fact has it, so
-  `Num.div(x, Type.base(r.param("d", Divisor)))` needs no guard. A parameter is a term of its declared type
+  `Num.div(x, Type.base(param("d", Divisor)))` needs no guard. A parameter is a term of its declared type
   everywhere, first operand included. An unproved
   divisor is a type error naming the guard; an unproved narrowing or power is `CompileError` reason
   `PartialOperation`, whose `guard` is the code to write. A domain's facts are exactly its `proves`: a fact its
@@ -989,7 +989,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   `r.splitLast(x, ".")` (`{ before, after }`, a row only where `x` holds it, either side possibly empty), so a path's
   extension as Node's `path.posix.extname` reads it is `r.splitLast(Text.concat(Type.literal(Slash, "/"), path), "/")`'s
   `after` as `segment`, then `r.splitLast(segment, ".")`'s `{ before: stem, after: extension }` where
-  `r.ne(stem, "")` and `r.ne(extension, "")`; read a `srcset` attribute's image candidates as HTML parses them with
+  `Logic.ne(stem, "")` and `Logic.ne(extension, "")`; read a `srcset` attribute's image candidates as HTML parses them with
   `r.srcset(x)` (`{ at, lead, url, descriptor }`) and what follows the last with `r.srcsetTrail(x)` (`{ trail }`), the
   pieces in order spelling `x`; a split's text may be any text term of the rule, computed or not;
   percent-decode a URI path with `r.decodedPath(x)` (`{ path }`, a

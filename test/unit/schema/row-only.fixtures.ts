@@ -8,6 +8,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { ExprDesc, SchemaDesc, SideDesc, StatementDesc } from "#compiler/ir/desc.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { check, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -50,7 +51,7 @@ export const rowDoorOf = (door: RowDoor): SchemaDesc => {
 		case "description check":
 			return swapped(
 				defined(
-					schemaDescOf(schema("RowOnly", [Item], [check("Small", Item, (r) => r.eq(r.n, 1))])),
+					schemaDescOf(schema("RowOnly", [Item], [check("Small", Item, (r) => Logic.eq(r.n, 1))])),
 					"a built schema's Description"
 				),
 				(s) => (s.kind === "check" ? { ...s, predicate: readsParameter } : s)
@@ -65,7 +66,7 @@ export const rowDoorOf = (door: RowDoor): SchemaDesc => {
 							[
 								key(
 									on(
-										select(Item, (r) => r.eq(r.id, 1)),
+										select(Item, (r) => Logic.eq(r.id, 1)),
 										"n"
 									)
 								)

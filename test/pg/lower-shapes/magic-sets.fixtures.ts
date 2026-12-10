@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
-import { query, type TermOf, v } from "#compiler/public/query.ts"
+import { param, query, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, fn, key, on, relation, rows, schema, unit } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -144,7 +144,7 @@ const sittingRead = query(Ledger)
 		const { child, stage, n, at } = v(latest, "latest")
 		const { opened } = v(Sitting, "sitting")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage, opened })
+			.match(Sitting, { sitting: param("sitting", i), child, stage, opened })
 			.match(latest, { child, stage, n, at })
 			.find({ child, stage, n, at, opened })
 	})
@@ -160,7 +160,7 @@ const stageRead = query(Ledger)
 		const { child, stage, n, at } = v(latest, "latest")
 		return r
 			.match(latest, { child, stage, n, at })
-			.where(r.eq(child, r.param("child", i)), r.eq(stage, r.param("stage", i)))
+			.where(Logic.eq(child, param("child", i)), Logic.eq(stage, param("stage", i)))
 			.find({ child, stage, n, at })
 	})
 	.attach("marks", marksOf, "array")
@@ -178,7 +178,7 @@ const literalRead = query(Ledger)
 		const { child, n, stage } = v(ItemSession, "session")
 		return r
 			.match(ItemSession, { child, n, stage })
-			.where(r.eq(child, r.param("child", i)), r.eq(stage, 0))
+			.where(Logic.eq(child, param("child", i)), Logic.eq(stage, 0))
 			.find({ child, stage })
 	})
 	.attach("marks", marksOf, "array")
@@ -197,9 +197,9 @@ const slotRead = query(Ledger).rule((r) => {
 	const { title } = v(Course, "course")
 	const { since } = v(Seat, "seat")
 	return r
-		.match(Course, { course: r.param("course", i), grade, track, title })
+		.match(Course, { course: param("course", i), grade, track, title })
 		.match(SeatGrade, { seat, grade, track })
-		.match(Seat, { seat, user: r.param("user", i), since })
+		.match(Seat, { seat, user: param("user", i), since })
 		.find({ seat, grade, title, since })
 })
 
@@ -214,8 +214,8 @@ const gradeRead = query(Ledger).rule((r) => {
 	const { seat } = v(SeatGrade, "grade")
 	const { since } = v(Seat, "seat")
 	return r
-		.match(SeatGrade, { seat, grade: r.param("grade", i), track: r.param("track", i) })
-		.match(Seat, { seat, user: r.param("user", i), since })
+		.match(SeatGrade, { seat, grade: param("grade", i), track: param("track", i) })
+		.match(Seat, { seat, user: param("user", i), since })
 		.find({ seat, since })
 })
 
@@ -233,8 +233,8 @@ const openRead = query(Ledger).rule((r) => {
 	const { set } = v(SeatFlag, "flag")
 	const { seat, place } = v(Pick, "pick")
 	return r
-		.match(SeatFlag, { seat, open: r.param("open", bool), set })
-		.match(Pick, { pick: r.param("pick", i), seat, place })
+		.match(SeatFlag, { seat, open: param("open", bool), set })
+		.match(Pick, { pick: param("pick", i), seat, place })
 		.find({ seat, place, set })
 })
 
@@ -242,9 +242,9 @@ const openRead = query(Ledger).rule((r) => {
 const marksAt = query(Ledger).rule((r) => {
 	const { n, at } = v(latest, "theirs")
 	const { score } = v(Mark, "mark")
-	const child = r.param("child", i)
+	const child = param("child", i)
 	return r
-		.match(latest, { child, stage: r.param("stage", i), n, at })
+		.match(latest, { child, stage: param("stage", i), n, at })
 		.match(Mark, { child, n, at, score })
 		.find({ n, score })
 })
@@ -259,7 +259,7 @@ const creditRead = query(Ledger).rule((r) => {
 	const marks = Fn.rows(credit, { marks: marksAt.bind({ child, stage }) })
 	const { total } = v(marks, "credit")
 	return r
-		.match(Sitting, { sitting: r.param("sitting", i), child, stage, opened })
+		.match(Sitting, { sitting: param("sitting", i), child, stage, opened })
 		.match(marks, { total })
 		.find({ child, stage, opened, total })
 })
@@ -268,10 +268,10 @@ const creditRead = query(Ledger).rule((r) => {
 const marksAtLatest = query(Ledger).rule((r) => {
 	const { n } = v(latest, "theirs")
 	const { score } = v(Mark, "mark")
-	const child = r.param("child", i)
-	const at = r.param("at", i)
+	const child = param("child", i)
+	const at = param("at", i)
 	return r
-		.match(latest, { child, stage: r.param("stage", i), n, at })
+		.match(latest, { child, stage: param("stage", i), n, at })
 		.match(Mark, { child, n, at, score })
 		.find({ n, score })
 })
@@ -288,7 +288,7 @@ const latestCreditRead = query(Ledger).rule((r) => {
 	const marks = Fn.rows(credit, { marks: marksAtLatest.bind({ child, stage, at: opened }) })
 	const { total } = v(marks, "credit")
 	return r
-		.match(Sitting, { sitting: r.param("sitting", i), child, stage, opened })
+		.match(Sitting, { sitting: param("sitting", i), child, stage, opened })
 		.match(marks, { total })
 		.find({ child, stage, opened, total })
 })
@@ -339,8 +339,8 @@ const gradeUnionRead = query(Ledger).rule((r) => {
 	const { seat } = v(gradedSeats, "grade")
 	const { since } = v(Seat, "seat")
 	return r
-		.match(gradedSeats, { seat, grade: r.param("grade", i), track: r.param("track", i) })
-		.match(Seat, { seat, user: r.param("user", i), since })
+		.match(gradedSeats, { seat, grade: param("grade", i), track: param("track", i) })
+		.match(Seat, { seat, user: param("user", i), since })
 		.find({ seat, since })
 })
 
@@ -348,7 +348,7 @@ const gradeUnionRead = query(Ledger).rule((r) => {
 const sittingHead = query(Ledger).rule((r) => {
 	const { child, stage, opened } = v(Sitting, "sitting")
 	return r
-		.match(Sitting, { sitting: r.param("sitting", i), child, stage, opened })
+		.match(Sitting, { sitting: param("sitting", i), child, stage, opened })
 		.find({ child, stage, opened })
 })
 
@@ -397,7 +397,7 @@ const pairsRead = sittingHead.attach(
 			return r
 				.match(latest, { child: head.child, stage: head.stage, n, at })
 				.match(latest, { child: head.child, stage: head.stage, n: next, at: later })
-				.where(r.lt(n, next))
+				.where(Logic.lt(n, next))
 				.find({ n, at, next, later })
 		}),
 	"array"

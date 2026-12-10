@@ -50,6 +50,7 @@ import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -163,7 +164,7 @@ const towerOf = (c: CrossCase) => {
 			const { child, stage, at, variable } = v(Outcome, "outcome")
 			return r
 				.match(Outcome, { child, stage, at, variable })
-				.where(r.eq(variable, code))
+				.where(Logic.eq(variable, code))
 				.find({ child, stage, at })
 		})
 	const GateRun = derived("GateRun", runsOf(gate))

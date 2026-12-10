@@ -4,7 +4,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 
 /**
  * The roster-in program: a sitting's status, a closed id of the five-handle roster Status, and the status it mirrors,
- * read by a rule whose WHERE restricts the status by a membership test, r.in or Logic.in, standing alone, in a
+ * read by a rule whose WHERE restricts the status by a membership test, Logic.in or Logic.in, standing alone, in a
  * conjunction, in a disjunction, twice, as one of two predicates either of which may run, or over a text term, and the
  * head finding the status or a variable equated with it. The box is those filters.
  *
@@ -27,8 +27,8 @@ const everyHandle = '"ASSIGNED" | "IN_PROGRESS" | "PAUSED" | "COMPLETED" | "ABAN
 /** The cells of rosterInBox, minted as a dictionary in its door (test/types/query/roster-in.dictionary.ts). */
 export const rosterInBoxItems: Arr.NonEmptyReadonlyArray<FilterCell> = [
 	{
-		name: "r.in alone",
-		where: 'r.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"])',
+		name: "Logic.in alone",
+		where: 'Logic.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"])',
 		found: "status",
 		type: '"ASSIGNED" | "IN_PROGRESS" | "PAUSED" | "COMPLETED"'
 	},
@@ -39,39 +39,39 @@ export const rosterInBoxItems: Arr.NonEmptyReadonlyArray<FilterCell> = [
 		type: '"PAUSED"'
 	},
 	{
-		name: "r.in in a conjunction",
-		where: 'r.and([r.in(status, ["ASSIGNED", "PAUSED"]), r.eq(number, 1)])',
+		name: "Logic.in in a conjunction",
+		where: 'Logic.and([Logic.in(status, ["ASSIGNED", "PAUSED"]), Logic.eq(number, 1)])',
 		found: "status",
 		type: '"ASSIGNED" | "PAUSED"'
 	},
 	{
-		name: "r.in in a disjunction",
-		where: 'r.or([r.in(status, ["ASSIGNED"]), r.eq(number, 1)])',
+		name: "Logic.in in a disjunction",
+		where: 'Logic.or([Logic.in(status, ["ASSIGNED"]), Logic.eq(number, 1)])',
 		found: "status",
 		type: everyHandle
 	},
 	{
 		name: "two tests at once",
 		where:
-			'r.in(status, ["ASSIGNED", "PAUSED", "COMPLETED"]), r.in(status, ["PAUSED", "COMPLETED", "ABANDONED"])',
+			'Logic.in(status, ["ASSIGNED", "PAUSED", "COMPLETED"]), Logic.in(status, ["PAUSED", "COMPLETED", "ABANDONED"])',
 		found: "status",
 		type: '"PAUSED" | "COMPLETED"'
 	},
 	{
 		name: "either of two tests",
-		where: 'either ? r.in(status, ["ASSIGNED"]) : r.in(status, ["PAUSED"])',
+		where: 'either ? Logic.in(status, ["ASSIGNED"]) : Logic.in(status, ["PAUSED"])',
 		found: "status",
 		type: '"ASSIGNED" | "PAUSED"'
 	},
 	{
 		name: "an equated variable",
-		where: 'r.in(status, ["ASSIGNED", "COMPLETED"]), r.eq(mirror, status)',
+		where: 'Logic.in(status, ["ASSIGNED", "COMPLETED"]), Logic.eq(mirror, status)',
 		found: "mirror",
 		type: '"ASSIGNED" | "COMPLETED"'
 	},
 	{
 		name: "a text term",
-		where: 'r.in(label, ["first", "second"])',
+		where: 'Logic.in(label, ["first", "second"])',
 		found: "label",
 		type: "string"
 	}

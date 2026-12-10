@@ -6,6 +6,7 @@ import { Array as Arr, Formatter } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -81,7 +82,7 @@ const schemaOf = (c: Roots): FixtureSchema => {
 				return r
 					.match(self, { doc, node })
 					.match(Node, { doc, parent: node, start })
-					.where(r.ne(start, node))
+					.where(Logic.ne(start, node))
 					.find({ doc, node: start })
 			}
 		]

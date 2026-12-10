@@ -2,6 +2,7 @@
 
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { key, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -93,7 +94,7 @@ const picksOf = (s: unknown, picked: Exclude<Picked, "nothing">): QueryValue =>
 		return r.match(Item, { box, id, code }).find({
 			box,
 			item: id,
-			code: picked === "with the parameter" ? r.param("p", Code) : code
+			code: picked === "with the parameter" ? param("p", Code) : code
 		})
 	})
 

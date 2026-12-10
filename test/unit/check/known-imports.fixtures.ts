@@ -1,6 +1,7 @@
 /** What known-imports.test.ts reads: its box, its schema and the write of a case. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -57,21 +58,21 @@ const items = query(Known).rule((r) => {
 const outerOne = query(Known).rule((r) => {
 	const read = items.bind({ taken: r.relation("taken", sessions) })
 	const { k, v: x } = v(read, "items")
-	return r.match(read, { k, v: x }).where(r.ge(x, 1n)).find({ k, v: x })
+	return r.match(read, { k, v: x }).where(Logic.ge(x, 1n)).find({ k, v: x })
 })
 
 /** The rows of `outerOne` whose v is at least 2: an import that reads the items two imports deep. */
 const outerTwo = query(Known).rule((r) => {
 	const read = outerOne.bind({ taken: r.relation("taken", sessions) })
 	const { k, v: x } = v(read, "outer")
-	return r.match(read, { k, v: x }).where(r.ge(x, 2n)).find({ k, v: x })
+	return r.match(read, { k, v: x }).where(Logic.ge(x, 2n)).find({ k, v: x })
 })
 
 /** The items of `taken` whose v is at least 3: another import of the items, which the first member may read them in. */
 const beside = query(Known).rule((r) => {
 	const read = items.bind({ taken: r.relation("taken", sessions) })
 	const { k, v: x } = v(read, "items")
-	return r.match(read, { k, v: x }).where(r.ge(x, 3n)).find({ k, v: x })
+	return r.match(read, { k, v: x }).where(Logic.ge(x, 3n)).find({ k, v: x })
 })
 
 /** The first member's query: the items, read itself, then `outerOne`, which reads them again one import deep. */

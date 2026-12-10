@@ -14,7 +14,7 @@ import {
 	int8,
 	numeric
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	closed,
@@ -39,6 +39,7 @@ import {
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
 import { paged, workload } from "#compiler/public/workload.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { Id, type IdValue } from "#test/support/ids.ts"
 
 const instantKey = Symbol("Instant")
@@ -339,7 +340,7 @@ export const eventCharged = fold(
 	on(EventCharge, "event", "charged")
 )
 /** An event's kinds sum to its charge exactly. */
-export const chargeExact = check("ChargeExact", EventCharge, (e) => e.eq(e.charged, e.amount))
+export const chargeExact = check("ChargeExact", EventCharge, (e) => Logic.eq(e.charged, e.amount))
 
 /** A kind's debits, one per grant that paid for it. */
 export const chargeDebits = counted(on(CreditDebit, "event", "kind"), fin(UsageCharge, "debits"))
@@ -351,11 +352,13 @@ export const chargeDebited = fold(
 	on(UsageCharge, "event", "kind", "debited")
 )
 /** A kind's debits sum to its credited part exactly; the rest is billed on the month's invoice. */
-export const creditedExact = check("CreditedExact", UsageCharge, (c) => c.eq(c.debited, c.credited))
+export const creditedExact = check("CreditedExact", UsageCharge, (c) =>
+	Logic.eq(c.debited, c.credited)
+)
 
 /** Credits pay at most a kind's charge. */
 export const creditedWithinCharge = check("CreditedWithinCharge", UsageCharge, (c) =>
-	c.le(c.credited, c.amount)
+	Logic.le(c.credited, c.amount)
 )
 
 /** A grant's debits, one per event's kind it paid for. */
@@ -373,7 +376,7 @@ export const grantDebited = fold(
  * sum the first left.
  */
 export const grantWithinAmount = check("GrantWithinAmount", CreditGrant, (g) =>
-	g.le(g.debited, g.amount)
+	logicValue.le(g.debited, g.amount)
 )
 
 /** A workspace month's event totals. */
@@ -389,7 +392,9 @@ export const limitSpent = fold(
 	on(WorkspaceLimit, "workspace", "month", "spent")
 )
 /** A workspace spends at most its monthly cap. */
-export const spendWithinCap = check("SpendWithinCap", WorkspaceLimit, (l) => l.le(l.spent, l.cap))
+export const spendWithinCap = check("SpendWithinCap", WorkspaceLimit, (l) =>
+	Logic.le(l.spent, l.cap)
+)
 
 /** An invoice's lines. */
 export const invoiceLines = counted(on(InvoiceLine, "invoice"), fin(Invoice, "lines"))
@@ -401,7 +406,7 @@ export const invoiceBilled = fold(
 	on(Invoice, "id", "billed")
 )
 /** An invoice's lines sum to its amount exactly. */
-export const invoiceExact = check("InvoiceExact", Invoice, (i) => i.eq(i.billed, i.amount))
+export const invoiceExact = check("InvoiceExact", Invoice, (i) => Logic.eq(i.billed, i.amount))
 
 /** A plan line's allocations across the priced segments it bills; a usage line has none (allocations are plan lines'). */
 export const lineAllocations = counted(on(Allocation, "line"), fin(InvoiceLine, "allocations"))
@@ -414,7 +419,7 @@ export const lineAllocated = fold(
 )
 /** A plan line's allocations sum to its amount exactly. */
 export const allocationExact = check("AllocationExact", InvoiceLine, (l) =>
-	l.or([l.ne(l.source, "plan"), l.eq(l.allocated, l.amount)])
+	Logic.or([Logic.ne(l.source, "plan"), Logic.eq(l.allocated, l.amount)])
 )
 
 /** An invoice's refunds. */
@@ -428,32 +433,32 @@ export const invoiceRefunded = fold(
 )
 /** Refunds never exceed what the invoice charged, even with concurrent refund requests. */
 export const refundWithinInvoice = check("RefundWithinInvoice", Invoice, (i) =>
-	i.le(i.refunded, i.amount)
+	Logic.le(i.refunded, i.amount)
 )
 
 /** Only a paid invoice is refunded. */
 export const refundOnlyPaid = contained(
 	on(Refund, "invoice"),
 	on(
-		select(Invoice, (r) => r.eq(r.state, "paid")),
+		select(Invoice, (r) => Logic.eq(r.state, "paid")),
 		"id"
 	)
 )
 /** The keys revoked: a revocation's key, and a key whose revocation it is. */
 const revoked = on(
-	select(ApiKey, (k) => k.eq(k.state, "revoked")),
+	select(ApiKey, (k) => Logic.eq(k.state, "revoked")),
 	"id"
 )
 /** The invoices of a state: a state's detail row's invoice, and an invoice whose detail row it is. */
 const invoicesIn = (state: "paid" | "void" | "disputed") =>
 	on(
-		select(Invoice, (i) => i.eq(i.state, state)),
+		select(Invoice, (i) => Logic.eq(i.state, state)),
 		"id"
 	)
 /** The invoice lines of a source: a source's detail row's line, and a line whose detail row it is. */
 const linesOf = (source: "usage" | "plan") =>
 	on(
-		select(InvoiceLine, (l) => l.eq(l.source, source)),
+		select(InvoiceLine, (l) => Logic.eq(l.source, source)),
 		"id"
 	)
 
@@ -561,7 +566,7 @@ const platformOf = (name: string) =>
 			contained(
 				on(Allocation, "line"),
 				on(
-					select(InvoiceLine, (r) => r.eq(r.source, "plan")),
+					select(InvoiceLine, (r) => Logic.eq(r.source, "plan")),
 					"id"
 				)
 			),
@@ -734,11 +739,11 @@ export const eventCost = query(Platform).rule((r) => {
 		Type.base(Range.lower(tier))
 	)
 	return r
-		.match(UsageEvent, { id: r.param("event", Id), model, during })
-		.match(UsageCharge, { event: r.param("event", Id), kind, tokens })
+		.match(UsageEvent, { id: param("event", Id), model, during })
+		.match(UsageCharge, { event: param("event", Id), kind, tokens })
 		.match(RateCard, { id: card, model, kind, during: inForce })
 		.match(RateTier, { model, kind, card, tier, rate })
-		.where(r.pointIn(Range.lower(during), inForce), r.lt(Range.lower(tier), tokens))
+		.where(r.pointIn(Range.lower(during), inForce), Logic.lt(Range.lower(tier), tokens))
 		.find({
 			kind,
 			tier,
@@ -762,11 +767,11 @@ export const quote = query(Platform).rule((r) => {
 	)
 	return r
 		.match(usage, { kind, tokens })
-		.match(RateCard, { id: card, model: r.param("model", Id), kind, during })
-		.match(RateTier, { model: r.param("model", Id), kind, card, tier, rate })
+		.match(RateCard, { id: card, model: param("model", Id), kind, during })
+		.match(RateTier, { model: param("model", Id), kind, card, tier, rate })
 		.where(
-			r.allen(during, holdsPoint, r.param("now", RateCard.fields.during)),
-			r.lt(Range.lower(tier), tokens)
+			r.allen(during, holdsPoint, param("now", RateCard.fields.during)),
+			Logic.lt(Range.lower(tier), tokens)
 		)
 		.find({
 			kind,
@@ -780,9 +785,9 @@ export const ratesAt = query(Platform)
 	.rule((r) => {
 		const { id, kind, during } = v(RateCard, "rateCard")
 		return r
-			.match(RateCard, { id, model: r.param("model", Id), kind, during })
-			.where(r.allen(during, holdsPoint, r.param("now", RateCard.fields.during)))
-			.find({ id, model: r.param("model", Id), kind, during })
+			.match(RateCard, { id, model: param("model", Id), kind, during })
+			.where(r.allen(during, holdsPoint, param("now", RateCard.fields.during)))
+			.find({ id, model: param("model", Id), kind, during })
 	})
 	.attach(
 		"tiers",
@@ -803,14 +808,14 @@ export const rateHistory = query(Platform).rule((r) => {
 	return r
 		.match(RateCard, {
 			id: before,
-			model: r.param("model", Id),
-			kind: r.param("kind", RateCard.fields.kind),
+			model: param("model", Id),
+			kind: param("kind", RateCard.fields.kind),
 			during: was
 		})
 		.match(RateCard, {
 			id: after,
-			model: r.param("model", Id),
-			kind: r.param("kind", RateCard.fields.kind),
+			model: param("model", Id),
+			kind: param("kind", RateCard.fields.kind),
 			during: is
 		})
 		.where(r.allen(was, ALLEN.meets, is))
@@ -830,14 +835,14 @@ export const repricedInMonth = query(Platform).rule((r) => {
 	return r
 		.match(EventCharge, {
 			event,
-			workspace: r.param("workspace", Id),
-			month: r.param("month", MonthNo)
+			workspace: param("workspace", Id),
+			month: param("month", MonthNo)
 		})
-		.match(Month, { month: r.param("month", MonthNo), during: month })
+		.match(Month, { month: param("month", MonthNo), during: month })
 		.match(UsageEvent, { id: event, model, during })
 		.match(UsageCharge, { event, kind })
 		.match(RateCard, { model, kind, during: card })
-		.where(r.pointIn(Range.lower(card), month), r.gt(Range.lower(card), Range.lower(month)))
+		.where(r.pointIn(Range.lower(card), month), Logic.gt(Range.lower(card), Range.lower(month)))
 		.find({ event, kind })
 })
 
@@ -847,12 +852,12 @@ export const spendByDay = query(Platform).rule((r) => {
 	const { during } = v(UsageEvent, "usageEvent")
 	const { day, during: range } = v(Day, "day")
 	return r
-		.match(EventCharge, { event, workspace: r.param("workspace", Id), amount })
+		.match(EventCharge, { event, workspace: param("workspace", Id), amount })
 		.match(UsageEvent, { id: event, during })
 		.match(Day, { day, during: range })
 		.where(
 			r.pointIn(Range.lower(during), range),
-			r.allen(range, insideOf, r.param("window", Day.fields.during))
+			r.allen(range, insideOf, param("window", Day.fields.during))
 		)
 		.find({ day, spend: r.sum(amount) })
 })
@@ -861,7 +866,7 @@ export const spendByDay = query(Platform).rule((r) => {
 export const spendByMonth = query(Platform).rule((r) => {
 	const { event, month, amount } = v(EventCharge, "eventCharge")
 	return r
-		.match(EventCharge, { event, workspace: r.param("workspace", Id), month, amount })
+		.match(EventCharge, { event, workspace: param("workspace", Id), month, amount })
 		.find({ month, spend: r.sum(amount) })
 })
 
@@ -871,8 +876,8 @@ export const workspaceMonth = query(Platform).rule((r) => {
 	return r
 		.match(EventCharge, {
 			event,
-			workspace: r.param("workspace", Id),
-			month: r.param("month", MonthNo),
+			workspace: param("workspace", Id),
+			month: param("month", MonthNo),
 			amount
 		})
 		.find({ events: r.count(), spend: r.sum(amount) })
@@ -892,10 +897,10 @@ export const nearCap = query(Platform).rule((r) => {
 	const { spend } = v(monthSpend, "monthSpend")
 	const { cap } = v(WorkspaceLimit, "workspaceLimit")
 	return r
-		.match(Workspace, { id: workspace, org: r.param("org", Id) })
-		.match(monthSpend, { workspace, month: r.param("month", MonthNo), spend })
-		.match(WorkspaceLimit, { workspace, month: r.param("month", MonthNo), cap })
-		.where(r.ge(Num.mul(spend, 10n), Num.mul(Type.cast(Type.base(cap), numeric), 9n)))
+		.match(Workspace, { id: workspace, org: param("org", Id) })
+		.match(monthSpend, { workspace, month: param("month", MonthNo), spend })
+		.match(WorkspaceLimit, { workspace, month: param("month", MonthNo), cap })
+		.where(Logic.ge(Num.mul(spend, 10n), Num.mul(Type.cast(Type.base(cap), numeric), 9n)))
 		.find({ workspace, spend, cap })
 })
 
@@ -907,8 +912,8 @@ export const topModels = query(Platform)
 		return r
 			.match(EventCharge, {
 				event,
-				workspace: r.param("workspace", Id),
-				month: r.param("month", MonthNo),
+				workspace: param("workspace", Id),
+				month: param("month", MonthNo),
 				amount
 			})
 			.match(UsageEvent, { id: event, model })
@@ -924,8 +929,8 @@ export const topProviders = query(Platform)
 		const { event, amount } = v(EventCharge, "eventCharge")
 		const { provider } = v(UsageEvent, "usageEvent")
 		return r
-			.match(Workspace, { id: workspace, org: r.param("org", Id) })
-			.match(EventCharge, { event, workspace, month: r.param("month", MonthNo), amount })
+			.match(Workspace, { id: workspace, org: param("org", Id) })
+			.match(EventCharge, { event, workspace, month: param("month", MonthNo), amount })
 			.match(UsageEvent, { id: event, provider })
 			.find({ provider, spend: r.sum(amount) })
 	})
@@ -939,8 +944,8 @@ export const marginByProvider = query(Platform).rule((r) => {
 	const { provider } = v(UsageEvent, "usageEvent")
 	const { amount: cost } = v(ProviderCost, "providerCost")
 	return r
-		.match(Workspace, { id: workspace, org: r.param("org", Id) })
-		.match(EventCharge, { event, workspace, month: r.param("month", MonthNo), amount })
+		.match(Workspace, { id: workspace, org: param("org", Id) })
+		.match(EventCharge, { event, workspace, month: param("month", MonthNo), amount })
 		.match(UsageEvent, { id: event, provider })
 		.match(ProviderCost, { event, amount: cost })
 		.find({ provider, billed: r.sum(amount), cost: r.sum(cost) })
@@ -954,7 +959,7 @@ const Descendants = query(Platform).recursive("Descendants", {
 			const { id } = v(Org, "org")
 			return r
 				.match(Org, { id })
-				.where(r.eq(id, r.param("root", Id)))
+				.where(Logic.eq(id, param("root", Id)))
 				.find({ org: id })
 		}
 	],
@@ -969,14 +974,14 @@ const Descendants = query(Platform).recursive("Descendants", {
 
 /** A reseller's consolidated spend in a month, per organization of its tree. */
 export const consolidatedSpend = query(Platform).rule((r) => {
-	const tree = Descendants.bind({ root: r.param("root", Id) })
+	const tree = Descendants.bind({ root: param("root", Id) })
 	const { org } = v(tree, "tree")
 	const { id: workspace } = v(Workspace, "workspace")
 	const { event, amount } = v(EventCharge, "eventCharge")
 	return r
 		.match(tree, { org })
 		.match(Workspace, { id: workspace, org })
-		.match(EventCharge, { event, workspace, month: r.param("month", MonthNo), amount })
+		.match(EventCharge, { event, workspace, month: param("month", MonthNo), amount })
 		.find({ org, spend: r.sum(amount) })
 })
 
@@ -985,8 +990,8 @@ export const balanceAt = query(Platform)
 	.rule((r) => {
 		const { id, amount, valid } = v(CreditGrant, "creditGrant")
 		return r
-			.match(CreditGrant, { id, org: r.param("org", Id), amount, valid })
-			.where(r.allen(valid, holdsPoint, r.param("now", CreditGrant.fields.valid)))
+			.match(CreditGrant, { id, org: param("org", Id), amount, valid })
+			.where(r.allen(valid, holdsPoint, param("now", CreditGrant.fields.valid)))
 			.find({ id, amount, valid })
 	})
 	.attach(
@@ -1005,8 +1010,8 @@ export const balanceAt = query(Platform)
 export const expiringGrants = query(Platform).rule((r) => {
 	const { id, amount, valid } = v(CreditGrant, "creditGrant")
 	return r
-		.match(CreditGrant, { id, org: r.param("org", Id), amount, valid })
-		.where(r.pointIn(Range.upper(valid), r.param("window", CreditGrant.fields.valid)))
+		.match(CreditGrant, { id, org: param("org", Id), amount, valid })
+		.where(r.pointIn(Range.upper(valid), param("window", CreditGrant.fields.valid)))
 		.find({ id, amount, valid })
 })
 
@@ -1015,7 +1020,7 @@ export const burnDown = query(Platform).rule((r) => {
 	const { event, kind, amount, during } = v(CreditDebit, "creditDebit")
 	const { day, during: range } = v(Day, "day")
 	return r
-		.match(CreditDebit, { grant: r.param("grant", Id), event, kind, amount, during })
+		.match(CreditDebit, { grant: param("grant", Id), event, kind, amount, during })
 		.match(Day, { day, during: range })
 		.where(r.pointIn(Range.lower(during), range))
 		.find({ day, debited: r.sum(amount) })
@@ -1027,7 +1032,7 @@ export const keyCard = query(Platform)
 		const { id, workspace, state } = v(ApiKey, "apiKey")
 		return r
 			.match(ApiKey, { id, workspace, state })
-			.where(r.eq(id, r.param("key", Id)))
+			.where(Logic.eq(id, param("key", Id)))
 			.find({ id, workspace, state })
 	})
 	.attach(
@@ -1054,7 +1059,7 @@ export const usageLog = query(Platform)
 	.rule((r) => {
 		const { id, model, provider, during } = v(UsageEvent, "usageEvent")
 		return r
-			.match(UsageEvent, { id, key: r.param("key", Id), model, provider, during })
+			.match(UsageEvent, { id, key: param("key", Id), model, provider, during })
 			.find({ id, model, provider, during, start: Range.lower(during) })
 	})
 	.orderBy(["start", "desc"], ["id", "asc"])
@@ -1064,16 +1069,16 @@ const keysUsedIn = query(Platform).rule((r) => {
 	const { key, during } = v(UsageEvent, "usageEvent")
 	return r
 		.match(UsageEvent, { key, during })
-		.where(r.allen(during, ALLEN.intersects, r.param("window", UsageEvent.fields.during)))
+		.where(r.allen(during, ALLEN.intersects, param("window", UsageEvent.fields.during)))
 		.find({ key })
 })
 
 export const idleKeys = query(Platform).rule((r) => {
 	const { id } = v(ApiKey, "apiKey")
 	return r
-		.match(ApiKey, { id, workspace: r.param("workspace", Id), state: "active" })
+		.match(ApiKey, { id, workspace: param("workspace", Id), state: "active" })
 		.where(
-			r.not(keysUsedIn.bind({ window: r.param("window", UsageEvent.fields.during) }), { key: id })
+			r.not(keysUsedIn.bind({ window: param("window", UsageEvent.fields.during) }), { key: id })
 		)
 		.find({ key: id })
 })
@@ -1087,8 +1092,8 @@ export const rollupVersusLive = query(Billing)
 			.match(DailySpend, { workspace, day, amount })
 			.match(Day, { day, during })
 			.where(
-				r.eq(workspace, r.param("workspace", Id)),
-				r.allen(during, insideOf, r.param("window", Day.fields.during))
+				Logic.eq(workspace, param("workspace", Id)),
+				r.allen(during, insideOf, param("window", Day.fields.during))
 			)
 			.find({ workspace, day, rolled: amount })
 	})
@@ -1114,7 +1119,7 @@ export const invoices = query(Platform)
 	.rule((r) => {
 		const { id, period, amount, state } = v(Invoice, "invoice")
 		return r
-			.match(Invoice, { id, org: r.param("org", Id), period, amount, state })
+			.match(Invoice, { id, org: param("org", Id), period, amount, state })
 			.find({ id, period, amount, state, start: Range.lower(period) })
 	})
 	.orderBy(["start", "desc"], ["id", "asc"])
@@ -1123,8 +1128,8 @@ export const invoices = query(Platform)
 export const invoiceAt = query(Platform).rule((r) => {
 	const { id, period, amount, state } = v(Invoice, "invoice")
 	return r
-		.match(Invoice, { id, org: r.param("org", Id), period, amount, state })
-		.where(r.allen(period, holdsPoint, r.param("now", Invoice.fields.period)))
+		.match(Invoice, { id, org: param("org", Id), period, amount, state })
+		.where(r.allen(period, holdsPoint, param("now", Invoice.fields.period)))
 		.find({ id, period, amount, state })
 })
 
@@ -1132,8 +1137,8 @@ export const invoiceAt = query(Platform).rule((r) => {
 export const overdueInvoices = query(Platform).rule((r) => {
 	const { id, period, amount } = v(Invoice, "invoice")
 	return r
-		.match(Invoice, { id, org: r.param("org", Id), period, amount, state: "open" })
-		.where(r.le(Range.upper(period), r.param("cutoff", Instant)))
+		.match(Invoice, { id, org: param("org", Id), period, amount, state: "open" })
+		.where(Logic.le(Range.upper(period), param("cutoff", Instant)))
 		.find({ id, period, amount })
 })
 
@@ -1143,7 +1148,7 @@ export const invoicePreview = query(Platform)
 		const { id, org, period, amount, state } = v(Invoice, "invoice")
 		return r
 			.match(Invoice, { id, org, period, amount, state })
-			.where(r.eq(id, r.param("invoice", Id)))
+			.where(Logic.eq(id, param("invoice", Id)))
 			.find({ id, org, period, amount, state })
 	})
 	.attach(
@@ -1217,14 +1222,14 @@ export const refundable = query(Platform)
 		const { id, amount } = v(Invoice, "invoice")
 		const { id: refund, amount: refunded } = v(Refund, "refund")
 		return r
-			.match(Invoice, { id, org: r.param("org", Id), amount, state: "paid" })
+			.match(Invoice, { id, org: param("org", Id), amount, state: "paid" })
 			.match(Refund, { id: refund, invoice: id, amount: refunded })
 			.find({ invoice: id, amount, refunded: r.sum(refunded) })
 	})
 	.rule((r) => {
 		const { id, amount } = v(Invoice, "invoice")
 		return r
-			.match(Invoice, { id, org: r.param("org", Id), amount, state: "paid" })
+			.match(Invoice, { id, org: param("org", Id), amount, state: "paid" })
 			.where(r.not(Refund, { invoice: id }))
 			.find({ invoice: id, amount, refunded: Type.literal(numeric(1, 0), 0n) })
 	})
@@ -1233,9 +1238,9 @@ export const refundable = query(Platform)
 export const refundsByReason = query(Platform).rule((r) => {
 	const { id, invoice, amount, reason, at } = v(Refund, "refund")
 	return r
-		.match(Invoice, { id: invoice, org: r.param("org", Id) })
+		.match(Invoice, { id: invoice, org: param("org", Id) })
 		.match(Refund, { id, invoice, amount, reason, at })
-		.where(r.pointIn(at, r.param("window", Invoice.fields.period)))
+		.where(r.pointIn(at, param("window", Invoice.fields.period)))
 		.find({ reason, refunds: r.count(), refunded: r.sum(amount) })
 })
 
@@ -1256,8 +1261,8 @@ export const mostRefunded = query(Platform)
 export const segmentsAt = query(Platform).rule((r) => {
 	const { during, monthlyPrice } = v(Segment, "segment")
 	return r
-		.match(Segment, { subscription: r.param("subscription", Id), during, monthlyPrice })
-		.where(r.allen(during, holdsPoint, r.param("now", Segment.fields.during)))
+		.match(Segment, { subscription: param("subscription", Id), during, monthlyPrice })
+		.where(r.allen(during, holdsPoint, param("now", Segment.fields.during)))
 		.find({ during, monthlyPrice })
 })
 
@@ -1274,7 +1279,7 @@ export const prorationFor = query(Platform).rule((r) => {
 		Logic.greatest(Type.base(Range.lower(during)), Type.base(Range.lower(period)))
 	)
 	return r
-		.match(Invoice, { id: r.param("invoice", Id), org, period })
+		.match(Invoice, { id: param("invoice", Id), org, period })
 		.match(Subscription, { id: subscription, org })
 		.match(Segment, { subscription, during, monthlyPrice })
 		.where(r.allen(during, ALLEN.intersects, period))
@@ -1302,9 +1307,9 @@ export const mrrAt = query(Platform).rule((r) => {
 	const { id } = v(Subscription, "subscription")
 	const { during, monthlyPrice } = v(Segment, "segment")
 	return r
-		.match(Subscription, { id, org: r.param("org", Id) })
+		.match(Subscription, { id, org: param("org", Id) })
 		.match(Segment, { subscription: id, during, monthlyPrice })
-		.where(r.allen(during, holdsPoint, r.param("now", Segment.fields.during)))
+		.where(r.allen(during, holdsPoint, param("now", Segment.fields.during)))
 		.find({ mrr: r.sum(monthlyPrice) })
 })
 
@@ -1321,8 +1326,8 @@ export const recognizedIn = query(Platform).rule((r) => {
 		Logic.greatest(Type.base(Range.lower(during)), Type.base(Range.lower(month)))
 	)
 	return r
-		.match(Subscription, { id: subscription, org: r.param("org", Id) })
-		.match(Month, { month: r.param("month", MonthNo), during: month })
+		.match(Subscription, { id: subscription, org: param("org", Id) })
+		.match(Month, { month: param("month", MonthNo), during: month })
 		.match(Allocation, { line, subscription, during, amount })
 		.where(r.allen(during, ALLEN.intersects, month))
 		.find({
@@ -1349,7 +1354,7 @@ export const allocationBreakdown = query(Platform)
 		const { id, amount } = v(InvoiceLine, "invoiceLine")
 		const { subscription } = v(PlanLine, "planLine")
 		return r
-			.match(InvoiceLine, { id, invoice: r.param("invoice", Id), source: "plan", amount })
+			.match(InvoiceLine, { id, invoice: param("invoice", Id), source: "plan", amount })
 			.match(PlanLine, { line: id, subscription })
 			.find({ id, subscription, amount })
 	})
@@ -1374,14 +1379,14 @@ export const payInvoice = ChangeSet.empty(Platform)
 			const { org, period, amount } = v(Invoice, "invoice")
 			return r
 				.match(Invoice, {
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
 					state: "open"
 				})
 				.find({
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
@@ -1392,9 +1397,9 @@ export const payInvoice = ChangeSet.empty(Platform)
 	.insert(
 		Payment,
 		query(Platform).rule((r) =>
-			r.match(Invoice, { id: r.param("invoice", Invoice.fields.id), state: "open" }).find({
-				invoice: r.param("invoice", Payment.fields.invoice),
-				charge: r.param("charge", Payment.fields.charge)
+			r.match(Invoice, { id: param("invoice", Invoice.fields.id), state: "open" }).find({
+				invoice: param("invoice", Payment.fields.invoice),
+				charge: param("charge", Payment.fields.charge)
 			})
 		)
 	)
@@ -1407,14 +1412,14 @@ export const disputeInvoice = ChangeSet.empty(Platform)
 			const { org, period, amount } = v(Invoice, "invoice")
 			return r
 				.match(Invoice, {
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
 					state: "paid"
 				})
 				.find({
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
@@ -1427,17 +1432,17 @@ export const disputeInvoice = ChangeSet.empty(Platform)
 		query(Platform).rule((r) => {
 			const { charge } = v(Payment, "payment")
 			return r
-				.match(Payment, { invoice: r.param("invoice", Payment.fields.invoice), charge })
-				.match(Invoice, { id: r.param("invoice", Invoice.fields.id), state: "paid" })
-				.find({ invoice: r.param("invoice", Payment.fields.invoice), charge })
+				.match(Payment, { invoice: param("invoice", Payment.fields.invoice), charge })
+				.match(Invoice, { id: param("invoice", Invoice.fields.id), state: "paid" })
+				.find({ invoice: param("invoice", Payment.fields.invoice), charge })
 		})
 	)
 	.insert(
 		Dispute,
 		query(Platform).rule((r) =>
-			r.match(Invoice, { id: r.param("invoice", Invoice.fields.id), state: "paid" }).find({
-				invoice: r.param("invoice", Dispute.fields.invoice),
-				at: r.param("at", Dispute.fields.at)
+			r.match(Invoice, { id: param("invoice", Invoice.fields.id), state: "paid" }).find({
+				invoice: param("invoice", Dispute.fields.invoice),
+				at: param("at", Dispute.fields.at)
 			})
 		)
 	)
@@ -1450,14 +1455,14 @@ export const voidInvoice = ChangeSet.empty(Platform)
 			const { org, period, amount } = v(Invoice, "invoice")
 			return r
 				.match(Invoice, {
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
 					state: "open"
 				})
 				.find({
-					id: r.param("invoice", Invoice.fields.id),
+					id: param("invoice", Invoice.fields.id),
 					org,
 					period,
 					amount,
@@ -1468,9 +1473,9 @@ export const voidInvoice = ChangeSet.empty(Platform)
 	.insert(
 		Voiding,
 		query(Platform).rule((r) =>
-			r.match(Invoice, { id: r.param("invoice", Invoice.fields.id), state: "open" }).find({
-				invoice: r.param("invoice", Voiding.fields.invoice),
-				at: r.param("at", Voiding.fields.at)
+			r.match(Invoice, { id: param("invoice", Invoice.fields.id), state: "open" }).find({
+				invoice: param("invoice", Voiding.fields.invoice),
+				at: param("at", Voiding.fields.at)
 			})
 		)
 	)
@@ -1486,16 +1491,16 @@ const revokeKey = ChangeSet.empty(Platform)
 		query(Platform).rule((r) => {
 			const { workspace } = v(ApiKey, "apiKey")
 			return r
-				.match(ApiKey, { id: r.param("key", ApiKey.fields.id), workspace, state: "active" })
-				.find({ id: r.param("key", ApiKey.fields.id), workspace, state: "revoked" })
+				.match(ApiKey, { id: param("key", ApiKey.fields.id), workspace, state: "active" })
+				.find({ id: param("key", ApiKey.fields.id), workspace, state: "revoked" })
 		})
 	)
 	.insert(
 		Revocation,
 		query(Platform).rule((r) =>
-			r.match(ApiKey, { id: r.param("key", ApiKey.fields.id), state: "active" }).find({
-				key: r.param("key", Revocation.fields.key),
-				at: r.param("at", Revocation.fields.at)
+			r.match(ApiKey, { id: param("key", ApiKey.fields.id), state: "active" }).find({
+				key: param("key", Revocation.fields.key),
+				at: param("at", Revocation.fields.at)
 			})
 		)
 	)

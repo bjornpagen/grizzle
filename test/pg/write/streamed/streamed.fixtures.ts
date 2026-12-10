@@ -8,6 +8,7 @@ import { fixtureOf } from "#bench/query/support/kit.ts"
 import { openFull } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	check,
@@ -118,7 +119,7 @@ const build = (name: string) =>
 				on(Mark, "doc", "start", "v"),
 				on(Node, "doc", "start", "weight")
 			),
-			check("Enough", Node, (n) => n.ge(n.weight, n.need)),
+			check("Enough", Node, (n) => Logic.ge(n.weight, n.need)),
 			contained(on(Wide, "doc"), on(Doc, "doc")),
 			contained(on(Doc, "doc", "path", "at"), on(Wide, "doc", "path", "at")),
 			contained(on(Ask, "doc", "label"), on(Zone, "doc", "label"))

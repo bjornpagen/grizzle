@@ -20,6 +20,7 @@ import { Array as Arr, Data, Effect, Formatter, Option, Order, Result, String as
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { FoldPlane } from "#compiler/ir/family.ts"
 import { type ColumnKey, columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	Bit,
@@ -257,7 +258,9 @@ const twosBits = (() => {
 				on(Member, "g", "x", "onesBefore", "onesAfter", "twosBefore", "twosAfter"),
 				on(Owner, "id", "ones", "twos")
 			),
-			check("atMostOneOfK", Owner, (o) => o.eq(Bit.cardinality(Bit.intersection(o.twos, o.k)), 0n))
+			check("atMostOneOfK", Owner, (o) =>
+				Logic.eq(Bit.cardinality(Bit.intersection(o.twos, o.k)), 0n)
+			)
 		]
 	)
 })()

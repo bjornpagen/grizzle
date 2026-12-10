@@ -19,7 +19,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Num, Text, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import {
@@ -186,17 +186,17 @@ const curriculumLevels = (name: string, homed: boolean) => {
 				end: entryEnd
 			})
 			.match(Node, { package: pkg, parent: entryNode, kind: entryTextKind, chars: entry })
-			.where(r.eq(recordKind, nodeKinds.record))
-			.where(r.eq(owner, manifestOwner))
-			.where(r.eq(relationKind, nodeKinds.relation))
-			.where(r.eq(catalogKind, nodeKinds.catalog))
-			.where(r.eq(catalogTextKind, nodeKinds.text))
-			.where(r.eq(entryKind, nodeKinds.entry))
-			.where(r.eq(entryTextKind, nodeKinds.text))
-			.where(r.eq(Type.base(catalogEnd), Num.add(Type.base(catalog), soleTextRange)))
-			.where(r.eq(Type.base(entryEnd), Num.add(Type.base(entryNode), soleTextRange)))
-			.where(r.eq(Text.collapse(relationValue), partOf))
-			.where(r.eq(Text.collapse(catalogText), catalogOf[kind]))
+			.where(Logic.eq(recordKind, nodeKinds.record))
+			.where(Logic.eq(owner, manifestOwner))
+			.where(Logic.eq(relationKind, nodeKinds.relation))
+			.where(Logic.eq(catalogKind, nodeKinds.catalog))
+			.where(Logic.eq(catalogTextKind, nodeKinds.text))
+			.where(Logic.eq(entryKind, nodeKinds.entry))
+			.where(Logic.eq(entryTextKind, nodeKinds.text))
+			.where(Logic.eq(Type.base(catalogEnd), Num.add(Type.base(catalog), soleTextRange)))
+			.where(Logic.eq(Type.base(entryEnd), Num.add(Type.base(entryNode), soleTextRange)))
+			.where(Logic.eq(Text.collapse(relationValue), partOf))
+			.where(Logic.eq(Text.collapse(catalogText), catalogOf[kind]))
 			.find({ package: pkg, catalog: catalogOf[kind], entry, relation: related })
 	}
 	const Claim = derived(
@@ -321,7 +321,7 @@ const curriculumWorld = (name: string, homed: boolean) => {
 		.delete(
 			PackageCourse,
 			query(level).rule((r) => {
-				const pkg = r.param("package", PackageName)
+				const pkg = param("package", PackageName)
 				const { course } = v(PackageCourse, "stored")
 				return r
 					.match(PackageCourse, { course, package: pkg })
@@ -332,7 +332,7 @@ const curriculumWorld = (name: string, homed: boolean) => {
 		.insert(
 			PackageCourse,
 			query(level).rule((r) => {
-				const pkg = r.param("package", PackageName)
+				const pkg = param("package", PackageName)
 				const { entry } = v(Claim, "claim")
 				return r
 					.match(Claim, { catalog: catalogOf.course, entry, package: pkg })
@@ -343,7 +343,7 @@ const curriculumWorld = (name: string, homed: boolean) => {
 		.delete(
 			PackageAssessment,
 			query(level).rule((r) => {
-				const pkg = r.param("package", PackageName)
+				const pkg = param("package", PackageName)
 				const { assessment } = v(PackageAssessment, "stored")
 				return r
 					.match(PackageAssessment, { assessment, package: pkg })
@@ -354,7 +354,7 @@ const curriculumWorld = (name: string, homed: boolean) => {
 		.insert(
 			PackageAssessment,
 			query(level).rule((r) => {
-				const pkg = r.param("package", PackageName)
+				const pkg = param("package", PackageName)
 				const { entry } = v(Claim, "claim")
 				return r
 					.match(Claim, { catalog: catalogOf.assessment, entry, package: pkg })

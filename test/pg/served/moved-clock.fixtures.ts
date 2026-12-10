@@ -52,19 +52,22 @@ const programs = Object.freeze({
 		ChangeSet.empty(Moved)
 			.insertAllComputed({ Lease: [] }, { until: untilOf })
 			.insert(Mark, [])
-			.read("reading", () => query(Moved).rule((r) => r.find({ now: r.param("now", int8) }))),
+			.read("reading", () => query(Moved).rule((r) => r.find({ now: param("now", int8) }))),
 		{ now: "micros" }
 	),
 	live: clocked(
 		query(Moved).rule((r) => {
 			const { id, until } = v(Lease, "lease")
-			const reading = r.param("now", int8)
-			return r.match(Lease, { id, until }).where(r.gt(until, reading)).find({ id, now: reading })
+			const reading = param("now", int8)
+			return r
+				.match(Lease, { id, until })
+				.where(Logic.gt(until, reading))
+				.find({ id, now: reading })
 		}),
 		{ now: "micros" }
 	),
 	ahead: clocked(
-		query(Moved).rule((r) => r.find({ now: r.param("now", int8) })),
+		query(Moved).rule((r) => r.find({ now: param("now", int8) })),
 		{
 			now: "millis"
 		}

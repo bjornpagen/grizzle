@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type TermOf, v } from "#compiler/public/query.ts"
+import { param, query, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { publicCase } from "#test/pg/recursion/graph/support.ts"
@@ -92,7 +92,7 @@ const below = (from: TermOf<typeof int4, unknown, unknown>, seed: SeedText) =>
 				const { to } = v(E, "e")
 				return r
 					.match(E, { from, to })
-					.find({ node: to, tag: seed === "literal" ? seedWord : r.param("tag", text) })
+					.find({ node: to, tag: seed === "literal" ? seedWord : param("tag", text) })
 			}
 		],
 		rec: [

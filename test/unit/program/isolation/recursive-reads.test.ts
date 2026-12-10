@@ -29,8 +29,10 @@ import { Effect } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -98,7 +100,9 @@ const reachOf = (c: RecursiveRead): QueryValue => {
 			(r: RuleValue): FinishedValue => {
 				const node = varsOver(Node, "node")
 				const matched = r.match(Node, { id: node["id"] })
-				return (c.rooted ? matched.where(r.eq(node["id"], r.param("root", int4))) : matched).find({
+				return (
+					c.rooted ? matched.where(logicValue.eq(node["id"], paramValue("root", int4))) : matched
+				).find({
 					origin: node["id"],
 					node: node["id"]
 				})

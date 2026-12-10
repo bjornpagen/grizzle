@@ -14,6 +14,7 @@ import {
 	parseChangeSet
 } from "#compiler/write/changeset/value.ts"
 
+import { param } from "#compiler/public/query.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -66,8 +67,8 @@ export const switchToManual = (): ChangeSetValue =>
 			query(Work).rule((r: RuleValue) => {
 				const { account } = v(Task, "task")
 				return r
-					.match(Task, { id: r.param("task", Task.fields.id), account, kind: "Automatic" })
-					.find({ id: r.param("task", Task.fields.id), account, kind: "Manual" })
+					.match(Task, { id: param("task", Task.fields.id), account, kind: "Automatic" })
+					.find({ id: param("task", Task.fields.id), account, kind: "Manual" })
 			})
 		)
 		.delete(
@@ -75,16 +76,16 @@ export const switchToManual = (): ChangeSetValue =>
 			query(Work).rule((r: RuleValue) => {
 				const { budget } = v(AutomaticTask, "automaticTask")
 				return r
-					.match(AutomaticTask, { task: r.param("task", AutomaticTask.fields.task), budget })
-					.find({ task: r.param("task", AutomaticTask.fields.task), budget })
+					.match(AutomaticTask, { task: param("task", AutomaticTask.fields.task), budget })
+					.find({ task: param("task", AutomaticTask.fields.task), budget })
 			})
 		)
 		.insert(
 			ManualTask,
 			query(Work).rule((r: RuleValue) =>
-				r.match(Task, { id: r.param("task", Task.fields.id), kind: "Automatic" }).find({
-					task: r.param("task", ManualTask.fields.task),
-					operator: r.param("operator", ManualTask.fields.operator)
+				r.match(Task, { id: param("task", Task.fields.id), kind: "Automatic" }).find({
+					task: param("task", ManualTask.fields.task),
+					operator: param("operator", ManualTask.fields.operator)
 				})
 			)
 		)

@@ -25,6 +25,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { float8, int4 } from "#compiler/public/fields.ts"
 import { check, relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
@@ -378,10 +379,10 @@ const gauges = schema(
 	[Gauge],
 	[
 		check("RealReading", Gauge, (g) =>
-			g.and([
-				g.ne(g.reading, Number.NaN),
-				g.lt(g.reading, Number.POSITIVE_INFINITY),
-				g.gt(g.reading, Number.NEGATIVE_INFINITY)
+			logicValue.and([
+				logicValue.ne(g.reading, Number.NaN),
+				logicValue.lt(g.reading, Number.POSITIVE_INFINITY),
+				logicValue.gt(g.reading, Number.NEGATIVE_INFINITY)
 			])
 		)
 	]

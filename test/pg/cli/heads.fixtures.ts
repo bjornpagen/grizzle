@@ -8,7 +8,7 @@ import { element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, natural, place } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { key, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { defineConfig } from "#index.ts"
@@ -63,13 +63,13 @@ const headsSchema = (name: string, version: HeadsVersion) => {
 		.insert(
 			writer.relations.Event,
 			query(writer).rule((r) =>
-				r.find({ user: r.param("user", natural), tag: r.param("tag", natural) })
+				r.find({ user: param("user", natural), tag: param("tag", natural) })
 			)
 		)
 		.insert(
 			writer.relations.Slot,
 			query(writer).rule((r) =>
-				r.find({ user: r.param("user", natural), note: r.param("tag", natural) })
+				r.find({ user: param("user", natural), note: param("tag", natural) })
 			)
 		)
 	return {

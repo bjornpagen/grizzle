@@ -71,7 +71,7 @@ import {
 	queryOver,
 	varsOver
 } from "#compiler/query/build/query.ts"
-import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { param, type RuleValue } from "#compiler/query/build/rule.ts"
 import {
 	type AttachedChild,
 	headingOf,
@@ -79,6 +79,7 @@ import {
 	type QueryState,
 	queryState
 } from "#compiler/query/build/state.ts"
+import { compare } from "#compiler/query/build/terms.ts"
 import { type RecordsHolder, type RecordsLayout, recordsFacts } from "#compiler/runtime/records.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
@@ -766,7 +767,7 @@ const childRead = (
 			const carried = a.carries.map(([field]) => [field, vars[field]] as const)
 			return whereEach(
 				match(holder.relation, Object.fromEntries([...carried, ...found])),
-				a.carries.map(([field, from]) => r.eq(vars[field], p[from]))
+				a.carries.map(([field, from]) => compare("eq")(vars[field], p[from]))
 			).find(Object.fromEntries([...carried, ...found, ...holder.literals]))
 		}
 		const carried = a.carries.map(([field, from]) => [field, p[from]] as const)
@@ -801,7 +802,7 @@ export const recordsQueryOver = <L, R extends AnyRecords>(
 		const found = [...keyNames, ...root.columns].map((c) => [c, vars[c]] as const)
 		return whereEach(
 			match(root.relation, Object.fromEntries(found)),
-			keyNames.map((k) => r.eq(vars[k], r.param(k, ownerField(state.ownerFields, k))))
+			keyNames.map((k) => compare("eq")(vars[k], param(k, ownerField(state.ownerFields, k))))
 		).find(Object.fromEntries([...found, ...root.literals]))
 	})
 	return decodedBy<

@@ -10,6 +10,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -39,7 +40,7 @@ export const schemaOf = (order: Order) => {
 		"Placed",
 		query(base).rule((r) => {
 			const { doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, at, v: x })
+			return r.match(Doc, { doc, at, v: x }).where(Logic.ge(x, 0)).find({ doc, at, v: x })
 		})
 	)
 	const placed = schema.extend([base], "DeclaredKeyOrderPlaced", [Placed], [])
@@ -47,7 +48,7 @@ export const schemaOf = (order: Order) => {
 		"Reader",
 		query(placed).rule((r) => {
 			const { doc, at, v: x } = v(Placed, "p")
-			return r.match(Placed, { doc, at, v: x }).where(r.ge(x, 1)).find({ doc, at, v: x })
+			return r.match(Placed, { doc, at, v: x }).where(Logic.ge(x, 1)).find({ doc, at, v: x })
 		})
 	)
 	const [first, second] = fieldsOf(order)
@@ -80,7 +81,7 @@ export const textSchemaOf = (text: ValueText) => {
 		"Placed",
 		query(base).rule((r) => {
 			const { doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { doc, at, v: x }).where(r.ne(x, "")).find({ doc, at, v: x })
+			return r.match(Doc, { doc, at, v: x }).where(Logic.ne(x, "")).find({ doc, at, v: x })
 		})
 	)
 	const placed = schema.extend([base], "DeclaredKeyTextPlaced", [Placed], [])
@@ -88,7 +89,7 @@ export const textSchemaOf = (text: ValueText) => {
 		"Reader",
 		query(placed).rule((r) => {
 			const { doc, at, v: x } = v(Placed, "p")
-			return r.match(Placed, { doc, at, v: x }).where(r.ne(x, "a")).find({ doc, at, v: x })
+			return r.match(Placed, { doc, at, v: x }).where(Logic.ne(x, "a")).find({ doc, at, v: x })
 		})
 	)
 	return schema.extend([placed], "DeclaredKeyTextTop", [Reader], [key(on(Placed, "doc", "v"))])

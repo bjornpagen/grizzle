@@ -15,6 +15,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result, type Scope, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -91,7 +92,7 @@ const marksUpkeepAt = (name: string) => {
 		return r
 			.match(Mark, { child, number, at })
 			.match(Mark, { child, number, at: later })
-			.where(r.gt(later, at))
+			.where(Logic.gt(later, at))
 			.find({ child, number, at })
 	})
 	/** The sittings whose latest marking is on. */
@@ -155,7 +156,7 @@ const marksUpkeepAt = (name: string) => {
 	const plainOf = (flag: typeof Stretch | typeof ChildStretch, child: number) =>
 		contained(
 			on(
-				select(flag, (s) => s.and([s.not(s.extended), s.eq(s.child, child)])),
+				select(flag, (s) => Logic.and([Logic.not(s.extended), Logic.eq(s.child, child)])),
 				"child"
 			),
 			on(Plain, "child")

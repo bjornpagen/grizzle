@@ -2,10 +2,14 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { key, mutable, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 
@@ -54,7 +58,7 @@ export const schemaOf = (uniques: Uniques) =>
 					? [
 							key(
 								on(
-									select(R, (r) => r.eq(r.b, 1)),
+									select(R, (r) => Logic.eq(r.b, 1)),
 									"b",
 									"c"
 								)
@@ -70,7 +74,7 @@ export const schemaOf = (uniques: Uniques) =>
 const fromRows = (s: ReturnType<typeof schemaOf>): QueryValue =>
 	query(s).rule((r: RuleValue) => {
 		const { b, c, d } = v(R, "row")
-		return r.match(r.relation("rows", R), { b, c, d }).find({ b, c, d })
+		return r.match(r.relation("rows", R.fields), { b, c, d }).find({ b, c, d })
 	})
 
 /** Every stored fact of R with d = $scope whose key the relation parameter `rows` lacks. */
@@ -79,8 +83,8 @@ const scopedOutside = (s: ReturnType<typeof schemaOf>): QueryValue =>
 		const { b, c, d } = v(R, "stored")
 		return r
 			.match(R, { b, c, d })
-			.where(r.eq(d, r.param("scope", int4)))
-			.where(r.not(r.relation("rows", R), { b, c }))
+			.where(logicValue.eq(d, param("scope", int4)))
+			.where(r.not(r.relation("rows", R.fields), { b, c }))
 			.find({ b, c, d })
 	})
 
@@ -108,9 +112,13 @@ const atParameterKey = (s: ReturnType<typeof schemaOf>): QueryValue =>
 	query(s).rule((r: RuleValue) => {
 		const { d } = v(R, "stored")
 		const { e } = v(S, "beside")
-		const b = r.param("b", int4)
-		const c = r.param("c", int4)
-		return r.match(R, { b, c, d }).match(S, { b, c, e }).where(r.lt(e, 5)).find({ b, c, d: 1 })
+		const b = paramValue("b", int4)
+		const c = paramValue("c", int4)
+		return r
+			.match(R, { b, c, d })
+			.match(S, { b, c, e })
+			.where(logicValue.lt(e, 5))
+			.find({ b, c, d: 1 })
 	})
 
 /**
@@ -121,12 +129,12 @@ const filteredToParameterKey = (s: ReturnType<typeof schemaOf>): QueryValue =>
 	query(s).rule((r: RuleValue) => {
 		const { b, c, d } = v(R, "stored")
 		const { e } = v(S, "beside")
-		const atB = r.param("b", int4)
-		const atC = r.param("c", int4)
+		const atB = param("b", int4)
+		const atC = param("c", int4)
 		return r
 			.match(R, { b, c, d })
 			.match(S, { b, c, e })
-			.where(r.eq(b, atB), r.eq(c, atC), r.lt(e, 5))
+			.where(logicValue.eq(b, atB), logicValue.eq(c, atC), logicValue.lt(e, 5))
 			.find({ b: atB, c: atC, d: 1 })
 	})
 
@@ -138,7 +146,7 @@ const afterS = (s: ReturnType<typeof schemaOf>): QueryValue =>
 		return r
 			.match(S, { b, c, e })
 			.match(R, { b, c, d })
-			.where(r.eq(b, r.param("b", int4)), r.eq(c, r.param("c", int4)))
+			.where(logicValue.eq(b, param("b", int4)), logicValue.eq(c, param("c", int4)))
 			.find({ b, c, d: 1 })
 	})
 

@@ -5,6 +5,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
@@ -144,7 +145,7 @@ const schemaOf = (c: Budgets): FixtureSchema => {
 		[Base],
 		"judge_copies_1",
 		[FirstBudget],
-		[check("First_budget", FirstBudget, (b) => b.eq(b.remaining, b.limit))]
+		[check("First_budget", FirstBudget, (b) => Logic.eq(b.remaining, b.limit))]
 	)
 }
 

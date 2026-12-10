@@ -2,9 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -81,9 +81,9 @@ const valuesAtLatest = (held: Values, copies: Copies) => (r: Rule<typeof Held>) 
 
 /** The stage of the session at a child and item: the sittings every argument reads. */
 const stageOf = query(Held).rule((r) => {
-	const child = r.param("child", int4)
+	const child = param("child", int4)
 	const { stage } = v(Session, "keyed")
-	return r.match(Session, { child, item: r.param("item", int4), stage }).find({ child, stage })
+	return r.match(Session, { child, item: param("item", int4), stage }).find({ child, stage })
 })
 
 /** A child's sessions, the parent rows machine's run is read at. */
@@ -91,7 +91,7 @@ const sessions = query(Held).rule((r) => {
 	const { child, item, stage } = v(Session, "parent")
 	return r
 		.match(Session, { child, item, stage })
-		.where(r.eq(child, r.param("child", int4)))
+		.where(Logic.eq(child, param("child", int4)))
 		.find({ child, item })
 })
 

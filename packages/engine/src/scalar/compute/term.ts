@@ -39,7 +39,7 @@ export interface TermCarrier<out T = unknown, out S extends SqlTag = SqlTag> {
  *
  * A term is a frozen value with an `expr` member holding its expression; a predicate has `predicate: true` and an
  * `expr`. The phantom members the public types give
- * Term and Predicate (`type`, `params`, `origin`) exist only in the types. A parameter (r.param) is a term over
+ * Term and Predicate (`type`, `params`, `origin`) exist only in the types. A parameter (`param`) is a term over
  * `{ kind: "param", name, type }` of its descriptor's type, which stands wherever a term of that type stands. An
  * expression is open (ir/open.ts OpenExpr): a query variable, a parent variable or an interior stage in it is the builder's reference object until the
  * rule that uses it spells it, and a row check or a domain parses it into a Description's. This is the protocol the field
@@ -60,7 +60,7 @@ export interface TermCarrier<out T = unknown, out S extends SqlTag = SqlTag> {
  * builder made, whatever its members, is no term.
  *
  * A term carries no comparison of its own: its comparisons are Logic's (Logic.eq), a row's helpers (row.eq) and a
- * rule's (r.eq).
+ * rule's (Logic.eq).
  *
  * A typed term: its expression and its carrier, whose column delivers T; the ScalarType its literal operands adopt is
  * the one its builder registered (registerTerm).

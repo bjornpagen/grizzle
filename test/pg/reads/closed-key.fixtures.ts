@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -55,7 +55,7 @@ const programs = Object.freeze({
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(Low, { tier: r.param("t", closedId(Tier)) })
+			.match(Low, { tier: param("t", closedId(Tier)) })
 			.find({ id })
 	}),
 	/** Every item, matched beside High at the key the parameter t fixes. */
@@ -63,7 +63,7 @@ const programs = Object.freeze({
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(High, { tier: r.param("t", closedId(Tier)) })
+			.match(High, { tier: param("t", closedId(Tier)) })
 			.find({ id })
 	}),
 	/** Every item, matched beside Both at the key the parameter t fixes. */
@@ -71,28 +71,28 @@ const programs = Object.freeze({
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(Both, { tier: r.param("t", closedId(Tier)) })
+			.match(Both, { tier: param("t", closedId(Tier)) })
 			.find({ id })
 	}),
 	roster: query(ClosedKeys).rule((r) => {
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(Tier, { id: r.param("t", closedId(Tier)) })
+			.match(Tier, { id: param("t", closedId(Tier)) })
 			.find({ id })
 	}),
 	pairFirst: query(ClosedKeys).rule((r) => {
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(Pair, { a: tier, b: r.param("t", closedId(Tier)) })
+			.match(Pair, { a: tier, b: param("t", closedId(Tier)) })
 			.find({ id })
 	}),
 	pairSecond: query(ClosedKeys).rule((r) => {
 		const { id, tier } = v(Item, "item")
 		return r
 			.match(Item, { id, tier })
-			.match(Pair, { a: r.param("t", closedId(Tier)), b: tier })
+			.match(Pair, { a: param("t", closedId(Tier)), b: tier })
 			.find({ id })
 	})
 })

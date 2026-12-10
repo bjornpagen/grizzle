@@ -87,13 +87,13 @@ const boxCases: ReadonlyArray<ExactCase> = [
 	{
 		what: "a parameter of the exact integer compared with it",
 		statement:
-			'query(S).rule((r) => { const { id, count } = v(Ledger, "l"); return r.match(Ledger, { id, count }).where(r.eq(count, r.param("c", exactInteger))).find({ id }) })',
+			'query(S).rule((r) => { const { id, count } = v(Ledger, "l"); return r.match(Ledger, { id, count }).where(Logic.eq(count, param("c", exactInteger))).find({ id }) })',
 		verdict: admitted
 	},
 	{
 		what: "a bigint literal compared with the exact integer",
 		statement:
-			'query(S).rule((r) => { const { id, count } = v(Ledger, "l"); return r.match(Ledger, { id, count }).where(r.gt(count, 5n)).find({ id }) })',
+			'query(S).rule((r) => { const { id, count } = v(Ledger, "l"); return r.match(Ledger, { id, count }).where(Logic.gt(count, 5n)).find({ id }) })',
 		verdict: admitted
 	},
 	{

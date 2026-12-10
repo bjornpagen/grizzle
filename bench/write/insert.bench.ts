@@ -38,7 +38,7 @@ import {
 import { trusted } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import {
 	key,
 	mutable,
@@ -253,8 +253,8 @@ export default defineGate({
 				Item,
 				query(S).rule((r) =>
 					r
-						.match(Anchor, { id: r.param("anchor", Anchor.fields.id) })
-						.find({ id: r.param("id", Item.fields.id), v: r.param("v", Item.fields.v) })
+						.match(Anchor, { id: param("anchor", Anchor.fields.id) })
+						.find({ id: param("id", Item.fields.id), v: param("v", Item.fields.v) })
 				)
 			)
 			/**

@@ -61,7 +61,7 @@ const adoptionShape = (name: string): Shape => {
 	)
 	const adopt = ChangeSet.empty(adder).insert(
 		adder.relations.Child,
-		query(adder).rule((r) => r.find({ parent: r.param("parent", int4), k: r.param("k", int4) }))
+		query(adder).rule((r) => r.find({ parent: param("parent", int4), k: param("k", int4) }))
 	)
 	const drop = ChangeSet.empty(keeper).deleteWhere({ Parent: { id: param("parent", int4) } })
 	return {

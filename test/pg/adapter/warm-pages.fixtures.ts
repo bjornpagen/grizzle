@@ -7,7 +7,7 @@ import { Array as Arr, Data, Effect, Fiber, Formatter, Layer } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { pgCluster } from "#test/support/env.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
@@ -28,7 +28,7 @@ const Notes = schema("warm_pages", [Note], [])
 const programs = Object.freeze({
 	read: query(Notes).rule((r) => {
 		const { n } = v(Note, "note")
-		return r.match(Note, { id: r.param("id", int4), n }).find({ n })
+		return r.match(Note, { id: param("id", int4), n }).find({ n })
 	})
 })
 

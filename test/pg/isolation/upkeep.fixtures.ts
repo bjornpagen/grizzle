@@ -24,7 +24,7 @@ import {
 } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { domain, natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import {
@@ -117,9 +117,9 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 			learner.relations.Answer,
 			query(learner).rule((r) =>
 				r.find({
-					child: r.param("child", LearnerId),
-					s: r.param("s", natural),
-					n: r.param("n", natural)
+					child: param("child", LearnerId),
+					s: param("s", natural),
+					n: param("n", natural)
 				})
 			)
 		)
@@ -127,9 +127,9 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 			learner.relations.Key,
 			query(learner).rule((r) =>
 				r.find({
-					child: r.param("child", LearnerId),
-					s: r.param("s", natural),
-					n: r.param("n", natural)
+					child: param("child", LearnerId),
+					s: param("s", natural),
+					n: param("n", natural)
 				})
 			)
 		)
@@ -159,9 +159,9 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		learner.relations.Answer,
 		query(learner).rule((r) =>
 			r.find({
-				child: r.param("child", LearnerId),
-				s: r.param("s", natural),
-				n: r.param("n", natural)
+				child: param("child", LearnerId),
+				s: param("s", natural),
+				n: param("n", natural)
 			})
 		)
 	)
@@ -169,9 +169,9 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		grader.relations.Key,
 		query(grader).rule((r) =>
 			r.find({
-				child: r.param("child", LearnerId),
-				s: r.param("s", natural),
-				n: r.param("n", natural)
+				child: param("child", LearnerId),
+				s: param("s", natural),
+				n: param("n", natural)
 			})
 		)
 	)

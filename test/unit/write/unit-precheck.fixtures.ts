@@ -2,8 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	context,
 	counted,
@@ -86,8 +87,8 @@ export const sourceGen: Gen<ClosingSource> = element<ClosingSource>([
 const ofClass = query(base).rule((r) => {
 	const { child } = v(Enrolled, "e")
 	return r
-		.match(Enrolled, { class: r.param("class", Name), child })
-		.find({ child, stage: r.param("stage", natural), pkg: r.param("pkg", Name) })
+		.match(Enrolled, { class: param("class", Name), child })
+		.find({ child, stage: param("stage", natural), pkg: param("pkg", Name) })
 })
 
 /** A stage's sessions closed for each child of a class whose coach is a parameter, the session's package its coach. */
@@ -95,21 +96,21 @@ const ofClassCoach = query(base).rule((r) => {
 	const { child } = v(Enrolled, "e")
 	const { coach: by } = v(CoachOf, "c")
 	return r
-		.match(Enrolled, { class: r.param("class", Name), child })
+		.match(Enrolled, { class: param("class", Name), child })
 		.match(CoachOf, { coach: by, child })
-		.where(r.eq(by, r.param("pkg", Name)))
-		.find({ child, stage: r.param("stage", natural), pkg: by })
+		.where(Logic.eq(by, param("pkg", Name)))
+		.find({ child, stage: param("stage", natural), pkg: by })
 })
 
 /** A stage's sessions closed for each child of a class whose package is the class's own, a Label. */
 const ofClassPackage = query(base).rule((r) => {
 	const { child } = v(Enrolled, "e")
 	const { pkg } = v(Package, "p")
-	const of = r.param("class", Name)
+	const of = param("class", Name)
 	return r
 		.match(Enrolled, { class: of, child })
 		.match(Package, { class: of, pkg })
-		.find({ child, stage: r.param("stage", natural), pkg })
+		.find({ child, stage: param("stage", natural), pkg })
 })
 
 /** Each source's query (ClosingSource). */

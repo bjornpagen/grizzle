@@ -21,6 +21,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { computeSpecs, type NativeFn, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
@@ -191,7 +192,7 @@ export const headOf = (
 		reading === "column"
 			? x["a"]
 			: reading === "parameter"
-				? r.param("p", k)
+				? paramValue("p", k)
 				: computeCore.base(x["a"])
 	const second = reading === "base" ? computeCore.base(x["b"]) : x["b"]
 	switch (returning) {

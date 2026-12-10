@@ -21,8 +21,9 @@ import {
 	warmedOnce
 } from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
@@ -122,7 +123,7 @@ export default defineGate({
 				query(S).rule((r) => {
 					const rows = r.relation("rows", { n: int4, v: int4 })
 					const { n, v: x } = v(rows, "rows")
-					return r.match(rows, { n, v: x }).find({ id: r.param("key", Item.fields.id), v: x })
+					return r.match(rows, { n, v: x }).find({ id: param("key", Item.fields.id), v: x })
 				})
 			)
 			/** A range of Src: the member projects Src's key, so its facts are distinct and unique on Item's key. */
@@ -132,7 +133,7 @@ export default defineGate({
 					const { id, v: x } = v(Src, "src")
 					return r
 						.match(Src, { id, v: x })
-						.where(r.ge(id, r.param("from", int8)), r.lt(id, r.param("to", int8)))
+						.where(Logic.ge(id, param("from", int8)), Logic.lt(id, param("to", int8)))
 						.find({ id, v: x })
 				})
 			)

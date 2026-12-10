@@ -4,8 +4,9 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { BorrowFault } from "#compiler/core/certificate.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, login, on, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
@@ -33,16 +34,16 @@ const exclusionShape = (name: string) => {
 		mine.Booked,
 		query(desk).rule((r) =>
 			r
-				.where(r.not(mine.Blocked, { room: r.param("room", int4) }))
-				.find({ room: r.param("room", int4), who: r.param("who", int4) })
+				.where(r.not(mine.Blocked, { room: param("room", int4) }))
+				.find({ room: param("room", int4), who: param("who", int4) })
 		)
 	)
 	const block = ChangeSet.empty(desk).insert(
 		mine.Blocked,
 		query(desk).rule((r) =>
 			r
-				.where(r.not(mine.Booked, { room: r.param("room", int4) }))
-				.find({ room: r.param("room", int4), who: r.param("who", int4) })
+				.where(r.not(mine.Booked, { room: param("room", int4) }))
+				.find({ room: param("room", int4), who: param("who", int4) })
 		)
 	)
 	return login(base, "app", [desk], {
@@ -85,24 +86,24 @@ const sittingShape = (name: string) => {
 		mine.Pool,
 		query(learner).rule((r) =>
 			r
-				.match(mine.Doc, { node: r.param("doc", int4) })
-				.find({ doc: r.param("doc", int4), pool: r.param("pool", int4) })
+				.match(mine.Doc, { node: param("doc", int4) })
+				.find({ doc: param("doc", int4), pool: param("pool", int4) })
 		)
 	)
 	const counted = query(learner).rule((r) => {
 		const { pool } = v(mine.Pool, "pool")
-		return r.match(mine.Pool, { doc: r.param("doc", int4), pool }).find({ pools: r.count() })
+		return r.match(mine.Pool, { doc: param("doc", int4), pool }).find({ pools: r.count() })
 	})
 	const start = ChangeSet.sequence(
 		ChangeSet.empty(learner).insert(
 			mine.Sitting,
 			query(learner).rule((r) => {
-				const count = counted.bind({ doc: r.param("doc", int4) })
+				const count = counted.bind({ doc: param("doc", int4) })
 				const { pools } = v(count, "count")
 				return r
-					.match(mine.Doc, { node: r.param("doc", int4) })
+					.match(mine.Doc, { node: param("doc", int4) })
 					.match(count, { pools })
-					.find({ id: r.param("id", int4), doc: r.param("doc", int4), pools })
+					.find({ id: param("id", int4), doc: param("doc", int4), pools })
 			})
 		),
 		ChangeSet.empty(learner).insert(
@@ -113,7 +114,7 @@ const sittingShape = (name: string) => {
 				return r
 					.match(mine.Sitting, { id, doc })
 					.match(mine.Pool, { doc, pool })
-					.where(r.eq(id, r.param("id", int4)))
+					.where(Logic.eq(id, param("id", int4)))
 					.find({ sitting: id, doc, pool })
 			})
 		)
@@ -144,11 +145,11 @@ const meetingShape = (name: string) => {
 		{ writes: { Came: "insert", Met: "insert" }, contexts: [], scope: {} }
 	)
 	const mine = visitor.relations
-	const came = query(visitor).rule((r) => r.find({ who: r.param("who", int4) }))
+	const came = query(visitor).rule((r) => r.find({ who: param("who", int4) }))
 	const met = query(visitor).rule((r) =>
 		r
-			.match(mine.Came, { who: r.param("friend", int4) })
-			.find({ who: r.param("who", int4), friend: r.param("friend", int4) })
+			.match(mine.Came, { who: param("friend", int4) })
+			.find({ who: param("who", int4), friend: param("friend", int4) })
 	)
 	const arrive = ChangeSet.empty(visitor).insert(mine.Came, came).insert(mine.Met, met)
 	const arriveInTurn = ChangeSet.sequence(

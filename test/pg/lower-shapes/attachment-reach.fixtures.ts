@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type TermOf, v } from "#compiler/public/query.ts"
+import { param, query, type TermOf, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -89,7 +89,7 @@ const controlOf = (head: {
 					const { limit } = v(Control, "untried")
 					return r
 						.match(Control, { child: control.child, n: control.n, limit })
-						.where(r.gt(limit, 0), r.not(Attempt, { child: control.child, n: control.n }))
+						.where(Logic.gt(limit, 0), r.not(Attempt, { child: control.child, n: control.n }))
 						.find({ left: Num.sub(limit, 0) })
 				}),
 			"array"
@@ -103,7 +103,7 @@ const sittingRead = query(Controlled)
 	.rule((r) => {
 		const { child, n, stage } = v(Session, "session")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Sitting, { sitting: param("sitting", i), child, stage })
 			.match(Session, { child, n, stage })
 			.find({ child, n })
 	})
@@ -120,7 +120,7 @@ const limitedSittingRead = query(Controlled)
 		const { child, n, stage } = v(Session, "session")
 		const { limit } = v(Control, "limit")
 		return r
-			.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+			.match(Sitting, { sitting: param("sitting", i), child, stage })
 			.match(Session, { child, n, stage })
 			.match(Control, { child, n, limit })
 			.find({ child, n, limit })

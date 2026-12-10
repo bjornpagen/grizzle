@@ -452,7 +452,7 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   in SQL (neon-r3 dup-witness#2). No production write of qti-pie meets it: its roles write whole entries only
   (pantry's `Author` and `MediaAuthor` by `wholeEntriesOf`, checks' `Loader` its relations), none through a query
   entry.
-- **FAMILY-MEMBER-EMPTY-SELECTION.** `select(R, w => w.and([]))` as a family member is refused by the types and
+- **FAMILY-MEMBER-EMPTY-SELECTION.** `select(R, () => Logic.and([]))` as a family member is refused by the types and
   admitted by the engine, which reads the empty conjunction as the relation; and a tree over a selection may print the
   tree's refusal beside the member refusal, since `types/schema/statements.ts` `SideShowsKeyed` reads no selection.
   Apart from both, a primary key over a set is refused as UnrepresentableKey.

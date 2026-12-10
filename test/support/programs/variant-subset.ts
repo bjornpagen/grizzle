@@ -16,6 +16,6 @@ export {
 	Xml
 } from "#compiler/public/compute.ts"
 export { closedId, generated, int4, variant } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type { HeadOf } from "#compiler/public/query.ts"
 export { closed, relation, schema } from "#compiler/public/schema.ts"

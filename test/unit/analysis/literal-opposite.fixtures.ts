@@ -6,6 +6,7 @@ import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { float4, int4, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, select } from "#compiler/public/schema.ts"
@@ -161,7 +162,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 						contained(
 							on(A, "id"),
 							on(
-								select(B, (b) => b.eq(b.x, decimals[c.literal])),
+								select(B, (b) => Logic.eq(b.x, decimals[c.literal])),
 								"id"
 							)
 						)
@@ -193,7 +194,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 			return read(
 				query(Base).rule((r) => {
 					const { id, x } = v(B, "b")
-					return r.match(B, { id, x }).where(r.eq(x, decimals[c.literal])).find({ id })
+					return r.match(B, { id, x }).where(Logic.eq(x, decimals[c.literal])).find({ id })
 				})
 			)
 		case "a read's between":
@@ -202,7 +203,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 					const { id, x } = v(B, "b")
 					return r
 						.match(B, { id, x })
-						.where(r.between(x, decimals[c.literal], "2.0"))
+						.where(Logic.between(x, decimals[c.literal], "2.0"))
 						.find({ id })
 				})
 			)
@@ -217,7 +218,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 			return read(
 				query(Base).rule((r) => {
 					const { id, y } = v(R, "r")
-					return r.match(R, { id, y }).where(r.eq(y, reals[c.literal])).find({ id })
+					return r.match(R, { id, y }).where(Logic.eq(y, reals[c.literal])).find({ id })
 				})
 			)
 		case "a read's in":
@@ -226,7 +227,7 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 					const { id, x } = v(B, "b")
 					return r
 						.match(B, { id, x })
-						.where(r.in(x, [decimals[c.literal]]))
+						.where(Logic.in(x, [decimals[c.literal]]))
 						.find({ id })
 				})
 			)

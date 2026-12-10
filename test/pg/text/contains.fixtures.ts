@@ -14,7 +14,7 @@ import { Db } from "#adapter/public/db.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { natural } from "#compiler/public/fields.ts"
-import { query, v as variable } from "#compiler/public/query.ts"
+import { param, query, v as variable } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { asciiFolded } from "#test/pg/text/lower-ascii.fixtures.ts"
@@ -187,7 +187,7 @@ const staffWorld = (name: string) => {
 		write: ChangeSet.empty(S).insert(Staff, []),
 		search: query(S).rule((r) => {
 			const { at, name: named } = variable(Staff, "s")
-			const term = r.param("term", anyText)
+			const term = param("term", anyText)
 			return r
 				.match(Staff, { at, name: named })
 				.where(Text.contains(Text.lowerAscii(named), Text.lowerAscii(term)))
@@ -197,7 +197,7 @@ const staffWorld = (name: string) => {
 			const { at, name: named } = variable(Staff, "s")
 			return r
 				.match(Staff, { at, name: named })
-				.where(Text.contains(named, r.param("term", anyText)))
+				.where(Text.contains(named, param("term", anyText)))
 				.find({ at })
 		})
 	}

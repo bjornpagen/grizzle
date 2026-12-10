@@ -18,6 +18,7 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { check, contained, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -126,9 +127,12 @@ const schemaOf = (s: LawShape) => {
 		[X],
 		[
 			check("Bounded", X, (x) =>
-				x.and(
+				Logic.and(
 					Arr.map(s.children, (_, at) =>
-						x.le(defined(x[`cv${at}`], "a child's value"), defined(x["pv"], "the parent's value"))
+						Logic.le(
+							defined(x[`cv${at}`], "a child's value"),
+							defined(x["pv"], "the parent's value")
+						)
 					)
 				)
 			)

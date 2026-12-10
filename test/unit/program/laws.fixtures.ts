@@ -30,6 +30,7 @@ import {
 	schema,
 	type Statement
 } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { namedAbove, namedLaw } from "#compiler/runtime/law-entry.ts"
 import { levelOf } from "#compiler/schema/level.ts"
 import {
@@ -536,7 +537,7 @@ const Oscar = relation("Oscar", { kilo: Id }, ["kilo"], [])
 /** The kilos of one kind, a mirrors' side. */
 const kilosOf = (kind: "lima" | "oscar") =>
 	onBuilder(
-		selectBuilder(Kilo, (k: RowScalars<typeof Kilo>) => k.eq(k.kind, kind), []),
+		selectBuilder(Kilo, (k: RowScalars<typeof Kilo>) => Logic.eq(k.kind, kind), []),
 		["id"]
 	)
 
@@ -580,7 +581,7 @@ export const levelsOf = (
 			case "selected key":
 				return keyBuilder(
 					onBuilder(
-						selectBuilder(valueAt(s.table), (row: Row) => row.gt(term(row, s.field), 0), []),
+						selectBuilder(valueAt(s.table), (row: Row) => logicValue.gt(term(row, s.field), 0), []),
 						[s.field]
 					),
 					[]
@@ -589,7 +590,7 @@ export const levelsOf = (
 				return checkBuilder(
 					`Bounded_${s.field}`,
 					valueAt(s.table),
-					(row: Row) => row.ge(term(row, s.field), 0),
+					(row: Row) => logicValue.ge(term(row, s.field), 0),
 					[]
 				)
 			case "contained":

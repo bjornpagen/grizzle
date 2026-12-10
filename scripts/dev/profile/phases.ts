@@ -19,8 +19,9 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
 import { isOrderedValue, isQueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -73,7 +74,7 @@ const busyAccounts = query(workApi.Reports).rule((r) => {
 	const { account, tasks, budget } = v(workApi.AccountBudget, "accountBudget")
 	return r
 		.match(workApi.AccountBudget, { account, tasks, budget })
-		.where(r.ge(tasks, r.param("least", natural)))
+		.where(Logic.ge(tasks, param("least", natural)))
 		.find({ account, budget })
 })
 

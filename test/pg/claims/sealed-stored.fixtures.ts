@@ -21,6 +21,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { bool, domain, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -86,7 +87,7 @@ export const builtOf = (name: string) => {
 			const { package: p, item: i, max } = v(Item, "i")
 			return r
 				.match(Item, { package: p, item: i, max })
-				.where(r.ge(max, 0))
+				.where(Logic.ge(max, 0))
 				.find({ package: p, item: i, max })
 		})
 	)
@@ -185,7 +186,7 @@ export const builtOf = (name: string) => {
 			const { child, package: p, item: i, n, max } = v(Credit, "c")
 			return r
 				.match(Credit, { child, package: p, item: i, n, max })
-				.where(r.ge(max, 11))
+				.where(Logic.ge(max, 11))
 				.find({ child, package: p, item: i, n })
 		})
 	)

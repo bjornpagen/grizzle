@@ -45,7 +45,6 @@ import {
 	kindsIn,
 	leafNames,
 	ownParamNames,
-	ownSites,
 	type QueryFeature,
 	queryAims,
 	walkedQueries
@@ -167,7 +166,7 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
 					"test/unit/ir/walk.test.ts#anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsideTheQueriesItImportsABindMapsAmongThemAndARewriteReplacesEachOfThem:-:1.0.1.1.f.1.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0"
 				),
 				reason:
-					"add(r.not(q.bind({ b: a }))), the variable a read only by the negated import's bind map: mapLeaves walked an absent's bindings and kept its source whole, so varsOf read no variable and mapLeaves renamed none, where boundIn and leavesOf walked the bind map (falsified at origin/main 314a9a40, steered case 40)",
+					"add(Logic.not(q.bind({ b: a }))), the variable a read only by the negated import's bind map: mapLeaves walked an absent's bindings and kept its source whole, so varsOf read no variable and mapLeaves renamed none, where boundIn and leavesOf walked the bind map (falsified at origin/main 314a9a40, steered case 40)",
 				since: "2026-11-18"
 			}
 		],
@@ -314,7 +313,10 @@ export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsI
 				if (stage.kind === "take" && stage.take.kind === "param") {
 					c.note("a take bound to a parameter")
 				}
-				if (Arr.some(ownSites(walked.query), (site) => site.kind === "paramOf")) {
+				if (
+					stage.kind === "rules" &&
+					Arr.some(stage.arms, (arm) => Arr.some(arm.matches, (m) => m.source.kind === "param"))
+				) {
 					c.note("a relation parameter as a source")
 				}
 				assertThat(

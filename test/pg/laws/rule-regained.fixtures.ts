@@ -9,6 +9,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -78,7 +79,7 @@ const Inside = derived(
 				.match(Session, { s, test })
 				.match(Test, { test })
 				.match(End, { s, k, at: ended })
-				.where(r.le(at, ended))
+				.where(Logic.le(at, ended))
 				.find({ s, k, n, at })
 		})
 )
@@ -107,7 +108,7 @@ const Within = derived(
 				.match(Session, { s, test })
 				.match(Test, { test })
 				.match(End, { s, k, why: 1, at: ended })
-				.where(r.le(at, ended))
+				.where(Logic.le(at, ended))
 				.find({ s, k, n, at })
 		})
 )

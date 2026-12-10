@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Crypto, Text } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { servingWith } from "#test/support/unit/workload/install.fixtures.ts"
@@ -49,7 +49,7 @@ export const installSharedCase = (c: SharedCase) => {
 	const { T, schema: Shared } = sharedSchema()
 	const read = query(Shared).rule((r) => {
 		const { k } = v(T, "t")
-		const value = c.form === "a literal" ? "x" : r.param("t", Path)
+		const value = c.form === "a literal" ? "x" : param("t", Path)
 		return r.match(T, c.text === "a" ? { k, a: value } : { k, b: value }).find({ k })
 	})
 	return servingWith(Shared, { read })

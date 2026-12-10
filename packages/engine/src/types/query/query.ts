@@ -1416,6 +1416,25 @@ export type EvidenceOfQuery<Q> =
  * is never indexed by it: the key's intersection with its keys is never, and an indexable value indexed by never is its
  * element, an array member's fact.
  */
+/** The contexts a list of predicates reads: the negated contexts in any of them. */
+export type PredicateContexts<Ps> = Ps extends ReadonlyArray<infer X> ? ContextsOf<X> : never
+/**
+ * A predicate's contexts, the contexts a relational negation in it reads, a phantom carried covariantly as a query's
+ * are (ContextsOf): Logic.and's and Logic.or's, over predicates a rule's filter holds.
+ */
+export interface ReadsContexts<out Cx> extends Built {
+	readonly [phantom]: { readonly readsContexts: () => Cx }
+}
+/** The relations a list of predicates reads: the negated relations in any of them. */
+export type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsOf<X> : never
+/**
+ * A predicate's relations, the relations a relational negation in it reads (types/query/rule.ts
+ * ShownSourceRelations), a phantom carried covariantly as a query's are (ReadRelationsOf).
+ */
+export interface ReadsRelations<out Rl> extends Built {
+	readonly [phantom]: { readonly readsRelations: () => Rl }
+}
+
 export type ContextsOf<Q> = Q extends unknown
 	? typeof phantom extends keyof Q
 		? PhantomContexts<NonNullable<Q[typeof phantom & keyof Q]>>

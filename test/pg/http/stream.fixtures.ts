@@ -12,8 +12,9 @@ import { isRecord } from "#compiler/core/record.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { eventFrame, type SlotEncoders } from "#compiler/plan/runtime.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { answered, paged } from "#compiler/public/workload.ts"
 import type { SseEvent } from "#http/sse.ts"
@@ -32,7 +33,7 @@ const programs = Object.freeze({
 		const { id, score } = v(Item, "item")
 		return r
 			.match(Item, { id, score })
-			.where(r.ge(score, r.param("floor", int4)))
+			.where(Logic.ge(score, param("floor", int4)))
 			.find({ id, score })
 	}),
 	ranked: paged(

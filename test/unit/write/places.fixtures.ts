@@ -3,6 +3,7 @@
 import { int as between, element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { PlaceRule } from "#compiler/core/causes.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn, instant, natural, type PlaceField, place, int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
@@ -68,33 +69,31 @@ export const Placed = schema(
 )
 
 /** A stage's fields but its clock. */
-const stage = query(Placed).rule((r) => r.find({ child: r.param("child", int4) }))
+const stage = query(Placed).rule((r) => r.find({ child: param("child", int4) }))
 /** A session's fields but its place and its stage, which Stage's clock stamps. */
 const session = query(Placed).rule((r) =>
-	r.find({ child: r.param("child", int4), item: r.param("item", int4) })
+	r.find({ child: param("child", int4), item: param("item", int4) })
 )
 /** A session of each stored stage, its stage a stored instant, its place left out. */
 const sessionOfStored = query(Placed).rule((r) => {
 	const { child, at } = v(Stage, "stage")
-	return r.match(Stage, { child, at }).find({ child, item: r.param("item", int4), stage: at })
+	return r.match(Stage, { child, at }).find({ child, item: param("item", int4), stage: at })
 })
 /** A session stating its place. */
 const sessionAt = query(Placed).rule((r) => {
 	const { child, at } = v(Stage, "stage")
 	return r
 		.match(Stage, { child, at })
-		.find({ child, item: r.param("item", int4), n: r.param("n", natural), stage: at })
+		.find({ child, item: param("item", int4), n: param("n", natural), stage: at })
 })
 /** A turn's fields but its place and its moves. */
-const turn = query(Placed).rule((r) =>
-	r.find({ child: r.param("child", int4), x: r.param("x", int4) })
-)
+const turn = query(Placed).rule((r) => r.find({ child: param("child", int4), x: param("x", int4) }))
 /** Sessions of a child, by a query that selects their group's field `child`: whole groups, as a selection does. */
 const sessionsOfChild = query(Placed).rule((r) => {
 	const { child, item, stage } = v(Session, "session")
 	return r
 		.match(Session, { child, item, stage })
-		.where(r.eq(child, r.param("child", int4)))
+		.where(Logic.eq(child, param("child", int4)))
 		.find({ child, item, stage })
 })
 /** Sessions whose item equals their child, by a query whose condition is no selection: rows of their groups. */
@@ -102,13 +101,11 @@ const sessionsOfItsChild = query(Placed).rule((r) => {
 	const { child, item, stage } = v(Session, "session")
 	return r
 		.match(Session, { child, item, stage })
-		.where(r.eq(child, item))
+		.where(Logic.eq(child, item))
 		.find({ child, item, stage })
 })
 /** A mark's fields but its clock and its place. */
-const mark = query(Placed).rule((r) =>
-	r.find({ child: r.param("child", int4), x: r.param("x", int4) })
-)
+const mark = query(Placed).rule((r) => r.find({ child: param("child", int4), x: param("x", int4) }))
 
 const empty = ChangeSet.empty(Placed)
 

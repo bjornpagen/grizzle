@@ -8,6 +8,7 @@ import { memberCalls } from "#adapter/db/handles.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -67,7 +68,7 @@ const build = (name: string) => {
 		[Base],
 		`${name}_1`,
 		[Seen],
-		[check("Bounded", Seen, (s) => s.lt(s.w, bound))]
+		[check("Bounded", Seen, (s) => Logic.lt(s.w, bound))]
 	)
 }
 

@@ -25,6 +25,8 @@ import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { decodeDesc, descText, type QueryDesc } from "#compiler/ir/desc.ts"
 import { toQueryDescription } from "#compiler/ir/describe.ts"
 import { closedId, numeric } from "#compiler/public/fields.ts"
+import { param as queryParam } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	isOrderedValue,
 	isQueryValue,
@@ -34,6 +36,7 @@ import {
 	varsOver as v
 } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { queryState } from "#compiler/query/build/state.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { fromQueryDescription, queryFromDesc } from "#test/support/describe.ts"
@@ -350,7 +353,7 @@ interface WorkArm {
 
 const notesOf = query(Work).rule((r: RuleValue) => {
 	const { note } = v(TaskNote, "taskNote")
-	return r.match(TaskNote, { task: r.param("task", TaskNote.fields.task), note }).find({ note })
+	return r.match(TaskNote, { task: queryParam("task", TaskNote.fields.task), note }).find({ note })
 })
 
 export const work: Grammar<WorkArm> = {
@@ -402,19 +405,19 @@ export const work: Grammar<WorkArm> = {
 			rule = rule.where(r.not(TaskNote, { task: id }))
 		}
 		if (arm.byAccount) {
-			rule = rule.where(r.eq(account, r.param("account", Task.fields.account)))
+			rule = rule.where(logicValue.eq(account, paramValue("account", Task.fields.account)))
 		}
 		if (arm.between) {
 			rule = rule.where(
-				r.between(
+				logicValue.between(
 					budget,
-					r.param("least", AutomaticTask.fields.budget),
-					r.param("most", AutomaticTask.fields.budget)
+					queryParam("least", AutomaticTask.fields.budget),
+					queryParam("most", AutomaticTask.fields.budget)
 				)
 			)
 		}
 		if (arm.inList) {
-			rule = rule.where(r.in(id, ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"]))
+			rule = rule.where(logicValue.in(id, ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"]))
 		}
 		const extra =
 			arm.compute === "cast"
@@ -424,13 +427,13 @@ export const work: Grammar<WorkArm> = {
 					: arm.compute === "cond"
 						? {
 								x: computeCore.cond(
-									r.eq(account, r.param("account", Task.fields.account)),
+									logicValue.eq(account, paramValue("account", Task.fields.account)),
 									computeCore.base(budget),
 									0n
 								)
 							}
 						: arm.compute === "condLiteral"
-							? { x: computeCore.cond(r.le(budget, 1n), computeCore.base(budget), 0n) }
+							? { x: computeCore.cond(logicValue.le(budget, 1n), computeCore.base(budget), 0n) }
 							: arm.compute === "base"
 								? { x: computeCore.base(budget) }
 								: {}
@@ -556,7 +559,7 @@ const kinds = () =>
 			(r: RuleValue, s: object) =>
 				r
 					.match(s, {})
-					.find({ task: r.param("t", Task.fields.id), kind: r.param("k", closedId(Kind)) })
+					.find({ task: queryParam("t", Task.fields.id), kind: queryParam("k", closedId(Kind)) })
 		]
 	})
 

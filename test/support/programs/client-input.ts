@@ -11,6 +11,7 @@ export {
 	int4,
 	int8,
 	mintOf,
+	param,
 	query,
 	range,
 	relation,

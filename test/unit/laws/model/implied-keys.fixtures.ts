@@ -4,6 +4,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4, natural, range } from "#compiler/public/fields.ts"
 import {
 	contained,
@@ -76,7 +77,7 @@ const statementsOf = (c: ImpliedCase) => {
 			case "live facts":
 				return select(M, (m) => m.live)
 			case "x = 1":
-				return select(M, (m) => m.eq(m.x, 1))
+				return select(M, (m) => Logic.eq(m.x, 1))
 		}
 	})()
 	const projected = (() => {
@@ -116,19 +117,19 @@ export const fixedTargetSchemaOf = (at: ImpliedAt) => {
 	const A = relation("A", { id: Id, o: Id }, ["id"])
 	const k = key(
 		on(
-			select(T, (r) => r.eq(r.k, 1)),
+			select(T, (r) => Logic.eq(r.k, 1)),
 			"owner",
 			"x"
 		)
 	)
 	const implied = key(
 		on(
-			select(T, (r) => r.and([r.eq(r.k, 1), r.gt(r.n, 0)])),
+			select(T, (r) => Logic.and([Logic.eq(r.k, 1), Logic.gt(r.n, 0)])),
 			"owner",
 			"x"
 		)
 	)
-	const target = select(T, (r) => r.and([r.eq(r.k, 1), r.gt(r.n, 0), r.eq(r.x, 1)]))
+	const target = select(T, (r) => Logic.and([Logic.eq(r.k, 1), Logic.gt(r.n, 0), Logic.eq(r.x, 1)]))
 	const keys = at === "before" ? [implied, k] : at === "after" ? [k, implied] : [k]
 	return schema("ImpliedTarget", [T, A], [...keys, contained(on(A, "o"), on(target, "owner"))])
 }
@@ -299,7 +300,7 @@ const rangedSchemaOf = (c: RangedCase) => {
 			case "live facts":
 				return select(M, (m) => m.live)
 			case "x = 1":
-				return select(M, (m) => m.eq(m.x, 1))
+				return select(M, (m) => Logic.eq(m.x, 1))
 		}
 	})()
 	const ranged = ((): ReadonlyArray<Statement> => {

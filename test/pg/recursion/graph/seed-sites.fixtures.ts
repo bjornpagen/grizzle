@@ -5,8 +5,9 @@ import { Array as Arr } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { publicCase } from "#test/pg/recursion/graph/support.ts"
@@ -164,7 +165,7 @@ const TextClosure = query(Net).recursive("TextClosure", {
 /** (a) A parameter constant on the origin. */
 const ConstantParam = query(Net).rule((r) => {
 	const { node } = v(IntClosure, "intClosure")
-	return r.match(IntClosure, { origin: r.param("p", int4), node }).find({ node })
+	return r.match(IntClosure, { origin: param("p", int4), node }).find({ node })
 })
 
 /** A literal constant on the origin. */
@@ -187,7 +188,7 @@ const constantText = (origin: string) =>
  */
 const ConstantTextParam = query(Net).rule((r) => {
 	const { node } = v(TextClosure, "textClosure")
-	return r.match(TextClosure, { origin: r.param("p", text), node }).find({ node })
+	return r.match(TextClosure, { origin: param("p", text), node }).find({ node })
 })
 
 /** (b) An equality on the origin's region variable. */
@@ -195,7 +196,7 @@ const RegionEq = query(Net).rule((r) => {
 	const { origin, node } = v(IntClosure, "intClosure")
 	return r
 		.match(IntClosure, { origin, node })
-		.where(r.eq(origin, r.param("p", int4)))
+		.where(Logic.eq(origin, param("p", int4)))
 		.find({ node })
 })
 
@@ -204,7 +205,7 @@ const RegionLt = query(Net).rule((r) => {
 	const { origin, node } = v(IntClosure, "intClosure")
 	return r
 		.match(IntClosure, { origin, node })
-		.where(r.lt(origin, r.param("p", int4)))
+		.where(Logic.lt(origin, param("p", int4)))
 		.find({ origin, node })
 })
 
@@ -213,7 +214,7 @@ const RegionMixed = query(Net).rule((r) => {
 	const { origin, node } = v(IntClosure, "intClosure")
 	return r
 		.match(IntClosure, { origin, node })
-		.where(r.ge(origin, r.param("p", int4)), r.ne(node, origin))
+		.where(Logic.ge(origin, param("p", int4)), Logic.ne(node, origin))
 		.find({ origin, node })
 })
 
@@ -222,7 +223,7 @@ const RegionText = query(Net).rule((r) => {
 	const { origin, node } = v(TextClosure, "textClosure")
 	return r
 		.match(TextClosure, { origin, node })
-		.where(r.eq(origin, r.param("p", text)))
+		.where(Logic.eq(origin, param("p", text)))
 		.find({ node })
 })
 

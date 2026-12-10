@@ -90,7 +90,7 @@ const cellLines = (cell: Cell, index: number): ReadonlyArray<string> => {
 		"id: f.id",
 		...Arr.flatMap(fields, ({ field, delivered }) => (delivered ? [`${field}: c.${field}`] : []))
 	])
-	const pin = cell.pinned ? '.where(r.eq(f.id, r.param("id", int4)))' : ""
+	const pin = cell.pinned ? '.where(Logic.eq(f.id, param("id", int4)))' : ""
 	return [
 		`// ${cell.call}, the row's id ${cell.pinned ? "pinned" : "unpinned"}${cell.place === undefined ? "" : `, its place ${cell.place}`}`,
 		`export const q${index} = query(CallKeys).rule((r) => {`,

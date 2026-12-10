@@ -872,7 +872,6 @@ const sourceUnit = (
 		}
 		case "step":
 		case "param":
-		case "paramOf":
 		case "interior":
 		case "delta":
 		case "context":
@@ -3240,7 +3239,6 @@ const namedRelation = (source: InferredSource, units: UnitFacts): string | undef
 		case "callField":
 		case "step":
 		case "param":
-		case "paramOf":
 		case "interior":
 		case "delta":
 		case "context":

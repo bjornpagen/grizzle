@@ -6,8 +6,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -140,7 +141,7 @@ const RunOut = derived(
 		return r
 			.match(Clock, { child, stage, part, banked })
 			.match(Budget, { child, stage, part, micros })
-			.where(r.le(micros, banked))
+			.where(Logic.le(micros, banked))
 			.find({ child, stage, part })
 	})
 )
@@ -153,7 +154,7 @@ const Late = derived(
 		return r
 			.match(Clock, { child, stage, part, window })
 			.match(Win, { child, stage, n })
-			.where(r.ne(window, n))
+			.where(Logic.ne(window, n))
 			.find({ child, stage, part, n })
 	})
 )
@@ -176,7 +177,7 @@ const clocks = query(School)
 			.match(sittings, { child, stage })
 			.match(Win, { child, stage, n })
 			.match(Clock, { child, stage, part, banked, window })
-			.where(r.ne(window, n), r.not(RunOut, { child, stage, part }))
+			.where(Logic.ne(window, n), r.not(RunOut, { child, stage, part }))
 			.find({ child, stage, part, banked, window: n })
 	})
 	.rule((r) => {
@@ -205,7 +206,7 @@ const stretches = query(School).rule((r) => {
 		.match(sittings, { child, stage })
 		.match(Win, { child, stage, n })
 		.match(Clock, { child, stage, part, window })
-		.where(r.ne(window, n), r.not(RunOut, { child, stage, part }))
+		.where(Logic.ne(window, n), r.not(RunOut, { child, stage, part }))
 		.find({ child, stage, part, window })
 })
 
@@ -273,13 +274,13 @@ const lateLaps = query(School).rule((r) => {
 const sittingsOf = (sittings: Sittings) =>
 	sittings === "named by the call's parameters"
 		? query(School).rule((r) =>
-				r.find({ child: r.param("child", int8), stage: r.param("stage", natural) })
+				r.find({ child: param("child", int8), stage: param("stage", natural) })
 			)
 		: query(School).rule((r) => {
 				const { child } = v(Account, "account")
 				return r
-					.match(Account, { child, user: r.param("user", int8) })
-					.find({ child, stage: r.param("stage", natural) })
+					.match(Account, { child, user: param("user", int8) })
+					.find({ child, stage: param("stage", natural) })
 			})
 
 /** The case's ChangeSet of the clocks, as `change` says, its sittings as `sittings` says. */

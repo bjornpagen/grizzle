@@ -4,6 +4,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	check,
@@ -95,7 +96,7 @@ const shopLaws = [
 	key(on(Task, "worker")),
 	contained(on(Hand, "crew"), on(Crew, "id")),
 	counted(on(Hand, "crew"), fin(Crew, "hands")),
-	check("OneOrTwoHands", Crew, (r) => r.between(r.hands, 1n, 2n))
+	check("OneOrTwoHands", Crew, (r) => Logic.between(r.hands, 1n, 2n))
 ] as const
 
 const Shop = schema("Shop", Rec.values(shopRelations), shopLaws)

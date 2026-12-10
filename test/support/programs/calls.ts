@@ -15,6 +15,6 @@ export {
 	Xml
 } from "#compiler/public/compute.ts"
 export { closedId, uuid } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export { closed, fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 export { Id } from "#test/support/ids.ts"

@@ -9,7 +9,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fragment, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
@@ -58,15 +58,15 @@ const builtOf = (name: string) => {
 	const app = schema.extend([thin], `${name}_2`, [fragment([Hour], [])], [])
 	const den = role(app, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
 	const hourOf = query(schema.empty).rule((r) =>
-		r.find({ at: r.param("at", int8), bell: r.param("bell", Name) })
+		r.find({ at: param("at", int8), bell: param("bell", Name) })
 	)
 	const record = ChangeSet.empty(den).insert(Hour, hourOf)
 	const census = ChangeSet.empty(den).insert(
 		Hour,
 		query(den).rule((r) => {
 			const derived = hourOf.bind({
-				at: r.param("hourAt", int8),
-				bell: r.param("hourBell", Name)
+				at: param("hourAt", int8),
+				bell: param("hourBell", Name)
 			})
 			const { at, bell } = v(derived, "derived")
 			return r.match(derived, { at, bell }).where(r.not(Hour, { at, bell })).find({ at, bell })

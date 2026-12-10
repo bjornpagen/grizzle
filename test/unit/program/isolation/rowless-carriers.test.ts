@@ -29,8 +29,9 @@ import { keyValueText } from "#compiler/analysis/isolation/borrows.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	login,
@@ -80,13 +81,13 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 	})
 	const may = query(top).rule((r) => {
 		const { program } = v(Needs, "needs")
-		return r.match(Needs, { program }).where(r.in(program, members)).find({ program })
+		return r.match(Needs, { program }).where(Logic.in(program, members)).find({ program })
 	})
 	const target = query(top).rule((r) =>
 		r
-			.match(Test, { test: r.param("test", int4) })
+			.match(Test, { test: param("test", int4) })
 			.match(may, { program: Programs.handle("assign") })
-			.find({ test: r.param("test", int4) })
+			.find({ test: param("test", int4) })
 	)
 	const heading = { test: int4 } as const
 	const first = query(S).rule((r) => {
@@ -105,8 +106,8 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 		const { test } = v(r.relation("assignable", heading), "a")
 		return r
 			.match(r.relation("assignable", heading), { test })
-			.match(Out2, { test, f: r.param("old", int4) })
-			.find({ test, f: r.param("f", int4) })
+			.match(Out2, { test, f: param("old", int4) })
+			.find({ test, f: param("f", int4) })
 	})
 	const act = ChangeSet.sequence(
 		ChangeSet.sequence(

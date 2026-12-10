@@ -4,6 +4,7 @@ import type { OpenError } from "#adapter/errors/execution.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, Numeric, Money, range, bool, int2, int4, int8 } from "#compiler/public/fields.ts"
 import {
 	type AnyRelation,
@@ -218,7 +219,7 @@ const containmentI2 = contained(
 )
 const containmentI8 = contained(
 	on(
-		select(ChildI8, (c) => c.eq(c.stage, "paid")),
+		select(ChildI8, (c) => Logic.eq(c.stage, "paid")),
 		"parent"
 	),
 	on(ParentI8, "id")
@@ -226,7 +227,7 @@ const containmentI8 = contained(
 
 const containmentI4 = contained(
 	on(
-		select(ChildI4, (c) => c.eq(c.lang, "en")),
+		select(ChildI4, (c) => Logic.eq(c.lang, "en")),
 		"parent"
 	),
 	on(ParentI4, "id")
@@ -241,7 +242,7 @@ const taggedLong = contained(
 )
 /** The mirrors' parents of level 2, and their children, keyed by parent: the containment into them needs a key. */
 const levelTwoParents = on(
-	select(ParentI2, (r) => r.eq(r.level, 2)),
+	select(ParentI2, (r) => Logic.eq(r.level, 2)),
 	"id"
 )
 const childParent = on(ChildI2, "parent")
@@ -249,7 +250,7 @@ const childParentI2Key = key(childParent)
 const mirrorsI2 = mirrors(levelTwoParents, childParent)
 /** The paid runs, mirrored with their child: a paid run has its child, and a child's run is paid. */
 const paidRuns = on(
-	select(Run, (r) => r.eq(r.stage, "paid")),
+	select(Run, (r) => Logic.eq(r.stage, "paid")),
 	"id"
 )
 const paidArm = mirrors(on(Paid, "parent"), paidRuns)
@@ -517,8 +518,8 @@ const coveragePoints: Arr.NonEmptyReadonlyArray<Point> = [
 ]
 
 /** Two relations, a row check of one declared name each. */
-const leftDistinct = check("Distinct", Left, (x) => x.ne(x.a, x.b))
-const rightDistinct = check("Distinct", Right, (x) => x.ne(x.a, x.b))
+const leftDistinct = check("Distinct", Left, (x) => Logic.ne(x.a, x.b))
+const rightDistinct = check("Distinct", Right, (x) => Logic.ne(x.a, x.b))
 const checkPoints: Arr.NonEmptyReadonlyArray<Point> = [
 	{
 		name: "two relations, a row check of one declared name each",

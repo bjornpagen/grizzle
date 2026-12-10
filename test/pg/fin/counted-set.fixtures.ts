@@ -4,6 +4,7 @@ import { deepEquals, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	Bit,
@@ -101,7 +102,7 @@ export const declaredSchema = (name: string) =>
 				family,
 				Monoid.count,
 				on(
-					select(Attr, (r) => r.gt(r.x, 0)),
+					select(Attr, (r) => Logic.gt(r.x, 0)),
 					"a",
 					"b",
 					"k"

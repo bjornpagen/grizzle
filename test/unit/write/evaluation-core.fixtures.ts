@@ -2,9 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { closedId, int4, int8 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { closed, fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -104,7 +104,7 @@ const argumentOfFolded = (j: number) =>
 		const { session, k, v: x } = v(p, "p")
 		return r
 			.match(p, { session, k, v: x })
-			.where(r.ge(x, BigInt(j)))
+			.where(Logic.ge(x, BigInt(j)))
 			.find({ k, v: x })
 	})
 
@@ -115,7 +115,7 @@ const argumentOfJoined = (j: number) =>
 		const { session, k, v: x } = v(p, "p")
 		return r
 			.match(p, { session, k, v: x })
-			.where(r.ge(x, BigInt(j)))
+			.where(Logic.ge(x, BigInt(j)))
 			.find({ k, v: x })
 	})
 
@@ -125,7 +125,7 @@ const argumentOfEvery = (j: number) =>
 		const { session, k, v: x } = v(everySession, "p")
 		return r
 			.match(everySession, { session, k, v: x })
-			.where(r.ge(x, BigInt(j)))
+			.where(Logic.ge(x, BigInt(j)))
 			.find({ k, v: x })
 	})
 
@@ -145,7 +145,7 @@ const argumentOfRanks = (j: number) =>
 		const { k, v: x } = v(Rank, "rank")
 		return r
 			.match(Rank, { k, v: x })
-			.where(r.ge(x, BigInt(j)))
+			.where(Logic.ge(x, BigInt(j)))
 			.find({ k, v: x })
 	})
 
@@ -194,7 +194,7 @@ export const boxGen: Gen<Box> = element<Box>(
 )
 
 /** No rows of (k, v): an argument that reads nothing. */
-const none = query(Core).rule((r) => r.where(r.or([])).find({ k: 0n, v: 0n }))
+const none = query(Core).rule((r) => r.where(Logic.or([])).find({ k: 0n, v: 0n }))
 
 /** The call of a rule `r`, its first `reading` arguments each reading the core, at `r`'s sessions. */
 const callIn = (r: Rule<typeof Core>, core: CoreKind, reading: Reading) => {
@@ -297,7 +297,7 @@ const callAndCoreMember = (core: CoreKind, reading: Reading, field: "a0" | "a1")
 	})
 
 /** The session the call names: the write's `sittings`. */
-const named = query(Core).rule((r) => r.find({ session: r.param("session", int4) }))
+const named = query(Core).rule((r) => r.find({ session: param("session", int4) }))
 
 /** The case's write, its sessions bound to the call's `session`. */
 const changesOf = (box: Box) => {

@@ -3,7 +3,7 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { keep, type Swarm, swarm as swarmOf, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
-import { param, query, v } from "#compiler/public/query.ts"
+import { param, param as queryParam, query, v } from "#compiler/public/query.ts"
 import type { Fact as RelationFact } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
@@ -47,6 +47,8 @@ import {
 	type WFacts
 } from "#test/support/oracle/write/facts.ts"
 
+import { Logic } from "#compiler/public/compute.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	columnOf,
 	holdIn,
@@ -1479,9 +1481,9 @@ export const buildChangeSet = (
 		return filter === undefined
 			? matched
 			: matched.where(
-					r.eq(
+					logicValue.eq(
 						field(vars, filter.column),
-						r.param(filter.param, descriptorOf(relation.name, filter.column))
+						queryParam(filter.param, descriptorOf(relation.name, filter.column))
 					)
 				)
 	}
@@ -1518,7 +1520,7 @@ export const buildChangeSet = (
 								break
 							}
 							case "param":
-								head[col.name] = r.param(t.param, descriptorOf(target.name, col.name))
+								head[col.name] = queryParam(t.param, descriptorOf(target.name, col.name))
 						}
 					}
 					return q.find(head)
@@ -1528,7 +1530,7 @@ export const buildChangeSet = (
 				return query(schema).rule((r) => {
 					const vars = v(rel(target.name), "target")
 					const all = bindAll(target, vars)
-					return r.match(r.relation(source.param, rel(target.name)), all).find(all)
+					return r.match(r.relation(source.param, rel(target.name).fields), all).find(all)
 				})
 			case "scoped":
 				return query(schema).rule((r) => {
@@ -1540,12 +1542,12 @@ export const buildChangeSet = (
 					return r
 						.match(rel(target.name), all)
 						.where(
-							r.eq(
+							Logic.eq(
 								field(vars, source.scope.column),
-								r.param(source.scope.param, descriptorOf(target.name, source.scope.column))
+								queryParam(source.scope.param, descriptorOf(target.name, source.scope.column))
 							)
 						)
-						.where(r.not(r.relation(source.exclude, rel(target.name)), key))
+						.where(r.not(r.relation(source.exclude, rel(target.name).fields), key))
 						.find(all)
 				})
 			case "top": {
@@ -1577,7 +1579,7 @@ export const buildChangeSet = (
 						return r
 							.match(rel(from.name), {
 								...others,
-								[source.on]: r.param("parent", descriptorOf(from.name, source.on))
+								[source.on]: queryParam("parent", descriptorOf(from.name, source.on))
 							})
 							.find(others)
 					})
@@ -1659,9 +1661,9 @@ export const buildChangeSet = (
 								filter === undefined
 									? matched
 									: matched.where(
-											r.eq(
+											Logic.eq(
 												field(vars, filter.column),
-												r.param(filter.param, descriptorOf(relation.name, filter.column))
+												queryParam(filter.param, descriptorOf(relation.name, filter.column))
 											)
 										)
 							).find(all)

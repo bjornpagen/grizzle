@@ -86,7 +86,7 @@ const revocationShape = (name: string): Shape => {
 	const note = ChangeSet.empty(coach).insert(
 		coach.relations.Note,
 		query(coach).rule((r) =>
-			r.find({ child: r.param("child", Name), n: r.param("n", int4), tag: r.param("tag", Name) })
+			r.find({ child: param("child", Name), n: param("n", int4), tag: param("tag", Name) })
 		)
 	)
 	const revoke = ChangeSet.empty(staff).deleteWhere({
@@ -94,13 +94,13 @@ const revocationShape = (name: string): Shape => {
 	})
 	const tag = ChangeSet.empty(staff).insert(
 		staff.relations.Tag,
-		query(staff).rule((r) => r.find({ t: r.param("tag", Name) }))
+		query(staff).rule((r) => r.find({ t: param("tag", Name) }))
 	)
 	const revokeAndTag = ChangeSet.empty(staff)
 		.deleteWhere({ CoachOf: { coach: param("coach", Name), child: param("child", Name) } })
 		.insert(
 			staff.relations.Tag,
-			query(staff).rule((r) => r.find({ t: r.param("tag", Name) }))
+			query(staff).rule((r) => r.find({ t: param("tag", Name) }))
 		)
 	return {
 		schema: base,

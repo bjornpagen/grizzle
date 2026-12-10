@@ -3,8 +3,9 @@
 import { int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -34,7 +35,7 @@ const levelsOf = (name: string) => {
 		"Kept",
 		query(base).rule((r) => {
 			const { doc, at, n } = v(Item, "item")
-			return r.match(Item, { doc, at, n }).where(r.ge(n, 0)).find({ doc, at, v: n })
+			return r.match(Item, { doc, at, n }).where(Logic.ge(n, 0)).find({ doc, at, v: n })
 		})
 	)
 	return { top: schema.extend([base], `${name}_t`, [Kept], []), Kept }
@@ -50,16 +51,16 @@ export const programsOf = (name: string) => {
 	const { top, Kept } = levelsOf(name)
 	const under = query(top).rule((r) => {
 		const { doc, at, n } = v(Item, "item")
-		return r.match(Item, { doc, at, n }).where(r.lt(n, 100)).find({ doc, at, v: n })
+		return r.match(Item, { doc, at, n }).where(Logic.lt(n, 100)).find({ doc, at, v: n })
 	})
 	return {
 		kept: query(top).rule((r) => {
 			const { at, v: value } = v(Kept, "kept")
-			return r.match(Kept, { doc: r.param("doc", int4), at, v: value }).find({ at, v: value })
+			return r.match(Kept, { doc: param("doc", int4), at, v: value }).find({ at, v: value })
 		}),
 		small: query(top).rule((r) => {
 			const { at, v: value } = v(under, "under")
-			return r.match(under, { doc: r.param("doc", int4), at, v: value }).find({ at, v: value })
+			return r.match(under, { doc: param("doc", int4), at, v: value }).find({ at, v: value })
 		})
 	}
 }

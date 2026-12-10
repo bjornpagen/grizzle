@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { exactInteger, int4, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import type { FromSource, SqlStatement } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -232,21 +232,21 @@ const programOf = (share: Share): ((written: Written) => ReadonlyArray<Sent>) =>
 	const clerksPerson = query(Budgets).rule((r) => {
 		const { person } = v(Account, "account")
 		return r
-			.match(Account, { clerk: r.param("clerk", int4), person })
-			.find({ child: person, stage: r.param("stage", int4) })
+			.match(Account, { clerk: param("clerk", int4), person })
+			.find({ child: person, stage: param("stage", int4) })
 	})
 
 	/** The sitting of the call's session's child at the call's stage, which the call's session binds through its key. */
 	const sessionsChild = query(Budgets).rule((r) => {
 		const { child } = v(Session, "session")
 		return r
-			.match(Session, { session: r.param("session", int4), child })
-			.find({ child, stage: r.param("stage", int4) })
+			.match(Session, { session: param("session", int4), child })
+			.find({ child, stage: param("stage", int4) })
 	})
 
 	/** The sitting the call names, a child and a stage, each a value of the call. */
 	const named = query(Budgets).rule((r) =>
-		r.find({ child: r.param("child", int4), stage: r.param("stage", int4) })
+		r.find({ child: param("child", int4), stage: param("stage", int4) })
 	)
 
 	const reality = writeOver(succeeded(testArtifacts(Budgets, testCompile)))

@@ -12,7 +12,7 @@ import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { pgCluster } from "#test/support/env.ts"
@@ -38,7 +38,7 @@ const programs = Object.freeze({
 	put: ChangeSet.empty(Notes).put(Note, []),
 	read: query(Notes).rule((r) => {
 		const { n } = v(Note, "note")
-		return r.match(Note, { id: r.param("id", int4), n }).find({ n })
+		return r.match(Note, { id: param("id", int4), n }).find({ n })
 	})
 })
 

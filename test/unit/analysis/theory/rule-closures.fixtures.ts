@@ -9,7 +9,7 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { liveReading } from "#compiler/analysis/theory/query.ts"
 import { admittedUnit, type RegionRead, ruleClosures } from "#compiler/analysis/theory/unit.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -85,7 +85,7 @@ const derivedOf = (shape: Shape) => {
 					return r
 						.match(Mark, { doc, at, n, v: x })
 						.match(Mark, { doc, at, n: later, v: y })
-						.where(r.eq(later, Num.add(n, 1)))
+						.where(Logic.eq(later, Num.add(n, 1)))
 						.find({ doc, at, n: later, v: y, w: x })
 				})
 			)

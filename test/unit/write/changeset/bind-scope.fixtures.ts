@@ -1,8 +1,9 @@
 /** What the property of bind-scope.test.ts reads: its schema, the ChangeSet it binds, and its box. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 
@@ -15,7 +16,7 @@ export const base = ChangeSet.empty(Scoped).insert(
 	query(Scoped).rule((r) => {
 		const rows = r.relation("r", { k: int8 })
 		const { k } = v(rows, "row")
-		return r.match(rows, { k }).find({ k, x: r.param("x", int8) })
+		return r.match(rows, { k }).find({ k, x: param("x", int8) })
 	})
 )
 
@@ -25,7 +26,7 @@ export const keysAt = (name: "x" | "r") =>
 		const { k } = v(T, "t")
 		return r
 			.match(T, { k })
-			.where(r.eq(k, r.param(name, int8)))
+			.where(Logic.eq(k, param(name, int8)))
 			.find({ k })
 	})
 

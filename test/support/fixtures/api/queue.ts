@@ -1,7 +1,7 @@
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { closedId, domain, mintOf, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -97,7 +97,7 @@ export const leaseSeat = candidateKey(on(Leased, "resource", "seat"))
 /** The work of one standing: each standing's arm row is mirrored with it, so every item has exactly one standing's row. */
 const standing = (s: "wanted" | "leased" | "done" | "denied") =>
 	on(
-		select(QueueWork, (w) => w.eq(w.standing, s)),
+		select(QueueWork, (w) => Logic.eq(w.standing, s)),
 		"key"
 	)
 
@@ -196,10 +196,10 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				.match(QueueWork, { key, kind, slot, standing: "wanted", epoch, enqueued })
 				.match(Wanted, { key, due, attempts })
 				.where(
-					r.eq(kind, r.param("kind", QueueWork.fields.kind)),
-					r.eq(slot, r.param("slot", Slot)),
-					r.le(due, r.param("now", Instant)),
-					r.ge(key, r.param("from", Digest))
+					Logic.eq(kind, param("kind", QueueWork.fields.kind)),
+					Logic.eq(slot, param("slot", Slot)),
+					Logic.le(due, param("now", Instant)),
+					Logic.ge(key, param("from", Digest))
 				)
 				.find({
 					key,
@@ -220,10 +220,10 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				.match(QueueWork, { key, kind, slot, standing: "wanted", epoch, enqueued })
 				.match(Wanted, { key, due, attempts })
 				.where(
-					r.eq(kind, r.param("kind", QueueWork.fields.kind)),
-					r.eq(slot, r.param("slot", Slot)),
-					r.le(due, r.param("now", Instant)),
-					r.lt(key, r.param("from", Digest))
+					Logic.eq(kind, param("kind", QueueWork.fields.kind)),
+					Logic.eq(slot, param("slot", Slot)),
+					Logic.le(due, param("now", Instant)),
+					Logic.lt(key, param("from", Digest))
 				)
 				.find({
 					key,
@@ -244,15 +244,15 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				.match(QueueWork, { key, kind, slot, standing: "leased", epoch, enqueued })
 				.match(Leased, {
 					key,
-					resource: r.param("resource", Leased.fields.resource),
+					resource: param("resource", Leased.fields.resource),
 					seat,
 					expires
 				})
 				.where(
-					r.eq(kind, r.param("kind", QueueWork.fields.kind)),
-					r.eq(slot, r.param("slot", Slot)),
-					r.lt(expires, r.param("now", Instant)),
-					r.ge(key, r.param("from", Digest))
+					Logic.eq(kind, param("kind", QueueWork.fields.kind)),
+					Logic.eq(slot, param("slot", Slot)),
+					Logic.lt(expires, param("now", Instant)),
+					Logic.ge(key, param("from", Digest))
 				)
 				.find({
 					key,
@@ -273,15 +273,15 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				.match(QueueWork, { key, kind, slot, standing: "leased", epoch, enqueued })
 				.match(Leased, {
 					key,
-					resource: r.param("resource", Leased.fields.resource),
+					resource: param("resource", Leased.fields.resource),
 					seat,
 					expires
 				})
 				.where(
-					r.eq(kind, r.param("kind", QueueWork.fields.kind)),
-					r.eq(slot, r.param("slot", Slot)),
-					r.lt(expires, r.param("now", Instant)),
-					r.lt(key, r.param("from", Digest))
+					Logic.eq(kind, param("kind", QueueWork.fields.kind)),
+					Logic.eq(slot, param("slot", Slot)),
+					Logic.lt(expires, param("now", Instant)),
+					Logic.lt(key, param("from", Digest))
 				)
 				.find({
 					key,
@@ -305,8 +305,8 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 			return r
 				.match(Seat, { resource, seat })
 				.where(
-					r.eq(resource, r.param("resource", Seat.fields.resource)),
-					r.ge(seat, r.param("fromSeat", SeatNo)),
+					Logic.eq(resource, param("resource", Seat.fields.resource)),
+					Logic.ge(seat, param("fromSeat", SeatNo)),
 					r.not(Leased, { resource, seat })
 				)
 				.find({ seat, wrap: 0 })
@@ -316,8 +316,8 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 			return r
 				.match(Seat, { resource, seat })
 				.where(
-					r.eq(resource, r.param("resource", Seat.fields.resource)),
-					r.lt(seat, r.param("fromSeat", SeatNo)),
+					Logic.eq(resource, param("resource", Seat.fields.resource)),
+					Logic.lt(seat, param("fromSeat", SeatNo)),
 					r.not(Leased, { resource, seat })
 				)
 				.find({ seat, wrap: 1 })
@@ -332,15 +332,15 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 	const pick = query(s)
 		.rule((r) => {
 			const items = claimable.bind({
-				kind: r.param("kind", QueueWork.fields.kind),
-				slot: r.param("slot", Slot),
-				now: r.param("now", Instant),
-				from: r.param("from", Digest),
-				resource: r.param("resource", Leased.fields.resource)
+				kind: param("kind", QueueWork.fields.kind),
+				slot: param("slot", Slot),
+				now: param("now", Instant),
+				from: param("from", Digest),
+				resource: param("resource", Leased.fields.resource)
 			})
 			const seats = freeSeat.bind({
-				resource: r.param("resource", Leased.fields.resource),
-				fromSeat: r.param("fromSeat", SeatNo)
+				resource: param("resource", Leased.fields.resource),
+				fromSeat: param("fromSeat", SeatNo)
 			})
 			const { key, kind, slot, epoch, enqueued } = v(items, "items")
 			const { seat } = v(seats, "seats")
@@ -351,11 +351,11 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 		})
 		.rule((r) => {
 			const items = claimable.bind({
-				kind: r.param("kind", QueueWork.fields.kind),
-				slot: r.param("slot", Slot),
-				now: r.param("now", Instant),
-				from: r.param("from", Digest),
-				resource: r.param("resource", Leased.fields.resource)
+				kind: param("kind", QueueWork.fields.kind),
+				slot: param("slot", Slot),
+				now: param("now", Instant),
+				from: param("from", Digest),
+				resource: param("resource", Leased.fields.resource)
 			})
 			const { key, kind, slot, epoch, enqueued } = v(items, "items")
 			const { seat } = v(Leased, "leased")
@@ -370,7 +370,7 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 	 * Wanted payload. Every read is at `key`.
 	 */
 	const dueAt = query(s).rule((r) => {
-		const key = r.param("key", Digest)
+		const key = param("key", Digest)
 		const { kind, slot, enqueued } = v(QueueWork, "queueWork")
 		const { due, attempts } = v(Wanted, "wanted")
 		return r
@@ -379,11 +379,11 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				kind,
 				slot,
 				standing: "wanted",
-				epoch: r.param("epoch", int8),
+				epoch: param("epoch", int8),
 				enqueued
 			})
 			.match(Wanted, { key, due, attempts })
-			.where(r.le(due, r.param("now", Instant)))
+			.where(Logic.le(due, param("now", Instant)))
 			.find({ key, kind, slot, enqueued, due, attempts })
 	})
 
@@ -392,7 +392,7 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 	 * its Work fields. Every read is at `key`.
 	 */
 	const expiredAt = query(s).rule((r) => {
-		const key = r.param("key", Digest)
+		const key = param("key", Digest)
 		const { kind, slot, enqueued } = v(QueueWork, "queueWork")
 		const { seat, expires } = v(Leased, "leased")
 		return r
@@ -401,16 +401,16 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				kind,
 				slot,
 				standing: "leased",
-				epoch: r.param("epoch", int8),
+				epoch: param("epoch", int8),
 				enqueued
 			})
 			.match(Leased, {
 				key,
-				resource: r.param("resource", Leased.fields.resource),
+				resource: param("resource", Leased.fields.resource),
 				seat,
 				expires
 			})
-			.where(r.lt(expires, r.param("now", Instant)))
+			.where(Logic.lt(expires, param("now", Instant)))
 			.find({ key, kind, slot, enqueued })
 	})
 
@@ -422,19 +422,19 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 	const claimableAt = query(s)
 		.rule((r) => {
 			const due = dueAt.bind({
-				key: r.param("key", Digest),
-				epoch: r.param("epoch", int8),
-				now: r.param("now", Instant)
+				key: param("key", Digest),
+				epoch: param("epoch", int8),
+				now: param("now", Instant)
 			})
 			const { key, kind, slot, enqueued } = v(due, "due")
 			return r.match(due, { key, kind, slot, enqueued }).find({ key, kind, slot, enqueued })
 		})
 		.rule((r) => {
 			const expired = expiredAt.bind({
-				key: r.param("key", Digest),
-				epoch: r.param("epoch", int8),
-				now: r.param("now", Instant),
-				resource: r.param("resource", Leased.fields.resource)
+				key: param("key", Digest),
+				epoch: param("epoch", int8),
+				now: param("now", Instant),
+				resource: param("resource", Leased.fields.resource)
 			})
 			const { key, kind, slot, enqueued } = v(expired, "expired")
 			return r.match(expired, { key, kind, slot, enqueued }).find({ key, kind, slot, enqueued })
@@ -448,12 +448,12 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 	 * exclusivity is Leased's candidate key on (resource, seat).
 	 */
 	const claimWorkPut = query(s).rule((r) => {
-		const epoch = r.param("epoch", int8)
+		const epoch = param("epoch", int8)
 		const item = claimableAt.bind({
-			key: r.param("key", Digest),
+			key: param("key", Digest),
 			epoch,
-			now: r.param("now", Instant),
-			resource: r.param("resource", Leased.fields.resource)
+			now: param("now", Instant),
+			resource: param("resource", Leased.fields.resource)
 		})
 		const { key, kind, slot, enqueued } = v(item, "item")
 		return r.match(item, { key, kind, slot, enqueued }).find({
@@ -472,9 +472,9 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 
 	const claimWantedDelete = query(s).rule((r) => {
 		const item = dueAt.bind({
-			key: r.param("key", Digest),
-			epoch: r.param("epoch", int8),
-			now: r.param("now", Instant)
+			key: param("key", Digest),
+			epoch: param("epoch", int8),
+			now: param("now", Instant)
 		})
 		const { key, due, attempts } = v(item, "item")
 		return r.match(item, { key, due, attempts }).find({ key, due, attempts })
@@ -482,19 +482,19 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 
 	const claimLeasedPut = query(s).rule((r) => {
 		const claimed = claimWorkPut.bind({
-			key: r.param("key", Digest),
-			epoch: r.param("epoch", int8),
-			now: r.param("now", Instant),
-			resource: r.param("resource", Leased.fields.resource)
+			key: param("key", Digest),
+			epoch: param("epoch", int8),
+			now: param("now", Instant),
+			resource: param("resource", Leased.fields.resource)
 		})
 		const { key, epoch } = v(claimed, "claimed")
 		return r.match(claimed, { key, epoch }).find({
 			key,
-			resource: r.param("resource", Leased.fields.resource),
-			seat: r.param("seat", SeatNo),
+			resource: param("resource", Leased.fields.resource),
+			seat: param("seat", SeatNo),
 			epoch,
 			/** The host computes the expiry and passes it as one Instant. */
-			expires: r.param("expires", Leased.fields.expires)
+			expires: param("expires", Leased.fields.expires)
 		})
 	})
 
@@ -503,7 +503,7 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 		const { key, resource, seat, epoch, expires } = v(Leased, "leased")
 		return r
 			.match(Leased, { key, resource, seat, epoch, expires })
-			.where(r.eq(key, r.param("key", Digest)), r.eq(epoch, r.param("epoch", int8)))
+			.where(Logic.eq(key, param("key", Digest)), Logic.eq(epoch, param("epoch", int8)))
 			.find({ key, resource, seat, epoch, expires })
 	})
 
@@ -513,7 +513,7 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 		return r
 			.match(Leased, { key, resource, seat, epoch, expires })
 			.match(QueueWork, { key, kind, slot, epoch, enqueued })
-			.where(r.eq(key, r.param("key", Digest)), r.eq(epoch, r.param("epoch", int8)))
+			.where(Logic.eq(key, param("key", Digest)), Logic.eq(epoch, param("epoch", int8)))
 			.find({ key, kind, slot, standing: "done", epoch, enqueued })
 	})
 	return {
@@ -549,8 +549,8 @@ export const settleDoneInsert = query(Queue).rule((r) => {
 	const { key, resource, seat, epoch, expires } = v(Leased, "leased")
 	return r
 		.match(Leased, { key, resource, seat, epoch, expires })
-		.where(r.eq(key, r.param("key", Digest)), r.eq(epoch, r.param("epoch", int8)))
-		.find({ key, outcome: r.param("outcome", Done.fields.outcome) })
+		.where(Logic.eq(key, param("key", Digest)), Logic.eq(epoch, param("epoch", int8)))
+		.find({ key, outcome: param("outcome", Done.fields.outcome) })
 })
 
 /** The claim's and the settlement's queries over an installation of Queue, the settlement's Done insertion among them. */
@@ -560,7 +560,7 @@ export const installedQueueQueries = (s: QueueNamed<string>) => ({
 		const { key, resource, seat, epoch, expires } = v(Leased, "leased")
 		return r
 			.match(Leased, { key, resource, seat, epoch, expires })
-			.where(r.eq(key, r.param("key", Digest)), r.eq(epoch, r.param("epoch", int8)))
-			.find({ key, outcome: r.param("outcome", Done.fields.outcome) })
+			.where(Logic.eq(key, param("key", Digest)), Logic.eq(epoch, param("epoch", int8)))
+			.find({ key, outcome: param("outcome", Done.fields.outcome) })
 	})
 })

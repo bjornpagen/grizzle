@@ -12,6 +12,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, login, relation, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
@@ -96,7 +97,7 @@ const schemaOf = (drawn: Drawn) => {
 			[Rows],
 			[
 				check("Bounded", Rows, (b) =>
-					side === "atMost" ? b.le(b.value, bound) : b.ge(b.value, bound)
+					side === "atMost" ? Logic.le(b.value, bound) : Logic.ge(b.value, bound)
 				)
 			]
 		)
@@ -116,7 +117,7 @@ const schemaOf = (drawn: Drawn) => {
 				[Folded],
 				[
 					check("Bounded", Folded, (b) =>
-						side === "atMost" ? b.le(b.value, exact) : b.ge(b.value, exact)
+						side === "atMost" ? Logic.le(b.value, exact) : Logic.ge(b.value, exact)
 					)
 				]
 			)
@@ -135,7 +136,7 @@ const schemaOf = (drawn: Drawn) => {
 				[Folded],
 				[
 					check("Bounded", Folded, (b) =>
-						side === "atMost" ? b.le(b.value, exact) : b.ge(b.value, exact)
+						side === "atMost" ? Logic.le(b.value, exact) : Logic.ge(b.value, exact)
 					)
 				]
 			)
@@ -154,7 +155,7 @@ const schemaOf = (drawn: Drawn) => {
 				[Folded],
 				[
 					check("Bounded", Folded, (b) =>
-						side === "atMost" ? b.le(b.value, bound) : b.ge(b.value, bound)
+						side === "atMost" ? Logic.le(b.value, bound) : Logic.ge(b.value, bound)
 					)
 				]
 			)
@@ -173,7 +174,7 @@ const schemaOf = (drawn: Drawn) => {
 				[Folded],
 				[
 					check("Bounded", Folded, (b) =>
-						side === "atMost" ? b.le(b.value, bound) : b.ge(b.value, bound)
+						side === "atMost" ? Logic.le(b.value, bound) : Logic.ge(b.value, bound)
 					)
 				]
 			)

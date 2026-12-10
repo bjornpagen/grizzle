@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -110,7 +110,7 @@ const membersRead = query(Content)
 		const { child, package: pkg, path, stage } = v(TestSession, "sitting")
 		return r
 			.match(TestSession, { child, package: pkg, path, stage })
-			.where(r.eq(child, r.param("child", i)), r.eq(stage, r.param("stage", i)))
+			.where(Logic.eq(child, param("child", i)), Logic.eq(stage, param("stage", i)))
 			.find({ package: pkg, path })
 	})
 	.attach(

@@ -3,6 +3,7 @@
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Step } from "#compiler/deploy/diff/plan.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -114,7 +115,7 @@ export const schemaOf = (c: Case): AnySchema => {
 				[
 					contained(
 						on(
-							select(A, (x) => x.ne(x.a, 0)),
+							select(A, (x) => Logic.ne(x.a, 0)),
 							"k",
 							"a"
 						),
@@ -568,7 +569,7 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 				[Base],
 				"UnitBox_1",
 				[Known],
-				[check("C", Known, (k) => k.ne(k.base, 9))]
+				[check("C", Known, (k) => Logic.ne(k.base, 9))]
 			)
 		case "contained":
 		case "union contained":
@@ -592,14 +593,14 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 						return r
 							.match(ops, { doc, at, base, parent, kind })
 							.match(ops, { doc, at: other, base: otherBase, parent })
-							.where(r.ne(base, otherBase), r.eq(kind, 1))
+							.where(Logic.ne(base, otherBase), Logic.eq(kind, 1))
 							.find({ doc, at: parent, kind })
 					})
 					.rule((r) => {
 						const { doc, parent, kind } = v(ops, "o")
 						return r
 							.match(ops, { doc, base: 0, parent, kind })
-							.where(r.in(kind, [1, 2]))
+							.where(Logic.in(kind, [1, 2]))
 							.find({ doc, at: parent, kind })
 					})
 			)
@@ -620,7 +621,7 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 				})
 			)
 			const target = on(
-				select(Two, (t) => t.eq(t.kind, 1)),
+				select(Two, (t) => Logic.eq(t.kind, 1)),
 				"doc",
 				"at"
 			)
@@ -636,7 +637,7 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 						const { doc, at, base, parent, kind } = v(ops, "o")
 						return r
 							.match(ops, { doc, at, base, parent, kind })
-							.where(r.eq(kind, 1))
+							.where(Logic.eq(kind, 1))
 							.find({ doc, at: parent, kind })
 					})
 				)
@@ -647,12 +648,12 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 					[
 						contained(
 							on(
-								select(Known, (k) => k.and([k.eq(k.base, 7), k.ne(k.kind, 3)])),
+								select(Known, (k) => Logic.and([Logic.eq(k.base, 7), Logic.ne(k.kind, 3)])),
 								"doc",
 								"at"
 							),
 							on(
-								select(One, (t) => t.eq(t.kind, 1)),
+								select(One, (t) => Logic.eq(t.kind, 1)),
 								"doc",
 								"at"
 							)
@@ -668,7 +669,7 @@ export const unitSchemaOf = (c: UnitCase): AnySchema => {
 						[
 							contained(
 								on(
-									select(Known, (k) => k.and([k.eq(k.base, 7), k.ne(k.kind, 3)])),
+									select(Known, (k) => Logic.and([Logic.eq(k.base, 7), Logic.ne(k.kind, 3)])),
 									"doc",
 									"at"
 								),
@@ -780,7 +781,7 @@ export const orderSchemaOf = (c: OrderCase): AnySchema => {
 				return [
 					contained(
 						on(
-							select(Rare, (r) => r.ne(r.mark, 0)),
+							select(Rare, (r) => Logic.ne(r.mark, 0)),
 							"doc",
 							"at"
 						),
@@ -803,7 +804,7 @@ export const orderSchemaOf = (c: OrderCase): AnySchema => {
 				c.first === "Item"
 					? r.match(Item, item).match(Rare, rare)
 					: r.match(Rare, rare).match(Item, item)
-			const kept = c.item === "a condition" ? matched.where(r.ne(kind, 0)) : matched
+			const kept = c.item === "a condition" ? matched.where(Logic.ne(kind, 0)) : matched
 			return kept.find({ doc, at, kind, mark })
 		})
 	)
@@ -811,7 +812,7 @@ export const orderSchemaOf = (c: OrderCase): AnySchema => {
 		[Base],
 		"OrderBox_1",
 		[Marked],
-		[check("M", Marked, (m) => m.ne(m.mark, m.kind))]
+		[check("M", Marked, (m) => Logic.ne(m.mark, m.kind))]
 	)
 }
 
@@ -972,7 +973,7 @@ export const imageSchemaOf = (c: ImageCase): AnySchema => {
 				return [
 					contained(
 						on(
-							select(Expr, (e) => e.ne(e.base, 0)),
+							select(Expr, (e) => Logic.ne(e.base, 0)),
 							"doc",
 							"at"
 						),
@@ -1006,6 +1007,6 @@ export const imageSchemaOf = (c: ImageCase): AnySchema => {
 		[Base],
 		"ImageBox_1",
 		[Placed],
-		[check("P", Placed, (p) => p.ne(p.base, p.at))]
+		[check("P", Placed, (p) => Logic.ne(p.base, p.at))]
 	)
 }

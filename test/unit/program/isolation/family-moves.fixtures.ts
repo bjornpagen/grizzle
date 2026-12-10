@@ -19,7 +19,7 @@ import {
 } from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, int8, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	counted,
 	fin,
@@ -163,7 +163,7 @@ const loginOf = (c: Case): unknown => {
 			const copy = ChangeSet.empty(app).insert(
 				app.relations.Note,
 				query(app).rule((r) => {
-					const member = r.param("member", int8)
+					const member = param("member", int8)
 					const { at } = v(app.relations.Member, "m")
 					return r.match(app.relations.Member, { member, at }).find({ member, slot: at })
 				})

@@ -35,8 +35,9 @@ import { boolean, element, finite, followed, shuffled } from "@bjornpagen/testin
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { Id } from "#test/support/ids.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
@@ -367,7 +368,7 @@ export const theOptimizedLoweringOfCheckedPublicProgramsLowersARosterMatchAnImpo
 							const { tier } = v(Item, "item")
 							return r
 								.match(Item, { tier })
-								.where(r.eq(tier, r.param("k", closedId(Tier))))
+								.where(Logic.eq(tier, param("k", closedId(Tier))))
 								.find({ tier })
 						})
 						const read = query(Plant).rule((r) => {

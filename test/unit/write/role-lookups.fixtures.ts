@@ -3,6 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4, natural } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import {
@@ -227,9 +228,9 @@ const notesLogin = (holding: Holding, write: Write) => {
 			)
 			const note = query(member).rule((r) =>
 				r.find({
-					no: r.param("no", natural),
-					doc: r.param("doc", int4),
-					author: r.param("author", Clerk)
+					no: param("no", natural),
+					doc: param("doc", int4),
+					author: param("author", Clerk)
 				})
 			)
 			const empty = ChangeSet.empty(member)
@@ -253,9 +254,9 @@ const notesLogin = (holding: Holding, write: Write) => {
 			)
 			const note = query(member).rule((r) =>
 				r.find({
-					no: r.param("no", natural),
-					doc: r.param("doc", int4),
-					author: r.param("author", Clerk)
+					no: param("no", natural),
+					doc: param("doc", int4),
+					author: param("author", Clerk)
 				})
 			)
 			const empty = ChangeSet.empty(member)
@@ -279,9 +280,9 @@ const notesLogin = (holding: Holding, write: Write) => {
 			)
 			const note = query(member).rule((r) =>
 				r.find({
-					no: r.param("no", natural),
-					doc: r.param("doc", int4),
-					author: r.param("author", Clerk)
+					no: param("no", natural),
+					doc: param("doc", int4),
+					author: param("author", Clerk)
 				})
 			)
 			const empty = ChangeSet.empty(member)
@@ -312,7 +313,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 	)
 	const record = ChangeSet.empty(admin).insert(
 		admin.relations.Visit,
-		query(admin).rule((r) => r.find({ no: r.param("no", int4), seq: r.param("seq", int4) }))
+		query(admin).rule((r) => r.find({ no: param("no", int4), seq: param("seq", int4) }))
 	)
 	switch (holding) {
 		case "whole": {
@@ -324,10 +325,10 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			const note = query(member).rule((r) =>
 				r.find({
-					doc: r.param("doc", int4),
-					no: r.param("no", int4),
-					author: r.param("author", Clerk),
-					seen: r.param("seen", int4)
+					doc: param("doc", int4),
+					no: param("no", int4),
+					author: param("author", Clerk),
+					seen: param("seen", int4)
 				})
 			)
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
@@ -345,10 +346,10 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			const note = query(member).rule((r) =>
 				r.find({
-					doc: r.param("doc", int4),
-					no: r.param("no", int4),
-					author: r.param("author", Clerk),
-					seen: r.param("seen", int4)
+					doc: param("doc", int4),
+					no: param("no", int4),
+					author: param("author", Clerk),
+					seen: param("seen", int4)
 				})
 			)
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
@@ -377,7 +378,7 @@ const itemsLogin = () => {
 	const act = ChangeSet.empty(member).insert(
 		member.relations.Item,
 		query(member).rule((r) =>
-			r.find({ id: r.param("id", int4), n: r.param("n", int4), on: r.param("on", bool) })
+			r.find({ id: param("id", int4), n: param("n", int4), on: param("on", bool) })
 		)
 	)
 	return login(Items, "items", [admin, member], {
@@ -403,23 +404,23 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			const counted = query(member).rule((r) => {
 				const { id, h } = v(member.relations.MyItem, "item")
 				return r
-					.match(member.relations.MyItem, { id, h, crew: r.param("crew", int4) })
+					.match(member.relations.MyItem, { id, h, crew: param("crew", int4) })
 					.find({ items: r.count() })
 			})
 			const act = ChangeSet.empty(member).insert(
 				member.relations.MyItem,
 				query(member).rule((r) => {
-					const count = counted.bind({ crew: r.param("crew", int4) })
+					const count = counted.bind({ crew: param("crew", int4) })
 					const { items } = v(count, "count")
 					return r
 						.match(count, { items })
-						.where(r.lt(items, 2n))
+						.where(Logic.lt(items, 2n))
 						.find({
-							id: r.param("id", int4),
-							h: r.param("h", int4),
-							crew: r.param("crew", int4),
-							n: r.param("n", int4),
-							on: r.param("on", bool)
+							id: param("id", int4),
+							h: param("h", int4),
+							crew: param("crew", int4),
+							n: param("n", int4),
+							on: param("on", bool)
 						})
 				})
 			)
@@ -438,23 +439,23 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			const counted = query(member).rule((r) => {
 				const { id, h } = v(member.relations.MyItem, "item")
 				return r
-					.match(member.relations.MyItem, { id, h, crew: r.param("crew", int4) })
+					.match(member.relations.MyItem, { id, h, crew: param("crew", int4) })
 					.find({ items: r.count() })
 			})
 			const act = ChangeSet.empty(member).insert(
 				member.relations.MyItem,
 				query(member).rule((r) => {
-					const count = counted.bind({ crew: r.param("crew", int4) })
+					const count = counted.bind({ crew: param("crew", int4) })
 					const { items } = v(count, "count")
 					return r
 						.match(count, { items })
-						.where(r.lt(items, 2n))
+						.where(Logic.lt(items, 2n))
 						.find({
-							id: r.param("id", int4),
-							h: r.param("h", int4),
-							crew: r.param("crew", int4),
-							n: r.param("n", int4),
-							on: r.param("on", bool)
+							id: param("id", int4),
+							h: param("h", int4),
+							crew: param("crew", int4),
+							n: param("n", int4),
+							on: param("on", bool)
 						})
 				})
 			)
@@ -477,9 +478,7 @@ const sharesLogin = (write: Exclude<Write, "insert">) => {
 		{ MyDocs: unsharedDocs() },
 		{ writes: { MyDocs: "write" }, contexts: [], scope: {} }
 	)
-	const doc = query(member).rule((r) =>
-		r.find({ id: r.param("id", int4), org: r.param("org", int4) })
-	)
+	const doc = query(member).rule((r) => r.find({ id: param("id", int4), org: param("org", int4) }))
 	const empty = ChangeSet.empty(member)
 	const act =
 		write === "put"

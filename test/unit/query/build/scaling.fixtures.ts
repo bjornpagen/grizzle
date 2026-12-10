@@ -4,6 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, type Aimed, array, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { decodeDesc, type QueryDesc } from "#compiler/ir/desc.ts"
+import { param } from "#compiler/public/query.ts"
 import {
 	type OrderedValue,
 	queryOver as query,
@@ -22,7 +23,7 @@ const descOf = (value: unknown): QueryDesc => defined(queryState(value), "a quer
 /** The i-th arm: a rule over Task with a parameter of its own. */
 const arm = (i: number) => (r: RuleValue) => {
 	const { account, kind } = v(Task, "task")
-	const id = r.param(`task${i}`, Task.fields.id)
+	const id = param(`task${i}`, Task.fields.id)
 	return r.match(Task, { id, account, kind }).find({ id, account, kind })
 }
 

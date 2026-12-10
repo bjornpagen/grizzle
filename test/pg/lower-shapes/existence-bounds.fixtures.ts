@@ -9,7 +9,7 @@ import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harnes
 import type { BenchSession } from "#bench/harness/session.ts"
 import { outline } from "#bench/query/support/plans.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -52,7 +52,7 @@ const head = query(Stored)
 	.rule((r) => {
 		const { at, item } = v(Entry, "entry")
 		return r
-			.match(Entry, { queue: r.param("queue", Entry.fields.queue), at, item })
+			.match(Entry, { queue: param("queue", Entry.fields.queue), at, item })
 			.where(r.not(served, { item }))
 			.find({ at, item })
 	})

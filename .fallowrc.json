@@ -442,7 +442,7 @@
 			{
 				"name": "dsl-query",
 				"patterns": [
-					"packages/engine/src/query/build/{attach,call,heading,host,key,query,rule,scope,self-comparison,state,terms,walk}.ts"
+					"packages/engine/src/query/build/{attach,call,heading,host,key,logic,query,rule,scope,self-comparison,state,terms,walk}.ts"
 				]
 			},
 			{

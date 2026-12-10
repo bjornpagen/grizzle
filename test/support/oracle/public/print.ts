@@ -73,7 +73,7 @@ const variable = (v: Var): string => `v${v.id}`
 
 /** A parameter as its rule declares it: with its field's own descriptor, or with its base's. */
 const param = (p: Param): string =>
-	`r.param(${Formatter.format(p.name)}, ${p.declaration.kind === "field" ? p.declaration.field.kind : `base ${p.type.carrier}`})`
+	`param(${Formatter.format(p.name)}, ${p.declaration.kind === "field" ? p.declaration.field.kind : `base ${p.type.carrier}`})`
 
 const operand = (o: Operand<ParentColumn>): string => {
 	switch (o.kind) {
@@ -159,7 +159,7 @@ const source = (s: ProgramSource): string => {
 		case "interior":
 			return `r.interior((r) => ${rule(s.rule)})`
 		case "relation param":
-			return `r.relation(${Formatter.format(s.param.name)}, ${s.param.relation.name})`
+			return `r.relation(${Formatter.format(s.param.name)}, ${s.param.relation.name}.fields)`
 		case "closure":
 			return `query(S).recursive(${Formatter.format(s.name)}, closure of ${s.edge.name} from ${s.from.name} to ${s.to.name} where ${s.from.name} < ${s.to.name})`
 	}
@@ -175,22 +175,22 @@ const rule = (r: Rule<ParentColumn>): string => {
 			)} })`
 	)
 	const comparison = (c: Comparison): string =>
-		`r.${c.op}(${variable(c.left)}, ${operand(c.right)})`
+		`Logic.${c.op}(${variable(c.left)}, ${operand(c.right)})`
 	const where = [
 		...Arr.map(r.where, comparison),
 		...Arr.map(
 			r.between,
-			(b) => `r.between(${variable(b.left)}, ${operand(b.low)}, ${operand(b.high)})`
+			(b) => `Logic.between(${variable(b.left)}, ${operand(b.low)}, ${operand(b.high)})`
 		),
 		...Arr.map(
 			r.inSets,
-			(s) => `r.in(${variable(s.left)}, [${Arr.join(Arr.map(s.values, literal), ", ")}])`
+			(s) => `Logic.in(${variable(s.left)}, [${Arr.join(Arr.map(s.values, literal), ", ")}])`
 		),
 		...Arr.map(r.allens, (a) => `r.allen(${variable(a.left)}, ${a.mask}, ${variable(a.right)})`),
 		...Arr.map(r.pointIns, (p) => `r.pointIn(${variable(p.point)}, ${variable(p.range)})`),
 		...Arr.map(
 			r.connectives,
-			(j) => `r.${j.kind}([${Arr.join(Arr.map(j.args, comparison), ", ")}])`
+			(j) => `Logic.${j.kind}([${Arr.join(Arr.map(j.args, comparison), ", ")}])`
 		),
 		...Arr.map(
 			r.negations,

@@ -13,8 +13,9 @@ import {
 import { Array as Arr, Option } from "effect"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -205,7 +206,7 @@ const programs = Object.freeze({
 			const { id, shelf, body } = v(Blob, "b")
 			return r
 				.match(Blob, { id, shelf, body })
-				.where(r.eq(shelf, r.param("shelf", int4)))
+				.where(Logic.eq(shelf, param("shelf", int4)))
 				.find({ id, shelf, body })
 		})
 	)

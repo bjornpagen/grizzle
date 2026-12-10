@@ -6,7 +6,7 @@ import { boolean, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin } from "#test/support/change-login.ts"
@@ -69,7 +69,7 @@ export const fencedLoginOf = (drawn: Drawn) => {
 	})
 	const p = publisher.relations
 	const proposed = query(publisher).rule((r) =>
-		r.find({ v: r.param("v", int4), s: r.param("s", int4) })
+		r.find({ v: param("v", int4), s: param("s", int4) })
 	)
 	const published = {
 		post: () => ChangeSet.empty(publisher).insert(p.Pub, proposed),
@@ -78,18 +78,18 @@ export const fencedLoginOf = (drawn: Drawn) => {
 				p.Pub,
 				query(publisher).rule((r) =>
 					r
-						.where(r.not(p.Gate, { v: r.param("v", int4) }))
-						.find({ v: r.param("v", int4), s: r.param("s", int4) })
+						.where(r.not(p.Gate, { v: param("v", int4) }))
+						.find({ v: param("v", int4), s: param("s", int4) })
 				)
 			)
 	}
 	const learn = ChangeSet.empty(learner).insert(
 		learner.relations.Seen,
-		query(learner).rule((r) => r.find({ k: r.param("k", int4), v: r.param("v", int4) }))
+		query(learner).rule((r) => r.find({ k: param("k", int4), v: param("v", int4) }))
 	)
 	const gate = ChangeSet.empty(writer).insert(
 		writer.relations.Gate,
-		query(writer).rule((r) => r.find({ v: r.param("v", int4) }))
+		query(writer).rule((r) => r.find({ v: param("v", int4) }))
 	)
 	const value = login(Fenced, "app", [writer, publisher, learner], {
 		connections: 1000,

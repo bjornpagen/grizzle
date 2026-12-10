@@ -4,6 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -114,7 +115,7 @@ const rulesOf = (shape: Shape) => {
 						[Base],
 						"created_checks_1",
 						[D1],
-						[check("Positive1", D1, (d) => d.ge(d.b, 0))]
+						[check("Positive1", D1, (d) => Logic.ge(d.b, 0))]
 					)
 				: shape.copies === 2
 					? schema.extend(
@@ -122,8 +123,8 @@ const rulesOf = (shape: Shape) => {
 							"created_checks_1",
 							[D1, D2],
 							[
-								check("Positive1", D1, (d) => d.ge(d.b, 0)),
-								check("Positive2", D2, (d) => d.ge(d.b, 0))
+								check("Positive1", D1, (d) => Logic.ge(d.b, 0)),
+								check("Positive2", D2, (d) => Logic.ge(d.b, 0))
 							]
 						)
 					: schema.extend(
@@ -131,9 +132,9 @@ const rulesOf = (shape: Shape) => {
 							"created_checks_1",
 							[D1, D2, D3],
 							[
-								check("Positive1", D1, (d) => d.ge(d.b, 0)),
-								check("Positive2", D2, (d) => d.ge(d.b, 0)),
-								check("Positive3", D3, (d) => d.ge(d.b, 0))
+								check("Positive1", D1, (d) => Logic.ge(d.b, 0)),
+								check("Positive2", D2, (d) => Logic.ge(d.b, 0)),
+								check("Positive3", D3, (d) => Logic.ge(d.b, 0))
 							]
 						)
 		case "key":

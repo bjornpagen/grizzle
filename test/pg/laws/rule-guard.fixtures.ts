@@ -16,6 +16,7 @@ import { type PlanNode, planNodes, rowsRead, scannedRows } from "#bench/harness/
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -148,8 +149,8 @@ const guardSchema = schema.extend(
 	"rule_guard_1",
 	[Scored, Linked, Ready],
 	[
-		check("Within", Scored, (s) => s.le(s.score, s.bound)),
-		check("Capped", Linked, (l) => l.le(l.score, l.far)),
+		check("Within", Scored, (s) => Logic.le(s.score, s.bound)),
+		check("Capped", Linked, (l) => Logic.le(l.score, l.far)),
 		sessInReady
 	]
 )

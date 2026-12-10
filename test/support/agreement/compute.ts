@@ -17,6 +17,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { lexicalForm, str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import { guarded, type TypedTerm, typedTermOf } from "#compiler/scalar/compute/term.ts"
@@ -2365,7 +2366,7 @@ class Rendering {
 				return `cell.${o.field}`
 			case "param":
 				this.usesRule = true
-				return `r.param(${jsonText(o.name)}, Cell.fields.${o.field})`
+				return `param(${jsonText(o.name)}, Cell.fields.${o.field})`
 			case "literal":
 				return o.lit.text
 			case "typed":
@@ -2518,7 +2519,7 @@ class Building {
 			case "field":
 				return this.#cell[o.field]
 			case "param":
-				return this.#r.param(o.name, this.#world.Cell.fields[o.field])
+				return paramValue(o.name, this.#world.Cell.fields[o.field])
 			case "literal":
 				return o.lit.value
 			case "typed":
@@ -3533,7 +3534,7 @@ const outQuery = (world: World, out: (r: RuleValue) => unknown): Result.Result<u
 /** The fields of Cell a parameter of which the engine compiles, each field's compiled once: the field's alone. */
 const parameterFields: ReadonlySet<FieldName> = new Set(
 	Arr.filter(allFields, (field) => {
-		const param = outQuery(written, (r) => r.param("q", Cell.fields[field]))
+		const param = outQuery(written, () => paramValue("q", Cell.fields[field]))
 		return Result.isSuccess(param) && compileTemplate(param.success, undefined, testCompile).ok
 	})
 )

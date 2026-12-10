@@ -27,6 +27,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { type Delivered, edgesOf, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { contained, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -64,8 +65,8 @@ interface Case {
 const factAtK = (target: typeof Parent | typeof Child) =>
 	queryOver(Box).rule((r: RuleValue) =>
 		target === Parent
-			? r.find({ k: r.param("k", int4), v: 0 })
-			: r.find({ k: r.param("k", int4), i: 0 })
+			? r.find({ k: param("k", int4), v: 0 })
+			: r.find({ k: param("k", int4), i: 0 })
 	)
 
 /** The facts of `target` at the parameter k. */
@@ -73,12 +74,8 @@ const factsAtK = (target: typeof Parent | typeof Child) =>
 	queryOver(Box).rule((r: RuleValue) => {
 		const t = varsOver(target, "at")
 		return target === Parent
-			? r
-					.match(Parent, { k: r.param("k", int4), v: t["v"] })
-					.find({ k: r.param("k", int4), v: t["v"] })
-			: r
-					.match(Child, { k: r.param("k", int4), i: t["i"] })
-					.find({ k: r.param("k", int4), i: t["i"] })
+			? r.match(Parent, { k: param("k", int4), v: t["v"] }).find({ k: param("k", int4), v: t["v"] })
+			: r.match(Child, { k: param("k", int4), i: t["i"] }).find({ k: param("k", int4), i: t["i"] })
 	})
 
 /** The rows of `source`, each attaching, stated "one", its Parent fact at its k. */

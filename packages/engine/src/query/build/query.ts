@@ -683,7 +683,7 @@ const boundRelation = (
 	| { readonly kind: "rows"; readonly term: OpenRows; readonly info: SourceInfo }
 	| undefined => {
 	const registered = registeredSource(value)
-	if (registered?.desc.kind === "param" || registered?.desc.kind === "paramOf") {
+	if (registered?.desc.kind === "param") {
 		return { kind: "param", term: { kind: "relationParam", name: registered.desc.name } }
 	}
 	if (isRowsValue(value)) {

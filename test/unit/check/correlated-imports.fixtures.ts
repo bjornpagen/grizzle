@@ -6,9 +6,9 @@ import { checkQuery } from "#compiler/check/index.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -37,8 +37,8 @@ const argumentOf = (j: bigint) =>
 	query(Correlated).rule((r) => {
 		const { k, v: x } = v(Value, "value")
 		return r
-			.match(Value, { item: r.param("item", int4), k, v: x })
-			.where(r.ge(x, j))
+			.match(Value, { item: param("item", int4), k, v: x })
+			.where(Logic.ge(x, j))
 			.find({ k, v: x })
 	})
 
@@ -70,7 +70,7 @@ const fieldsQueryOf = (bound: Bound, fields: Fields): InferredQuery => {
 					const arg = (j: bigint) =>
 						j < BigInt(bound)
 							? argumentOf(j).bind({ item: item.id })
-							: argumentOf(j).bind({ item: r.param("item", int4) })
+							: argumentOf(j).bind({ item: param("item", int4) })
 					const ran = Fn.row(run, { in0: arg(0n), in1: arg(1n), in2: arg(2n) })
 					const first = ran.out0
 					const { k, v: x } = v(first, "out0")
@@ -104,14 +104,14 @@ const lookupFor = (size: LookupSize) =>
 	size === "small"
 		? query(Nested).rule((r) => {
 				const { seed } = v(Seed, "seed")
-				return r.match(Seed, { id: r.param("id", int4), seed }).find({ seed })
+				return r.match(Seed, { id: param("id", int4), seed }).find({ seed })
 			})
 		: query(Nested).rule((r) => {
 				const { seed } = v(Seed, "seed")
 				return r
-					.match(Seed, { id: r.param("id", int4), seed })
-					.match(Seed, { id: r.param("id", int4), seed })
-					.match(Seed, { id: r.param("id", int4), seed })
+					.match(Seed, { id: param("id", int4), seed })
+					.match(Seed, { id: param("id", int4), seed })
+					.match(Seed, { id: param("id", int4), seed })
 					.find({ seed })
 			})
 
@@ -121,9 +121,9 @@ const lookups = { small: lookupFor("small"), large: lookupFor("large") } as cons
 /** The `j`-th read of an item's seed: its own query, importing the lookup bound to its own parameter. */
 const readOf = (size: LookupSize, j: number) =>
 	query(Nested).rule((r) => {
-		const looked = lookups[size].bind({ id: r.param("id", int4) })
+		const looked = lookups[size].bind({ id: param("id", int4) })
 		const { seed } = v(looked, "looked")
-		return r.match(looked, { seed }).where(r.ge(seed, j)).find({ seed })
+		return r.match(looked, { seed }).where(Logic.ge(seed, j)).find({ seed })
 	})
 
 /** How many readers a nested case holds: attachments of one parent, or reads under one attachment. */
@@ -191,7 +191,7 @@ const chainedQueryOf = (size: LookupSize, links: Links): InferredQuery => {
 			query(Nested).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 0)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 0)).find({ seed })
 			}),
 		"array"
 	)
@@ -201,7 +201,7 @@ const chainedQueryOf = (size: LookupSize, links: Links): InferredQuery => {
 			query(Nested).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 1)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 1)).find({ seed })
 			}),
 		"array"
 	)
@@ -211,7 +211,7 @@ const chainedQueryOf = (size: LookupSize, links: Links): InferredQuery => {
 			query(Nested).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 2)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 2)).find({ seed })
 			}),
 		"array"
 	)
@@ -221,7 +221,7 @@ const chainedQueryOf = (size: LookupSize, links: Links): InferredQuery => {
 			query(Nested).rule((r) => {
 				const looked = lookup.bind({ id: item.id })
 				const { seed } = v(looked, "looked")
-				return r.match(looked, { seed }).where(r.ge(seed, 3)).find({ seed })
+				return r.match(looked, { seed }).where(Logic.ge(seed, 3)).find({ seed })
 			}),
 		"array"
 	)

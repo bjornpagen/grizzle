@@ -10,7 +10,7 @@ import { ownPages, planNodes } from "#bench/harness/explain.ts"
 import { outline } from "#bench/query/support/plans.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -57,7 +57,7 @@ const best = (k: TakeK) =>
 		.rule((r) => {
 			const { id, score } = v(Child, "child")
 			return r
-				.match(Child, { parent: r.param("parent", Child.fields.parent), id, score })
+				.match(Child, { parent: param("parent", Child.fields.parent), id, score })
 				.find({ id, score })
 		})
 		.orderBy(["score", "desc"], ["id", "asc"])

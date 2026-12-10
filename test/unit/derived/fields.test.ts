@@ -34,6 +34,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { instant, variant, int4, int8, numeric } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -279,8 +280,8 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 				}
 				/** Each arm's check, which orders its two fields. */
 				const orders = {
-					least: (a) => a.le(a.low, a.high),
-					most: (a) => a.le(a.from, a.to)
+					least: (a) => Logic.le(a.low, a.high),
+					most: (a) => Logic.le(a.from, a.to)
 				} satisfies ArmChecks<"Mark", typeof arms>
 				/** The variant, its checks the arms the case checks, each arm's record of checks its own. */
 				const Mark = leastChecked

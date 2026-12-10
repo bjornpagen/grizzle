@@ -33,7 +33,7 @@ export const servedShapesItems: readonly [ServedShape, ...ReadonlyArray<ServedSh
 const queryOf = (shape: ServedShape, i: number): string => {
 	const root = `query(S).rule((r) => {
 	const { id, n } = v(P, "p${i}")
-	return r.match(P, { id, n }).where(r.eq(id, r.param("p", Id))).find({ id, n })
+	return r.match(P, { id, n }).where(Logic.eq(id, param("p", Id))).find({ id, n })
 })`
 	switch (shape) {
 		case "flat records":

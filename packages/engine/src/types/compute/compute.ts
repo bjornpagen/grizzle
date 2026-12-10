@@ -97,8 +97,14 @@ import type {
 	Zoned
 } from "#compiler/types/core/phantom.ts"
 import type {
+	Comparison,
+	ComparisonOp,
+	Conjunction,
+	Disjunction,
 	EqualityStates,
 	MembershipStates,
+	Opaque,
+	Shaped,
 	StatesOf,
 	Stating
 } from "#compiler/types/evidence/evidence.ts"
@@ -114,6 +120,12 @@ import type {
 	ValueLiteralOf
 } from "#compiler/types/fields/field.ts"
 import type { PatternValidate } from "#compiler/types/fields/regex.ts"
+import type {
+	PredicateContexts,
+	PredicateRelations,
+	ReadsContexts,
+	ReadsRelations
+} from "#compiler/types/query/query.ts"
 import type { FunctionType } from "#compiler/types/schema/function.ts"
 import type { TextQuery } from "#compiler/types/search/search.ts"
 import type { Scored } from "#compiler/types/vector/vector.ts"
@@ -408,7 +420,12 @@ type SharesType<Taken extends boolean, S extends SqlTag, B> = [Taken] extends [t
 		: Refusal<"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type">
 	: unknown
 /** A comparison of two operands: their parameters, and their reads as its origin. */
-type Compared<A, B> = Predicate<P<A> & P<B>, ComputedOrigin<O<A> | O<B>>>
+/**
+ * A comparison, which records its operator and operands for the reflexive proof a rule's filter takes part in
+ * (types/evidence/evidence.ts ReflexiveProof).
+ */
+type Compared<Op extends ComparisonOp, A, B> = Predicate<P<A> & P<B>, ComputedOrigin<O<A> | O<B>>> &
+	Shaped<Comparison<Op, A, B>>
 /** What stands opposite a first operand A: a term that meets its type, or a JavaScript value of its language. */
 type Opposite<A> = Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>
 /**
@@ -965,7 +982,7 @@ export interface NumApi {
 	 * doubleToLongBits reads them; `floatBits(value)` is the same function on the host. Two floats have one image
 	 * exactly when they are one value: -0 and 0 differ, where Logic.eq holds them equal. IMMUTABLE and defined on
 	 * every float, it stands in row checks, selections, generated fields and queries, so a key over a float by identity
-	 * is a key over its image: a stated `bits: int8` in the key, held by `check(name, R, (r) => r.eq(r.bits,
+	 * is a key over its image: a stated `bits: int8` in the key, held by `check(name, R, (r) => Logic.eq(r.bits,
 	 * Num.floatBits(r.value)))`, the float kept beside it for reads by `=`.
 	 */
 	floatBits<A extends TermBase | FirstValue, X, PA, OA, S extends FloatSql>(
@@ -1135,21 +1152,30 @@ export interface LogicApi {
 	): Predicate<P<Gd> & P<Q> & P<Otherwise>, ComputedOrigin<O<Gd> | O<Q> | O<Otherwise>>>
 	not<Q extends PredicateBase | BooleanTerm>(p: Q): Predicate<P<Q>, ComputedOrigin<O<Q>>>
 	/**
-	 * A conjunction states what each conjunct states, as the rule's does, and holds a relational negation where one of
-	 * them does; a disjunction states nothing and holds none, its relational negations each a mark it reads.
+	 * A conjunction states what each conjunct states and holds a relational negation where one of them does, reading
+	 * the contexts and relations each negation in it reads; a disjunction states nothing and holds none, its relational
+	 * negations each a mark it reads, reading their contexts and relations. Each records its shape for the reflexive
+	 * proof a rule's filter takes part in.
 	 */
 	and<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
 		ps: Qs
 	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>> &
 		Stating<StatesOf<Qs>> &
+		Shaped<Conjunction<Qs>> &
+		ReadsContexts<PredicateContexts<Qs>> &
+		ReadsRelations<PredicateRelations<Qs>> &
 		NegatesIn<Qs>
 	or<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
 		ps: Qs
-	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>>
+	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>> &
+		Shaped<Disjunction<Qs>> &
+		ReadsContexts<PredicateContexts<Qs>> &
+		ReadsRelations<PredicateRelations<Qs>>
 	/**
 	 * In a rule's where, an equality between a variable and a value fixed per binding fixes the variable, and one between
-	 * two variables makes each determine the other, as r.eq's do (evidence/evidence.ts EqualityStates). A first operand
-	 * admits a JavaScript value beside a term only to refuse it by name (FirstTerm).
+	 * two variables makes each determine the other (evidence/evidence.ts EqualityStates): a key bound to a fixed variable
+	 * pins its occurrence, and a group term holding it is one group per binding. A first operand admits a JavaScript
+	 * value beside a term only to refuse it by name (FirstTerm).
 	 */
 	eq<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
@@ -1158,38 +1184,38 @@ export interface LogicApi {
 			NoBooleanLiteral<B>
 	): Admitted<
 		Every<[Equates<A, B>, Not<RefutedAt<A, B>>]>,
-		Compared<A, B> & Stating<EqualityStates<A, B>>
+		Compared<"eq", A, B> & Stating<EqualityStates<A, B>>
 	>
 	ne<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]>,
 		b: Fit<B, NoInfer<Opposite<A>>> &
 			DomainAdmits<Compares<A, B, SqlTag>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
-	): Admitted<Every<[Compares<A, B, SqlTag>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	): Admitted<Every<[Compares<A, B, SqlTag>, Not<RefutedAt<A, B>>]>, Compared<"ne", A, B>>
 	lt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
 		b: Fit<B, NoInfer<Opposite<A>>> &
 			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
-	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<"lt", A, B>>
 	le<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
 		b: Fit<B, NoInfer<Opposite<A>>> &
 			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
-	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<"le", A, B>>
 	gt<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
 		b: Fit<B, NoInfer<Opposite<A>>> &
 			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
-	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<"gt", A, B>>
 	ge<A extends TermBase | FirstValue, const B>(
 		a: A & First<A, [B]> & Ordered<A, Compares<A, B, OrderedSql>>,
 		b: Fit<B, NoInfer<Opposite<A>>> &
 			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
-	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<"ge", A, B>>
 	/**
 	 * The engine refuses a JavaScript boolean at either bound before it reads a bound as a value of the first operand's
 	 * type (scalar/compute/builders.ts between), so the first bound states the refusal of both (NoBooleanLiteral over Lo
@@ -1204,12 +1230,13 @@ export interface LogicApi {
 		high: Fit<Hi, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi>
 	): Admitted<
 		Every<[Between<A, Lo, Hi>, HasOrder<A>, Not<RefutedAt<A, Lo | Hi>>]>,
-		Predicate<P<A> & P<Lo> & P<Hi>, ComputedOrigin<O<A> | O<Lo> | O<Hi>>>
+		Predicate<P<A> & P<Lo> & P<Hi>, ComputedOrigin<O<A> | O<Lo> | O<Hi>>> &
+			Shaped<Opaque<readonly [A, Lo, Hi]>>
 	>
 	/**
 	 * The list is read as it is written (Fit), every member a value of the first operand's language, so a member of
 	 * another type refuses the list as one argument; over a refused first operand it states nothing. In a rule's where,
-	 * over a roster variable, it keeps the variable to the handles it lists, as r.in does (evidence/evidence.ts
+	 * over a roster variable, it keeps the variable to the handles it lists, as Logic.in does (evidence/evidence.ts
 	 * MembershipStates).
 	 */
 	in<A extends TermBase | FirstValue, const Vs>(
@@ -1221,7 +1248,9 @@ export interface LogicApi {
 					NoBooleanLiteral<MembersOf<Vs>>
 	): Admitted<
 		Every<[Listed<A, Vs>, Not<RefutedAt<A, MembersOf<Vs>>>]>,
-		Predicate<P<A>, ComputedOrigin<O<A>>> & Stating<MembershipStates<A, MembersOf<Vs>>>
+		Predicate<P<A>, ComputedOrigin<O<A>>> &
+			Shaped<Opaque<readonly [A]>> &
+			Stating<MembershipStates<A, MembersOf<Vs>>>
 	>
 }
 
@@ -1865,10 +1894,3 @@ export interface FnApi {
 		args: A & ExactCallArgs<A, Args>
 	): CallFields<A, Fields>
 }
-
-/** The comparison and boolean helpers a row check sees beside its fields. */
-export type ScalarHelpers = Pick<
-	LogicApi,
-	"eq" | "ne" | "lt" | "le" | "gt" | "ge" | "between" | "in" | "and" | "or" | "not"
-> &
-	Pick<TextApi, "charLength" | "octetLength" | "utf16Length">

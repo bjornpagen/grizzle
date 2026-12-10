@@ -19,6 +19,7 @@ import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violati
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -245,7 +246,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 		[
 			contained(
 				on(
-					select(Node, (n) => n.in(n.kind, expressedKinds)),
+					select(Node, (n) => Logic.in(n.kind, expressedKinds)),
 					"doc",
 					"sub",
 					"part",
@@ -255,14 +256,14 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 			),
 			contained(
 				on(
-					select(Expr, (e) => e.eq(e.type, 0)),
+					select(Expr, (e) => Logic.eq(e.type, 0)),
 					"doc",
 					"sub",
 					"part",
 					"start"
 				),
 				on(
-					select(Node, (n) => n.eq(n.parent, 0)),
+					select(Node, (n) => Logic.eq(n.parent, 0)),
 					"doc",
 					"sub",
 					"part",
@@ -272,7 +273,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 			contained(
 				on(Tag, "doc", "sub", "part", "start"),
 				on(
-					select(Node, (n) => n.in(n.kind, [0, 1, 2])),
+					select(Node, (n) => Logic.in(n.kind, [0, 1, 2])),
 					"doc",
 					"sub",
 					"part",
@@ -339,9 +340,9 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 	)
 	const spj = [
 		contained(on(Typed, "doc", "sub", "part", "parent"), on(Expr, "doc", "sub", "part", "start")),
-		check("Kinded", KindOne, (k) => k.eq(k.type, 1)),
+		check("Kinded", KindOne, (k) => Logic.eq(k.type, 1)),
 		key(on(Parents, "doc", "sub", "part", "parent")),
-		check("Marked", Marks, (m) => m.or([m.ne(m.mark, 1), m.eq(m.kind, 0)]))
+		check("Marked", Marks, (m) => Logic.or([Logic.ne(m.mark, 1), Logic.eq(m.kind, 0)]))
 	] as const
 	if (probed) {
 		return schema.extend([Base], `${name}_1`, [Typed, Parents, KindOne, Marks], spj)
@@ -385,7 +386,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 			const at = ordered({ doc, sub, part })
 			return r
 				.match(Node, { ...at, start, parent: start, kind })
-				.where(r.ne(kind, 2))
+				.where(Logic.ne(kind, 2))
 				.find({ ...at, node: start })
 		})
 	const reached = query(Base).recursive("Reached", {
@@ -405,7 +406,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 				return r
 					.match(self, { ...at, node })
 					.match(Node, { ...at, parent: node, start })
-					.where(r.ne(start, node))
+					.where(Logic.ne(start, node))
 					.find({ ...at, node: start })
 			}
 		]
@@ -432,7 +433,7 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 			const at = ordered({ doc, sub, part })
 			return r
 				.match(Node, { ...at, start, parent })
-				.where(r.and([r.ne(start, parent), r.not(Node, { ...at, parent: start })]))
+				.where(Logic.and([Logic.ne(start, parent), r.not(Node, { ...at, parent: start })]))
 				.find({ ...at, parent })
 		})
 	)
@@ -455,10 +456,13 @@ const judgeSchema = (judge: Judge, shape: ShapeKey) => {
 		[
 			...spj,
 			check("Fanout", Fanout, (f) =>
-				f.and([f.le(f.children, 3n), f.or([f.ne(f.kind, 2), f.ge(f.children, 2n)])])
+				Logic.and([
+					Logic.le(f.children, 3n),
+					Logic.or([Logic.ne(f.kind, 2), Logic.ge(f.children, 2n)])
+				])
 			),
 			contained(on(Expr, "doc", "sub", "part", "start"), on(Reach, "doc", "sub", "part", "node")),
-			check("Leafed", Barren, (b) => b.ne(b.kind, 2))
+			check("Leafed", Barren, (b) => Logic.ne(b.kind, 2))
 		]
 	)
 }

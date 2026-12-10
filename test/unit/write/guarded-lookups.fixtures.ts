@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4, natural } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	derived,
 	login,
@@ -50,8 +50,8 @@ const countedTally = () =>
 	query(Shelved).rule((r) => {
 		const { places } = v(Counted, "counted")
 		return r
-			.match(Counted, { shelf: r.param("shelf", int4), doc: r.param("doc", int4), places })
-			.find({ tally: places, n: r.param("n", int4) })
+			.match(Counted, { shelf: param("shelf", int4), doc: param("doc", int4), places })
+			.find({ tally: places, n: param("n", int4) })
 	})
 
 /** The tally the call finds at the shelf and document it names, a place of Doc's. */
@@ -59,8 +59,8 @@ const docTally = () =>
 	query(Shelved).rule((r) => {
 		const { at } = v(Doc, "doc")
 		return r
-			.match(Doc, { shelf: r.param("shelf", int4), doc: r.param("doc", int4), at })
-			.find({ tally: at, n: r.param("n", int4) })
+			.match(Doc, { shelf: param("shelf", int4), doc: param("doc", int4), at })
+			.find({ tally: at, n: param("n", int4) })
 	})
 
 /**

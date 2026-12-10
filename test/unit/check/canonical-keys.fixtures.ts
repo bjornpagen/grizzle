@@ -8,7 +8,7 @@ import { analyzeLogical, checkerEvidence, keptNodes } from "#compiler/logical/an
 import { queryInput } from "#compiler/program/input.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { float8, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -60,7 +60,7 @@ export const completedOf = (second: Second): Completed => {
 		.rule((r) => {
 			const { k } = v(G, "g")
 			const term = () =>
-				second.kind === "literal" ? Type.literal(float8, second.value) : r.param("p", float8)
+				second.kind === "literal" ? Type.literal(float8, second.value) : param("p", float8)
 			return r.match(G, { k }).find({ x0: term(), x1: term() })
 		})
 		.orderBy(["x0", "asc"])

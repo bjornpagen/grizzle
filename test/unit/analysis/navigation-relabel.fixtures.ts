@@ -11,7 +11,7 @@ import type { InferredExpr, InferredQuery, InferredRule } from "#compiler/ir/des
 import { queryInput } from "#compiler/program/input.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import type { NoFacts, Rule } from "#compiler/types/query/rule.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -81,9 +81,9 @@ const queryOf = (order: Order): InferredQuery =>
 	succeeded(
 		queryInput(
 			query(Linear).rule((r) => {
-				const child = r.param("child", int4)
-				const stage = r.param("stage", int4)
-				const path = r.param("path", int4)
+				const child = param("child", int4)
+				const stage = param("stage", int4)
+				const path = param("path", int4)
 				const { at: afterAt } = v(Presented, "after")
 				const { prior } = v(Place, "afterPlace")
 				const { path: memberPath, place } = v(Place, "memberPlace")
@@ -102,7 +102,7 @@ const queryOf = (order: Order): InferredQuery =>
 				}
 				const start: Stepped = r
 				return Arr.reduce(order, start, (rule, m) => step(m, rule))
-					.where(r.eq(prior, Type.base(place)))
+					.where(Logic.eq(prior, Type.base(place)))
 					.find({ after: afterAt, member: memberAt })
 			})
 		)

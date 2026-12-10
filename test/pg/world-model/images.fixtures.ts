@@ -11,6 +11,7 @@ import { Array as Arr, Effect, Order, Record as Rec, type Scope, String as Str }
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { query, v } from "#compiler/query/build/query.ts"
@@ -207,8 +208,8 @@ const Boundary = schema.extend(
 	"images_boundary_1",
 	[filledBs, pastBs],
 	[
-		check("FilledAtLeastZero", filledBs, (d) => d.ge(d.b, 0)),
-		check("PastAtLeastZero", pastBs, (d) => d.ge(d.b, 0))
+		check("FilledAtLeastZero", filledBs, (d) => Logic.ge(d.b, 0)),
+		check("PastAtLeastZero", pastBs, (d) => Logic.ge(d.b, 0))
 	]
 )
 

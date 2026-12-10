@@ -9,7 +9,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Result, String as Str } from "effect"
 import { isPrimaryKey } from "#compiler/ir/law.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -39,7 +39,7 @@ export const schemaOf = (lower: Lower) => {
 		"Placed",
 		query(base).rule((r) => {
 			const { doc, at, v: x } = v(Doc, "d")
-			return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, at, v: x })
+			return r.match(Doc, { doc, at, v: x }).where(Logic.ge(x, 0)).find({ doc, at, v: x })
 		})
 	)
 	const mid = schema.extend([base], "ProofLawsMid", [Placed], [key(on(Placed, "doc", "v"))])

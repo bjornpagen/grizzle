@@ -7,9 +7,9 @@ import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Text, Type } from "#compiler/public/compute.ts"
+import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { regexField } from "#compiler/text/field.ts"
@@ -139,7 +139,7 @@ const programs = Object.freeze({
 			.find({ id })
 	}),
 	param: query(LastSplits).rule((r) => {
-		const split = r.splitLast(r.param("text", Drawn), separators.slash)
+		const split = r.splitLast(queryParam("text", Drawn), separators.slash)
 		const { before, after } = v(split, "s")
 		return r.match(split, { before, after }).find({ before, after })
 	}),
@@ -170,7 +170,7 @@ const programs = Object.freeze({
 			.match(Pathed, { id, path })
 			.match(lastSlash, { after: segment })
 			.match(lastDot, { before: stem, after: extension })
-			.where(r.ne(stem, ""), r.ne(extension, ""))
+			.where(Logic.ne(stem, ""), Logic.ne(extension, ""))
 			.find({ id, extension: Type.cast(extension, Extension) })
 	})
 })

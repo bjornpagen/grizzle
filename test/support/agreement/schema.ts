@@ -14,7 +14,7 @@ import {
 	numeric,
 	vector
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -211,7 +211,7 @@ export const Tones = query(Agree)
 
 export const Owned = query(Agree).rule((r) => {
 	const { id, n } = v(Item, "item")
-	return r.match(Item, { id, owner: r.param("owner", Item.fields.owner), n }).find({ id, n })
+	return r.match(Item, { id, owner: param("owner", Item.fields.owner), n }).find({ id, n })
 })
 
 /**
@@ -258,14 +258,14 @@ export const Deliver = schema(
 		mirrors(
 			on(AutomaticTask, "task"),
 			on(
-				select(Task, (t) => t.eq(t.kind, "Automatic")),
+				select(Task, (t) => Logic.eq(t.kind, "Automatic")),
 				"id"
 			)
 		),
 		mirrors(
 			on(ManualTask, "task"),
 			on(
-				select(Task, (t) => t.eq(t.kind, "Manual")),
+				select(Task, (t) => Logic.eq(t.kind, "Manual")),
 				"id"
 			)
 		)

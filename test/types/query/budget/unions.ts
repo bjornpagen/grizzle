@@ -107,7 +107,7 @@ export const confirmed = query(S).rule((r) => {
 
 /** The gate's bypass parameter where it holds, or its negation where it fails: a boolean is the predicate it is itself. */
 const bypassed = (holds: boolean): string =>
-	holds ? `r.param("bypass", bool)` : `Logic.not(r.param("bypass", bool))`
+	holds ? `param("bypass", bool)` : `Logic.not(param("bypass", bool))`
 
 /** Arm a of `chosen`: a named test, or the first of a grade's pool beside the caller's titles, the gate bypassed or not. */
 const chosenArm = (a: number): string =>
@@ -116,7 +116,7 @@ const chosenArm = (a: number): string =>
 		const { test } = v(r.relation("test", namedTest), "named")
 		return r
 			.match(r.relation("test", namedTest), { test })
-			.where(${bypassed(a % 4 === 0)}, r.not(Result, { user: r.param("user", natural), test }))
+			.where(${bypassed(a % 4 === 0)}, r.not(Result, { user: param("user", natural), test }))
 			.find({ test, arm: ${a}n })
 	})`
 		: `	.rule((r) => {
@@ -137,8 +137,8 @@ const memberCall = (m: number): string => `	.insert(
 		W${m % sidecars},
 		query(S).rule((r) => {
 			const made = fresh.bind({
-				user: r.param("user", natural),
-				bypass: r.param("bypass", bool),
+				user: param("user", natural),
+				bypass: param("bypass", bool),
 				test: r.relation("test", namedTest),
 				grade: r.relation("grade", namedGrade),
 				titles: r.relation("titles", { title: Title })
@@ -155,7 +155,7 @@ const namedGrade = { subject: Subject, grade: natural } as const
 const firstOfPool = query(S)
 	.rule((r) => {
 		const { test, place } = v(Pool, "pool")
-		return r.match(Pool, { subject: r.param("subject", Subject), grade: r.param("grade", natural), test, place }).find({ test, place })
+		return r.match(Pool, { subject: param("subject", Subject), grade: param("grade", natural), test, place }).find({ test, place })
 	})
 	.orderBy(["place", "asc"], ["test", "asc"])
 	.take(1)
@@ -163,8 +163,8 @@ const chosen = query(S)
 ${Arr.join(Arr.map(indices(chosenArms), chosenArm), "\n")}
 const fresh = query(S).rule((r) => {
 	const pick = chosen.bind({
-		user: r.param("user", natural),
-		bypass: r.param("bypass", bool),
+		user: param("user", natural),
+		bypass: param("bypass", bool),
 		test: r.relation("test", namedTest),
 		grade: r.relation("grade", namedGrade),
 		titles: r.relation("titles", { title: Title })

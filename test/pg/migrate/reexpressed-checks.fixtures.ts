@@ -6,6 +6,7 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { generated, int4 } from "#compiler/public/fields.ts"
 import { check, relation, schema } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
@@ -29,7 +30,7 @@ const versionOf = (version: "first" | "second") => (name: string) => {
 		g: generated(int4, version === "first" ? r.a : r.b)
 	}))
 	const bound = version === "first" ? firstBound : secondBound
-	return schema(name, [O], [check("Bounded", O, (o) => o.le(o.g, bound))])
+	return schema(name, [O], [check("Bounded", O, (o) => Logic.le(o.g, bound))])
 }
 
 /** A stored row: its `a`, the first `g`, and its `b`, the second. */

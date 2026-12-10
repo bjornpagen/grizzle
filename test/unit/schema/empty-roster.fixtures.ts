@@ -11,6 +11,7 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closed, relation } from "#compiler/public/dynamic.ts"
 import { bit, closedId } from "#compiler/public/fields.ts"
 import { login, role, schema } from "#compiler/public/schema.ts"
@@ -96,7 +97,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 	})
 	const noHandle = queryOver(value).rule((r: RuleValue) => {
 		const g = varsOver(Graders, "g")
-		return r.match(Graders, g).where(r.or([])).find(g)
+		return r.match(Graders, g).where(Logic.or([])).find(g)
 	})
 	succeeded(
 		compileTemplateOver(everyHandle, value, artifacts, testCompile),
@@ -104,7 +105,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 	)
 	succeeded(
 		compileTemplateOver(noHandle, value, artifacts, testCompile),
-		"the read of none of the roster's handles, `.where(r.or([]))`"
+		"the read of none of the roster's handles, `.where(Logic.or([]))`"
 	)
 	succeeded(
 		compileInstallation(owning(value), {

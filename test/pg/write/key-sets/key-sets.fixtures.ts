@@ -3,7 +3,9 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -164,7 +166,7 @@ const byDone = (s: Schema, labels: QueryValue): QueryValue =>
 const alone = (s: Schema, labels: QueryValue): QueryValue =>
 	queryOver(s).rule((r: RuleValue) => {
 		const { k, t } = varsOver(labels, "label")
-		return r.match(labels, { k, t }).find({ session: r.param("session", int4), k, t })
+		return r.match(labels, { k, t }).find({ session: param("session", int4), k, t })
 	})
 
 /** A member's rows: the open items whose value is no label of theirs, the labels on an anti-join's right. */
@@ -221,7 +223,7 @@ const unguarded = (s: Schema, labels: QueryValue): QueryValue => {
 		const { session, k } = varsOver(guards, "guard")
 		return r
 			.match(guards, { session, k })
-			.where(r.eq(session, r.param("session", int4)))
+			.where(logicValue.eq(session, param("session", int4)))
 			.find({ k })
 	})
 	return queryOver(s).rule((r: RuleValue) => {
@@ -229,14 +231,14 @@ const unguarded = (s: Schema, labels: QueryValue): QueryValue => {
 		const { session, k, v } = varsOver(open, "open")
 		return r
 			.match(open, { session, k, v })
-			.where(r.not(atSession.bind({ session: r.param("session", int4) }), { k }))
+			.where(r.not(atSession.bind({ session: param("session", int4) }), { k }))
 			.find({ session, k, t: v })
 	})
 }
 
 /** The session the call names: the write's `sittings`. */
 const namedOf = (s: Schema): QueryValue =>
-	queryOver(s).rule((r: RuleValue) => r.find({ session: r.param("session", int4) }))
+	queryOver(s).rule((r: RuleValue) => r.find({ session: param("session", int4) }))
 
 /** The case's write: the two members, Out0's and Out1's, the sittings bound to the call's session. */
 export const changeOf = (s: Schema, readers: Readers): ChangeSetValue => {

@@ -863,7 +863,7 @@ export const recursionRefusalText = (cause: RecursionRefusal): string => {
 		case "unnamedOrigin":
 			return `recursion: the attachment correlation column ${cause.column} of ${cause.recursion} names no parent variable its arms read, so the recursive arms cannot carry it in the state`
 		case "unboundedState":
-			return `recursion: unbounded computed state: state column ${cause.column} of ${cause.recursion} is computed from the current ${list(cause.reads)} with no admitted bound, so it can take a new value on every iteration however finite the graph is; keep the state to carrier values, or advance an integer counter by a literal step under a filter bounding its current value, such as r.lt(${cause.column}, n)`
+			return `recursion: unbounded computed state: state column ${cause.column} of ${cause.recursion} is computed from the current ${list(cause.reads)} with no admitted bound, so it can take a new value on every iteration however finite the graph is; keep the state to carrier values, or advance an integer counter by a literal step under a filter bounding its current value, such as Logic.lt(${cause.column}, n)`
 		case "carrierOverflow":
 			return `recursion: carrier overflow: state column ${cause.column} of ${cause.recursion} advances by ${cause.delta} from ${cause.from}, which the bound admits, to ${cause.from + cause.delta}, outside ${cause.type}'s range ${cause.min}..${cause.max}; the next value may not overflow before its bound is checked`
 	}
@@ -3693,8 +3693,8 @@ export type ParamKind = "relation" | "scalar" | "bound"
  *   Ordered query, an order column no arm shares;
  * - `attachmentName`, `attachedTwice`, `parentColumn`, `parentPerKey`, `notParent`, `correlationKey`: an attachment's
  *   name, parent variable or head key malformed;
- * - `channelParam`, `importParam`, `scalarParamRows`, `paramRead`, `bindTerm`, `relationParamTerm`,
- *   `relationParamHeading`: a parameter bound or read where its kind refuses it;
+ * - `channelParam`, `importParam`, `scalarParamRows`, `paramRead`, `bindTerm`, `relationParamTerm`: a parameter bound
+ *   or read where its kind refuses it;
  * - `unwrittenDelta`, `variantArm`, `fieldlessArm`, `sourceColumn` (by SourceColumns), `armConstants`, `negatedColumn`,
  *   `bindMap` (by BindMapOrder): a source's or a match's reading malformed;
  * - `undeclaredFunction`, `functionArguments`, `argumentType`, `argumentValue`, `rowsFunction`, `nestedRows`,
@@ -3804,11 +3804,6 @@ export type CheckFault =
 	  }
 	| { readonly kind: "argumentValue"; readonly type: string; readonly argument: string }
 	| { readonly kind: "relationParamTerm"; readonly param: string }
-	| {
-			readonly kind: "relationParamHeading"
-			readonly relation: string
-			readonly relationKind: string
-	  }
 	| { readonly kind: "operands"; readonly mismatch: OperandMismatch }
 	| { readonly kind: "rangeLiteral" }
 	| { readonly kind: "rangeTerm"; readonly type: string }
@@ -3946,8 +3941,6 @@ const checkFaultText = (f: CheckFault): string => {
 			return `a value of ${f.type} for argument ${f.argument}, not the rows of a query`
 		case "relationParamTerm":
 			return `relation parameter ${f.param} bound to a relation-valued term: the importer's relation parameter, or the rows of a query`
-		case "relationParamHeading":
-			return `a relation parameter typed by an ordinary relation's heading; ${f.relation} is ${f.relationKind}`
 		case "operands":
 			return `operands of one type: ${operandMismatchText(f.mismatch)}`
 		case "rangeLiteral":

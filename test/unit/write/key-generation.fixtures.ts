@@ -4,9 +4,11 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Predicate, Record } from "effect"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { KeyValues } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { type Expr, type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
@@ -76,7 +78,7 @@ export const textOnly = ({ R, s }: Schema): QueryValue =>
 		const { b, p, x, h } = v(R, "stored")
 		return r
 			.match(R, { b, p, x, h })
-			.where(r.eq(p, r.param("p", Path)))
+			.where(logicValue.eq(p, param("p", Path)))
 			.find({ b, p, x, h })
 	})
 

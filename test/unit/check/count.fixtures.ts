@@ -12,8 +12,10 @@ import { queryInput } from "#compiler/program/input.ts"
 import { natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { changeSetOver as ChangeSet, type MemberInput } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -259,9 +261,9 @@ export const observedOf = (c: CountCase): Observed =>
 					return q
 						.match(Tallied, { kind: tallied["kind"], n: tallied["n"] })
 						.where(
-							q.ge(
+							logicValue.ge(
 								tallied["n"],
-								r.against === "literal" ? 1n : q.param("least", fieldOf(r.against))
+								r.against === "literal" ? 1n : paramValue("least", fieldOf(r.against))
 							)
 						)
 						.find({ kind: tallied["kind"] })

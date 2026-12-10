@@ -24,17 +24,18 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { fillStatement } from "#compiler/physical/derived/objects.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { v as typedVars } from "#compiler/public/query.ts"
 import { fn, login } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { derivedBuilder, relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { checkBuilder, unitBuilder } from "#compiler/schema/statements.ts"
-import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import {
 	type CreateStoredTable,
@@ -113,7 +114,7 @@ const base = schema(
 const placeOf = () => typedVars(N, "n")
 
 /** A row of Linked as Small reads it. */
-type LinkedRow = { readonly v: RowTerm } & typeof rowHelpers
+type LinkedRow = { readonly v: RowTerm }
 
 /**
  * The stack's schema and the login desk over it: P1, a document's places of a positive value, and, beside each P below
@@ -135,7 +136,7 @@ const stackSchemaOf = (stack: Stack) => {
 			const n = placeOf()
 			return r
 				.match(N, { doc: n.doc, at: n.at, v: n.v })
-				.where(r.gt(n.v, floor))
+				.where(Logic.gt(n.v, floor))
 				.find(headOf(n.doc, n.at, n, top))
 		})
 	/** A derivation over `p` and, where the fan is two, `q`, the level below's, at the place: its value above p's, and
@@ -155,14 +156,14 @@ const stackSchemaOf = (stack: Stack) => {
 				.match(N, { doc: first["doc"], at: first["at"], v: n.v })
 			const head = headOf(first["doc"], first["at"], n, top)
 			if (q === undefined) {
-				return read.where(r.gt(n.v, first["v"])).find(head)
+				return read.where(logicValue.gt(n.v, first["v"])).find(head)
 			}
 			const second = v(q, "q")
 			return read
 				.match(q, { doc: first["doc"], at: first["at"], v: second["v"] })
 				.where(
-					r.gt(n.v, first["v"]),
-					kind === "P" ? r.gt(n.v, second["v"]) : r.lt(n.v, second["v"])
+					logicValue.gt(n.v, first["v"]),
+					kind === "P" ? logicValue.gt(n.v, second["v"]) : logicValue.lt(n.v, second["v"])
 				)
 				.find(head)
 		})
@@ -230,7 +231,7 @@ const stackSchemaOf = (stack: Stack) => {
 		[reader],
 		"upkeep_size_top",
 		[D, Linked],
-		[checkBuilder("Small", Linked, (t: LinkedRow) => t.le(t.v, 100), [])],
+		[checkBuilder("Small", Linked, (t: LinkedRow) => logicValue.le(t.v, 100), [])],
 		[]
 	)
 	const W = query(stacked).rule((r: RuleValue) => {

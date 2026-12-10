@@ -909,7 +909,6 @@ export const bindTerms = <L, R extends Refs>(
 			return [[callArgumentNames.arm[0], s.value]]
 		case "relation":
 		case "param":
-		case "paramOf":
 		case "interior":
 		case "self":
 		case "delta":
@@ -1057,7 +1056,6 @@ export const mapBindTerms = <L, R extends Refs>(
 			return { ...s, value: f(s.value) }
 		case "relation":
 		case "param":
-		case "paramOf":
 		case "interior":
 		case "self":
 		case "delta":
@@ -1207,7 +1205,6 @@ export type SourceDesc<L = Located, R extends Refs = Spelled> =
 			readonly bind: BindMapDesc<L, R>
 	  }
 	| ({ readonly kind: "param"; readonly heading: Readonly<Record<string, FieldDesc>> } & R["param"])
-	| ({ readonly kind: "paramOf"; readonly relation: string } & R["param"])
 	| {
 			/**
 			 * Fn.call(f, args) of a declared function `function` that returns rows: its result's rows, matched like a
@@ -2531,7 +2528,7 @@ export const deleteSelectionOf = (query: QueryDesc, relation: string): DeleteSel
  * each stated field a variable of the scope `equal` it binds and heads, kept where each selected field equals its value,
  * in `stated`'s order,
  *
- *   query(S).rule((r) => { const equal = v(R, "equal"); return r.match(R, { f: equal.f, … }).where(r.eq(equal.f, p), …).find({ f: equal.f, … }) })
+ *   query(S).rule((r) => { const equal = v(R, "equal"); return r.match(R, { f: equal.f, … }).where(Logic.eq(equal.f, p), …).find({ f: equal.f, … }) })
  *
  * so it is the query a caller writes for the selection, one Description with it, and its selection (`deleteSelectionOf`) is
  * `fields`. Every selected field is one of `stated`.
@@ -2887,12 +2884,6 @@ class ParamWalk<P extends object, T> {
 				})
 			case "param":
 				return this.kept(s, { kind: "param", heading: s.heading, ...this.#spelling.param(s.name) })
-			case "paramOf":
-				return this.kept(s, {
-					kind: "paramOf",
-					relation: s.relation,
-					...this.#spelling.param(s.name)
-				})
 			case "call":
 			case "callField":
 				return this.kept(s, {
@@ -3073,7 +3064,6 @@ class ParamReads<T> {
 				this.bindMap(s.bind)
 				return
 			case "param":
-			case "paramOf":
 				this.#read(s.name)
 				return
 			case "call":
@@ -3191,10 +3181,10 @@ export const rowsParamNames = (rows: RowsDesc): ReadonlySet<string> => {
 export const renameRowsParams = (rows: RowsDesc, rename: ReadonlyMap<string, string>): RowsDesc =>
 	rename.size === 0 ? rows : deepFreeze(new ParamRenaming(rename).rows(rows))
 
-/** A relation parameter as a source a rule matches: over a declared heading, or over a relation's (Rule.relation). */
+/** A relation parameter as a source a rule matches, over its declared heading (Rule.relation). */
 export type RelationParamSourceDesc<L = Located, R extends Refs = Spelled> = Extract<
 	SourceDesc<L, R>,
-	{ readonly kind: "param" | "paramOf" }
+	{ readonly kind: "param" }
 >
 
 /** Where a ChangeSet's binding of relation parameter `name` to rows stands (ChangeSetDesc `boundRows`). */
@@ -3353,7 +3343,7 @@ class RelationBinding extends SharingWalk {
 	}
 
 	override source(s: SourceDesc): SourceDesc {
-		if (s.kind !== "param" && s.kind !== "paramOf") {
+		if (s.kind !== "param") {
 			return super.source(s)
 		}
 		const rows = this.#rows.get(s.name)
@@ -3407,7 +3397,7 @@ class ParamUses extends ParamWalk<Spelled["param"], FieldDesc> {
 	}
 
 	override source(s: SourceDesc): SourceDesc {
-		if (s.kind === "param" || s.kind === "paramOf") {
+		if (s.kind === "param") {
 			this.#use(s.name, { kind: "relationParam", name: s.name })
 		}
 		return super.source(s)
@@ -3972,7 +3962,6 @@ const sourceDescBody: S.Shape<SourceDesc> = S.tagged<Exclude<SourceDesc, EngineW
 			"a relation parameter of at least one field"
 		)
 	}),
-	paramOf: S.struct({ name, relation: name }),
 	call: S.struct({
 		function: name,
 		args: S.recordShape(

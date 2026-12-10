@@ -39,6 +39,7 @@ import { sameUnder } from "#compiler/core/canonical.ts"
 import { type ClockSource, movedClock, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -155,7 +156,7 @@ const readOtherwise = (d: Drawn): number =>
 
 /** The read-back's head beside M's fields: `now`, the parameter it reads. */
 const withNow = (r: RuleValue, head: Readonly<Record<string, unknown>>): FinishedValue =>
-	r.find({ ...head, now: r.param("now", int8) })
+	r.find({ ...head, now: param("now", int8) })
 
 /** The read-back: M's added facts, or under `alone` M's state. */
 const readBackOf =
@@ -181,18 +182,18 @@ const otherWrite = (other: Other): { readonly target: unknown; readonly query: Q
 				target: Z,
 				query: rule((r) => {
 					const { id, v } = varsOver(Z, "z")
-					return r.match(r.relation("more", Z), { id, v }).find({ id, v })
+					return r.match(r.relation("more", Z.fields), { id, v }).find({ id, v })
 				})
 			}
 		case "scalar":
 			return {
 				target: Z,
-				query: rule((r) => r.find({ id: r.param("at", int4), v: r.param("k", int4) }))
+				query: rule((r) => r.find({ id: param("at", int4), v: param("k", int4) }))
 			}
 		case "checked":
 			return {
 				target: T,
-				query: rule((r) => r.find({ id: r.param("at", int4), t: r.param("k", Word) }))
+				query: rule((r) => r.find({ id: param("at", int4), t: param("k", Word) }))
 			}
 	}
 }
@@ -204,11 +205,11 @@ const otherRead = (other: Other) => (): unknown =>
 		const { id, v } = varsOver(M, "other")
 		switch (other) {
 			case "relation":
-				return r.match(M, { id }).match(r.relation("more", M), { id, v }).find({ id, v })
+				return r.match(M, { id }).match(r.relation("more", M.fields), { id, v }).find({ id, v })
 			case "scalar":
-				return r.match(M, { id }).find({ id, k: r.param("k", int4) })
+				return r.match(M, { id }).find({ id, k: param("k", int4) })
 			case "checked":
-				return r.match(M, { id }).find({ id, k: r.param("k", Word) })
+				return r.match(M, { id }).find({ id, k: param("k", Word) })
 		}
 	})
 

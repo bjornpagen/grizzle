@@ -4,9 +4,10 @@ import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark, type Made, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isPlainRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { RuleDesc, VarDesc } from "#compiler/ir/desc.ts"
+import type { InteriorDesc, RuleDesc, VarDesc } from "#compiler/ir/desc.ts"
 import type {
 	BuilderScope,
+	InteriorRef,
 	OpenBindings,
 	OpenExpr,
 	OpenHead,
@@ -67,25 +68,14 @@ import * as T from "#compiler/query/build/terms.ts"
 import { spellRule } from "#compiler/query/build/walk.ts"
 import { scalarTerm } from "#compiler/scalar/compute/builders.ts"
 import { plainColumns } from "#compiler/scalar/compute/tables.ts"
-import {
-	type PredicateValue,
-	predicateValue,
-	type TermCarrier,
-	type Typing
-} from "#compiler/scalar/compute/term.ts"
+import { type PredicateValue, predicateValue, type Typing } from "#compiler/scalar/compute/term.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { SqlTag } from "#compiler/scalar/registry.ts"
 import { malformed, builderRefusal, requireName } from "#compiler/schema/protocol.ts"
 import { headRecord, record } from "#compiler/schema/record.ts"
 import type { Carriers } from "#compiler/types/core/phantom.ts"
 import type { Evidence } from "#compiler/types/evidence/evidence.ts"
 import type { Decoders, Finished } from "#compiler/types/query/query.ts"
-import type {
-	NoFacts,
-	ParamConstructor,
-	RelationHeading,
-	Rule
-} from "#compiler/types/query/rule.ts"
+import type { NoFacts, ParamConstructor, Rule } from "#compiler/types/query/rule.ts"
 import type { HeadTerms, ResultOf } from "#compiler/types/query/terms.ts"
 
 /**
@@ -145,11 +135,13 @@ export interface RuleRun<F> {
  * - `srcset(text)` is a source: a `srcset`'s image candidates, as HTML parses them (srcsetRows); `srcsetTrail(text)`,
  *   what follows its last candidate, one fact (srcsetTrailRows).
  * - `series(low, high)` is a source: each integer from low to high (query/build/call.ts seriesRows).
- * - The comparisons, in, and, or, not, allen, pointIn, the producers and the aggregates are terms.ts's.
+ * - not, allen, pointIn, the producers and the aggregates are terms.ts's; a comparison and a connective are Logic's
+ *   (public/compute.ts), the one spelling wherever a predicate stands, which terms.ts builds.
  *
  * At find the rule's references are spelled (scope.ts): its variables `<scope>.<field>`, one scope of each name, and
- * listed with their origins in RuleDesc.vars in order of first use; its interior stages "i0", "i1", ... in creation
- * order; its parent variables by their bare columns.
+ * listed with their origins in RuleDesc.vars in order of first use; the interior stages its clauses read "i0", "i1",
+ * ... in order of first use, in RuleDesc.interiors, a stage it made and never read in none; its parent variables by
+ * their bare columns.
  *
  * Runs a rule callback over a fresh rule of schema S and returns the rule it finished. A recursive arm's callback is
  * run as one over the rule alone, beside its definition's self, the token of the definition whose self it may match.
@@ -178,32 +170,29 @@ export const runRule = <S, F>(
 }
 
 /**
- * A scalar parameter, `label(name, descriptor)`: r.param's and the free param's one admission, a name and a descriptor,
- * its term the descriptor's (terms.ts paramTerm).
- */
-const scalarParam = <H, S extends SqlTag>(
-	label: string,
-	name: unknown,
-	type: TermCarrier<H, S>,
-	extra: ReadonlyArray<unknown>
-) => {
-	hostArguments(label, [name, type, ...extra])
-	const n = requireName(name, label, "a parameter name")
-	if (extra.length > 0) {
-		throw malformed(label, `${label}(name, descriptor): two arguments`)
-	}
-	return T.paramTerm(n, type, `${label}(${n})`)
-}
-
-/**
- * param(name, descriptor), the public builder: a scalar parameter outside any rule, the term r.param makes
- * (ParamConstructor), which a ChangeSet's deleteWhere equates a field to.
+ * param(name, descriptor): a scalar parameter, the one spelling, in a rule and outside any rule, where a ChangeSet's
+ * deleteWhere equates a field to it (ParamConstructor): a name and a descriptor, its term the descriptor's (terms.ts
+ * paramTerm).
  */
 export const param: ParamConstructor = builder<ParamConstructor>(
 	"param",
 	[2, 2],
-	(name, type, ...extra: ReadonlyArray<unknown>) => scalarParam("param", name, type, extra)
+	(name, type, ...extra: ReadonlyArray<unknown>) => {
+		hostArguments("param", [name, type, ...extra])
+		const n = requireName(name, "param", "a parameter name")
+		if (extra.length > 0) {
+			throw malformed("param", "param(name, descriptor): two arguments")
+		}
+		return T.paramTerm(n, type, `param(${n})`)
+	}
 )
+
+/**
+ * What a JavaScript caller inside grizzle sees of param, as RuleValue is of a rule: the one builder, taking a name and
+ * a descriptor as the values it reads them as (a relation's descriptor record holds unknown values), refused where the
+ * registry describes no field (terms.ts paramTerm).
+ */
+export const paramValue = trusted<(name: unknown, descriptor: unknown) => Made>(param)
 
 /** Whether a head term carries the column its cells are read with: every term the builder typed does. */
 const carriesColumn = (term: unknown): boolean => hasProperties(term) && "column" in term
@@ -308,6 +297,7 @@ const finishRule = (
 	const canonical = new Map<VarRef, string>()
 	const scopes = new Map<string, VarScope>()
 	const vars: Array<VarDesc> = []
+	const interiors = new Map<InteriorRef, InteriorDesc>()
 	const pending = new Set<BuilderScope>()
 	const rule = spellRule(raw, {
 		var: (ref) => {
@@ -348,7 +338,13 @@ const finishRule = (
 			if (ref.owner !== ctx) {
 				throw malformed(label, "an interior stage matched in the rule that describes it")
 			}
-			return ref.id
+			const known = interiors.get(ref)
+			if (known !== undefined) {
+				return known.id
+			}
+			const id = `i${interiors.size}`
+			interiors.set(ref, { id, arms: ref.arms })
+			return id
 		},
 		parent: (ref) => {
 			if (!ref.scope.active) {
@@ -359,7 +355,18 @@ const finishRule = (
 		}
 	})
 	recordVariables(ctx, canonical.keys())
-	return { rule: { ...rule, vars }, pending }
+	return {
+		rule: {
+			vars,
+			matches: rule.matches,
+			where: rule.where,
+			head: rule.head,
+			interiors: [...interiors.values()],
+			attach: rule.attach,
+			loc: rule.loc
+		},
+		pending
+	}
 }
 
 /**
@@ -419,18 +426,6 @@ const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carrie
 }
 
 /**
- * Whether r.relation's heading is a relation, whose heading of descriptors it takes, rather than a heading of
- * descriptors itself: a heading's values are descriptors, never the string "relation".
- */
-const isRelationHeading = <C>(
-	given: RelationHeading<C>
-): given is { readonly kind: "relation"; readonly heading: C } => {
-	/** A heading of descriptors is whatever the caller passed, so its kind is read as an unknown value. */
-	const value: unknown = given
-	return hasProperties(value) && value["kind"] === "relation"
-}
-
-/**
  * What a JavaScript caller sees of a rule: a view of the typed value (types/query Rule), never a second builder, every
  * member taking what such a caller may pass.
  */
@@ -439,7 +434,6 @@ export interface RuleValue {
 	readonly where: (...predicates: ReadonlyArray<unknown>) => RuleValue
 	readonly find: (head: unknown) => FinishedValue
 	readonly interior: (callback: unknown) => Made
-	readonly param: (name: unknown, type: unknown, ...extra: ReadonlyArray<unknown>) => Made
 	readonly relation: (name: unknown, heading: unknown, ...extra: ReadonlyArray<unknown>) => Made
 	readonly tokens: (text: unknown) => Made
 	readonly split: (text: unknown, separator: unknown) => Made
@@ -450,16 +444,6 @@ export interface RuleValue {
 	readonly srcset: (text: unknown) => Made
 	readonly srcsetTrail: (text: unknown) => Made
 	readonly series: (low: unknown, high: unknown) => Made
-	readonly eq: (a: unknown, b: unknown) => PredicateValue
-	readonly ne: (a: unknown, b: unknown) => PredicateValue
-	readonly lt: (a: unknown, b: unknown) => PredicateValue
-	readonly le: (a: unknown, b: unknown) => PredicateValue
-	readonly gt: (a: unknown, b: unknown) => PredicateValue
-	readonly ge: (a: unknown, b: unknown) => PredicateValue
-	readonly between: (a: unknown, low: unknown, high: unknown) => PredicateValue
-	readonly in: (a: unknown, values: unknown) => PredicateValue
-	readonly and: (predicates: unknown) => PredicateValue
-	readonly or: (predicates: unknown) => PredicateValue
 	readonly not: (source: unknown, bindings: unknown) => PredicateValue
 	readonly allen: (left: unknown, mask: unknown, right: unknown) => PredicateValue
 	readonly pointIn: (point: unknown, range: unknown) => PredicateValue
@@ -528,15 +512,7 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 				terms[name] = answer.desc
 				fields.push([name, answer.typing])
 			}
-			const raw: OpenRule = {
-				vars: [],
-				matches,
-				where,
-				head: terms,
-				interiors: [...ctx.interiors],
-				attach: [],
-				loc
-			}
+			const raw: OpenRule = { matches, where, head: terms, attach: [], loc }
 			/**
 			 * The head's records, under either reading (schema/record.ts record): every head term the builder typed
 			 * carries its column, and the head as find holds it is the arm's carriers. A term it could not type, of a
@@ -574,27 +550,21 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 			requireActive(ctx, "r.interior")
 			const stage = runRule(ctx.schema, rule, "r.interior", plainArm)
 			nonePending(stage.state.pending, "r.interior")
-			const id = `i${ctx.interiors.length}`
-			ctx.interiors.push({ id, arms: [stage.state.rule] })
-			const carriers = stage.finished.heading
 			return registerSource({
-				desc: { kind: "interior", id: { owner: ctx, id } },
+				desc: { kind: "interior", id: { owner: ctx, arms: [stage.state.rule] } },
 				heading: stage.state.heading,
-				carriers,
+				carriers: stage.finished.heading,
 				scope: { kind: "interior", ctx },
-				label: `interior ${id}`
+				label: "interior stage"
 			})
 		},
-		param: (name, type, ...extra: ReadonlyArray<unknown>) =>
-			scalarParam("r.param", name, type, extra),
 		relation: (name, given, ...extra: ReadonlyArray<unknown>) => {
 			hostArguments("r.relation", [name, given, ...extra])
 			const n = requireName(name, "r.relation", "a parameter name")
 			if (extra.length > 0) {
 				throw malformed("r.relation", "r.relation(name, heading): two arguments")
 			}
-			const carriers = isRelationHeading(given) ? given.heading : given
-			return relationParam(n, given, carriers, ctx.schema.env, `r.relation(${n})`)
+			return relationParam(n, given, ctx.schema.env, `r.relation(${n})`)
 		},
 		tokens: (text) => guarded("r.tokens", [text], () => tokensRows(text)),
 		split: (text, separator) =>
@@ -608,16 +578,6 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 		srcset: (text) => guarded("r.srcset", [text], () => srcsetRows(text)),
 		srcsetTrail: (text) => guarded("r.srcsetTrail", [text], () => srcsetTrailRows(text)),
 		series: (low, high) => guarded("r.series", [low, high], () => seriesRows(low, high)),
-		eq: (a, b) => guarded("r.eq", [a, b], () => T.compare("eq")(a, b)),
-		ne: (a, b) => guarded("r.ne", [a, b], () => T.compare("ne")(a, b)),
-		lt: (a, b) => guarded("r.lt", [a, b], () => T.compare("lt")(a, b)),
-		le: (a, b) => guarded("r.le", [a, b], () => T.compare("le")(a, b)),
-		gt: (a, b) => guarded("r.gt", [a, b], () => T.compare("gt")(a, b)),
-		ge: (a, b) => guarded("r.ge", [a, b], () => T.compare("ge")(a, b)),
-		between: (a, low, high) => guarded("r.between", [a, low, high], () => T.between(a, low, high)),
-		in: (a, values) => guarded("r.in", [a, values], () => T.membership(a, values)),
-		and: (predicates) => guarded("r.and", [predicates], () => T.and(predicates)),
-		or: (predicates) => guarded("r.or", [predicates], () => T.or(predicates)),
 		/** Relational negation only: no fact of the source matches the bindings. */
 		not: (source, bindings) => {
 			hostArguments("r.not", [source, bindings])

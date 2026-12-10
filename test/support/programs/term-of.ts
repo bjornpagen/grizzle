@@ -4,6 +4,6 @@
  */
 export { Num } from "#compiler/public/compute.ts"
 export { int8 } from "#compiler/public/fields.ts"
-export { query, v } from "#compiler/public/query.ts"
+export { param, query, v } from "#compiler/public/query.ts"
 export type { TermOf } from "#compiler/public/query.ts"
 export { relation, schema } from "#compiler/public/schema.ts"

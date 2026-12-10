@@ -14,7 +14,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { pipe, String as Str } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { context, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -66,7 +66,7 @@ export const builtOf = (name: string) => {
 	/** The organization of Docs at the document `doc`. */
 	const docAt = query(reader).rule((r) => {
 		const { org } = v(Docs, "docs")
-		return r.match(Docs, { doc: r.param("doc", Id), org }).find({ org })
+		return r.match(Docs, { doc: param("doc", Id), org }).find({ org })
 	})
 	const programs = { docAt }
 	return {

@@ -20,6 +20,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { derivedHolds, recordHolds, writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { float8, int4, int8, Money, money, Numeric, numeric } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -58,7 +59,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, Numeric.of("1.5"))),
+							select(R, (r) => Logic.eq(r.x, Numeric.of("1.5"))),
 							"k"
 						)
 					)
@@ -73,7 +74,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, Money.of(150n))),
+							select(R, (r) => Logic.eq(r.x, Money.of(150n))),
 							"k"
 						)
 					)
@@ -88,7 +89,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, 2n ** 60n + 1n)),
+							select(R, (r) => Logic.eq(r.x, 2n ** 60n + 1n)),
 							"k"
 						)
 					)
@@ -103,7 +104,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, Number.NaN)),
+							select(R, (r) => Logic.eq(r.x, Number.NaN)),
 							"k"
 						)
 					)
@@ -118,7 +119,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, -0)),
+							select(R, (r) => Logic.eq(r.x, -0)),
 							"k"
 						)
 					)
@@ -133,7 +134,7 @@ const schemaOf = (kind: LiteralKind) => {
 				[
 					key(
 						on(
-							select(R, (r) => r.eq(r.x, "~d:1.5")),
+							select(R, (r) => Logic.eq(r.x, "~d:1.5")),
 							"k"
 						)
 					)

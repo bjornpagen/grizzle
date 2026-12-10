@@ -6,7 +6,7 @@ import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
@@ -108,7 +108,7 @@ export const changesOf = (rider: boolean) => {
 	const writes = ChangeSet.empty(Parted)
 		.insert(
 			H,
-			query(Parted).rule((r) => r.find({ id: r.param("id", H.fields.id) }))
+			query(Parted).rule((r) => r.find({ id: queryParam("id", H.fields.id) }))
 		)
 		.insert(S1, fromParam("p1"))
 		.insert(S2, fromParam("p2"))

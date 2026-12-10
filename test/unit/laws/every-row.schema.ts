@@ -1,5 +1,6 @@
 /** The box of every-row.fixtures.ts: its relations, the values a later arm is held at, its laws and each case's schema. */
 
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -79,7 +80,7 @@ export const boxSchemaOf = (c: Shape) => {
 		case "contained":
 			return schema.extend([Base], "every_row_1", [D], [contained(on(D, "x"), on(G, "x"))])
 		case "check":
-			return schema.extend([Base], "every_row_1", [D], [check("C", D, (d) => d.ne(d.x, 3))])
+			return schema.extend([Base], "every_row_1", [D], [check("C", D, (d) => Logic.ne(d.x, 3))])
 		case "key":
 			return schema.extend([Base], "every_row_1", [D], [key(on(D, "x"))])
 	}

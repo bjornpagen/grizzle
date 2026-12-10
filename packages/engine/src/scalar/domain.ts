@@ -153,7 +153,7 @@ interface DomainParts {
  * and read them with `termExpr` and `predicateExpr`, which consult that registry and never a value's members, so a
  * scalar expression over a domain's value is compared as any term is:
  * `domain(bodyKey, "Body", text, (v) => Logic.le(Text.charLength(v), 2000))`, and a copy of a term is no term. A parameter
- * (r.param) is any value with a string `param` member and no `expr`; it adopts the type it meets.
+ * (`param`) is any value with a string `param` member and no `expr`; it adopts the type it meets.
  *
  * The admission core of domain: a JavaScript caller can pass anything in every position. The key is a value of its
  * module's own, never a type alone (domainField), so a module that does not hold it declares no domain under it.

@@ -121,7 +121,7 @@ export type PublicFeature =
  * The reads a case runs: its sketch's, or in their place one get bound to the key of a fact the case then leaves out
  * (missingKeyCaseGen), which answers none, or one read of a relation with a text of no byte bound that asks grizzle an
  * index of it, which it refuses: paged in an order led by the text (unboundedOrderCaseGen), binding the text alone to a
- * value (undigestedLookupCaseGen), stating it equal to a value in an `r.and` (in a connective) or by an `r.in` (in a
+ * value (undigestedLookupCaseGen), stating it equal to a value in an `Logic.and` (in a connective) or by an `Logic.in` (in a
  * membership), taking rows in an order led by it (a take), or ranging it between two texts (ranged)
  * (proseFilteredCaseGen).
  */
@@ -395,7 +395,7 @@ const proseFilteredCaseGen =
 			}
 		})
 
-/** The prose field stated equal to its value in an `r.and` beside one unequal to the other text. */
+/** The prose field stated equal to its value in an `Logic.and` beside one unequal to the other text. */
 const inConnective: ProseFilters = (v, value, other) => ({
 	connectives: [
 		{
@@ -408,12 +408,12 @@ const inConnective: ProseFilters = (v, value, other) => ({
 	]
 })
 
-/** The prose field a member of its value and the other text by an `r.in`. */
+/** The prose field a member of its value and the other text by an `Logic.in`. */
 const inMembership: ProseFilters = (v, value, other) => ({
 	inSets: [{ left: v, values: [value, other] }]
 })
 
-/** The prose field ranged by an `r.between` from the empty text to its value. */
+/** The prose field ranged by an `Logic.between` from the empty text to its value. */
 const ranged: ProseFilters = (v, value) => ({
 	between: [
 		{ left: v, low: literalOperand({ kind: "text", value: "" }), high: literalOperand(value) }

@@ -26,6 +26,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { variantDigestOf } from "#compiler/domain/digest.ts"
 import { fieldParserOf } from "#compiler/domain/parser.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, range, variant } from "#compiler/public/fields.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
@@ -42,7 +43,7 @@ const Counted = variant(
 	"Counted",
 	Shape,
 	{ p: { value: int4 } },
-	{ p: (row) => row.ge(row.value, 0) }
+	{ p: (row) => Logic.ge(row.value, 0) }
 )
 
 /** A range of int4. */

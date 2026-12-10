@@ -48,6 +48,8 @@ import {
 
 import { assert, defined, matchesObject, nonEmpty } from "@bjornpagen/testing/assert"
 import { place } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -78,7 +80,7 @@ import {
 	sideDescOf,
 	statementDescOf
 } from "#compiler/schema/statements.ts"
-import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
+import type { RowTerm } from "#compiler/schema/terms.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -621,7 +623,16 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 						} else {
 							agrees(succeeded(kept), stored)
 						}
-						const expected = site === "closed row" ? stored : compared
+						/**
+						 * A fact's literal is what the column stores; a comparison's is the value as written, typed at the term it
+						 * meets as Logic builds it, so a real outside binary32's range, which no real holds, is refused there.
+						 */
+						const expected =
+							site === "closed row"
+								? stored
+								: field.kind === "real" && (outcome === "overflow" || outcome === "underflow")
+									? stored
+									: compared
 						const Rated = relation("Rated", { id: Id, value: descriptor }, ["id"], [])
 						const recorded = (): LiteralDesc => {
 							switch (site) {
@@ -641,7 +652,7 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 										onBuilder(
 											selectBuilder(
 												Rated,
-												(r: { readonly value: RowTerm } & typeof rowHelpers) => r.eq(r.value, host),
+												(r: { readonly value: RowTerm }) => logicValue.eq(r.value, host),
 												[]
 											),
 											["id"]
@@ -662,7 +673,7 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 										checkBuilder(
 											"Bounded",
 											Rated,
-											(r: { readonly value: RowTerm } & typeof rowHelpers) => r.le(r.value, host),
+											(r: { readonly value: RowTerm }) => logicValue.le(r.value, host),
 											[]
 										)
 									)
@@ -694,7 +705,7 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 					original: "\treturn hostRead(unreadableOf[base.carrier], () => hostLiteral(base, value))",
 					replacement:
 						"\treturn Result.flatMap(hostRead(unreadableOf[base.carrier], () => hostLiteral(base, value)), (literal) => assigned(base, literal))",
-					why: "A compared literal is rounded as a stored one is, schema/literal.ts's old row-helper rule: `r.eq(r.price, \"1.005\")` over numeric(5,2) records 1.01 and holds on a price of 1.01, which PostgreSQL's `price = '1.005'` never does."
+					why: "A compared literal is rounded as a stored one is, schema/literal.ts's old row-helper rule: `Logic.eq(r.price, \"1.005\")` over numeric(5,2) records 1.01 and holds on a price of 1.01, which PostgreSQL's `price = '1.005'` never does."
 				},
 				{
 					file: "packages/engine/src/scalar/literal.ts",
@@ -804,7 +815,7 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 										planted.defect === "no callback"
 											? { kind: s.handle }
 											: planted.defect === "an undeclared field"
-												? (r: Row & { readonly nope: Row["id"] }) => r.eq(r.nope, s.handle)
+												? (r: Row & { readonly nope: Row["id"] }) => logicValue.eq(r.nope, s.handle)
 												: () => true,
 										[]
 									),
@@ -930,7 +941,7 @@ export const statementsCheckRecordsTheRowPredicateOverItsOwnRowLiteralsAdoptingT
 										? true
 										: defect === "none"
 											? built(e, predicate)
-											: e.and([built(e, predicate), plantedConjunct(e, defect)]),
+											: logicValue.and([built(e, predicate), plantedConjunct(e, defect)]),
 								[]
 							)
 						if (defect !== "none") {
@@ -1205,7 +1216,7 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 												"ByAccount",
 												queryOver(current).rule((r: RuleValue) => {
 													const { id } = varsOver(Task, "task")
-													return r.match(Task, { id, account: r.param("account", Id) }).find({ id })
+													return r.match(Task, { id, account: param("account", Id) }).find({ id })
 												}),
 												[]
 											)

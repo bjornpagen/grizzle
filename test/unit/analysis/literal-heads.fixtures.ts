@@ -6,7 +6,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import { bool, closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -125,11 +125,11 @@ const readOf = (use: PlainUse) =>
 			const selected = (() => {
 				switch (use) {
 					case "a selection by lt against a literal":
-						return bound.where(r.lt(scope, 5n))
+						return bound.where(Logic.lt(scope, 5n))
 					case "a selection by ne against a literal":
-						return bound.where(r.ne(scope, 3n))
+						return bound.where(Logic.ne(scope, 3n))
 					case "a selection by eq against a column":
-						return bound.where(r.eq(variable, text))
+						return bound.where(Logic.eq(variable, text))
 					case "a join to a stored relation":
 					case "a check comparing it first":
 						return bound
@@ -148,7 +148,7 @@ const unionReadOf = (use: UnionUse) =>
 			const { start } = v(Node, "node")
 			const read = r.match(scoped, { id, scope }).match(Node, { id, start })
 			return (
-				use === "a check over a union's literal" ? read : read.where(r.eq(scope, start))
+				use === "a check over a union's literal" ? read : read.where(Logic.eq(scope, start))
 			).find({
 				id,
 				start,
@@ -200,7 +200,7 @@ const writtenOverUnion = (): Result.Result<unknown, CompileError> =>
 					return r
 						.match(scoped, { id, scope })
 						.match(Node, { id, start })
-						.where(r.eq(scope, start))
+						.where(Logic.eq(scope, start))
 						.find({ id, start })
 				})
 			)
@@ -218,8 +218,8 @@ const installedOverQuery = (use: PlainUse): Result.Result<unknown, CompileError>
 		[
 			contained(on(Read, "id"), on(Item, "id")),
 			use === "a check comparing it first"
-				? check("Small", Read, (x) => x.lt(x.scope, 5n))
-				: check("Unseven", Read, (x) => x.ne(x.start, 7n))
+				? check("Small", Read, (x) => Logic.lt(x.scope, 5n))
+				: check("Unseven", Read, (x) => Logic.ne(x.start, 7n))
 		]
 	)
 	return installedAs(
@@ -249,8 +249,8 @@ const installedOverUnion = (use: UnionUse): Result.Result<unknown, CompileError>
 		[
 			contained(on(Read, "id"), on(Item, "id")),
 			use === "a check over a union's literal"
-				? check("Small", Read, (x) => x.lt(x.scope, 5n))
-				: check("Unseven", Read, (x) => x.ne(x.start, 7n))
+				? check("Small", Read, (x) => Logic.lt(x.scope, 5n))
+				: check("Unseven", Read, (x) => Logic.ne(x.start, 7n))
 		]
 	)
 	return installedAs(
@@ -319,7 +319,7 @@ export const installedReaders = (
 			[Base],
 			"LiteralHeadsOne",
 			[Read0],
-			[check("Small0", Read0, (x) => x.lt(x.scope, 5n))]
+			[check("Small0", Read0, (x) => Logic.lt(x.scope, 5n))]
 		)
 		return installedAs(
 			login(
@@ -342,9 +342,9 @@ export const installedReaders = (
 		"LiteralHeadsThree",
 		[Read0, Read1, Read2],
 		[
-			check("Small0", Read0, (x) => x.lt(x.scope, 5n)),
-			check("Small1", Read1, (x) => x.lt(x.scope, 5n)),
-			check("Small2", Read2, (x) => x.lt(x.scope, 5n))
+			check("Small0", Read0, (x) => Logic.lt(x.scope, 5n)),
+			check("Small1", Read1, (x) => Logic.lt(x.scope, 5n)),
+			check("Small2", Read2, (x) => Logic.lt(x.scope, 5n))
 		]
 	)
 	return installedAs(
@@ -446,7 +446,7 @@ const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> =
 			[Parts],
 			"LiteralHeadsWalked",
 			[Leveled],
-			[check("Shallow", Leveled, (x) => x.lt(x.level, 5n))]
+			[check("Shallow", Leveled, (x) => Logic.lt(x.level, 5n))]
 		)
 		return installedAs(
 			login(top, "desk", [role(top, "writer", { Part, Level }, writer)], {
@@ -459,7 +459,7 @@ const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> =
 		[Parts],
 		"LiteralHeadsRoots",
 		[Roots],
-		[check("Placed", Roots, (x) => x.lt(x.part, 1000))]
+		[check("Placed", Roots, (x) => Logic.lt(x.part, 1000))]
 	)
 	return installedAs(
 		login(top, "desk", [role(top, "writer", { Part, Level }, writer)], {
@@ -584,7 +584,7 @@ const Granted = derived(
 			const { person, email } = v(PersonEmail, "administrator")
 			return r
 				.match(PersonEmail, { person, email })
-				.where(r.in(email, ["administrator@example.org"]))
+				.where(Logic.in(email, ["administrator@example.org"]))
 				.find({ person, capability: Capability.handle("administer") })
 		})
 )

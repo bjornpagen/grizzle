@@ -39,8 +39,9 @@ import {
 	settle
 } from "#bench/query/support/kit.ts"
 import { indexAccessOn, outline, planOf, rowsReadFrom } from "#bench/query/support/plans.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { range, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -88,7 +89,7 @@ const visitDays = query(Ranges).rule((r) => {
 	return r
 		.match(Visit, { id, at })
 		.match(Day, { day, range: s })
-		.where(r.pointIn(at, s), r.lt(id, r.param("below", int8)))
+		.where(r.pointIn(at, s), Logic.lt(id, param("below", int8)))
 		.find({ id, day })
 })
 

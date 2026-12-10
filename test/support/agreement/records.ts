@@ -15,7 +15,9 @@
 import { boolean, element, type Gen, option } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import type { RecordOwner } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	type OrderedValue,
 	type QueryValue,
@@ -270,7 +272,7 @@ const chaptersOf = (
 			const { book, n, pages } = varsOver(Chapter, "chapter")
 			return r
 				.match(Chapter, { book, n, pages })
-				.where(r.eq(book, b["id"]))
+				.where(logicValue.eq(book, b["id"]))
 				.find({ book, n, pages })
 		}),
 		[
@@ -353,7 +355,7 @@ export const shapeQuery = (over: unknown, shape: RecordsShape): QueryValue =>
 			const { id, label } = varsOver(Shelf, "shelf")
 			return r
 				.match(Shelf, { id, label })
-				.where(r.eq(id, r.param("shelf", Id)))
+				.where(logicValue.eq(id, param("shelf", Id)))
 				.find({ id, label })
 		})
 		.attach(
@@ -400,7 +402,7 @@ export const shapeText = (shape: RecordsShape): string => {
 		c.name,
 		`(b) => ${Arr.join(
 			[
-				'query(Shelves).rule((r) => { const { book, n, pages } = v(Chapter, "chapter"); return r.match(Chapter, { book, n, pages }).where(r.eq(book, b.id)).find({ book, n, pages }) })',
+				'query(Shelves).rule((r) => { const { book, n, pages } = v(Chapter, "chapter"); return r.match(Chapter, { book, n, pages }).where(Logic.eq(book, b.id)).find({ book, n, pages }) })',
 				...c.remark.pipe(
 					Option.map((remark): readonly [string, string, string] => [
 						remark.name,
@@ -477,7 +479,7 @@ export const shapeText = (shape: RecordsShape): string => {
 	)
 	return Arr.join(
 		[
-			'query(Shelves).rule((r) => { const { id, label } = v(Shelf, "shelf"); return r.match(Shelf, { id, label }).where(r.eq(id, r.param("shelf", Id))).find({ id, label }) })',
+			'query(Shelves).rule((r) => { const { id, label } = v(Shelf, "shelf"); return r.match(Shelf, { id, label }).where(Logic.eq(id, param("shelf", Id))).find({ id, label }) })',
 			`.attach("${books.name}", (s) => ${booksText}, "array")`
 		],
 		""

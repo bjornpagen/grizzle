@@ -23,12 +23,13 @@ import { isRecord } from "#compiler/core/record.ts"
 import { constraintNamesOf, lawsOf } from "#compiler/program/laws.ts"
 import { schemaNameOf } from "#compiler/program/names.ts"
 import { rowTextOver } from "#compiler/program/text.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, records, relation, schema } from "#compiler/public/schema.ts"
 
 const Item = relation("Item", { id: int4, n: int4 }, ["id"])
-const Positive = check("Positive", Item, (r) => r.gt(r.n, 0))
+const Positive = check("Positive", Item, (r) => Logic.gt(r.n, 0))
 const Doors = schema("EntryDoors", [Item], [Positive])
 const items = query(Doors).rule((r) => {
 	const { id, n } = v(Item, "item")

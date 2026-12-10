@@ -13,6 +13,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, login, relation, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
@@ -44,7 +45,7 @@ const S = schema.extend(
 	[Base],
 	"EveryRefused_1",
 	[Counted],
-	[check("Bounded", Counted, (b) => b.le(b.value, 3n))]
+	[check("Bounded", Counted, (b) => Logic.le(b.value, 3n))]
 )
 
 /** A case: how many members each login's one writer has, every one an insert of T, in login order. */

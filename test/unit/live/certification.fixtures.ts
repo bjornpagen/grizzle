@@ -11,7 +11,7 @@ import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
 	type AnySchema,
@@ -147,22 +147,22 @@ const sittingRead = (reader: SittingReader, read: SittingRead): unknown => {
 		case "docByKey":
 			return query(reader).rule((r) => {
 				const { n } = v(Doc, "doc")
-				return r.match(Doc, { doc: r.param("doc", Id), n }).find({ n })
+				return r.match(Doc, { doc: param("doc", Id), n }).find({ n })
 			})
 		case "poolsOfDoc":
 			return query(reader).rule((r) => {
 				const { pool, size } = v(Pool, "pool")
-				return r.match(Pool, { doc: r.param("doc", Id), pool, size }).find({ pool, size })
+				return r.match(Pool, { doc: param("doc", Id), pool, size }).find({ pool, size })
 			})
 		case "sittingsOfDoc":
 			return query(reader).rule((r) => {
 				const { id, child } = v(Sitting, "sitting")
-				return r.match(Sitting, { id, doc: r.param("doc", Id), child }).find({ id, child })
+				return r.match(Sitting, { id, doc: param("doc", Id), child }).find({ id, child })
 			})
 		case "servedOfSitting":
 			return query(reader).rule((r) => {
 				const { pool, size } = v(Served, "served")
-				return r.match(Served, { sitting: r.param("sitting", Id), pool, size }).find({ pool, size })
+				return r.match(Served, { sitting: param("sitting", Id), pool, size }).find({ pool, size })
 			})
 		case "docs":
 			return query(reader).rule((r) => {

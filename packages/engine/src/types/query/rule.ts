@@ -1,5 +1,5 @@
 import type { AllenMask, HoldsExactly } from "#compiler/allen/mask.ts"
-import type { Built, phantom, Phantom } from "#compiler/core/phantom.ts"
+import type { phantom, Phantom } from "#compiler/core/phantom.ts"
 import type { unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import type {
 	AvgSql,
@@ -18,12 +18,8 @@ import type {
 	FirstValue,
 	HasOrder,
 	IsRange,
-	NoBooleanLiteral,
 	OfFamily,
-	Operand,
 	OrderedOperand,
-	RefinedEquality,
-	RefinedTerm,
 	Requires
 } from "#compiler/types/compute/scalar.ts"
 
@@ -41,9 +37,7 @@ import type {
 	Facts as ProvedFacts,
 	InputTerm,
 	Invariant,
-	LanguageOf,
 	Meets,
-	NegatesIn,
 	Negating,
 	OperandOrigin,
 	ParamOrigin,
@@ -65,15 +59,10 @@ import type {
 } from "#compiler/types/core/phantom.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type {
-	Comparison,
-	ComparisonOp,
-	Conjunction,
 	ContainmentProof,
 	Negated,
-	Disjunction,
 	EqualityStates,
 	FoundOf,
-	MembershipStates,
 	EvidenceOf,
 	NegationStates,
 	InferredEvidence,
@@ -101,7 +90,6 @@ import type {
 	FieldBase,
 	InstantDomain,
 	StoredInstantField,
-	LiteralOf,
 	NaturalDomain,
 	NaturalField,
 	NotInstant,
@@ -114,7 +102,11 @@ import type {
 	Finished,
 	InteriorSource,
 	NoAttachments,
-	ReadRelationsOf
+	PredicateContexts,
+	PredicateRelations,
+	ReadRelationsOf,
+	ReadsContexts,
+	ReadsRelations
 } from "#compiler/types/query/query.ts"
 import type {
 	Aggregate,
@@ -425,28 +417,6 @@ type SourceParamsOf<R> = R extends Phantom<{ readonly sourceParams: infer SP }> 
  * reads, a call's those its rows arguments read (types/compute/call.ts CallContexts).
  */
 type SourceContexts<R> = R extends AnyContext ? NameOf<R> : ContextsOf<R>
-/** The contexts a list of predicates reads: the negated contexts in any of them. */
-type PredicateContexts<Ps> = Ps extends ReadonlyArray<infer X> ? ContextsOf<X> : never
-/**
- * A predicate's contexts, the contexts a relational negation in it reads, a phantom carried covariantly as a query's
- * are (query.ts ContextsOf).
- */
-interface ReadsContexts<out Cx> extends Built {
-	readonly [phantom]: { readonly readsContexts: () => Cx }
-}
-/** The relations a list of predicates reads: the negated relations in any of them. */
-type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsOf<X> : never
-/**
- * A predicate's relations, the relations a relational negation in it reads (ShownSourceRelations), a phantom carried
- * covariantly as a query's are (query.ts ReadRelationsOf).
- */
-interface ReadsRelations<out Rl> extends Built {
-	readonly [phantom]: { readonly readsRelations: () => Rl }
-}
-
-type Compare<A, B> = Predicate<P<A> & P<B>, Reads<readonly [A, B]>>
-/** A comparison records its operator and operands for the reflexive proof (../evidence/evidence.ts ReflexiveProof). */
-type Compared<Op extends ComparisonOp, A, B> = Compare<A, B> & Shaped<Comparison<Op, A, B>>
 
 /** What r.allen states under the mask M: an equality of its ranges where M holds for exactly equals, else nothing. */
 type EqualsStating<M, A, B> =
@@ -455,7 +425,7 @@ type EqualsStating<M, A, B> =
 /**
  * What a rule records beyond its parameters and its pinned, sole and only states, for the evidence its find reads
  * (../evidence/evidence.ts): every occurrence it matched, in order, which the head's keys and origins are read from
- * (HeadKeys, HeadOrigins); what its filters state (evidence/evidence.ts Stating): a variable compared with r.eq against
+ * (HeadKeys, HeadOrigins); what its filters state (evidence/evidence.ts Stating): a variable compared with Logic.eq against
  * a value fixed per binding is fixed, two variables compared are equal; its filters in order, or UnknownFilters
  * once a where spreads an array of unknown length; and each filter that is one of several predicates, either of which
  * may run, by what each states (Split), which the card reads one at a time (evidence/evidence.ts SplitPinned).
@@ -518,8 +488,8 @@ type ParamTerm<Name extends string, H, Sql extends SqlTag, D, F extends ProvedFa
 
 /**
  * A scalar parameter of the descriptor's type and facts, which the caller binds by name; a term, first included. No
- * parameter is bytes (NotStoredOnly). A rule's `r.param` and the free `param`, which a ChangeSet's deleteWhere equates a
- * field to outside any rule, make the same term.
+ * parameter is bytes (NotStoredOnly). `param` is its one spelling, in a rule and outside any rule, where a ChangeSet's
+ * deleteWhere equates a field to it.
  */
 export type ParamConstructor = <
 	const Name extends string,
@@ -531,32 +501,6 @@ export type ParamConstructor = <
 	name: Name,
 	type: Field<H, Sql, D, F> & NotStoredOnly<Sql> & NotInstant<D>
 ) => ParamTerm<Name, H, Sql, D, F>
-
-/** What r.relation takes as a heading: a heading of fields C, or a relation, whose heading C is. */
-export type RelationHeading<C> = C | { readonly kind: "relation"; readonly heading: C }
-
-/**
- * What r.relation takes as a heading: a heading of fields C, or a relation named N, whose heading C is. A heading of
- * fields names no relation, so N is no literal there.
- */
-type ParamHeading<C, N> = C | { readonly kind: "relation"; readonly name: N; readonly heading: C }
-
-/**
- * The refusal a relation parameter's relation carries: none for a heading of fields, whose N is no literal, or a
- * relation of the schema S by its name N and heading C, as the schema resolves the name the Description records.
- */
-type ParamRelationOf<S, N extends string, C> = string extends N
-	? unknown
-	: 0 extends 1 & S
-		? unknown
-		: ParamRelationAt<UnderName<RelationsOf<S>, N>, C>
-
-/** The refusal of a relation parameter's relation R, the schema's of its name: none where R is a relation of heading C. */
-type ParamRelationAt<R, C> = [R] extends [never]
-	? Refusal<"the relation is not in this query's schema">
-	: [R] extends [{ readonly kind: "relation"; readonly heading: C }]
-		? unknown
-		: Refusal<"the relation is not in this query's schema">
 
 /**
  * The refusal a relation parameter's heading carries: none for a heading of at least one field, as a relation has, no
@@ -733,7 +677,10 @@ type RuleInterior = <
 	rule: (r: Rule<S>) => Finished<Head, Ev, P2, S, IHead, Hc, Cx2, NoAttachments, Rl2>
 ) => InteriorSource<S, Head, P2, Hc, Cx2, Ev, Rl2>
 
-/** Rule.relation: a relation parameter of the rule it is called on (Rule), over a relation of its schema or a heading. */
+/**
+ * Rule.relation: a relation parameter of the rule it is called on (Rule), over a heading of fields, a relation's own
+ * heading (`R.fields`) among them.
+ */
 type RuleRelation = <
 	S,
 	Params,
@@ -741,12 +688,11 @@ type RuleRelation = <
 	Facts,
 	Cx,
 	const Name extends string,
-	C extends Record<string, FieldBase>,
-	N extends string
+	C extends Record<string, FieldBase>
 >(
 	this: Rule<S, Params, Sole, Facts, Cx, string>,
 	name: Name,
-	heading: ParamHeading<C, N> & ParamFields<C> & ParamRelationOf<S, N, C>
+	heading: C & ParamFields<C>
 ) => ParamSource<Name, C>
 
 /**
@@ -1086,12 +1032,7 @@ export interface Rule<
 	/** A stage over the rule's own schema, so it carries S like the query it is part of. */
 	readonly interior: RuleInterior
 
-	/** A scalar parameter of the descriptor's type and facts (ParamConstructor). */
-	readonly param: ParamConstructor
-	/**
-	 * A relation-valued parameter over a heading of fields, or over a relation of the rule's schema, whose heading it
-	 * takes; the Description names the relation, which the schema resolves.
-	 */
+	/** A relation-valued parameter over a heading of fields, a relation's own heading (`R.fields`) among them. */
 	readonly relation: RuleRelation
 	/**
 	 * The tokens of a whitespace-separated list (XML Schema Part 2 §3.3.10, a list's lexical space), a source the rule
@@ -1143,82 +1084,11 @@ export interface Rule<
 	readonly srcsetTrail: RuleSrcsetTrail
 	/**
 	 * Each integer from `low` to `high`, both included, none where `low` lies above `high`, a source the rule matches:
-	 * `at`, each integer, of the ends' common type, every one between the least value `low` takes and the greatest
-	 * `high` takes, which a term of the rule reads of it (RuleSeries).
+	 * `at`, each integer, an exact integer whatever the ends' integer types (SeriesFields), every one between the least
+	 * value `low` takes and the greatest `high` takes, which a term of the rule reads of it (RuleSeries).
 	 */
 	readonly series: RuleSeries
 
-	/**
-	 * An equality between a variable and a value fixed per binding fixes the variable, and one between two variables
-	 * makes each determine the other (EqualityStates): a key bound to a fixed variable pins its occurrence, and a group
-	 * term holding it is one group per binding. A JavaScript value keeps its own type and a typed constant its column's
-	 * value, the value it fixes the variable to, which a union compares across its arms (evidence/evidence.ts
-	 * UnionEvidence).
-	 * Every predicate records its shape for the reflexive proof (../evidence/evidence.ts Shaped). A first operand admits
-	 * a JavaScript value beside a term only to refuse it by name (FirstTerm).
-	 */
-	eq<
-		A extends TermBase | FirstValue,
-		const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>> | RefinedTerm<A>
-	>(
-		a: A & FirstTerm<A>,
-		b: B & RefinedEquality<A, B> & NoBooleanLiteral<B>
-	): Compared<"eq", A, B> & Stating<EqualityStates<A, B>>
-	ne<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
-		a: A & FirstTerm<A>,
-		b: B & NoBooleanLiteral<B>
-	): Compared<"ne", A, B>
-	lt<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
-		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B & NoBooleanLiteral<B>
-	): Compared<"lt", A, B>
-	le<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
-		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B & NoBooleanLiteral<B>
-	): Compared<"le", A, B>
-	gt<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
-		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B & NoBooleanLiteral<B>
-	): Compared<"gt", A, B>
-	ge<A extends TermBase | FirstValue, const B extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>>(
-		a: A & FirstTerm<A> & OrderedOperand<A>,
-		b: B & NoBooleanLiteral<B>
-	): Compared<"ge", A, B>
-	between<
-		A extends TermBase | FirstValue,
-		const L extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>,
-		const H extends Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>
-	>(
-		a: A & FirstTerm<A> & OrderedOperand<A>,
-		low: L & NoBooleanLiteral<L>,
-		high: H & NoBooleanLiteral<H>
-	): Predicate<P<A> & P<L> & P<H>, Reads<readonly [A, L, H]>> & Shaped<Opaque<readonly [A, L, H]>>
-	/**
-	 * A membership test: over a roster variable it keeps the variable to the handles it lists, which the head that finds
-	 * it finds alone (evidence/evidence.ts MembershipStates, FoundOf), as the WHERE holds it.
-	 */
-	in<A extends TermBase | FirstValue, const Vs extends ReadonlyArray<LiteralOf<LanguageOf<A>>>>(
-		a: A & FirstTerm<A>,
-		values: Vs & NoBooleanLiteral<Vs[number]>
-	): Predicate<P<A>, Reads<readonly [A]>> &
-		Shaped<Opaque<readonly [A]>> &
-		Stating<MembershipStates<A, Vs[number]>>
-	/** A conjunction states what each conjunct states; a disjunction states nothing. */
-	and<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
-		predicates: Ps
-	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
-		Stating<StatesOf<Ps>> &
-		Shaped<Conjunction<Ps>> &
-		ReadsContexts<PredicateContexts<Ps>> &
-		ReadsRelations<PredicateRelations<Ps>> &
-		NegatesIn<Ps>
-	/** A disjunction states nothing: a relational negation or an existence inside it is a mark it reads. */
-	or<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
-		predicates: Ps
-	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
-		Shaped<Disjunction<Ps>> &
-		ReadsContexts<PredicateContexts<Ps>> &
-		ReadsRelations<PredicateRelations<Ps>>
 	/**
 	 * Relational negation only. It reads a relation, no computation over its operands, so its origin is unknown. As a
 	 * rule's filter, alone or in a conjunction that is one, it states the absences it binds (Negating); anywhere else, a
@@ -1232,7 +1102,7 @@ export interface Rule<
 	 * The second range may be a parameter of the first range's type: a window is a range parameter.
 	 * A mask is any union of ALLEN's members: a bitwise OR of two masks is a number, and `ALLEN.after | ALLEN.metBy`
 	 * is a valid mask, so the compiler, not the brand, checks the thirteen-bit range. A mask of exactly equals, as
-	 * `ALLEN.equals` and its converse are, is an equality of the two ranges, which states what r.eq states
+	 * `ALLEN.equals` and its converse are, is an equality of the two ranges, which states what Logic.eq states
 	 * (EqualityStates), as the engine lowers it to one; a number, whose relations the types do not know, states nothing.
 	 */
 	allen<

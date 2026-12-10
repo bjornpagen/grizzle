@@ -49,8 +49,9 @@ import {
 } from "#bench/query/support/plans.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import type { DeliveredPart } from "#compiler/lower/shapes/index.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { featureCount, has, shapeOf } from "#test/support/kernel/shape.ts"
@@ -105,7 +106,7 @@ const regionCards = query(Attach)
 		const { id, region } = v(Account, "account")
 		return r
 			.match(Account, { id, region })
-			.where(r.eq(region, r.param("region", int4)))
+			.where(Logic.eq(region, param("region", int4)))
 			.find({ id })
 	})
 	.attach(
@@ -147,7 +148,7 @@ const regionTitles = query(Attach)
 		const { id, region } = v(Account, "account")
 		return r
 			.match(Account, { id, region })
-			.where(r.eq(region, r.param("region", int4)))
+			.where(Logic.eq(region, param("region", int4)))
 			.find({ id })
 	})
 	.attach(
@@ -169,7 +170,7 @@ const reachCards = query(Attach)
 		const { id } = v(Person, "person")
 		return r
 			.match(Person, { id })
-			.where(r.ge(id, r.param("lo", int8)), r.le(id, r.param("hi", int8)))
+			.where(Logic.ge(id, param("lo", int8)), Logic.le(id, param("hi", int8)))
 			.find({ id })
 	})
 	.attach(

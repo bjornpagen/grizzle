@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
@@ -87,7 +87,7 @@ const filesRead = query(Served_)
 		const { child, n, package: pkg, path } = v(Session, "session")
 		return r
 			.match(Session, { child, n, package: pkg, path })
-			.where(r.eq(child, r.param("child", i)))
+			.where(Logic.eq(child, param("child", i)))
 			.find({ child, n, package: pkg, path })
 	})
 	.attach(

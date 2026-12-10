@@ -6,8 +6,9 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -77,7 +78,7 @@ const crosswalkOf = (order: MatchOrder, pairs: PairsOf) =>
 		const { state, hub, shared } = pairs === "stored" ? storedPair : derivedPair
 		const stateCount = v(SupportCount, "stateCount")
 		const hubCount = v(SupportCount, "hubCount")
-		const standard = r.param("standard", int4)
+		const standard = param("standard", int4)
 		const matched =
 			order === "pair first"
 				? (pairs === "stored" ? r.match(Pair, storedPair) : r.match(Paired, derivedPair))
@@ -91,7 +92,7 @@ const crosswalkOf = (order: MatchOrder, pairs: PairsOf) =>
 							.match(SupportCount, { standard: state, supports: stateCount.supports })
 							.match(SupportCount, { standard: hub, supports: hubCount.supports })
 					)
-		return matched.where(r.or([r.eq(state, standard), r.eq(hub, standard)])).find({
+		return matched.where(Logic.or([Logic.eq(state, standard), Logic.eq(hub, standard)])).find({
 			state,
 			hub,
 			shared,

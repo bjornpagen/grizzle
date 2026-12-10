@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Text } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -48,7 +48,7 @@ const caseQueries = {
 	"the stored field/a translation": () =>
 		query(Reads).rule((r) => {
 			const { x } = v(Held, "held")
-			return r.match(Held, { n: r.param("n", int8), x }).find({ read: Text.translate(x, "a", "b") })
+			return r.match(Held, { n: param("n", int8), x }).find({ read: Text.translate(x, "a", "b") })
 		}),
 	"its ASCII lowercase/a match": () =>
 		query(Reads).rule((r) => {
@@ -62,7 +62,7 @@ const caseQueries = {
 		query(Reads).rule((r) => {
 			const { x } = v(Held, "held")
 			return r
-				.match(Held, { n: r.param("n", int8), x })
+				.match(Held, { n: param("n", int8), x })
 				.find({ read: Text.translate(Text.lowerAscii(x), "a", "b") })
 		})
 } as const

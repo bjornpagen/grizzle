@@ -8,7 +8,7 @@
  * domain for a stored field, and Slug's for the parameter alone.
  */
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
@@ -43,7 +43,5 @@ export const versionOf = (stored: Stored) =>
 export const passedOver = (s: ReturnType<typeof versionOf>) =>
 	query(s).rule((r) => {
 		const { id } = v(Item, "item")
-		return r
-			.match(Item, { id })
-			.find({ id, code: r.param("code", Code), slug: r.param("slug", Slug) })
+		return r.match(Item, { id }).find({ id, code: param("code", Code), slug: param("slug", Slug) })
 	})

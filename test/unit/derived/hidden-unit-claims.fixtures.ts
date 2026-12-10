@@ -9,8 +9,9 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	context,
 	derived,
@@ -62,7 +63,7 @@ const linkedOf = (head: Head) => {
 				linkedName,
 				query(base).rule((r) => {
 					const { child, at, to } = v(Link, "l")
-					return r.match(Link, { child, at, to }).where(r.ge(to, 0)).find({ child, at, to })
+					return r.match(Link, { child, at, to }).where(Logic.ge(to, 0)).find({ child, at, to })
 				})
 			)
 		case "hides its unit":
@@ -70,7 +71,7 @@ const linkedOf = (head: Head) => {
 				linkedName,
 				query(base).rule((r) => {
 					const { child, at, to } = v(Link, "l")
-					return r.match(Link, { child, at, to }).where(r.ge(to, 0)).find({ at, to })
+					return r.match(Link, { child, at, to }).where(Logic.ge(to, 0)).find({ at, to })
 				})
 			)
 	}
@@ -98,7 +99,7 @@ export const hiddenCaseOf = (c: HiddenCase) => {
 				})
 			: query(top).rule((r) => {
 					const { to } = v(Linked, "l")
-					return r.match(Linked, { at: r.param("at", int4), to }).find({ to })
+					return r.match(Linked, { at: param("at", int4), to }).find({ to })
 				})
 	return { coach, read }
 }

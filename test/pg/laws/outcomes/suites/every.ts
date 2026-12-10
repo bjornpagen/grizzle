@@ -6,7 +6,7 @@ import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
 import { ChangeSet, type Law } from "#compiler/public/changeset.ts"
-import { Type } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	closedId,
@@ -115,15 +115,15 @@ const cellsNamed = (label: string, naming: Naming) =>
 		label,
 		[Kind, Shape, Cell, Part],
 		[
-			check(namings[naming].a, Cell, (x) => x.ge(x.a, 0)),
+			check(namings[naming].a, Cell, (x) => Logic.ge(x.a, 0)),
 			check(namings[naming].arity, Cell, (x) =>
-				x.and([
-					x.ge(Type.base(x.n), Shape.at("min", x.kind)),
-					x.le(Type.base(x.n), Shape.at("max", x.kind))
+				Logic.and([
+					Logic.ge(Type.base(x.n), Shape.at("min", x.kind)),
+					Logic.le(Type.base(x.n), Shape.at("max", x.kind))
 				])
 			),
-			check(namings[naming].floor, Cell, (x) => x.ge(x.total, Shape.at("floor", x.kind))),
-			check(namings[naming].balance, Cell, (x) => x.gt(Type.base(x.n), x.total)),
+			check(namings[naming].floor, Cell, (x) => Logic.ge(x.total, Shape.at("floor", x.kind))),
+			check(namings[naming].balance, Cell, (x) => Logic.gt(Type.base(x.n), x.total)),
 			cellParts,
 			cellTotal
 		]

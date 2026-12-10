@@ -10,7 +10,7 @@ import type { CallError, CallErrorKind } from "#compiler/live/index.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	type AnyLogin,
 	context,
@@ -72,7 +72,7 @@ export const notebook = (name: string) => {
 	})
 	const tagged = query(writer).rule((r) => {
 		const { id, author, body } = v(MyNote, "mine")
-		return r.match(MyNote, { id, author, body }).find({ id, tag: r.param("tag", Tag) })
+		return r.match(MyNote, { id, author, body }).find({ id, tag: param("tag", Tag) })
 	})
 	const direct = role(base, "direct", wholeEntriesOf(base), {
 		writes: { Note: "write" },

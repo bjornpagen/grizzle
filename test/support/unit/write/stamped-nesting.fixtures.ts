@@ -154,7 +154,7 @@ export const stampedSchemaOf = (c: Pick<StampedCase, "selects">, name: string) =
 					members,
 					Monoid.sum,
 					on(
-						select(M1, (m) => m.ge(m.s, 1n)),
+						select(M1, (m) => Logic.ge(m.s, 1n)),
 						"g",
 						"h",
 						"s",
@@ -167,7 +167,7 @@ export const stampedSchemaOf = (c: Pick<StampedCase, "selects">, name: string) =
 					members,
 					Monoid.sum,
 					on(
-						select(M1, (m) => m.ge(m.gs, 1n)),
+						select(M1, (m) => Logic.ge(m.gs, 1n)),
 						"g",
 						"h",
 						"s",

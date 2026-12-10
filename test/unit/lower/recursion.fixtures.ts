@@ -9,9 +9,9 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { NodeOf } from "#compiler/ir/rel.ts"
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { int2, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import type {
@@ -151,7 +151,7 @@ export const walkBelow = (below: number) =>
 				const { id } = v(Vertex, "vertex")
 				return r
 					.match(Vertex, { id })
-					.where(r.eq(id, r.param("start", Id)))
+					.where(Logic.eq(id, param("start", Id)))
 					.find({ node: id, hops: Type.literal(int4, 0) })
 			}
 		],
@@ -162,7 +162,7 @@ export const walkBelow = (below: number) =>
 				return r
 					.match(self, { node, hops })
 					.match(Edge, { from: node, to })
-					.where(r.lt(hops, below))
+					.where(Logic.lt(hops, below))
 					.find({ node: to, hops: Num.add(hops, Type.literal(int4, 1)) })
 			}
 		]

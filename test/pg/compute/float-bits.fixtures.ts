@@ -9,7 +9,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { doubleOrSpecial } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { floatBits, Num } from "#compiler/public/compute.ts"
+import { floatBits, Logic, Num } from "#compiler/public/compute.ts"
 import { generated, float8, int4, int8 } from "#compiler/public/fields.ts"
 import { check, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -44,7 +44,7 @@ const bagSchema = schema(
 	"float_bits",
 	[Bag, Tally],
 	[
-		check("Bag_image", Bag, (b) => b.eq(b.bits, Num.floatBits(b.value))),
+		check("Bag_image", Bag, (b) => Logic.eq(b.bits, Num.floatBits(b.value))),
 		key(on(Tally, "variable", "bits")),
 		contained(on(Tally, "variable", "bits"), on(Bag, "variable", "bits"))
 	]

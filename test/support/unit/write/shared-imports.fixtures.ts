@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { float4, int4, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
@@ -52,8 +52,8 @@ const session = param("session", int4)
 const pending = query(Shared).rule((r) => {
 	const { k, v: x } = v(Item, "item")
 	return r
-		.match(Item, { session: r.param("session", int4), k, v: x })
-		.where(r.not(Done, { session: r.param("session", int4), k }))
+		.match(Item, { session: param("session", int4), k, v: x })
+		.where(r.not(Done, { session: param("session", int4), k }))
 		.find({ k, v: x })
 })
 
@@ -63,7 +63,7 @@ const argumentOf = (j: bigint) =>
 		.rule((r) => {
 			const p = pending.bind({ session })
 			const { k, v: x } = v(p, "p")
-			return r.match(p, { k, v: x }).where(r.ge(x, j)).find({ k, v: x })
+			return r.match(p, { k, v: x }).where(Logic.ge(x, j)).find({ k, v: x })
 		})
 		.bind({ session })
 
@@ -115,7 +115,7 @@ const first = () =>
 		.rule((r) => {
 			const b = pending.bind({ session })
 			const { k, v: x } = v(b, "second")
-			return r.match(b, { k, v: x }).where(r.ge(x, 1n)).find({ k, v: x })
+			return r.match(b, { k, v: x }).where(Logic.ge(x, 1n)).find({ k, v: x })
 		})
 
 /** A level of the chain above the first: two rules, each reading the level below it bound to the session. */
@@ -129,7 +129,7 @@ const up = (below: ReturnType<typeof first>): ReturnType<typeof first> =>
 		.rule((r) => {
 			const b = below.bind({ session })
 			const { k, v: x } = v(b, "second")
-			return r.match(b, { k, v: x }).where(r.ge(x, 1n)).find({ k, v: x })
+			return r.match(b, { k, v: x }).where(Logic.ge(x, 1n)).find({ k, v: x })
 		})
 
 /** The top of a chain of `depth` levels over `pending`. */
@@ -160,7 +160,7 @@ export const chainVariantWriteOf = (depth: number): unknown =>
 		query(Shared).rule((r) => {
 			const top = chainOf(depth).bind({ session })
 			const { k, v: x } = v(top, "top")
-			return r.match(top, { k, v: x }).where(r.ge(x, 2n)).find({ session, k, v: x })
+			return r.match(top, { k, v: x }).where(Logic.ge(x, 2n)).find({ session, k, v: x })
 		})
 	)
 
@@ -186,7 +186,7 @@ export const chainReadersOf = (depth: number, members: ChainReaders): unknown =>
 const latest = query(Shared)
 	.rule((r) => {
 		const { k, v: x } = v(Item, "item")
-		return r.match(Item, { session: r.param("session", int4), k, v: x }).find({ k, v: x })
+		return r.match(Item, { session: param("session", int4), k, v: x }).find({ k, v: x })
 	})
 	.orderBy(["v", "desc"], ["k", "asc"])
 	.take(1)
@@ -226,7 +226,7 @@ export const floatDepthGen: Gen<FloatDepth> = element([2, 3, 4, 6, 8] as const)
 /** The session's readings, each with its float: the query the float chain's first level reads, bound to the session. */
 const floatRoot = query(Floats).rule((r) => {
 	const { k, x } = v(Reading, "reading")
-	return r.match(Reading, { session: r.param("session", int4), k, x }).find({ k, x })
+	return r.match(Reading, { session: param("session", int4), k, x }).find({ k, x })
 })
 
 /**

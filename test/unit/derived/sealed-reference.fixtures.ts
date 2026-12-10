@@ -15,6 +15,7 @@ import {
 	type InferredStage
 } from "#compiler/ir/desc.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { domain, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
@@ -175,7 +176,7 @@ const baseOf = (c: ReferenceCase) =>
 			contained(on(Hint, "package", "item"), on(Item, "package", "item")),
 			contained(
 				on(
-					select(Marked, (m) => m.eq(m.kind, 1)),
+					select(Marked, (m) => Logic.eq(m.kind, 1)),
 					"package",
 					"item"
 				),
@@ -198,7 +199,7 @@ const gradedOf = (base: ReturnType<typeof baseOf>) =>
 			const { package: p, item: i, max } = v(Item, "i")
 			return r
 				.match(Item, { package: p, item: i, max })
-				.where(r.ge(max, 0))
+				.where(Logic.ge(max, 0))
 				.find({ package: p, item: i, max })
 		})
 	)
@@ -214,7 +215,7 @@ const openedOf = (base: ReturnType<typeof baseOf>) =>
 			const { child, package: p, item: i, n } = v(Attempt, "a")
 			return r
 				.match(Attempt, { child, package: p, item: i, n })
-				.where(r.ge(n, 1))
+				.where(Logic.ge(n, 1))
 				.find({ child, package: p, item: i, n })
 		})
 	)

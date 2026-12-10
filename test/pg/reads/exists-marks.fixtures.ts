@@ -86,7 +86,7 @@ export const marksAt = (name: string) => {
 		const { child, number } = v(Sitting, "sitting")
 		return r
 			.match(Sitting, { child, number })
-			.where(r.or([r.exists(Extended, { child, number }), r.eq(child, 2)]))
+			.where(Logic.or([r.exists(Extended, { child, number }), Logic.eq(child, 2)]))
 			.find({ child, number })
 	})
 	/** The sittings not stretched or of child 2: the negation inside a disjunction, its existence's mark negated. */
@@ -94,7 +94,7 @@ export const marksAt = (name: string) => {
 		const { child, number } = v(Sitting, "sitting")
 		return r
 			.match(Sitting, { child, number })
-			.where(r.or([r.not(Extended, { child, number }), r.eq(child, 2)]))
+			.where(Logic.or([r.not(Extended, { child, number }), Logic.eq(child, 2)]))
 			.find({ child, number })
 	})
 	/** The sittings not stretched: the existence's negation as a filter. */

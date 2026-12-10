@@ -18,6 +18,7 @@ import { Array as Arr } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { natural, bool, int4 } from "#compiler/public/fields.ts"
 import {
 	contained,
@@ -267,26 +268,26 @@ type OwnerRow = RowScalars<typeof Owner>
 const codeCompared = (i: ItemRow, c: Comparison) => {
 	switch (c.op) {
 		case "gt":
-			return i.gt(i.code, c.value)
+			return Logic.gt(i.code, c.value)
 		case "ge":
-			return i.ge(i.code, c.value)
+			return Logic.ge(i.code, c.value)
 		case "lt":
-			return i.lt(i.code, c.value)
+			return Logic.lt(i.code, c.value)
 		case "le":
-			return i.le(i.code, c.value)
+			return Logic.le(i.code, c.value)
 	}
 }
 
 const rankCompared = (o: OwnerRow, c: Comparison) => {
 	switch (c.op) {
 		case "gt":
-			return o.gt(o.rank, c.value)
+			return Logic.gt(o.rank, c.value)
 		case "ge":
-			return o.ge(o.rank, c.value)
+			return Logic.ge(o.rank, c.value)
 		case "lt":
-			return o.lt(o.rank, c.value)
+			return Logic.lt(o.rank, c.value)
 		case "le":
-			return o.le(o.rank, c.value)
+			return Logic.le(o.rank, c.value)
 	}
 }
 
@@ -294,7 +295,7 @@ const itemsWhere = (phi: ItemPhi): Selection<typeof Item> => {
 	switch (phi.kind) {
 		case "a boolean field": {
 			const { live } = phi
-			return select(Item, (i) => (live ? i.live : i.not(i.live)))
+			return select(Item, (i) => (live ? i.live : Logic.not(i.live)))
 		}
 		case "a comparison": {
 			const { code } = phi
@@ -302,7 +303,9 @@ const itemsWhere = (phi: ItemPhi): Selection<typeof Item> => {
 		}
 		case "a conjunction": {
 			const { live, code } = phi
-			return select(Item, (i) => i.and([live ? i.live : i.not(i.live), codeCompared(i, code)]))
+			return select(Item, (i) =>
+				Logic.and([live ? i.live : Logic.not(i.live), codeCompared(i, code)])
+			)
 		}
 	}
 }
@@ -315,14 +318,14 @@ const ownersWhere = (phi: OwnerPhi): Selection<typeof Owner> => {
 		}
 		case "a range": {
 			const { low, width } = phi
-			return select(Owner, (o) => o.and([o.gt(o.rank, low), o.lt(o.rank, low + width)]))
+			return select(Owner, (o) => Logic.and([Logic.gt(o.rank, low), Logic.lt(o.rank, low + width)]))
 		}
 	}
 }
 
 /** Owner's facts of one live. */
 const ownersLive = (live: boolean): Selection<typeof Owner> =>
-	select(Owner, (o) => (live ? o.live : o.not(o.live)))
+	select(Owner, (o) => (live ? o.live : Logic.not(o.live)))
 
 /** An Item side's source: the relation, or its selection. */
 const itemSource = (s: ItemSelection): typeof Item | Selection<typeof Item> =>

@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { bytea, int8, vector } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/changeset/value.ts"
 
@@ -45,7 +45,7 @@ const fromRows = query(Sealed).rule((r) => {
 const fromParam = query(Sealed).rule((r) => {
 	const rows = r.relation("rs", { k: int8 })
 	const { k } = v(rows, "row")
-	return r.match(rows, { k }).find({ k, e: r.param("p", vector(2)) })
+	return r.match(rows, { k }).find({ k, e: param("p", vector(2)) })
 })
 
 /** The field of T a buffer is a value of. */

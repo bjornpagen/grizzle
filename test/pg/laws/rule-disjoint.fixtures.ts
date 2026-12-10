@@ -3,6 +3,7 @@
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -46,7 +47,7 @@ const Disjoint = (() => {
 		[Joined],
 		[
 			contained(on(Joined, "package", "x"), on(S, "package", "x")),
-			check("Small", Joined, (j) => j.le(j.x, 99))
+			check("Small", Joined, (j) => Logic.le(j.x, 99))
 		]
 	)
 })()

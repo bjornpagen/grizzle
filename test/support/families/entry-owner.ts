@@ -16,6 +16,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
@@ -158,11 +159,11 @@ const entryOf = (built: Shop, holds: Holds, filter: Filter) =>
 		})
 		const filtered =
 			filter === "label"
-				? matched.where(r.ne(s["label"], "zz"))
+				? matched.where(logicValue.ne(s["label"], "zz"))
 				: filter === "count read"
-					? matched.where(r.ge(s["items"], 1n))
+					? matched.where(logicValue.ge(s["items"], 1n))
 					: filter === "end read"
-						? matched.where(r.ge(s["stock"], 0n))
+						? matched.where(logicValue.ge(s["stock"], 0n))
 						: matched
 		return filtered.find({
 			id: s["id"],

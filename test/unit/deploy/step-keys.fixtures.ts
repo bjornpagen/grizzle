@@ -18,6 +18,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { InstalledIndex } from "#compiler/physical/indexes/coverage.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -91,7 +92,12 @@ const secondOf = (reads: Column): DeploySubject => {
 				return r.match(X, { doc, at, p }).match(S, { ref: p, a }).find({ doc, at, a })
 			})
 		)
-		return schema.extend([base], "step_keys_1", [D], [check("Positive", D, (d) => d.ge(d.at, 0))])
+		return schema.extend(
+			[base],
+			"step_keys_1",
+			[D],
+			[check("Positive", D, (d) => Logic.ge(d.at, 0))]
+		)
 	}
 	const D = derived(
 		"D",
@@ -101,7 +107,7 @@ const secondOf = (reads: Column): DeploySubject => {
 			return r.match(X, { doc, at, p }).match(S, { ref: p, b }).find({ doc, at, b })
 		})
 	)
-	return schema.extend([base], "step_keys_1", [D], [check("Positive", D, (d) => d.ge(d.at, 0))])
+	return schema.extend([base], "step_keys_1", [D], [check("Positive", D, (d) => Logic.ge(d.at, 0))])
 }
 
 /** An item of advice text over no parenthesized group, `<TAG>(<targets>)`, a scan's among them, as sql/advice.ts
@@ -145,7 +151,7 @@ const convertingVersion = (a: typeof int4 | typeof int8, reads: Column): DeployS
 			[closedBase],
 			"step_keys_1",
 			[D],
-			[check("Positive", D, (d) => d.ge(d.at, 0))]
+			[check("Positive", D, (d) => Logic.ge(d.at, 0))]
 		)
 	}
 	const D = derived(
@@ -160,7 +166,7 @@ const convertingVersion = (a: typeof int4 | typeof int8, reads: Column): DeployS
 		[closedBase],
 		"step_keys_1",
 		[D],
-		[check("Positive", D, (d) => d.ge(d.at, 0))]
+		[check("Positive", D, (d) => Logic.ge(d.at, 0))]
 	)
 }
 

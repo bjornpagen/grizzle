@@ -16,6 +16,7 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { dataStepBracket } from "#compiler/physical/ddl/immutable.ts"
 import { natural, bool, int4, int8 } from "#compiler/public/fields.ts"
 import type { AnyRelation } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -457,7 +458,10 @@ const schemaOf = (c: DeltaCase, name: string) => {
 						.match(first, { child, stage, k: one["k"], at: one["at"] })
 						.match(second, { child, stage, k: two["k"], at: two["at"] })
 						.where(
-							r.eq(computeCore.base(two["k"]), computeCore.add(computeCore.base(one["k"]), 1n))
+							logicValue.eq(
+								computeCore.base(two["k"]),
+								computeCore.add(computeCore.base(one["k"]), 1n)
+							)
 						)
 						.find(pair(two["at"]))
 				case "sitting":
@@ -469,7 +473,7 @@ const schemaOf = (c: DeltaCase, name: string) => {
 					return r
 						.match(first, { child, stage, at: one["at"] })
 						.match(second, { child, stage, at: two["at"] })
-						.where(r.lt(one["at"], two["at"]))
+						.where(logicValue.lt(one["at"], two["at"]))
 						.find(pair(two["at"]))
 			}
 		}

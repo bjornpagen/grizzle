@@ -94,7 +94,7 @@ const NaturalIssued = relation(
 )
 const NaturalNumber = relation("NaturalNumber", { test: int4, number: natural }, ["test"])
 const naturalHeld = select(NaturalIssued, (i) =>
-	i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")])
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
 )
 
 const SmallSeries = relation(
@@ -108,7 +108,9 @@ const SmallIssued = relation(
 	["series", "number"]
 )
 const SmallNumber = relation("SmallNumber", { test: int4, number: Small }, ["test"])
-const smallHeld = select(SmallIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
+const smallHeld = select(SmallIssued, (i) =>
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
+)
 
 const WholeSeries = relation(
 	"WholeSeries",
@@ -121,7 +123,9 @@ const WholeIssued = relation(
 	["series", "number"]
 )
 const WholeNumber = relation("WholeNumber", { test: int4, number: Whole }, ["test"])
-const wholeHeld = select(WholeIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
+const wholeHeld = select(WholeIssued, (i) =>
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
+)
 
 const BigSeries = relation("BigSeries", { series: closedId(Series), issued: drawn(Big, bigKey) }, [
 	"series"
@@ -132,7 +136,9 @@ const BigIssued = relation(
 	["series", "number"]
 )
 const BigNumber = relation("BigNumber", { test: int4, number: Big }, ["test"])
-const bigHeld = select(BigIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
+const bigHeld = select(BigIssued, (i) =>
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
+)
 
 const WideSeries = relation(
 	"WideSeries",
@@ -145,7 +151,9 @@ const WideIssued = relation(
 	["series", "number"]
 )
 const WideNumber = relation("WideNumber", { test: int4, number: Wide }, ["test"])
-const wideHeld = select(WideIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
+const wideHeld = select(WideIssued, (i) =>
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
+)
 
 const TallSeries = relation(
 	"TallSeries",
@@ -158,7 +166,9 @@ const TallIssued = relation(
 	["series", "number"]
 )
 const TallNumber = relation("TallNumber", { test: int4, number: Tall }, ["test"])
-const tallHeld = select(TallIssued, (i) => i.and([i.eq(i.series, "test"), i.eq(i.issue, "held")]))
+const tallHeld = select(TallIssued, (i) =>
+	Logic.and([Logic.eq(i.series, "test"), Logic.eq(i.issue, "held")])
+)
 
 /**
  * A family over the carrier-bounded domain whose members a put moves between groups: each member keyed by its own

@@ -165,7 +165,7 @@ ${indent}return schema.extend([${below}], "L${k}", [${Arr.join(own, ", ")}], [${
 		case "derived relation and check":
 			return `${relationsOf(k, shape.relations, indent)}
 ${derivedOf(k, below, indent)}
-${indent}return schema.extend([${below}], "L${k}", [${Arr.join([...own, `D${k}`], ", ")}], [${contained}, check("D${k}_n", D${k}, (x) => x.ge(x.n, 0n))])`
+${indent}return schema.extend([${below}], "L${k}", [${Arr.join([...own, `D${k}`], ", ")}], [${contained}, check("D${k}_n", D${k}, (x) => Logic.ge(x.n, 0n))])`
 	}
 }
 

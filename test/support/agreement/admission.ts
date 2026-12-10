@@ -7,10 +7,14 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { compilePageOf } from "#compiler/lower/shapes/page/compile.ts"
 import { type QueryTemplate } from "#compiler/program/compile.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Numeric, Money, Vector, int4 } from "#compiler/public/fields.ts"
+import { param } from "#compiler/public/query.ts"
 import { schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { paramTerm } from "#compiler/query/build/terms.ts"
 import { computeCore, handleTerm } from "#compiler/scalar/compute/builders.ts"
 import { check } from "#compiler/schema/api.ts"
@@ -211,7 +215,7 @@ const madeOf = (c: Constant): string => {
 	const mint = columnMints[c.column]
 	return mint === undefined ||
 		Str.startsWith("Type.literal(")(c.source) ||
-		Str.startsWith("r.param(")(c.source)
+		Str.startsWith("param(")(c.source)
 		? c.source
 		: `${mint}(${c.source})`
 }
@@ -226,9 +230,8 @@ const hostParam: {
 
 /** A parameter of the descriptor of Cell's column `descriptor`, named for it, meeting the column `column`. */
 const parameterOf = (descriptor: Column, column: Column): Constant => ({
-	source: `r.param("k_${descriptor}", Cell.fields.${descriptor})`,
-	value: () =>
-		hostParam.term(`k_${descriptor}`, Cell.fields[descriptor], `r.param(k_${descriptor})`),
+	source: `param("k_${descriptor}", Cell.fields.${descriptor})`,
+	value: () => hostParam.term(`k_${descriptor}`, Cell.fields[descriptor], `param(k_${descriptor})`),
 	column
 })
 
@@ -715,7 +718,7 @@ const statementOf = (
 		case "selfJoinOperand":
 			return {
 				lines: [
-					`export const ${name} = query(Agree).rule((r) => { const cell = v(Cell, "cell"); const peer = v(Cell, "peer"); return r.match(Cell, { id: cell.id }).match(Cell, { id: peer.id, ${col}: peer.${col} }).where(r.eq(peer.${col}, ${c.source})).find({ cell: cell.id, peer: peer.id }) })`
+					`export const ${name} = query(Agree).rule((r) => { const cell = v(Cell, "cell"); const peer = v(Cell, "peer"); return r.match(Cell, { id: cell.id }).match(Cell, { id: peer.id, ${col}: peer.${col} }).where(Logic.eq(peer.${col}, ${c.source})).find({ cell: cell.id, peer: peer.id }) })`
 				],
 				verdict: compiles(
 					() =>
@@ -725,7 +728,7 @@ const statementOf = (
 							return r
 								.match(Cell, { id: cell["id"] })
 								.match(Cell, { id: peer["id"], [col]: peer[col] })
-								.where(r.eq(peer[col], c.value()))
+								.where(logicValue.eq(peer[col], c.value()))
 								.find({ cell: cell["id"], peer: peer["id"] })
 						}),
 					"rows"
@@ -734,7 +737,7 @@ const statementOf = (
 		case "secondOperand":
 			return {
 				lines: [
-					`export const ${name} = query(Agree).rule((r) => { ${matched}.where(r.eq(x, ${c.source})).find({ id }) })`
+					`export const ${name} = query(Agree).rule((r) => { ${matched}.where(Logic.eq(x, ${c.source})).find({ id }) })`
 				],
 				verdict: compiles(
 					() =>
@@ -742,7 +745,7 @@ const statementOf = (
 							const vars = varsOver(Cell, "cell")
 							return r
 								.match(Cell, { id: vars["id"], [col]: vars[col] })
-								.where(r.eq(vars[col], c.value()))
+								.where(logicValue.eq(vars[col], c.value()))
 								.find({ id: vars["id"] })
 						}),
 					"rows"
@@ -751,7 +754,7 @@ const statementOf = (
 		case "firstOperand":
 			return {
 				lines: [
-					`export const ${name} = query(Agree).rule((r) => { ${matched}.where(r.eq(${c.source}, x)).find({ id }) })`
+					`export const ${name} = query(Agree).rule((r) => { ${matched}.where(Logic.eq(${c.source}, x)).find({ id }) })`
 				],
 				verdict: compiles(
 					() =>
@@ -759,7 +762,7 @@ const statementOf = (
 							const vars = varsOver(Cell, "cell")
 							return r
 								.match(Cell, { id: vars["id"], [col]: vars[col] })
-								.where(r.eq(c.value(), vars[col]))
+								.where(logicValue.eq(c.value(), vars[col]))
 								.find({ id: vars["id"] })
 						}),
 					"rows"
@@ -777,16 +780,16 @@ const statementOf = (
 			}
 		case "condThen":
 			return {
-				lines: [plain(`Logic.cond(r.eq(id, r.param("w", Cell.fields.id)), ${c.source}, x)`)],
-				verdict: rows((r, x, id) =>
-					computeCore.cond(r.eq(id, r.param("w", Cell.fields.id)), c.value(), x)
+				lines: [plain(`Logic.cond(Logic.eq(id, param("w", Cell.fields.id)), ${c.source}, x)`)],
+				verdict: rows((_r, x, id) =>
+					computeCore.cond(logicValue.eq(id, param("w", Cell.fields.id)), c.value(), x)
 				)
 			}
 		case "condElse":
 			return {
-				lines: [plain(`Logic.cond(r.eq(id, r.param("w", Cell.fields.id)), x, ${madeOf(c)})`)],
-				verdict: rows((r, x, id) =>
-					computeCore.cond(r.eq(id, r.param("w", Cell.fields.id)), x, c.value())
+				lines: [plain(`Logic.cond(Logic.eq(id, param("w", Cell.fields.id)), x, ${madeOf(c)})`)],
+				verdict: rows((_r, x, id) =>
+					computeCore.cond(logicValue.eq(id, param("w", Cell.fields.id)), x, c.value())
 				)
 			}
 		case "head":
@@ -878,7 +881,7 @@ const statementOf = (
 		case "checkRow":
 			return {
 				lines: [
-					`export const ${name} = check(${jsonText(name)}, Cell, (p) => p.eq(p.${col}, ${c.source}))`
+					`export const ${name} = check(${jsonText(name)}, Cell, (p) => Logic.eq(p.${col}, ${c.source}))`
 				],
 				verdict: () =>
 					Result.flatMap(
@@ -911,12 +914,12 @@ const statementOf = (
 				queryOver(Agree).rule((r: RuleValue) => {
 					const vars = varsOver(Cell, "cell")
 					return r
-						.match(Cell, { id: vars["id"], [col]: r.param("p", Cell.fields[col]) })
+						.match(Cell, { id: vars["id"], [col]: paramValue("p", Cell.fields[col]) })
 						.find({ id: vars["id"] })
 				})
 			return {
 				lines: [
-					`const q${i} = query(Agree).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, ${col}: r.param("p", Cell.fields.${col}) }).find({ id }) })`,
+					`const q${i} = query(Agree).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, ${col}: param("p", Cell.fields.${col}) }).find({ id }) })`,
 					`export const ${name} = query(Agree).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id }).match(q${i}.bind({ p: ${c.source} }), { id }).find({ id }) })`
 				],
 				verdict: compiles(() => {
@@ -1051,7 +1054,7 @@ const valued: ReadonlyArray<ConstantKind> = [
  * The kinds a position draws: every kind, but where a flagged arm holds the constant none refused where it stands, a
  * handle off its roster, which its roster refuses whatever union it is in; where a head holds the constant only those a head holds, where the
  * verdict turns on two constants being one value only those whose value the types carry (see the header), in a
- * check's predicate, which is no rule's and so has no r.param to declare one, no parameter, and at a discriminant,
+ * check's predicate, which declares no parameter, and at a discriminant,
  * whose two arms hold two constants of one kind, no parameter: two drawn parameters are of two descriptors, so their
  * arms would differ in type, the union's own refusal.
  */
@@ -1487,13 +1490,13 @@ const matchedOf = (
 			}
 		case "bound":
 			return {
-				source: `query(${over.source}).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, integer: r.param("p", Cell.fields.integer) }).find({ id }) }).bind({ p: 1 })`,
+				source: `query(${over.source}).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, integer: param("p", Cell.fields.integer) }).find({ id }) }).bind({ p: 1 })`,
 				value: () =>
 					queryOver(over.value)
 						.rule((r: RuleValue) => {
 							const vars = varsOver(Cell, "cell")
 							return r
-								.match(Cell, { id: vars["id"], integer: r.param("p", Cell.fields.integer) })
+								.match(Cell, { id: vars["id"], integer: param("p", Cell.fields.integer) })
 								.find({ id: vars["id"] })
 						})
 						.bind({ p: 1 })
@@ -1620,7 +1623,7 @@ const idsWriteAbove: IdsWrite = { name: "idsWriteAbove", over: aboveOver }
 
 /** An IdsWrite's statement in the program. */
 const idsWriteSource = (w: IdsWrite): string =>
-	`export const ${w.name} = ChangeSet.empty(${w.over.source}).delete(Note, query(${w.over.source}).rule((r) => { const ids = r.relation("ids", { id: Id }); const { id } = v(ids, "ids"); const { k } = v(Note, "note"); return r.match(ids, { id }).match(Note, { item: id, k }).where(r.eq(k, r.param("p", Cell.fields.integer))).find({ item: id, k }) }))`
+	`export const ${w.name} = ChangeSet.empty(${w.over.source}).delete(Note, query(${w.over.source}).rule((r) => { const ids = r.relation("ids", { id: Id }); const { id } = v(ids, "ids"); const { k } = v(Note, "note"); return r.match(ids, { id }).match(Note, { item: id, k }).where(Logic.eq(k, param("p", Cell.fields.integer))).find({ item: id, k }) }))`
 
 /** An IdsWrite's value, as its statement builds it. */
 const idsWriteValue = (w: IdsWrite): ChangeSetValue =>
@@ -1633,7 +1636,7 @@ const idsWriteValue = (w: IdsWrite): ChangeSetValue =>
 			return r
 				.match(ids, { id: i["id"] })
 				.match(Note, { item: i["id"], k: note["k"] })
-				.where(r.eq(note["k"], r.param("p", Cell.fields.integer)))
+				.where(logicValue.eq(note["k"], param("p", Cell.fields.integer)))
 				.find({ item: i["id"], k: note["k"] })
 		})
 	)
@@ -1658,12 +1661,12 @@ const ownParamIds = (
 	field: "integer" | "text",
 	name: "p" | "q"
 ): { readonly source: string; readonly value: () => QueryValue } => ({
-	source: `query(${over.source}).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, ${field}: r.param("${name}", Cell.fields.${field}) }).find({ id }) })`,
+	source: `query(${over.source}).rule((r) => { const { id } = v(Cell, "cell"); return r.match(Cell, { id, ${field}: param("${name}", Cell.fields.${field}) }).find({ id }) })`,
 	value: () =>
 		queryOver(over.value).rule((r: RuleValue) => {
 			const vars = varsOver(Cell, "cell")
 			return r
-				.match(Cell, { id: vars["id"], [field]: r.param(name, Cell.fields[field]) })
+				.match(Cell, { id: vars["id"], [field]: paramValue(name, Cell.fields[field]) })
 				.find({ id: vars["id"] })
 		})
 })
@@ -1811,7 +1814,7 @@ type ScopeAxis = "level" | "binding" | "write" | "negation"
  * conjunction of one, in a disjunction, the rule's or Logic's, in a conjunction inside a disjunction, under Logic.not,
  * as a conditional's test, in the array a disjunction's list spreads, the rule's or Logic's, and in a conjunction beside
  * a disjunction whose list a spread array leads, the rule's or Logic's, qti-pie's E1_derived check (its pantry's
- * overlay-queries/expression.ts at 3ab19845, `p.or([...rootLanguages.map(…), p.and(…), p.and(…)])`), Logic's spread
+ * overlay-queries/expression.ts at 3ab19845, `Logic.or([...rootLanguages.map(…), Logic.and(…), Logic.and(…)])`), Logic's spread
  * holding a parameter.
  */
 const negationPlaces = [
@@ -1844,33 +1847,34 @@ const negationAt = (
 			return { source: "r.not(Note, { item: id })", value: (r, id) => negation(r, id) }
 		case "conjunction":
 			return {
-				source: "r.and([r.not(Note, { item: id }), r.eq(n, 1)])",
-				value: (r, id, n) => r.and([negation(r, id), r.eq(n, 1)])
+				source: "Logic.and([r.not(Note, { item: id }), Logic.eq(n, 1)])",
+				value: (r, id, n) => logicValue.and([negation(r, id), logicValue.eq(n, 1)])
 			}
 		case "nestedConjunction":
 			return {
-				source: "r.and([r.and([r.not(Note, { item: id })]), r.eq(n, 1)])",
-				value: (r, id, n) => r.and([r.and([negation(r, id)]), r.eq(n, 1)])
+				source: "Logic.and([Logic.and([r.not(Note, { item: id })]), Logic.eq(n, 1)])",
+				value: (r, id, n) =>
+					logicValue.and([logicValue.and([negation(r, id)]), logicValue.eq(n, 1)])
 			}
 		case "disjunction":
 			return {
-				source: "r.or([r.not(Note, { item: id }), r.eq(n, 1)])",
-				value: (r, id, n) => r.or([negation(r, id), r.eq(n, 1)])
+				source: "Logic.or([r.not(Note, { item: id }), Logic.eq(n, 1)])",
+				value: (r, id, n) => logicValue.or([negation(r, id), logicValue.eq(n, 1)])
 			}
 		case "conjunctionInDisjunction":
 			return {
-				source: "r.or([r.and([r.not(Note, { item: id })]), r.eq(n, 1)])",
-				value: (r, id, n) => r.or([r.and([negation(r, id)]), r.eq(n, 1)])
+				source: "Logic.or([Logic.and([r.not(Note, { item: id })]), Logic.eq(n, 1)])",
+				value: (r, id, n) => logicValue.or([logicValue.and([negation(r, id)]), logicValue.eq(n, 1)])
 			}
 		case "computeConjunction":
 			return {
-				source: "Logic.and([r.not(Note, { item: id }), r.eq(n, 1)])",
-				value: (r, id, n) => computeCore.and([negation(r, id), r.eq(n, 1)])
+				source: "Logic.and([r.not(Note, { item: id }), Logic.eq(n, 1)])",
+				value: (r, id, n) => computeCore.and([negation(r, id), logicValue.eq(n, 1)])
 			}
 		case "computeDisjunction":
 			return {
-				source: "Logic.or([r.not(Note, { item: id }), r.eq(n, 1)])",
-				value: (r, id, n) => computeCore.or([negation(r, id), r.eq(n, 1)])
+				source: "Logic.or([r.not(Note, { item: id }), Logic.eq(n, 1)])",
+				value: (r, id, n) => computeCore.or([negation(r, id), logicValue.eq(n, 1)])
 			}
 		case "computeNegation":
 			return {
@@ -1879,44 +1883,46 @@ const negationAt = (
 			}
 		case "conditionalTest":
 			return {
-				source: "r.eq(Logic.cond(r.not(Note, { item: id }), n, 0), 1)",
-				value: (r, id, n) => r.eq(computeCore.cond(negation(r, id), n, 0), 1)
+				source: "Logic.eq(Logic.cond(r.not(Note, { item: id }), n, 0), 1)",
+				value: (r, id, n) => logicValue.eq(computeCore.cond(negation(r, id), n, 0), 1)
 			}
 		case "spreadInDisjunction":
 			return {
-				source: "r.or([...[id].map((i) => r.not(Note, { item: i })), r.eq(n, 1)])",
-				value: (r, id, n) => r.or([...Arr.map([id], (i) => negation(r, i)), r.eq(n, 1)])
+				source: "Logic.or([...[id].map((i) => r.not(Note, { item: i })), Logic.eq(n, 1)])",
+				value: (r, id, n) =>
+					logicValue.or([...Arr.map([id], (i) => negation(r, i)), logicValue.eq(n, 1)])
 			}
 		case "spreadInComputeDisjunction":
 			return {
-				source: "Logic.or([...[id].map((i) => r.not(Note, { item: i })), r.eq(n, 1)])",
-				value: (r, id, n) => computeCore.or([...Arr.map([id], (i) => negation(r, i)), r.eq(n, 1)])
+				source: "Logic.or([...[id].map((i) => r.not(Note, { item: i })), Logic.eq(n, 1)])",
+				value: (r, id, n) =>
+					computeCore.or([...Arr.map([id], (i) => negation(r, i)), logicValue.eq(n, 1)])
 			}
 		case "besideSpreadLedDisjunction":
 			return {
 				source:
-					"r.and([r.not(Note, { item: id }), r.or([...[1, 2].map((k) => r.eq(n, k)), r.and([r.eq(n, 3), r.eq(n, 4)]), r.and([r.eq(n, 5), r.eq(n, 6)])])])",
+					"Logic.and([r.not(Note, { item: id }), Logic.or([...[1, 2].map((k) => Logic.eq(n, k)), Logic.and([Logic.eq(n, 3), Logic.eq(n, 4)]), Logic.and([Logic.eq(n, 5), Logic.eq(n, 6)])])])",
 				value: (r, id, n) =>
-					r.and([
+					Logic.and([
 						negation(r, id),
-						r.or([
-							...Arr.map([1, 2], (k) => r.eq(n, k)),
-							r.and([r.eq(n, 3), r.eq(n, 4)]),
-							r.and([r.eq(n, 5), r.eq(n, 6)])
+						Logic.or([
+							...Arr.map([1, 2], (k) => logicValue.eq(n, k)),
+							logicValue.and([logicValue.eq(n, 3), logicValue.eq(n, 4)]),
+							logicValue.and([logicValue.eq(n, 5), logicValue.eq(n, 6)])
 						])
 					])
 			}
 		case "besideSpreadLedComputeDisjunction":
 			return {
 				source:
-					'r.and([r.not(Note, { item: id }), Logic.or([...[r.param("p", Item.fields.n)].map((p) => r.eq(n, p)), Logic.and([r.eq(n, 3), r.eq(n, 4)]), Logic.and([r.eq(n, 5), r.eq(n, 6)])])])',
+					'Logic.and([r.not(Note, { item: id }), Logic.or([...[param("p", Item.fields.n)].map((p) => Logic.eq(n, p)), Logic.and([Logic.eq(n, 3), Logic.eq(n, 4)]), Logic.and([Logic.eq(n, 5), Logic.eq(n, 6)])])])',
 				value: (r, id, n) =>
-					r.and([
+					Logic.and([
 						negation(r, id),
 						computeCore.or([
-							...Arr.map([r.param("p", Item.fields.n)], (p) => r.eq(n, p)),
-							computeCore.and([r.eq(n, 3), r.eq(n, 4)]),
-							computeCore.and([r.eq(n, 5), r.eq(n, 6)])
+							...Arr.map([param("p", Item.fields.n)], (p) => logicValue.eq(n, p)),
+							computeCore.and([logicValue.eq(n, 3), logicValue.eq(n, 4)]),
+							computeCore.and([logicValue.eq(n, 5), logicValue.eq(n, 6)])
 						])
 					])
 			}

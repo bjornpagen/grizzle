@@ -30,7 +30,7 @@ import {
 import { Db } from "#adapter/public/db.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Text, Type } from "#compiler/public/compute.ts"
+import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { query, v as variable } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -228,7 +228,7 @@ const foldWorld = (name: string) => {
 			return r
 				.match(Attr, { at, lexical })
 				.match(Tag, { at, tag })
-				.where(r.eq(Text.lowerAscii(lexical), tag))
+				.where(Logic.eq(Text.lowerAscii(lexical), tag))
 				.find({ at })
 		})
 	)

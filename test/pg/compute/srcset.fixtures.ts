@@ -9,7 +9,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { regexField } from "#compiler/text/field.ts"
@@ -114,12 +114,12 @@ const programs = Object.freeze({
 			.find({ id })
 	}),
 	param: query(Srcsets).rule((r) => {
-		const split = r.srcset(r.param("text", Drawn))
+		const split = r.srcset(queryParam("text", Drawn))
 		const { at, lead, url, descriptor } = v(split, "c")
 		return r.match(split, { at, lead, url, descriptor }).find({ at, lead, url, descriptor })
 	}),
 	paramTrail: query(Srcsets).rule((r) => {
-		const after = r.srcsetTrail(r.param("text", Drawn))
+		const after = r.srcsetTrail(queryParam("text", Drawn))
 		const { trail } = v(after, "t")
 		return r.match(after, { trail }).find({ trail })
 	})

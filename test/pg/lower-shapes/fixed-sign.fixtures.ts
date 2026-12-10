@@ -4,9 +4,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { Num } from "#compiler/public/compute.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { float8, int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -25,7 +25,7 @@ const readingsAt = query(Signs).rule((r) => {
 	const { k, x } = v(Reading, "reading")
 	return r
 		.match(Reading, { k, x })
-		.where(r.eq(x, r.param("value", float8)))
+		.where(Logic.eq(x, param("value", float8)))
 		.find({ k, x })
 })
 
@@ -40,7 +40,7 @@ const signedRead = query(Signs).rule((r) => {
 	return r
 		.match(Probe, { j, y })
 		.match(readingsAt.bind({ value: y }), { k, x })
-		.where(r.lt(Num.floatBits(x), 0n))
+		.where(Logic.lt(Num.floatBits(x), 0n))
 		.find({ j, k, x })
 })
 

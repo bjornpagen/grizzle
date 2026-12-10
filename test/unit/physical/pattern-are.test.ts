@@ -371,7 +371,7 @@ const misplacedSchema = (kind: Misplaced) => {
 	)
 	const lexical =
 		kind === "a text payload no pattern reads"
-			? check("Lexical", Value, (v) => v.eq(v.lexical, Pattern.at("pattern", v.domain)))
+			? check("Lexical", Value, (v) => Logic.eq(v.lexical, Pattern.at("pattern", v.domain)))
 			: check("Lexical", Value, (v) => Text.matches(v.lexical, Pattern.at("pattern", v.domain)))
 	return schema("Misplaced", [Domain, Pattern, Value], [lexical])
 }

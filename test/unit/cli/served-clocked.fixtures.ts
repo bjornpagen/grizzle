@@ -11,9 +11,9 @@ import { isRecord } from "#compiler/core/record.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { clockedMember, workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Num, Type } from "#compiler/public/compute.ts"
+import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param as queryParam, query, v } from "#compiler/public/query.ts"
 import {
 	contained,
 	login,
@@ -66,10 +66,10 @@ const changes = {
 		Claim,
 		query(Box).rule((r) =>
 			r.find({
-				step: r.param("step", int4),
-				attempt: r.param("attempt", int4),
-				at: r.param("now", Instant),
-				ttl: r.param("ttl", int8)
+				step: queryParam("step", int4),
+				attempt: queryParam("attempt", int4),
+				at: queryParam("now", Instant),
+				ttl: queryParam("ttl", int8)
 			})
 		)
 	),
@@ -81,19 +81,19 @@ const changes = {
 			return r
 				.match(Claim, { step, attempt, at, ttl })
 				.where(
-					r.and([
-						r.eq(step, r.param("step", int4)),
-						r.eq(attempt, r.param("attempt", int4)),
-						r.lt(Num.add(Type.base(at), ttl), Type.base(r.param("now", Instant)))
+					Logic.and([
+						Logic.eq(step, queryParam("step", int4)),
+						Logic.eq(attempt, queryParam("attempt", int4)),
+						Logic.lt(Num.add(Type.base(at), ttl), Type.base(queryParam("now", Instant)))
 					])
 				)
-				.find({ step, attempt: r.param("next", int4), at: r.param("now", Instant), ttl })
+				.find({ step, attempt: queryParam("next", int4), at: queryParam("now", Instant), ttl })
 		})
 	),
 	/** A stamp keyed by its instant: a key one of whose fields is `now`. */
 	stamp: ChangeSet.empty(Box).insert(
 		Stamp,
-		query(Box).rule((r) => r.find({ key: r.param("key", int4), at: r.param("now", Instant) }))
+		query(Box).rule((r) => r.find({ key: queryParam("key", int4), at: queryParam("now", Instant) }))
 	),
 	/**
 	 * A wanted row from the stamp at its key and instant: a point read of Stamp at its whole key, which `now` binds one
@@ -105,7 +105,12 @@ const changes = {
 			const { key, at } = v(Stamp, "stamp")
 			return r
 				.match(Stamp, { key, at })
-				.where(r.and([r.eq(key, r.param("key", int4)), r.eq(at, r.param("now", Instant))]))
+				.where(
+					Logic.and([
+						Logic.eq(key, queryParam("key", int4)),
+						Logic.eq(at, queryParam("now", Instant))
+					])
+				)
 				.find({ key, due: at })
 		})
 	),
@@ -116,8 +121,8 @@ const changes = {
 			const { key, due } = v(Wanted, "wanted")
 			return r
 				.match(Wanted, { key, due })
-				.where(r.le(due, r.param("now", Instant)))
-				.find({ key, at: r.param("now", Instant) })
+				.where(Logic.le(due, queryParam("now", Instant)))
+				.find({ key, at: queryParam("now", Instant) })
 		})
 	)
 } as const
@@ -128,7 +133,7 @@ const reads = {
 		const { key, due } = v(Wanted, "wanted")
 		return r
 			.match(Wanted, { key, due })
-			.where(r.le(due, r.param("now", Instant)))
+			.where(Logic.le(due, queryParam("now", Instant)))
 			.find({ key, due })
 	}),
 	wanted: query(Box).rule((r) => {

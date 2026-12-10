@@ -11,7 +11,7 @@ import {
 import { Array as Arr, Record as Rec } from "effect"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
@@ -239,7 +239,7 @@ export const levelsFor = (n: number) => {
 			return query(levels[a.over])
 				.rule((r) => {
 					const { pos } = v(Item, "line")
-					return r.match(Item, { item: r.param("item", int4), pos }).find({ pos })
+					return r.match(Item, { item: param("item", int4), pos }).find({ pos })
 				})
 				.bind({ item: 1 })
 		}

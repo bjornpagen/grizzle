@@ -13,7 +13,7 @@ import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, schema, unit, wholeEntriesOf } from "#compiler/public/schema.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { defineConfig } from "#index.ts"
@@ -100,9 +100,7 @@ const worldOf = (drawn: Drawn) => {
 				Note,
 				query(writer).rule((r) => {
 					const { k } = v(Note, "note")
-					return r
-						.match(Note, { doc: r.param("from", int4), k })
-						.find({ doc: r.param("to", int4), k })
+					return r.match(Note, { doc: param("from", int4), k }).find({ doc: param("to", int4), k })
 				})
 			)
 			return {

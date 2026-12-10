@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { type Fixture, fill, settle } from "#bench/query/support/kit.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { float8, int4, int8, numeric } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import type { Substrate } from "#test/support/substrate/substrate.ts"
@@ -54,7 +54,7 @@ export const runningPerStudent = query(Lab).rule((r) => {
 	return r
 		.match(Sitting, { id, student, day })
 		.match(Sitting, { id: t.id, student, day: t.day, score: t.score })
-		.where(r.or([r.lt(t.day, day), r.and([r.eq(t.day, day), r.le(t.id, id)])]))
+		.where(Logic.or([Logic.lt(t.day, day), Logic.and([Logic.eq(t.day, day), Logic.le(t.id, id)])]))
 		.find({
 			student,
 			id,
@@ -72,7 +72,7 @@ export const ordinalPerStudent = query(Lab).rule((r) => {
 	return r
 		.match(Sitting, { id, student, day })
 		.match(Sitting, { id: t.id, student, day: t.day })
-		.where(r.or([r.lt(t.day, day), r.and([r.eq(t.day, day), r.le(t.id, id)])]))
+		.where(Logic.or([Logic.lt(t.day, day), Logic.and([Logic.eq(t.day, day), Logic.le(t.id, id)])]))
 		.find({ student, id, ordinal: r.count() })
 })
 
@@ -87,8 +87,8 @@ export const runningQualified = query(Lab).rule((r) => {
 		.match(Sitting, { id, student, day })
 		.match(Sitting, { id: t.id, student, day: t.day, score: t.score })
 		.where(
-			r.or([r.lt(t.day, day), r.and([r.eq(t.day, day), r.le(t.id, id)])]),
-			r.gt(t.score, f8(3))
+			Logic.or([Logic.lt(t.day, day), Logic.and([Logic.eq(t.day, day), Logic.le(t.id, id)])]),
+			Logic.gt(t.score, f8(3))
 		)
 		.find({ student, id, top: r.max(t.score) })
 })
@@ -138,7 +138,12 @@ const scoreOrdinals = query(Lab).rule((r) => {
 	return r
 		.match(Sitting, { id, student, score })
 		.match(Sitting, { id: t.id, student, score: t.score })
-		.where(r.or([r.lt(t.score, score), r.and([r.eq(t.score, score), r.le(t.id, id)])]))
+		.where(
+			Logic.or([
+				Logic.lt(t.score, score),
+				Logic.and([Logic.eq(t.score, score), Logic.le(t.id, id)])
+			])
+		)
 		.find({ student, id, score, ord: r.count() })
 })
 
@@ -153,8 +158,8 @@ export const discretePercentiles = query(Lab).rule((r) => {
 		.match(scoreOrdinals, { student, score: half.score, ord: half.ord })
 		.match(scoreOrdinals, { student, score: quarter.score, ord: quarter.ord })
 		.where(
-			r.eq(Type.cast(half.ord, numeric), at(0.5)),
-			r.eq(Type.cast(quarter.ord, numeric), at(0.25))
+			Logic.eq(Type.cast(half.ord, numeric), at(0.5)),
+			Logic.eq(Type.cast(quarter.ord, numeric), at(0.25))
 		)
 		.find({ student, median: half.score, lowerQuartile: quarter.score })
 })
@@ -176,7 +181,12 @@ const roomOrdinals = query(Lab).rule((r) => {
 	return r
 		.match(Sitting, { id, room, score })
 		.match(Sitting, { id: t.id, room, score: t.score })
-		.where(r.or([r.lt(t.score, score), r.and([r.eq(t.score, score), r.le(t.id, id)])]))
+		.where(
+			Logic.or([
+				Logic.lt(t.score, score),
+				Logic.and([Logic.eq(t.score, score), Logic.le(t.id, id)])
+			])
+		)
 		.find({ room, id, score, ord: r.count() })
 })
 
@@ -188,7 +198,7 @@ export const roomPercentile = (p: number) =>
 		return r
 			.match(perRoom, { room, n })
 			.match(roomOrdinals, { room, score: o.score, ord: o.ord })
-			.where(r.eq(Type.cast(o.ord, numeric), at))
+			.where(Logic.eq(Type.cast(o.ord, numeric), at))
 			.find({ room, value: o.score })
 	})
 
@@ -208,8 +218,8 @@ export const continuousMedian = query(Lab).rule((r) => {
 		.match(scoreOrdinals, { student, score: a.score, ord: a.ord })
 		.match(scoreOrdinals, { student, score: b.score, ord: b.ord })
 		.where(
-			r.eq(Type.cast(a.ord, numeric), position("floor")),
-			r.eq(Type.cast(b.ord, numeric), position("ceil"))
+			Logic.eq(Type.cast(a.ord, numeric), position("floor")),
+			Logic.eq(Type.cast(b.ord, numeric), position("ceil"))
 		)
 		.find({
 			student,
@@ -222,7 +232,7 @@ const dayCounts = query(Lab)
 	.rule((r) => {
 		const { id, day } = v(Sitting, "sitting")
 		return r
-			.match(Sitting, { id, student: r.param("student", Sitting.fields.student), day })
+			.match(Sitting, { id, student: param("student", Sitting.fields.student), day })
 			.find({ day, n: r.count() })
 	})
 	.orderBy(["n", "desc"], ["day", "asc"])
@@ -256,14 +266,14 @@ const nextSitting = query(Lab)
 		return r
 			.match(Sitting, {
 				id: n.id,
-				student: r.param("st", Sitting.fields.student),
+				student: param("st", Sitting.fields.student),
 				day: n.day,
 				score: n.score
 			})
 			.where(
-				r.or([
-					r.gt(n.day, r.param("d", int4)),
-					r.and([r.eq(n.day, r.param("d", int4)), r.gt(n.id, r.param("i", int8))])
+				Logic.or([
+					Logic.gt(n.day, param("d", int4)),
+					Logic.and([Logic.eq(n.day, param("d", int4)), Logic.gt(n.id, param("i", int8))])
 				])
 			)
 			.find({ nid: n.id, nday: n.day, nscore: n.score })
@@ -288,11 +298,11 @@ const latestPrice = query(Lab)
 		return r
 			.match(Price, {
 				id: p.id,
-				student: r.param("st", Price.fields.student),
+				student: param("st", Price.fields.student),
 				day: p.day,
 				amount: p.amount
 			})
-			.where(r.le(p.day, r.param("d", int4)))
+			.where(Logic.le(p.day, param("d", int4)))
 			.find({ pid: p.id, pday: p.day, amount: p.amount })
 	})
 	.orderBy(["pday", "desc"], ["pid", "desc"])
@@ -315,11 +325,11 @@ const earliestPrice = query(Lab)
 		return r
 			.match(Price, {
 				id: p.id,
-				student: r.param("st", Price.fields.student),
+				student: param("st", Price.fields.student),
 				day: p.day,
 				amount: p.amount
 			})
-			.where(r.ge(p.day, r.param("d", int4)))
+			.where(Logic.ge(p.day, param("d", int4)))
 			.find({ pid: p.id, pday: p.day, amount: p.amount })
 	})
 	.orderBy(["pday", "asc"], ["pid", "asc"])

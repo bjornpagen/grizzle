@@ -5,7 +5,7 @@ import { String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import {
 	contained,
 	login,
@@ -64,20 +64,18 @@ export const digests = (name: string) => {
 	const mine = writer.relations
 	const add = ChangeSet.empty(writer).insert(
 		mine.R,
-		query(writer).rule((r) => r.find({ b: r.param("b", int4), p: r.param("p", Path) }))
+		query(writer).rule((r) => r.find({ b: param("b", int4), p: param("p", Path) }))
 	)
 	const move = ChangeSet.empty(writer).put(
 		mine.R,
 		query(writer).rule((r) =>
-			r
-				.match(mine.R, { b: r.param("b", int4) })
-				.find({ b: r.param("b", int4), p: r.param("p", Path) })
+			r.match(mine.R, { b: param("b", int4) }).find({ b: param("b", int4), p: param("p", Path) })
 		)
 	)
 	const drop = ChangeSet.empty(writer).delete(
 		mine.T,
 		query(writer).rule((r) =>
-			r.match(mine.T, { x: r.param("x", sha256) }).find({ x: r.param("x", sha256) })
+			r.match(mine.T, { x: param("x", sha256) }).find({ x: param("x", sha256) })
 		)
 	)
 	const gate = ChangeSet.empty(writer).insert(mine.Gate, [])

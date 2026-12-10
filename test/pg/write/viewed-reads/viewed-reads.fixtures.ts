@@ -11,6 +11,7 @@ import {
 	type OpenedDb
 } from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
@@ -46,11 +47,11 @@ type Schema = ReturnType<typeof build>
 const worldOf = (base: Schema) => {
 	const ripe = query(base).rule((r) => {
 		const { id, size } = v(Fruit, "fruit")
-		return r.match(Fruit, { id, size }).where(r.gt(size, 0n)).find({ id, size })
+		return r.match(Fruit, { id, size }).where(Logic.gt(size, 0n)).find({ id, size })
 	})
 	const ripeIds = query(base).rule((r) => {
 		const { id, size } = v(Fruit, "fruit")
-		return r.match(Fruit, { id, size }).where(r.gt(size, 0n)).find({ id })
+		return r.match(Fruit, { id, size }).where(Logic.gt(size, 0n)).find({ id })
 	})
 	const writer = role(
 		base,
@@ -134,7 +135,7 @@ const changeOf = (W: Writer, c: ViewedCase) => {
 		return r
 			.match(picked, { id })
 			.match(W.relations.Fruit, { id, size })
-			.where(r.gt(size, 0n))
+			.where(Logic.gt(size, 0n))
 			.find({ id })
 	})
 	const written = ChangeSet.empty(W)

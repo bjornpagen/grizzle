@@ -51,7 +51,7 @@ export const unitKeySchemaOf = (c: UnitKeyCase) => {
 		shelvedName,
 		query(base).rule((r) => {
 			const { shelf, y, n } = v(R, "r")
-			return r.match(R, { shelf, y, n }).where(r.ge(n, 0)).find({ shelf, y })
+			return r.match(R, { shelf, y, n }).where(Logic.ge(n, 0)).find({ shelf, y })
 		})
 	)
 	return schema.extend([base], "unit_key_top", [Shelved], [])

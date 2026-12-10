@@ -11,6 +11,7 @@ import { wireScalarOf } from "#compiler/live/member.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, type ClosedIdField, type ClosedSubset, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
@@ -206,7 +207,7 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 				queryInput(
 					query(S).rule((r) => {
 						const { k, mark } = v(T, "t")
-						return r.match(T, { k, mark }).where(r.eq(mark, handle)).find({ k })
+						return r.match(T, { k, mark }).where(Logic.eq(mark, handle)).find({ k })
 					})
 				),
 				"the query's input"

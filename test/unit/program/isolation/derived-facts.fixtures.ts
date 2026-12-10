@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin } from "#test/support/change-login.ts"
@@ -66,7 +66,7 @@ const declaringLogin = () => {
 		query(declaring).rule((r) => {
 			const { id, xValue, yValue } = v(Rows, "rows")
 			return r
-				.match(Rows, { package: r.param("package", int4), id, xValue, yValue })
+				.match(Rows, { package: param("package", int4), id, xValue, yValue })
 				.find({ id, xValue, yValue })
 		})
 	)
@@ -89,7 +89,7 @@ const aboveLogin = () => {
 		query(above).rule((r) => {
 			const { id, xValue, yValue } = v(Rows, "rows")
 			return r
-				.match(Rows, { package: r.param("package", int4), id, xValue, yValue })
+				.match(Rows, { package: param("package", int4), id, xValue, yValue })
 				.find({ id, xValue, yValue })
 		})
 	)

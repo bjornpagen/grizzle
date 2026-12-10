@@ -402,7 +402,7 @@ export const outerRefusal = (outer: ReadonlyArray<NodeId>): ApproximateGap => ({
  *   canonical zero (ir/expr.ts canonicalPeeled), which a merge of the rule's head puts on it and which keeps its order;
  * - one operand is a column of the rule's region and the other the query vector, one value per execution (QueryVector):
  *   a parameter or a literal that reads no row, or a field of another match than the ranked column's, whose declared
- *   key the rule fixes to such values (an Anchor, `r.match(Item, { item: r.param("item", …), embedding: q })`), which
+ *   key the rule fixes to such values (an Anchor, `r.match(Item, { item: param("item", …), embedding: q })`), which
  *   holds at most one row, so the ranking is an ordering of the region's rows by their distance to one query vector;
  *   a match keyed to one row ranks at most that row, its own vector's distance to any of its fields no search an
  *   index serves; cosine distance is symmetric bit for bit (the kernel's dot product and the product of the two norms

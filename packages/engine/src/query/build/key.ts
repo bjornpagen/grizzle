@@ -3,7 +3,8 @@ import type { RowDecoder } from "#compiler/core/decoder.ts"
 import { type ExprDesc, exprFieldReads, type FieldDecl, mapExpr } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
-import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue, type RuleValue } from "#compiler/query/build/rule.ts"
+import { compare } from "#compiler/query/build/terms.ts"
 import { predicateValue, termExpr } from "#compiler/scalar/compute/term.ts"
 import { ownedEntryOf } from "#compiler/schema/protocol.ts"
 import { type NamedRelation, namedRelation } from "#compiler/schema/relation.ts"
@@ -119,12 +120,12 @@ const keyQuery = (schema: unknown, target: KeyPosition): QueryValue => {
 		 * The rule builder's methods are closures over its state, so they are read off it and called directly (the
 		 * dependency audit, test/unit/deps, refuses a `.match(` call under src/ as a possible String.prototype.match).
 		 */
-		const { match, eq, param } = r
+		const { match } = r
 		const vars = varsOver(value, "value")
 		const matched = match(value, vars)
-		const params = new Map(target.fields.map((f) => [f, param(f, descriptor(f))] as const))
+		const params = new Map(target.fields.map((f) => [f, paramValue(f, descriptor(f))] as const))
 		const stated = target.fields.reduce(
-			(rule, f) => rule.where(eq(vars[f], params.get(f))),
+			(rule, f) => rule.where(compare("eq")(vars[f], params.get(f))),
 			matched
 		)
 		return target.generations

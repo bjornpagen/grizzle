@@ -6,8 +6,9 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { fullWorldRole, heldTransaction, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -51,7 +52,7 @@ const documents = query(Files)
 		const { pkg, path } = v(Document, "document")
 		return r
 			.match(Document, { pkg, path })
-			.where(r.eq(pkg, r.param("pkg", int4)))
+			.where(Logic.eq(pkg, param("pkg", int4)))
 			.find({ pkg, path })
 	})
 	.attach(

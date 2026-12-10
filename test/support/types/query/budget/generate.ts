@@ -36,18 +36,18 @@ const relationBlock = (ns: string, i: number, relations: number): string => {
 	return `
 export const ${ns}byParent${i} = query(${ns}S).rule((r) => {
 	const { id, parent, amount, kind } = v(${ns}R${i}, "r${i}")
-	return r.match(${ns}R${i}, { id, parent, amount, kind }).where(r.eq(parent, r.param("parent", Id)), r.ge(amount, 0n)).find({ id, amount, kind })
+	return r.match(${ns}R${i}, { id, parent, amount, kind }).where(Logic.eq(parent, param("parent", Id)), Logic.ge(amount, 0n)).find({ id, amount, kind })
 }).attach("children", (p) => query(${ns}S).rule((r) => {
 	const { id } = v(${ns}R${child}, "r${child}")
 	return r.match(${ns}R${child}, { id, parent: p.id }).find({ id })
 }), "array")
 export const ${ns}byId${i} = query(${ns}S).rule((r) => {
 	const { amount, label } = v(${ns}R${i}, "r${i}")
-	return r.match(${ns}R${i}, { id: r.param("id", Id), amount, label }).find({ amount, label })
+	return r.match(${ns}R${i}, { id: param("id", Id), amount, label }).find({ amount, label })
 })
 export const ${ns}byFilter${i} = query(${ns}S).rule((r) => {
 	const { id, label } = v(${ns}R${i}, "r${i}")
-	return r.match(${ns}R${i}, { id, label }).where(r.eq(id, r.param("id", Id))).find({ label })
+	return r.match(${ns}R${i}, { id, label }).where(Logic.eq(id, param("id", Id))).find({ label })
 })
 export const ${ns}total${i} = query(${ns}S).rule((r) => {
 	const { id, kind, qty } = v(${ns}R${i}, "r${i}")

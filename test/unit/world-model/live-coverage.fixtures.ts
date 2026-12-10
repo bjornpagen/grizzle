@@ -13,8 +13,10 @@ import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { servedFile } from "#compiler/served/json.ts"
 import { defineConfig } from "#index.ts"
@@ -64,7 +66,7 @@ const routedRead = (
 		const vars = varsOver(value, "value")
 		return r
 			.match(value, vars)
-			.where(r.eq(vars[field], r.param(routeParam, carrier)))
+			.where(logicValue.eq(vars[field], paramValue(routeParam, carrier)))
 			.find(vars)
 	})
 }

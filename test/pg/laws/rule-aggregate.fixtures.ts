@@ -10,6 +10,7 @@ import type { UnitRemedy } from "#compiler/core/causes.ts"
 import type { BorrowFault, MemberName } from "#compiler/core/certificate.ts"
 import { natural, bool, int4, numeric } from "#compiler/public/fields.ts"
 import type { AnyDerived, AnySchema, Relation, Statement } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -21,7 +22,6 @@ import {
 	keyBuilder,
 	onBuilder
 } from "#compiler/schema/statements.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
@@ -403,7 +403,7 @@ const builtOf = (shape: Shape, name: string): Built => {
 				const Cap = relation("Cap")
 				const c = varsOver(Cap, "cap")
 				rule = rule.match(Cap, { [shape.groups[0]]: at(g, shape.groups[0]), cap: at(c, "cap") })
-				conditions.push(r.lt(folded, at(c, "cap")))
+				conditions.push(logicValue.lt(folded, at(c, "cap")))
 			}
 			if (shape.negation === "reader") {
 				conditions.push(r.not(relation("ItemMode"), { item: at(g, "item"), adaptive: true }))
@@ -448,7 +448,7 @@ const builtOf = (shape: Shape, name: string): Built => {
 						"Bounded",
 						Read,
 						(row: Readonly<Record<string, unknown>>) =>
-							rowHelpers.le(row["folded"], foldLiteral(shape.fold, law.bound)),
+							logicValue.le(row["folded"], foldLiteral(shape.fold, law.bound)),
 						[]
 					)
 				case "into": {

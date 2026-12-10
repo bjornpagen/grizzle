@@ -112,7 +112,7 @@ const v1 = (name: string) => schema(name, Rec.values(relations), [])
 /** Every kind of law at once: a candidate key, a row check, a containment and a selected side's one. */
 export const workerName = key(on(Worker, "name"))
 
-export const nonNegative = check("NonNegativeHours", Assignment, (x) => x.ge(x.hours, 0))
+export const nonNegative = check("NonNegativeHours", Assignment, (x) => Logic.ge(x.hours, 0))
 
 export const assignmentWorker = contained(on(Assignment, "worker"), on(Worker, "id"))
 
@@ -130,7 +130,7 @@ export const tightened = (name: string) => {
 	const r = tightenedRelations
 	return schema(name, Rec.values(r), [
 		key(on(r.Worker, "name")),
-		check("NonNegativeHours", r.Assignment, (x) => x.ge(x.hours, 0)),
+		check("NonNegativeHours", r.Assignment, (x) => Logic.ge(x.hours, 0)),
 		contained(on(r.Assignment, "worker"), on(r.Worker, "id")),
 		contained(
 			on(

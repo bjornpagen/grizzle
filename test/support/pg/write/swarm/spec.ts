@@ -26,6 +26,7 @@ import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effec
 import { int8Min } from "#compiler/core/integers.ts"
 import { accumulated, bit, int8 } from "#compiler/public/fields.ts"
 import { type AnyFamily, type RowScalars, schema, type Statement } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import {
 	accumulatedField,
 	bitsOf,
@@ -900,7 +901,7 @@ const relationValue = (spec: SwarmSpec, r: number): BuiltRelation =>
 
 /** A tree's member side reads every row but its root, the rows whose start is above zero. */
 const treeMembers = (t: AnyRelation) =>
-	selectBuilder(t, (row: Row) => row.gt(field(row, "start"), 0n), [])
+	selectBuilder(t, (row: Row) => logicValue.gt(field(row, "start"), 0n), [])
 
 /**
  * A built schema: its relation values by name, its statements, each family's, fold's, end's, copy's and law's
@@ -1043,14 +1044,18 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 				return onBuilder(
 					selectBuilder(
 						value,
-						(row: Row) => row.eq(field(row, countName(selection.family)), 1n),
+						(row: Row) => logicValue.eq(field(row, countName(selection.family)), 1n),
 						[]
 					),
 					side.fields
 				)
 			case "copy above zero":
 				return onBuilder(
-					selectBuilder(value, (row: Row) => row.gt(field(row, copyName(selection.copy)), 0n), []),
+					selectBuilder(
+						value,
+						(row: Row) => logicValue.gt(field(row, copyName(selection.copy)), 0n),
+						[]
+					),
 					side.fields
 				)
 		}
@@ -1069,14 +1074,17 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 					? checkBuilder(
 							`C${shape.relation}`,
 							target,
-							(row: Row) => row.gt(field(row, "v"), -3n),
+							(row: Row) => logicValue.gt(field(row, "v"), -3n),
 							[]
 						)
 					: checkBuilder(
 							`C${shape.relation}`,
 							target,
 							(row: Row) =>
-								row.or([row.lt(field(row, countName(family)), 3n), row.ge(field(row, "v"), 0n)]),
+								logicValue.or([
+									logicValue.lt(field(row, countName(family)), 3n),
+									logicValue.ge(field(row, "v"), 0n)
+								]),
 							[]
 						)
 			}

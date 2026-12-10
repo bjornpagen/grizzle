@@ -42,8 +42,9 @@ import {
 	settle
 } from "#bench/query/support/kit.ts"
 import { outline, planOf, scansOf, summaryOf } from "#bench/query/support/plans.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { programAsts } from "#test/support/compile.ts"
 import { featureCount, has, shapeOf } from "#test/support/kernel/shape.ts"
@@ -71,7 +72,7 @@ const Plan = schema("Plan", [Edge], [])
 const path2 = query(Plan).rule((r) => {
 	const [a, b] = [v(Edge, "first"), v(Edge, "second")]
 	return r
-		.match(Edge, { src: r.param("start", Edge.fields.src), dst: a.dst })
+		.match(Edge, { src: param("start", Edge.fields.src), dst: a.dst })
 		.match(Edge, { src: a.dst, dst: b.dst })
 		.find({ end: b.dst })
 })
@@ -79,7 +80,7 @@ const path2 = query(Plan).rule((r) => {
 const path4 = query(Plan).rule((r) => {
 	const [a, b, c, d] = [v(Edge, "first"), v(Edge, "second"), v(Edge, "third"), v(Edge, "fourth")]
 	return r
-		.match(Edge, { src: r.param("start", Edge.fields.src), dst: a.dst })
+		.match(Edge, { src: param("start", Edge.fields.src), dst: a.dst })
 		.match(Edge, { src: a.dst, dst: b.dst })
 		.match(Edge, { src: b.dst, dst: c.dst })
 		.match(Edge, { src: c.dst, dst: d.dst })
@@ -98,7 +99,7 @@ const path8 = query(Plan).rule((r) => {
 		v(Edge, "eighth")
 	]
 	return r
-		.match(Edge, { src: r.param("start", Edge.fields.src), dst: a.dst })
+		.match(Edge, { src: param("start", Edge.fields.src), dst: a.dst })
 		.match(Edge, { src: a.dst, dst: b.dst })
 		.match(Edge, { src: b.dst, dst: c.dst })
 		.match(Edge, { src: c.dst, dst: d.dst })
@@ -125,7 +126,7 @@ const path12 = query(Plan).rule((r) => {
 		v(Edge, "twelfth")
 	]
 	return r
-		.match(Edge, { src: r.param("start", Edge.fields.src), dst: a.dst })
+		.match(Edge, { src: param("start", Edge.fields.src), dst: a.dst })
 		.match(Edge, { src: a.dst, dst: b.dst })
 		.match(Edge, { src: b.dst, dst: c.dst })
 		.match(Edge, { src: c.dst, dst: d.dst })
@@ -146,14 +147,14 @@ const union2 = query(Plan)
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 0), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 0), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 	.rule((r) => {
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 1), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 1), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 
@@ -162,14 +163,14 @@ const union4 = union2
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 2), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 2), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 	.rule((r) => {
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 3), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 3), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 
@@ -178,28 +179,28 @@ const union8 = union4
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 4), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 4), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 	.rule((r) => {
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 5), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 5), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 	.rule((r) => {
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 6), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 6), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 	.rule((r) => {
 		const { src, dst, w } = v(Edge, "edge")
 		return r
 			.match(Edge, { src, dst, w })
-			.where(r.eq(w, 7), r.lt(src, r.param("below", int8)))
+			.where(Logic.eq(w, 7), Logic.lt(src, param("below", int8)))
 			.find({ src, dst })
 	})
 

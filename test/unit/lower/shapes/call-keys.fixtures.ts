@@ -12,9 +12,9 @@ import {
 	noPagedReads,
 	whole
 } from "#compiler/lower/shapes/share/keys.ts"
-import { Fn } from "#compiler/public/compute.ts"
+import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, type Rule, v } from "#compiler/public/query.ts"
+import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -40,7 +40,7 @@ const Calls = schema("CallKeys", [Item, processing], [])
 /** The session's items, at the parameter. */
 const items = query(Calls).rule((r) => {
 	const { k, v: x } = v(Item, "item")
-	return r.match(Item, { session: r.param("session", int4), k, v: x }).find({ k, v: x })
+	return r.match(Item, { session: param("session", int4), k, v: x }).find({ k, v: x })
 })
 
 /** How a read reads the call's field: joined to the session's items by its row, or alone. */
@@ -62,14 +62,14 @@ export const boxGen: Gen<Box> = element<Box>(
 const readOf = (box: Box) => {
 	const read = (r: Rule<typeof Calls>, j: number) => {
 		const out = Fn.row(processing, {
-			in0: items.bind({ session: r.param("session", int4) })
+			in0: items.bind({ session: param("session", int4) })
 		}).out
 		const { k, v: x } = v(out, "out")
 		const matched =
 			box.reading === "alone"
 				? r.match(out, { k, v: x })
-				: r.match(Item, { session: r.param("session", int4), k, v: x }).match(out, { k, v: x })
-		return matched.where(r.ge(x, BigInt(j))).find({ k, v: x })
+				: r.match(Item, { session: param("session", int4), k, v: x }).match(out, { k, v: x })
+		return matched.where(Logic.ge(x, BigInt(j))).find({ k, v: x })
 	}
 	const first = query(Calls).rule((r) => read(r, 0))
 	return box.readers === 1 ? first : first.rule((r) => read(r, 1))

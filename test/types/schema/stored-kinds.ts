@@ -47,7 +47,7 @@ const boxCases: ReadonlyArray<StoredKindsCase> = [
 	},
 	{
 		what: "a parameter of a search document",
-		statement: 'query(S).rule((r) => r.find({ x: r.param("x", Lesson.fields.search) }))',
+		statement: 'query(S).rule((r) => r.find({ x: param("x", Lesson.fields.search) }))',
 		verdict: {
 			kind: "refused",
 			why: "a generated field's type is no parameter's: a search document's one field is searchDocument's"
@@ -89,7 +89,7 @@ const boxCases: ReadonlyArray<StoredKindsCase> = [
 	{
 		what: "a stored computed numeric compared with a numeric",
 		statement:
-			'query(S).rule((r) => { const { id, total } = v(Total, "t"); return r.match(Total, { id, total }).where(r.lt(total, Numeric.of("2"))).find({ id, total }) })',
+			'query(S).rule((r) => { const { id, total } = v(Total, "t"); return r.match(Total, { id, total }).where(Logic.lt(total, Numeric.of("2"))).find({ id, total }) })',
 		verdict: admitted
 	}
 ]

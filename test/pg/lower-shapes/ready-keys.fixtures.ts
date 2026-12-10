@@ -6,8 +6,9 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { type PlanNode, planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	closed,
 	contained,
@@ -322,7 +323,7 @@ const ledgerOf = (storage: Storage, name: string) => {
 	 * permission to review, beside the sitting the call names by its number, its test and its status.
 	 */
 	const coachSitting = query(Ops).rule((r) => {
-		const number = r.param("number", natural)
+		const number = param("number", natural)
 		const { child, test } = v(Assignment, "assignment")
 		const { name, grade } = v(Test, "test")
 		const { status } = v(AssignmentStatus, "status")
@@ -352,7 +353,7 @@ const ledgerOf = (storage: Storage, name: string) => {
 			.match(Valid, { number })
 			.match(Test, { test, name, grade })
 			.where(
-				r.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"]),
+				Logic.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"]),
 				r.not(TestWithdrawn, { test })
 			)
 			.find({ number, status, name, grade, priority, child: learner })
@@ -375,8 +376,8 @@ const ledgerOf = (storage: Storage, name: string) => {
 			.match(Valid, { number })
 			.match(Test, { test, name, grade })
 			.where(
-				r.eq(number, r.param("number", natural)),
-				r.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"]),
+				Logic.eq(number, param("number", natural)),
+				Logic.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED", "COMPLETED"]),
 				r.not(TestWithdrawn, { test })
 			)
 			.find({ number, status, name, grade, priority, child: learner })
@@ -398,8 +399,8 @@ const ledgerOf = (storage: Storage, name: string) => {
 				.match(AssignmentStatus, { number, status })
 				.match(Valid, { number })
 				.where(
-					r.eq(test, r.param("test", int8)),
-					r.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED"])
+					Logic.eq(test, param("test", int8)),
+					Logic.in(status, ["ASSIGNED", "IN_PROGRESS", "PAUSED"])
 				)
 				.find({ number })
 		})
@@ -421,7 +422,7 @@ const ledgerOf = (storage: Storage, name: string) => {
 			return r
 				.match(Session, { sub: signedIn })
 				.match(ClerkAccount, { clerk: signedIn, person: learner })
-				.match(Assignment, { number, child: learner, test: r.param("test", int8) })
+				.match(Assignment, { number, child: learner, test: param("test", int8) })
 				.match(AssignmentStatus, { number, status })
 				.match(Valid, { number })
 				.find({ number, status })
@@ -439,7 +440,7 @@ const ledgerOf = (storage: Storage, name: string) => {
 		const { attempt } = v(Attempt, "attempt")
 		const { item, value } = v(Response, "response")
 		return r
-			.match(Attempt, { attempt, round: r.param("round", natural) })
+			.match(Attempt, { attempt, round: param("round", natural) })
 			.match(Response, { attempt, item, value })
 			.find({ attempt, item, value })
 	})

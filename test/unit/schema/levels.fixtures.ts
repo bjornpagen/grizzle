@@ -12,6 +12,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { drawn, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { installationsOf, type Owned, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import {
@@ -132,12 +133,13 @@ export const shapeText = (s: Shape): string => {
 
 /** A relation's side over `field`, every fact or its facts with n at most 3, a selection that fixes no field. */
 const sideOf = (r: typeof A | typeof C | typeof F, selected: boolean, field: string) =>
-	onBuilder(selected ? selectBuilder(r, (row: SmallRow) => row.le(row.n, 3n), []) : r, [field])
+	onBuilder(selected ? selectBuilder(r, (row: SmallRow) => logicValue.le(row.n, 3n), []) : r, [
+		field
+	])
 
 /** A row of A or C as a selection reads it: its n. */
 interface SmallRow {
 	readonly n: unknown
-	readonly le: (a: unknown, b: bigint) => unknown
 }
 
 /**
@@ -152,7 +154,7 @@ export const statementOf = (s: Shape): Statement => {
 			return checkBuilder(
 				"Small",
 				s.place === "lower" ? A : C,
-				(row: SmallRow) => row.le(row.n, 10n),
+				(row: SmallRow) => logicValue.le(row.n, 10n),
 				[]
 			)
 		case "mutable":

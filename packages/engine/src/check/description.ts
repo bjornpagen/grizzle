@@ -207,7 +207,6 @@ class Structure {
 				return
 			case "relation":
 			case "param":
-			case "paramOf":
 			case "context":
 				return
 		}

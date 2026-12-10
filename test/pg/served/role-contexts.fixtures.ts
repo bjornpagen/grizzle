@@ -4,7 +4,7 @@ import { Array as Arr, Option } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import {
 	context,
 	login,
@@ -61,7 +61,7 @@ export const sittingsAt = (name: string) => {
 	const startAsStudent = ChangeSet.empty(base).insert(
 		Started,
 		query(base).rule((r) => {
-			const number = r.param("number", int4)
+			const number = param("number", int4)
 			const { student } = v(Sitting, "sitting")
 			const { sub: clerk } = v(Session, "session")
 			return r
@@ -75,7 +75,7 @@ export const sittingsAt = (name: string) => {
 	const actedAs = ChangeSet.empty(base).insert(
 		ActedAs,
 		query(base).rule((r) => {
-			const number = r.param("number", int4)
+			const number = param("number", int4)
 			const { sub: actor } = v(Acting, "acting")
 			return r.match(Sitting, { number }).match(Acting, { sub: actor }).find({ number, actor })
 		})

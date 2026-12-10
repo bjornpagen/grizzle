@@ -79,10 +79,10 @@ const statementOf = (c: MembershipCase, written: Written) => {
 		case "row helper":
 			return c.field === "kind"
 				? check("Picked", Item, (r) =>
-						written === "in" ? r.in(r.kind, handles) : r.eq(r.kind, handle)
+						written === "in" ? Logic.in(r.kind, handles) : Logic.eq(r.kind, handle)
 					)
 				: check("Picked", Item, (r) =>
-						written === "in" ? r.in(r.n, integers) : r.eq(r.n, integer)
+						written === "in" ? Logic.in(r.n, integers) : Logic.eq(r.n, integer)
 					)
 		case "Logic":
 			return c.field === "kind"
@@ -97,14 +97,16 @@ const statementOf = (c: MembershipCase, written: Written) => {
 				? key(
 						on(
 							select(Item, (r) =>
-								written === "in" ? r.in(r.kind, handles) : r.eq(r.kind, handle)
+								written === "in" ? Logic.in(r.kind, handles) : Logic.eq(r.kind, handle)
 							),
 							"n"
 						)
 					)
 				: key(
 						on(
-							select(Item, (r) => (written === "in" ? r.in(r.n, integers) : r.eq(r.n, integer))),
+							select(Item, (r) =>
+								written === "in" ? Logic.in(r.n, integers) : Logic.eq(r.n, integer)
+							),
 							"kind"
 						)
 					)

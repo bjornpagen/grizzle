@@ -16,7 +16,7 @@ import {
 	int8,
 	numeric
 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -75,7 +75,7 @@ const programs = Object.freeze({
 	}),
 	byAmount: query(Holdings).rule((r) => {
 		const { id } = v(Held, "h")
-		return r.match(Held, { id, amount: r.param("amount", Amount) }).find({ id })
+		return r.match(Held, { id, amount: param("amount", Amount) }).find({ id })
 	})
 })
 

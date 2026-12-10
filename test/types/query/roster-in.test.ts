@@ -1,6 +1,6 @@
 /**
  * A membership test over a roster term narrows the term's found type to the handles it lists, as the WHERE holds them
- * (test/types/query/roster-in.ts): r.in or Logic.in in a rule's WHERE, alone, in a conjunction or twice, restricts the
+ * (test/types/query/roster-in.ts): Logic.in or Logic.in in a rule's WHERE, alone, in a conjunction or twice, restricts the
  * variable and every variable equated with it (types/evidence/evidence.ts MembershipStates, FoundOf), so a read that
  * keeps rows out by it finds no handle it excluded, and its consumer needs no check of its own (metis's delivery reads
  * kept a host re-check of the status their WHERE already holds); a disjunction states nothing, and a text term keeps its

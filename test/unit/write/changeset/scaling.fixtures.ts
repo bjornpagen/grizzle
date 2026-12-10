@@ -4,6 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Record as Rec } from "effect"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { type ChangeSetDesc, decodeDesc, descIdentity } from "#compiler/ir/desc.ts"
+import { param } from "#compiler/public/query.ts"
 import { queryOver as query, queryValueDesc, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import {
@@ -20,7 +21,7 @@ import { descOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 const member = (i: number) =>
 	query(Work).rule((r: RuleValue) => {
 		const { account, kind } = v(Task, "task")
-		const id = r.param(`task${i}`, Task.fields.id)
+		const id = param(`task${i}`, Task.fields.id)
 		return r.match(Task, { id, account, kind }).find({ id, account, kind })
 	})
 

@@ -46,6 +46,7 @@ import {
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Order, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { contained, on, type Statement, select } from "#compiler/public/schema.ts"
 import type { MirrorsBase } from "#compiler/types/schema/statements.ts"
 import * as P from "#test/support/fixtures/api/platform.ts"
@@ -754,7 +755,7 @@ export const platformLaws: ReadonlyArray<HostLaw> = [
 		contained(
 			on(P.Allocation, "line"),
 			on(
-				select(P.InvoiceLine, (r) => r.eq(r.source, "plan")),
+				select(P.InvoiceLine, (r) => Logic.eq(r.source, "plan")),
 				"id"
 			)
 		),

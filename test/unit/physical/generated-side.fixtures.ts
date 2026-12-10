@@ -5,6 +5,7 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { int4, int8 } from "#compiler/public/fields.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import {
 	generatedField,
@@ -18,7 +19,6 @@ import {
 	onBuilder,
 	selectBuilder
 } from "#compiler/schema/statements.ts"
-import { rowHelpers } from "#compiler/schema/terms.ts"
 import type { ColumnDef, Expr } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
@@ -103,7 +103,7 @@ export const schemaOf = (c: SideCase) => {
 		(t: Readonly<Record<string, unknown>>) =>
 			c.selection.kind === "written"
 				? computeCore.matches(t[nameOf(c.selection)], computeCore.pattern("^0*1"))
-				: rowHelpers.gt(t[nameOf(c.selection)], 9n),
+				: logicValue.gt(t[nameOf(c.selection)], 9n),
 		[]
 	)
 	const side = onBuilder(selected, Arr.map(c.terms, nameOf))

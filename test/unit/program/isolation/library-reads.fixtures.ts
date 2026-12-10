@@ -4,7 +4,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto, Fn } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
-import { query } from "#compiler/public/query.ts"
+import { param, query } from "#compiler/public/query.ts"
 import { fn, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -70,8 +70,8 @@ export const digestLoginOf = ({ primary, declared }: Drawn) => {
 	const add = ChangeSet.empty(writer).insert(
 		writer.relations.R,
 		query(writer).rule((r) => {
-			const b = r.param("b", int4)
-			return r.find({ b, p: r.param("p", Path), d: declared ? Fn.call(doubled, { x: b }) : b })
+			const b = param("b", int4)
+			return r.find({ b, p: param("p", Path), d: declared ? Fn.call(doubled, { x: b }) : b })
 		})
 	)
 	const value = login(Digests, "app", [writer], {

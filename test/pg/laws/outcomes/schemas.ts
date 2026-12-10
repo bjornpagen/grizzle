@@ -53,7 +53,7 @@ export const captainKey = key(
 	)
 )
 const emailKey = key(on(Member, "email"))
-const positiveSeatsCheck = check("PositiveSeats", Club, (x) => x.gt(x.seats, 0))
+const positiveSeatsCheck = check("PositiveSeats", Club, (x) => Logic.gt(x.seats, 0))
 
 /**
  * The law-bearing schema of the witness tests, beside the worked example's Work (test/support/fixtures/api/work.ts).

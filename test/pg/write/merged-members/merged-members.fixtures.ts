@@ -5,6 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -189,8 +190,8 @@ const oldOf = (s: Schema, n: number) =>
 		const { child, at, n: stored } = v(Old, "old")
 		return r
 			.match(Old, { child, at, n: stored })
-			.where(r.eq(child, childOf(n)))
-			.where(r.eq(stored, n))
+			.where(Logic.eq(child, childOf(n)))
+			.where(Logic.eq(stored, n))
 			.find({ child, at, n: stored })
 	})
 

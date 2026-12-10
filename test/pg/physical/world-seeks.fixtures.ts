@@ -11,8 +11,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -29,7 +30,7 @@ export const builtOf = (name: string) => {
 		const { doc, no, v: value } = v(Item, "item")
 		return r
 			.match(Item, { doc, no, v: value })
-			.where(r.ne(no, 0), r.ge(no, 0))
+			.where(Logic.ne(no, 0), Logic.ge(no, 0))
 			.find({ doc, no, v: value })
 	})
 	const reader = role(base, "reader", { Open: open }, { writes: {}, contexts: [], scope: {} })
@@ -37,14 +38,14 @@ export const builtOf = (name: string) => {
 	/** The items of Open at document `doc`. */
 	const openAt = query(reader).rule((r) => {
 		const { no, v: value } = v(Open, "open")
-		return r.match(Open, { doc: r.param("doc", int4), no, v: value }).find({ no, v: value })
+		return r.match(Open, { doc: param("doc", int4), no, v: value }).find({ no, v: value })
 	})
 	/** The items of Open at document `doc` past the number `after`. */
 	const openAfter = query(reader).rule((r) => {
 		const { no, v: value } = v(Open, "open")
 		return r
-			.match(Open, { doc: r.param("doc", int4), no, v: value })
-			.where(r.gt(no, r.param("after", int4)))
+			.match(Open, { doc: param("doc", int4), no, v: value })
+			.where(Logic.gt(no, param("after", int4)))
 			.find({ no, v: value })
 	})
 	const programs = { openAt, openAfter }

@@ -72,11 +72,11 @@ const Judged = schema(
 		contained(on(B, "name"), on(T, "name")),
 		contained(
 			on(
-				select(C, (c) => c.eq(c.live, 1)),
+				select(C, (c) => Logic.eq(c.live, 1)),
 				"t"
 			),
 			on(
-				select(T, (t) => t.eq(t.open, 1)),
+				select(T, (t) => Logic.eq(t.open, 1)),
 				"t"
 			)
 		),

@@ -6,8 +6,10 @@ import { jsonText } from "#compiler/core/trusted.ts"
 import type { Card } from "#compiler/ir/rel.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
+import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { paramValue } from "#compiler/query/build/rule.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplateOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
@@ -78,7 +80,7 @@ const pinnedQuery = (pinned: ReadonlyArray<Column>): unknown =>
 		const vars = varsOver(Allowed, "allowed")
 		const row = Rec.fromEntries(Arr.map(columns, (c) => [c, vars[c]] as const))
 		return Arr.reduce(pinned, r.match(Allowed, row), (matched, c) =>
-			matched.where(r.eq(vars[c], r.param(c, Allowed.fields[c])))
+			matched.where(logicValue.eq(vars[c], paramValue(c, Allowed.fields[c])))
 		).find(row)
 	})
 
@@ -100,7 +102,7 @@ const cellLines = (pinned: ReadonlyArray<Column>, index: number): ReadonlyArray<
 	`export const q${index} = query(Keys).rule((r) => {`,
 	'\tconst a = v(Allowed, "allowed")',
 	`\treturn r.match(Allowed, { kind: a.kind, flag: a.flag, w: a.w })${Arr.join(
-		Arr.map(pinned, (c) => `.where(r.eq(a.${c}, r.param("${c}", Allowed.fields.${c})))`),
+		Arr.map(pinned, (c) => `.where(Logic.eq(a.${c}, param("${c}", Allowed.fields.${c})))`),
 		""
 	)}.find({ kind: a.kind, flag: a.flag, w: a.w })`,
 	"})",
