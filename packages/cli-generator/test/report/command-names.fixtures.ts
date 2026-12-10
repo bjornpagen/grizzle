@@ -441,7 +441,7 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 				path: name.path,
 				group: name.group,
 				command: name.command,
-				alias: Option.fromUndefinedOr(name.alias),
+				alias: name.role._tag === "alias" ? Option.some(name.role.index) : Option.none(),
 				document: name.document,
 				pointer: name.pointer
 			})),
@@ -449,7 +449,10 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 				refusal.code,
 				refusal.pointer
 			]),
-			authorSuppliedSchemes: Option.fromUndefinedOr(report.authorSuppliedSchemes)
+			authorSuppliedSchemes: Option.liftPredicate(
+				report.authorSuppliedSchemes,
+				Arr.isReadonlyArrayNonEmpty
+			)
 		}
 		return outcome
 	})

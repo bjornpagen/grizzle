@@ -185,13 +185,17 @@ export const inputOf = (
 			diagnostics,
 			input: {
 				acceptedServers: run.servers,
+				commandNames: [],
 				diagnostics,
 				inputs,
+				nonStandard: [],
 				renames: Arr.map(run.renames, ({ from, to }) => ({
 					from,
 					pointer: formatPointer(["paths", "/x", from]),
 					to
 				})),
+				schemes: [],
+				skipped: [],
 				version: run.version
 			}
 		}

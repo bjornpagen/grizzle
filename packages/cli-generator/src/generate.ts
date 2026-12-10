@@ -1,6 +1,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Data, Effect, FileSystem, Option, Order } from "effect"
-import type { Path, PlatformError, Stream, Types } from "effect"
+import type { Path, PlatformError, Stream } from "effect"
 import type { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { emitApi } from "#emit/api.ts"
@@ -436,20 +436,17 @@ const refusedBy = (refusals: readonly CliRefusal[], operation: Operation): boole
 		sameKey(operation, refusal.operation.method, refusal.operation.path)
 	)
 
-const commandName = ({ command, path }: CommandAt): CommandName => {
-	const name: Types.Mutable<CommandName> = {
-		command: command.sources.command,
-		document: command.operation.origin.document,
-		group: command.sources.group,
-		path,
-		pointer: command.operation.origin.pointer
-	}
-	if (command.role._tag === "Alias") {
-		name.alias = command.role.index
-	}
-
-	return name
-}
+const commandName = ({ command, path }: CommandAt): CommandName => ({
+	command: command.sources.command,
+	document: command.operation.origin.document,
+	group: command.sources.group,
+	path,
+	pointer: command.operation.origin.pointer,
+	role:
+		command.role._tag === "Alias"
+			? { _tag: "alias", index: command.role.index }
+			: { _tag: "primary" }
+})
 
 /** Design 8.1 `commandNames`: the emitted commands, so none of a refused operation's names. */
 const commandNames = (

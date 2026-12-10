@@ -87,8 +87,8 @@ export const relocatedAlike = property.exhaust(layouts, {
 		},
 		{
 			file: "packages/cli-generator/src/report/index.ts",
-			original: "inputs: Arr.map(report.inputs, label),",
-			replacement: "inputs: report.inputs,",
+			original: "document: label(document),\n\t\t\tsha256",
+			replacement: "document,\n\t\t\tsha256",
 			why: "The report names its inputs by their file URLs, so a generation under another directory writes another generation-report.json and manifest; the property fails."
 		}
 	]

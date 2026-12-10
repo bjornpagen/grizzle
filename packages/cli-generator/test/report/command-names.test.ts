@@ -78,8 +78,8 @@ export const commandNames = property.explore(namesSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/generate.ts",
-			original: '\tif (command.role._tag === "Alias") {',
-			replacement: '\tif (command.role._tag !== "Alias") {',
+			original: '? { _tag: "alias", index: command.role.index }',
+			replacement: '? { _tag: "primary" }',
 			why: "An alias command is listed with no alias index; the property fails."
 		},
 		{

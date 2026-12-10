@@ -14,17 +14,22 @@ import { documentLabel } from "#model/uri.ts"
 import type { CommandNameSource, GroupNameSource } from "#names/plan.ts"
 
 /**
+ * What a command is to its operation: its primary command, or an alias by its index in the author-config `aliases` or
+ * else in `x-forge-aliases`.
+ */
+type CommandNameRole = Readonly<{ _tag: "primary" }> | Readonly<{ _tag: "alias"; index: number }>
+
+/**
  * One emitted command (design 8.1 `commandNames`): its visible path (group names, then the
- * command), the operation's use site, the source of each name, and for an alias command its index
- * in the author-config `aliases` or else in `x-forge-aliases`.
+ * command), the operation's use site, the source of each name, and its role.
  */
 export type CommandName = {
-	readonly alias?: number
 	readonly command: CommandNameSource
 	readonly document: DocumentUri
 	readonly group: GroupNameSource
 	readonly path: ReadonlyArray<string>
 	readonly pointer: JsonPointer
+	readonly role: CommandNameRole
 }
 
 /**
@@ -40,17 +45,19 @@ type NonStandardEntry = {
 }
 
 /**
- * One operation the author config skipped (`naming.operations[<id>].skip`, or `naming.byPointer`
- * for an operation with no operationId; design 8.2): a recorded choice, not a refusal, so it has no
- * command and coverage counts it and its subtree as accounted for. `operationId` is absent for an
- * operation keyed by pointer.
+ * One operation the author config skipped (design 8.2): a recorded choice, not a refusal, so it has no command and
+ * coverage counts it and its subtree as accounted for. The config names it by its operationId
+ * (`naming.operations[<id>].skip`), or keys it by its pointer (`naming.byPointer`) where it declares none.
  */
-type SkippedOperation = {
-	readonly document: DocumentUri
-	readonly operationId?: string
-	readonly pointer: JsonPointer
-	readonly reason: "config-skip"
-}
+type SkippedOperation =
+	| Readonly<{
+			_tag: "named"
+			document: DocumentUri
+			operationId: string
+			pointer: JsonPointer
+			reason: "config-skip"
+	  }>
+	| Readonly<{ _tag: "keyed"; document: DocumentUri; pointer: JsonPointer; reason: "config-skip" }>
 
 /**
  * `generation-report.json` (design 8.1, 3.7): what one run refused, noticed, renamed and accepted,
@@ -60,8 +67,8 @@ type SkippedOperation = {
  */
 export type GenerationReport = {
 	readonly acceptedServers: ReadonlyArray<string>
-	/** Present only when the author config added a scheme (D-OQ3 (b)): the scheme and the key that added it. */
-	readonly authorSuppliedSchemes?: ReadonlyArray<{ readonly key: string; readonly name: string }>
+	/** The schemes the author config added (D-OQ3 (b)), each with the key that added it; none when it adds none. */
+	readonly authorSuppliedSchemes: ReadonlyArray<{ readonly key: string; readonly name: string }>
 	readonly commandNames: ReadonlyArray<CommandName>
 	readonly generator: { readonly version: string }
 	readonly inputs: ReadonlyArray<{ readonly document: DocumentUri; readonly sha256: Sha256Hex }>
@@ -84,16 +91,16 @@ export type GenerationReport = {
  */
 export interface GenerationReportInput {
 	readonly acceptedServers: GenerationReport["acceptedServers"]
-	/** The emitted commands in command order; absent, the run emitted none. */
-	readonly commandNames?: GenerationReport["commandNames"]
+	/** The emitted commands in command order. */
+	readonly commandNames: GenerationReport["commandNames"]
 	readonly diagnostics: readonly Diagnostic[]
 	readonly inputs: GenerationReport["inputs"]
-	/** The non-standard elements in diagnostic order; absent, none. */
-	readonly nonStandard?: GenerationReport["nonStandard"]
+	/** The non-standard elements in diagnostic order. */
+	readonly nonStandard: GenerationReport["nonStandard"]
 	readonly renames: GenerationReport["renames"]
-	readonly schemes?: readonly SecurityScheme[]
-	/** The author-skipped operations in diagnostic order; absent, none. */
-	readonly skipped?: GenerationReport["skipped"]
+	readonly schemes: readonly SecurityScheme[]
+	/** The author-skipped operations in diagnostic order. */
+	readonly skipped: GenerationReport["skipped"]
 	readonly version: string
 }
 
@@ -158,38 +165,46 @@ export const skippedEntries = (
 	documents: readonly string[]
 ): GenerationReport["skipped"] =>
 	Arr.sort(
-		Arr.map(operations, ({ name, origin }): SkippedOperation => ({
-			document: origin.document,
-			...(name._tag === "Route" ? {} : { operationId: name.operationId }),
-			pointer: origin.pointer,
-			reason: "config-skip"
-		})),
+		Arr.map(operations, ({ name, origin }): SkippedOperation => {
+			switch (name._tag) {
+				case "Route":
+					return {
+						_tag: "keyed",
+						document: origin.document,
+						pointer: origin.pointer,
+						reason: "config-skip"
+					}
+				case "OperationId":
+					return {
+						_tag: "named",
+						document: origin.document,
+						operationId: name.operationId,
+						pointer: origin.pointer,
+						reason: "config-skip"
+					}
+			}
+		}),
 		useSiteOrder(documents)
 	)
 
 /**
  * Splits the diagnostics by severity into the report value, keeping their order.
  */
-export const makeGenerationReport = (input: GenerationReportInput): GenerationReport => {
-	const added = Arr.map(
-		Arr.filter(input.schemes ?? [], (scheme) => scheme.source === "author-supplied"),
+export const makeGenerationReport = (input: GenerationReportInput): GenerationReport => ({
+	acceptedServers: input.acceptedServers,
+	authorSuppliedSchemes: Arr.map(
+		Arr.filter(input.schemes, (scheme) => scheme.source === "author-supplied"),
 		(scheme) => ({ key: `security.add.schemes.${scheme.name}`, name: scheme.name })
-	)
-
-	const report: GenerationReport = {
-		acceptedServers: input.acceptedServers,
-		commandNames: input.commandNames ?? [],
-		generator: { version: input.version },
-		inputs: input.inputs,
-		nonStandard: input.nonStandard ?? [],
-		notices: Arr.filter(input.diagnostics, (diagnostic) => !isRefusal(diagnostic)),
-		refusals: Arr.filter(input.diagnostics, isRefusal),
-		renames: input.renames,
-		skipped: input.skipped ?? []
-	}
-
-	return added.length === 0 ? report : { ...report, authorSuppliedSchemes: added }
-}
+	),
+	commandNames: input.commandNames,
+	generator: { version: input.version },
+	inputs: input.inputs,
+	nonStandard: input.nonStandard,
+	notices: Arr.filter(input.diagnostics, (diagnostic) => !isRefusal(diagnostic)),
+	refusals: Arr.filter(input.diagnostics, isRefusal),
+	renames: input.renames,
+	skipped: input.skipped
+})
 
 /** A value naming a document, the document written as its label: what the report file holds in its place. */
 type Labelled<A extends Readonly<{ document: DocumentUri }>> = Omit<A, "document"> &
@@ -203,11 +218,38 @@ const labelledBy =
 		document: documentLabel(entry, value.document)
 	})
 
-/** A diagnostic as the report file holds it (model/diagnostic.ts diagnosticJson): its documents labelled. */
-const labelledDiagnostic =
-	(entry: DocumentUri) =>
-	(diagnostic: Diagnostic): Json =>
-		diagnosticJson(diagnostic, (document) => documentLabel(entry, document))
+/** A command name as the report file holds it: an alias's index as `alias`, a primary command's as no member. */
+const commandNameJson = (name: CommandName, label: (document: DocumentUri) => string): Json => {
+	const written = {
+		command: name.command,
+		document: label(name.document),
+		group: name.group,
+		path: name.path,
+		pointer: name.pointer
+	}
+
+	switch (name.role._tag) {
+		case "primary":
+			return written
+		case "alias":
+			return { ...written, alias: name.role.index }
+	}
+}
+
+/** A skipped operation as the report file holds it: a named one's operationId, a keyed one's pointer alone. */
+const skippedJson = (skipped: SkippedOperation, label: (document: DocumentUri) => string): Json => {
+	switch (skipped._tag) {
+		case "named":
+			return {
+				document: label(skipped.document),
+				operationId: skipped.operationId,
+				pointer: skipped.pointer,
+				reason: skipped.reason
+			}
+		case "keyed":
+			return { document: label(skipped.document), pointer: skipped.pointer, reason: skipped.reason }
+	}
+}
 
 /**
  * The report as its file holds it: every document it names (an input, a command, a non-standard element, a skipped
@@ -216,16 +258,24 @@ const labelledDiagnostic =
  * document is labelled by its type; no member is rewritten by its name.
  */
 const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
-	const label = labelledBy(entry)
+	const label = (document: DocumentUri): string => documentLabel(entry, document)
 
 	return {
-		...report,
-		commandNames: Arr.map(report.commandNames, label),
-		inputs: Arr.map(report.inputs, label),
-		nonStandard: Arr.map(report.nonStandard, label),
-		notices: Arr.map(report.notices, labelledDiagnostic(entry)),
-		refusals: Arr.map(report.refusals, labelledDiagnostic(entry)),
-		skipped: Arr.map(report.skipped, label)
+		acceptedServers: report.acceptedServers,
+		...(Arr.isReadonlyArrayNonEmpty(report.authorSuppliedSchemes)
+			? { authorSuppliedSchemes: report.authorSuppliedSchemes }
+			: {}),
+		commandNames: Arr.map(report.commandNames, (name) => commandNameJson(name, label)),
+		generator: report.generator,
+		inputs: Arr.map(report.inputs, ({ document, sha256 }) => ({
+			document: label(document),
+			sha256
+		})),
+		nonStandard: Arr.map(report.nonStandard, labelledBy(entry)),
+		notices: Arr.map(report.notices, (diagnostic) => diagnosticJson(diagnostic, label)),
+		refusals: Arr.map(report.refusals, (diagnostic) => diagnosticJson(diagnostic, label)),
+		renames: report.renames,
+		skipped: Arr.map(report.skipped, (skipped) => skippedJson(skipped, label))
 	}
 }
 
