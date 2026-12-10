@@ -95,8 +95,8 @@ export const regexDfaMaxStates = 2_048
 export const regexDfaMaxWork = 2_097_152
 
 /** The text analysis's bounds on one construction, the subset construction's own, which every inclusion and
- * intersection the analysis decides is held within, and an application's own facet composition (pantry's) and host
- * matcher of an author's pattern (plate's) are too. */
+ * intersection the analysis decides is held within, and an application's own facet composition (pantry's) is too; the
+ * whole automaton of an application's own pattern (whole.ts WholeMatcher) is admitted only within them. */
 export const regexDfaLimits: DfaLimits = Object.freeze({
 	maxStates: regexDfaMaxStates,
 	maxWork: regexDfaMaxWork

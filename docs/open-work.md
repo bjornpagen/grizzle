@@ -508,6 +508,25 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   type-cost law. It waits for a caller that needs a generic helper `ChangeSet.deleteWhere` cannot express.
 - **COMPUTED-NUMERIC-TYPE.** A computed numeric written into a plain numeric field is refused when it compiles but
   admitted by the TypeScript types; a computed-numeric SQL tag in the types would refuse it there too.
+- **HOST-JUDGED-PATTERN-LAW.** An application's own XSD pattern is matched by its whole automaton, admitted only
+  within `regexDfaLimits` (`packages/text/src/regex/whole.ts` WholeMatcher), but `Xml.isPattern` judges the grammar
+  alone, in SQL (`physical/ddl/library.ts` xsdPatternDefinition), which cannot determinize: a row the database admits as
+  a pattern may still be refused by the host's matcher, so the refusal stands where the application builds its matcher
+  (qti-pie's admission), not at the database boundary. Fix: a host-judged law, the write path judging the admission on
+  the host by construction, so the database refuses exactly what the host would.
+- **COMPILE-SPACE-QUADRATIC.** `ir/pattern-space.ts` pastCompileSpace, the gate a schema's own pattern passes before
+  PostgreSQL compiles it, cuts its alphabet by a refinement whose work is the segments each set holds, quadratic in a
+  pattern's distinct classes and charged to no bound: `[^c1][^c2]…[^cN]` takes 4.1 s to refuse at N = 4,000 (16 KB)
+  and 47 s at N = 16,000 (64 KB) (N-NUMBERS M8). Only a schema's author writes such a pattern, at compile. Fix: charge
+  the partition's segments before it is cut, as the whole matcher's construction does (`packages/text/src/regex/whole.ts`),
+  and refuse past the bound.
+- **LAZY-MATCHER-SCHEMA-PATTERNS.** The compiler's membership of a schema's own patterns (`packages/text/src/regex/match.ts`
+  Matcher) determinizes where texts reach it, a transition costing the configurations its subset holds, up to the
+  product of the counts around a state (`nfa.ts` configurationsOf, at most PostgreSQL's compile space for an admitted
+  pattern), and its cache holds up to twice that many subsets: `(a{1,100}){1,100}`, whose configurations number 10,205,
+  read 2,000 code points in 11.6 s and 1.7 GB (lane MATCHER-DOS). A schema's patterns are its author's, so no
+  application value reaches this, but a row evaluated on the host pays it. Fix: the whole automaton within the
+  analysis's bounds where the pattern is admitted, as an application's pattern is matched, or counting-set automata.
 
 ### Open soundness questions (no failing case)
 

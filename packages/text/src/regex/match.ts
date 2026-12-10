@@ -50,7 +50,10 @@ interface DfaState {
  * A pattern's automaton as membership runs it: its NFA's search language determinized where texts reach it (subset.ts
  * SearchSubsets, the construction dfa.ts runs whole), each state and transition built the first time a text reaches it
  * and kept for every later text, so a pattern is compiled once, where its table holds it (patterns.ts, matcher.ts
- * MatcherTable ofServed), and never per call.
+ * MatcherTable ofServed), and never per call. It is the compiler's membership of the patterns a schema declares, which
+ * PostgreSQL's compile space bounds; an application's own pattern, a value its authors write, is matched by its whole
+ * automaton within the text analysis's bounds (whole.ts WholeMatcher), since a transition here costs the configurations
+ * its subsets hold, which nested counts multiply.
  *
  * A text is read code point by code point, allocating nothing: each code point's atom by its segment of the alphabet,
  * and each step a lookup of the state's target, built where it is missing. So a text of n code points costs n steps,
