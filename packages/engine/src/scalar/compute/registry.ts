@@ -2286,6 +2286,20 @@ const dateOfTextCatalog: CatalogRef = {
 }
 
 /**
+ * The casts a table lists, by source and then target carrier, each the cast of its pair (CastOpOf): the pairs it lists
+ * and no other, so a lookup of any pair reads the table (castTable).
+ */
+const castRows = <
+	const O extends {
+		readonly [S in keyof O]: S extends ResultCarrier | "text"
+			? { readonly [T in keyof O[S]]: T extends ResultCarrier ? CastOpOf<S, T> : never }
+			: never
+	}
+>(
+	rows: O
+): O => rows
+
+/**
  * Each cast by its source and target carriers, which its OpId "cast:<source>-><target>" spells, so no two casts share
  * an identity. Casts among the numeric family, money and the
  * exact carriers, each with its Totality: a widening is total; integer narrowing, an exact integer or exact amount
@@ -2297,7 +2311,7 @@ const dateOfTextCatalog: CatalogRef = {
  * in the fixed monetary context and are STABLE in the catalog. A text parses into each type with a lexical form, the
  * exact integer's xs:integer of any digits within its digits among them (scalar/lexical.ts).
  */
-const castOverloads = {
+const castOverloads = castRows({
 	int2: {
 		int4: fromInteger("int2", "int4", total, "immutable"),
 		int8: fromInteger("int2", "int8", total, "immutable"),
@@ -2375,9 +2389,7 @@ const castOverloads = {
 		date: fromText("date"),
 		exactInteger: fromText("exactInteger")
 	}
-} as const satisfies {
-	readonly [S in ResultCarrier | "text"]?: { readonly [T in ResultCarrier]?: CastOpOf<S, T> }
-}
+})
 
 /**
  * Whether a cast node is the parse of a date text, which SQL spells as make_date over the text's parts, never as its
@@ -2386,7 +2398,15 @@ const castOverloads = {
 export const isDateParse = (cast: OpId): boolean => cast === castOverloads.text.date.id
 
 /** Every cast by its source and target carriers, for a lookup by any pair. */
-const castTable: { readonly [S in Carrier]?: { readonly [T in Carrier]?: CastOp } } = castOverloads
+const castTable: ReadonlyMap<Carrier, ReadonlyMap<Carrier, CastOp>> = (() => {
+	const table = new Map<Carrier, Map<Carrier, CastOp>>()
+	for (const targets of Object.values(castOverloads)) {
+		for (const op of Object.values<CastOp>(targets)) {
+			table.getOrInsertComputed(op.operands.carriers[0], () => new Map()).set(op.result, op)
+		}
+	}
+	return table
+})()
 
 const commonTypeFns: ReadonlySet<NativeFn> = new Set<CommonTypeFn>([
 	"least",
@@ -2541,7 +2561,7 @@ export const nativeOps: ReadonlyArray<NativeOp> = Object.freeze([
 	),
 	...carriers.flatMap((source) =>
 		carriers.flatMap((target) => {
-			const op = castTable[source]?.[target]
+			const op = castTable.get(source)?.get(target)
 			return op === undefined ? [] : [op]
 		})
 	)
@@ -2642,7 +2662,7 @@ export const commonTypeOf = (fn: CommonTypeFn, carrier: Carrier): CommonTypeOp |
 
 /** The native cast from one carrier to another, or undefined when PostgreSQL has none grizzle admits. */
 export const castOf = (source: Carrier, target: Carrier): CastOp | undefined =>
-	castTable[source]?.[target]
+	castTable.get(source)?.get(target)
 
 /** A source carrier of a registered cast, and the targets it has one to. */
 type CastSource = keyof typeof castOverloads
