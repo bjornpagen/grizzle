@@ -302,3 +302,22 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 
 	return { nodes, stops, types: typesOf(graph, nodes) }
 }
+
+/**
+ * The schema a value is held to: the one at a place of the graph, or JSON Schema's `true`, which a site stating no
+ * schema holds and which admits every value.
+ */
+export type ValueSchema<K> = { readonly _tag: "At"; readonly at: K } | { readonly _tag: "AnyValue" }
+
+/** The `true` schema, which a site stating no schema holds. */
+export const anyValue: ValueSchema<never> = { _tag: "AnyValue" }
+
+/** The schema at `at`. */
+export const schemaAt = <K>(at: K): ValueSchema<K> => ({ _tag: "At", at })
+
+/** The walk of a value's schema (`flattenSchema`); the `true` schema's declares nothing. */
+export const flattenValue = <K>(
+	graph: SchemaGraph<K>,
+	schema: ValueSchema<K>
+): FlattenedSchema<K> =>
+	schema._tag === "At" ? flattenSchema(graph, schema.at) : { nodes: [], stops: [], types: [] }

@@ -52,8 +52,15 @@ import {
 	unnested
 } from "#model/entities.ts"
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
-import { firstLocated, flattenSchema, Stop } from "#model/schema-graph.ts"
-import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
+import {
+	anyValue,
+	firstLocated,
+	flattenSchema,
+	flattenValue,
+	schemaAt,
+	Stop
+} from "#model/schema-graph.ts"
+import type { FlattenedSchema, SchemaGraph, ValueSchema } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
@@ -561,24 +568,19 @@ const sorted = (rows: ReadonlyArray<RowId>): ReadonlyArray<RowId> =>
 	Arr.sort(Arr.dedupe(rows), Order.String)
 
 /**
- * The schema objects of the schema at `schema` through `$ref` and `allOf` (design 6.3); no schema is
- * the `true` schema, which declares nothing.
- */
-const flatOf = (
-	graph: SchemaGraph<CanonicalKey>,
-	schema: CanonicalKey | undefined
-): FlattenedSchema<CanonicalKey> =>
-	schema === undefined ? { nodes: [], stops: [], types: [] } : flattenSchema(graph, schema)
-
-/**
  * The declared properties of a schema, each name once at its first definition, in document order,
- * and its item schemas.
+ * and its item schemas: `items` the schema later positions are held to, its own, or the `true` schema where it states
+ * no `items` or `items: false` (which admits no later position, so none is read against it).
  */
 interface Members {
-	readonly items: CanonicalKey | undefined
+	readonly items: ValueSchema<CanonicalKey>
 	readonly prefixItems: readonly CanonicalKey[]
 	readonly properties: ReadonlyMap<string, CanonicalKey>
 }
+
+/** The schema of the array position `index`: its `prefixItems` entry, else the `true` schema. */
+const positionSchema = (members: Members, index: number): ValueSchema<CanonicalKey> =>
+	Option.match(Arr.get(members.prefixItems, index), { onNone: () => anyValue, onSome: schemaAt })
 
 const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
 	const properties = new Map<string, CanonicalKey>()
@@ -594,7 +596,10 @@ const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
 	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
 
 	return {
-		items: items === undefined || items.value === false ? undefined : childKey(items.at, "items"),
+		items:
+			items === undefined || items.value === false
+				? anyValue
+				: schemaAt(childKey(items.at, "items")),
 		prefixItems:
 			prefix === undefined
 				? []
@@ -661,11 +666,11 @@ interface ScalarFacts {
 }
 
 /**
- * A part's facts and, when it declares `items`, its items' facts (one level: an array's default is
- * typed by its items, ENC-23).
+ * A part's facts and its items' facts (one level: an array's default is typed by its items, ENC-23), the `true`
+ * schema's (`noFacts`) where it declares no `items`.
  */
 interface Facts extends ScalarFacts {
-	readonly items: ScalarFacts | undefined
+	readonly items: ScalarFacts
 }
 
 const noFacts: ScalarFacts = { form: textForm, type: [] }
@@ -705,7 +710,7 @@ const factsOf = (
 		...scalarFactsOf(line, flat),
 		items:
 			items === undefined
-				? undefined
+				? noFacts
 				: scalarFactsOf(line, flattenSchema(graph, childKey(items.at, "items")))
 	}
 }
@@ -783,7 +788,7 @@ const nestedArrayDefault: ArrayDefault<ScalarFacts> = () => ({
 const arrayDefault =
 	(byName: boolean): ArrayDefault<Facts> =>
 	(line, facts) => {
-		const items = defaultOfTypes(line, facts.items ?? noFacts, nestedArrayDefault).type
+		const items = defaultOfTypes(line, facts.items, nestedArrayDefault).type
 		if (line !== "3.2") {
 			return { row: "ENC-23", type: items }
 		}
@@ -835,12 +840,12 @@ interface PlainRule extends PlainNested {
 
 /**
  * One part a rule is built for: where its rule sits (its Encoding Object, else its schema), the
- * Encoding Object it has, if any, its schema and what the rule applies to.
+ * Encoding Object it has, if any, its schema (the `true` schema where none describes it) and what the rule applies to.
  */
 interface PartInput {
 	readonly actual: CanonicalKey
 	readonly node: EncodingNode
-	readonly schema: CanonicalKey | undefined
+	readonly schema: ValueSchema<CanonicalKey>
 	readonly target: Target
 }
 
@@ -1232,7 +1237,7 @@ const positionalEntries = (
 	Arr.map(node.prefixEncoding, (child, index): PartInput => ({
 		actual: childKey(actual, "prefixEncoding", String(index)),
 		node: child,
-		schema: members.prefixItems[index],
+		schema: positionSchema(members, index),
 		target: { index, kind: "position" }
 	}))
 
@@ -1255,7 +1260,7 @@ const nestedEntries = (
 				return Result.map(namedTarget(name, at), (target): PartInput => ({
 					actual: at,
 					node: Option.getOrElse(explicit, () => noEncoding),
-					schema,
+					schema: schemaAt(schema),
 					target
 				}))
 			})
@@ -1268,7 +1273,7 @@ const nestedEntries = (
 			return Result.map(namedTarget(name, at), (target): PartInput => ({
 				actual: at,
 				node: child,
-				schema: undefined,
+				schema: anyValue,
 				target
 			}))
 		}
@@ -1396,11 +1401,7 @@ const encodedTransfer = (
 const transferOf = (line: SpecLine, label: string, facts: Facts): Transfer =>
 	pipe(
 		declaredTransfer(line, label, facts),
-		Option.orElse(() =>
-			Option.flatMap(Option.fromUndefinedOr(facts.items), (items) =>
-				declaredTransfer(line, label, items)
-			)
-		),
+		Option.orElse(() => declaredTransfer(line, label, facts.items)),
 		Option.getOrElse(() => Transfer.Raw({ rows: [] }))
 	)
 
@@ -1417,7 +1418,7 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 	input: PartInput
 ): Effect.fn.Return<Step<Result.Result<PlainNested, RefusalText>>> {
 	const { node } = input
-	const flat = flatOf(ctx.graph, input.schema)
+	const flat = flattenValue(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, styled, () =>
 		partContentTyping(ctx.line, input, node, flat, facts, false)
@@ -1643,7 +1644,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 	input: PartInput
 ): Effect.fn.Return<Step<BuiltRule>> {
 	const { node } = input
-	const flat = flatOf(ctx.graph, input.schema)
+	const flat = flattenValue(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const formData = kind === "formData"
 	const typing = typingOf(node, input.actual, formData && ctx.line !== "3.0", () =>
@@ -1993,7 +1994,7 @@ const propertyInputs = (
 			return Result.map(namedTarget(name, actual), (target): NamedInput => ({
 				actual,
 				node: Option.getOrElse(explicit, () => noEncoding),
-				schema,
+				schema: schemaAt(schema),
 				target
 			}))
 		})
@@ -2029,20 +2030,22 @@ const partInputs = (
 	const count = positional ? Math.max(prefix.length, members.prefixItems.length) : prefix.length
 	const positions = Array.from({ length: count }, (_, index): PartInput => {
 		const entry = prefix[index]
-		const schema = members.prefixItems[index]
+		const schema = positionSchema(members, index)
 
 		return {
 			actual:
-				entry === undefined && schema !== undefined
-					? schema
+				entry === undefined && schema._tag === "At"
+					? schema.at
 					: childKey(home, "prefixEncoding", String(index)),
 			node: entry ?? noEncoding,
 			schema,
 			target: { index, kind: "position" }
 		}
 	})
-	const itemSchema = mediaStates(node, "itemSchema") ? childKey(home, "itemSchema") : members.items
-	const defaulted = positional && itemSchema !== undefined
+	const itemSchema = mediaStates(node, "itemSchema")
+		? schemaAt(childKey(home, "itemSchema"))
+		: members.items
+	const defaulted = positional && itemSchema._tag === "At"
 
 	return Result.map(propertyInputs(media, members), (properties) => ({
 		item:
@@ -2052,8 +2055,8 @@ const partInputs = (
 						_tag: "ItemRule",
 						rule: {
 							actual:
-								later._tag === "DefaultRule" && itemSchema !== undefined
-									? itemSchema
+								later._tag === "DefaultRule" && itemSchema._tag === "At"
+									? itemSchema.at
 									: childKey(home, "itemEncoding"),
 							node: later._tag === "DefaultRule" ? noEncoding : later.rule,
 							schema: itemSchema,
@@ -2070,7 +2073,7 @@ const partInputs = (
  */
 const isArrayBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
 	(members.properties.size === 0 &&
-		(members.items !== undefined || members.prefixItems.length > 0)) ||
+		(members.items._tag === "At" || members.prefixItems.length > 0)) ||
 	Arr.contains(flat.types, "array")
 
 /**
@@ -2188,7 +2191,10 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 	}
 
 	const schema = childKey(home, "schema")
-	const flat = flatOf(ctx.graph, mediaStates(media.node, "schema") ? schema : undefined)
+	const flat = flattenValue(
+		ctx.graph,
+		mediaStates(media.node, "schema") ? schemaAt(schema) : anyValue
+	)
 	const members = membersOf(flat)
 	if (kind === "formData" && isArrayBody(flat, members)) {
 		return dropped(home, [], arrayFormData(home))
@@ -2304,9 +2310,9 @@ const scalarChoice = (input: PartInput): Finding =>
  * 6.1 Scalar switch); `Strict` for any other style.
  */
 const scalarCoverOf = (ctx: Context, input: PartInput, serialization: PartStyle): ScalarCover =>
-	serialization.style !== "deepObject" || input.schema === undefined
+	serialization.style !== "deepObject" || input.schema._tag === "AnyValue"
 		? "strict"
-		: scalarCover(ctx.resolution, input.schema, ctx.site.nonStandard)
+		: scalarCover(ctx.resolution, input.schema.at, ctx.site.nonStandard)
 
 /**
  * The query style table's refusal for a form property's explicit style fields (design 6.3, through
@@ -2428,7 +2434,7 @@ const formRule = Effect.fnUntraced(function* formRule(
 	input: NamedInput
 ): Effect.fn.Return<Step<PlainRule>> {
 	const { node } = input
-	const flat = flatOf(ctx.graph, input.schema)
+	const flat = flattenValue(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, true, () =>
 		formContentTyping(ctx.line, input, node, facts)
@@ -2536,9 +2542,9 @@ const formParts = Effect.fnUntraced(function* formParts(
 	requirementIn: (flat: FlattenedSchema<CanonicalKey>) => Requirement
 ): Effect.fn.Return<Parts> {
 	const { home } = media
-	const flat = flatOf(
+	const flat = flattenValue(
 		ctx.graph,
-		mediaStates(media.node, "schema") ? childKey(home, "schema") : undefined
+		mediaStates(media.node, "schema") ? schemaAt(childKey(home, "schema")) : anyValue
 	)
 	const members = membersOf(flat)
 	const keys = unknownKeys(ctx.line, media, members)

@@ -27,8 +27,8 @@ import {
 	undocumented
 } from "#model/entities.ts"
 import { isArray } from "#model/json-tree.ts"
-import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
-import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
+import { anyValue, firstLocated, flattenSchema, schemaAt } from "#model/schema-graph.ts"
+import type { FlattenedSchema, SchemaGraph, ValueSchema } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
@@ -1224,24 +1224,24 @@ const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk)
  */
 const valueTraits = (
 	resolution: Resolution,
-	schema: CanonicalKey | undefined,
+	schema: ValueSchema<CanonicalKey>,
 	deepObject: boolean
 ): Pick<Traits, "nonObject" | "primitive"> => {
-	if (schema === undefined) {
+	if (schema._tag === "AnyValue") {
 		return { nonObject: false, primitive: false }
 	}
 
-	const { types } = flatAt(resolution, schema)
-	const objects = deepObject ? objectOnly(resolution, schema, walkOf(true)) : true
+	const { types } = flatAt(resolution, schema.at)
+	const objects = deepObject ? objectOnly(resolution, schema.at, walkOf(true)) : true
 
 	return { nonObject: !objects, primitive: types.length > 0 && !compound(types) }
 }
 
 /**
- * A parameter's own schema site, or `undefined` for a `content` parameter.
+ * A parameter's own schema site, or the `true` schema for a `content` parameter, which states none of its own.
  */
-const schemaOf = (source: Source): CanonicalKey | undefined =>
-	holds(source.node, "schema") ? childKey(source.target, "schema") : undefined
+const schemaOf = (source: Source): ValueSchema<CanonicalKey> =>
+	holds(source.node, "schema") ? schemaAt(childKey(source.target, "schema")) : anyValue
 
 /**
  * Whether a styled parameter's value is an object (design 6.1): its schema admits only objects, by
@@ -1494,11 +1494,11 @@ const scalarsOf = (resolution: Resolution, site: ParameterSite, source: Source):
  * a deepObject over a schema that admits non-objects; and a style the query table does not hold, as a query parameter's
  * (STY-40), which official-schema validation refuses first in the entry document but not in another member of the set.
  * `given` holds the entry's style keys, the query defaults where it states none. `schema` is the property's schema site,
- * through `$ref`. `None` means the table sends the entry as it states it.
+ * through `$ref`, or the `true` schema where none describes it. `None` means the table sends the entry as it states it.
  */
 export const formStyleRefusal = (
 	resolution: Resolution,
-	schema: CanonicalKey | undefined,
+	schema: ValueSchema<CanonicalKey>,
 	given: PartStyle
 ): Option.Option<Finding> => {
 	const { allowReserved, explode, style } = given
