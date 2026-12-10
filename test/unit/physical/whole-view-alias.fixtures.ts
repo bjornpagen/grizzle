@@ -129,7 +129,16 @@ export const installedAndRead = (
 	const base = descOf(chain[c.level].value)
 	const login = succeeded(
 		Result.flatMap(fullRoleDesc(base, "reader", loc), (role) =>
-			Result.flatMap(decodeDesc("login", { name: "below", base, roles: [role], loc }), ownLogin)
+			Result.flatMap(
+				decodeDesc("login", {
+					name: "below",
+					base,
+					roles: [role],
+					connections: { kind: "sessions", count: 1000 },
+					loc
+				}),
+				ownLogin
+			)
 		),
 		"the login over the level"
 	)
