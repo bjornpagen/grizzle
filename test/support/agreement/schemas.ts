@@ -46,6 +46,7 @@ import { bit, closedId, Numeric, Money, variant, Vector } from "#compiler/public
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
+import { rangeSqlOver } from "#compiler/scalar/compute/tables.ts"
 import { dateDescriptor } from "#compiler/scalar/date.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
 import { minted, mintedRefusal, unnamedIdRefusal } from "#compiler/scalar/minted.ts"
@@ -5952,6 +5953,14 @@ const descriptorType = (decl: FieldDecl, base: Base, ids: Ids): string => {
 	}
 }
 
+/** The SQL type of the range over an endpoint's Description, by its base's pg type (tables.ts rangeSqlOver). */
+const rangeSqlOfEndpoint = (desc: FieldDesc): string =>
+	desc.kind === "domain"
+		? rangeSqlOfEndpoint(desc.base)
+		: desc.kind === "pg" && (desc.type === "int4" || desc.type === "int8" || desc.type === "date")
+			? rangeSqlOver[desc.type]
+			: "int4range"
+
 /** The SQL type a pg descriptor's Description names. */
 const sqlOfDesc = (desc: FieldDesc): string => (desc.kind === "pg" ? desc.type : desc.kind)
 
@@ -5983,7 +5992,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			return `Fi.Domain<${jsonText(desc.name)}, ${valueDescriptorType(desc.base, base, ids)}, ${keyText(desc.name)}>`
 		}
 		case "range":
-			return `Fi.RangeField<${hostOfDesc(desc.endpoint, base, ids)}, Ph.DomainOf<${valueDescriptorType(desc.endpoint, base, ids)}>>`
+			return `Fi.RangeField<${hostOfDesc(desc.endpoint, base, ids)}, Ph.DomainOf<${valueDescriptorType(desc.endpoint, base, ids)}>, ${jsonText(rangeSqlOfEndpoint(desc.endpoint))}>`
 		case "closedId":
 			return `Fi.ClosedIdField<typeof ${ids(desc.roster)}>`
 		case "bit":

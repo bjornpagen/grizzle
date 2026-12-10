@@ -4,7 +4,7 @@
  *
  * - Typing: every binary builder over every pair of operands, every conditional's two branches and every range function
  *   is typed, or refused as MalformedDescription, exactly as the builders' typing rules say, over the whole box.
- *   Oracle: the typing rules as a checker (nominalOf, hostKindOf, the range's own endpoint).
+ *   Oracle: the typing rules as a checker (nominalOf, hostKindOf, a range's endpoint read off the range).
  * - Wild operands: a literal's type, a cast's target and a literal's value build from a descriptor a builder made and
  *   an int8 bigint, round's and trunc's scale from a JavaScript integer, which each takes, and every other value is
  *   refused as MalformedDescription, an absent scale among them. Oracle: the boundary's specification.
@@ -51,8 +51,7 @@ import {
 	operandTerms,
 	throws,
 	typedAs,
-	typeOf,
-	wrongEndpointOf
+	typeOf
 } from "#test/unit/compute/builders.fixtures.ts"
 
 /** scalar builders type and refuse operands by the builders' typing rules. */
@@ -74,7 +73,6 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 				kind: "range",
 				fn: source.draw(element<RangeFn>(["lower", "upper", "width"])),
 				endpoint: source.draw(element<Endpoint>(["cents", "integer", "bigint"])),
-				descriptor: source.draw(element(["own", "other"] as const)),
 				operand: source.draw(element(["range", "no range"] as const))
 			})
 		])
@@ -155,10 +153,8 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 					case "range": {
 						const endpoint = endpointOf[sketch.endpoint]
 						const operand = sketch.operand === "range" ? v("s", testRange(endpoint)) : cents
-						const descriptor =
-							sketch.descriptor === "own" ? endpoint : wrongEndpointOf[sketch.endpoint]
-						const build = () => computeCore[sketch.fn](operand, descriptor)
-						if (sketch.operand === "no range" || sketch.descriptor === "other") {
+						const build = () => computeCore[sketch.fn](operand)
+						if (sketch.operand === "no range") {
 							c.note(`range ${sketch.fn} refused`)
 							assert.equal(throws(build).reason._tag, "MalformedDescription")
 							return
@@ -176,15 +172,9 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 				}
 			}),
 		oracle: { kind: "specification", name: "the builders' typing rules as a checker" },
-		box: "every binary builder over every pair of operands, every conditional's two branches, and every range function over each endpoint, descriptor and operand",
+		box: "every binary builder over every pair of operands, every conditional's two branches, and every range function over a range of each endpoint and over no range",
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: "\t\tif (range !== undefined && !compatible(range.endpoint, field.scalar)) {",
-				replacement: "\t\tif (range === undefined) {",
-				why: "A range function takes any endpoint descriptor, its range's own or not; the typing property fails."
-			},
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original: "\t\tif (!meets(against, term.nominal) && !refinedPair(against, term.nominal)) {",

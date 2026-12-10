@@ -877,8 +877,8 @@ definition too.
   refuses it ([READ COMMITTED writes](errors-and-concurrency.md#read-committed-writes)).
 - **An order across relations is a row check over their join.** A sitting's visits lie after its start and, once it
   has one, before its end: `AfterStart` derives each visit beside its sitting's start, `check("VisitAfterStart",
-  AfterStart, (s) => s.ge(Range.lower(s.during, Seconds), s.at))`, and `BeforeEnd` each visit beside its end, its
-  check `s.le(Range.upper(s.during, Seconds), s.at)`. A sitting with no end has no fact of `BeforeEnd`, so its end
+  AfterStart, (s) => s.ge(Range.lower(s.during), s.at))`, and `BeforeEnd` each visit beside its end, its
+  check `s.le(Range.upper(s.during), s.at)`. A sitting with no end has no fact of `BeforeEnd`, so its end
   bound asks nothing of it: an open interval is the absence of its end, never a range unbounded above, and every range
   stays bounded and non-empty. The judge holds each bound at COMMIT, whether the transaction writes a visit, a start or
   an end, and the host judges a row of either as PostgreSQL does (`rowEvaluator`).

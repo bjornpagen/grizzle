@@ -15,6 +15,7 @@ import type {
 } from "#compiler/core/phantom.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
 import type { UnsignedKind } from "#compiler/ir/desc.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import type { Instant } from "#compiler/scalar/instant.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { NumericHostOf } from "#compiler/scalar/values/convert.ts"
@@ -333,13 +334,15 @@ export interface InstantField extends StoredInstantField {
 export type WritingTag = "generated" | "drawn" | "accumulated" | "place"
 
 /**
- * A range's field, range(endpoint)'s, of any width. Its host is the range of its endpoint's host, Endpoint, and its
- * domain the range of its endpoint's domain, EndpointDomain: over a domain, the domain's domain with the facts it
- * declares, so a range over Cents meets a point of Cents (r.pointIn) as the engine does.
+ * A range's field, range(endpoint)'s, of any width, of its SQL type Sql, its pg_type name, int4range, int8range or
+ * daterange, by its endpoint's (RangeSqlOver). Its host is the range of its endpoint's host, Endpoint, and its domain
+ * the range of its endpoint's domain, EndpointDomain: over a domain, the domain's domain with the facts it declares, so
+ * a range over Cents meets a point of Cents (r.pointIn) as the engine does, and its endpoints, Range.lower and
+ * Range.upper, are of that domain and its SQL type's endpoint's (RangeEndpointSql) with nothing more stated.
  */
-export type RangeField<Endpoint, EndpointDomain> = Field<
+export type RangeField<Endpoint, EndpointDomain, Sql extends RangeSql> = Field<
 	RangeValue<Endpoint>,
-	"range",
+	Sql,
 	RangeValue<EndpointDomain>
 > &
 	Unsigned<"range">
@@ -350,9 +353,10 @@ export type RangeField<Endpoint, EndpointDomain> = Field<
  * unbranded endpoint that is the endpoint type itself. BaseOf is a conditional type, so the variance is measured rather
  * than annotated: a FixedRangeField is covariant in its endpoint exactly where BaseOf is.
  */
-export interface FixedRangeField<Endpoint, EndpointDomain> extends RangeField<
+export interface FixedRangeField<Endpoint, EndpointDomain, Sql extends RangeSql> extends RangeField<
 	Endpoint,
-	EndpointDomain
+	EndpointDomain,
+	Sql
 > {
 	readonly width: RangeWidthOf<Endpoint>
 }
@@ -400,7 +404,7 @@ export type OwnKeyOf<F> = F extends { readonly base: infer B }
  */
 export type HeldKeys<F> = F extends { readonly base: infer B }
 	? OwnKeyOf<F> | HeldKeys<B>
-	: F extends RangeField<infer E, unknown>
+	: F extends RangeField<infer E, unknown, RangeSql>
 		? HostKeysOf<E>
 		: F extends { readonly arms: infer Arms }
 			? { readonly [H in keyof Arms]-?: ArmKeys<NonNullable<Arms[H]>> }[keyof Arms]

@@ -26,6 +26,9 @@ import {
 	type NumericSql,
 	type PlainHost,
 	plainColumns,
+	type EndpointSql,
+	type RangeSqlOver,
+	rangeSqlFor,
 	type SumSql,
 	sumSql
 } from "#compiler/scalar/compute/tables.ts"
@@ -52,7 +55,7 @@ import {
 } from "#compiler/scalar/compute/term.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
-import { rangeColumn } from "#compiler/scalar/range.ts"
+import { rangeColumn, rangeSql } from "#compiler/scalar/range.ts"
 import { describeFieldOrThrow, rangeType, type SqlTag } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
@@ -534,10 +537,10 @@ const rangeTyping = <A>(
  * rangeColumn). The start is a term of a range endpoint's type, integer, bigint, date or a domain over one, an instant
  * never; the end a term of its type, a typed constant among them (Type.literal), which the checker meets with it.
  */
-export const rangeFromEnds = <T, S extends SqlTag>(
+export const rangeFromEnds = <T, S extends EndpointSql>(
 	start: TermCarrier<T, S>,
 	end: unknown
-): ProducerValue<RangeValue<T>, "range", "range"> => {
+): ProducerValue<RangeValue<T>, RangeSqlOver[S], "range"> => {
 	const s = firstTerm(start, "r.range")
 	carried(start, "r.range")
 	const e = termExpr(end)
@@ -553,7 +556,7 @@ export const rangeFromEnds = <T, S extends SqlTag>(
 			...builtMark,
 			produces: "range",
 			column: rangeColumn<T>(carrier),
-			sql: "range"
+			sql: rangeSql(carrier, () => rangeSqlFor(start.sql))
 		}),
 		{ kind: "producer", fn: "range", args: [s.expr, e] },
 		typing

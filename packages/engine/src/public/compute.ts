@@ -90,11 +90,15 @@ export const Logic: LogicApi = Object.freeze<LogicApi>({
 	greatest: (first, ...rest) => C.greatest(first, rest)
 })
 
-/** Range: a range term's endpoints and its width, each of the range's endpoint descriptor's type. */
+/**
+ * Range: a range term's endpoints, of its endpoints' type, its domain's included, and its width, the plain difference of
+ * its endpoints, an exact integer of an int4range's or an int8range's and an int4 count of days of a daterange's, each
+ * read off the range alone.
+ */
 export const Range: RangeApi = Object.freeze<RangeApi>({
-	lower: (s, endpoint) => C.lower(s, endpoint),
-	upper: (s, endpoint) => C.upper(s, endpoint),
-	width: (s, endpoint) => C.width(s, endpoint)
+	lower: (s) => C.lower(s),
+	upper: (s) => C.upper(s),
+	width: (s) => C.width(s)
 })
 
 /** A range's host value, its start and its end, as a read delivers one and a write takes it, half-open: [start, end). */

@@ -2,6 +2,7 @@ import type { Stream } from "effect"
 import type { Column, Decoded, FieldHost } from "#compiler/core/decoder.ts"
 import type { built, Domained, Languaged, Phantom } from "#compiler/core/phantom.ts"
 import type { AggregateName } from "#compiler/scalar/aggregate.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
@@ -75,11 +76,19 @@ export interface Aggregate<
 
 /**
  * A head term yielding zero or more facts per binding. The runtime value names its producer, and carries its range
- * operand's column, whose values are T, and SQL type; its range operand's domain is its domain D and its language L. O
+ * operand's column, whose values are T, and SQL type S, its ranges' pg_type name; its range operand's domain is its
+ * domain D and its language L. O
  * is the origin of what it reads, a computation over its operands' (ComputedOrigin), which the evidence reads as a
  * term's: unknown, which nothing determines, where it states none.
  */
-export interface Producer<out T, in P = unknown, out D = T, out L = T, out O = unknown>
+export interface Producer<
+	out T,
+	in P = unknown,
+	out D = T,
+	out L = T,
+	out O = unknown,
+	out S extends RangeSql = RangeSql
+>
 	extends
 		Domained<D>,
 		Languaged<L>,
@@ -90,7 +99,7 @@ export interface Producer<out T, in P = unknown, out D = T, out L = T, out O = u
 		}> {
 	readonly produces: "intersection" | "difference" | "pack" | "range"
 	readonly column: Column<T>
-	readonly sql: "range"
+	readonly sql: S
 }
 
 /**

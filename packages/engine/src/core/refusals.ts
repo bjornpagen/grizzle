@@ -185,7 +185,6 @@ export const refusals = [
 	"the query's head is not a fact of the relation",
 	"the relation is not in this query's schema",
 	"the sides' field types differ",
-	"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range",
 	"two facts of one relation share a key with different values; a key names one fact",
 	"two programs of one name across a login's workloads",
 	"two relations of one name across a schema's levels"

@@ -5,6 +5,7 @@ import { armRows } from "#compiler/query/build/call.ts"
 import { bytesDescriptor } from "#compiler/scalar/bytes.ts"
 import { closedIdField } from "#compiler/scalar/closed-id.ts"
 import { compute, searchDocumentTerm } from "#compiler/scalar/compute/builders.ts"
+import { type RangeSqlOver, rangeSqlFor } from "#compiler/scalar/compute/tables.ts"
 import { dateDescriptor } from "#compiler/scalar/date.ts"
 import { domainField } from "#compiler/scalar/domain.ts"
 import { exactIntegerDescriptor, exactMoneyDescriptor } from "#compiler/scalar/exact.ts"
@@ -362,14 +363,24 @@ export const range: RangeConstructor = Object.assign(
 	<E extends RangeEndpointLike>(
 		endpoint: E & Columned<Infer<E>> & NoWriting,
 		...extra: ReadonlyArray<never>
-	): RangeField<Infer<E>, DomainOf<E>> => rangeField<Infer<E>>(endpoint, extra),
+	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
+		rangeField<Infer<E>, RangeSqlOver[E["sql"]]>(
+			endpoint,
+			() => rangeSqlFor<E["sql"]>(endpoint.sql),
+			extra
+		),
 	{
 		fixed: <E extends RangeEndpointLike>(
 			endpoint: E & Columned<Infer<E>> & NoWriting,
 			width: RangeWidthOf<Infer<E>>,
 			...extra: ReadonlyArray<never>
-		): FixedRangeField<Infer<E>, DomainOf<E>> =>
-			fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>>(endpoint, width, extra)
+		): FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
+			fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>, RangeSqlOver[E["sql"]]>(
+				endpoint,
+				width,
+				() => rangeSqlFor<E["sql"]>(endpoint.sql),
+				extra
+			)
 	}
 )
 

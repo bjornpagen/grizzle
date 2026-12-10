@@ -78,8 +78,8 @@ const orderingOf = (name: string) => {
 		`${name}_1`,
 		[AfterStart, BeforeEnd],
 		[
-			check("VisitAfterStart", AfterStart, (s) => s.ge(Range.lower(s.during, Seconds), s.at)),
-			check("VisitBeforeEnd", BeforeEnd, (s) => s.le(Range.upper(s.during, Seconds), s.at))
+			check("VisitAfterStart", AfterStart, (s) => s.ge(Range.lower(s.during), s.at)),
+			check("VisitBeforeEnd", BeforeEnd, (s) => s.le(Range.upper(s.during), s.at))
 		]
 	)
 	return { Ordered, AfterStart, BeforeEnd }

@@ -910,10 +910,10 @@ const near = g
 			.where(
 				r.eq(child, r.param("child", LearnerId)),
 				r.eq(stage, r.param("stage", StageKey)),
-				g.Logic.gt(g.Num.add(g.Type.base(g.Range.upper(during, Moment)), 3_000_000n), now),
-				g.Logic.lt(g.Type.base(g.Range.lower(during, Moment)), g.Num.add(now, 3_000_001n))
+				g.Logic.gt(g.Num.add(g.Type.base(g.Range.upper(during)), 3_000_000n), now),
+				g.Logic.lt(g.Type.base(g.Range.lower(during)), g.Num.add(now, 3_000_001n))
 			)
-			.find({ child, stage, start: g.Range.lower(during, Moment), end: g.Range.upper(during, Moment) })
+			.find({ child, stage, start: g.Range.lower(during), end: g.Range.upper(during) })
 	})
 
 /** One window over them all: the earliest start to the latest end. */

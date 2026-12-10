@@ -267,8 +267,6 @@ const refusalNotes = {
 	"PostgreSQL has no cast between these types that grizzle admits": "refused: a cast",
 	"a term first: a literal takes its place opposite a term, never first":
 		"refused: a literal first",
-	"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range":
-		"refused: an endpoint",
 	"a value its domain refuses: it lacks a fact the domain declares": "refused: a domain's value",
 	"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type":
 		"refused: an exact value beside a plain one",
@@ -288,7 +286,6 @@ const computeRefusals = [
 	"refused: a power",
 	"refused: a cast",
 	"refused: a literal first",
-	"refused: an endpoint",
 	"refused: no order",
 	"refused: a literal pattern",
 	"refused: a boolean literal"
@@ -651,7 +648,6 @@ type TermSpec =
 			readonly kind: "endpoint"
 			readonly fn: "lower" | "upper" | "width"
 			readonly s: Operand
-			readonly to: FieldName
 	  }
 	| {
 			readonly kind: "cond"
@@ -938,7 +934,9 @@ const languageLits = (field: FieldName): Arr.NonEmptyReadonlyArray<Lit> => {
 			return of(["boolean"])
 		case "bit":
 			return of(["set"])
-		case "range":
+		case "int4range":
+		case "int8range":
+		case "daterange":
 		case "vector":
 			return lits
 	}
@@ -1899,17 +1897,7 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 		case "term": {
 			const kind = root.root
 			if (kind === "lower" || kind === "upper" || kind === "width") {
-				const s = firstOperand(d, ["range"], 0)
-				const own = endpointOf(s)
-				return {
-					kind: "endpoint",
-					fn: kind,
-					s,
-					to:
-						Option.isSome(own) && d.from([0, 1]) === 0
-							? own.value
-							: d.from([...families.range, ...families.integer, "day"])
-				}
+				return { kind: "endpoint", fn: kind, s: firstOperand(d, ["range"], 0) }
 			}
 			if (kind === "cond") {
 				const whenTrue = firstOperand(d, homes.least, 1)
@@ -2402,7 +2390,7 @@ class Rendering {
 			case "cast":
 				return castText(this.operand(t.x), t.to)
 			case "endpoint":
-				return `${spelling[t.fn]}(${this.operand(t.s)}, Cell.fields.${t.to})`
+				return `${spelling[t.fn]}(${this.operand(t.s)})`
 			case "cond":
 				return `Logic.cond(${this.pred(t.p)}, ${this.operand(t.whenTrue)}, ${this.arm(t.otherwise, domainOfOperand(t.whenTrue))})`
 			case "when":
@@ -2553,7 +2541,7 @@ class Building {
 			case "cast":
 				return castInto(this.operand(t.x), this.#world.Cell.fields[t.to], t.to)
 			case "endpoint":
-				return computeCore[t.fn](this.operand(t.s), this.#world.Cell.fields[t.to])
+				return computeCore[t.fn](this.operand(t.s))
 			case "cond":
 				return computeCore.cond(this.pred(t.p), this.operand(t.whenTrue), this.operand(t.otherwise))
 			case "when":
@@ -2656,13 +2644,7 @@ const claimOf = (reason: CompileReason): Claim => {
 						kind: "refusal",
 						refusal: "a term first: a literal takes its place opposite a term, never first"
 					}
-				: Str.startsWith("the range's own endpoint descriptor")(what)
-					? {
-							kind: "refusal",
-							refusal:
-								"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
-						}
-					: { kind: "prose", why: `the engine: ${oneLine(what)}` }
+				: { kind: "prose", why: `the engine: ${oneLine(what)}` }
 	}
 	if (reason._tag === "UnsupportedOperation") {
 		const capability = compileReasonText(reason)
@@ -2782,7 +2764,7 @@ const domainOfOperand = (o: Operand): FieldName | undefined => {
 }
 
 /**
- * The domain field a term's values are of: a cast's or an endpoint's target, a conditional's branch's, LEAST's and
+ * The domain field a term's values are of: a cast's target, a range endpoint's domain, a conditional's branch's, LEAST's and
  * GREATEST's first operand's; arithmetic and every other operation delivers its base.
  */
 const domainOfTerm = (t: TermSpec): FieldName | undefined => {
@@ -2790,8 +2772,13 @@ const domainOfTerm = (t: TermSpec): FieldName | undefined => {
 		case "apply":
 			return t.fn === "least" || t.fn === "greatest" ? domainOfOperand(t.args[0]) : undefined
 		case "cast":
-		case "endpoint":
 			return domainTyped.has(t.to) ? t.to : undefined
+		case "endpoint": {
+			const own = endpointOf(t.s)
+			return t.fn !== "width" && Option.isSome(own) && domainTyped.has(own.value)
+				? own.value
+				: undefined
+		}
 		case "cond":
 			return domainOfOperand(t.whenTrue)
 		case "when":
@@ -4311,7 +4298,7 @@ const standInsOf = (
 			case "cast":
 				return { kind: "cast", x: operand(t.x, undefined, subject), to: t.to }
 			case "endpoint":
-				return { kind: "endpoint", fn: t.fn, s: operand(t.s, undefined, subject), to: t.to }
+				return { kind: "endpoint", fn: t.fn, s: operand(t.s, undefined, subject) }
 			case "cond":
 				return {
 					kind: "cond",
@@ -4655,8 +4642,8 @@ const aggregateAim = (fn: AggregateFn, of: Operand): Drawn =>
 	aimAt({ kind: "aggregate", fn, of }, fn)
 
 /** A range's endpoint or width read into a field, a case reaching it. */
-const endpointAim = (fn: "lower" | "upper" | "width", s: Operand, to: FieldName): Drawn =>
-	aimAt(termCase({ kind: "endpoint", fn, s, to }), fn)
+const endpointAim = (fn: "lower" | "upper" | "width", s: Operand): Drawn =>
+	aimAt(termCase({ kind: "endpoint", fn, s }), fn)
 
 /** A cast of an operand into a field's type, as a term. */
 const castTerm = (x: Operand, to: FieldName): TermSpec => ({ kind: "cast", x, to })
@@ -4753,9 +4740,9 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 		paramAt("int")
 	),
 	cast: aimAt(termCase(castTerm(cellAt("big"), "epoch")), "cast"),
-	lower: endpointAim("lower", cellAt("dayRange"), "day"),
-	upper: endpointAim("upper", cellAt("intRange"), "int"),
-	width: endpointAim("width", cellAt("intRange"), "int"),
+	lower: endpointAim("lower", cellAt("dayRange")),
+	upper: endpointAim("upper", cellAt("intRange")),
+	width: endpointAim("width", cellAt("intRange")),
 	cond: aimAt(
 		termCase({
 			kind: "cond",
@@ -4916,9 +4903,9 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	translate: applyAim("translate", cellAt("text"), literalAt("7"), literalAt("2n")),
 	widthBucket: applyAim("widthBucket", cellAt("dec"), cellAt("dec"), cellAt("dec"), paramAt("int")),
 	cast: aimAt(termCase(castTerm(cellAt("dbl"), "day")), "cast"),
-	lower: endpointAim("lower", cellAt("dec"), "big"),
-	upper: endpointAim("upper", cellAt("body"), "intRange"),
-	width: endpointAim("width", cellAt("big"), "small"),
+	lower: endpointAim("lower", cellAt("dec")),
+	upper: endpointAim("upper", cellAt("body")),
+	width: endpointAim("width", cellAt("big")),
 	cond: aimAt(
 		termCase({
 			kind: "cond",
@@ -5060,7 +5047,6 @@ const noteAims: { readonly [N in AimedNote]: Drawn } = {
 	"refused: a power": refusedAims.power,
 	"refused: a cast": refusedAims.cast,
 	"refused: a literal first": refusedAims["literal first"],
-	"refused: an endpoint": endpointAim("lower", cellAt("dayRange"), "big"),
 	"refused: no order": refusedAims.min,
 	"refused: a literal pattern": aimAt(
 		guardCase({ kind: "matches", x: cellAt("text"), pattern: typedAt("text", "widened") }),

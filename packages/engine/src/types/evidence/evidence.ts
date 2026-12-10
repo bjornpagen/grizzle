@@ -1,5 +1,6 @@
 import type { FieldHost } from "#compiler/core/decoder.ts"
 import type { Built, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import type {
 	BooleanTerm,
 	ComputedOrigin,
@@ -2006,7 +2007,7 @@ type ContainmentsInto<C, RN, B> =
 /** A range field among the parent fields the parent variables were matched at: a coverage law. */
 type CoversRange<PRel, LF> =
 	LF extends ReadonlyArray<infer G>
-		? HeadingFieldOf<PRel, G> extends { readonly sql: "range" }
+		? HeadingFieldOf<PRel, G> extends { readonly sql: RangeSql }
 			? true
 			: false
 		: false

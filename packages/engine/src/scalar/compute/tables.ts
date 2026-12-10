@@ -1,5 +1,7 @@
 import { type Column, convertColumn, textColumn } from "#compiler/core/decoder.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
+import type { RangeCarrier, rangeEndpointCarriers } from "#compiler/ir/scalar.ts"
+import type { carrierSql } from "#compiler/scalar/registry.ts"
 import { carrierColumn } from "#compiler/scalar/values/convert.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { Money } from "#compiler/scalar/values/money.ts"
@@ -82,6 +84,35 @@ export type SignedSql = Exclude<NumericSql, "money" | "exact money">
 export type IntegralSql = "int2" | "int4" | "int8" | "numeric" | "exact integer"
 export type PowerSql = "numeric" | "float8"
 export type EndpointSql = "int4" | "int8" | "date"
+/**
+ * The SQL type of each range's endpoints, by the range's SQL type, its pg_type name (scalar/registry.ts carrierSql):
+ * int4range's int4, int8range's int8 and daterange's date, as ir/scalar.ts rangeEndpointCarriers reads it of their
+ * carriers.
+ */
+export const rangeEndpointSql = Object.freeze({
+	int4range: "int4",
+	int8range: "int8",
+	daterange: "date"
+} as const satisfies {
+	readonly [
+		C in RangeCarrier as (typeof carrierSql)[C]
+	]: (typeof carrierSql)[(typeof rangeEndpointCarriers)[C]]
+})
+/** A range's SQL type, its pg_type name: int4range, int8range or daterange. */
+export type RangeSql = keyof typeof rangeEndpointSql
+/** The SQL type of each range's endpoints (rangeEndpointSql), as a type. */
+export type RangeEndpointSql = typeof rangeEndpointSql
+/** The range's SQL type over each endpoint SQL type, rangeEndpointSql read the other way. */
+export const rangeSqlOver = Object.freeze({
+	int4: "int4range",
+	int8: "int8range",
+	date: "daterange"
+} as const satisfies { readonly [S in RangeSql as RangeEndpointSql[S]]: S })
+/** The range's SQL type over each endpoint SQL type (rangeSqlOver), as a type. */
+export type RangeSqlOver = typeof rangeSqlOver
+/** The SQL type of the range over an endpoint of SQL type `sql` (rangeSqlOver). */
+export const rangeSqlFor = <K extends keyof RangeSqlOver>(sql: K): RangeSqlOver[K] =>
+	rangeSqlOver[sql]
 /**
  * The SQL type of a range's width, the difference of its endpoints, for each SQL type an endpoint has: an exact integer
  * of integer endpoints, which never overflows, and PostgreSQL's integer count of days of dates (date - date).

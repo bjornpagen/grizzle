@@ -671,7 +671,7 @@ export const dailySpendDefinition = query(Platform).rule((r) => {
 		.match(EventCharge, { event, workspace, amount })
 		.match(UsageEvent, { id: event, during })
 		.match(Day, { day, during: range })
-		.where(r.pointIn(Range.lower(during, Instant), range))
+		.where(r.pointIn(Range.lower(during), range))
 		.find({ workspace, day, amount: r.sum(amount) })
 })
 const DailySpend = derived("DailySpend", dailySpendDefinition)
@@ -727,18 +727,15 @@ export const eventCost = query(Platform).rule((r) => {
 	const { id: card, during: inForce } = v(RateCard, "rateCard")
 	const { tier, rate } = v(RateTier, "rateTier")
 	const priced = Num.sub(
-		Logic.least(Type.base(Range.upper(tier, Tokens)), Type.base(tokens)),
-		Type.base(Range.lower(tier, Tokens))
+		Logic.least(Type.base(Range.upper(tier)), Type.base(tokens)),
+		Type.base(Range.lower(tier))
 	)
 	return r
 		.match(UsageEvent, { id: r.param("event", Id), model, during })
 		.match(UsageCharge, { event: r.param("event", Id), kind, tokens })
 		.match(RateCard, { id: card, model, kind, during: inForce })
 		.match(RateTier, { model, kind, card, tier, rate })
-		.where(
-			r.pointIn(Range.lower(during, Instant), inForce),
-			r.lt(Range.lower(tier, Tokens), tokens)
-		)
+		.where(r.pointIn(Range.lower(during), inForce), r.lt(Range.lower(tier), tokens))
 		.find({
 			kind,
 			tier,
@@ -757,8 +754,8 @@ export const quote = query(Platform).rule((r) => {
 	const { id: card, during } = v(RateCard, "rateCard")
 	const { tier, rate } = v(RateTier, "rateTier")
 	const priced = Num.sub(
-		Logic.least(Type.base(Range.upper(tier, Tokens)), Type.base(tokens)),
-		Type.base(Range.lower(tier, Tokens))
+		Logic.least(Type.base(Range.upper(tier)), Type.base(tokens)),
+		Type.base(Range.lower(tier))
 	)
 	return r
 		.match(usage, { kind, tokens })
@@ -766,7 +763,7 @@ export const quote = query(Platform).rule((r) => {
 		.match(RateTier, { model: r.param("model", Id), kind, card, tier, rate })
 		.where(
 			r.allen(during, holdsPoint, r.param("now", RateCard.fields.during)),
-			r.lt(Range.lower(tier, Tokens), tokens)
+			r.lt(Range.lower(tier), tokens)
 		)
 		.find({
 			kind,
@@ -814,7 +811,7 @@ export const rateHistory = query(Platform).rule((r) => {
 			during: is
 		})
 		.where(r.allen(was, ALLEN.meets, is))
-		.find({ before, after, at: Range.upper(was, Instant) })
+		.find({ before, after, at: Range.upper(was) })
 })
 
 /**
@@ -837,10 +834,7 @@ export const repricedInMonth = query(Platform).rule((r) => {
 		.match(UsageEvent, { id: event, model, during })
 		.match(UsageCharge, { event, kind })
 		.match(RateCard, { model, kind, during: card })
-		.where(
-			r.pointIn(Range.lower(card, Instant), month),
-			r.gt(Range.lower(card, Instant), Range.lower(month, Instant))
-		)
+		.where(r.pointIn(Range.lower(card), month), r.gt(Range.lower(card), Range.lower(month)))
 		.find({ event, kind })
 })
 
@@ -854,7 +848,7 @@ export const spendByDay = query(Platform).rule((r) => {
 		.match(UsageEvent, { id: event, during })
 		.match(Day, { day, during: range })
 		.where(
-			r.pointIn(Range.lower(during, Instant), range),
+			r.pointIn(Range.lower(during), range),
 			r.allen(range, insideOf, r.param("window", Day.fields.during))
 		)
 		.find({ day, spend: r.sum(amount) })
@@ -1009,7 +1003,7 @@ export const expiringGrants = query(Platform).rule((r) => {
 	const { id, amount, valid } = v(CreditGrant, "creditGrant")
 	return r
 		.match(CreditGrant, { id, org: r.param("org", Id), amount, valid })
-		.where(r.pointIn(Range.upper(valid, Instant), r.param("window", CreditGrant.fields.valid)))
+		.where(r.pointIn(Range.upper(valid), r.param("window", CreditGrant.fields.valid)))
 		.find({ id, amount, valid })
 })
 
@@ -1020,7 +1014,7 @@ export const burnDown = query(Platform).rule((r) => {
 	return r
 		.match(CreditDebit, { grant: r.param("grant", Id), event, kind, amount, during })
 		.match(Day, { day, during: range })
-		.where(r.pointIn(Range.lower(during, Instant), range))
+		.where(r.pointIn(Range.lower(during), range))
 		.find({ day, debited: r.sum(amount) })
 })
 
@@ -1058,7 +1052,7 @@ export const usageLog = query(Platform)
 		const { id, model, provider, during } = v(UsageEvent, "usageEvent")
 		return r
 			.match(UsageEvent, { id, key: r.param("key", Id), model, provider, during })
-			.find({ id, model, provider, during, start: Range.lower(during, Instant) })
+			.find({ id, model, provider, during, start: Range.lower(during) })
 	})
 	.orderBy(["start", "desc"], ["id", "asc"])
 
@@ -1106,7 +1100,7 @@ export const rollupVersusLive = query(Billing)
 					.match(EventCharge, { event, workspace: d.workspace, amount })
 					.match(UsageEvent, { id: event, during })
 					.match(Day, { day: d.day, during: range })
-					.where(r.pointIn(Range.lower(during, Instant), range))
+					.where(r.pointIn(Range.lower(during), range))
 					.find({ total: r.sum(amount) })
 			}),
 		"array"
@@ -1118,7 +1112,7 @@ export const invoices = query(Platform)
 		const { id, period, amount, state } = v(Invoice, "invoice")
 		return r
 			.match(Invoice, { id, org: r.param("org", Id), period, amount, state })
-			.find({ id, period, amount, state, start: Range.lower(period, Instant) })
+			.find({ id, period, amount, state, start: Range.lower(period) })
 	})
 	.orderBy(["start", "desc"], ["id", "asc"])
 
@@ -1136,7 +1130,7 @@ export const overdueInvoices = query(Platform).rule((r) => {
 	const { id, period, amount } = v(Invoice, "invoice")
 	return r
 		.match(Invoice, { id, org: r.param("org", Id), period, amount, state: "open" })
-		.where(r.le(Range.upper(period, Instant), r.param("cutoff", Instant)))
+		.where(r.le(Range.upper(period), r.param("cutoff", Instant)))
 		.find({ id, period, amount })
 })
 
@@ -1273,8 +1267,8 @@ export const prorationFor = query(Platform).rule((r) => {
 	const { id: subscription } = v(Subscription, "subscription")
 	const { during, monthlyPrice } = v(Segment, "segment")
 	const overlap = Num.sub(
-		Logic.least(Type.base(Range.upper(during, Instant)), Type.base(Range.upper(period, Instant))),
-		Logic.greatest(Type.base(Range.lower(during, Instant)), Type.base(Range.lower(period, Instant)))
+		Logic.least(Type.base(Range.upper(during)), Type.base(Range.upper(period))),
+		Logic.greatest(Type.base(Range.lower(during)), Type.base(Range.lower(period)))
 	)
 	return r
 		.match(Invoice, { id: r.param("invoice", Id), org, period })
@@ -1287,7 +1281,7 @@ export const prorationFor = query(Platform).rule((r) => {
 			overlap,
 			prorated: Num.round(
 				Logic.when(
-					Num.nonzero(Type.cast(Type.base(Range.width(period, Instant)), numeric)),
+					Num.nonzero(Type.cast(Type.base(Range.width(period)), numeric)),
 					(width) =>
 						Num.div(
 							Num.mul(Type.cast(Type.base(monthlyPrice), numeric), Type.cast(overlap, numeric)),
@@ -1320,8 +1314,8 @@ export const recognizedIn = query(Platform).rule((r) => {
 	const { line, during, amount } = v(Allocation, "allocation")
 	const { during: month } = v(Month, "month")
 	const overlap = Num.sub(
-		Logic.least(Type.base(Range.upper(during, Instant)), Type.base(Range.upper(month, Instant))),
-		Logic.greatest(Type.base(Range.lower(during, Instant)), Type.base(Range.lower(month, Instant)))
+		Logic.least(Type.base(Range.upper(during)), Type.base(Range.upper(month))),
+		Logic.greatest(Type.base(Range.lower(during)), Type.base(Range.lower(month)))
 	)
 	return r
 		.match(Subscription, { id: subscription, org: r.param("org", Id) })
@@ -1333,7 +1327,7 @@ export const recognizedIn = query(Platform).rule((r) => {
 			during,
 			recognized: Num.round(
 				Logic.when(
-					Num.nonzero(Type.cast(Type.base(Range.width(during, Instant)), numeric)),
+					Num.nonzero(Type.cast(Type.base(Range.width(during)), numeric)),
 					(width) =>
 						Num.div(
 							Num.mul(Type.cast(Type.base(amount), numeric), Type.cast(overlap, numeric)),

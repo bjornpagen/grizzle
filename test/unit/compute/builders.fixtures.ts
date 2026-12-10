@@ -86,8 +86,8 @@ export const throws = (f: () => unknown): CompileError => {
  * conditional keep that type, a sum is exact, an exact integer one digit past its base's 19, and a comparison is
  * boolean. A conditional is typed by its first branch, a term, never a JavaScript literal or a parameter; the other
  * branch is a term or parameter of that type, or a JavaScript literal of its base's host kind (integer a number, bigint
- * a bigint, numeric a bigint). A range's endpoints are typed by its endpoint descriptor, and its width, the difference of
- * its endpoints, is an exact integer; any other descriptor, or an operand that is no range, is malformed.
+ * a bigint, numeric a bigint). A range's endpoints are typed by its own endpoint, read off the range, and its width, the
+ * difference of its endpoints, is an exact integer; an operand that is no range is malformed.
  */
 type Operand = "cents" | "other cents" | "epoch day" | "bigint" | "based cents"
 
@@ -223,13 +223,6 @@ export const endpointOf: { readonly [E in Endpoint]: TestField } = {
 	bigint: testPg.bigint
 }
 
-/** A descriptor other than the range's own endpoint: its bare base, or another integer type. */
-export const wrongEndpointOf: { readonly [E in Endpoint]: TestField } = {
-	cents: testPg.bigint,
-	integer: testPg.bigint,
-	bigint: testPg.integer
-}
-
 export type RangeFn = "lower" | "upper" | "width"
 
 export type BuilderCase =
@@ -239,7 +232,6 @@ export type BuilderCase =
 			readonly kind: "range"
 			readonly fn: RangeFn
 			readonly endpoint: Endpoint
-			readonly descriptor: "own" | "other"
 			readonly operand: "range" | "no range"
 	  }
 

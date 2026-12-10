@@ -321,7 +321,7 @@ type CombinedCase =
 
 export const variable = (name: string): ExprDesc => ({ kind: "var", var: name })
 
-const fixedRange = field({ kind: "range", endpoint: testPg.bigint.desc, width: 5n }, "range")
+const fixedRange = field({ kind: "range", endpoint: testPg.bigint.desc, width: 5n }, "int8range")
 
 const Shift = testDomain("Shift", fixedRange, undefined)
 

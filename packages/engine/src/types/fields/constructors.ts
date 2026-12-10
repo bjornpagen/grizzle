@@ -1,5 +1,6 @@
 import type { HostKeysOf, HostMint } from "#compiler/core/brand.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
+import type { RangeSql, RangeSqlOver } from "#compiler/scalar/compute/tables.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"
 import type {
 	DomainOf,
@@ -165,11 +166,11 @@ export type NotInstantBase<B> = NotInstant<DomainOf<B>>
 export interface RangeConstructor {
 	<E extends RangeEndpointLike>(
 		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>
-	): RangeField<Infer<E>, DomainOf<E>>
+	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]>
 	readonly fixed: <E extends RangeEndpointLike>(
 		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>,
 		width: RangeWidthOf<Infer<E>>
-	) => FixedRangeField<Infer<E>, DomainOf<E>>
+	) => FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]>
 }
 
 /**
@@ -260,7 +261,7 @@ export type DrawnConstructor = <const F extends FieldBase>(
  * grizzle never fills (NotStoredOnly).
  */
 export type Accumulable<F> = F extends
-	| RangeField<unknown, unknown>
+	| RangeField<unknown, unknown, RangeSql>
 	| VectorField<number>
 	| { readonly writing: WritingTag }
 	? Refusal<"an accumulated field is of a value type: no range, vector or field of a writing of its own">

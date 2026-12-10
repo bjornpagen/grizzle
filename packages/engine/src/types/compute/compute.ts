@@ -3,7 +3,6 @@ import type { Proving } from "#compiler/core/phantom.ts"
 import type {
 	ArithmeticSql,
 	DivisorSql,
-	EndpointSql,
 	FloatSql,
 	InexactSql,
 	IntegralSql,
@@ -12,9 +11,11 @@ import type {
 	PlainSql,
 	PowerSql,
 	QuotientSql,
+	RangeEndpointSql,
+	RangeSql,
+	RangeWidthSql,
 	RemainderSql,
-	SignedSql,
-	RangeWidthSql
+	SignedSql
 } from "#compiler/scalar/compute/tables.ts"
 import type { guarded } from "#compiler/scalar/compute/term.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
@@ -118,23 +119,6 @@ import type { PatternValidate } from "#compiler/types/fields/regex.ts"
 import type { FunctionType } from "#compiler/types/schema/function.ts"
 import type { TextQuery } from "#compiler/types/search/search.ts"
 import type { Scored } from "#compiler/types/vector/vector.ts"
-
-/** The SQL type a descriptor states, read off the descriptor as written. */
-type SqlOfDescriptor<D> = D extends { readonly sql: infer Q extends SqlTag } ? Q : never
-
-/**
- * Whether a range's endpoint descriptor is the one the engine requires: the range's own, of an endpoint's SQL type ES,
- * integer, bigint or date, whose domain D is exactly the range's endpoints' E, a domain's declared facts included, so
- * neither another SQL type nor a domain over a range's plain endpoint type nor the plain type of a range over a
- * domain.
- */
-type RangeEndpoint<E, H, ES extends SqlTag> = [ES] extends [EndpointSql]
-	? [E] extends [H]
-		? [H] extends [E]
-			? true
-			: false
-		: false
-	: false
 
 /**
  * Whether a divisor B is proved nonzero where a quotient over S needs it: a float's never does, since its quotient by
@@ -1228,52 +1212,38 @@ export interface LogicApi {
 /** The Range namespace: a range's endpoints and width. */
 export interface RangeApi {
 	/**
-	 * A range's endpoints, of its endpoint descriptor's type, domain included, and its width, the plain value of the
-	 * endpoint's SQL type: the endpoint descriptor states what a range term's type alone cannot carry, and must be the
-	 * range's own exactly (RangeEndpoint), as the engine requires of a range: an endpoint is of the descriptor's domain D,
-	 * with the facts its domain declares, and delivers its values H, the range's endpoints.
+	 * A range's lower endpoint, read off the range alone: of its endpoints' domain D, domain included, with the facts its
+	 * domain declares (DeclaredOf), of the SQL type its range's is over (RangeEndpointSql, int4range's int4, int8range's
+	 * int8, daterange's date), delivering its values H, the range's endpoints.
 	 */
-	lower<A extends TermBase | FirstValue, E, PA, OA, ES extends SqlTag, H, D, F extends Facts>(
-		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
-		endpoint: Field<H, ES, D, F> &
-			Precondition<
-				TakesFirst<A, "range">,
-				RangeEndpoint<E, D, ES>,
-				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
-			>
+	lower<A extends TermBase | FirstValue, D, PA, OA, S extends RangeSql, H>(
+		s: A & FirstTerm<A> & Term<RangeValue<D>, PA, OA, S, RangeValue<H>, Facts, unknown>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, ES>]>,
-		Term<D, PA, ComputedOrigin<OA>, ES, H, F>
+		TakesFirst<A, RangeSql>,
+		Term<D, PA, ComputedOrigin<OA>, RangeEndpointSql[S], H, DeclaredOf<D>>
 	>
-	upper<A extends TermBase | FirstValue, E, PA, OA, ES extends SqlTag, H, D, F extends Facts>(
-		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
-		endpoint: Field<H, ES, D, F> &
-			Precondition<
-				TakesFirst<A, "range">,
-				RangeEndpoint<E, D, ES>,
-				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
-			>
+	/** A range's upper endpoint, its exclusive end, read off the range alone, as its lower endpoint is (lower). */
+	upper<A extends TermBase | FirstValue, D, PA, OA, S extends RangeSql, H>(
+		s: A & FirstTerm<A> & Term<RangeValue<D>, PA, OA, S, RangeValue<H>, Facts, unknown>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, ES>]>,
-		Term<D, PA, ComputedOrigin<OA>, ES, H, F>
+		TakesFirst<A, RangeSql>,
+		Term<D, PA, ComputedOrigin<OA>, RangeEndpointSql[S], H, DeclaredOf<D>>
 	>
 	/**
-	 * The difference of the endpoints, of the SQL type its endpoint's has (RangeWidthSql): an exact integer of integers,
-	 * which never overflows, and an integer count of days of dates. The endpoint descriptor is read as it is written
-	 * (Ep), so one of another SQL type states the endpoint's refusal.
+	 * The difference of the endpoints, read off the range alone, of the SQL type its endpoints' has (RangeWidthSql), a
+	 * plain value: an exact integer of int4range's and int8range's, which never overflows, and an int4 count of days of
+	 * daterange's.
 	 */
-	width<A extends TermBase | FirstValue, E, PA, OA, Ep, ES extends EndpointSql, H, D>(
-		s: A & FirstTerm<A> & InputTerm<RangeValue<E>, PA, OA, "range">,
-		endpoint: Ep &
-			Field<H, ES, D> &
-			Precondition<
-				TakesFirst<A, "range">,
-				RangeEndpoint<E, D, SqlOfDescriptor<Ep>>,
-				"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
-			>
+	width<A extends TermBase | FirstValue, D, PA, OA, S extends RangeSql>(
+		s: A & FirstTerm<A> & Term<RangeValue<D>, PA, OA, S, unknown, Facts, unknown>
 	): Admitted<
-		Every<[TakesFirst<A, "range">, RangeEndpoint<E, D, SqlOfDescriptor<Ep>>]>,
-		Term<PlainHost[RangeWidthSql[ES]], PA, ComputedOrigin<OA>, RangeWidthSql[ES]>
+		TakesFirst<A, RangeSql>,
+		Term<
+			PlainHost[RangeWidthSql[RangeEndpointSql[S]]],
+			PA,
+			ComputedOrigin<OA>,
+			RangeWidthSql[RangeEndpointSql[S]]
+		>
 	>
 }
 

@@ -1,5 +1,6 @@
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { CastTargetsBySql } from "#compiler/scalar/compute/registry.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import type { guarded } from "#compiler/scalar/compute/term.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -563,7 +564,7 @@ export type IsRange<A> =
  * form or a pattern's language.
  */
 export type CastAdmitted<X, S extends SqlTag, D, F extends SqlTag> = [S] extends [F]
-	? [S] extends ["range"]
+	? [S] extends [RangeSql]
 		? SameValues<BaseOf<X>, BaseOf<D>>
 		: [BaseOf<X>] extends [BaseOf<D>]
 			? true

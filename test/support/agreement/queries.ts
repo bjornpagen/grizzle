@@ -19,7 +19,7 @@ import { compilePage, statedOrderOf } from "#compiler/lower/shapes/page/compile.
 import { type QueryTemplate } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
-import { date, Vector, int4, int8 } from "#compiler/public/fields.ts"
+import { Vector, int4 } from "#compiler/public/fields.ts"
 import { keyLookup } from "#compiler/query/build/key.ts"
 import { isQueryValue, queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -1751,14 +1751,6 @@ const rangeKindOf = (kind: Kind): RangeKind | undefined => {
 	}
 }
 
-/** The endpoint descriptor of a range kind, which Range.width takes beside the range: its source and its value. */
-const endpointDescriptors: { readonly [K in RangeKind]: readonly [string, unknown] } = {
-	range: ["int4", int4],
-	bigRange: ["int8", int8],
-	centsRange: ["Cents", Cents],
-	dateRange: ["date", date]
-}
-
 /**
  * The head terms a rule's plan adds after its drawn head: its producer, its distance, its embedding; and the producer
  * packTerm plants over a drawn variable, the second producer or the count producerHead plants beside its producer, and
@@ -2745,7 +2737,7 @@ class Rendering {
 			case "cosine":
 				return `Distance.cosine(${this.term(h.of)}, ${this.term(h.to)})`
 			case "width":
-				return `Range.width(${this.term(h.of)}, ${endpointDescriptors[h.range][0]})`
+				return `Range.width(${this.term(h.of)})`
 		}
 	}
 
@@ -3347,7 +3339,7 @@ const builtArm =
 				case "cosine":
 					return computeCore.cosineDistance(term(h.of), term(h.to))
 				case "width":
-					return computeCore.width(term(h.of), endpointDescriptors[h.range][1])
+					return computeCore.width(term(h.of))
 			}
 		}
 		for (const [copy, bind] of arm.owned.entries()) {

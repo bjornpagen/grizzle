@@ -6,6 +6,8 @@ import type {
 	EndpointSql,
 	NumericSql,
 	PlainHost,
+	RangeSql,
+	RangeSqlOver,
 	SumSql
 } from "#compiler/scalar/compute/tables.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
@@ -497,7 +499,7 @@ type FiltersAfter<Fl, Ps> =
 		: UnknownFilters
 
 /** What may stand opposite a range term: a range term that meets its type, a range parameter among them. */
-type RangeOperand<Sp> = Meets<Sp, "range">
+type RangeOperand<Sp> = Meets<Sp, RangeSql>
 
 /**
  * A scalar parameter of a descriptor of values H, SQL type Sql, domain D and facts F: an input term the caller binds by
@@ -1252,21 +1254,39 @@ export interface Rule<
 	 * Zero or one fact, of the left range's type: it states it produces an intersection, which a rule pinned to one
 	 * binding yields at most one of (evidence/evidence.ts ProducedCard).
 	 */
-	intersection<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends RangeOperand<X>>(
-		left: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>,
+	intersection<
+		A extends TermBase | FirstValue,
+		X,
+		PA,
+		OA,
+		S extends RangeSql,
+		V,
+		L,
+		B extends RangeOperand<X>
+	>(
+		left: A & FirstTerm<A> & Term<X, PA, OA, S, V, ProvedFacts, L>,
 		right: B
-	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>> & {
+	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>, S> & {
 		readonly produces: "intersection"
 	}
 	/** Zero, one, or two facts, of the left range's type. */
-	difference<A extends TermBase | FirstValue, X, PA, OA, V, L, B extends RangeOperand<X>>(
-		left: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>,
+	difference<
+		A extends TermBase | FirstValue,
+		X,
+		PA,
+		OA,
+		S extends RangeSql,
+		V,
+		L,
+		B extends RangeOperand<X>
+	>(
+		left: A & FirstTerm<A> & Term<X, PA, OA, S, V, ProvedFacts, L>,
 		right: B
-	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>>
+	): Producer<V, PA & P<B>, X, L, ComputedOrigin<OA | OperandOrigin<B>>, S>
 	/** Maximal covered segments. */
-	pack<A extends TermBase | FirstValue, X, PA, OA, V, L>(
-		ranges: A & FirstTerm<A> & Term<X, PA, OA, "range", V, ProvedFacts, L>
-	): Producer<V, PA, X, L, ComputedOrigin<OA>>
+	pack<A extends TermBase | FirstValue, X, PA, OA, S extends RangeSql, V, L>(
+		ranges: A & FirstTerm<A> & Term<X, PA, OA, S, V, ProvedFacts, L>
+	): Producer<V, PA, X, L, ComputedOrigin<OA>, S>
 	/**
 	 * Zero or one fact, the range from `start` to `end`, start included and end excluded, of the range type over the
 	 * start's type: none where the end is not after the start. The start is a term of a range endpoint's type, int4, int8,
@@ -1290,7 +1310,8 @@ export interface Rule<
 		PA & P<B>,
 		RangeValue<D>,
 		RangeValue<L>,
-		ComputedOrigin<OA | OperandOrigin<B>>
+		ComputedOrigin<OA | OperandOrigin<B>>,
+		RangeSqlOver[ES]
 	> & {
 		readonly produces: "range"
 	}

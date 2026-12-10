@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
@@ -5,6 +6,7 @@ import { int4Max, int8Max } from "#compiler/core/integers.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { dayNumber, lastCalendarDate } from "#compiler/ir/date.ts"
 import type { RangeCarrier } from "#compiler/ir/scalar.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import {
 	carrierSql,
 	defineField,
@@ -81,15 +83,36 @@ const rangeEndpoint = <A>(endpoint: unknown, label: string, extra: ReadonlyArray
 }
 
 /**
+ * A range's SQL type as its caller states it, `sqlOf`, read only once its endpoint is admitted (rangeEndpoint, or
+ * query/build/terms.ts rangeTyping), so a caller's typed statement of it (public/fields.ts range, r.range, the range
+ * over its endpoint's own SQL type) never reads a value no endpoint is: the SQL type of its carrier (carrierSql), held
+ * to it, a defect otherwise.
+ */
+export const rangeSql = <S extends RangeSql>(
+	carrier: RangeCarrier,
+	sqlOf: (carrier: RangeCarrier) => S
+): S => {
+	const sql = sqlOf(carrier)
+	if (sql !== carrierSql[carrier]) {
+		defect(`a range over ${carrier}'s endpoint stated as ${sql}, not ${carrierSql[carrier]}`)
+	}
+	return sql
+}
+
+/**
  * range(endpoint): a bounded half-open extent over an integer or a date endpoint (rangeEndpoint), of any width. Its SQL
- * name is its carrier's (carrierSql) and its environment its endpoint's (partsEnv), so the descriptor is of the type
+ * name is its carrier's (rangeSql) and its environment its endpoint's (partsEnv), so the descriptor is of the type
  * its endpoint's makes.
  */
-export const rangeField = <A>(endpoint: unknown, extra: ReadonlyArray<unknown>) => {
+export const rangeField = <A, S extends RangeSql>(
+	endpoint: unknown,
+	sqlOf: (carrier: RangeCarrier) => S,
+	extra: ReadonlyArray<unknown>
+) => {
 	const { described, carrier, column, loc } = rangeEndpoint<A>(endpoint, "range", extra)
 	return defineField(
 		{},
-		carrierSql[carrier],
+		rangeSql(carrier, sqlOf),
 		{ kind: "range", endpoint: described.desc, width: undefined },
 		{ endpoint: described, column },
 		loc,
@@ -103,16 +126,17 @@ export const rangeField = <A>(endpoint: unknown, extra: ReadonlyArray<unknown>) 
  * int8Max over bigint (core/integers.ts), a JavaScript integer count of days over date (widthOf). Every argument is
  * read once, here; the Description holds the width normalized and the descriptor the width as given.
  */
-export const fixedRangeField = <A, W>(
+export const fixedRangeField = <A, W, S extends RangeSql>(
 	endpoint: unknown,
 	width: W,
+	sqlOf: (carrier: RangeCarrier) => S,
 	extra: ReadonlyArray<unknown>
 ) => {
 	const { described, carrier, column, loc } = rangeEndpoint<A>(endpoint, "range.fixed", extra)
 	const given = widthOf(carrier, width)
 	return defineField(
 		{},
-		carrierSql[carrier],
+		rangeSql(carrier, sqlOf),
 		{ kind: "range", endpoint: described.desc, width: BigInt(given) },
 		{ endpoint: described, width: given, column },
 		loc,

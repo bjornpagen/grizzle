@@ -162,7 +162,7 @@ export const Shift = relation.generated(
 		hours: generated(
 			int8,
 			Logic.when(
-				Num.within(Range.width(r.during, Instant), 0n, 9223372036854775807n),
+				Num.within(Range.width(r.during), 0n, 9223372036854775807n),
 				(width) => Type.cast(width, int8),
 				0n
 			)

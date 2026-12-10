@@ -3,7 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
-import { bitsColumn, type Column, codeColumn } from "#compiler/core/decoder.ts"
+import { bitsColumn, type Column, codeColumn, hostColumn } from "#compiler/core/decoder.ts"
 import {
 	CompileError,
 	malformedDescription,
@@ -39,7 +39,6 @@ import {
 	type ScalarType,
 	baseOf,
 	rosterOf,
-	rangeOf,
 	typeLabel,
 	isRangeCarrier
 } from "#compiler/ir/scalar.ts"
@@ -53,7 +52,6 @@ import { type ClosedIdParts, closedIdField } from "#compiler/scalar/closed-id.ts
 import {
 	arithmeticSql,
 	divisorSql,
-	type EndpointSql,
 	type FloatSql,
 	type IntegralSql,
 	type NumericSql,
@@ -63,9 +61,12 @@ import {
 	plainColumns,
 	type QuotientSql,
 	quotientSql,
+	type RangeEndpointSql,
+	rangeEndpointSql,
+	type RangeSql,
+	rangeWidthSql,
 	remainderSql,
-	type SignedSql,
-	rangeWidthSql
+	type SignedSql
 } from "#compiler/scalar/compute/tables.ts"
 
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
@@ -92,7 +93,7 @@ import {
 	termOf,
 	typedTermOf
 } from "#compiler/scalar/compute/term.ts"
-import { compatible, wildcardText } from "#compiler/scalar/compute/types.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import {
 	adoptedType,
 	type ConstantGuard,
@@ -121,6 +122,7 @@ import {
 } from "#compiler/scalar/registry.ts"
 import type { TextQueryValue as TextQuery } from "#compiler/scalar/search.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 
 const malformed = (loc: SourceLoc, capability: string): never => {
 	throw malformedDescription(loc, capability)
@@ -1298,25 +1300,17 @@ const widthBucket = (x: unknown, low: unknown, high: unknown, count: unknown): P
 }
 
 /**
- * A range's endpoints and its width, over the endpoint descriptor the caller states: it is the range's own endpoint, or
- * the call is refused naming both, since the descriptor carries the column the result is read with.
+ * A range's endpoints and its width, read off the range term alone: its type is over its endpoint's, a domain's
+ * included (ir/scalar.ts rangeOf), which the typing reads (typing.ts lower, upper, width).
  */
 const rangePart =
 	(fn: "lower" | "upper" | "width") =>
-	(s: unknown, endpoint: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
+	(s: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
 		if (extra.length > 0) {
-			return malformed(call.loc, `${fn}(range, endpoint)`)
+			return malformed(call.loc, `${fn}(range)`)
 		}
 		const x = call.term(s, `${fn}'s range`)
-		const field = call.field(endpoint, `${fn}'s endpoint`)
-		const range = rangeOf(x.type)?.range
-		if (range !== undefined && !compatible(range.endpoint, field.scalar)) {
-			return malformed(
-				call.loc,
-				`the range's own endpoint descriptor: ${typeLabel(field.scalar)} is no endpoint of ${typeLabel(x.type)}`
-			)
-		}
 		return call.finishPlain(
 			{ kind: "compute", fn, args: [x.real] },
 			{ kind: "compute", fn, args: [x.ph] }
@@ -1523,6 +1517,21 @@ const predicates = Object.freeze({
 const plain = <S extends PlainSql>(checked: Checked, sql: S): ScalarTerm<PlainHost[S], S> =>
 	scalarTerm(checked.expr, checked.type, { column: plainColumns[sql], sql })
 
+/**
+ * A range's endpoint, read with its endpoint's column, the one its range's carrier's endpoint converts by (ir/scalar.ts
+ * rangeEndpointCarriers), as its endpoints' host type E, and of its SQL type (tables.ts rangeEndpointSql).
+ */
+const endpointTerm = <E, S extends RangeSql>(
+	checked: Checked,
+	range: TermCarrier<RangeValue<E>, S>
+): ScalarTerm<E, RangeEndpointSql[S]> => {
+	const sql = rangeEndpointSql[range.sql]
+	return scalarTerm(checked.expr, checked.type, {
+		column: hostColumn<unknown, E>(plainColumns[sql]),
+		sql
+	})
+}
+
 /** A result carried by the operand or descriptor whose value it is. */
 const carried = <T, S extends SqlTag>(
 	checked: Checked,
@@ -1626,12 +1635,12 @@ export const compute = Object.freeze({
 	isFinite: <T, S extends SqlTag>(x: TermCarrier<T, S>) => guardValue(checks.isFinite(x), x),
 	within: <T, S extends SqlTag>(x: TermCarrier<T, S>, low: unknown, high: unknown) =>
 		guardValue(checks.within(x, low, high), x),
-	lower: <T, S extends SqlTag>(s: unknown, endpoint: TermCarrier<T, S>): ScalarTerm<T, S> =>
-		carried(checks.lower(s, endpoint, []), endpoint),
-	upper: <T, S extends SqlTag>(s: unknown, endpoint: TermCarrier<T, S>): ScalarTerm<T, S> =>
-		carried(checks.upper(s, endpoint, []), endpoint),
-	width: <S extends EndpointSql>(s: unknown, endpoint: OfSql<S>) =>
-		plain(checks.width(s, endpoint, []), rangeWidthSql[endpoint.sql]),
+	lower: <E, S extends RangeSql>(s: TermCarrier<RangeValue<E>, S>) =>
+		endpointTerm(checks.lower(s, []), s),
+	upper: <E, S extends RangeSql>(s: TermCarrier<RangeValue<E>, S>) =>
+		endpointTerm(checks.upper(s, []), s),
+	width: <S extends RangeSql>(s: TermCarrier<unknown, S>) =>
+		plain(checks.width(s, []), rangeWidthSql[rangeEndpointSql[s.sql]]),
 	charLength: (s: unknown) => plain(checks.charLength(s, []), "int4"),
 	octetLength: (s: unknown) => plain(checks.octetLength(s, []), "int4"),
 	utf16Length: (s: unknown) => plain(checks.utf16Length(s, []), "int4"),
@@ -1780,16 +1789,9 @@ export const computeCore = Object.freeze({
 	positive: (x: unknown) => guardBy(checks.positive(x)),
 	isFinite: (x: unknown) => guardBy(checks.isFinite(x)),
 	within: (x: unknown, low: unknown, high: unknown) => guardBy(checks.within(x, low, high)),
-	lower: (s: unknown, endpoint: unknown, ...extra: ReadonlyArray<unknown>): ScalarTerm => {
-		const checked = checks.lower(s, endpoint, extra)
-		return scalarTerm(checked.expr, checked.type, fieldCarrier(endpoint))
-	},
-	upper: (s: unknown, endpoint: unknown, ...extra: ReadonlyArray<unknown>): ScalarTerm => {
-		const checked = checks.upper(s, endpoint, extra)
-		return scalarTerm(checked.expr, checked.type, fieldCarrier(endpoint))
-	},
-	width: (s: unknown, endpoint: unknown, ...extra: ReadonlyArray<unknown>) =>
-		plainBy(checks.width(s, endpoint, extra)),
+	lower: (s: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.lower(s, extra)),
+	upper: (s: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.upper(s, extra)),
+	width: (s: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.width(s, extra)),
 	charLength: (s: unknown, ...extra: ReadonlyArray<unknown>) =>
 		plainBy(checks.charLength(s, extra)),
 	octetLength: (s: unknown, ...extra: ReadonlyArray<unknown>) =>

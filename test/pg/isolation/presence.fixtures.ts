@@ -84,14 +84,14 @@ const presenceShape = (name: string) => {
 				.where(
 					r.eq(child, r.param("child", LearnerId)),
 					r.eq(stage, r.param("stage", natural)),
-					Logic.gt(Num.add(Type.base(Range.upper(during, Moment)), stretch), now),
-					Logic.lt(Type.base(Range.lower(during, Moment)), Num.add(now, stretch + 1n))
+					Logic.gt(Num.add(Type.base(Range.upper(during)), stretch), now),
+					Logic.lt(Type.base(Range.lower(during)), Num.add(now, stretch + 1n))
 				)
 				.find({
 					child,
 					stage,
-					start: Range.lower(during, Moment),
-					end: Range.upper(during, Moment)
+					start: Range.lower(during),
+					end: Range.upper(during)
 				})
 		})
 	const hull = query(learner).rule((r) => {

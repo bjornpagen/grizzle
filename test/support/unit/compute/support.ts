@@ -51,7 +51,7 @@ import type { ScalarTerm } from "#compiler/scalar/compute/term.ts"
 import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { rangeColumn } from "#compiler/scalar/range.ts"
 import { numericOwnLimits } from "#compiler/scalar/registry.ts"
-import { type ScalarEnv, scalarTypeOf, type SqlTag } from "#compiler/scalar/registry.ts"
+import { carrierSql, type ScalarEnv, scalarTypeOf, type SqlTag } from "#compiler/scalar/registry.ts"
 import { carrierColumn, numericColumn, vectorColumn } from "#compiler/scalar/values/convert.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -280,7 +280,15 @@ export const testDomain = (
 ): TestField => testDeclaringDomain(name, base, predicate, [])
 
 export const testRange = (endpoint: TestField): TestField =>
-	field({ kind: "range", endpoint: endpoint.desc, width: undefined }, "range")
+	field(
+		{ kind: "range", endpoint: endpoint.desc, width: undefined },
+		carrierSql[
+			defined(
+				rangeOf(scalarOfDesc({ kind: "range", endpoint: endpoint.desc, width: undefined })),
+				"a range"
+			).carrier
+		]
+	)
 
 /** The build the variables `v` makes belong to, which runs as long as the tests do. */
 const testBuild: BuilderScope = { active: true }
