@@ -13,8 +13,7 @@ import type {
 	GistFault,
 	InheritedKeyFault,
 	KeyFault,
-	LookupFault,
-	TextBesideFault
+	LookupFault
 } from "#compiler/core/causes.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { type EntryRole, type IndexMethod, namedatalen } from "#compiler/core/identity.ts"
@@ -1526,30 +1525,36 @@ export const textRoomBeside = (
  * datum at its worst alignment padding, which no order's or nullability's layout exceeds (btreeEntryBytes). A key with
  * a range among `others` is also a GiST entry, its WITHOUT OVERLAPS constraint's, which btree_gist holds the text of
  * twice, its union's lower and upper bounds, within a quarter of a GiST page (gistMaxItemSize), so its room is that
- * entry's. Its faults are the key's, every one: more columns than an index holds with the text, each field of no byte
- * bound, and a field beside a range no GiST class holds; or, where none is, each method's entry that leaves the text no
- * byte.
+ * entry's. Its faults are the key's, every one, each by the rule a key states it by (keyLayout): more columns than an
+ * index holds with the text, each exact field (exactKeyFault), each field of no byte bound, two ranges, which no key
+ * beside the text holds, and a field beside a range no GiST class holds; or, where none is, each method's entry that
+ * leaves the text no byte.
  */
 export const textBytesBeside = (
 	others: KeyFields
-): Result.Result<number, NonEmptyReadonlyArray<TextBesideFault>> => {
-	const each = others.map((f) => keyDatums([f]))
+): Result.Result<number, NonEmptyReadonlyArray<KeyFault>> => {
+	const each = others.map((f): Result.Result<KeyDatums, KeyFault> => {
+		const exact = exactKeyFault(f.field, f.desc)
+		return exact === undefined ? keyDatums([f]) : Result.err(exact)
+	})
 	const bounded = each.flatMap((d) => (d.ok ? d.value : []))
-	const ranged = others.some((f) => isRangeDesc(f.desc))
-	const gistHeld = bounded.flatMap((d): ReadonlyArray<TextBesideFault> =>
+	const ranges = others.filter((f) => isRangeDesc(f.desc))
+	const ranged = isNonEmpty(ranges)
+	const gistHeld = bounded.flatMap((d): ReadonlyArray<KeyFault> =>
 		ranged && !isGistDatum(d.datum) ? [{ kind: "gistOperatorClass", field: d.field }] : []
 	)
 	const columns = indexColumns(others.length + 1)
-	const faults: ReadonlyArray<TextBesideFault> = [
+	const faults: ReadonlyArray<KeyFault> = [
 		...(columns.ok ? [] : [columns.error]),
 		...each.flatMap((d) => (d.ok ? [] : [d.error])),
+		...(ranges.length > 1 ? [{ kind: "ranges", fields: ranges.map((f) => f.field) } as const] : []),
 		...gistHeld
 	]
 	if (isNonEmpty(faults)) {
 		return Result.err(faults)
 	}
 	const datums = bounded.map((d) => d.datum)
-	const rooms: ReadonlyArray<Result.Result<number, TextBesideFault>> = [
+	const rooms: ReadonlyArray<Result.Result<number, KeyFault>> = [
 		Result.mapError(textRoomBeside(datums, true), (bytes) => ({
 			kind: "btreeEntry",
 			bytes,
@@ -1563,7 +1568,7 @@ export const textBytesBeside = (
 			? [
 					Result.mapError(
 						textRoom(gistTextEntry(datums.filter(isGistDatum))),
-						(bytes): TextBesideFault => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
+						(bytes): KeyFault => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
 					)
 				]
 			: [])

@@ -14,7 +14,6 @@ export type {
 	LawIndexFault,
 	LookupFault,
 	LoginRule,
-	TextBesideFault,
 	RecursionArm,
 	RecursionRefusal,
 	RoleRule,

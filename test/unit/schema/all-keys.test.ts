@@ -11,9 +11,10 @@
  *   tables, or none. The box: each unit's key and the later refusal, 2^8 cases, exhausted. The oracle: the kinds of key
  *   README's key rule refuses, each unit's refusal worded as its check words it, the checks in the order a compile runs
  *   them (verdictOf).
- * - keyTextBytes's refusal names every field that faults: drawn fields of a bounded text, a natural, a text of no byte
- *   bound and bytes, a few or past what one index holds. The oracle: INDEX_MAX_KEYS beside the text, and each field's
- *   own bound (schema/representability.ts keyDatums), restated.
+ * - keyTextBytes's refusal names every field that faults, by the rule a key states it by: drawn fields of a bounded
+ *   text, a natural, a text of no byte bound, bytes, an exact integer and a range, a few or past what one index holds.
+ *   The oracle: INDEX_MAX_KEYS beside the text, each field's own bound, an exact field's precision fix, and two ranges,
+ *   which no key holds (schema/representability.ts keyLayout), restated.
  *
  * Features: each kind of key refused, one and several at once, keys of every check at once, nothing refused, and a later
  * refusal behind keys and alone; each fault of keyTextBytes, alone and with others.
@@ -28,7 +29,7 @@ import { Array as Arr, Effect, Option, Order } from "effect"
 import { catchCompileError, sameContent } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
-import { bytea, natural } from "#compiler/public/fields.ts"
+import { bytea, exactInteger, int4, natural, range } from "#compiler/public/fields.ts"
 import { keyTextBytes, str } from "#compiler/public/text.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -150,8 +151,9 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 		]
 	})
 
-/** A field keyTextBytes reads beside its text: one of a byte bound, a natural, a text of no byte bound, or bytes. */
-const fieldKinds = ["bounded", "natural", "unbounded", "bytes"] as const
+/** A field keyTextBytes reads beside its text: one of a byte bound, a natural, a text of no byte bound, bytes, an exact
+ * integer or a range. */
+const fieldKinds = ["bounded", "natural", "unbounded", "bytes", "exact", "range"] as const
 type FieldKind = (typeof fieldKinds)[number]
 
 const descriptorOf = (kind: FieldKind) => {
@@ -164,6 +166,10 @@ const descriptorOf = (kind: FieldKind) => {
 			return str.regex("^.*$", "su")
 		case "bytes":
 			return bytea
+		case "exact":
+			return exactInteger
+		case "range":
+			return range(int4)
 	}
 }
 
@@ -172,12 +178,26 @@ const fieldFault = (kind: FieldKind, field: string): Option.Option<KeyFault> => 
 	switch (kind) {
 		case "bounded":
 		case "natural":
+		case "range":
 			return Option.none()
 		case "unbounded":
 			return Option.some({ kind: "unboundedText", field })
 		case "bytes":
 			return Option.some({ kind: "storageOnly", field })
+		case "exact":
+			return Option.some({
+				kind: "exactValue",
+				field,
+				type: "an exact integer",
+				precision: "numeric(p, 0), an integer of at most p digits read as a bigint, or int8"
+			})
 	}
+}
+
+/** The fault of two ranges or more beside a key's text, which no key holds: none for one range or none. */
+const rangesFault = (kinds: ReadonlyArray<FieldKind>): Option.Option<KeyFault> => {
+	const ranges = Arr.flatMap(kinds, (kind, i) => (kind === "range" ? [`fields[${i}]`] : []))
+	return ranges.length > 1 ? Option.some({ kind: "ranges", fields: ranges }) : Option.none()
 }
 
 type TextBytesFeature =
@@ -187,6 +207,8 @@ type TextBytesFeature =
 	| "past the columns an index holds"
 	| "a field of no byte bound"
 	| "a bytes field"
+	| "an exact field"
+	| "two ranges"
 
 /** The box: up to three fields of any kinds, alone or filled with naturals to INDEX_MAX_KEYS fields, one more than an
  * index holds beside the text. */
@@ -207,7 +229,9 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 			"several faults",
 			"past the columns an index holds",
 			"a field of no byte bound",
-			"a bytes field"
+			"a bytes field",
+			"an exact field",
+			"two ranges"
 		] satisfies ReadonlyArray<Reached<TextBytesFeature>>,
 		check: (_, c: Case<TextBytesFeature>) => (kinds) =>
 			Effect.sync(() => {
@@ -217,7 +241,8 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 						: []
 				const faults = [
 					...columns,
-					...Arr.flatMap(kinds, (kind, i) => Option.toArray(fieldFault(kind, `fields[${i}]`)))
+					...Arr.flatMap(kinds, (kind, i) => Option.toArray(fieldFault(kind, `fields[${i}]`))),
+					...Option.toArray(rangesFault(kinds))
 				]
 				const budget = catchCompileError(() => keyTextBytes(Arr.map(kinds, descriptorOf)))
 				if (!Arr.isReadonlyArrayNonEmpty(faults)) {
@@ -243,13 +268,17 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 							? "past the columns an index holds"
 							: f.kind === "unboundedText"
 								? "a field of no byte bound"
-								: "a bytes field"
+								: f.kind === "exactValue"
+									? "an exact field"
+									: f.kind === "ranges"
+										? "two ranges"
+										: "a bytes field"
 					)
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "INDEX_MAX_KEYS beside the text, and each field's own bound as schema/representability.ts keyDatums counts it, restated"
+			name: "INDEX_MAX_KEYS beside the text, each field's own bound, an exact field's precision and two ranges, as schema/representability.ts keyLayout states a key's faults, restated"
 		},
 		box: "up to three fields of any kinds, alone or filled with naturals past what an index holds beside a text",
 		kept: [],
@@ -259,6 +288,19 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 				original: "\t\t...each.flatMap((d) => (d.ok ? [] : [d.error]))",
 				replacement: "\t\t...each.flatMap((d) => (d.ok ? [] : [d.error])).slice(0, 1)",
 				why: "keyTextBytes refuses its first faulting field alone: a consumer fixes its fields one load at a time."
+			},
+			{
+				file: "packages/engine/src/schema/representability.ts",
+				original: "\t\treturn exact === undefined ? keyDatums([f]) : Result.err(exact)\n",
+				replacement: "\t\treturn keyDatums([f])\n",
+				why: "An exact field beside a text sized as a numeric's datum at its own limit: refused for an entry past the B-tree limit, where its fix is a precision."
+			},
+			{
+				file: "packages/engine/src/schema/representability.ts",
+				original:
+					'\t\t...(ranges.length > 1 ? [{ kind: "ranges", fields: ranges.map((f) => f.field) } as const] : []),\n',
+				replacement: "",
+				why: "Two ranges beside a text admitted with a budget, for a key keyLayout refuses: no key holds two ranges."
 			}
 		]
 	})

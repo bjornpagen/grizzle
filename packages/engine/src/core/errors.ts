@@ -24,13 +24,13 @@ import {
 	instantRuleText,
 	type BtreeFault,
 	type DeclaredKeyFault,
+	type KeyFault,
 	type DigestFault,
 	type FoldFault,
 	foldFaultText,
 	keyFaultText,
 	type LawIndexFault,
 	type LookupFault,
-	type TextBesideFault,
 	type LoginRule,
 	loginRuleText,
 	type DraftRefusal,
@@ -655,7 +655,7 @@ export type KeyRefusal =
 			readonly kind: "textBeside"
 			readonly at: SourceLoc
 			readonly key: ReadonlyArray<string>
-			readonly fault: TextBesideFault
+			readonly fault: KeyFault
 	  }
 	| {
 			readonly kind: "lawIndex"

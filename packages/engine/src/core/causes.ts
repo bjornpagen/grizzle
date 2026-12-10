@@ -279,12 +279,6 @@ export type InheritedKeyFault = Exclude<
 export type LawIndexFault = Exclude<KeyFault, StorageOnlyFault>
 
 /**
- * Why no byte of a text fits beside fields (schema/representability.ts textBytesBeside): a key's, but an exact field's,
- * which a text beside it sizes as a numeric's datum, and two ranges', which a key beside the text never holds.
- */
-export type TextBesideFault = Exclude<KeyFault, ExactValueFault | RangesFault>
-
-/**
  * Why a lookup's index holds none of its columns (schema/representability.ts lookupEntry): its B-tree's or its GiST
  * entry's, a column of no bound it reads in its order, matches a prefix of or ranges, or B-tree columns it so reads that
  * overfill the entry (`orderedColumns`).
