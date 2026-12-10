@@ -1068,7 +1068,7 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 					Input.stdinClaimLayer,
 					runCredentialsLayer,
 					Layer.succeed(Transport, {
-						certified: Option.none(),
+						_tag: "Plain",
 						plain: { direct: client, environment: client }
 					}),
 					Layer.succeed(ClientPolicy, { binName: "example", version: "1.2.3" }),

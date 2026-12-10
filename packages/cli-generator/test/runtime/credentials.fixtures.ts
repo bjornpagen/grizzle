@@ -1909,7 +1909,7 @@ export const actualCalled = (drawn: Call) =>
 			Effect.provideService(Input.StdinClaim, claim),
 			Effect.provideServiceEffect(RunCredentials, Ref.make<ReadonlyArray<ScrubEntry>>([])),
 			Effect.provideService(Transport, {
-				certified: Option.none(),
+				_tag: "Plain",
 				plain: { direct: client, environment: client }
 			}),
 			Effect.provideService(Output.ClientPolicy, { binName: "example", version: "1.2.3" }),

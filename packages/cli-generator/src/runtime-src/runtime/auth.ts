@@ -235,12 +235,48 @@ const fromEnv = (
 	)
 
 /**
- * The configured client-certificate paths of one `mutualTLS` scheme.
+ * What a client certificate's connection trusts: the platform's root authorities, or the authority whose certificate
+ * the file at `path` holds.
+ */
+export type Trust =
+	| { readonly _tag: "SystemRoots" }
+	| { readonly _tag: "Authority"; readonly path: string }
+
+/**
+ * The configured client-certificate paths of one `mutualTLS` scheme, and what its connection trusts.
  */
 export interface ClientCertificatePaths {
-	readonly ca: Option.Option<string>
+	readonly ca: Trust
 	readonly cert: string
 	readonly key: string
+}
+
+/**
+ * The TLS options of a client certificate, its PEM texts: the certificate and its key, and the authority's
+ * certificate where the scheme trusts one.
+ */
+export type CertificateTls =
+	| { readonly cert: string; readonly key: string }
+	| { readonly ca: string; readonly cert: string; readonly key: string }
+
+/**
+ * The PEM texts of a configured client certificate, each file read whole by `read` under the environment name that
+ * names it, the authority's first, then the certificate's and the key's.
+ */
+export const readCertificate = <E, R>(
+	scheme: MutualTlsScheme,
+	paths: ClientCertificatePaths,
+	read: (name: string, path: string) => Effect.Effect<string, E, R>
+): Effect.Effect<CertificateTls, E, R> => {
+	const cert = read(scheme.certEnv, paths.cert)
+	const key = read(scheme.keyEnv, paths.key)
+
+	switch (paths.ca._tag) {
+		case "SystemRoots":
+			return Effect.all({ cert, key })
+		case "Authority":
+			return Effect.all({ ca: read(scheme.caEnv, paths.ca.path), cert, key })
+	}
 }
 
 /**
@@ -251,7 +287,8 @@ const certificatePath = (name: string): Config.Config<Option.Option<string>> =>
 
 /**
  * The `Config` descriptor of a `mutualTLS` scheme's three paths, read by exactly the names the
- * scheme carries: some when both `certEnv` and `keyEnv` are set, the CA optional, none otherwise.
+ * scheme carries: some when both `certEnv` and `keyEnv` are set, trusting the authority `caEnv` names where it is set
+ * and the platform's roots where it is not, none otherwise.
  * `bin.ts` reads it to build the certificate init; `evaluate` reads it to decide satisfaction.
  */
 export const clientCertificatePaths = (
@@ -263,7 +300,13 @@ export const clientCertificatePaths = (
 		key: certificatePath(definition.keyEnv)
 	}).pipe(
 		Config.map(({ ca, cert, key }) =>
-			Option.map(Option.all({ cert, key }), (paths) => ({ ca, ...paths }))
+			Option.map(Option.all({ cert, key }), (paths) => ({
+				ca: Option.match(ca, {
+					onNone: (): Trust => ({ _tag: "SystemRoots" }),
+					onSome: (path) => ({ _tag: "Authority", path })
+				}),
+				...paths
+			}))
 		)
 	)
 

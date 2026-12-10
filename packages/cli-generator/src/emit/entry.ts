@@ -164,7 +164,7 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
  * `UsageError` naming its environment variable and never the path, exit 2, rendered once by
  * `Output.finalCatch`, which reads `<PREFIX>_ERROR_FORMAT` as for a parse-time error (design 7.4).
  * Over the first configured scheme's PEM text it builds the
- * certified clients: a direct pool that presents `{ cert, key, ca? }` to the host it connects to,
+ * certified clients (`Auth.readCertificate`): a direct pool that presents its TLS options to the host it connects to,
  * and a proxy-environment pool that presents it to the host through the tunnel (`requestTls`) and
  * never to the proxy. The runtime sends a hop through them only on the operation's bound origins,
  * because a client that always presents the certificate presents it to every host (I3).
@@ -215,35 +215,6 @@ const clientCertificateStatements = (): readonly Statement[] => {
 			)
 		)
 	)
-	const files = obj([
-		[
-			"ca",
-			eachPresent(
-				path("configured.ca"),
-				arrow(
-					[{ name: fixedIdentifier("ca") }],
-					fn("certificateFile", path("scheme.caEnv"), path("ca"))
-				)
-			)
-		],
-		["cert", fn("certificateFile", path("scheme.certEnv"), path("configured.cert"))],
-		["key", fn("certificateFile", path("scheme.keyEnv"), path("configured.key"))]
-	])
-	const pair: readonly (readonly [string, Expr])[] = [
-		["cert", path("files.cert")],
-		["key", path("files.key")]
-	]
-	const init = arrow(
-		[{ name: fixedIdentifier("files") }],
-		fn(
-			"Option.match",
-			path("files.ca"),
-			obj([
-				["onNone", arrow([], obj(pair))],
-				["onSome", arrow([{ name: fixedIdentifier("ca") }], obj([["ca", path("ca")], ...pair]))]
-			])
-		)
-	)
 	const certificateInit = arrow(
 		[
 			{
@@ -269,11 +240,18 @@ const clientCertificateStatements = (): readonly Statement[] => {
 					[{ name: fixedIdentifier("paths") }],
 					eachPresent(
 						path("paths"),
-						arrow([{ name: fixedIdentifier("configured") }], fn("Effect.all", files))
+						arrow(
+							[{ name: fixedIdentifier("configured") }],
+							fn(
+								"Auth.readCertificate",
+								path("scheme"),
+								path("configured"),
+								path("certificateFile")
+							)
+						)
 					)
 				)
-			),
-			fn("Effect.map", fn("Option.map", init))
+			)
 		])
 	)
 	const perScheme = arrow(
@@ -336,9 +314,12 @@ type Transport = { readonly _tag: "Plain" } | { readonly _tag: "Certified" }
 const transportOf = (certificates: readonly PlannedCertificate[]): Transport =>
 	Arr.isReadonlyArrayNonEmpty(certificates) ? { _tag: "Certified" } : { _tag: "Plain" }
 
-/** What a transport adds to `bin.ts`: its certified clients, its layer's wrapping, imports and statements. */
+/**
+ * What a transport adds to `bin.ts`: what it builds beside the plain pair, its layer's steps over that (the clients
+ * among them), imports and statements.
+ */
 interface TransportParts {
-	readonly certified: Expr
+	readonly clients: (plain: Expr) => Expr
 	readonly layer: (clients: Expr) => Expr
 	readonly provided: (layer: Expr) => Expr
 	readonly effectNames: readonly string[]
@@ -355,8 +336,17 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 	switch (transport._tag) {
 		case "Plain":
 			return {
-				certified: path("Effect.succeedNone"),
-				layer: (clients) => clients,
+				clients: (plain) => fn("Effect.all", obj([["plain", plain]])),
+				layer: (clients) =>
+					piped(clients, [
+						fn(
+							"Effect.map",
+							arrow(
+								[{ name: fixedIdentifier("clients") }],
+								fn("Client.plainClients", path("clients.plain"))
+							)
+						)
+					]),
 				provided: (layer) => layer,
 				effectNames: ["Effect", "Layer", "References"],
 				beforeMain: [],
@@ -365,9 +355,36 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 			}
 		case "Certified":
 			return {
-				certified: path("certified"),
+				clients: (plain) =>
+					fn(
+						"Effect.all",
+						obj([
+							["certified", path("certified")],
+							["plain", plain]
+						])
+					),
 				layer: (clients) =>
 					piped(clients, [
+						fn(
+							"Effect.map",
+							arrow(
+								[{ name: fixedIdentifier("clients") }],
+								fn(
+									"Option.match",
+									path("clients.certified"),
+									obj([
+										["onNone", arrow([], fn("Client.plainClients", path("clients.plain")))],
+										[
+											"onSome",
+											arrow(
+												[{ name: fixedIdentifier("certified") }],
+												fn("Client.certifiedClients", path("certified"), path("clients.plain"))
+											)
+										]
+									])
+								)
+							)
+						),
 						fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
 					]),
 				provided: (layer) =>
@@ -458,13 +475,7 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 			])
 		)
 	)
-	const clients = fn(
-		"Effect.all",
-		obj([
-			["certified", parts.certified],
-			["plain", fn("pathClients", obj([]), obj([]))]
-		])
-	)
+	const clients = parts.clients(fn("pathClients", obj([]), obj([])))
 	const transportLayer = parts.provided(
 		fn("Layer.effect", path("Client.Transport"), parts.layer(clients))
 	)

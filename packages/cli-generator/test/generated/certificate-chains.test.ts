@@ -180,11 +180,9 @@ export const certificateStops = property.explore(stops, {
 	budget: { floor: 3, steered: 30 },
 	kills: [
 		{
-			file: "packages/cli-generator/src/emit/entry.ts",
-			original:
-				'\t\t["cert", fn("certificateFile", path("scheme.certEnv"), path("configured.cert"))],',
-			replacement:
-				'\t\t["cert", fn("certificateFile", path("scheme.keyEnv"), path("configured.cert"))],',
+			file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
+			original: "const cert = read(scheme.certEnv, paths.cert)",
+			replacement: "const cert = read(scheme.keyEnv, paths.cert)",
 			why: "A certificate path that names no file is refused naming the key's setting, not the certificate's; the property fails."
 		}
 	]

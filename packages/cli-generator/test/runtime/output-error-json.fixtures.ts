@@ -202,7 +202,7 @@ const ranIn = (
 					Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
 					Input.stdinClaimLayer,
 					Layer.succeed(Transport, {
-						certified: Option.none(),
+						_tag: "Plain",
 						plain: { direct: missing, environment: missing }
 					}),
 					Layer.succeed(Output.ClientPolicy, { binName: "example", version: "1.2.3" }),

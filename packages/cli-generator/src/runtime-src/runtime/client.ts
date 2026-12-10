@@ -170,19 +170,29 @@ export type PathClients = Readonly<{
 }>
 
 /**
- * Every client this run's hops are sent through: `plain` presents no client certificate, and
- * `certified` presents the certificate of the package's `mutualTLS` scheme, present exactly when
- * the package has one and this run configured its files (design 6.5 `mutualTLS` row). No client
- * presents a certificate to every host (I3): a hop takes `certified` only when its decision says
- * so.
+ * Every client this run's hops are sent through: `plain` presents no client certificate, and, for a package with a
+ * `mutualTLS` scheme whose files this run configured (`Certified`), `certified` presents its certificate (design 6.5
+ * `mutualTLS` row). No client presents a certificate to every host (I3): a hop takes `certified` only when its
+ * decision says so.
  */
-export class Transport extends Context.Service<
-	Transport,
-	Readonly<{
-		certified: Option.Option<PathClients>
-		plain: PathClients
-	}>
->()("@bjornpagen/grizzle-cli-generator/runtime-src/runtime/client/Transport") {}
+export type Clients =
+	| Readonly<{ _tag: "Plain"; plain: PathClients }>
+	| Readonly<{ _tag: "Certified"; certified: PathClients; plain: PathClients }>
+
+/** A run's clients that present no certificate. */
+export const plainClients = (plain: PathClients): Clients => ({ _tag: "Plain", plain })
+
+/** A run's clients, `certified` presenting its configured client certificate. */
+export const certifiedClients = (certified: PathClients, plain: PathClients): Clients => ({
+	_tag: "Certified",
+	certified,
+	plain
+})
+
+/** The clients of this run, built by `bin.ts`. */
+export class Transport extends Context.Service<Transport, Clients>()(
+	"@bjornpagen/grizzle-cli-generator/runtime-src/runtime/client/Transport"
+) {}
 
 /**
  * The per-hop client-certificate decision (design 6.5 `mutualTLS` row and Origin binding): whether
@@ -204,9 +214,10 @@ const clientFor =
 			return transport.plain.environment
 		}
 
-		const clients = certificate(url.success.href)
-			? Option.getOrElse(transport.certified, () => transport.plain)
-			: transport.plain
+		const clients =
+			transport._tag === "Certified" && certificate(url.success.href)
+				? transport.certified
+				: transport.plain
 
 		return isLoopbackHost(url.success.hostname) ? clients.direct : clients.environment
 	}

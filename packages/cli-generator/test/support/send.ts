@@ -202,7 +202,7 @@ export const sendIn = (world: SendWorld) =>
 					Input.stdinClaimLayer,
 					Layer.effect(RunCredentials)(Ref.make(world.recorded)),
 					Layer.succeed(Client.Transport, {
-						certified: Option.none(),
+						_tag: "Plain",
 						plain: { direct: client, environment: client }
 					}),
 					Layer.succeed(Output.ClientPolicy, { binName: "example", version: "1.2.3" }),
