@@ -28,6 +28,7 @@ import { Array as Arr, Effect } from "effect"
 import { borrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import type { GroupRead, InstalledWrite } from "#compiler/core/certificate.ts"
 import { decoderOf } from "#compiler/core/decoder.ts"
+import { LoginName, RoleName } from "#compiler/core/ids.ts"
 import { regroupedChanges } from "#compiler/program/isolation/borrows.ts"
 import type { Variants } from "#compiler/program/workload/change.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
@@ -119,7 +120,7 @@ const runOf = (c: Case) => {
 			const members = new Map(
 				Arr.map(c.members, (m, i) => {
 					const name = `m${i}`
-					const earlier = kept("login", "role", name)
+					const earlier = kept(LoginName("login"), RoleName("role"), name)
 					if (earlier !== undefined) {
 						return [name, earlier] as const
 					}
@@ -143,7 +144,10 @@ const runOf = (c: Case) => {
 				})
 			)
 			compiled.push(made)
-			return { ok: true, value: new Map([["login", new Map([["role", { members }]])]]) }
+			return {
+				ok: true,
+				value: new Map([[LoginName("login"), new Map([[RoleName("role"), { members }]])]])
+			}
 		}
 	)
 	return { compiled, result }
@@ -198,7 +202,7 @@ export const theGroupPrePassRecompilesExactlyTheMembersItsGroupsNameAndOnlyWhere
 					fresh ? [["m0", "m1", "m2"], stale] : [["m0", "m1", "m2"]],
 					"each pass's compiled members: every member once, then exactly the stale ones"
 				)
-				const role = result.value.changes.get("login")?.get("role")
+				const role = result.value.changes.get(LoginName("login"))?.get(RoleName("role"))
 				const passes = Arr.map(c.members, (_, i) => {
 					const v = role?.members.get(`m${i}`)
 					return v?.kind === "form" ? v.entry.pass : -1

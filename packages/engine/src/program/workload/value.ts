@@ -4,6 +4,7 @@ import { orThrow } from "#compiler/core/canonical.ts"
 import { type ClockUnit, isClockUnit } from "#compiler/core/clock.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
+import { ProgramName } from "#compiler/core/ids.ts"
 import { deepFreeze, hasProperties, isPlainRecord } from "#compiler/core/record.ts"
 import { type ClockBinding, noClock } from "#compiler/ir/clock.ts"
 import {
@@ -120,7 +121,7 @@ type ProgramValue =
  * is answered(...) (answeredMember) or clocked, live otherwise (ReadCalled), each run as one statement READ COMMITTED
  * READ ONLY, and a ChangeSet value, each with the Description the migration generator plans (a key's is its lookup's).
  */
-export type WorkloadProgram = { readonly name: string } & (
+export type WorkloadProgram = { readonly name: ProgramName } & (
 	| ReadValue
 	| {
 			readonly kind: "key"
@@ -439,7 +440,7 @@ const workloadDescOf = (program: WorkloadProgram): ProgramDesc => {
  * answered(...) made it (answeredMember).
  */
 const workloadProgram = (
-	name: string,
+	name: ProgramName,
 	program: unknown,
 	schema: unknown,
 	built: WorkloadSchema
@@ -522,7 +523,7 @@ export const workload = <S, P extends object>(
 	const named = read
 	const entries: Array<WorkloadProgram> = []
 	for (const name of Object.keys(named)) {
-		const program = workloadProgram(name, named[name], schema, built)
+		const program = workloadProgram(ProgramName(name), named[name], schema, built)
 		entries.push(program)
 		Object.defineProperty(descs, name, {
 			value: workloadDescOf(program),

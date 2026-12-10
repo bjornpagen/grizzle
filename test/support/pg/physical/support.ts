@@ -1,5 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { admitLoginRoles } from "#compiler/ir/desc.ts"
 
@@ -35,7 +36,7 @@ const fixtureWorlds = (desc: SchemaDesc): FixtureWorlds => {
 	const loc = SourceLoc(`the fixture login of ${desc.name}`, [])
 	const base = accepted(admitSchemaDesc(desc))
 	const writer = accepted(fullRoleDesc(base, "writer", loc))
-	const reader = { ...writer, name: "reader", write: [] }
+	const reader = { ...writer, name: RoleName("reader"), write: [] }
 	return {
 		login: accepted(
 			Result.flatMap(

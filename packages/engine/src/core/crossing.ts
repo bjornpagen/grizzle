@@ -429,6 +429,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane L-LEVELS2 let a level stand over several bases (schema.extend([a, b, ...])): each recorded level names its bases (SnapshotLevel bases), a recorded chain's each its predecessor",
 		step: levelsOverChain
+	},
+	{
+		pin: "9a268650eed85b060582b9909a4852b14ef87b1d",
+		from: "14:37baea35a8cf35b9d71fa6d7bdcbb0ef8ef315afe2d946012233b1ad2a1ef6ac",
+		to: "14:b15725d6fdc25f9823f497ba8a1138e68906664e4eab4fd910a4ff8cf52f42c2",
+		change:
+			"lane R3-INSTALL branded a login's and a role's names (core/ids.ts LoginName, RoleName), which the snapshot's roles of logins (RoleOfLogin) hold, moving the record's type and no record: a brand has no runtime form, so every recorded login and role name is the same text it was",
+		step: unchanged
 	}
 ]
 

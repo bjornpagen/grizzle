@@ -2,6 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { LoginName, ProgramName, RoleName } from "#compiler/core/ids.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import type { AskedIndexRequest } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
@@ -20,8 +21,8 @@ import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
  * `program`, ir/desc.ts programAt).
  */
 export interface ServedProgram {
-	readonly login: string
-	readonly program: string
+	readonly login: LoginName
+	readonly program: ProgramName
 	readonly desc: ProgramDesc
 	readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>
 }
@@ -102,8 +103,8 @@ export const servesNoParams = (): Result.Result<ServedTypes, CompileError> =>
 
 /** A role of a login, by their declared names. */
 export interface RoleOfLogin {
-	readonly login: string
-	readonly role: string
+	readonly login: LoginName
+	readonly role: RoleName
 }
 
 /**

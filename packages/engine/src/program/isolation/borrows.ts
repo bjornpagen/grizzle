@@ -31,7 +31,7 @@ import {
 	writePrivileges
 } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { LawId } from "#compiler/core/ids.ts"
+import { type LawId, type LoginName, RoleName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
@@ -80,7 +80,7 @@ export const installationWrites = <S extends ParamSource>(
 			if (!checked.ok) {
 				return checked
 			}
-			const parsed = login.roles.find((r) => r.desc.name === role.owned.name)
+			const parsed = login.roles.find((r) => r.desc.name === RoleName(role.owned.name))
 			const running = parsed === undefined ? [] : programsOn(parsed, login.workload)
 			const changes = running.flatMap((p) => (p.kind === "changeSet" ? [p.desc.changeSet] : []))
 			for (const change of changes) {
@@ -351,7 +351,7 @@ export const recordedChanges = (
 > => {
 	const ranged = rangeKeyed(laws)
 	for (const role of named.roles) {
-		const parsed = login.roles.find((r) => r.desc.name === role.owned.name)
+		const parsed = login.roles.find((r) => r.desc.name === RoleName(role.owned.name))
 		for (const program of parsed === undefined ? [] : programsOn(parsed, login.workload)) {
 			if (program.kind !== "changeSet") {
 				continue
@@ -430,10 +430,10 @@ export const regroupedChanges = <
 	compile: (
 		installation: BorrowInstallation,
 		kept: KeptMembers<E>
-	) => Result.Result<ReadonlyMap<string, ReadonlyMap<string, R>>, X>
+	) => Result.Result<ReadonlyMap<LoginName, ReadonlyMap<RoleName, R>>, X>
 ): Result.Result<
 	{
-		readonly changes: ReadonlyMap<string, ReadonlyMap<string, R>>
+		readonly changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, R>>
 		readonly writes: ReadonlyArray<InstalledWrite>
 	},
 	X

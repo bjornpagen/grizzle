@@ -40,6 +40,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { array, finite, type Gen, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { RoleName } from "#compiler/core/ids.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -107,7 +108,7 @@ export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(fini
 			assert.equal(work.frontEnds, 0, "no front end compiled: each member's its plan's")
 			for (const [i, held] of drawn.entries()) {
 				c.note(held.length === 1 ? "one program of a role" : "several programs of a role")
-				const compiled = roles.get(`writer${i}`)
+				const compiled = roles.get(RoleName(`writer${i}`))
 				assert.ok(compiled !== undefined, `role writer${i} compiled`)
 				const entries = Arr.flatMap([...compiled.members.values()], entriesOf)
 				assert.equal(entries.length, held.length, "one entry per program")

@@ -25,6 +25,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { LoginName } from "#compiler/core/ids.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import {
 	borrowFacts,
@@ -72,7 +73,7 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 								certification(
 									login.artifacts.laws,
 									login.artifacts.names.codes.locks,
-									new Map([["app", compiled]])
+									new Map([[LoginName("app"), compiled]])
 								),
 								"the login's certification"
 							)

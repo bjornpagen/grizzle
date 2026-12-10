@@ -41,6 +41,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { RoleName } from "#compiler/core/ids.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import {
@@ -100,7 +101,7 @@ export const theServedCompileTakesEachMembersFrontEndFromItsWorkloadsPlanAndComp
 				assert.equal(counts.frontEnds, 0, "no member's front end compiled: each the plan's")
 				for (const [i, held] of drawn.entries()) {
 					c.note(held.length === 1 ? "one program" : "several programs of a role")
-					const compiled = roles.get(`writer${i}`)
+					const compiled = roles.get(RoleName(`writer${i}`))
 					assert.ok(compiled !== undefined, `role writer${i} compiled`)
 					for (const program of compiled.members.keys()) {
 						assert.equal(
@@ -169,8 +170,8 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 				for (const [i, held] of drawn.entries()) {
 					c.note(held.length === 1 ? "one program" : "several programs of a role")
 					const name = `writer${i}`
-					const planned = over.get(name)
-					const compiled = alone.get(name)
+					const planned = over.get(RoleName(name))
+					const compiled = alone.get(RoleName(name))
 					assert.ok(planned !== undefined && compiled !== undefined, `role ${name} compiled`)
 					assert.equal(planned.members.size, compiled.members.size, `${name}'s members`)
 					for (const [program, variants] of planned.members) {

@@ -28,7 +28,11 @@ import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
-import { SchemaFingerprint as toSchemaFingerprint } from "#compiler/core/ids.ts"
+import {
+	LoginName,
+	RoleName,
+	SchemaFingerprint as toSchemaFingerprint
+} from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -903,7 +907,9 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	planned: plannedGraph(installation.statements, installation.judge),
 	indexSet: installation.indexSet,
 	borrows: installation.borrows,
-	roles: installation.worlds.flatMap((w) => w.roles.map((r) => ({ login: w.name, role: r.name })))
+	roles: installation.worlds.flatMap((w) =>
+		w.roles.map((r) => ({ login: LoginName(w.name), role: RoleName(r.name) }))
+	)
 })
 
 /** The installation's report, which manifest.json records (SnapshotReport): each derived relation it keeps live with

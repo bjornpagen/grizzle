@@ -44,6 +44,8 @@ import {
 	type ConstraintName,
 	FieldId,
 	type IdentityKind,
+	LoginName,
+	RoleName,
 	type RelationIdent,
 	type SchemaFingerprint
 } from "#compiler/core/ids.ts"
@@ -3134,7 +3136,7 @@ export const entryContextBreak = (
  * only contexts its query entries and programs match.
  */
 export interface OwnedRole {
-	readonly name: DeclaredName
+	readonly name: DeclaredName & RoleName
 	readonly loc: SourceLoc
 	readonly base: Owned
 	/** Its entries by name, a record of no prototype (Owned relations). */
@@ -3166,7 +3168,7 @@ export interface OwnedScope {
 
 /** The owned login: its name, its base's Owned and its owned roles in name order. */
 export interface OwnedLogin {
-	readonly name: DeclaredName
+	readonly name: DeclaredName & LoginName
 	readonly loc: SourceLoc
 	readonly base: Owned
 	readonly roles: ReadonlyArray<OwnedRole>
@@ -3180,7 +3182,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	}
 	/** A role's name is a declared name: its PostgreSQL role and its schema are `<schema>__<name>`. Its login's
 	 * ownership holds it apart from the login's other names. */
-	const roleName = declareName(DeclaredNamespace.of("role"), desc.name, "role", desc.loc)
+	const roleName = RoleName(declareName(DeclaredNamespace.of("role"), desc.name, "role", desc.loc))
 	const held = new Map<string, OwnedEntry>()
 	/**
 	 * The role's relations, one name each: a query entry's view in the role's schema named by its declared name, and a
@@ -3464,7 +3466,7 @@ const ownLoginOf = (
 ): OwnedLogin => {
 	const label = `login ${desc.name}`
 	const names = DeclaredNamespace.of(`${label}'s and its roles'`)
-	const loginName = declareName(names, desc.name, "login", desc.loc)
+	const loginName = LoginName(declareName(names, desc.name, "login", desc.loc))
 	const roles = ownRoles()
 	for (const r of roles) {
 		declareName(names, r.name, "role", r.loc)

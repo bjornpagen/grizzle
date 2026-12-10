@@ -36,6 +36,7 @@ import {
 	type FunctionVolatility,
 	functionVolatilities
 } from "#compiler/core/function.ts"
+import { LoginName, RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, type Direction, directions } from "#compiler/core/order.ts"
 import { deepFreeze, isList, isPlainRecord, isRecord, mapRecord } from "#compiler/core/record.ts"
@@ -2308,7 +2309,7 @@ export type WriteMode = (typeof writeModes)[number]
 export type RoleWriting = { readonly [M in WriteMode]: ReadonlyArray<string> }
 
 export type RoleDesc<L = Located> = L & {
-	readonly name: string
+	readonly name: RoleName
 	readonly base: SchemaDesc<L>
 	readonly relations: NonEmptyReadonlyArray<RoleEntryDesc<L>>
 	/**
@@ -2347,7 +2348,7 @@ export const writtenNames = (writing: RoleWriting): ReadonlyArray<WrittenName> =
 		.toSorted((a, b) => compareCodePoints(a.name, b.name))
 
 export type LoginDesc<L = Located> = L & {
-	readonly name: string
+	readonly name: LoginName
 	readonly base: SchemaDesc<L>
 	readonly roles: NonEmptyReadonlyArray<RoleDesc<L>>
 }
@@ -4669,10 +4670,14 @@ const roleInsert = S.uniqueStrings("inserted relations", name)
 const roleWrite = S.uniqueStrings("written relations", name)
 const roleContexts = S.uniqueArray(contextDescShape, (c) => c.name, "declared contexts")
 
+/** A login's and a role's name, decoded as its brand (core/ids.ts LoginName, RoleName). */
+const loginName = S.branded(LoginName, name)
+const roleName = S.branded(RoleName, name)
+
 const roleDescShape: S.Shape<RoleDesc> = S.located(
 	S.structWith(
 		{
-			name,
+			name: roleName,
 			base: schemaDescShape,
 			relations: roleRelations,
 			insert: roleInsert,
@@ -4690,7 +4695,7 @@ const roleDescShape: S.Shape<RoleDesc> = S.located(
 
 /** What a role states over its base: the role's own parts, which a role's Description holds beside the base. */
 type RoleParts = Located & {
-	readonly name: string
+	readonly name: RoleName
 	readonly relations: NonEmptyReadonlyArray<RoleEntryDesc>
 	readonly contexts: ReadonlyArray<ContextDesc>
 	readonly scope: ReadonlyArray<ScopeDesc>
@@ -4740,7 +4745,7 @@ const roleWrittenShape = S.located(
 const loginDescShape: S.Shape<LoginDesc> = S.located(
 	S.structWith(
 		{
-			name,
+			name: loginName,
 			base: schemaDescShape,
 			roles: S.nonEmptyUniqueArray(roleDescShape, (r) => r.name, "role names")
 		},
@@ -5078,7 +5083,7 @@ export const decodeRoleOver = (
 		(written) => {
 			const [first, ...rest] = role.relations
 			return roleDescOver(base, {
-				name: written.name,
+				name: RoleName(written.name),
 				relations: deepFreeze([defined(first, "an entry of a role its decode admitted"), ...rest]),
 				insert: written.insert,
 				write: written.write,
@@ -5093,7 +5098,7 @@ export const decodeRoleOver = (
 const loginDescOver = (
 	base: SchemaDesc,
 	login: {
-		readonly name: string
+		readonly name: LoginName
 		readonly roles: NonEmptyReadonlyArray<RoleDesc>
 		readonly loc: SourceLoc
 	}
@@ -5101,8 +5106,9 @@ const loginDescOver = (
 	builtNode({ name: login.name, base, roles: Object.freeze(login.roles), loc: login.loc })
 
 /**
- * A login's Description over its base and its roles, each already decoded, as its caller listed them: refused, as a
- * decode of the whole login refuses it, at the first role whose name repeats an earlier one's.
+ * A login's Description over its base and its roles, each already decoded, as its caller listed them, its name admitted
+ * as the login's (LoginName): refused, as a decode of the whole login refuses it, at the first role whose name repeats
+ * an earlier one's.
  */
 export const admitLoginRoles = (
 	base: SchemaDesc,
@@ -5113,7 +5119,9 @@ export const admitLoginRoles = (
 	}
 ): Result.Result<LoginDesc, CompileError> => {
 	const repeated = S.repeatedAt(subjects.login, ["roles"], login.roles, (r) => r.name, "role names")
-	return repeated === undefined ? Result.ok(loginDescOver(base, login)) : Result.err(repeated)
+	return repeated === undefined
+		? Result.ok(loginDescOver(base, { ...login, name: LoginName(login.name) }))
+		: Result.err(repeated)
 }
 
 /**

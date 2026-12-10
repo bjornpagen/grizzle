@@ -7,6 +7,7 @@ import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription, within } from "#compiler/core/errors.ts"
+import { type LoginName, ProgramName, type RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
@@ -126,7 +127,7 @@ export const parsedWorkloads = (
  * each parsed (PlannedWorkload).
  */
 export interface LoginWorkloads {
-	readonly login: string
+	readonly login: LoginName
 	readonly workloads: ReadonlyArray<PlannedWorkload>
 }
 
@@ -388,7 +389,7 @@ const plannedRead = (
  * the check it hands the served compile (planned.ts CheckKey `role`), and its reader's checked schema over the base.
  */
 interface WorkloadReader {
-	readonly role: string
+	readonly role: RoleName
 	readonly world: CheckedSchema<RoleWorld>
 }
 
@@ -592,13 +593,13 @@ const servedWorldViews = (
  * page's (reads.ts readPlansOf).
  */
 const servedPrograms = (
-	login: string,
+	login: LoginName,
 	workloads: ReadonlyArray<ParsedWorkload>,
-	plans: ReadonlyArray<readonly [string, ReadonlyArray<ReadPlan<AccessIndexRequest>>]>
+	plans: ReadonlyArray<readonly [ProgramName, ReadonlyArray<ReadPlan<AccessIndexRequest>>]>
 ): ReadonlyArray<ServedProgram> => {
 	/** Each program of the login's workloads by its name, with its Description (WorkloadProgram `desc`). */
 	const descs = new Map(workloads.flatMap((w) => w.programs.map((p) => [p.name, p.desc] as const)))
-	const byProgram = new Map<string, Array<ReadPlan<AccessIndexRequest>>>()
+	const byProgram = new Map<ProgramName, Array<ReadPlan<AccessIndexRequest>>>()
 	for (const [program, of] of plans) {
 		appendAll(
 			byProgram.getOrInsertComputed(program, () => []),
@@ -685,13 +686,13 @@ export type WorkloadPlanRefused =
 	| {
 			readonly kind: "program"
 			readonly workload: PlannedWorkload
-			readonly program: string
+			readonly program: ProgramName
 			readonly error: CompileError
 	  }
 	| {
 			readonly kind: "role"
-			readonly login: string
-			readonly role: string
+			readonly login: LoginName
+			readonly role: RoleName
 			readonly error: CompileError
 	  }
 	| { readonly kind: "plan"; readonly error: CompileError }
@@ -762,8 +763,9 @@ const workloadPlans = (
 		return Result.err(planRefused(reads.error))
 	}
 	const reader = workloadReader(input, login.readers, artifacts.checked)
-	const programs: Array<readonly [string, ProgramPlan]> = []
-	for (const [name, program] of Object.entries(workload.value.desc.programs)) {
+	const programs: Array<readonly [ProgramName, ProgramPlan]> = []
+	for (const [key, program] of Object.entries(workload.value.desc.programs)) {
+		const name = ProgramName(key)
 		const planned = Result.mapError(
 			programPlan(name, program, reads.value, noClock, reader),
 			(e): WorkloadPlanRefused => ({
@@ -876,7 +878,8 @@ export const loginFootprints = (
 		if (!reads.ok) {
 			return Result.err(planRefused(reads.error))
 		}
-		for (const [name, program] of Object.entries(workload.value.desc.programs)) {
+		for (const [key, program] of Object.entries(workload.value.desc.programs)) {
+			const name = ProgramName(key)
 			const read = programFootprint(program, reads.value, noClock)
 			if (!read.ok) {
 				return Result.err({
@@ -1095,7 +1098,7 @@ const loginViewTypes = (
  * die once they have (servedChanges), so none lives on through its certification and its reads' compile.
  */
 export interface WorkloadLogin<S extends ParamSource = ParamSource> extends ChangeLoginInput<S> {
-	readonly name: string
+	readonly name: LoginName
 	readonly views: RoleViews<S>
 }
 
@@ -1110,10 +1113,10 @@ export interface WorkloadLogin<S extends ParamSource = ParamSource> extends Chan
  * fill a carrier.
  */
 export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends WorkloadPlan {
-	readonly changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
+	readonly changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>
 	/** Every read member of every login compiled on each role it runs on (loginReads), by the login's name, then the
 	 * role's: what each login's served file projects its reads from. */
-	readonly reads: ReadonlyMap<string, ReadonlyMap<string, RoleReads>>
+	readonly reads: ReadonlyMap<LoginName, ReadonlyMap<RoleName, RoleReads>>
 	readonly borrows: ReadonlyArray<BorrowsAt>
 	readonly writes: ReadonlyArray<InstalledWrite>
 	/** The roles whose served ChangeSets fill a carrier (servedCarriers), each with its carriers' columns, which the
@@ -1131,20 +1134,23 @@ export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends
 
 /** The plans of every read of a login's roles (loginReads), by program: every role's, in the roles' order. */
 const readsPlans = (
-	reads: ReadonlyMap<string, RoleReads>
-): ReadonlyArray<readonly [string, ReadonlyArray<ReadPlan<AccessIndexRequest>>]> =>
+	reads: ReadonlyMap<RoleName, RoleReads>
+): ReadonlyArray<readonly [ProgramName, ReadonlyArray<ReadPlan<AccessIndexRequest>>]> =>
 	[...reads.values()].flatMap((role) =>
-		[...role].map(([program, read]) => [program, readPlansOf(read)] as const)
+		[...role].map(([program, read]) => [ProgramName(program), readPlansOf(read)] as const)
 	)
 
 /** The plans of every ChangeSet of a login's roles `roles`, by program: every variant's of every role's. */
 const loginWrites = (
-	roles: ReadonlyMap<string, ServableRole>
-): ReadonlyArray<readonly [string, ReadonlyArray<ReadPlan<AccessIndexRequest>>]> =>
+	roles: ReadonlyMap<RoleName, ServableRole>
+): ReadonlyArray<readonly [ProgramName, ReadonlyArray<ReadPlan<AccessIndexRequest>>]> =>
 	[...roles.values()].flatMap((role) =>
 		[...role.members].map(
 			([program, variants]) =>
-				[program, variantsEntries(variants).map((entry) => entry.compiled.plan)] as const
+				[
+					ProgramName(program),
+					variantsEntries(variants).map((entry) => entry.compiled.plan)
+				] as const
 		)
 	)
 
@@ -1160,7 +1166,7 @@ const variantWrites = (variants: ServableVariants): ReadonlyArray<ServableWrite>
  * fill, in login then role order, whose domains' CHECKs the fills call.
  */
 const servedCarriers = (
-	served: ReadonlyMap<string, ReadonlyMap<string, ServableRole>>
+	served: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole>>
 ): ReadonlyArray<RoleCarriers> =>
 	[...served].flatMap(([login, roles]) =>
 		[...roles].flatMap(([role, changes]): ReadonlyArray<RoleCarriers> => {
@@ -1217,7 +1223,7 @@ const servedCalls = (logins: ReadonlyArray<WorkloadLogin>): ReadonlyArray<RoleCa
 /** The plan of the logins refused: the certification of their writes, or a login's change compile. */
 export type ServedWorkloadRefused =
 	| { readonly kind: "workload"; readonly error: CompileError }
-	| { readonly kind: "login"; readonly login: string; readonly refused: ChangeRefused }
+	| { readonly kind: "login"; readonly login: LoginName; readonly refused: ChangeRefused }
 
 /** A refusal of the logins' plan as a die reports it beside the defects met with it (core invariant.ts Defect). */
 const servedRefusals = <A>(
@@ -1249,7 +1255,7 @@ const servedChanges = <S extends ParamSource>(
 	log: DefectLog
 ): Result.Result<
 	{
-		readonly changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
+		readonly changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>
 		readonly writes: ReadonlyArray<InstalledWrite>
 	},
 	ServedWorkloadRefused
@@ -1266,10 +1272,10 @@ const servedChanges = <S extends ParamSource>(
 			installation,
 			kept
 		): Result.Result<
-			ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
+			ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>,
 			ServedWorkloadRefused
 		> => {
-			const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
+			const each = new Map<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>()
 			for (const { name, login } of compiling) {
 				const roles = log.kept(`login ${name}`, () =>
 					phased(phases, { name: "loginChanges", of: [name] }, () =>
@@ -1332,7 +1338,7 @@ export const servedWorkload = <S extends ParamSource>(
 			return Result.err({ kind: "workload", error: certified.error })
 		}
 		const programs: Array<ServedProgram> = []
-		const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
+		const compiledReads = new Map<LoginName, ReadonlyMap<RoleName, RoleReads>>()
 		const readCompiles = new ReadCompiles(readers)
 		const compiledLogins = logins.filter((login) => changes.has(login.name))
 		for (const login of compiledLogins.toSorted((a, b) => compareStrings(a.name, b.name))) {
@@ -1391,7 +1397,7 @@ export const servedWorkload = <S extends ParamSource>(
  * How one program of a login's workloads differs from what the snapshot records for the login: a program the snapshot
  * does not record, one it records that the workloads no longer hold, or one whose access paths moved.
  */
-export type AccessDrift = { readonly program: string } & (
+export type AccessDrift = { readonly program: ProgramName } & (
 	| { readonly kind: "unrecorded" }
 	| { readonly kind: "gone" }
 	| { readonly kind: "moved" }
@@ -1431,7 +1437,7 @@ const sameAccess = (a: ProgramAccess, b: ProgramAccess): boolean =>
  */
 export const accessDrift = (
 	recorded: WorkloadAccess,
-	login: string,
+	login: LoginName,
 	current: Readonly<Record<string, ProgramAccess>>
 ): ReadonlyArray<AccessDrift> => {
 	const before = Object.hasOwn(recorded, login) ? recorded[login] : undefined
@@ -1439,7 +1445,8 @@ export const accessDrift = (
 	const names = [...new Set([...Object.keys(was), ...Object.keys(current)])].toSorted(
 		compareStrings
 	)
-	return names.flatMap((program): ReadonlyArray<AccessDrift> => {
+	return names.flatMap((name): ReadonlyArray<AccessDrift> => {
+		const program = ProgramName(name)
 		const a = Object.hasOwn(was, program) ? was[program] : undefined
 		const b = Object.hasOwn(current, program) ? current[program] : undefined
 		if (a === undefined) {
@@ -1453,7 +1460,7 @@ export const accessDrift = (
 }
 
 /** A drift's sentence, naming the login's program: what `grizzle check`'s finding says. */
-export const accessDriftText = (login: string, drift: AccessDrift): string => {
+export const accessDriftText = (login: LoginName, drift: AccessDrift): string => {
 	const program = `program ${login}.${drift.program}`
 	switch (drift.kind) {
 		case "unrecorded":

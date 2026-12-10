@@ -210,7 +210,7 @@ export const roleAdmissionRefusesEveryPlantedBreachOfARolesRulesByThatRuleAtTheB
 				const described = describedOf(c)
 				if (Option.isNone(c.broken)) {
 					k.note("none")
-					assert.equal(admitted("planted", c.planted).desc.name, "planted")
+					assert.equal<string>(admitted("planted", c.planted).desc.name, "planted")
 					const desc = defined(Option.getOrUndefined(described), "the healthy description")
 					succeeded(Result.flatMap(decodeDesc("role", desc), ownRole))
 					return

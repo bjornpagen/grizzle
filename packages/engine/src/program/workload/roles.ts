@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { RoleName } from "#compiler/core/ids.ts"
 import { isLevelFor, type ParsedRole } from "#compiler/program/input.ts"
 import type { ParsedWorkload, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import type { OwnedLogin, OwnedRole } from "#compiler/schema/own.ts"
@@ -10,7 +11,7 @@ import type { OwnedLogin, OwnedRole } from "#compiler/schema/own.ts"
  */
 export const loginRole = (role: ParsedRole, owned: OwnedLogin): OwnedRole =>
 	defined(
-		owned.roles.find((r) => r.name === role.desc.name),
+		owned.roles.find((r) => RoleName(r.name) === role.desc.name),
 		`role ${role.desc.name} of login ${owned.name}, which its Description names`
 	)
 

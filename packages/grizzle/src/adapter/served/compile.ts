@@ -38,7 +38,8 @@ import {
 	type QueryDesc,
 	rostersOf,
 	servedRecordsOf,
-	transactionClock
+	transactionClock,
+	type RoleName
 } from "#compiler/plan/common.ts"
 import {
 	loginFootprints,
@@ -90,7 +91,7 @@ export interface ServedRefusal {
  * login.
  */
 export interface SnapshotCompiled extends CompiledServed {
-	readonly changes: ReadonlyMap<string, RoleChanges<InstalledSource>>
+	readonly changes: ReadonlyMap<RoleName, RoleChanges<InstalledSource>>
 	/** The installation's borrow facts, which a ChangeSet compiled now through a role is proved over (roleContextOf). */
 	readonly installation: BorrowInstallation
 }

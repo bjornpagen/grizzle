@@ -107,6 +107,7 @@ const DICTIONARY_MINTS = [
 	"test/types/schema/drawn-types.dictionary.ts",
 	"test/types/schema/refining-containment.dictionary.ts",
 	"test/types/schema/exact-fields.dictionary.ts",
+	"test/types/schema/name-brands.dictionary.ts",
 	"test/types/schema/fold-digests.dictionary.ts",
 	"test/types/skeleton/budget/invariance.dictionary.ts",
 	"test/types/text/regex.dictionary.ts",

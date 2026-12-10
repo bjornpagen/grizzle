@@ -23,6 +23,9 @@ declare const exprIdBrand: unique symbol
 declare const schemaFingerprintBrand: unique symbol
 declare const storedRelationNameBrand: unique symbol
 declare const entryNameBrand: unique symbol
+declare const loginNameBrand: unique symbol
+declare const roleNameBrand: unique symbol
+declare const programNameBrand: unique symbol
 
 export type FieldId = string & { readonly [fieldIdBrand]: true }
 export type OccurrenceId = string & { readonly [occurrenceIdBrand]: true }
@@ -252,6 +255,16 @@ export type EntryName = string & { readonly [entryNameBrand]: true }
  */
 export type RoleRelationName = StoredRelationName | EntryName
 
+/**
+ * A login's name, as login(...) admits it and its Description holds it (ir/desc.ts LoginDesc): distinct from a role's
+ * and a program's, so a record or a map keyed by a (login, role) or a (login, program) pair cannot transpose them.
+ */
+export type LoginName = string & { readonly [loginNameBrand]: true }
+/** A role's name, as role(...) admits it and its Description holds it (ir/desc.ts RoleDesc). */
+export type RoleName = string & { readonly [roleNameBrand]: true }
+/** A workload program's name, as workload(...) admits it (program/workload/value.ts WorkloadProgram). */
+export type ProgramName = string & { readonly [programNameBrand]: true }
+
 /** Unchecked brand constructors: the caller asserts the spelling is already an identifier of that kind. */
 export const OccurrenceId = nominal<string, OccurrenceId>()
 export const VarId = nominal<string, VarId>()
@@ -260,6 +273,28 @@ export const ParamId = nominal<string, ParamId>()
 export const NodeId = nominal<string, NodeId>()
 export const ExprId = nominal<string, ExprId>()
 export const SchemaFingerprint = nominal<string, SchemaFingerprint>()
+/** The claims behind the name mints, unchecked: the name is the admitted name of a login, a role or a program. */
+const loginClaim: (name: string) => asserts name is LoginName = () => undefined
+const roleClaim: (name: string) => asserts name is RoleName = () => undefined
+const programClaim: (name: string) => asserts name is ProgramName = () => undefined
+
+/**
+ * The mints of the name brands, where login(...), role(...) and workload(...) admit a name (and where ownership declares
+ * it, a DeclaredName as well): each keeps the brands its name already carries, so an owned login's name is its declared
+ * name and its LoginName at once.
+ */
+export const LoginName = <S extends string>(name: S): S & LoginName => {
+	loginClaim(name)
+	return name
+}
+export const RoleName = <S extends string>(name: S): S & RoleName => {
+	roleClaim(name)
+	return name
+}
+export const ProgramName = <S extends string>(name: S): S & ProgramName => {
+	programClaim(name)
+	return name
+}
 export const StoredRelationName = nominal<string, StoredRelationName>()
 export const EntryName = nominal<string, EntryName>()
 

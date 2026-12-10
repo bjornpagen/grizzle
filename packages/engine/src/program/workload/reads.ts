@@ -3,6 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { RoleName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -355,15 +356,15 @@ export type RoleReads = ReadonlyMap<string, CompiledRead>
  */
 export const loginReads = (
 	workload: ReadonlyArray<ParsedWorkload>,
-	roles: ReadonlyMap<string, ServableRole>,
+	roles: ReadonlyMap<RoleName, ServableRole>,
 	clock: ClockSource,
 	base: RealityArtifacts,
 	compiles: ReadCompiles,
 	login: string,
 	planned: PlannedFrontends
-): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> =>
-	defectsKept((log): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
-		const out = new Map<string, RoleReads>()
+): Result.Result<ReadonlyMap<RoleName, RoleReads>, ChangeRefused> =>
+	defectsKept((log): Result.Result<ReadonlyMap<RoleName, RoleReads>, ChangeRefused> => {
+		const out = new Map<RoleName, RoleReads>()
 		for (const [name, role] of roles) {
 			const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)
 			const reads = new Map<string, CompiledRead>()

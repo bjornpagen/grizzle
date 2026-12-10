@@ -39,7 +39,7 @@ import {
 } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
 import { refusalText } from "#cli/refusals.ts"
-import { type Phases, phased } from "#compiler/plan/common.ts"
+import { LoginName, type Phases, phased } from "#compiler/plan/common.ts"
 import { installedState } from "#compiler/plan/migrate.ts"
 import {
 	accessDrift,
@@ -227,11 +227,11 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 			}
 		} else {
 			const current = draft.success.snapshot.workload
-			const logins: ReadonlyArray<string> = Arr.sort(
-				Arr.dedupe([...Rec.keys(committedWorkload), ...Rec.keys(current)]),
-				Order.String
+			const logins: ReadonlyArray<LoginName> = Arr.map(
+				Arr.sort(Arr.dedupe([...Rec.keys(committedWorkload), ...Rec.keys(current)]), Order.String),
+				LoginName
 			)
-			const drifts = Arr.flatMap(logins, (login: string) => {
+			const drifts = Arr.flatMap(logins, (login) => {
 				const programs = Option.getOrElse(Rec.get(current, login), () => ({}))
 				return Arr.map(accessDrift(committedWorkload, login, programs), (d) =>
 					accessDriftText(login, d)

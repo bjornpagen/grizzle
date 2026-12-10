@@ -9,6 +9,7 @@ import { type LoadedChange, type LoadedMember, loadServed } from "#adapter/serve
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { RoleName } from "#compiler/core/ids.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { parseWorkload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -354,7 +355,10 @@ export const servedChanges = (
 			changes: changesOf(roleNamed(loaded.roles, (r) => r.name, role).members),
 			choices: new Map(
 				Arr.flatMap(
-					[...defined(compiled.changes.get(role), `the change compile of role ${role}`).members],
+					[
+						...defined(compiled.changes.get(RoleName(role)), `the change compile of role ${role}`)
+							.members
+					],
 					([name, variants]) =>
 						variants.kind === "form" ? [[name, variants.entry.compiled.choices] as const] : []
 				)

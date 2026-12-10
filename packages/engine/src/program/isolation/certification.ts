@@ -1,12 +1,3 @@
-/**
- * The borrow certification of an installation's served writes (docs/schema.md "Units"): every change member of every
- * login compiles at READ COMMITTED with the borrows the borrow rules prove its flight needs (write/program/compile.ts
- * LockProof), and here generate finds every member with a site they do not prove, which it refuses all at once
- * (core/errors.ts BorrowRefused), orders
- * every lock kind the members and the judge borrow into one order (analysis/isolation/borrows.ts lockOrder), refusing
- * an order that cycles (LockOrderCycle), and ranks every served write under it (write/borrow/plan.ts lockRanks). No
- * write runs SERIALIZABLE, so no write is lowered again and no role has a level.
- */
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { installationOrder, sweepFaults } from "#compiler/analysis/isolation/borrows.ts"
@@ -20,6 +11,16 @@ import type {
 	RefusedMember
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
+/**
+ * The borrow certification of an installation's served writes (docs/schema.md "Units"): every change member of every
+ * login compiles at READ COMMITTED with the borrows the borrow rules prove its flight needs (write/program/compile.ts
+ * LockProof), and here generate finds every member with a site they do not prove, which it refuses all at once
+ * (core/errors.ts BorrowRefused), orders
+ * every lock kind the members and the judge borrow into one order (analysis/isolation/borrows.ts lockOrder), refusing
+ * an order that cycles (LockOrderCycle), and ranks every served write under it (write/borrow/plan.ts lockRanks). No
+ * write runs SERIALIZABLE, so no write is lowered again and no role has a level.
+ */
+import type { LoginName, RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LockRank } from "#compiler/lower/conservative/types.ts"
@@ -42,7 +43,7 @@ import type { LockProof } from "#compiler/write/program/compile.ts"
  * of every login over the rest, so one run reports every refused member beside every internal compiler error.
  */
 export interface Certification<S extends ParamSource = ParamSource> {
-	readonly served: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
+	readonly served: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>
 	readonly members: ReadonlyArray<BorrowsAt>
 	readonly refused: ReadonlyArray<RefusedMember>
 }
@@ -78,7 +79,7 @@ export const refusedMembers = (
 export const certification = <S extends ParamSource>(
 	laws: LawModel,
 	locks: LockClasses,
-	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
+	changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>
 ): Result.Result<Certification<S>, CompileError> => {
 	const entries = [...changes].flatMap(([login, roles]) =>
 		[...roles].flatMap(([role, served]) =>
@@ -126,9 +127,9 @@ export const rankedRoles = <
 		}
 	}
 >(
-	roles: ReadonlyMap<string, RoleMembers<S, E>>,
+	roles: ReadonlyMap<RoleName, RoleMembers<S, E>>,
 	order: LockOrder
-): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, CompileError> =>
+): Result.Result<ReadonlyMap<RoleName, RoleMembers<S, E>>, CompileError> =>
 	catchRefusal(
 		() =>
 			new Map(
@@ -150,11 +151,11 @@ export const rankedRoles = <
 
 /** `changes` with every served write ranked under `order` (rankedRoles), beside `members`. */
 const certified = <S extends ParamSource>(
-	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
+	changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>,
 	members: ReadonlyArray<BorrowsAt>,
 	order: LockOrder
 ): Omit<Certification<S>, "refused"> => {
-	const served = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
+	const served = new Map<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>()
 	for (const [login, roles] of changes) {
 		served.set(login, unwrap(rankedRoles(roles, order)))
 	}

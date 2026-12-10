@@ -59,7 +59,8 @@ import {
 	silentPhases,
 	SourceLoc,
 	worldStemOf,
-	type WorldStem
+	type WorldStem,
+	type RoleName
 } from "#compiler/plan/common.ts"
 import {
 	type CompiledRead,
@@ -472,7 +473,7 @@ export const loginChangesOver = <S extends ParamSource>(
 	installation: BorrowInstallation,
 	clock: ClockSource,
 	views: RoleViews<S>
-): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
+): Effect.Effect<ReadonlyMap<RoleName, RoleChanges<S>>, WorkloadRefused> =>
 	Effect.mapError(
 		fromEngine(
 			Engine.flatMap(
@@ -508,8 +509,8 @@ export const loginChangesOver = <S extends ParamSource>(
  */
 const proved = <S extends ParamSource>(
 	login: string,
-	changes: ReadonlyMap<string, RoleChanges<S>>
-): Engine.Result<ReadonlyMap<string, RoleChanges<S>>, CompileError> => {
+	changes: ReadonlyMap<RoleName, RoleChanges<S>>
+): Engine.Result<ReadonlyMap<RoleName, RoleChanges<S>>, CompileError> => {
 	const refused = refusedMembers(
 		Arr.flatMap([...changes], ([role, compiled]) =>
 			Arr.flatMap([...compiled.members], ([member, variants]) =>
@@ -527,9 +528,9 @@ const proved = <S extends ParamSource>(
 
 /** `changes`, a login's change compile, every write ranked under `order` (engine certification.ts rankedRoles). */
 export const rankedOver = <S extends ParamSource>(
-	changes: ReadonlyMap<string, RoleChanges<S>>,
+	changes: ReadonlyMap<RoleName, RoleChanges<S>>,
 	order: LockOrder
-): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
+): Effect.Effect<ReadonlyMap<RoleName, RoleChanges<S>>, WorkloadRefused> =>
 	Effect.mapError(fromEngine(rankedRoles(changes, order)), (error) =>
 		changeRefused({ place: { kind: "login" }, error })
 	)
@@ -545,11 +546,11 @@ export const rankedOver = <S extends ParamSource>(
  */
 export const loginReadsOver = (
 	login: LoginInput,
-	roles: ReadonlyMap<string, ServableRole<InstalledSource>>,
+	roles: ReadonlyMap<RoleName, ServableRole<InstalledSource>>,
 	artifacts: RealityArtifacts<InstalledSource>,
 	clock: ClockSource,
 	readers: RoleReaders
-): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>
+): Effect.Effect<ReadonlyMap<RoleName, RoleReads>, WorkloadRefused> =>
 	Effect.mapError(
 		fromEngine(
 			loginReads(

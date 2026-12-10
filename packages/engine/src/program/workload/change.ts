@@ -9,6 +9,7 @@ import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import type { LoginName, RoleName } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -104,13 +105,13 @@ const variantsMap = <A, B>(variants: Variants<A>, f: (entry: A) => B): Variants<
  * is the one this compile would make; none for every other, which this compile makes.
  */
 export type KeptMembers<E> = (
-	login: string,
-	role: string,
+	login: LoginName,
+	role: RoleName,
 	program: string
 ) => Variants<E> | undefined
 
 /** A login's members a compile keeps (KeptMembers), by its role's name and the ChangeSet's. */
-export type RoleKept<E> = (role: string, program: string) => Variants<E> | undefined
+export type RoleKept<E> = (role: RoleName, program: string) => Variants<E> | undefined
 
 /** No member kept: every member compiles. */
 export const noneKept = <E>(): Variants<E> | undefined => undefined
@@ -200,8 +201,8 @@ export const servableRole = <S extends ParamSource>(role: RoleChanges<S>): Serva
 
 /** Each of a login's roles, compiled, by its name, as its served file reads it (servableRole). */
 export const servableRoles = <S extends ParamSource>(
-	roles: ReadonlyMap<string, RoleChanges<S>>
-): ReadonlyMap<string, ServableRole<S>> =>
+	roles: ReadonlyMap<RoleName, RoleChanges<S>>
+): ReadonlyMap<RoleName, ServableRole<S>> =>
 	new Map([...roles].map(([name, role]) => [name, servableRole(role)] as const))
 
 const applyLoc = SourceLoc("db.apply", [])
@@ -706,9 +707,9 @@ const loginMembers = <S extends ParamSource, E>(
 	phases: Phases,
 	keep: (entry: ChangeEntry<S>) => E,
 	kept: RoleKept<E>
-): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> =>
-	defectsKept((log): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> => {
-		const roles = new Map<string, RoleMembers<S, E>>()
+): Result.Result<ReadonlyMap<RoleName, RoleMembers<S, E>>, ChangeRefused> =>
+	defectsKept((log): Result.Result<ReadonlyMap<RoleName, RoleMembers<S, E>>, ChangeRefused> => {
+		const roles = new Map<RoleName, RoleMembers<S, E>>()
 		for (const parsed of login.roles) {
 			const role = Result.flatMap(login.base(parsed), (base) =>
 				membersOf(
@@ -735,7 +736,7 @@ export const loginChanges = <S extends ParamSource>(
 	installation: BorrowInstallation,
 	phases: Phases,
 	kept: RoleKept<ChangeEntry<S>>
-): Result.Result<ReadonlyMap<string, RoleChanges<S>>, ChangeRefused> =>
+): Result.Result<ReadonlyMap<RoleName, RoleChanges<S>>, ChangeRefused> =>
 	loginMembers(login, installation, phases, (entry) => entry, kept)
 
 /** Every role of a login with its change members as its served file reads them (loginMembers, ServableRole). */
@@ -744,5 +745,5 @@ export const servableChanges = <S extends ParamSource>(
 	installation: BorrowInstallation,
 	phases: Phases,
 	kept: RoleKept<ServableEntry<S>>
-): Result.Result<ReadonlyMap<string, ServableRole<S>>, ChangeRefused> =>
+): Result.Result<ReadonlyMap<RoleName, ServableRole<S>>, ChangeRefused> =>
 	loginMembers(login, installation, phases, servableEntry, kept)

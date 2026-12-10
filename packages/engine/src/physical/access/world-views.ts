@@ -18,7 +18,7 @@ import type { WorldAnalysis } from "#compiler/analysis/derived/world.ts"
 import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
-import type { IdentityKind } from "#compiler/core/ids.ts"
+import type { IdentityKind, LoginName, RoleName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { missing } from "#compiler/ir/physical.ts"
@@ -99,8 +99,8 @@ export interface WorldView {
  * creates beside them.
  */
 export interface RoleWorldViews {
-	readonly login: string
-	readonly role: string
+	readonly login: LoginName
+	readonly role: RoleName
 	readonly views: ReadonlyArray<WorldView>
 	readonly instances: ReadonlyArray<ObjectName>
 }

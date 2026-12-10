@@ -15,6 +15,7 @@ import {
 	nameFaultText,
 	parseSchemaName
 } from "#compiler/core/identity.ts"
+import { LoginName } from "#compiler/core/ids.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Param } from "#compiler/core/wire.ts"
@@ -504,7 +505,7 @@ const plannedLogins = (
 			}
 			planned.push(parsed.value)
 		}
-		out.push({ login, workloads: planned })
+		out.push({ login: LoginName(login), workloads: planned })
 	}
 	return Result.ok(out)
 }
