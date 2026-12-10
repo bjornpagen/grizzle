@@ -5,6 +5,7 @@ import { HttpClient } from "effect/http"
 import { liveRead, memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
 import { openServed } from "#adapter/db/served.ts"
 import { openCallError } from "#adapter/live/call-error.ts"
+import type { Told } from "#adapter/live/subscriptions.ts"
 import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import { clientCalls } from "#client/client.ts"
 import { handlerClient } from "#client/handler.ts"
@@ -352,7 +353,7 @@ export const worldSurfaces = (
 const registeredFrom = <Row extends object>(live: {
 	readonly initial: Stream.Stream<ListEvent<Row>>
 	readonly state: Effect.Effect<MarkState>
-	readonly turn: Effect.Effect<Option.Option<ReadonlyArray<ListEvent<Row>>>>
+	readonly turn: Effect.Effect<Told<ListEvent<Row>>>
 }): Effect.Effect<Registration, CallError> =>
 	Effect.gen(function* () {
 		const initial = yield* Stream.runCollect(live.initial)
@@ -370,12 +371,12 @@ const registeredFrom = <Row extends object>(live: {
 				const turn: Effect.Effect<Option.Option<LiveValue>, CallError> = Effect.flatMap(
 					live.turn,
 					(batch) =>
-						Option.isNone(batch)
+						batch.kind === "none"
 							? Effect.succeedNone
 							: held.pipe(
 									Ref.get,
 									Effect.flatMap((was) => {
-										const next = fold(was, batch.value)
+										const next = fold(was, batch.events)
 										return next._tag === "failed"
 											? Effect.fail(next.error)
 											: Ref.set(held, next).pipe(

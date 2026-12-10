@@ -134,13 +134,18 @@ export const leading = (
 	})
 
 /**
- * What a listener knows of the slot its source stands on: `unchecked` until its open's slot check answers, with the
- * latest invalidation it heard meanwhile; `checked`, the position the slot stood at when it answered, the incarnation
- * the source stands on (live/notify.ts WalPosition).
+ * What a listener knows of the slot its source stands on: `unchecked` until its open's slot check answers, having heard
+ * no invalidation; `invalidated`, still unchecked, `before` the latest invalidation it heard meanwhile, for the check
+ * to judge; `checked`, the position the slot stood at when it answered, the incarnation the source stands on
+ * (live/notify.ts WalPosition).
  */
 export type SlotSeen =
-	| { readonly kind: "unchecked"; readonly heard: Option.Option<WalPosition> }
+	| { readonly kind: "unchecked" }
+	| { readonly kind: "invalidated"; readonly before: WalPosition }
 	| { readonly kind: "checked"; readonly at: WalPosition }
+
+/** A listener's knowledge of its slot before its check answers (SlotSeen). */
+export type UncheckedSlot = Exclude<SlotSeen, { readonly kind: "checked" }>
 
 /** What a listener's source comes to after an event: what it knows of its slot, and whether its source is lost. */
 export interface SlotTurn {
@@ -162,17 +167,10 @@ const invalidates = (before: WalPosition, at: WalPosition): boolean => at <= bef
 export const heardInvalidation = (seen: SlotSeen, before: WalPosition): SlotTurn => {
 	switch (seen.kind) {
 		case "unchecked":
+			return { seen: { kind: "invalidated", before }, lost: false }
+		case "invalidated":
 			return {
-				seen: {
-					kind: "unchecked",
-					heard: seen.heard.pipe(
-						Option.match({
-							onNone: () => before,
-							onSome: (earlier) => (earlier > before ? earlier : before)
-						}),
-						Option.some
-					)
-				},
+				seen: { kind: "invalidated", before: seen.before > before ? seen.before : before },
 				lost: false
 			}
 		case "checked":
@@ -184,12 +182,9 @@ export const heardInvalidation = (seen: SlotSeen, before: WalPosition): SlotTurn
  * The slot check found the slot standing at `at`: the source stands on it, and is lost already where an invalidation
  * heard before the check names it.
  */
-export const checkedSlot = (
-	seen: Extract<SlotSeen, { readonly kind: "unchecked" }>,
-	at: WalPosition
-): SlotTurn => ({
+export const checkedSlot = (seen: UncheckedSlot, at: WalPosition): SlotTurn => ({
 	seen: { kind: "checked", at },
-	lost: Option.exists(seen.heard, (before) => invalidates(before, at))
+	lost: seen.kind === "invalidated" && invalidates(seen.before, at)
 })
 
 /**
@@ -274,7 +269,7 @@ export const fanoutSource = (
 						state.current = {
 							kind: "listening",
 							secret,
-							seen: { kind: "unchecked", heard: Option.none() }
+							seen: { kind: "unchecked" }
 						}
 					}
 					yield* rowsAlone(session, preparedStatement(candidate.source.listen, []))
@@ -294,7 +289,7 @@ export const fanoutSource = (
 					})
 					const at = yield* standing
 					const listening = state.current
-					if (listening.kind === "listening" && listening.seen.kind === "unchecked") {
+					if (listening.kind === "listening" && listening.seen.kind !== "checked") {
 						const turn = checkedSlot(listening.seen, at)
 						if (turn.lost) {
 							lose(new SourceInvalidated())

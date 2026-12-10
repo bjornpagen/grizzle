@@ -33,7 +33,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Clock, Duration, Effect, Fiber, Option, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Fiber, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import type { ChangeSink, ChangeSource } from "#adapter/live/source.ts"
 import { makeSubscriptions } from "#adapter/live/subscriptions.ts"
@@ -199,7 +199,7 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 									if (stays) {
 										const turned = yield* subscription.live.turn
 										assert.ok(
-											Option.isNone(turned),
+											turned.kind === "none",
 											"a turn whose run reads the same value sends nothing"
 										)
 										const after = yield* subscription.live.state
@@ -216,10 +216,10 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 									}
 									const turned = yield* subscription.live.turn
 									assert.ok(
-										Option.isSome(turned) && Arr.isReadonlyArrayNonEmpty(turned.value),
+										turned.kind !== "none" && Arr.isReadonlyArrayNonEmpty(turned.events),
 										"a turn whose run reads another value sends its batch"
 									)
-									const batch = turned.value
+									const batch = turned.events
 									assert.equal(Arr.lastNonEmpty(batch)._tag, "ready", "a batch ends with ready")
 									const before = subscription.holding.value
 									for (const event of batch) {
@@ -445,10 +445,10 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 													}
 													const turned = yield* live.turn
 													assert.ok(
-														Option.isSome(turned),
+														turned.kind === "end",
 														"the turn of an ended read answers its end, a clean one's at its expiry among them"
 													)
-													return turned.value
+													return turned.events
 												})
 									const ended = yield* endedVia
 									assert.deepEqual(
@@ -464,7 +464,7 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 									assert.equal(touched, "ended", "a change after the end leaves it ended")
 									if (way === "turn") {
 										const later = yield* live.turn
-										assert.ok(Option.isNone(later), "a turn after the end answers nothing")
+										assert.ok(later.kind === "none", "a turn after the end answers nothing")
 									}
 									assert.equal(runs.count, ran, "no read runs after the end")
 								}),

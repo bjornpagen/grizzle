@@ -87,7 +87,7 @@ export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBef
 								all[step.listener] = {
 									kind: "listening",
 									pending: [],
-									seen: { kind: "unchecked", heard: Option.none() },
+									seen: { kind: "unchecked" },
 									heard: [],
 									incarnation: Option.none()
 								}
@@ -95,7 +95,7 @@ export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBef
 							break
 						case "check": {
 							const listener = all[step.listener]
-							if (listener?.kind !== "listening" || listener.seen.kind !== "unchecked") {
+							if (listener?.kind !== "listening" || listener.seen.kind === "checked") {
 								break
 							}
 							if (Option.isNone(world.slot)) {

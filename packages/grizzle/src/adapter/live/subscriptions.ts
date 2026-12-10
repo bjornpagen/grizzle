@@ -231,8 +231,8 @@ export interface LiveRequest<Row extends object, E> {
  * with; then its later turns, each run's change followed by `ready`, so a client's value is whole at a run's snapshot
  * exactly at each `ready`, then the error that ends it and `end`, or `end` alone after an initial error, after which
  * nothing follows and the subscription is deregistered. One consumer takes its turns, one way: `changes`, every turn as
- * it comes, waiting for each change, or `turn`, one turn now, never waiting: none where the subscription is clean or
- * its run read the same value, or once its end was told. Both take their turns from the one engine (engineOf), the
+ * it comes, waiting for each change, or `turn`, one turn now, never waiting, what it tells (Told): nothing where the
+ * subscription is clean or its run read the same value, or once its end was told. Both take their turns from the one engine (engineOf), the
  * token's expiry ending either; a second consumer, of either way, dies, so none can take the first's wait and leave it
  * waiting for good. A run its consumer interrupts marks the subscription again. `state` reads where its subscription
  * stands now (Standing).
@@ -240,7 +240,7 @@ export interface LiveRequest<Row extends object, E> {
 export interface Live<E> {
 	readonly initial: Stream.Stream<E>
 	readonly changes: Stream.Stream<E>
-	readonly turn: Effect.Effect<Option.Option<ReadonlyArray<E>>>
+	readonly turn: Effect.Effect<Told<E>>
 	readonly state: Effect.Effect<Standing>
 }
 
@@ -299,7 +299,7 @@ type Pace = "waits" | "now"
  * What one turn of a registered read tells its consumer: nothing now (`none`); a change, its events then `ready`
  * (`change`); or its end, its error then `end` or `end` alone, after which nothing follows (`end`).
  */
-type Told<E> =
+export type Told<E> =
 	| { readonly kind: "none" }
 	| { readonly kind: "change"; readonly events: ReadonlyArray<E> }
 	| { readonly kind: "end"; readonly events: ReadonlyArray<E> }
@@ -488,12 +488,7 @@ const liveOf = <E>(
 	return {
 		initial,
 		changes,
-		turn: take("turn").pipe(
-			Effect.flatMap((turnOf) => turnOf("now")),
-			Effect.map((told): Option.Option<ReadonlyArray<E>> =>
-				told.kind === "none" ? Option.none() : Option.some(told.events)
-			)
-		),
+		turn: take("turn").pipe(Effect.flatMap((turnOf) => turnOf("now"))),
 		state: Effect.sync(() => standings[subscription.state.kind])
 	}
 }
