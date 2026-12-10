@@ -641,10 +641,10 @@ export interface PredicateBase extends Built {
 }
 
 /**
- * Whether a predicate holds a relational negation, r.not, which is a rule-level filter: it stands as one of a rule's
- * filters, alone or inside a conjunction that stands there, and never inside a disjunction, a negation or a scalar
- * expression (check/scan.ts splitWhere). r.not holds one (true), and a conjunction where some conjunct does
- * (NegatesIn).
+ * Whether a predicate holds a relational negation, r.not, as a rule-level filter: one of a rule's filters, alone or
+ * inside a conjunction that stands there (check/scan.ts splitWhere), whose absences the rule states (evidence/evidence.ts
+ * MustAbsent). r.not holds one (true), and a conjunction where some conjunct does (NegatesIn); inside a disjunction, a
+ * negation or a scalar expression it is its existence's mark negated, which states nothing.
  */
 export interface Negating<out B extends boolean> extends Built {
 	readonly [phantom]?: { readonly negates: B } | undefined
@@ -659,25 +659,6 @@ export type NegatesIn<Ps> = Negating<
  */
 export type HoldsNegation<X> =
 	X extends Phantom<infer B> ? (B extends { readonly negates: true } ? true : false) : false
-/**
- * A predicate at a place where a relational negation would be no rule-level filter (a disjunction, a negation, a
- * scalar expression's test): refused where it holds one (Negating).
- */
-export type NegationFree<X> =
-	true extends HoldsNegation<X>
-		? Refusal<"relational negation is a rule-level filter, alone or in a top-level conjunction">
-		: unknown
-/**
- * A list of predicates at such a place, each refused where it holds one (NegationFree): the list itself, mapped element
- * by element, so the parameter a disjunction takes is the list its caller wrote in every form a caller can write one, a
- * tuple, an array, or a list led or followed by a spread, whose spread elements are mapped as its array's element. A
- * list's type intersected with a list of the refusals (`Ps & { [I in keyof Ps]: NegationFree<Ps[I]> }`) took no list led
- * by a spread: an intersection of two tuples of a leading rest element has no element "0", so TypeScript typed the
- * literal as an array, which no such tuple holds (TS2345), qti-pie's pantry at 3ab19845 (overlay-queries/expression.ts
- * E1_derived, `p.or([...rootLanguages.map(…), p.and(…), p.and(…)])`, written so by scripts/dev/connective-list.ts).
- */
-export type NegationFreeEach<Ps> = { readonly [I in keyof Ps]: Ps[I] & NegationFree<Ps[I]> }
-
 /**
  * A non-null SQL Boolean expression, the parameters it needs, and its origin: a comparison, a connective or a range
  * predicate is a computation over its operands (ComputedOrigin), and a relational negation, which reads a relation,

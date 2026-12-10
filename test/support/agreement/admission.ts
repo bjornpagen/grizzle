@@ -1808,12 +1808,6 @@ const scopeVerdict = (
 			}
 			break
 		case "negation":
-			if (reason._tag === "UnsupportedOperation" && reason.at.label !== "Query.bind") {
-				return {
-					admitted: false,
-					refusal: "relational negation is a rule-level filter, alone or in a top-level conjunction"
-				}
-			}
 			break
 	}
 	throw new Error(

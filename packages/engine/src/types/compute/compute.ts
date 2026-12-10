@@ -81,8 +81,6 @@ import type {
 	LanguageOf,
 	Meets,
 	NegatesIn,
-	NegationFree,
-	NegationFreeEach,
 	OperandOrigin,
 	OriginOfTerm,
 	ParamsOfEach,
@@ -1056,7 +1054,7 @@ export interface LogicApi {
 		L,
 		const Otherwise
 	>(
-		p: C & First<C, [A, Otherwise]> & NegationFree<C>,
+		p: C & First<C, [A, Otherwise]>,
 		then: A & First<A, [C, Otherwise]> & Term<X, PT, OT, S, V, Facts, L>,
 		otherwise: Fit<Otherwise, NoInfer<ValueOperand<X, S, L>>> &
 			DomainAdmits<Conditional<C, A, Otherwise, X, S, L>, ColumnFacts<A>, Otherwise> &
@@ -1118,13 +1116,10 @@ export interface LogicApi {
 			L
 		>
 	>
-	/** A negation holds no relational negation, which is a rule-level filter (Negating). */
-	not<Q extends PredicateBase | BooleanTerm>(
-		p: Q & NegationFree<Q>
-	): Predicate<P<Q>, ComputedOrigin<O<Q>>>
+	not<Q extends PredicateBase | BooleanTerm>(p: Q): Predicate<P<Q>, ComputedOrigin<O<Q>>>
 	/**
 	 * A conjunction states what each conjunct states, as the rule's does, and holds a relational negation where one of
-	 * them does; a disjunction states nothing and holds none.
+	 * them does; a disjunction states nothing and holds none, its relational negations each a mark it reads.
 	 */
 	and<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
 		ps: Qs
@@ -1132,7 +1127,7 @@ export interface LogicApi {
 		Stating<StatesOf<Qs>> &
 		NegatesIn<Qs>
 	or<const Qs extends ReadonlyArray<PredicateBase | BooleanTerm>>(
-		ps: NegationFreeEach<Qs>
+		ps: Qs
 	): Predicate<ParamsOfEach<Qs>, ComputedOrigin<O<Qs[number]>>>
 	/**
 	 * In a rule's where, an equality between a variable and a value fixed per binding fixes the variable, and one between

@@ -110,8 +110,10 @@ import {
 	type TypedLiteral,
 	OpId,
 	type ParamRole,
+	type LiveArgs,
 	type ScalarExpr,
-	storedColumn
+	storedColumn,
+	withArgs
 } from "#compiler/ir/expr.ts"
 import { headingColumns, keyFieldNames, noDigests, relationKeyNames } from "#compiler/ir/law.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -777,8 +779,28 @@ type Correlate = (
 	at: SourceLoc
 ) => NegatedCorrelation | undefined
 
-/** The marks of an expression over a node no mark join of a head delivers (RuleChecker #marked): none. */
+/** The marks of an expression over a node no mark join delivers (RuleChecker #marked): none. */
 const noMarks: ReadonlyMap<WellFormedText, FieldName> = new Map()
+
+/** An existence, `r.exists(source, bindings)`, read as a value: a mark join's mark (RuleChecker #marks). */
+type Existence = Extract<ResolvedExpr, { readonly kind: "exists" }>
+
+/** The existence a relational term reads: an existence itself, and a negation's its twin's, whose mark it negates. */
+const existenceOf = (e: RelationalFilter): Existence =>
+	e.kind === "exists" ? e : { kind: "exists", source: e.source, bindings: e.bindings }
+
+/** An existence and the column of its mark join that delivers its mark. */
+interface Marking {
+	readonly existence: Existence
+	readonly mark: FieldName
+}
+
+/** Each marking by its existence's Description's text, the map an expression reads its marks by (QueryEnv extension). */
+const marksOf = (
+	held: ReadonlyMap<WellFormedText, FieldName>,
+	markings: ReadonlyArray<Marking>
+): ReadonlyMap<WellFormedText, FieldName> =>
+	new Map([...held, ...markings.map((m) => [unwrap(descText(m.existence)), m.mark] as const)])
 
 /** A relational filter the rule applies after its head: its place in the rule's where and each correlated binding's. */
 interface LateFilter {
@@ -3955,8 +3977,8 @@ export class Checker {
 
 	/**
 	 * r.allen and r.pointIn, lowered to the shipped Allen table's entry, key literals or range operators (check/allen.ts
-	 * allenExpr, the one IR spelling of a mask); r.not is a rule-level filter, never a scalar operand, and an existence a
-	 * rule-level filter or a head term's value, its mark join's column (`marked`, RuleChecker #marks).
+	 * allenExpr, the one IR spelling of a mask); an existence inside a scalar expression of a rule's filter or head term,
+	 * its mark join's column (`marked`, RuleChecker #marks), and r.not there its twin's mark negated.
 	 *
 	 * A window literal takes its type from the point: a range over the point's type, as r.pointIn(t, window) writes a
 	 * time window. A parameter is a term of its declared type.
@@ -3965,7 +3987,7 @@ export class Checker {
 		desc: Extract<ResolvedExpr, { readonly kind: "allen" | "pointIn" | "absent" | "exists" }>,
 		lower: (child: ResolvedExpr) => Result.Result<Lowered, CompileError>,
 		loc: SourceLoc,
-		marked: (e: Extract<ResolvedExpr, { readonly kind: "exists" }>) => ExprSpec | undefined
+		marked: (e: Existence) => ExprSpec | undefined
 	): Lowered {
 		const bool = plainType("bool")
 		const lowered = loweredOf
@@ -4014,23 +4036,22 @@ export class Checker {
 			}
 			return { expr: t.expr, nominal: t.nominal, range: base.range, carrier: base.carrier }
 		}
+		/** The mark of the existence `e` reads, its mark join's column; refused where no mark join delivers one. */
+		const markOf = (e: RelationalFilter): ScalarExpr => {
+			const mark = marked(existenceOf(e))
+			return mark === undefined
+				? refuse(
+						"UnsupportedOperation",
+						loc,
+						"an existence or a negation here: each is read in a rule's filter, at any depth of it, or in a head term's value"
+					)
+				: this.emit(mark)
+		}
 		switch (desc.kind) {
 			case "absent":
-				return refuse(
-					"UnsupportedOperation",
-					loc,
-					"r.not inside a scalar expression: relational negation is a rule-level filter, alone or in a top-level conjunction"
-				)
-			case "exists": {
-				const mark = marked(desc)
-				return mark === undefined
-					? refuse(
-							"UnsupportedOperation",
-							loc,
-							"an existence inside a filter's scalar expression: an existence is a value of a head term, or a rule-level filter alone or in a top-level conjunction"
-						)
-					: lowered(this.emit(mark))
-			}
+				return lowered(this.opNamed("not", [markOf(desc)], loc))
+			case "exists":
+				return lowered(markOf(desc))
 			case "allen": {
 				const left = rangeTerm(desc.left, childLoc(loc, "allen", "left"))
 				const right = operand(desc.right, left.nominal, childLoc(loc, "allen", "right"))
@@ -4268,10 +4289,15 @@ class RuleCheck {
 	 */
 	readonly #equated: Array<EquatedSlots> = []
 	/**
-	 * The head's marks (#marks), by the node its terms lower over, the last mark join: each existence's column there by
-	 * its Description's text. An expression over any other node reads no mark.
+	 * The marks (#marks) by each node an expression lowers over that delivers them: each existence's column there by its
+	 * Description's text. An expression over any other node reads no mark.
 	 */
 	readonly #marked = new Map<NodeId, ReadonlyMap<WellFormedText, FieldName>>()
+	/**
+	 * The existences the region's scalar filters read at any depth of them, each under its mark (`#stateDigests`): the
+	 * filters lower over the region reading each mark there, and read the mark joins stacked over it (#filter).
+	 */
+	#filterMarks: ReadonlyArray<Marking> = []
 	/**
 	 * The region's scalar filters, lowered once its matches are resolved (`#stateDigests`): its where's scalar conditions,
 	 * the values its hidden variables are fixed to, and the digest equalities those and its equated variables owe.
@@ -4302,7 +4328,7 @@ class RuleCheck {
 		this.#declare(leaves)
 		this.#matches()
 		const { region, matches } = this.#defineRegion(leaves)
-		let node = this.#filter(region)
+		let node = this.#filter(this.#marks(region, noMarks, this.#filterMarks, this.at("where")))
 		/**
 		 * A negation that reads only columns the head delivers unchanged applies after the projection, over fewer
 		 * columns: projecting first and negating on the delivered columns keeps the same
@@ -4312,7 +4338,15 @@ class RuleCheck {
 		if (late === undefined) {
 			node = this.#earlyFilters(node)
 		}
-		node = this.#head(this.#marks(node), matches)
+		/** The filters' marks, which every node after the Filter delivers unchanged, and the head's own beside them. */
+		const held = marksOf(noMarks, this.#filterMarks)
+		const heads = columnEntries(this.rule.head).flatMap(([, h]) =>
+			h.kind === "aggregate" || h.kind === "producer" ? [] : [h]
+		)
+		node = this.#head(
+			this.#marks(node, held, this.#markings(heads, held), this.at("head")),
+			matches
+		)
 		for (const n of late ?? []) {
 			node = this.#relational(node, n.filter, this.at("where", n.index), (column) =>
 				n.correlated.get(column)
@@ -5158,11 +5192,20 @@ class RuleCheck {
 	}
 
 	env(node: NodeId, loc: SourceLoc, reads: ExprReading): QueryEnv {
+		return this.#envWith(node, loc, reads, this.#marked.get(node) ?? noMarks)
+	}
+
+	/** The environment over `node` whose existences read the marks `marks`. */
+	#envWith(
+		node: NodeId,
+		loc: SourceLoc,
+		reads: ExprReading,
+		marks: ReadonlyMap<WellFormedText, FieldName>
+	): QueryEnv {
 		const held = this.#elements.map((e): HeldLeaf => {
 			const slot = this.#userSlot(e.id, loc)
 			return { leaf: storedColumn(node, slot.name, this.slotType(slot)), bounds: e.bounds }
 		})
-		const marks = this.#marked.get(node) ?? noMarks
 		return this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, held, marks)
 	}
 
@@ -5312,9 +5355,14 @@ class RuleCheck {
 	#stateDigests(): void {
 		const loc = this.at("where")
 		const { scalar } = splitWhere(this.rule.where)
+		this.#filterMarks = this.#markings(
+			scalar.map(([, e]) => e),
+			noMarks
+		)
+		const marks = marksOf(noMarks, this.#filterMarks)
 		const conditions = scalar.flatMap(([i, e]) => {
 			const condition = unwrap(
-				lowerPredicate(e, this.env(this.region, this.at("where", i), "filter"))
+				lowerPredicate(e, this.#envWith(this.region, this.at("where", i), "filter", marks))
 			).expr
 			const pair = this.#variablePair(condition)
 			if (pair === undefined) {
@@ -5564,22 +5612,37 @@ class RuleCheck {
 
 	/**
 	 * The rule's scalar filters, the values its hidden variables are fixed to and the digest equalities those and its
-	 * equated variables owe (`#stateDigests`), as one Filter over the region.
+	 * equated variables owe (`#stateDigests`), as one Filter over `input`: the region, with the mark joins of the
+	 * existences the filters read stacked over it (#filterMarks), which deliver each column of the region unchanged, so
+	 * the filters, lowered over the region, read each of its columns there (`#over`).
 	 */
-	#filter(region: RelNode): RelNode {
+	#filter(input: RelNode): RelNode {
 		const preds = this.#filters
 		if (preds.length === 0) {
-			return region
+			return input
 		}
+		const pred = this.cx.conjunction(preds, this.at("where"))
 		return this.cx.node(
 			{
 				kind: "Filter",
-				input: region,
-				pred: this.cx.conjunction(preds, this.at("where")),
-				heading: region.heading
+				input,
+				pred: input.id === this.region ? pred : this.#over(pred, input.id),
+				heading: input.heading
 			},
 			this.at("where")
 		)
+	}
+
+	/** An expression over the region read over `node`, which delivers each column of the region under its name. */
+	#over(e: ScalarExpr, node: NodeId): ScalarExpr {
+		if (e.kind === "column") {
+			return e.column.node === this.region
+				? this.cx.emit({ ...e, column: { node, name: e.column.name } })
+				: e
+		}
+		return e.args.length === 0
+			? e
+			: this.cx.emit(withArgs<LiveArgs, LiveArgs>(e, (a) => this.#over(a, node)))
 	}
 
 	/**
@@ -5686,22 +5749,23 @@ class RuleCheck {
 	}
 
 	/**
-	 * The head's existences as values (ir/rel.ts MarkJoin): each distinct existence a head term reads at any depth of it,
-	 * `r.exists(source, bindings)`, a mark join over `input`, the region with its filters, under a fresh column, its
-	 * bindings correlated on the region's slots as an early filter's are (#onSlots), the joins stacked in the order the
-	 * head first reads them. Two existences of one Description are one mark, read wherever the head reads either. The
-	 * head reads each through its column (#marked), so its terms lower over the last join, which delivers the region's
-	 * every column beside the marks.
+	 * Each distinct existence `terms` read at any depth of them, `r.exists(source, bindings)` or the twin an `r.not` there
+	 * negates (existenceOf), in the order they first read them, under a fresh column, but those `held` marks already.
+	 * Two existences of one Description are one mark, read wherever either is.
 	 */
-	#marks(input: RelNode): RelNode {
-		const found: Array<Extract<ResolvedExpr, { readonly kind: "exists" }>> = []
-		const seen = new Set<WellFormedText>()
+	#markings(
+		terms: ReadonlyArray<ResolvedExpr>,
+		held: ReadonlyMap<WellFormedText, FieldName>
+	): ReadonlyArray<Marking> {
+		const found: Array<Marking> = []
+		const seen = new Set<WellFormedText>(held.keys())
 		const visit = (e: ResolvedExpr): void => {
-			if (e.kind === "exists") {
-				const text = unwrap(descText(e))
+			if (e.kind === "exists" || e.kind === "absent") {
+				const existence = existenceOf(e)
+				const text = unwrap(descText(existence))
 				if (!seen.has(text)) {
 					seen.add(text)
-					found.push(e)
+					found.push({ existence, mark: this.fresh("__mark") })
 				}
 				return
 			}
@@ -5709,16 +5773,28 @@ class RuleCheck {
 				visit(c.term)
 			}
 		}
-		for (const [, h] of columnEntries(this.rule.head)) {
-			if (h.kind !== "aggregate" && h.kind !== "producer") {
-				visit(h)
-			}
+		for (const e of terms) {
+			visit(e)
 		}
+		return found
+	}
+
+	/**
+	 * Existences as values (ir/rel.ts MarkJoin): each of `markings` a mark join over `input`, under its column, its
+	 * bindings correlated on the region's slots as an early filter's are (#onSlots), the joins stacked in order. The
+	 * region's filters read the marks of the existences they read over the region (#filterMarks), and the head reads its
+	 * own over the filtered region, beside the filters' (`held`), each through its column (#marked); the last join
+	 * delivers every column of `input` beside the marks.
+	 */
+	#marks(
+		input: RelNode,
+		held: ReadonlyMap<WellFormedText, FieldName>,
+		markings: ReadonlyArray<Marking>,
+		loc: SourceLoc
+	): RelNode {
 		let node = input
-		const marks = new Map<WellFormedText, FieldName>()
-		for (const e of found) {
-			const mark = this.fresh("__mark")
-			const sides = this.#existenceSides(node, e, this.at("head"), this.#onSlots)
+		for (const { existence, mark } of markings) {
+			const sides = this.#existenceSides(node, existence, loc, this.#onSlots)
 			const marked = this.cx.node(
 				{
 					kind: "MarkJoin",
@@ -5727,20 +5803,19 @@ class RuleCheck {
 						semiJoinRight(builtSides, node, sides.right) ??
 						refuse(
 							"UnsupportedOperation",
-							this.at("head"),
+							loc,
 							"an existence whose source reads the rule's region beyond the columns it binds"
 						),
 					on: sides.condition,
 					mark,
 					heading: [...node.heading, { name: mark, type: plainType("bool") }]
 				},
-				this.at("head")
+				loc
 			)
 			this.cx.inherit(marked, node)
-			marks.set(unwrap(descText(e)), mark)
 			node = marked
 		}
-		this.#marked.set(node.id, marks)
+		this.#marked.set(node.id, marksOf(held, markings))
 		return node
 	}
 

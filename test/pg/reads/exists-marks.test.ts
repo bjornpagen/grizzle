@@ -3,7 +3,7 @@
  * the source holds at the row's bindings (ir/rel.ts MarkJoin, each region row once beside its mark), one mark for one
  * Description however often the head reads it, a conditional reading it as its predicate, and a mark of no binding of
  * the row the same for every row; where a predicate stands it is the semi-join its filter is, and Logic.not of it the
- * anti-join r.not is. metis stated each such flag as a two-rule derived relation (SittingStretch's `extended`,
+ * anti-join r.not is; inside a filter's disjunction it is a mark the filter reads, and r.not there the mark negated. metis stated each such flag as a two-rule derived relation (SittingStretch's `extended`,
  * FormReference's `sheet`, MemberMark's never-marked arm); each is one head term.
  *
  * The box: Sitting(child, number), Extended(child, number) and Note(child, kind), each keyed by its fields
@@ -18,6 +18,8 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
+import { descText } from "#compiler/ir/desc.ts"
+import { queryValueDesc } from "#compiler/query/build/query.ts"
 import {
 	marksAt,
 	marksTemplate,
@@ -25,6 +27,7 @@ import {
 	type StoredLabel,
 	storedGen
 } from "#test/pg/reads/exists-marks.fixtures.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { listedRows } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
@@ -63,6 +66,11 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 							Effect.gen(function* () {
 								const m = taken.value
 								const at = marksAt(m.declared)
+								assert.equal(
+									succeeded(descText(queryValueDesc(at.negations.dropped))),
+									succeeded(descText(queryValueDesc(at.negations.droppedByNot))),
+									"Logic.not of an existence is the Description r.not of it is"
+								)
 								const s = yield* Substrate
 								const owner = yield* s.session({ ...ownerSession(), label: "marks owner" })
 								const names = namesOf(m)
@@ -139,6 +147,22 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 											extended([child, number]) ? [{ child, number }] : []
 										),
 										`${stored.label}: the existence as a filter keeps the stretched sittings`
+									)
+									const either = yield* listedRows(db.workload.either.once())
+									assert.deepEqual(
+										ordered(either, (r) => [r.child, r.number]),
+										Arr.flatMap(sittings, ([child, number]) =>
+											extended([child, number]) || child === 2 ? [{ child, number }] : []
+										),
+										`${stored.label}: an existence in a disjunction keeps the stretched sittings and child 2's`
+									)
+									const neither = yield* listedRows(db.workload.neither.once())
+									assert.deepEqual(
+										ordered(neither, (r) => [r.child, r.number]),
+										Arr.flatMap(sittings, ([child, number]) =>
+											!extended([child, number]) || child === 2 ? [{ child, number }] : []
+										),
+										`${stored.label}: a negation in a disjunction keeps the sittings not stretched and child 2's`
 									)
 									const dropped = yield* listedRows(db.workload.dropped.once())
 									assert.deepEqual(
@@ -225,7 +249,19 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 				file: "packages/engine/src/scalar/compute/term.ts",
 				original: '\t\t\t: { kind: "absent", source: expr.source, bindings: expr.bindings }\n',
 				replacement: "\t\t\t: booleanHolds(expr, value)\n",
-				why: "Logic.not of an existence is its equality with false, a scalar filter no rule reads, where it is the negation r.not is: the read of the sittings not stretched is refused."
+				why: "Logic.not of an existence is its equality with false, a mark its filter reads, where it is the negation r.not is: two Descriptions of one read."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\tconst marks = marksOf(noMarks, this.#filterMarks)\n",
+				replacement: "\t\tconst marks = noMarks\n",
+				why: "A filter's existence below its conjunction is no mark the filter reads: the read of the sittings stretched or of child 2 is refused."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: '\t\t\t\treturn lowered(this.opNamed("not", [markOf(desc)], loc))\n',
+				replacement: "\t\t\t\treturn lowered(markOf(desc))\n",
+				why: "An r.not inside a disjunction reads its existence's mark unnegated: the read of the sittings not stretched or of child 2 keeps the stretched ones."
 			}
 		]
 	})

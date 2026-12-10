@@ -44,7 +44,6 @@ import type {
 	LanguageOf,
 	Meets,
 	NegatesIn,
-	NegationFreeEach,
 	Negating,
 	OperandOrigin,
 	ParamOrigin,
@@ -997,7 +996,8 @@ type RuleNot = <
 /**
  * Rule.exists: whether a source of the schema of the rule it is called on (Rule) holds a fact at the bindings, a total
  * bool term, bound as a negation's are (RuleNot). It is a value of the head, `find({ child, extended:
- * r.exists(SittingExtended, { child }) })`, or a filter where a predicate stands, its Logic.not the negation r.not is.
+ * r.exists(SittingExtended, { child }) })`, or of a filter, at any depth of it, and a filter where a predicate stands,
+ * its Logic.not the negation r.not is.
  */
 type RuleExists = <
 	S,
@@ -1212,16 +1212,17 @@ export interface Rule<
 		ReadsContexts<PredicateContexts<Ps>> &
 		ReadsRelations<PredicateRelations<Ps>> &
 		NegatesIn<Ps>
-	/** A disjunction holds no relational negation: r.not is a rule-level filter (Negating). */
+	/** A disjunction states nothing: a relational negation or an existence inside it is a mark it reads. */
 	or<const Ps extends ReadonlyArray<Predicate<never> | BooleanTerm>>(
-		predicates: NegationFreeEach<Ps>
+		predicates: Ps
 	): Predicate<ParamsOfEach<Ps>, Reads<Ps>> &
 		Shaped<Disjunction<Ps>> &
 		ReadsContexts<PredicateContexts<Ps>> &
 		ReadsRelations<PredicateRelations<Ps>>
 	/**
-	 * Relational negation only. It reads a relation, no computation over its operands, so its origin is unknown, and it
-	 * stands only as a rule's filter, alone or in a conjunction that does (Negating).
+	 * Relational negation only. It reads a relation, no computation over its operands, so its origin is unknown. As a
+	 * rule's filter, alone or in a conjunction that is one, it states the absences it binds (Negating); anywhere else, a
+	 * disjunction, Logic.not or a conditional's test, it is its existence's mark negated (RuleExists).
 	 */
 	readonly not: RuleNot
 	/** Whether a source holds a fact at the bindings, a total bool term of the head or a filter (RuleExists). */

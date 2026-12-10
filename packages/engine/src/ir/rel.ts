@@ -894,7 +894,8 @@ export interface AntiJoin<R extends RefKinds> extends NodeCommon<R> {
 /**
  * The rows of `left`, each once and as it is, beside one more column, `mark`, a total bool: true where some row of
  * `right` meets the row as a semi-join's condition does (SemiJoin), false where none does. It is an existence read as a
- * value, `r.exists(source, bindings)` in a head (check/checker.ts), never a filter: it drops no row, so no fact of
+ * value, `r.exists(source, bindings)` in a head or inside a filter's scalar expression, its disjunction among them, an
+ * `r.not` there its twin's mark negated (check/checker.ts), never a filter itself: it drops no row, so no fact of
  * `right` holds of a left row, and it carries none of right's dependencies onto left's columns, which a semi-join's
  * kept rows earn (ir/keys.ts pairedKeeps); its own fact is that the left columns its condition reads determine `mark`
  * (logical/props.ts). Its right side is a semi-join's (SemiJoinRight): one relation per evaluation, read through the

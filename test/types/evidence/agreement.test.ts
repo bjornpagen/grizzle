@@ -351,23 +351,9 @@ export const admission = boxAgreement(admissionBox, {
 		},
 		{
 			file: "packages/engine/src/types/core/phantom.ts",
-			original:
-				"export type NegationFreeEach<Ps> = { readonly [I in keyof Ps]: Ps[I] & NegationFree<Ps[I]> }\n",
-			replacement:
-				"export type NegationFreeEach<Ps> = {\n\treadonly [I in keyof Ps]: Ps[I] & (I extends number ? unknown : NegationFree<Ps[I]>)\n}\n",
-			why: "A disjunction's list holds its fixed positions alone negation-free, never an array's element: a relational negation in the array a disjunction's list spreads, the rule's or Logic's (spreadInDisjunction), is admitted by the types where the engine refuses it; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/core/phantom.ts",
 			original: "\t: Xs extends ReadonlyArray<infer X>\n\t\t? ParamsOfTerm<X>\n\t\t: unknown\n",
 			replacement: "\t: unknown\n",
 			why: "A list's parameters are its fixed positions' alone, an array's elements' dropped: Logic.or over a list a spread array of a parameter's predicates leads (besideSpreadLedComputeDisjunction) states no parameter where the engine needs p; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/compute.ts",
-			original: "\t\tps: NegationFreeEach<Qs>\n",
-			replacement: "\t\tps: Qs & { readonly [I in keyof Qs]: NegationFree<Qs[I]> }\n",
-			why: "Logic.or takes the list intersected with its refusals, as before: a list a spread array leads, qti-pie's E1_derived shape (besideSpreadLedComputeDisjunction), is typed an array no tuple of a leading rest holds (TS2345), where the engine admits it; the program fails."
 		}
 	]
 })

@@ -563,8 +563,9 @@ type MarkHeld =
 /**
  * A reader that holds a mark join's mark at one value, a filter or a region whose occurrence of a projection copying
  * the mark fixes the copy to a literal (a derived relation's mark matched at `{ extended: true }`), reads the semi-join
- * of its sides where the value is true and the anti-join where it is false (simplify.mark), no mark join left, each
- * delivering what the original does by the reference evaluator over every database of the candidate postings.
+ * of its sides where the value is true and the anti-join where it is false (simplify.mark), no mark join left, and no
+ * region's constant over the copy, which the copy's literal discharges, each delivering what the original does by the
+ * reference evaluator over every database of the candidate postings.
  */
 export const aReaderHoldingAMarkAtOneValueReadsTheSemiJoinOrTheAntiJoinOfItsSides =
 	property.exhaust(
@@ -621,6 +622,13 @@ export const aReaderHoldingAMarkAtOneValueReadsTheSemiJoinOrTheAntiJoinOfItsSide
 							1,
 							"the mark join read as its test"
 						)
+						assert.deepEqual(
+							Arr.flatMap(nodesOf(ran.query.dag, "MatchRegion"), (r) =>
+								Arr.flatMap(r.occurrences, (o) => Arr.map(o.constants, (k) => k.column))
+							),
+							[],
+							"no region's constant holds the copy of the mark, a literal it would compare with itself"
+						)
 					}),
 			oracle: {
 				kind: "specification",
@@ -631,15 +639,21 @@ export const aReaderHoldingAMarkAtOneValueReadsTheSemiJoinOrTheAntiJoinOfItsSide
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/simplify/rules.ts",
-					original: "\t\treturn failsAt(false) ? true : failsAt(true) ? false : undefined\n",
-					replacement: "\t\treturn undefined\n",
+					original: "\t\tconst value = failsAt(false) ? true : failsAt(true) ? false : undefined\n",
+					replacement: "\t\tconst value = undefined\n",
 					why: "A filter holding a mark at one value leaves the mark join: every left row is probed and its mark compared above, where a semi- or anti-join is the plan."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/simplify/rules.ts",
-					original: "\t\t? only.value.value\n",
-					replacement: "\t\t? undefined\n",
+					original: '\t\t? {\n\t\t\t\tkind: "region",\n',
+					replacement: '\t\t? undefined && {\n\t\t\t\tkind: "region",\n',
 					why: "A region fixing a copied mark to a literal leaves the mark join: a derived relation's mark matched at a value probes every row."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/simplify/rules.ts",
+					original: "\t\t\tdischarged(cx, holding)\n",
+					replacement: "",
+					why: "The region keeps its constant over the copy, now the literal it fixes: the SQL compares true with true."
 				}
 			]
 		}

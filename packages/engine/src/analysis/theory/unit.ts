@@ -907,7 +907,8 @@ const walkedExprs = (
 
 /**
  * An expression walked: every relational filter in it, at any depth, its source walked under the filter, a negation's
- * at the flipped polarity and an existence's at the rule's own, and its unit, where it reads one, the rule's own,
+ * at the flipped polarity and an existence's at the rule's own where it is a conjunct of the filter, and each below
+ * any other operator a value, a mark (`marking`), and its unit, where it reads one, the rule's own,
  * `unit`, at which it is correlated, so the facts it reads lie in the rule's unit; why it is not unit-local, none where
  * it is, each query a filter reads recorded in `imports` by the filter.
  */
@@ -955,7 +956,7 @@ const walkedExpr = (
 	return walkedExprs(
 		exprChildren(e).map((c) => c.term),
 		unit,
-		at,
+		e.kind === "and" ? at : marking(at),
 		imports,
 		w
 	)
@@ -1075,9 +1076,10 @@ const scalarHeads = (r: InferredRule): ReadonlyArray<InferredExpr> =>
 	Object.values(r.head).flatMap((h) => (h.kind === "aggregate" || h.kind === "producer" ? [] : [h]))
 
 /**
- * Where a rule's head terms stand (`ruleBody`): a head existence (r.exists, ir/rel.ts MarkJoin) is each fact's mark, so a
- * row of its source gained turns a fact's mark true and one lost turns it false, each a fact withdrawn and one derived
- * at once, read at both polarities; and no fact needs it to hold, its derivations holding no row of it.
+ * Where an existence read as a value stands (`ruleBody`, `walkedExpr`), in a head term or below a filter's operator
+ * other than its conjunction (r.exists, r.not, ir/rel.ts MarkJoin): it is each fact's mark, so a row of its source
+ * gained turns a fact's mark true and one lost turns it false, each a fact withdrawn and one derived at once, read at
+ * both polarities; and no fact needs it to hold, its derivations holding no row of it.
  */
 const marking = (at: At): At => ({ ...unrequired(at), polarity: "both" })
 

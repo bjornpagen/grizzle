@@ -310,6 +310,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Lawful writes refused
 
+- **CORRELATED-MARK.** An existence read as a value, `r.exists` or `r.not` inside a filter's `r.or`, under its `Logic.not`
+  or in a head term, is a mark join (`ir/rel.ts` MarkJoin), whose right side reads nothing of the rule's region but the
+  columns its bindings correlate (SemiJoinRight), so one whose source reads the region beyond them is refused there:
+  an import whose bind map reads it, or a call, a split or a series over its values, as `r.not(r.rest(text, prefix),
+  {})` over a region text. The same `r.not` as a conjunct of the filter is an AntiJoin, whose right side may read the
+  region (`check/checker.ts` `#relational`), so `absent` stays a node of its own: cut over to `not(exists)`, it would
+  refuse those lawful conjuncts. Fix: a correlated (LATERAL) right side for the mark join and the semi-join, read per
+  left row, then `absent` as `not(exists)` everywhere, one existence node.
 - **READBACK-CROSSING.** A read-back rides the one statement that makes every side it reads whole where the state it
   reads is settled there, and otherwise runs after the last stratum over each side carried there in a session carrier
   the statement making it fills from its RETURNING (`write/schedule/plan.ts` `placeReadBacks`). A side two statements

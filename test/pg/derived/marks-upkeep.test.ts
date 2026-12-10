@@ -8,8 +8,11 @@
  * The box (marks-upkeep.fixtures.ts): metis's three flags, each one head term where metis stated two rules. Stretch
  * (SittingStretch, A2), a sitting's existence of Extended at its key; Marked (MemberMark, A9), a sitting's existence of
  * the query of its latest marking held on, which negates a later marking; FormReference (A5), a sealed package's form
- * and the existence of the query joining its members to the package's sheets. A drawn sequence of the owner's direct SQL
- * transactions inserts and deletes sittings, stretches and markings at two children's two sittings, flips a marking's
+ * and the existence of the query joining its members to the package's sheets. Two laws hold that a child of a sitting
+ * not stretched holds a Plain row: child 2's over stored Stretch, child 3's over ChildStretch, each child and whether a
+ * sitting of it is stretched, which is live, so its law reads its definition, the existence inlined under the law's
+ * selection, a mark the law's filter reads. A drawn sequence of the owner's direct SQL
+ * transactions inserts and deletes sittings, stretches and markings at three children's two sittings, flips a marking's
  * `on` in place, and founds packages, each transaction committed before the next.
  *
  * The oracle is PostgreSQL's: after each COMMIT, in one read-only snapshot, each flag's stored rows and its
@@ -44,7 +47,8 @@ export const aStoredRelationWhoseHeadMarksAnExistenceEqualsItsDefinitionAfterEve
 			"a Marked mark turned false",
 			"a marking flipped in place",
 			"a sitting inserted marked",
-			"the law over a flag refused a write"
+			"the law over a flag refused a write",
+			"the law over the live flag refused a write"
 		] satisfies ReadonlyArray<Reached<MarksFeature>>,
 		check:
 			({ marks }, c: Case<MarksFeature>) =>

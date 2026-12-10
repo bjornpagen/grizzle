@@ -44,7 +44,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * metis's three flags, each one head term `r.exists`, in a learner's unit open to every write and over a package's
- * content sealed at founding, and a law over the first, that child 2, of a sitting not stretched, holds a Plain row:
+ * content sealed at founding, and two laws, that a child of a sitting not stretched holds a Plain row, child 2's over
+ * the first and child 3's over ChildStretch, a live flag of each child:
  * - Stretch, SittingStretch (A2): each sitting and whether its limit is stretched, an existence of Extended at its key;
  * - Marked, MemberMark (A9): each sitting and whether its latest marking is on, an existence of the query of a
  *   sitting's latest marking held on, which negates a later one;
@@ -125,18 +126,47 @@ const marksUpkeepAt = (name: string) => {
 				.find({ pkg, path, sheet: r.exists(Sheeted, { pkg, path }) })
 		})
 	)
+	/** The stretched sittings: a query, which ChildStretch's existence reads. */
+	const Stretched = query(content).rule((r) => {
+		const { child, number } = v(Extended, "extended")
+		return r
+			.match(Extended, { child, number })
+			.match(Sitting, { child, number })
+			.find({ child, number })
+	})
 	/**
-	 * Child 2, where it holds a sitting not stretched, holds a Plain row: a law over a flag, which a stretch's delete can
-	 * break; child 1's flags move under no law.
+	 * Each child and whether a sitting of it is stretched, and whether one is not: live, as its head drops the sitting a
+	 * mark is keyed by, so a law over it reads its definition, its existence of Stretched inlined under the law's
+	 * selection.
 	 */
-	const plain = contained(
-		on(
-			select(Stretch, (s) => s.and([s.not(s.extended), s.eq(s.child, 2)])),
-			"child"
-		),
-		on(Plain, "child")
+	const ChildStretch = derived(
+		"ChildStretch",
+		query(content).rule((r) => {
+			const { child, number } = v(Sitting, "sitting")
+			return r
+				.match(Sitting, { child, number })
+				.find({ child, extended: r.exists(Stretched, { child, number }) })
+		})
 	)
-	return schema.extend([content], `${name}_1`, [Stretch, Marked, FormReference], [plain])
+	/**
+	 * Each child, where it holds a sitting not stretched, holds a Plain row: child 2 by a law over stored Stretch, child 3
+	 * by one over live ChildStretch, each a law over a flag, which a stretch's delete can break; child 1's flags move
+	 * under no law.
+	 */
+	const plainOf = (flag: typeof Stretch | typeof ChildStretch, child: number) =>
+		contained(
+			on(
+				select(flag, (s) => s.and([s.not(s.extended), s.eq(s.child, child)])),
+				"child"
+			),
+			on(Plain, "child")
+		)
+	return schema.extend(
+		[content],
+		`${name}_1`,
+		[Stretch, Marked, FormReference, ChildStretch],
+		[plainOf(Stretch, 2), plainOf(ChildStretch, 3)]
+	)
 }
 
 /** The flags, each stored, by name. */
@@ -158,7 +188,7 @@ export const marksUpkeepTemplate = derivedTemplate(
 	"marks upkeep"
 )
 
-/** A sitting's key, of two children and two numbers, so writes meet at one sitting and pass beside one another. */
+/** A sitting's key, of three children and two numbers, so writes meet at one sitting and pass beside one another. */
 interface At {
 	readonly child: number
 	readonly number: number
@@ -190,9 +220,12 @@ type Write =
 			readonly sheets: ReadonlyArray<number>
 	  }
 
-/** A sitting's key drawn, each child's first sitting twice as often as its second, so writes of its two sides meet. */
+/**
+ * A sitting's key drawn, of the child under no law and the two under one, each child's first sitting twice as often as
+ * its second, so writes of its two sides meet.
+ */
 const sittingGen: Gen<At> = (source) => ({
-	child: int(1, 2)(source),
+	child: int(1, 3)(source),
 	number: weighted([
 		[2, constant(1)],
 		[1, constant(2)]
@@ -247,6 +280,7 @@ export type MarksFeature =
 	| "a marking flipped in place"
 	| "a sitting inserted marked"
 	| "the law over a flag refused a write"
+	| "the law over the live flag refused a write"
 
 /**
  * The case on its clone of the installation: each transaction committed in turn by the owner's direct SQL, and after
@@ -266,6 +300,11 @@ export const marksRun = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const opened = yield* openedOver(installed)
+		assert.equal(
+			opened.checked.canonicalNamed("ChildStretch")?.holding.kind,
+			"live",
+			"ChildStretch, whose head drops the sitting its mark is keyed by, is live"
+		)
 		for (const flag of flags) {
 			const holding = opened.checked.canonicalNamed(flag)?.holding
 			assert.equal(holding?.kind, "stored", `${flag}, whose head marks an existence, is stored`)
@@ -306,17 +345,19 @@ export const marksRun = (
 		 * row that stands, else inserts it. */
 		let standing = new Set<string>()
 		let working = new Set<string>()
-		/** Whether rows `rows` break the law: a sitting of child 2 not stretched, and no Plain row of it. */
-		const breaks = (rows: ReadonlySet<string>): boolean =>
-			Arr.some([...rows], (k) => {
-				const [relation, child, number] = Str.split(k, ":")
-				return (
-					relation === "Sitting" &&
-					child === "2" &&
-					!rows.has(`Extended:${child}:${number}`) &&
-					!rows.has(`Plain:${child}`)
-				)
-			})
+		/** The children whose law rows `rows` break: child 2 or 3, with a sitting not stretched, and no Plain row. */
+		const breaks = (rows: ReadonlySet<string>): ReadonlySet<string> =>
+			new Set(
+				Arr.flatMap([...rows], (k) => {
+					const [relation, child, number] = Str.split(k, ":")
+					return relation === "Sitting" &&
+						child !== "1" &&
+						!rows.has(`Extended:${child}:${number}`) &&
+						!rows.has(`Plain:${child}`)
+						? [child ?? ""]
+						: []
+				})
+			)
 		/** The packages founded so far: each founding writes a new one. */
 		let packages = 0
 		const sqlOf = (w: Write): ReadonlyArray<string> => {
@@ -397,14 +438,19 @@ export const marksRun = (
 			if (Result.isFailure(ran)) {
 				const e = ran.failure
 				assert.ok(
-					broken && e._tag === "SqlError" && e.reason._tag === "ServerError",
-					`transaction ${step} refused (${e._tag === "SqlError" && e.reason._tag === "ServerError" ? e.reason.fields.message : e._tag}) where it breaks no law: ${broken}`
+					broken.size > 0 && e._tag === "SqlError" && e.reason._tag === "ServerError",
+					`transaction ${step} refused (${e._tag === "SqlError" && e.reason._tag === "ServerError" ? e.reason.fields.message : e._tag}) where it breaks no law`
 				)
-				reached.note("the law over a flag refused a write")
+				reached.note(
+					broken.has("3")
+						? "the law over the live flag refused a write"
+						: "the law over a flag refused a write"
+				)
 			} else {
-				assert.ok(
-					!broken,
-					`transaction ${step} committed a sitting of child 2 not stretched with no Plain row`
+				assert.deepEqual(
+					[...broken],
+					[],
+					`transaction ${step} committed a sitting not stretched with no Plain row of its child`
 				)
 				standing = working
 			}

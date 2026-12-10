@@ -616,8 +616,9 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 			 * A relational existence, `r.exists(source, bindings)`: whether `source` holds a fact at `bindings`, a total
 			 * bool, true or false and never absent, the positive twin of `absent`. Where a predicate stands, a rule-level
 			 * filter, alone or in a top-level conjunction, the checker reads it as a SemiJoin of the rule's region, and
-			 * `Logic.not` of it is `absent` (scalar/compute/term.ts heldPredicate); as a head term's value, at any depth of
-			 * the term, a MarkJoin's mark (ir/rel.ts), each region row once beside it. Either way its right side reads
+			 * `Logic.not` of it is `absent` (scalar/compute/term.ts heldPredicate); as a value, at any depth of a head term
+			 * or of a filter, inside its disjunction among them, a MarkJoin's mark (ir/rel.ts), each region row once beside
+			 * it, and an `absent` there the mark of its twin negated. Either way its right side reads
 			 * nothing of the region but the columns `bindings` correlates, and every lowering prints it EXISTS. Like a call,
 			 * it is read in SQL alone: no domain predicate, row check or generated field holds one.
 			 */

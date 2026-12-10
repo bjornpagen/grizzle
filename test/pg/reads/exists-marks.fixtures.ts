@@ -81,6 +81,22 @@ export const marksAt = (name: string) => {
 			.where(r.exists(Extended, { child, number }))
 			.find({ child, number })
 	})
+	/** The sittings stretched or of child 2: the existence inside a disjunction, a mark the filter reads. */
+	const either = query(base).rule((r) => {
+		const { child, number } = v(Sitting, "sitting")
+		return r
+			.match(Sitting, { child, number })
+			.where(r.or([r.exists(Extended, { child, number }), r.eq(child, 2)]))
+			.find({ child, number })
+	})
+	/** The sittings not stretched or of child 2: the negation inside a disjunction, its existence's mark negated. */
+	const neither = query(base).rule((r) => {
+		const { child, number } = v(Sitting, "sitting")
+		return r
+			.match(Sitting, { child, number })
+			.where(r.or([r.not(Extended, { child, number }), r.eq(child, 2)]))
+			.find({ child, number })
+	})
 	/** The sittings not stretched: the existence's negation as a filter. */
 	const dropped = query(base).rule((r) => {
 		const { child, number } = v(Sitting, "sitting")
@@ -104,11 +120,20 @@ export const marksAt = (name: string) => {
 		const { child, number } = v(Stretch, "stretch")
 		return r.match(Stretch, { child, number }).find({ child, number })
 	})
+	/** The sittings not stretched, by r.not: the Description `dropped`'s Logic.not of the existence is. */
+	const droppedByNot = query(base).rule((r) => {
+		const { child, number } = v(Sitting, "sitting")
+		return r
+			.match(Sitting, { child, number })
+			.where(r.not(Extended, { child, number }))
+			.find({ child, number })
+	})
 	const reader = role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
 	return {
 		Sitting,
 		Extended,
 		Note,
+		negations: { dropped, droppedByNot },
 		login: login(base, "marks", [reader], {
 			workload: [
 				workload(reader, {
@@ -116,6 +141,8 @@ export const marksAt = (name: string) => {
 					picked,
 					anyNote,
 					kept,
+					either,
+					neither,
 					dropped,
 					stretched,
 					stretchedOnly,

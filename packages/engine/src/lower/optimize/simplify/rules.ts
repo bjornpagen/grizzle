@@ -3,6 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { ColumnRef, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 
@@ -162,7 +163,24 @@ export const allenNormalForm = (cx: RewriteCx): void => {
 }
 
 /**
- * The value the one reader of a mark join `cell` (exclusive) holds its mark at, where it holds one: a filter whose
+ * Where the one reader of a mark join holds its mark at one value (markHeld): a filter, whose predicate folding then
+ * decides at the literal the join's test delivers; or a region's constant over a copy of the mark, `column` of the
+ * projection `copy`, which the copy, that literal, holds of every row, so the fold discharges it from the region's
+ * occurrence (markFilters), where it would print as the literal compared with itself.
+ */
+type MarkHolding =
+	| { readonly kind: "filter"; readonly value: boolean }
+	| {
+			readonly kind: "region"
+			readonly value: boolean
+			readonly region: Cell
+			readonly node: KindOver<"MatchRegion", EditRefs>
+			readonly copy: Cell
+			readonly column: FieldName
+	  }
+
+/**
+ * Where the one reader of a mark join `cell` (exclusive) holds its mark at one value, if it holds one: a filter whose
  * predicate fails wherever the mark is false holds it true, one that fails wherever it is true holds it false, each
  * predicate folded once at each value (boolean.ts foldBoolean), so `.where(flag)`, its negation and a conjunction
  * holding either read alike; a projection that copies the mark under a column, itself read by one region alone whose
@@ -173,7 +191,7 @@ const markHeld = (
 	cx: RewriteCx,
 	cell: Cell,
 	join: KindOver<"MarkJoin", EditRefs>
-): boolean | undefined => {
+): MarkHolding | undefined => {
 	const [reader, ...more] = cx.cells.readers(cell)
 	if (
 		reader === undefined ||
@@ -191,7 +209,8 @@ const markHeld = (
 			)
 			return folded.kind === "value" && !folded.value
 		}
-		return failsAt(false) ? true : failsAt(true) ? false : undefined
+		const value = failsAt(false) ? true : failsAt(true) ? false : undefined
+		return value === undefined ? undefined : { kind: "filter", value }
 	}
 	if (node.kind !== "ProjectSet") {
 		return undefined
@@ -203,6 +222,7 @@ const markHeld = (
 	const [region, ...others] = cx.cells.readers(reader)
 	const regionNode = region?.current
 	if (
+		region === undefined ||
 		copy === undefined ||
 		others.length > 0 ||
 		regionNode?.kind !== "MatchRegion" ||
@@ -216,7 +236,14 @@ const markHeld = (
 		.map((c) => c.expr)
 	const [only, ...rest] = fixed
 	return only?.kind === "literal" && only.value.kind === "bool" && rest.length === 0
-		? only.value.value
+		? {
+				kind: "region",
+				value: only.value.value,
+				region,
+				node: regionNode,
+				copy: reader,
+				column: copy.name
+			}
 		: undefined
 }
 
@@ -236,10 +263,11 @@ export const markFilters = (cx: RewriteCx): void => {
 		if (join.kind !== "MarkJoin" || cx.cells.feedback.has(cell)) {
 			continue
 		}
-		const kept = markHeld(cx, cell, join)
-		if (kept === undefined) {
+		const holding = markHeld(cx, cell, join)
+		if (holding === undefined) {
 			continue
 		}
+		const kept = holding.value
 		const left = join.left.current.heading
 		const sides = { left: join.left, on: join.on, heading: left, loc: join.loc }
 		const meta = restrictMeta(join.meta, left)
@@ -270,7 +298,27 @@ export const markFilters = (cx: RewriteCx): void => {
 		})
 		certifyLocal(cx, simplifyRules.mark, [cell.id], join.heading, [projected.id])
 		ed.redirect(cell, projected)
+		if (holding.kind === "region") {
+			discharged(cx, holding)
+		}
 	}
+}
+
+/**
+ * A region's constant over a copy of a mark the copy now holds at its literal (MarkHolding `region`), discharged from
+ * the occurrence of the copy: it holds of every row the copy delivers, so the region keeps the same rows without it.
+ */
+const discharged = (cx: RewriteCx, h: Extract<MarkHolding, { readonly kind: "region" }>): void => {
+	const region = h.node
+	certifyLocal(cx, simplifyRules.mark, [h.copy.id], region.heading, [h.region.id])
+	cx.editor.set(h.region, {
+		...region,
+		occurrences: region.occurrences.map((o) =>
+			o.source === h.copy
+				? { ...o, constants: o.constants.filter((c) => c.column !== h.column) }
+				: o
+		)
+	})
 }
 
 const finiteFold: Rule = {
