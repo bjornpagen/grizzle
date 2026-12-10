@@ -1,6 +1,5 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
@@ -26,6 +25,7 @@ import { type Names, namesOf, parsedSchemaName } from "#test/support/kernel/nami
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { DirectBegin } from "#test/support/schedules/types.ts"
 import { installTemplate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
+import { paramInputText } from "#test/support/wire.ts"
 
 /**
  * A shape as the oracle installs it (shapes.ts, drawn.ts): its schema, its roles by name, and the login over them, whose
@@ -167,68 +167,18 @@ export const shapeTemplate = (
 /** A SQL text literal of `text`: in quotes, its quotes doubled. */
 const quoted = (text: string): string => `'${Str.replaceAll("'", "''")(text)}'`
 
-/** The element types of the binary arrays grizzle sends (codec/bytea.ts): a text column's and a bytes column's. */
-const binaryElements: ReadonlyMap<number, "text" | "bytea"> = new Map([
-	[25, "text"],
-	[17, "bytea"]
-])
-
-/**
- * A binary array placeholder as a SQL array literal: PostgreSQL's array send format (its dimensions, its element type's
- * oid, each dimension's size and lower bound, then each element's length, -1 for NULL, and bytes), of one dimension of
- * text or bytes, which is every one grizzle sends (codec/bytea.ts).
- */
-const binaryLiteral = (bytes: Uint8Array): Option.Option<string> => {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-	const dimensions = view.getInt32(0)
-	const type = binaryElements.get(view.getInt32(8))
-	if (type === undefined || dimensions > 1) {
-		return Option.none()
-	}
-	if (dimensions === 0) {
-		return Option.some(`('{}'::${type}[])`)
-	}
-	const elements: Array<string> = []
-	let at = 20
-	for (let i = 0; i < view.getInt32(12); i += 1) {
-		const length = view.getInt32(at)
-		at += 4
-		if (length < 0) {
-			elements.push("NULL")
-			continue
-		}
-		const element = bytes.subarray(at, at + length)
-		at += length
-		elements.push(
-			type === "text"
-				? quoted(defined(utf8Text(element), "a text element of a bound array is UTF-8"))
-				: `'\\x${Buffer.from(element).toString("hex")}'::bytea`
-		)
-	}
-	return Option.some(`(ARRAY[${Arr.join(elements, ", ")}]::${type}[])`)
-}
-
 /**
  * `sql` with each placeholder replaced by its value's literal, the highest number first so $12 is never read as $1: a
- * text as itself, quoted, and a binary array as its array literal.
+ * text as itself, quoted, and a binary array as its array literal's text (test/support/wire.ts paramInputText), quoted,
+ * which the placeholder's own cast reads as the array its Bind would receive.
  */
 const inlined = (sql: string, params: ReadonlyArray<Param>): Effect.Effect<string> =>
-	Option.match(
-		Option.all(
-			Arr.map(params, (p) => (typeof p === "string" ? Option.some(quoted(p)) : binaryLiteral(p)))
-		),
-		{
-			onNone: () =>
-				Effect.die(new Error(`a placeholder of no text and no one-dimensional array: ${sql}`)),
-			onSome: (literals) =>
-				Effect.succeed(
-					Arr.reduce(
-						Arr.reverse(Arr.map(literals, (literal, i) => [i + 1, literal] as const)),
-						sql,
-						(text, [n, literal]) => Str.replaceAll(`$${n}`, literal)(text)
-					)
-				)
-		}
+	Effect.succeed(
+		Arr.reduce(
+			Arr.reverse(Arr.map(params, (p, i) => [i + 1, quoted(paramInputText(p))] as const)),
+			sql,
+			(text, [n, literal]) => Str.replaceAll(`$${n}`, literal)(text)
+		)
 	)
 
 /**

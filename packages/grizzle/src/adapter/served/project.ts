@@ -550,8 +550,8 @@ export const servedFileOf = (
 			schema,
 			prologue: {
 				seal: ledger.seal.text,
-				fence: prepared(ledger.fence.text),
-				enter: prepared(ledger.enter.text)
+				fence: prepared(ledger.fence),
+				enter: prepared(ledger.enter)
 			},
 			session: servedSession,
 			live,

@@ -4,7 +4,6 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	array,
 	codePoint,
-	constant,
 	element,
 	finite,
 	type Gen,
@@ -89,42 +88,6 @@ const readingOf =
 		value: source.draw(hundredths),
 		raw: source.draw(anyDouble)
 	})
-
-/** Every character array_in reads as syntax, blanks, and NULL's letters among plain ones. */
-const arrayCell = string(
-	weighted([
-		[3, element(['"', "\\", ",", "{", "}", " ", "\t", "\n", "N", "U", "L", "l"])],
-		[2, codePoint(0x20, 0x7e)],
-		[1, codePoint(0xa0, 0x10_ffff)]
-	]),
-	{ min: 0, max: 8 }
-)
-
-/** Up to six rows of `width` texts each. */
-const cellRows = (width: number): Gen<ReadonlyArray<ReadonlyArray<string>>> =>
-	array(array(arrayCell, { min: width, max: width }), { min: 0, max: 6 })
-
-/** Where a bound falls against the longest literal: the situations its count of the literal's length must get right. */
-export type LiteralFeature =
-	| "far within the bound"
-	| "at the bound"
-	| "one past the bound"
-	| "far past the bound"
-
-/** How far the bound sits from the longest literal's length. */
-const boundOffset: Gen<number> = weighted([
-	[2, int(2, 40)],
-	[3, constant(0)],
-	[3, constant(-1)],
-	[2, int(-40, -2)]
-])
-
-/** A bound case: the columns, their rows' texts, and how far the bound sits from the longest literal's length. */
-interface BoundCase {
-	readonly width: number
-	readonly rows: ReadonlyArray<ReadonlyArray<string>>
-	readonly by: number
-}
 
 /** A reading's fields, as `fieldsOfReading` names them. */
 type ReadingField = (typeof fieldsOfReading)[number]
@@ -565,18 +528,6 @@ const caseGen: Gen<{
 /** A spelling case, and a seed its reordering is drawn from. */
 export const spelledSets = (source: Source) =>
 	[source.draw(caseGen), source.draw(int(0, 2 ** 31 - 1))] as const
-
-/** A literal case: a width of up to four columns, and up to six rows of cells. */
-export const literalCases = (source: Source) => {
-	const width = source.draw(int(0, 4))
-	return [width, source.draw(cellRows(width))] as const
-}
-
-/** A bound case: one to four columns, their rows, and how far the bound sits from the longest literal. */
-export const boundCases = (source: Source): BoundCase => {
-	const width = source.draw(int(1, 4))
-	return { width, rows: source.draw(cellRows(width)), by: source.draw(boundOffset) }
-}
 
 /** One column of every carrier, and the domain and refinement forms, each with a generator of its host values. */
 export const everyType: ReadonlyArray<{

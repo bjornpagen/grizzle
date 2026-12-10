@@ -58,7 +58,7 @@ const statementGen: Gen<BatchStatement> = (source) => {
 	const params = Arr.map(source.draw(array(text, { min: 0, max: 6 })), paramText)
 	const sql = testSql("SELECT $1::text")
 	return source.draw(element(["prepared", "oneShot"] as const)) === "prepared"
-		? preparedStatement(prepared(sql), params)
+		? preparedStatement(prepared({ text: sql, types: ["text"] }), params)
 		: oneShotStatement(sql, params)
 }
 

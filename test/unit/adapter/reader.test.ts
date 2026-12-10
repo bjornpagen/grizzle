@@ -15,10 +15,9 @@ import type { RelationColumn } from "#compiler/lower/conservative/types.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { readArrayLiteral } from "#test/support/arrays.ts"
+import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { textOfParam } from "#test/support/wire.ts"
 import {
 	Color,
 	type ColumnName,
@@ -220,9 +219,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 					[heading, declaredColumns],
 					[otherNames, otherColumns]
 				] as const) {
-					const literals = Arr.map(arraysOver(columns), (array) =>
-						readArrayLiteral(textOfParam(array))
-					)
+					const literals = Arr.map(arraysOver(columns), paramArrayTexts)
 					const rows = Arr.map(defined(literals[0], "a column's array"), (_, row) =>
 						keyOf(Arr.map(literals, (column) => column[row]))
 					)

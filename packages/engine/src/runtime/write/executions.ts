@@ -4,14 +4,13 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import { binaryArray, type ElementSend } from "#compiler/codec/binary.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { LiteralBound } from "#compiler/ir/products.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { typedColumnArray } from "#compiler/runtime/write/arrays.ts"
-import type { MemberCell } from "#compiler/runtime/write/draw.ts"
+import type { Cells } from "#compiler/runtime/write/cells.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 /**
@@ -28,37 +27,30 @@ export interface Execution {
 }
 
 /**
- * A stratum's nested rows of one relation as their placeholders carry them: their sent layout's column types, and each
- * row's cells in the same order, its key's first (runtime/write/nesting.ts cellsReader).
+ * A stratum's nested rows of one relation as their placeholders carry them: their sent layout's columns' elements in
+ * the array binary format (codec/binary.ts columnSend), and each row's cells in the same order, its key's first
+ * (runtime/write/nesting.ts cellsReader).
  */
 export interface NestedCells {
 	readonly relation: StoredRelationName
-	readonly types: ReadonlyArray<ScalarType>
-	readonly rows: ReadonlyArray<ReadonlyArray<MemberCell>>
+	readonly sends: ReadonlyArray<ElementSend<unknown>>
+	readonly rows: ReadonlyArray<Cells>
 }
 
-/** The type of column `part` of nested rows. */
-const typeAt = (cells: NestedCells, part: number): ScalarType =>
-	defined(cells.types[part], `column ${part + 1} of ${cells.relation}'s sent layout`)
-
-/** The cell of column `part` of a nested row. */
-const cellAt = (row: ReadonlyArray<MemberCell>, part: number): MemberCell =>
-	defined(row[part], "a nested row holds each column of its sent layout")
-
 /**
- * The array of column `part` of `rows` as a nested rows placeholder carries it (runtime/write/arrays.ts
- * typedColumnArray): a text column's binary text[], a bytes column's binary bytea[], any other's text array literal.
+ * The array of column `part` of `rows` as a nested rows placeholder carries it: one array in the array binary format
+ * of the column's cells, each its column's element (codec/binary.ts binaryArray).
  */
 const nestedColumn = (
 	cells: NestedCells,
-	part: number,
-	rows: ReadonlyArray<ReadonlyArray<MemberCell>>
+	send: ElementSend<unknown>,
+	part: number
 ): Result.Result<Param, LiteralBound | EncodingFailure> =>
-	typedColumnArray(
+	binaryArray(
+		send,
 		cells.relation,
 		`column ${part + 1}`,
-		typeAt(cells, part),
-		rows.map((row) => cellAt(row, part))
+		cells.rows.map((row) => defined(row[part], "a nested row holds each column of its sent layout"))
 	)
 
 /**
@@ -74,5 +66,5 @@ export interface NestedSource {
 /** The source of `cells` (`NestedSource`): each column of their sent layout written over every row. */
 export const nestedSource = (cells: NestedCells): NestedSource => ({
 	cells,
-	columns: cells.types.map((_, part) => nestedColumn(cells, part, cells.rows))
+	columns: cells.sends.map((send, part) => nestedColumn(cells, send, part))
 })

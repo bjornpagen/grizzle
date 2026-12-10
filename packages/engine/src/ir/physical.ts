@@ -15,7 +15,7 @@ import type { ColumnIdent, DomainName, Identifier, RelationIdent } from "#compil
 import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeName, TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { int8ExactDigits } from "#compiler/ir/carriers.ts"
+import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codecOf, variantLayout } from "#compiler/ir/codes.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { ClosedTheoryRelation } from "#compiler/ir/law.ts"
@@ -399,7 +399,7 @@ export const baseTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
 		case "tsvector":
 			return types.tsvector
 		case "exactInteger":
-			return b.digits <= int8ExactDigits ? types.bigint : types.numeric
+			return int8Exact(b.digits) ? types.bigint : types.numeric
 		case "exactMoney":
 			return types.numeric
 		case "variant":

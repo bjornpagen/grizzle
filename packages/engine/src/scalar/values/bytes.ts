@@ -28,7 +28,7 @@ export class BytesDigest {
  * An admitted bytes value: the caller's array itself, never copied, and the digest of its bytes worked out once at
  * admission, so a fact's identity reads it without reading the bytes again (scalar/values/identity.ts canonicalText);
  * within one write, one digest is one value (`DigestBook`). The one copy grizzle makes of it is its place in its
- * column's binary array (codec/bytea.ts byteaArray), which checks the copy against the digest, so a value its caller
+ * column's binary array (codec/binary.ts bytesSend), which checks the copy against the digest, so a value its caller
  * changed after admission is refused rather than sent. A delivered bytes value read for the host is one too, its digest
  * worked out as it is read (codec/read.ts scalarReader).
  */

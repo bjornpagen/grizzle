@@ -1254,7 +1254,6 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
 				kind: "set",
 				text: prepared(
 					emitText({ kind: "setConstraintsImmediate", constraints: keys }, emptyNameMap, costChosen)
-						.text
 				)
 			})
 		: noImmediate

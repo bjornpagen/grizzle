@@ -146,8 +146,8 @@ export const everyLiveStatementPassesBothAuditsPrintsAsItsTwinDoesSurvivesTheSna
 		kills: [
 			{
 				file: "packages/engine/src/sql/emit.ts",
-				original: "\ttext: emitted(printStatement(bound.statement)),",
-				replacement: `\ttext: emitted(\`\${printStatement(bound.statement)} \`),`,
+				original: "\t\ttext: emitted(printed.text),",
+				replacement: `\t\ttext: emitted(\`\${printed.text} \`),`,
 				why: "An emitted text carries a trailing space (sql/emit.ts); the Live and the written statements' searches fail."
 			}
 		]
@@ -230,8 +230,8 @@ export const everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsI
 			},
 			{
 				file: "packages/engine/src/sql/emit.ts",
-				original: "\ttext: emitted(printStatement(bound.statement)),",
-				replacement: `\ttext: emitted(\`\${printStatement(bound.statement)} \`),`,
+				original: "\t\ttext: emitted(printed.text),",
+				replacement: `\t\ttext: emitted(\`\${printed.text} \`),`,
 				why: "An emitted text carries a trailing space (sql/emit.ts); the Live and the written statements' searches fail."
 			},
 			{

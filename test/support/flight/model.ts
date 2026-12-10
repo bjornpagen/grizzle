@@ -195,8 +195,8 @@ export const ledgerPrologue = (
 	prologueOf(
 		{
 			seal: ledger.seal.text,
-			fence: prepared(ledger.fence.text),
-			enter: prepared(ledger.enter.text)
+			fence: prepared(ledger.fence),
+			enter: prepared(ledger.enter)
 		},
 		role,
 		claims,
@@ -295,7 +295,7 @@ export interface CallStatements {
 export const callStatements = (call: Call, sqlOf: SqlOf): CallStatements => {
 	const built = (planned: Planned): BatchStatement =>
 		call.kind === "framed"
-			? preparedStatement(prepared(sqlOf(planned)), [])
+			? preparedStatement(prepared({ text: sqlOf(planned), types: [] }), [])
 			: oneShotStatement(sqlOf(planned), [])
 	const pairs = Arr.map(plannedOf(call), (planned) => [planned, built(planned)] as const)
 	return {

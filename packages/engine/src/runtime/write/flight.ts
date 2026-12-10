@@ -201,8 +201,11 @@ const partedFlight = (parted: Parted<WriteSlot>): PartedFlight => {
 			if (known !== undefined) {
 				return known
 			}
-			const { text, params } = assembled(sent.units)
-			const form: FlightForm = Object.freeze({ text: prepared(text), paramSlots: params })
+			const sentText = assembled(sent.units)
+			const form: FlightForm = Object.freeze({
+				text: prepared(sentText),
+				paramSlots: sentText.params
+			})
 			forms.set(sent.key, form)
 			return form
 		}

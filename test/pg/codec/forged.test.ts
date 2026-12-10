@@ -90,8 +90,8 @@ export const forgedCarrierInputsAgainstPostgreSQLSendPostgreSQLASetTheArraysHold
 						})(Arr.map(admitted, (a) => ({ v: a.input })))
 					)
 					const column = sqlOf[carrier].type
-					/** The arrays as a relation input's lowering reads them: numeric text elements cast to the column. */
-					const input = `(SELECT pg_catalog.unnest($1::numeric[])::${column} AS v) AS r`
+					/** The array as a relation input's lowering reads it: bound as the column's array, its typmod cast back. */
+					const input = `(SELECT pg_catalog.unnest($1::${column}[])::${column} AS v) AS r`
 					const [row] = yield* db.values(
 						`SELECT count(*)::text, (SELECT count(*) FROM (SELECT DISTINCT r.v FROM ${input}) AS q)::text, (SELECT count(DISTINCT t::${column}) FROM pg_catalog.unnest($2::text[]) AS t)::text FROM ${input}`,
 						[

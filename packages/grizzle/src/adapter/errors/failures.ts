@@ -970,9 +970,7 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 			case "message":
 				return `statement ${bound.statement} of the call would send a Bind message of ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
 			case "literal":
-				return bound.form === "text"
-					? `the array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} UTF-16 code units, the longest string the host builds; split the input across calls`
-					: `the binary array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} bytes, the longest message PostgreSQL reads; split the input across calls`
+				return `the binary array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} bytes, the longest message PostgreSQL reads; split the input across calls`
 			case "flight":
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
 			case "input":
@@ -1003,12 +1001,11 @@ export const messageBound = (bound: MessageBound): InputTooLarge =>
 		bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
 	})
 
-/** The bound of a relation input's column whose array no string can hold, as the engine reports it. */
+/** The bound of a relation input's column whose array no message can hold, as the engine reports it. */
 export const literalBound = (bound: LiteralBound): InputTooLarge =>
 	new InputTooLarge({
 		bound: {
 			kind: "literal",
-			form: bound.form,
 			input: bound.input,
 			column: bound.column,
 			limit: bound.limit

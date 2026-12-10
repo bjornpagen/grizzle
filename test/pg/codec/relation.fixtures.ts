@@ -53,8 +53,8 @@ export const fields: ReadonlyArray<{
 	{
 		name: "f",
 		type: plainType("float4"),
-		sql: "float8",
-		group: "(r.f)::real, pg_catalog.float4send((r.f)::real)"
+		sql: "real",
+		group: "r.f, pg_catalog.float4send(r.f)"
 	},
 	{ name: "u", type: uuid, sql: "uuid", group: "r.u" },
 	{ name: "t", type: wildcardText, sql: "text", group: "r.t COLLATE pg_catalog.pg_c_utf8" },

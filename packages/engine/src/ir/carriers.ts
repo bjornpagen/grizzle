@@ -86,6 +86,12 @@ const rangeExactDigits = (min: bigint, max: bigint): number =>
 export const int8ExactDigits = rangeExactDigits(int8Min, int8Max)
 
 /**
+ * Whether an exact integer of `digits` digits is a bigint in SQL, its every value within int8ExactDigits; any wider one
+ * is a numeric: the one rule its column's type and its binary element read.
+ */
+export const int8Exact = (digits: number): boolean => digits <= int8ExactDigits
+
+/**
  * pgvector's most dimensions a vector holds: its storage limit, not the HNSW index's 2,000.
  *
  * @limitKind published

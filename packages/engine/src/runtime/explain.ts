@@ -1,17 +1,16 @@
-import { binaryArrayText } from "#compiler/codec/bytea.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import type { Param } from "#compiler/core/wire.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 declare const explainTextBrand: unique symbol
 
 /**
- * What an explain or a measure sends of its own: the three statements that explain a statement's generic plan, its text,
- * printed or assembled by the engine (runtime/write/parted.ts WriteText), prepared (preparedOf), its EXECUTE explained
- * with a call's values written as literals (estimatedOf, executedOf), and the prepared statement deallocated
- * (`deallocated`); or a measure's two (`measuredCounters`, `deferredFired`). Minted here alone, so the text an
- * explain or a measure sends is a served statement's or grizzle's own, and a call's values only where literalOf writes
- * them.
+ * What an explain or a measure sends of its own: the statements that explain a statement's generic plan, its text,
+ * printed or assembled by the engine (runtime/write/parted.ts WriteText), prepared (preparedOf), a call's values bound
+ * as the statement binds them and held in the transaction (heldOf), its EXECUTE explained over the values held
+ * (estimatedOf, executedOf), and the prepared statement deallocated (`deallocated`); or a measure's two
+ * (`measuredCounters`, `deferredFired`). Minted here alone, so the text an explain or a measure sends is a served
+ * statement's or grizzle's own, and a call's values only parameters of heldOf's.
  */
 export type ExplainText = string & { readonly [explainTextBrand]: true }
 
@@ -26,7 +25,7 @@ const explained = nominal<string, ExplainText>()
 const explainedName = "grizzle_explained"
 
 /**
- * The first of the three statements that explain a statement's generic plan: its text prepared under explainedName, its
+ * The first of the statements that explain a statement's generic plan: its text prepared under explainedName, its
  * parameters' types inferred as the protocol's Parse of the served statement infers them. Its EXECUTE is planned as the
  * served statement's every execution is, PostgreSQL's generic plan of it for no values, since every session runs at
  * plan_cache_mode force_generic_plan (physical/ddl/startup.ts genericPlans; REL_19_0 src/backend/utils/cache/
@@ -44,40 +43,54 @@ export const preparedOf = (statement: WriteText): ExplainText =>
  */
 const explainOptions = "SUMMARY, MEMORY, FORMAT JSON, VERBOSE"
 
+/** The transaction-local setting an explain holds placeholder `number`'s value in (heldOf), a custom one's dotted name. */
+const heldSetting = (number: number): string => `grizzle.explained_${number}`
+
 /**
- * A value's literal in an EXECUTE: its text as PostgreSQL's input function of the parameter's type reads it, a text
- * parameter's itself and a binary one's its array's text (codec/bytea.ts binaryArrayText), as an escape string whose
- * backslashes and quotes are doubled, which reads alike under any standard_conforming_strings, of unknown type, so
- * PostgreSQL coerces it to the prepared statement's parameter type as its Bind would. The arguments of an EXECUTE are
- * expressions PostgreSQL evaluates itself, so no parameter of the protocol reaches them (an EXPLAIN EXECUTE refuses
- * `$1`, "there is no parameter $1").
+ * The second of the statements that explain a generic plan, where the statement has placeholders of `types`: the
+ * call's values bound as its parameters, each as its placeholder's type, as the served statement's Bind binds them
+ * (tcop/postgres.c exec_bind_message), a relation input's array in binary through its type's receive function, so a
+ * domain's checks run as they would, and each held, as PostgreSQL's output text of the value received, in a setting
+ * local to the transaction (heldSetting), which the EXECUTE reads back. An EXECUTE's arguments are expressions
+ * PostgreSQL evaluates under a parse state of its own, which reads no parameter of the protocol (commands/prepare.c
+ * ExplainExecuteQuery, EvaluateParams: an EXPLAIN EXECUTE refuses `$1`, "there is no parameter $1"), so the values reach
+ * it only so. A statement of no placeholder holds none, its SELECT of no column.
  */
-const literalOf = (param: Param): string => {
-	const text = typeof param === "string" ? param : binaryArrayText(param)
-	return `E'${text.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`
-}
+export const heldOf = (types: PlaceholderTypes): ExplainText =>
+	explained(
+		`SELECT ${types
+			.map(
+				(type, i) =>
+					`pg_catalog.set_config('${heldSetting(i + 1)}', $${i + 1}::${type}::pg_catalog.text, true)`
+			)
+			.join(", ")}`
+	)
 
-/** The EXECUTE of the prepared statement with `params`, each its literal, in placeholder order. */
-const executeOf = (params: ReadonlyArray<Param>): string =>
-	`EXECUTE ${explainedName}${params.length === 0 ? "" : `(${params.map(literalOf).join(", ")})`}`
+/** The EXECUTE of the prepared statement over the values heldOf holds, each read back as its placeholder's type. */
+const executeOf = (types: PlaceholderTypes): string =>
+	`EXECUTE ${explainedName}${
+		types.length === 0
+			? ""
+			: `(${types.map((type, i) => `pg_catalog.current_setting('${heldSetting(i + 1)}')::${type}`).join(", ")})`
+	}`
 
 /**
- * The second, estimate-only: the EXECUTE of preparedOf's statement with `params` explained, which plans its generic plan
- * and runs nothing.
+ * The statement explained, estimate-only: the EXECUTE of preparedOf's statement over the values heldOf holds, which
+ * plans its generic plan and runs nothing.
  */
-export const estimatedOf = (params: ReadonlyArray<Param>): ExplainText =>
-	explained(`EXPLAIN (${explainOptions}) ${executeOf(params)}`)
+export const estimatedOf = (types: PlaceholderTypes): ExplainText =>
+	explained(`EXPLAIN (${explainOptions}) ${executeOf(types)}`)
 
 /**
- * The second, executed: the EXECUTE of preparedOf's statement with `params` under EXPLAIN ANALYZE, which runs its
- * generic plan and reports each node's actual times, rows, loops, removed rows, index searches and buffers beside its
- * estimates.
+ * The statement explained, executed: the EXECUTE of preparedOf's statement over the values heldOf holds under EXPLAIN
+ * ANALYZE, which runs its generic plan and reports each node's actual times, rows, loops, removed rows, index searches
+ * and buffers beside its estimates.
  */
-export const executedOf = (params: ReadonlyArray<Param>): ExplainText =>
-	explained(`EXPLAIN (ANALYZE, ${explainOptions}) ${executeOf(params)}`)
+export const executedOf = (types: PlaceholderTypes): ExplainText =>
+	explained(`EXPLAIN (ANALYZE, ${explainOptions}) ${executeOf(types)}`)
 
 /**
- * The last of the three: the prepared statement deallocated, since a session keeps a prepared statement past its
+ * The last: the prepared statement deallocated, since a session keeps a prepared statement past its
  * transaction's rollback; one an explain left prepared, refused before this ran, is why its session is retired
  * (adapter/served/explain.ts).
  */

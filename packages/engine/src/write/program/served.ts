@@ -9,7 +9,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { prepared } from "#compiler/core/prepared.ts"
+import { type PlaceholderTypes, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
@@ -98,10 +98,11 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 /** A form's data: its text, named here (core/prepared.ts), and its placeholders. */
 const servedWriteForm = (form: {
 	readonly sql: EmittedText
+	readonly types: PlaceholderTypes
 	readonly params: ReadonlyArray<WriteParamSlot>
 }): ServedWriteForm =>
 	Object.freeze({
-		text: prepared(form.sql),
+		text: prepared({ text: form.sql, types: form.types }),
 		params: Object.freeze(form.params.map(servedWriteSlot))
 	})
 
@@ -125,7 +126,11 @@ const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> 
 						Object.freeze({
 							kind: "whole",
 							step: s.step,
-							form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
+							form: servedWriteForm({
+								sql: s.spec.sql,
+								types: s.spec.types,
+								params: s.spec.paramSlots
+							})
 						})
 					]
 		case "parted":

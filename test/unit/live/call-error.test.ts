@@ -472,11 +472,11 @@ const inputRefusals = [
 	},
 	{
 		refusal: new InputTooLarge({
-			bound: { kind: "literal", form: "text", input: "R", column: "c", limit: 8 }
+			bound: { kind: "literal", input: "R", column: "c", limit: 8 }
 		}),
 		reason: {
 			_tag: "tooLarge",
-			bound: { kind: "literal", form: "text", input: "R", column: "c", limit: 8 }
+			bound: { kind: "literal", input: "R", column: "c", limit: 8 }
 		}
 	},
 	{

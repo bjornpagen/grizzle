@@ -5,20 +5,20 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
-	byteaElementBytes,
-	byteaHeaderBytes,
-	textArray as binaryTextArray
-} from "#compiler/codec/bytea.ts"
+	arrayElementBytes,
+	arrayHeaderBytes,
+	binaryArray,
+	columnSend,
+	type ElementSend
+} from "#compiler/codec/binary.ts"
 import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import { countParam, type ScalarCodec, scalarCodec, textParam } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { CodecFault, EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
 import { inIdentityOrder, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Param, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type {
-	ArrayTexts,
 	FactRecord,
 	IdentifiedFact,
 	KeyedFacts,
@@ -85,15 +85,9 @@ export interface AdmittedRelation extends NormalFacts {
 	readonly count: number
 }
 
-/** A normalized relation parameter's input: its normal facts and their text rows. */
-export interface NormalizedRelation extends AdmittedRelation {
-	/** Each fact's text forms in column order: the elements its arrays carry for it. */
-	readonly rows: ReadonlyArray<ReadonlyArray<ParamText>>
-}
-
 /**
  * A relation input read (scalar/values/identity.ts readFact), none of its bytes read yet, with what its binary arrays
- * take at least (codec/bytea.ts): `together`, each bytes column's array over its reads of distinct parts, which are
+ * take at least (codec/binary.ts): `together`, each bytes column's array over its reads of distinct parts, which are
  * distinct facts, so a statement that carries the whole input carries at least that; `widest`, the arrays of its
  * widest fact alone, which a statement that carries that fact carries at least.
  */
@@ -154,14 +148,16 @@ export interface RowRefusal {
 	readonly field: string | undefined
 }
 
-/** A relation parameter's normalization, its facts' text rows written beside them. */
+/** A relation parameter's normalization. */
 export type ParameterNormalizer = (
 	facts: Iterable<unknown>
-) => Result.Result<NormalizedRelation, EncodingFailure>
+) => Result.Result<AdmittedRelation, EncodingFailure>
 
 interface BuiltColumn {
 	readonly field: string
 	readonly codec: ScalarCodec
+	/** The column's element in the array binary format (codec/binary.ts). */
+	readonly send: ElementSend<unknown>
 }
 
 /**
@@ -172,7 +168,7 @@ type ColumnArray = (
 	input: string,
 	column: string,
 	facts: ReadonlyArray<FactRecord>
-) => Result.Result<Param, LiteralBound>
+) => Result.Result<Param, LiteralBound | EncodingFailure>
 
 /**
  * How a member's column travels: as the array its placeholder writes from its facts (`written`, columnArray); or, a
@@ -183,38 +179,26 @@ type MemberForm =
 	| { readonly kind: "written"; readonly array: ColumnArray }
 	| { readonly kind: "binary" }
 
-/** A text array literal of the values' canonical texts (columnLiteral), within the longest string. */
-const literalArray =
-	(codec: ScalarCodec): ColumnArray =>
-	(input, column, facts) =>
-		columnLiteral(input, column, facts, (fact) => codec.text(fact[column]), maxStringLength)
-
-/** A text column's binary text[] of its values' canonical texts (codec/bytea.ts textArray), which no literal of the
- * whole array carries, so a column of any length within a message travels. */
-const textBinaryArray =
-	(codec: ScalarCodec): ColumnArray =>
-	(input, column, facts) =>
-		binaryTextArray(
+/**
+ * The array a placeholder writes of a column's facts: one array in the array binary format of their values, each its
+ * column's element (codec/binary.ts), whatever the column's type, which the statement reads as its domain's or its
+ * column's array. Built once per column, when its placeholder is built, so no fact meets a choice.
+ */
+const columnArray =
+	(column: BuiltColumn): ColumnArray =>
+	(input, field, facts) =>
+		binaryArray(
+			column.send,
 			input,
-			column,
-			facts.map((fact) => codec.text(fact[column]))
+			field,
+			facts.map((fact) => fact[field])
 		)
 
-/**
- * The array a placeholder writes of a column's facts, chosen by its type and never by its size: a text column's binary
- * text[], and any other's text array literal of its canonical texts, a search document's among them, whose array
- * PostgreSQL reads as tsvector[], each element by tsvectorin. A relation parameter's every column travels so: no
- * parameter is of bytes, whose values no parameter text carries (codec/scalar.ts paramOfText, the one site of that
- * fact). Chosen once per column, when its placeholder is built, so no fact meets the choice.
- */
-const columnArray = (codec: ScalarCodec): ColumnArray =>
-	codec.spec.carrier === "text" ? textBinaryArray(codec) : literalArray(codec)
-
 /** A member's column's form: a bytes column's its member's binary array, any other's the array its facts write. */
-const memberForm = (codec: ScalarCodec): MemberForm =>
-	codec.spec.carrier === "bytes"
+const memberForm = (column: BuiltColumn): MemberForm =>
+	column.codec.spec.carrier === "bytes"
 		? { kind: "binary" }
-		: { kind: "written", array: columnArray(codec) }
+		: { kind: "written", array: columnArray(column) }
 
 interface BuiltSpec {
 	readonly relation: string
@@ -228,7 +212,7 @@ interface BuiltSpec {
 const buildSpec = (spec: RelationSpec): BuiltSpec => {
 	const columns = spec.columns.map((column): BuiltColumn => {
 		const codec = scalarCodec(column.type, spec.codes)
-		return { field: column.field, codec }
+		return { field: column.field, codec, send: columnSend(column.type, spec.codes) }
 	})
 	const heading = columns.map((c): HeadingField => ({ name: c.field, spec: c.codec.spec }))
 	return {
@@ -249,15 +233,6 @@ const placeOf = (spec: BuiltSpec, field: string | undefined): EncodingPlace => {
 	return slotPlace(field === undefined ? slot.name : `${slot.name}.${field}`)
 }
 
-/** A fact's row: each column's text of the fact's value, in column order, written by a native loop. */
-const rowOf = (columns: ReadonlyArray<BuiltColumn>, fact: FactRecord): ReadonlyArray<ParamText> => {
-	const row: Array<ParamText> = []
-	for (const column of columns) {
-		row.push(column.codec.text(fact[column.field]))
-	}
-	return Object.freeze(row)
-}
-
 /** The brand's one claim, which only normalFacts makes. */
 const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>()
 
@@ -265,10 +240,9 @@ const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>(
  * Relation-valued inputs: the array encoder.
  *
  * An enumerated ChangeSet member and a relation parameter are one thing, a set of facts the input binds, whatever its
- * size. It travels as parallel arrays, one text-format array literal per column, a bytes column's a binary bytea[]
- * (codec/bytea.ts) where a member carries it, every column's array one element per
- * fact in the same order, or, for an input of no column, as its count of facts (sql/ast.ts ArraysSource); every member
- * travels this way. The host codec owns the set property and the null ban for these forms:
+ * size. It travels as parallel arrays, one array in the array binary format per column (codec/binary.ts), each element
+ * its value in its column's base type's binary format, every column's array one element per fact in the same order, or,
+ * for an input of no column, as its count of facts (sql/ast.ts ArraysSource); every member travels this way. The host codec owns the set property and the null ban for these forms:
  *
  * - it parses every field exactly through its carrier (values/identity.ts parseValue), which refuses a value its
  *   column would store as another, numeric(5,2)'s 1.231 among them, so fact identity is the stored value's;
@@ -277,12 +251,11 @@ const mintNormal = nominal<Pick<NormalFacts, "facts" | "entries">, NormalFacts>(
  * - it deduplicates complete facts by fact identity (values/identity.ts factIdentity: numeric 1.0 = 1.00, NaN = NaN,
  *   -0 = +0, uuid case), so the input is a set without a DISTINCT;
  * - it encodes canonically: facts in the canonical order of their identities (their texts' code point order, field by
- *   field, core/text.ts compareTextsIds), every column's
- *   array in that order, every element the quoted canonical text of its value (scalar.ts, `arrayElement`), so equal
- *   inputs give byte-identical parameters whatever their order, and NaN, the infinities and money's numeric text reach
- *   the element type's input function exactly.
+ *   field, core/text.ts compareTextsIds), every column's array in that order, every element its admitted value's
+ *   binary form, so equal inputs give byte-identical parameters whatever their order, and NaN and the infinities reach
+ *   the element type's receive function exactly.
  *
- * Each array's element type is its column's base type; money's is numeric and the statement converts it with ::money.
+ * Each array's element type is its column's base type, money's money in its minor units.
  *
  * A relation parameter given as a Stream is collected on the host before it reaches this codec (the shell's
  * adapter/reader/params.ts), and then normalized exactly like an array. A caller's retry replays the Stream.
@@ -303,8 +276,8 @@ export const normalFacts = (byIdentity: TextsMap<IdentifiedFact>): NormalFacts =
 
 /**
  * The normalizer of one relation input: admission, the null ban, deduplication, and canonical order. Facts of one
- * identity are one fact, so the facts never depend on input order. It writes no text: a relation parameter's rows are
- * its own normalizer's (`parameterNormalizer`), and a member's arrays are written from its facts (`normalArray`).
+ * identity are one fact, so the facts never depend on input order. It writes no array: every placeholder's array is
+ * written from the facts (`normalArray`, `memberArray`).
  */
 export const relationNormalizer = (spec: RelationSpec): RelationNormalizer =>
 	normalizerOf(buildSpec(spec))
@@ -318,12 +291,12 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 	const elements = (read: ReadFact, at: number): number => {
 		const value = read.values[at]
 		if (value instanceof AdmittedBytes) {
-			return byteaElementBytes(value.bytes.length)
+			return arrayElementBytes(value.bytes.length)
 		}
 		if (!(value instanceof Uint8Array)) {
 			defect("a read fact's bytea field holds the caller's array")
 		}
-		return byteaElementBytes(value.length)
+		return arrayElementBytes(value.length)
 	}
 	/** One fact read against the heading, each field once, its refusal unplaced: the first fault of the one read, the null
 	 * ban's among them (scalar/values/identity.ts readFact). */
@@ -343,7 +316,7 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 	}
 	/** The bytes a read fact's binary arrays take with it alone. */
 	const alone = (one: ReadFact): number =>
-		bytesAt.reduce((sum, at) => sum + byteaHeaderBytes(1) + elements(one, at), 0)
+		bytesAt.reduce((sum, at) => sum + arrayHeaderBytes(1) + elements(one, at), 0)
 	/**
 	 * An input's reads measured (ReadRelation): what its binary arrays take together, over its reads of distinct parts,
 	 * and its widest fact's alone. An input of no bytes column takes no binary array.
@@ -361,7 +334,7 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		}
 		let together = 0
 		for (const at of bytesAt) {
-			together += byteaHeaderBytes(distinct.size)
+			together += arrayHeaderBytes(distinct.size)
 			for (const one of distinct.values()) {
 				together += elements(one, at)
 			}
@@ -467,132 +440,6 @@ const elementOverhead = (text: string): number => {
 /** An array literal of parameter texts, itself a parameter text: minted here, where each one is written. */
 const arrayLiteral = nominal<string, ParamText>()
 
-/** One column's array literal while arrayTexts writes it: its column, its length so far and its elements. */
-interface OpenLiteral {
-	readonly column: string
-	length: number
-	readonly elements: Array<string>
-}
-
-/**
- * `literal` grown by `added` UTF-16 code units, or its column's refusal where that passes `limit`: the one place a
- * literal's length grows, its braces as much as each element and its comma, so no literal arrayTexts or columnLiteral
- * writes, of no row or of many, passes the bound.
- */
-const grown = (
-	input: string,
-	limit: number,
-	literal: OpenLiteral,
-	added: number
-): LiteralBound | undefined => {
-	const length = literal.length + added
-	if (length > limit) {
-		return { _tag: "LiteralBound", form: "text", input, column: literal.column, limit }
-	}
-	literal.length = length
-	return undefined
-}
-
-/**
- * A literal of `column` with its braces counted and no element yet, or its refusal where the braces alone pass
- * `limit`.
- */
-const opened = (
-	input: string,
-	limit: number,
-	column: string
-): Result.Result<OpenLiteral, LiteralBound> => {
-	const literal: OpenLiteral = { column, length: 0, elements: [] }
-	const refused = grown(input, limit, literal, "{}".length)
-	return refused === undefined ? Result.ok(literal) : Result.err(refused)
-}
-
-/** `literal` with `text` written as its next element, or its column's refusal where that passes `limit`. */
-const appended = (
-	input: string,
-	limit: number,
-	literal: OpenLiteral,
-	text: ParamText
-): LiteralBound | undefined => {
-	const comma = literal.elements.length === 0 ? 0 : 1
-	const overhead = elementOverhead(text)
-	const refused = grown(input, limit, literal, comma + text.length + overhead)
-	if (refused !== undefined) {
-		return refused
-	}
-	literal.elements.push(arrayElement(text, overhead))
-	return undefined
-}
-
-/** A written literal's text: its elements between braces. */
-const closed = (literal: OpenLiteral): ParamText => arrayLiteral(`{${literal.elements.join(",")}}`)
-
-/**
- * The arrays of a normalized input, one placeholder text each (ir/products.ts ArrayTexts): over `columns` of it, one
- * text-format array literal per column, `{"t1","t2",...}` of its rows' texts in row order, or, of no column, the count
- * of its rows. Every literal is one string, so one longer than `limit` UTF-16 code units, the longest string the host
- * builds in production (maxStringLength), is refused before it is built, as the bound of the column it
- * carries (ir/products.ts LiteralBound), by a count of its length that every character it gains goes through (grown),
- * its braces before any row; the literals are written by one pass over the rows.
- */
-export const arrayTexts = (
-	input: string,
-	columns: ReadonlyArray<string>,
-	rows: ReadonlyArray<ReadonlyArray<ParamText>>,
-	limit: number
-): Result.Result<ArrayTexts, LiteralBound> => {
-	if (columns.length === 0) {
-		return Result.ok(Object.freeze([countParam(rows.length)]))
-	}
-	const literals: Array<OpenLiteral> = []
-	for (const column of columns) {
-		const literal = opened(input, limit, column)
-		if (!literal.ok) {
-			return Result.err(literal.error)
-		}
-		literals.push(literal.value)
-	}
-	for (const row of rows) {
-		/** A normalized row holds one text per column, in column order. */
-		const texts = row.values()
-		for (const literal of literals) {
-			const text = texts.next()
-			if (text.done === true) {
-				break
-			}
-			const refused = appended(input, limit, literal, text.value)
-			if (refused !== undefined) {
-				return Result.err(refused)
-			}
-		}
-	}
-	return Result.ok(Object.freeze(literals.map(closed)))
-}
-
-/**
- * One column's array literal, as arrayTexts writes each: `{"t1","t2",...}` of `text` of each of `items` in order,
- * refused as `column`'s bound before it passes `limit`.
- */
-export const columnLiteral = <T>(
-	input: string,
-	column: string,
-	items: ReadonlyArray<T>,
-	text: (item: T) => ParamText,
-	limit: number
-): Result.Result<ParamText, LiteralBound> => {
-	const literal = opened(input, limit, column)
-	if (!literal.ok) {
-		return Result.err(literal.error)
-	}
-	for (const item of items) {
-		const refused = appended(input, limit, literal.value, text(item))
-		if (refused !== undefined) {
-			return Result.err(refused)
-		}
-	}
-	return Result.ok(closed(literal.value))
-}
-
 /**
  * A text[] parameter of `values`, each the text carrier's parameter text, as one text-format array literal: the
  * shell's catalog statements' arrays of names.
@@ -612,10 +459,10 @@ export const textArrayParam = (values: ReadonlyArray<string>): ParamText =>
  * input's whole heading in the statement's order, which every statement over an input declares, so the facts it writes
  * are normal under the spec's heading.
  */
-const placeholderOf = <F>(spec: RelationSpec, formOf: (codec: ScalarCodec) => F) => {
+const placeholderOf = <F>(spec: RelationSpec, formOf: (column: BuiltColumn) => F) => {
 	const columns = buildSpec(spec).columns.map((column) => ({
 		field: column.field,
-		form: formOf(column.codec)
+		form: formOf(column)
 	}))
 	return (part: number): { readonly field: string; readonly form: F } | undefined =>
 		columns.length === 0
@@ -631,7 +478,10 @@ const placeholderOf = <F>(spec: RelationSpec, formOf: (codec: ScalarCodec) => F)
  */
 export const normalArray = (
 	spec: RelationSpec
-): ((normal: NormalFacts, part: number) => Result.Result<Param, LiteralBound>) => {
+): ((
+	normal: NormalFacts,
+	part: number
+) => Result.Result<Param, LiteralBound | EncodingFailure>) => {
 	const placeholder = placeholderOf(spec, columnArray)
 	return (normal, part) => {
 		const column = placeholder(part)
@@ -648,7 +498,7 @@ export const normalArray = (
  */
 export const memberArray = (
 	spec: RelationSpec
-): ((normal: KeyedFacts, part: number) => Result.Result<Param, LiteralBound>) => {
+): ((normal: KeyedFacts, part: number) => Result.Result<Param, LiteralBound | EncodingFailure>) => {
 	const placeholder = placeholderOf(spec, memberForm)
 	return (normal, part) => {
 		const column = placeholder(part)
@@ -668,29 +518,16 @@ export const memberArray = (
 
 /**
  * The normalizer of a relation parameter's input, a read's and a write's alike: the relation normalizer, each value
- * parsed exactly as its column's base carrier, and each fact's text row, its arrays' elements, every field's text its
- * value's canonical text, so equal inputs give equal rows whatever their order. A refined column's domain and pattern
- * are PostgreSQL's: its array is cast through the refinement's domain (sql/ast.ts ArrayColumn `through`), which checks
- * every element as the parameter is bound. No parameter is of bytes, the one carrier of no parameter text, so the book
- * its admission holds bytes values in is its own and holds none (scalar/values/bytes.ts DigestBook).
+ * parsed exactly as its column's base carrier, its facts deduplicated and in canonical order, so equal inputs give equal
+ * arrays whatever their order. A refined column's domain and pattern are PostgreSQL's: its array is bound as the
+ * refinement's domain's array (sql/ast.ts ArrayColumn `check`), whose receive function checks every element as the
+ * parameter is bound. No parameter is of bytes, so the book its admission holds bytes values in is its own and holds
+ * none (scalar/values/bytes.ts DigestBook).
  */
 export const parameterNormalizer = (spec: RelationSpec): ParameterNormalizer => {
-	const built = buildSpec(spec)
-	const normalize = normalizerOf(built)
+	const normalize = relationNormalizer(spec)
 	return (facts) => {
 		const read = normalize.read(facts)
-		if (!read.ok) {
-			return read
-		}
-		const normalized = normalize.admit(read.value, new DigestBook())
-		if (!normalized.ok) {
-			return normalized
-		}
-		return Result.ok(
-			Object.freeze({
-				...normalized.value,
-				rows: Object.freeze(normalized.value.facts.map((fact) => rowOf(built.columns, fact)))
-			})
-		)
+		return read.ok ? normalize.admit(read.value, new DigestBook()) : read
 	}
 }

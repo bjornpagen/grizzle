@@ -185,9 +185,8 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "return { ...row, values: drawn, texts, cells: ownerCells(drawn, texts) }",
-				replacement:
-					"return { ...row, values: drawn.slice(), texts, cells: ownerCells(drawn, texts) }",
+				original: "return { ...row, values: drawn, texts, cells: ownerCells(drawn) }",
+				replacement: "return { ...row, values: drawn.slice(), texts, cells: ownerCells(drawn) }",
 				why: "A refilled nested owner copies its refill's cells, one copy of every owner a member names, where the row is the refill's own."
 			},
 			{

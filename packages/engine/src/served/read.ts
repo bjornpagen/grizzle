@@ -1,5 +1,5 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { type Prepared, prepared } from "#compiler/core/prepared.ts"
+import { type PlaceholderTypes, type Prepared, prepared } from "#compiler/core/prepared.ts"
 import { type Delivered, type Heading, asHeadingColumn } from "#compiler/ir/rel.ts"
 import type { DeclaredParamSlot, ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import type { PartDivision, TaggedPart } from "#compiler/lower/parts.ts"
@@ -61,6 +61,7 @@ export interface ServedSpec {
 /** A statement's spec as the compiler emits it: its text, not yet named, and its output heading. */
 export interface EmittedSpec {
 	readonly sql: EmittedText
+	readonly types: PlaceholderTypes
 	readonly heading: Heading
 }
 
@@ -239,7 +240,7 @@ const servedRole = (role: StatementRole): StatementRole => {
  * A statement's spec as the runtime reads it: the text it sends, named here (core/prepared.ts), and its output heading.
  */
 const servedSpec = (spec: EmittedSpec): ServedSpec => ({
-	text: prepared(spec.sql),
+	text: prepared({ text: spec.sql, types: spec.types }),
 	heading: servedHeading(spec.heading)
 })
 

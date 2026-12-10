@@ -153,10 +153,9 @@ export const transientMembers = {
  *   are drawn over every row it holds), meets it as every statement does: the largest real call, pantry's QTI publish
  *   at 161.8 MB, is about 6 times under it; a real call that approaches it is answered by cutting the family statement
  *   by owner group, never by carrying its rows between statements;
- * - literal: the array of the relation input `input`'s column `column` would be longer than any placeholder carries,
- *   so none can carry it (ir/products.ts LiteralBound): a text array longer than the longest string the host builds,
- *   `limit` UTF-16 code units (maxStringLength), or a bytes column's binary array longer than the longest
- *   message PostgreSQL reads, `limit` bytes (messageMaxBytes);
+ * - literal: the binary array of the relation input `input`'s column `column`, each element in its base type's
+ *   binary format, would be longer than the longest message PostgreSQL reads, `limit` bytes (messageMaxBytes), so no
+ *   placeholder can carry it (ir/products.ts LiteralBound);
  * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
  *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
  *   connection with it, its end unsent;
@@ -176,7 +175,6 @@ export type InputBound =
 	  }
 	| {
 			readonly kind: "literal"
-			readonly form: "text" | "binary"
 			readonly input: string
 			readonly column: string
 			readonly limit: number

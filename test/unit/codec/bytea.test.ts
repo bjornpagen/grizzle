@@ -1,5 +1,5 @@
 /**
- * A bytes column's binary array (codec/bytea.ts byteaArray) over admitted values whose callers may change them after
+ * A bytes column's binary array (codec/binary.ts binaryArray, bytesSend) over admitted values whose callers may change them after
  * admission: each value is copied once into the array from its caller's array, and the copy is checked against the
  * digest worked out at admission, so the array is written exactly when no value changed, its bytes, its length or its
  * buffer, detached since, and is refused as byteaChanged otherwise. A case admits a few short values, some sharing one array, then writes into some
@@ -13,7 +13,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { byteaArray } from "#compiler/codec/bytea.ts"
+import { binaryArray, bytesSend } from "#compiler/codec/binary.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { arraysOf, cases, type Feature, readArray } from "#test/unit/codec/bytea.fixtures.ts"
 
@@ -69,7 +69,7 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 						a.buffer.detached || a.length !== was.length || a.some((byte, at) => byte !== was[at])
 					)
 				})
-				const written = byteaArray("Input", "body", admitted)
+				const written = binaryArray(bytesSend, "Input", "body", admitted)
 				if (changed) {
 					assert.ok(
 						!written.ok && written.error._tag === "EncodingFailure",
@@ -86,10 +86,10 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/codec/bytea.ts",
+				file: "packages/engine/src/codec/binary.ts",
 				original:
-					'\t\tif (sha256Hex(out.subarray(at, at + n)) !== value.digest) {\n\t\t\treturn Result.err(encodeFailure("byteaChanged", slotPlace(input)))\n\t\t}\n',
-				replacement: "",
+					'\t\treturn sha256Hex(out.bytes.subarray(at, out.at)) === v.digest\n\t\t\t? written\n\t\t\t: Result.err("byteaChanged")',
+				replacement: "\t\treturn written",
 				why: "The copy is written without its digest checked, so a value whose bytes changed since admission is written rather than refused as byteaChanged."
 			}
 		]

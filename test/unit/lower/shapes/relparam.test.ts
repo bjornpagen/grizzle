@@ -1,11 +1,10 @@
 /**
  * A ChangeSet's enumerated members travel as arrays, one placeholder per column, whatever their count
  * (lower/shapes/relparam): an input drawn up to a quarter of a million facts binds every statement with no refusal,
- * each member array carrying every fact. No bound smaller than PostgreSQL's longest message and V8's longest string
- * refuses an input, and those two are met by inputs far past what a unit test builds. Every label holds
- * a quote, a backslash and braces, which an array literal escapes.
+ * each member array carrying every fact. No bound smaller than PostgreSQL's longest message refuses an input, and it is
+ * met by inputs far past what a unit test builds. Every label holds a quote, a backslash and braces.
  *
- * Oracle: the bounds' statement (a specification): only messageMaxBytes and maxStringLength refuse an input, and each
+ * Oracle: the bounds' statement (a specification): only messageMaxBytes refuses an input, and each
  * member array carries every fact. Features: a few facts, a hundred thousand or more.
  */
 
@@ -20,7 +19,7 @@ import { inForce } from "#compiler/runtime/write/transport.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
-import { paramArrayElements } from "#test/support/arrays.ts"
+import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -72,7 +71,7 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 							continue
 						}
 						arraysSent += 1
-						const elements = Arr.get(params, i).pipe(Option.getOrThrow, paramArrayElements)
+						const elements = Arr.get(params, i).pipe(Option.getOrThrow, paramArrayTexts)
 						assert.equal(elements.length, rows.length, `placeholder ${i + 1} carries every fact`)
 					}
 				}
@@ -83,17 +82,15 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 			}),
 		oracle: {
 			kind: "specification",
-			name: "an input is bounded by messageMaxBytes and maxStringLength alone, and its arrays carry every fact"
+			name: "an input is bounded by messageMaxBytes alone, and its arrays carry every fact"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/codec/recordset.ts",
-				original:
-					"\t\tcolumnLiteral(input, column, facts, (fact) => codec.text(fact[column]), maxStringLength)",
-				replacement:
-					"\t\tcolumnLiteral(input, column, facts, (fact) => codec.text(fact[column]), facts.length > 65_535 ? 0 : maxStringLength)",
-				why: "A member column of more than 65,535 facts is refused by an invented bound, its array's longest literal taken as zero; the search fails."
+				original: "facts.map((fact) => fact[field])",
+				replacement: "facts.slice(0, 65_535).map((fact) => fact[field])",
+				why: "A member column of more than 65,535 facts carries only its first 65,535, an invented bound; the search fails."
 			}
 		]
 	})

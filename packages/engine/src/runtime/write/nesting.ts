@@ -15,7 +15,7 @@ import {
 	relationNormalizer,
 	type RowRefusal
 } from "#compiler/codec/recordset.ts"
-import { carrierSpecOf, cellOfText, paramOfText } from "#compiler/codec/scalar.ts"
+import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
@@ -45,7 +45,7 @@ import {
 	textAt
 } from "#compiler/runtime/write/cells.ts"
 import { keptReadings } from "#compiler/runtime/write/decoded.ts"
-import type { MemberCell, MemberKey } from "#compiler/runtime/write/draw.ts"
+import type { MemberKey } from "#compiler/runtime/write/draw.ts"
 import {
 	type FilledNode,
 	type Filler,
@@ -143,8 +143,8 @@ export interface NestedRow {
 	readonly keyed: TextsId
 	readonly values: Cells
 	readonly texts: Texts
-	/** Its cells, key first, as its family statements send it (draw.ts MemberCell), each column's in its layout's order. */
-	readonly cells: ReadonlyArray<MemberCell>
+	/** Its cells, key first, as its family statements send it, each column's admitted host value in its layout's order. */
+	readonly cells: Cells
 }
 
 /**
@@ -686,12 +686,9 @@ const nestedRowOf = (shape: RowShape, row: FilledNode): NestedRow => {
 	const key = mapNonEmpty(shape.key, (c) =>
 		paramOfText(c.spec, textAt(values, texts, c.at, c.spec))
 	)
-	const cells: Array<MemberCell> = [...key]
 	const identity: Array<string> = [...key]
 	for (const c of shape.rest) {
-		const text = textAt(values, texts, c.at, c.spec)
-		cells.push(cellOfText(c.spec, values[c.at], text))
-		identity.push(text)
+		identity.push(textAt(values, texts, c.at, c.spec))
 	}
 	return {
 		identity: Object.freeze(identity),
@@ -699,26 +696,31 @@ const nestedRowOf = (shape: RowShape, row: FilledNode): NestedRow => {
 		keyed: textsId(key),
 		values,
 		texts,
-		cells: Object.freeze(cells)
+		cells: cellsOf(shape, values)
 	}
 }
 
+/** A row's cells in its shape's order, its key's first: each column's admitted host value, as its array carries it. */
+const cellsOf = (shape: RowShape, values: Cells): Cells =>
+	Object.freeze(
+		[...shape.key, ...shape.rest].map((c) =>
+			defined(values[c.at], `a value at position ${c.at} of a row its layout sends`)
+		)
+	)
+
 /**
- * The reader of a relation's rows' cells in a row layout, its key's first (draw.ts MemberCell), from the host value of
- * every column of it and the texts the write holds of them (cells.ts textAt): each column's spec worked out once for
- * the layout, so a row's cells cost one text of each value the write holds none of. A nested owner's row once its
- * counted families' fills drew its counts and ends, and a fresh group's member as its fill drew it, are read so.
+ * The reader of a relation's rows' cells in a row layout, its key's first: the admitted host value of each column of
+ * it, which its column's binary array carries (codec/binary.ts), each column's position worked out once for the layout.
+ * A nested owner's row once its counted families' fills drew its counts and ends, and a fresh group's member as its fill
+ * drew it, are read so.
  */
 export const cellsReader = (
 	codes: Codebook,
 	columns: Columns,
 	layout: LaidLayout
-): ((values: Cells, texts: Texts) => ReadonlyArray<MemberCell>) => {
-	const { key, rest } = layoutShape(codes, columns, layout)
-	return (values, texts) => [
-		...key.map((c) => paramOfText(c.spec, textAt(values, texts, c.at, c.spec))),
-		...rest.map((c) => cellOfText(c.spec, values[c.at], textAt(values, texts, c.at, c.spec)))
-	]
+): ((values: Cells) => Cells) => {
+	const shape = layoutShape(codes, columns, layout)
+	return (values) => cellsOf(shape, values)
 }
 
 /**

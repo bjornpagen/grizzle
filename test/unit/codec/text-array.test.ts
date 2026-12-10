@@ -1,5 +1,5 @@
 /**
- * A text column's binary array (codec/bytea.ts textArray): a text[] in the array binary format whose every element is
+ * A text column's binary array (codec/binary.ts binaryArray over columnSend of text): a text[] in the array binary format whose every element is
  * its text's UTF-8 bytes, which PostgreSQL's textrecv reads back as the text the host holds. A case is a few texts:
  * the empty text, short runs of scalars of every plane, long runs of one scalar, and texts that end in a scalar of
  * U+0400 to U+07FF after a prefix of any length, the texts Node's TextEncoder.encodeInto underfilled a destination of
@@ -16,9 +16,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { textArray } from "#compiler/codec/bytea.ts"
+import { binaryArray, columnSend } from "#compiler/codec/binary.ts"
+import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { readArrayBinary } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { codecTypes } from "#test/support/unit/codec/support.ts"
 import {
 	endsTwoByte,
 	holdsTwoByte,
@@ -74,7 +76,10 @@ export const aTextColumnsBinaryArrayHoldsEachTextAsItsUTF8BytesWhichAStrictDecod
 						}
 					}
 					const read = readArrayBinary(
-						succeeded(textArray("texts", "body", texts), "a short array fits a message")
+						succeeded(
+							binaryArray(columnSend(codecTypes.text, emptyCodebook), "texts", "body", texts),
+							"a short array fits a message"
+						)
 					)
 					assert.equal(read.elementType, 25, "a text[]")
 					assert.equal(read.flags, 0, "no NULL")
@@ -140,10 +145,10 @@ export const aTextColumnsBinaryArrayHoldsEachTextAsItsUTF8BytesWhichAStrictDecod
 			],
 			kills: [
 				{
-					file: "packages/engine/src/codec/bytea.ts",
-					original: '\t\twriteUtf8(out, at, wellFormed(defined(texts[i], "each text counted")))',
+					file: "packages/engine/src/codec/binary.ts",
+					original: "out.at = writeUtf8(out.bytes, out.at, wellFormed(v))",
 					replacement:
-						'\t\tnew TextEncoder().encodeInto(defined(texts[i], "each text counted"), out.subarray(at, at + defined(lengths[i], "each length counted")))',
+						"out.at += new TextEncoder().encodeInto(v, out.bytes.subarray(out.at, out.at + utf8Length(v))).written",
 					why: "Each element is written by TextEncoder.encodeInto into a destination of exactly its length, which Node underfills."
 				}
 			]

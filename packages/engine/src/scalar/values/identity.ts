@@ -693,7 +693,7 @@ const variantText = (value: VariantValue, spec: SpecExtras["variant"]): string =
  *   under PostgreSQL's equality and `compareValues` but each its own fact identity, as a key holds them. It is
  *   the parameter text, the array element and the fact identity's part alike (codec/scalar.ts text); a bytes value's is
  *   its SHA-256 digest (values/bytes.ts BytesDigest), the fact identity's part and no parameter text: every bytes value
- *   travels in binary (codec/bytea.ts). Two bytes values of one digest are one only when their bytes are equal, which
+ *   travels in binary (codec/binary.ts). Two bytes values of one digest are one only when their bytes are equal, which
  *   every host site that takes two facts of one identity as one checks (`sameFact`).
  * - `compareValues` is PostgreSQL's B-tree order for the type, the host's one comparison, the evaluator's
  *   (scalar/compute/evaluate.ts) and the stored values' alike: float and numeric total orders with NaN last, text in

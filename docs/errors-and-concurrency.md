@@ -500,9 +500,8 @@ that refusal's.
   `PQ_LARGE_MESSAGE_LIMIT`), with the statement and its length. Split the input across calls. A family write's
   statement, which no execution cuts, meets it as every statement does; the largest real call, pantry's QTI publish at
   161.8 MB, is about 6 times under it.
-- `literal`: one column of a relation input is an array longer than one JavaScript string holds (536,870,888 UTF-16
-  code units), or for a bytea column longer than the message limit, with the input and its column. Split the input
-  across calls.
+- `literal`: one column of a relation input is a binary array longer than the message limit, with the input and its
+  column. Split the input across calls.
 - `input`: a ChangeSet member's arrays, or one row of a nested write, would make a Bind message past that limit, with
   the input and the least length its statement would take. It is counted from your values' lengths before any of
   their bytes is read or copied. Split the input across calls.

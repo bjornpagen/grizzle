@@ -420,7 +420,10 @@ export const sameValue = (
  * the strict reader reads, compared by its structure (no admission: PostgreSQL's value may lie outside what the encoder
  * admits).
  */
-const read = (codec: TestCodec, text: unknown): Result.Result<CarrierHost[Carrier], string> => {
+export const readBack = (
+	codec: TestCodec,
+	text: unknown
+): Result.Result<CarrierHost[Carrier], string> => {
 	if (typeof text !== "string") {
 		return Result.err("no text")
 	}
@@ -472,7 +475,7 @@ export const roundTrip = (db: CaseSession, names: SqlNames, c: Case, trip: Round
 		const rows = yield* recordset(db, textOut(c.type, "r.v"), wireSql(c.type, names), texts)
 		const viaRecordset = Arr.flatMap(trip.batch, (v, i) => {
 			const text = rows[i]?.[0]
-			const decoded = read(codec, text)
+			const decoded = readBack(codec, text)
 			return decoded.ok && sameValue(codec, v, decoded.value)
 				? []
 				: [{ sent: texts[i], received: text }]
@@ -483,7 +486,7 @@ export const roundTrip = (db: CaseSession, names: SqlNames, c: Case, trip: Round
 			sent
 		])
 		const received = out[0]?.[0]
-		const decoded = read(codec, received)
+		const decoded = readBack(codec, received)
 		assert.ok(
 			decoded.ok && sameValue(codec, trip.cast, decoded.value),
 			`the parameter ${sent} read back as ${Formatter.format(received)}`
@@ -519,11 +522,11 @@ export const readingOver = (names: SqlNames) => {
 		slot: { kind: "none" },
 		codes: kindRosterCodes
 	})
-	/** Each column's array as the lowering reads it: its base type made an array, a typmod cast back. */
+	/** Each column's array as the lowering reads it: its base type made an array, money's money, a typmod cast back. */
 	const arrayColumns = Arr.join(
 		Arr.map(columns, (c, i) => {
 			const base = wireSql(c.type, names)
-			const unnest = `pg_catalog.unnest($${i + 1}::${base}[])`
+			const unnest = `pg_catalog.unnest($${i + 1}::${c.type.carrier === "money" ? "money" : base}[])`
 			const typed =
 				c.type.carrier === "vector" || Str.startsWith("numeric(")(base)
 					? `${unnest}::${base}`

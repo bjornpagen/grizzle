@@ -1,4 +1,3 @@
-import { maxStringLength } from "#compiler/core/canonical.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 
 /**
@@ -26,23 +25,19 @@ const wholeBatching: Batching = { kind: "whole" }
 
 /**
  * What one statement carries, one array per column: a Bind message of at most `messageBytes` bytes, as its length
- * word counts it, around `frame`, and array literals of at most `literalUnits` UTF-16 code units each; and how many of
- * a call's facts one execution carries (`batching`).
+ * word counts it, around `frame`; and how many of a call's facts one execution carries (`batching`).
  */
 export interface Transport {
 	readonly messageBytes: number
-	readonly literalUnits: number
 	readonly frame: BindFrame
 	readonly batching: Batching
 }
 
 /**
- * The transport in force over the wire's frame: PostgreSQL's longest message and V8's longest string, every fact in
- * one execution.
+ * The transport in force over the wire's frame: PostgreSQL's longest message, every fact in one execution.
  */
 export const inForce = (frame: BindFrame): Transport => ({
 	messageBytes: messageMaxBytes,
-	literalUnits: maxStringLength,
 	frame,
 	batching: wholeBatching
 })

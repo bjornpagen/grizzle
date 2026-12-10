@@ -26,19 +26,25 @@
  * read-back sends no statement (`sentUnits`).
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { holds, type NeededInput, type Needs } from "#compiler/ir/needs.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 
 /**
- * A unit's text with its placeholders cut out: `head`, then for each hole its placeholder and the text after it, a hole
- * the index of the placeholder among its unit's own (PartedUnit `params`), so the text numbers its placeholders after
- * however many the units sent before it hold.
+ * A unit's text with its placeholders cut out: `head`, then for each hole its placeholder, the type it is cast to there
+ * and the text after the cast, a hole the index of the placeholder among its unit's own (PartedUnit `params`), so the
+ * text numbers its placeholders after however many the units sent before it hold.
  */
 export interface CutText {
 	readonly head: string
-	readonly holes: ReadonlyArray<{ readonly hole: number; readonly after: string }>
+	readonly holes: ReadonlyArray<{
+		readonly hole: number
+		readonly type: string
+		readonly after: string
+	}>
 }
 
 /**
@@ -80,11 +86,15 @@ const mint = nominal<string, AssembledText>()
  * of its printed units for the units a call sends. */
 export type WriteText = EmittedText | AssembledText
 
-/** `cut` with its placeholders numbered after `before` placeholders of the units before it. */
-const placed = (cut: CutText, before: number): string => {
+/**
+ * `cut` with its placeholders numbered after `before` placeholders of the units before it, each cast to its type, and
+ * the type of each placeholder its text casts first held in `types` at its number.
+ */
+const placed = (cut: CutText, before: number, types: Array<string | undefined>): string => {
 	let text = cut.head
-	for (const { hole, after } of cut.holes) {
-		text += `$${before + hole + 1}${after}`
+	for (const { hole, type, after } of cut.holes) {
+		types[before + hole] ??= type
+		text += `$${before + hole + 1}::${type}${after}`
 	}
 	return text
 }
@@ -113,27 +123,39 @@ export const sentUnits = <Slot>(
 }
 
 /**
- * The text of `units` and their placeholders in order: their CTEs after one WITH, each unit's placeholders numbered
- * after the units' before it, and their arms joined by UNION ALL, as the printer joins a WITH's CTEs and a set
- * operation's arms (see the header).
+ * The text of `units`, their placeholders in order and each placeholder's type (core/prepared.ts PlaceholderTypes):
+ * their CTEs after one WITH, each unit's placeholders numbered after the units' before it, and their arms joined by
+ * UNION ALL, as the printer joins a WITH's CTEs and a set operation's arms (see the header). A unit's CTEs precede its
+ * arms in the text, so a placeholder's type is the cast its unit's first text of it holds, as the printer records it.
  */
 export const assembled = <Slot>(
 	units: ReadonlyArray<PartedUnit<Slot>>
-): { readonly text: AssembledText; readonly params: ReadonlyArray<Slot> } => {
+): {
+	readonly text: AssembledText
+	readonly params: ReadonlyArray<Slot>
+	readonly types: PlaceholderTypes
+} => {
 	const ctes: Array<string> = []
 	const arms: Array<string> = []
 	const params: Array<Slot> = []
+	const types: Array<string | undefined> = []
 	for (const unit of units) {
 		const before = params.length
-		const text = placed(unit.ctes, before)
+		const text = placed(unit.ctes, before, types)
 		if (text !== "") {
 			ctes.push(text)
 		}
 		for (const arm of unit.kind === "part" ? [unit.arm] : unit.arms) {
-			arms.push(placed(arm, before))
+			arms.push(placed(arm, before, types))
 		}
 		appendAll(params, unit.params)
 	}
 	const head = ctes.length === 0 ? "" : `WITH ${ctes.join(",\n")}\n`
-	return { text: mint(`${head}${arms.join("\nUNION ALL\n")}`), params }
+	return {
+		text: mint(`${head}${arms.join("\nUNION ALL\n")}`),
+		params,
+		types: params.map((_, i) =>
+			defined(types[i], `placeholder $${i + 1} of an assembled statement is cast`)
+		)
+	}
 }

@@ -34,9 +34,9 @@ import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import { keptRows } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
-import { arrayTexts } from "#compiler/codec/recordset.ts"
+import { textArrayParam } from "#compiler/codec/recordset.ts"
+import { countParam } from "#compiler/codec/scalar.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
-import { maxStringLength } from "#compiler/core/canonical.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
@@ -726,19 +726,15 @@ const slotText = (
 				return callerInput(type, passedCell(o, defined(row[at], "column")), codes).text
 			})
 		)
-		const arrays = arrayTexts(
-			String(slot.param),
-			Arr.map(slot.columns, (col) => col.name),
-			Arr.dedupeWith(texts, (x, y) => x.length === y.length && Arr.every(x, (t, i) => t === y[i])),
-			maxStringLength
+		const rows = Arr.dedupeWith(
+			texts,
+			(x, y) => x.length === y.length && Arr.every(x, (t, i) => t === y[i])
 		)
-		if (!arrays.ok) {
-			throw new Error(`the arrays of ${slot.param} pass the string bound`)
+		if (slot.part.kind !== "column") {
+			return countParam(rows.length)
 		}
-		return defined(
-			arrays.value[slot.part.kind === "column" ? slot.part.index : 0],
-			`the array of placeholder ${slot.number}`
-		)
+		const at = slot.part.index
+		return textArrayParam(Arr.map(rows, (row) => defined(row[at], "a row's text at the column")))
 	}
 	throw new Error(`no value for a ${slot.kind} placeholder`)
 }

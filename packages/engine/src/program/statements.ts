@@ -114,7 +114,7 @@ const writeStatement = (statement: ServedStatement): SentStatement => {
 		case "whole":
 			return sent(statement.form.text, writeStep(statement))
 		case "parted": {
-			const named = prepared(assembled(statement.form.units).text)
+			const named = prepared(assembled(statement.form.units))
 			return { name: named.name, sql: named.sql, step: writeStep(statement) }
 		}
 	}

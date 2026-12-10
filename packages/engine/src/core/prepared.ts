@@ -21,10 +21,18 @@ declare const statementNameBrand: unique symbol
 /** The name a served statement is prepared under on every session (prepared). */
 export type StatementName = string & { readonly [statementNameBrand]: true }
 
-/** A served statement's text, of the type `Text`, and its name (see the header). */
+/**
+ * The printed type of each of a statement's placeholders, in number order: the type its first use casts it to, which
+ * PostgreSQL takes the parameter as when it parses the statement (sql/print.ts PrintedStatement), and which an explain
+ * binds the statement's values as (runtime/explain.ts).
+ */
+export type PlaceholderTypes = ReadonlyArray<string>
+
+/** A served statement's text, of the type `Text`, its name (see the header), and its placeholders' types. */
 export interface Prepared<Text extends string> {
 	readonly name: StatementName
 	readonly sql: Text
+	readonly types: PlaceholderTypes
 }
 
 const statementName = nominal<string, StatementName>()
@@ -34,6 +42,16 @@ const namePrefix = "grizzle_"
 /** The bytes of every statement's name: its prefix and its digest's base32 characters, all ASCII. */
 export const statementNameBytes = namePrefix.length + sha256Base32Chars
 
-/** `sql` and the name it is prepared under: `grizzle_` and its SHA-256 in base32 (core/sha256.ts sha256Base32). */
-export const prepared = <Text extends string>(sql: Text): Prepared<Text> =>
-	Object.freeze({ name: statementName(`${namePrefix}${sha256Base32(wellFormed(sql))}`), sql })
+/**
+ * A printed statement's text, the name it is prepared under, `grizzle_` and its SHA-256 in base32 (core/sha256.ts
+ * sha256Base32), and its placeholders' types.
+ */
+export const prepared = <Text extends string>(printed: {
+	readonly text: Text
+	readonly types: PlaceholderTypes
+}): Prepared<Text> =>
+	Object.freeze({
+		name: statementName(`${namePrefix}${sha256Base32(wellFormed(printed.text))}`),
+		sql: printed.text,
+		types: printed.types
+	})

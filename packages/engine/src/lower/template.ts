@@ -301,6 +301,7 @@ export const sentSpec = <Slot extends ConservativeParamSlot, P>(
 	slotOf: (slot: Slot) => P
 ): StatementSpec<P> => ({
 	sql: statement.sql.text,
+	types: statement.sql.types,
 	plan: statement.sql.plan,
 	paramSlots: statement.params.map(slotOf),
 	heading: sentHeading(parts, roots),

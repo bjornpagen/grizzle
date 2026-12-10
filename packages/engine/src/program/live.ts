@@ -33,10 +33,10 @@ import {
 	scalar,
 	text
 } from "#compiler/sql/catalog.ts"
-import { emitCatalog } from "#compiler/sql/emit.ts"
+import { emitCatalog, printedCatalog } from "#compiler/sql/emit.ts"
 
 /** A prepared catalog read. */
-const preparedRead = (read: CatalogSelect) => prepared(emitCatalog(read))
+const preparedRead = (read: CatalogSelect) => prepared(printedCatalog(read))
 
 /**
  * A WAL position as a live source's texts carry it (live/notify.ts WalPosition): its bytes from 0/0, as decimal text.
@@ -118,7 +118,7 @@ export const servedLiveOf = (
 		ledger: ledgerPublishedTables,
 		stem: publication,
 		tables: source.tables,
-		listen: prepared(emitCatalog({ kind: "listen", channel: publication })),
+		listen: prepared(printedCatalog({ kind: "listen", channel: publication })),
 		secret: preparedRead(
 			query([catalogCall("encode", [secret.col(liveSecretColumn), text("hex")])], [secret.item], [])
 		),

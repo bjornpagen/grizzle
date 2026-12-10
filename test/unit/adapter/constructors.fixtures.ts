@@ -414,19 +414,7 @@ const boundGen: Gen<MessageBound | LiteralBound> = (source) => {
 	return source.draw(
 		oneOf<MessageBound | LiteralBound>([
 			map(int(1, 1 << 30), (bytes) => ({ _tag: "MessageBound", input, bytes, limit })),
-			map(
-				(s) => ({
-					form: s.draw(element(["text", "binary"] as const)),
-					column: s.draw(nameGen)
-				}),
-				(b): LiteralBound => ({
-					_tag: "LiteralBound",
-					form: b.form,
-					input,
-					column: b.column,
-					limit
-				})
-			)
+			map(nameGen, (column): LiteralBound => ({ _tag: "LiteralBound", input, column, limit }))
 		])
 	)
 }
@@ -570,7 +558,6 @@ export const publicBound = (bound: MessageBound | LiteralBound): Failures.InputT
 			return new Failures.InputTooLarge({
 				bound: {
 					kind: "literal",
-					form: bound.form,
 					input: bound.input,
 					column: bound.column,
 					limit: bound.limit

@@ -81,7 +81,7 @@ export const aSingleStatementSendsExactlyThePartsItsCallsInputsMayGiveRowsAssemb
 				)
 				assert.equal(
 					whole.text.name,
-					prepared(printed.spec.sql).name,
+					prepared({ text: printed.spec.sql, types: printed.spec.types }).name,
 					"under the printed text's name"
 				)
 				const sent = yield* sentOf(program, flight, changes, box)
@@ -164,8 +164,8 @@ export const aSingleStatementSendsExactlyThePartsItsCallsInputsMayGiveRowsAssemb
 			},
 			{
 				file: "packages/engine/src/runtime/write/parted.ts",
-				original: `\t\ttext += \`$\${before + hole + 1}\${after}\``,
-				replacement: `\t\ttext += \`$\${hole + 1}\${after}\``,
+				original: `\t\ttext += \`$\${before + hole + 1}::\${type}\${after}\``,
+				replacement: `\t\ttext += \`$\${hole + 1}::\${type}\${after}\``,
 				why: "Each unit's placeholders numbered from $1 in every call, so a later unit's text names an earlier unit's values."
 			},
 			{

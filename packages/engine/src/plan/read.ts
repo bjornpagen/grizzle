@@ -7,8 +7,7 @@ export { parentUse } from "#compiler/check/scan.ts"
 export type { Advice } from "#compiler/core/advice.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
-	columnLiteral,
-	type NormalizedRelation,
+	type AdmittedRelation,
 	normalArray,
 	type ParameterNormalizer,
 	parameterNormalizer,

@@ -64,7 +64,8 @@ import { testSql } from "#test/support/sql.ts"
  * and several parts.
  */
 /** A call's statement, a served one as a Db call sends it: its label's text, named. */
-const statement = (sql: string): BatchStatement => preparedStatement(prepared(testSql(sql)), [])
+const statement = (sql: string): BatchStatement =>
+	preparedStatement(prepared({ text: testSql(sql), types: [] }), [])
 
 /** Each statement's SQL is its label. */
 const sqlOf = (planned: Planned): EmittedText => testSql(planned.label)

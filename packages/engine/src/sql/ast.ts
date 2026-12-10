@@ -12,6 +12,7 @@ import type { DeclaredLanguage } from "#compiler/core/function.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { BuiltinTypeName, LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import type { Direction } from "#compiler/core/order.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -3404,6 +3405,8 @@ declare const emittedTextBrand: unique symbol
 export interface EmittedSql<S extends SqlStatement = SqlStatement> {
 	/** The print of `bound`, made of it where it was bound (sql/emit.ts), and only there: the text PostgreSQL is sent. */
 	readonly text: EmittedText
+	/** The type of each of its placeholders, in number order (sql/print.ts PrintedStatement). */
+	readonly types: PlaceholderTypes
 	readonly plan: ReadPlan<AccessIndexRequest>
 	readonly nameMap: NameMap
 	/**

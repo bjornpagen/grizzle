@@ -295,9 +295,10 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `UnrepresentableKey` in a key; a lookup leaves such a numeric out of its index, a filter beside it. An entry is sized as PostgreSQL could lay it out in any order of its
   columns: from its data offset, each datum at its widest alignment padding and its longest, the whole MAXALIGNed, so
   a key, the UNIQUE a reference lands on and the reference agree whatever order each lists the columns in.
-- **Exported bounds.** `messageMaxBytes`, PostgreSQL's longest message (1,073,741,822 bytes), `maxStringLength`, V8's
-  longest string (536,870,888 UTF-16 code units), `byteaMaxLength` (1,073,741,819 bytes) and `flightMaxBytes`, the most
-  one write over TLS carries (1,908,342,784 bytes), refuse a call before it is sent; `regexTextMaxBytes`, the longest
+- **Exported bounds.** `messageMaxBytes`, PostgreSQL's longest message (1,073,741,822 bytes), `byteaMaxLength`
+  (1,073,741,819 bytes) and `flightMaxBytes`, the most one write over TLS carries (1,908,342,784 bytes), refuse a call
+  before it is sent; `maxStringLength`, V8's longest string (536,870,888 UTF-16 code units), bounds every text grizzle
+  generates; `regexTextMaxBytes`, the longest
   text PostgreSQL's regex engine reads (268,435,454 UTF-8 bytes), is the byte bound a text a query matches by a pattern
   must keep. Each is a number, its owner, unit, scope and evidence in its JSDoc, the source that states it or the limits
   it derives from. Code that

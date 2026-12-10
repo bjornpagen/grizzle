@@ -65,8 +65,10 @@ const familyWidth = {
 	readonly [F in NetFamily]: { readonly bits: number; readonly bytes: number }
 }
 
-/** PostgreSQL's code of a family, PGSQL_AF_INET and PGSQL_AF_INET6, which network_cmp subtracts. */
-const familyCode = { ipv4: 2, ipv6: 3 } as const satisfies { readonly [F in NetFamily]: number }
+/** PostgreSQL's code of a family, PGSQL_AF_INET and PGSQL_AF_INET6, which network_cmp subtracts and network_send writes. */
+export const netFamilyCode = { ipv4: 2, ipv6: 3 } as const satisfies {
+	readonly [F in NetFamily]: number
+}
 
 /** The value of a text the port refuses: inet_in's and cidr_in's "invalid input syntax" (ENOENT or EMSGSIZE). */
 const refused = undefined
@@ -666,7 +668,7 @@ export const compareNet = (a: NetValue, b: NetValue): -1 | 0 | 1 => {
 			? bitncmp(a.address, b.address, Math.min(a.bits, b.bits)) ||
 				a.bits - b.bits ||
 				bitncmp(a.address, b.address, familyWidth[a.family].bits)
-			: familyCode[a.family] - familyCode[b.family]
+			: netFamilyCode[a.family] - netFamilyCode[b.family]
 	return order < 0 ? -1 : order > 0 ? 1 : 0
 }
 

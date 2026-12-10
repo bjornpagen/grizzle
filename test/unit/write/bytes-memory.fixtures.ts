@@ -4,7 +4,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { byteaElementBytes, byteaHeaderBytes } from "#compiler/codec/bytea.ts"
+import { arrayElementBytes, arrayHeaderBytes } from "#compiler/codec/binary.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -46,7 +46,7 @@ export type Feature = "a member refused from its lengths" | "a member bound" | "
 /** The bytes the member's write statement carries at least: its fixed fields, its placeholders, its binary arrays. */
 export const carried = (d: Drawn): number => {
 	const { frame } = transport
-	const array = byteaHeaderBytes(d.facts) + d.facts * byteaElementBytes(valueLength)
+	const array = arrayHeaderBytes(d.facts) + d.facts * arrayElementBytes(valueLength)
 	return frame.statement + (d.columns + 1) * frame.parameter + d.columns * array
 }
 

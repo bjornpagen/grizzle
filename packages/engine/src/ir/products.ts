@@ -17,6 +17,7 @@ import {
 } from "#compiler/core/ids.ts"
 import { formatLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Direction } from "#compiler/core/order.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { type TextsId, textsId } from "#compiler/core/text.ts"
 import type { Param, ParamBinary, ParamText } from "#compiler/core/wire.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
@@ -77,22 +78,13 @@ export interface NormalFacts {
 }
 
 /**
- * A relation input's arrays as its placeholders in one statement carry them, in placeholder order: one text-format
- * array literal per column of the statement's reading of it, or, for an input of no column, its count of facts
- * (codec/recordset.ts arrayTexts).
- */
-export type ArrayTexts = ReadonlyArray<ParamText>
-
-/**
  * A relation input's column whose array no placeholder can carry, so the input is refused before any SQL is sent, which
- * the shell raises as InputTooLarge: a text array literal longer than the longest string the host builds, `limit`
- * UTF-16 code units (maxStringLength), or a bytes or text column's binary array longer than the longest
- * message PostgreSQL reads, `limit` bytes (messageMaxBytes; codec/bytea.ts). `input` names the relation
- * parameter or the written relation, `column` its field.
+ * the shell raises as InputTooLarge: its array in the array binary format (codec/binary.ts) longer than the longest
+ * message PostgreSQL reads, `limit` bytes (messageMaxBytes). `input` names the relation parameter or the written
+ * relation, `column` its field.
  */
 export interface LiteralBound {
 	readonly _tag: "LiteralBound"
-	readonly form: "text" | "binary"
 	readonly input: string
 	readonly column: string
 	readonly limit: number
@@ -124,7 +116,7 @@ export type KeyNormalized = KeyedFacts & { readonly [keyNormalizedBrand]: true }
 
 /**
  * A member slot's normal facts with the binary array of each of its bytes columns, by field, each written once for the
- * whole write from its facts' values (codec/bytea.ts byteaArray) and carried by every placeholder of that column
+ * whole write from its facts' values (codec/binary.ts binaryArray) and carried by every placeholder of that column
  * (codec/recordset.ts memberArray), so a value is copied once however many statements read its member.
  */
 export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, ParamBinary> }
@@ -137,20 +129,13 @@ export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, Pa
 type ArrayEncoder<F extends NormalFacts> = (
 	facts: F,
 	part: number
-) => Result.Result<Param, LiteralBound>
+) => Result.Result<Param, LiteralBound | EncodingFailure>
 
 /** MemberEncoder: a member slot's key-normalized facts to one of its arrays. */
 export type MemberEncoder = ArrayEncoder<KeyNormalized>
 
 /** RelationEncoder: a relation parameter's input, normalized once per execution, to one of its arrays. */
 export type RelationEncoder = ArrayEncoder<NormalFacts>
-/** RelationParamEncoder: a relation-valued input to its deduplicated arrays and its distinct fact count. */
-export type RelationParamEncoder = (
-	facts: Iterable<unknown>
-) => Result.Result<
-	{ readonly arrays: ArrayTexts; readonly count: number },
-	EncodingFailure | LiteralBound
->
 
 /**
  * The compiler's products.
@@ -337,7 +322,7 @@ export const inputId = (input: InputKey): ParamId => {
  * (adapter/page/execute.ts), a size and an offset as the decimal digits of a bigint, `$n::bigint`, and a boundary as the
  * text its anchor's key value encodes to.
  *
- * A relation input's placeholders in one statement, one per array (ArrayTexts), each carry an encoder over the columns
+ * A relation input's placeholders in one statement, one per array, each carry an encoder over the columns
  * they share and their `part`, the position of their array among the input's arrays: a binder writes each
  * placeholder's array by its own encoder at its part (runtime/write/bind.ts), the input's facts encoded once in all.
  * A write statement's admission's placeholder (lower/conservative/types.ts AdmissionParamSlot) is the declared
@@ -387,6 +372,8 @@ export type WriteSlot = Exclude<ParamSlot, { readonly kind: "page" }>
 export interface StatementSpec<S = ParamSlot> {
 	/** The emitted text; placeholder $n is paramSlots[n - 1]. */
 	readonly sql: EmittedText
+	/** The type of each of its placeholders, in number order (sql/print.ts PrintedStatement). */
+	readonly types: PlaceholderTypes
 	/**
 	 * The plan `sql` was bound with (sql/bind.ts): every stored read it makes and how it is reached, each index it
 	 * reads through still a request, which the installation resolves once it plans its indexes and prints as the

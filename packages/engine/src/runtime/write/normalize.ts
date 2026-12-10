@@ -1,7 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { byteaArray } from "#compiler/codec/bytea.ts"
+import { binaryArray, bytesSend } from "#compiler/codec/binary.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import {
 	normalFacts,
@@ -88,7 +88,7 @@ const keyNormalized = nominal<KeyedFacts, KeyNormalized>()
 
 /**
  * A slot's normal facts with the binary array of each of its bytes columns (ir/products.ts KeyedFacts), each written
- * once from its facts' values, in their canonical order (codec/bytea.ts byteaArray): the one copy the write makes of
+ * once from its facts' values, in their canonical order (codec/binary.ts binaryArray, bytesSend): the one copy the write makes of
  * a member's bytes, which every placeholder of the column carries. An array no message carries is its LiteralBound,
  * and a value its caller changed since admission its EncodingFailure, before any SQL is sent.
  */
@@ -102,7 +102,8 @@ const keyedFacts = (
 		if (field.type.carrier !== "bytes") {
 			continue
 		}
-		const array = byteaArray(
+		const array = binaryArray(
+			bytesSend,
 			relation,
 			field.name,
 			normal.facts.map((fact) => admitted({ carrier: "bytes" }, fact[field.name]))

@@ -3,7 +3,7 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { type AdmittedQuery, admitQuery } from "#compiler/check/index.ts"
 import {
-	type NormalizedRelation,
+	type AdmittedRelation,
 	parameterNormalizer,
 	positionalColumns
 } from "#compiler/codec/recordset.ts"
@@ -52,7 +52,7 @@ import {
 	type ParamSource,
 	unserved
 } from "#compiler/physical/install/plan.ts"
-import { paramInputText, textOfParam } from "#test/support/wire.ts"
+import { paramInputText } from "#test/support/wire.ts"
 
 import {
 	compileQuery,
@@ -104,7 +104,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { FrontendOptions } from "#compiler/write/frontend/compile.ts"
 import type { CompileWriteOptions, LockPlan } from "#compiler/write/program/compile.ts"
-import { readArrayLiteral } from "#test/support/arrays.ts"
+import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type OracleTemplate, withConservative } from "#test/support/conservative.ts"
 import { checkedLowering, templateLowering } from "#test/support/oracle/verify/index.ts"
@@ -654,9 +654,9 @@ export const paramValues = (
 	params: Readonly<Record<string, unknown>>,
 	declared: TemplateDeclarations
 ): ReadonlyArray<string | Param> => {
-	const normalized = new Map<ParamId, NormalizedRelation>()
+	const normalized = new Map<ParamId, AdmittedRelation>()
 	/** The relation parameter `param`'s input, normalized the first time a placeholder asks for it. */
-	const relationInput = (param: ParamId): NormalizedRelation => {
+	const relationInput = (param: ParamId): AdmittedRelation => {
 		const known = normalized.get(param)
 		if (known !== undefined) {
 			return known
@@ -695,9 +695,7 @@ export const paramValues = (
 			case "relation": {
 				const encoded = slot.encode(relationInput(slot.param), slot.part)
 				if (!encoded.ok) {
-					throw new Error(
-						`encode ${slot.param}: column ${encoded.error.column} past ${encoded.error.limit}`
-					)
+					throw new Error(`encode ${slot.param}: ${encoded.error._tag}`)
 				}
 				return encoded.value
 			}
@@ -807,18 +805,8 @@ export const nestedRowsColumn = (
 		)
 		if (Option.isSome(at)) {
 			const [execution] = succeeded(chunks(inForce(bindFrame)))
-			return Arr.map(
-				readArrayLiteral(
-					textOfParam(
-						defined(execution?.params[at.value], `column ${part} of ${relation}'s nested rows`)
-					)
-				),
-				(item) => {
-					if (item === null) {
-						throw new Error(`a NULL among ${relation}'s nested rows`)
-					}
-					return item
-				}
+			return paramArrayTexts(
+				defined(execution?.params[at.value], `column ${part} of ${relation}'s nested rows`)
 			)
 		}
 	}

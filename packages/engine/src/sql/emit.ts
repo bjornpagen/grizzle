@@ -8,6 +8,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
 import type {
 	EmittedSql,
@@ -30,7 +31,7 @@ import {
 import type { CatalogStatement } from "#compiler/sql/catalog.ts"
 import { ungrantedColumns } from "#compiler/sql/grants.ts"
 import type { AdviceScope, NameMap } from "#compiler/sql/naming.ts"
-import { printCatalogStatement, printCommands, printStatement } from "#compiler/sql/print.ts"
+import { printCatalogStatement, printCommands, printedStatement } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
 const emitted = nominal<string, EmittedText>()
@@ -130,13 +131,17 @@ const printedOf = <S extends SqlStatement>(
 	bound: BoundStatement<S> | CostChosen<S>,
 	nameMap: NameMap,
 	source: SqlStatement
-): EmittedSql<S> => ({
-	text: emitted(printStatement(bound.statement)),
-	plan: bound.plan,
-	nameMap,
-	source,
-	bound: bound.statement
-})
+): EmittedSql<S> => {
+	const printed = printedStatement(bound.statement)
+	return {
+		text: emitted(printed.text),
+		types: printed.types,
+		plan: bound.plan,
+		nameMap,
+		source,
+		bound: bound.statement
+	}
+}
 
 /**
  * A query bound under `binding` (`emitText`), its bound form a query, which a caller that cuts the statement after its
@@ -179,7 +184,16 @@ export const unprintedText: TextOf<UnprintedSql> = (_statement, nameMap) => ({ n
  * block the shell sends.
  */
 export const emitCatalog = (statement: CatalogStatement): EmittedText =>
-	emitted(printCatalogStatement(statement))
+	printedCatalog(statement).text
+
+/** A catalog statement's text (emitCatalog) and its placeholders' types (sql/print.ts PrintedStatement), which a
+ * statement prepared of it carries (core/prepared.ts). */
+export const printedCatalog = (
+	statement: CatalogStatement
+): { readonly text: EmittedText; readonly types: PlaceholderTypes } => {
+	const printed = printCatalogStatement(statement)
+	return { text: emitted(printed.text), types: printed.types }
+}
 
 /**
  * An emitted statement's text with its variables filled by `fill` (deploy/render/variables.ts resolveVariables), or

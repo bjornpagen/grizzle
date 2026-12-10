@@ -9,13 +9,6 @@
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamText } from "#compiler/core/wire.ts"
-import type { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 
 /** A member by its relation's primary key: each key field's text, in key order. */
 export type MemberKey = NonEmptyReadonlyArray<ParamText>
-
-/**
- * One column of a row as the transport carries it: its parameter text, or a bytes column's admitted value, which travels
- * in its column's binary bytea[] (codec/bytea.ts), since no text carries a bytes value at its own size.
- */
-export type MemberCell = ParamText | AdmittedBytes

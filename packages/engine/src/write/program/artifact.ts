@@ -192,7 +192,7 @@ export type PlacedStatement =
 
 /** A statement's spec but its text and the plan it was bound with, which binding its AST makes as its flight
  * settles. */
-export type UnboundSpec = Omit<StatementSpec<WriteParamSlot>, "sql" | "plan">
+export type UnboundSpec = Omit<StatementSpec<WriteParamSlot>, "sql" | "types" | "plan">
 
 /** A rewrite of a statement's AST that keeps its kind: a query stays one. */
 export interface AstRewrite {
@@ -247,7 +247,12 @@ const settledStatement = (p: PlacedStatement, binding: Emitting): ArtifactStatem
 			return Object.freeze({
 				kind: "whole",
 				step: p.step,
-				spec: Object.freeze({ ...p.spec, sql: emitted.text, plan: emitted.plan }),
+				spec: Object.freeze({
+					...p.spec,
+					sql: emitted.text,
+					types: emitted.types,
+					plan: emitted.plan
+				}),
 				ast: p.ast,
 				bound: emitted.bound
 			})
@@ -257,7 +262,12 @@ const settledStatement = (p: PlacedStatement, binding: Emitting): ArtifactStatem
 			return Object.freeze({
 				kind: "parted",
 				step: p.step,
-				spec: Object.freeze({ ...p.spec, sql: emitted.text, plan: emitted.plan }),
+				spec: Object.freeze({
+					...p.spec,
+					sql: emitted.text,
+					types: emitted.types,
+					plan: emitted.plan
+				}),
 				ast: p.ast,
 				units: p.units,
 				bound: emitted.bound

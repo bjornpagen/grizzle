@@ -525,12 +525,12 @@ const cutTexts = (
 	const numbers = new Set<number>()
 	const cut = texts.map((text): CutText => ({
 		head: text.head,
-		holes: text.placeholders.map(({ number, after }) => {
+		holes: text.placeholders.map(({ number, type, after }) => {
 			if (number <= from) {
 				defect(`a placeholder $${number} of a single statement's unit after $${from}`)
 			}
 			numbers.add(number)
-			return { hole: number - from - 1, after }
+			return { hole: number - from - 1, type, after }
 		})
 	}))
 	const count = maxOf([...numbers], from) - from

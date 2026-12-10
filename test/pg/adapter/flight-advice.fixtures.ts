@@ -122,7 +122,10 @@ export const runTiming = (x: TimingCase) =>
 		})
 		const sealed = yield* Effect.orDie(sealSession(tapped.session, raw))
 		const prologue = prologueIn(raw)
-		const read = prepared(testSql(`SELECT "r1"."v" FROM ${table} AS "r1" WHERE "r1"."k" = $1`))
+		const read = prepared({
+			text: testSql(`SELECT "r1"."v" FROM ${table} AS "r1" WHERE "r1"."k" = $1`),
+			types: ["pg_catalog.int8"]
+		})
 		const first = yield* Effect.result(
 			runFramed(
 				sealed,

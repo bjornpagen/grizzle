@@ -329,7 +329,7 @@ export const carrierOf = (names: PhysicalNames, type: ScalarType): WriteCarrier 
 /**
  * The rows a case sends, each value's text with its ordinal, as one JSON text: its codec's parameter text
  * (codec/scalar.ts ScalarCodec `encode`), and a bytes value's byteain hex text, which no parameter carries since its
- * arrays travel in binary (codec/bytea.ts).
+ * arrays travel in binary (codec/binary.ts).
  */
 const rowsText = (type: ScalarType, values: ReadonlyArray<unknown>) => {
 	const codec = scalarCodec(type, kindCodes)

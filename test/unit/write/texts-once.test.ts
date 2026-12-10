@@ -192,8 +192,8 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 			},
 			{
 				file: "packages/engine/src/runtime/write/nesting.ts",
-				original: "\t\tconst text = textAt(values, texts, c.at, c.spec)\n",
-				replacement: "\t\tconst text = textAt(values, [], c.at, c.spec)\n",
+				original: "\t\tidentity.push(textAt(values, texts, c.at, c.spec))",
+				replacement: "\t\tidentity.push(textAt(values, [], c.at, c.spec))",
 				why: "A nested row works each of its cells' texts out again from its value, beside the text its walk carried."
 			},
 			{

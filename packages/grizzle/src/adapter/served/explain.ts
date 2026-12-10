@@ -27,13 +27,15 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
-import type { OutputRows, Param } from "#compiler/plan/common.ts"
+import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	type Advice,
 	deallocated,
 	estimatedOf,
 	executedOf,
 	type ExplainText,
+	heldOf,
+	type PlaceholderTypes,
 	preparedOf
 } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
@@ -43,9 +45,10 @@ import type { ServedTables } from "#compiler/plan/serve.ts"
  * it, its generic plan under the call's advice, decoded into a typed plan whose nodes name what they read by the login's
  * served file (explain/plan.ts), in one transaction of the Db's role that is rolled back.
  *
- * Each explained statement is sent as three (runtime/explain.ts): its served text prepared in the transaction, the
- * EXPLAIN of its EXECUTE with the call's values as literals, estimate-only or under ANALYZE, which PostgreSQL plans as
- * the served statement's generic plan, and the prepared statement deallocated; the explain is reported under the served
+ * Each explained statement is sent as four (runtime/explain.ts): its served text prepared in the transaction, the call's
+ * values bound as the served statement binds them, each as its placeholder's type, and held in the transaction (heldOf),
+ * the EXPLAIN of its EXECUTE over the values held, estimate-only or under ANALYZE, which PostgreSQL plans as the served
+ * statement's generic plan, and the prepared statement deallocated; the explain is reported under the served
  * statement's name. A session keeps a prepared statement past a rollback, so an explain whose flight fails retires its
  * session, which may hold one. A carrier's fill, which has no plan of its own, runs as the application runs it, so every
  * statement after it plans against the carrier. A statement planned and never run records nothing a later one reads of
@@ -73,7 +76,7 @@ interface Planned {
  * (`analyze`), each answer decoded under the served statement's name.
  */
 interface Mode<P> {
-	readonly explain: (params: ReadonlyArray<Param>) => ExplainText
+	readonly explain: (types: PlaceholderTypes) => ExplainText
 	readonly decode: (
 		statement: string,
 		rows: OutputRows,
@@ -109,17 +112,18 @@ const recordedNothing = (program: FlightWrite): ReadonlyArray<Explained> => {
 }
 
 /**
- * The served statement `served`'s generic plan explained by `mode` with its values, under its name: prepared,
- * explained, deallocated (see the header), the planned one second.
+ * The served statement `served`'s generic plan explained by `mode` with its values, under its name: prepared, its
+ * values held, explained, deallocated (see the header), the planned one third.
  */
 const explainedBy = (
 	mode: Mode<unknown>,
 	served: PreparedStatement
-): readonly [Explained, Planned, Explained] => [
+): readonly [Explained, Explained, Planned, Explained] => [
 	{ kind: "run", statement: oneShotStatement(preparedOf(served.text.sql), []) },
+	{ kind: "run", statement: oneShotStatement(heldOf(served.text.types), served.params) },
 	{
 		kind: "planned",
-		statement: oneShotStatement(mode.explain(served.params), []),
+		statement: oneShotStatement(mode.explain(served.text.types), []),
 		name: served.text.name
 	},
 	{ kind: "run", statement: oneShotStatement(deallocated, []) }
@@ -196,7 +200,7 @@ const explainReadBy =
 					readFrame,
 					call.advice,
 					() => Result.succeed(flight),
-					(_, outcomes) => decodedAt(mode, installed, flight[1], 1, outcomes)
+					(_, outcomes) => decodedAt(mode, installed, flight[2], 2, outcomes)
 				)
 			})
 		)

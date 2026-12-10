@@ -130,8 +130,8 @@ export const aLibraryFunctionIsNamedByItsPrintedDefinitionSoATwinThatPrintsAlike
 				},
 				{
 					file: "packages/engine/src/sql/print.ts",
-					original: '\t\t\treturn constantLines(definition.constant).map(spelledText).join("\\n")',
-					replacement: '\t\t\treturn constantLines(definition.constant).slice(0, 2).join("\\n")',
+					original: "\t\t\treturn constantLines(definition.constant)\n",
+					replacement: "\t\t\treturn constantLines(definition.constant).slice(0, 2)\n",
 					why: "A constant is named by its signature and clauses alone, so a body that prints otherwise names the same function."
 				}
 			]

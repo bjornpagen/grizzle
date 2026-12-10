@@ -30,11 +30,10 @@ import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { isValueFault } from "#compiler/scalar/values/fault.ts"
 import { canonicalText, parseValue } from "#compiler/scalar/values/identity.ts"
-import { readArrayLiteral } from "#test/support/arrays.ts"
+import { paramArrayTexts } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { carriers, type Feature, forgedCases, pairOf, pairs } from "#test/support/forged.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
-import { textOfParam } from "#test/support/wire.ts"
 
 /** A forged carrier instance is refused, or admitted as the PostgreSQL value it holds, so one value is one fact whatever its caller writes later. Its budget is its suite's before it was a property (test/unit/values/forged.test.ts at 4ca3036a): 1500 runs and 3000 steered cases. */
 export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHoldsSoOneValueIsOneFactWhateverItsCallerWritesLater =
@@ -97,9 +96,9 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 					)
 					assert.equal(normal.count, distinct.size, "one fact per PostgreSQL value")
 					assert.deepEqual<ReadonlySet<string>>(
-						new Set(Arr.flatten(normal.rows)),
+						new Set(paramArrayTexts(succeeded(normalArray(relation)(normal, 0)))),
 						distinct,
-						"every row carries its value's PostgreSQL text"
+						"every element carries its value's PostgreSQL text"
 					)
 					const buffers = Arr.filter(
 						Arr.map(admitted, (a) => a.input),
@@ -113,8 +112,8 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 					for (const buffer of buffers) {
 						buffer.fill(7)
 					}
-					assert.deepEqual<ReadonlySet<string | null>>(
-						new Set(readArrayLiteral(textOfParam(succeeded(normalArray(relation)(normal, 0))))),
+					assert.deepEqual<ReadonlySet<string>>(
+						new Set(paramArrayTexts(succeeded(normalArray(relation)(normal, 0)))),
 						distinct,
 						"the array the facts travel as carries the admitted values"
 					)

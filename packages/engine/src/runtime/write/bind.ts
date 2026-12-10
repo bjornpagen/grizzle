@@ -11,8 +11,9 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
+import { columnSend } from "#compiler/codec/binary.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
-import type { NormalizedRelation } from "#compiler/codec/recordset.ts"
+import type { AdmittedRelation } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -49,7 +50,6 @@ import {
 	textsWithout,
 	textAt
 } from "#compiler/runtime/write/cells.ts"
-import type { MemberCell } from "#compiler/runtime/write/draw.ts"
 import {
 	type Execution,
 	type ExecutionPart,
@@ -306,7 +306,7 @@ type InsertedKey =
  * normal facts, the rows its statements send, and each counted family's fresh members.
  */
 interface HostRows extends BoundRows {
-	readonly relationInputs: ReadonlyMap<ParamId, NormalizedRelation>
+	readonly relationInputs: ReadonlyMap<ParamId, AdmittedRelation>
 	readonly factsOf: (slot: ParamId) => NormalizedSlot
 	readonly sentRows: WriteRows
 	readonly freshMembersOf: (stratum: StratumAt, family: FamilyKey) => ReadonlyArray<CellRow>
@@ -368,7 +368,7 @@ const hostRows = (
 	const { binding, prepared, codes } = host
 	/** Each relation parameter's input, normalized once for the application: the one set its count and every statement
 	 * that binds it read. */
-	const relationInputs = new Map<ParamId, NormalizedRelation>()
+	const relationInputs = new Map<ParamId, AdmittedRelation>()
 	/** Each scalar parameter by its id, which a computed field's term reads (`computedValues`). */
 	const scalars = new Map<ParamId, Extract<AdmittedParam, { readonly kind: "scalar" }>>()
 	const paramValue = (name: string): unknown => inputs.params[name]
@@ -885,8 +885,8 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 				const cellsOf = cellsReader(codes, prepared.columns(relation), layout)
 				return {
 					relation,
-					types: [...layout.key, ...layout.columns].map((c) => c.type),
-					rows: freshMembersOf(stratum, rows.family).map((m) => cellsOf(m.values, m.texts))
+					sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
+					rows: freshMembersOf(stratum, rows.family).map((m) => cellsOf(m.values))
 				}
 			}
 		}
@@ -901,7 +901,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		const layout = sentLayout(nestedAt(binding, stratum, relation))
 		return {
 			relation,
-			types: [...layout.key, ...layout.columns].map((c) => c.type),
+			sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
 			rows: nestedRows(stratum, relation).map((row) => row.cells)
 		}
 	}
@@ -1216,10 +1216,7 @@ const freshOwners = (
 	fresh: ReadonlyArray<FreshStratum>,
 	normal: WriteRows,
 	puts: ReadonlySet<ParamId>,
-	cellsOf: (
-		stratum: StratumAt,
-		relation: StoredRelationName
-	) => (values: Cells, texts: Texts) => ReadonlyArray<MemberCell>
+	cellsOf: (stratum: StratumAt, relation: StoredRelationName) => (values: Cells) => Cells
 ): Result.Result<FreshCounts, EncodingFailure> => {
 	const slotsOut = new Map<ParamId, NormalizedSlot>()
 	const nestedOut = new Map<StratumAt, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
@@ -1427,7 +1424,7 @@ const freshOwners = (
 						: Result.map(filledRow(row, nested.position, inputs), (filled) => {
 								keepMembers(filled, inputs)
 								const { values: drawn, texts } = filled
-								return { ...row, values: drawn, texts, cells: ownerCells(drawn, texts) }
+								return { ...row, values: drawn, texts, cells: ownerCells(drawn) }
 							})
 				})
 				if (nestedFilled.ok) {

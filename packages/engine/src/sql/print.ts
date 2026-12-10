@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	isNonEmpty,
@@ -23,6 +23,7 @@ import {
 } from "#compiler/core/lines.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import {
@@ -194,55 +195,109 @@ export const statementMaxParams = 2 ** 16 - 1
 const sqlUnit = "  "
 
 /**
- * A placeholder as the printer writes it, `$n` before any text leaves it: its number between two NULs, a mark no other
- * printed text holds, since no identifier and no text value holds NUL (core/text.ts). Every text the printer gives spells
- * each mark `$n` (`spelledText`, SpelledLines), and a single statement's units are cut at them (`printCut`), so no printed
- * text is read again for its placeholders.
+ * A placeholder as the printer writes it, `$n::type` before any text leaves it: its number and the printed type its
+ * use casts it to, each between NULs, a mark no other printed text holds, since no identifier and no text value holds
+ * NUL (core/text.ts). Every text the printer gives spells each mark `$n::type` (`spelledText`, SpelledLines), and a
+ * single statement's units are cut at them (`printCut`), so no printed text is read again for its placeholders, and the
+ * type each placeholder's first use casts it to, which PostgreSQL takes as the parameter's type as it parses the
+ * statement (parse_param.c variable_coerce_param_hook), is recorded where it is spelled (SpelledTypes).
  */
-const placeholder = (number: number): string => `\u0000${number}\u0000`
+const placeholder = (number: number, type: string): string => `\u0000${number}\u0000${type}\u0000`
 
-/** `text` with each placeholder's mark spelled `$n`, as PostgreSQL reads a placeholder: its text cut at the marks
- * (`cutAt`) and joined again, each placeholder `$` and its number. */
-const spelledText = (text: string): string => {
+/**
+ * The type of each placeholder of a printed statement, by its number: the printed type its first use in the text casts
+ * it to, the parameter's type as PostgreSQL parses the statement. Each mark spelled records its own, a later use of a
+ * placeholder another cast (a domain's array, then the column's) keeping the first.
+ */
+class SpelledTypes {
+	readonly #types = new Map<number, string>()
+
+	spelled(number: number, type: string): void {
+		this.#types.getOrInsert(number, type)
+	}
+
+	/** How many placeholders were spelled. */
+	get count(): number {
+		return this.#types.size
+	}
+
+	/** The types of placeholders 1 to `count`, in number order: every one of them spelled, as a printed statement's are. */
+	inOrder(count: number): PlaceholderTypes {
+		return Object.freeze(
+			Array.from({ length: count }, (_, i) =>
+				defined(this.#types.get(i + 1), `placeholder $${i + 1} of a printed statement is spelled`)
+			)
+		)
+	}
+}
+
+/** `text` with each placeholder's mark spelled `$n::type`, as PostgreSQL reads a placeholder (`cutAt`), each mark's
+ * type recorded in `types`. */
+const spelledText = (text: string, spelled: SpelledTypes): string => {
 	if (!text.includes("\u0000")) {
 		return text
 	}
 	const cut = cutAt(text)
-	return cut.placeholders.reduce((out, p) => `${out}$${p.number}${p.after}`, cut.head)
-}
-
-/** Lines into `out`, each with its placeholders spelled (`spelledText`). */
-class SpelledLines implements Lines {
-	readonly #out: Lines
-
-	constructor(out: Lines) {
-		this.#out = out
-	}
-
-	line(text: string): void {
-		this.#out.line(spelledText(text))
-	}
-
-	nested(): Lines {
-		return new SpelledLines(this.#out.nested())
-	}
+	return cut.placeholders.reduce((out, p) => {
+		spelled.spelled(p.number, p.type)
+		return `${out}$${p.number}::${p.type}${p.after}`
+	}, cut.head)
 }
 
 /**
- * A printed text cut at its placeholders: `head`, then for each placeholder in the order it is printed its number and
- * the text after it, up to the next.
+ * Lines into `out`, each with its placeholders spelled (`spelledText`), their types recorded in `types`. A view of
+ * lines that spell already is that view (`spelledLines`), so a text is spelled once, where its outermost view records it.
+ */
+class SpelledLines implements Lines {
+	readonly #out: Lines
+	readonly #types: SpelledTypes
+
+	constructor(out: Lines, spelled: SpelledTypes) {
+		this.#out = out
+		this.#types = spelled
+	}
+
+	line(text: string): void {
+		this.#out.line(spelledText(text, this.#types))
+	}
+
+	nested(): Lines {
+		return new SpelledLines(this.#out.nested(), this.#types)
+	}
+}
+
+/** `out` spelling its placeholders: itself where it spells already, else a view that spells into it, its types kept by
+ * no one. */
+const spelledLines = (out: Lines): Lines =>
+	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes())
+
+/**
+ * A printed text cut at its placeholders: `head`, then for each placeholder in the order it is printed its number, the
+ * type it is cast to there and the text after the cast, up to the next.
  */
 export interface CutPrint {
 	readonly head: string
-	readonly placeholders: ReadonlyArray<{ readonly number: number; readonly after: string }>
+	readonly placeholders: ReadonlyArray<{
+		readonly number: number
+		readonly type: string
+		readonly after: string
+	}>
 }
 
 /** `text`, its placeholders marked (`placeholder`), cut at each. */
 const cutAt = (text: string): CutPrint => {
 	const [head = "", ...rest] = text.split("\u0000")
-	const placeholders: Array<{ readonly number: number; readonly after: string }> = []
-	for (let i = 0; i + 1 < rest.length; i += 2) {
-		placeholders.push({ number: Number(rest[i]), after: rest[i + 1] ?? "" })
+	const placeholders: Array<{
+		readonly number: number
+		readonly type: string
+		readonly after: string
+	}> = []
+	for (let i = 0; i + 2 < rest.length; i += 3) {
+		placeholders.push({
+			number: Number(rest[i]),
+			type: defined(rest[i + 1], "a placeholder's type"),
+			after: rest[i + 2] ?? ""
+		})
 	}
 	return { head, placeholders }
 }
@@ -965,7 +1020,7 @@ const expr = (e: Expr): Printed => {
 		case "returning":
 			return printedOf(`${e.side}.${quoteIdent(e.column)}`, "atom")
 		case "param":
-			return printedOf(`${placeholder(e.slot.number)}::${printType(e.type)}`, "cast")
+			return printedOf(placeholder(e.slot.number, printType(e.type)), "cast")
 		case "clock":
 			return printedOf(`(${clockReading(e.instant, e.unit)})::${printType(e.type)}`, "cast")
 		case "literal":
@@ -1111,7 +1166,7 @@ const printWhens = (
 	whens.map((branch) => `WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
 
 /** An expression's text, as PostgreSQL reads it. */
-export const printExpr = (e: Expr): string => spelledText(exprText(e))
+export const printExpr = (e: Expr): string => spelledText(exprText(e), new SpelledTypes())
 
 /** A table's CHECK, `CHECK ((<predicate>) IS TRUE)`: a row its predicate leaves false or unknown is refused. */
 const printCheck = (predicate: Expr): string => `CHECK ((${exprText(predicate)}) IS TRUE)`
@@ -1193,8 +1248,8 @@ const arrayOf = (type: TypeRef): string => (type.array ? printType(type) : `${pr
 const printArrayColumn = ({ definition, array, check }: ArrayColumn): string =>
 	printUnnested(
 		check.kind === "domain"
-			? `${placeholder(array.number)}::${arrayOf(check.domain)}::${arrayOf(definition.type)}`
-			: `${placeholder(array.number)}::${arrayOf(definition.type)}`,
+			? `${placeholder(array.number, arrayOf(check.domain))}::${arrayOf(definition.type)}`
+			: placeholder(array.number, arrayOf(definition.type)),
 		definition
 	)
 
@@ -1238,7 +1293,7 @@ const printUnnested = (elements: string, definition: ColumnDefinition): string =
 const printArrays = (source: ArraysSource, alias: string): string => {
 	switch (source.kind) {
 		case "count":
-			return `${inCatalog("generate_series")}(1${castTo("bigint")}, ${placeholder(source.count.number)}${castTo("bigint")}) AS ${quoteIdent(alias)}`
+			return `${inCatalog("generate_series")}(1${castTo("bigint")}, ${placeholder(source.count.number, printCatalogType("bigint"))}) AS ${quoteIdent(alias)}`
 		case "columns": {
 			const columns = source.columns.map(printArrayColumn)
 			const [first] = source.columns
@@ -1246,7 +1301,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 				source.ordinal === undefined
 					? []
 					: [
-							`${inCatalog("generate_subscripts")}(${placeholder(first.array.number)}::${arrayOf(first.definition.type)}, 1) AS ${quoteIdent(source.ordinal)}`
+							`${inCatalog("generate_subscripts")}(${placeholder(first.array.number, arrayOf(first.definition.type))}, 1) AS ${quoteIdent(source.ordinal)}`
 						]
 			return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 		}
@@ -2286,7 +2341,8 @@ const performLine = (out: Lines, query: SelectCore): void =>
  * RETURN QUERY's query; a PERFORM's, the SELECT its keyword replaces (pl_exec.c exec_stmt_perform); a probe's,
  * `SELECT 1 FROM (<query>) AS "found"`; and an expression's, `SELECT <expr>` (exec_eval_expr).
  */
-export const printPlannedQuery = (query: PlannedQuery): string => spelledText(plannedQuery(query))
+export const printPlannedQuery = (query: PlannedQuery): string =>
+	spelledText(plannedQuery(query), new SpelledTypes())
 
 /** A planned query (printPlannedQuery), its placeholders marked. */
 type PlannedQuery = Parameters<typeof plannedQuery>[0]
@@ -2470,7 +2526,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body).map(spelledText)
+	const lines = blockLines(form.body).map((line) => spelledText(line, new SpelledTypes()))
 	sourceLinesOf.set(form, lines)
 	return lines
 }
@@ -2558,16 +2614,19 @@ const constantLines = (definition: ConstantDefinition): NonEmptyReadonlyArray<st
 export const printDefinition = (definition: NamedDefinition): string => {
 	switch (definition.kind) {
 		case "constant":
-			return constantLines(definition.constant).map(spelledText).join("\n")
+			return constantLines(definition.constant)
+				.map((line) => spelledText(line, new SpelledTypes()))
+				.join("\n")
 		case "domain": {
 			const { domain } = definition
 			const base = domainBaseText(domain)
 			return spelledText(
-				domain.check === undefined ? base : `${base} ${domainCheckText(domain.check)}`
+				domain.check === undefined ? base : `${base} ${domainCheckText(domain.check)}`,
+				new SpelledTypes()
 			)
 		}
 		case "rowType":
-			return spelledText(rowTypeText(definition.attributes))
+			return spelledText(rowTypeText(definition.attributes), new SpelledTypes())
 	}
 }
 
@@ -3187,7 +3246,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
  */
 export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> => {
 	const statement = printedOnce(given)
-	const command: Command = (out) => writeCommand(new SpelledLines(out), statement)
+	const command: Command = (out) => writeCommand(spelledLines(out), statement)
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
@@ -3316,7 +3375,7 @@ export const catalogExpr = (e: CatalogExpr): Printed => {
 		case "column":
 			return printedOf(`${quoteIdent(e.from)}.${quoteIdent(e.column)}`, "atom")
 		case "param":
-			return printedOf(`$${e.number}::${printCatalogCast(e.type)}`, "cast")
+			return printedOf(placeholder(e.number, printCatalogCast(e.type)), "cast")
 		case "literal":
 			return catalogLiteral(e.value, e.type)
 		case "cast":
@@ -3629,8 +3688,12 @@ const catalogTextLoc = SourceLoc("catalog statement text", [])
  * One catalog statement's text, without a terminator: what a driver sends (statementText). Its placeholders are the
  * catalog language's few, each written where its read is (sql/catalog.ts), so none is counted.
  */
-export const printCatalogStatement = (statement: CatalogStatement): string =>
-	statementText(catalogTextLoc, (out) => writeCatalogStatement(out, statement))
+export const printCatalogStatement = (statement: CatalogStatement): PrintedStatement =>
+	typedStatementText(
+		catalogTextLoc,
+		(out) => writeCatalogStatement(out, statement),
+		(spelled) => spelled.inOrder(spelled.count)
+	)
 
 /**
  * A PL/pgSQL block as a DO statement, dollar-quoted as a function body is, printed as every block is (sql/print-once.ts
@@ -3641,12 +3704,11 @@ export const printCatalogStatement = (statement: CatalogStatement): string =>
  */
 export const writeDoBlock = (out: Lines, block: PlBlock): void => {
 	assertBlockScoped([], block)
-	dollarQuoted(new SpelledLines(out), "DO", printedBlock(block))
+	dollarQuoted(spelledLines(out), "DO", printedBlock(block))
 }
 
 /** Lines commented out at the printer's indentation unit, written into `out`. */
-export const commented = (out: Lines): Lines =>
-	new CommentedLines(new SpelledLines(out), sqlUnit, "")
+export const commented = (out: Lines): Lines => new CommentedLines(spelledLines(out), sqlUnit, "")
 
 /** The lines `write` writes, the last ending in `;`: each command of a statement of several but its last (writeStatement). */
 const terminated = (out: Lines, write: (out: Lines) => void): void => {
@@ -3658,34 +3720,55 @@ const terminated = (out: Lines, write: (out: Lines) => void): void => {
 }
 
 /** The SQL text `write` writes, refused (ResourceBound, stringLength) past V8's longest string. */
-export const sqlText = (at: SourceLoc, write: (out: Lines) => void): string => {
-	return unwrap(textOf(maxStringLength, sqlUnit, at, (out) => write(new SpelledLines(out))))
-}
+export const sqlText = (at: SourceLoc, write: (out: Lines) => void): string =>
+	typedSqlText(at, write, new SpelledTypes())
+
+/** The SQL text `write` writes (sqlText), its placeholders' types recorded in `types`. */
+const typedSqlText = (at: SourceLoc, write: (out: Lines) => void, spelled: SpelledTypes): string =>
+	unwrap(textOf(maxStringLength, sqlUnit, at, (out) => write(new SpelledLines(out, spelled))))
 
 /**
  * The SQL text `write` writes, a file's, as its chunks (core/lines.ts chunkedTextOf), never joined into one string, so
  * no length bounds it: a drafted migration file (deploy/render/sql.ts renderFile), written a chunk at a time.
  */
 export const sqlChunks = (write: (out: Lines) => void): TextChunks =>
-	chunkedTextOf(sqlUnit, (out) => write(new SpelledLines(out)))
+	chunkedTextOf(sqlUnit, (out) => write(spelledLines(out)))
 
 /**
  * The text of one statement a driver sends, `write`'s (sqlText): refused (ResourceBound, statementBytes) when its UTF-8
  * bytes are more than PostgreSQL's longest message, messageMaxBytes, which no message holding it could fit.
  */
-export const statementText = (at: SourceLoc, write: (out: Lines) => void): string => {
-	const text = sqlText(at, write)
+export const statementText = (at: SourceLoc, write: (out: Lines) => void): string =>
+	typedStatementText(at, write, () => []).text
+
+/**
+ * A statement's text and the type of each of its placeholders in number order, as PostgreSQL parses the statement
+ * (SpelledTypes): what a driver sends, and what an explain binds its values as (runtime/explain.ts).
+ */
+export interface PrintedStatement {
+	readonly text: string
+	readonly types: PlaceholderTypes
+}
+
+/** The text of one statement a driver sends (statementText), and its placeholders' types as `typesOf` reads them. */
+const typedStatementText = (
+	at: SourceLoc,
+	write: (out: Lines) => void,
+	typesOf: (spelled: SpelledTypes) => PlaceholderTypes
+): PrintedStatement => {
+	const spelled = new SpelledTypes()
+	const text = typedSqlText(at, write, spelled)
 	const bytes = utf8Length(text)
 	if (bytes > messageMaxBytes) {
 		throw new Refusal(
 			resourceBound(at, { kind: "statementBytes", limit: messageMaxBytes, needed: bytes })
 		)
 	}
-	return text
+	return { text, types: typesOf(spelled) }
 }
 
-/** Refuses (ResourceBound, statementParams) a statement that binds more parameters than a Bind message counts. */
-const boundParams = (statement: SqlStatement): void => {
+/** A statement's parameters, refused (ResourceBound, statementParams) past those a Bind message counts. */
+const boundParams = (statement: SqlStatement): number => {
 	const params = statementParams(statement)
 	if (params > statementMaxParams) {
 		throw new Refusal(
@@ -3696,6 +3779,7 @@ const boundParams = (statement: SqlStatement): void => {
 			})
 		)
 	}
+	return params
 }
 
 /**
@@ -3703,9 +3787,16 @@ const boundParams = (statement: SqlStatement): void => {
  * terminated (statementText), refused when it binds more parameters than a Bind message counts (boundParams). A
  * statement of one command is what a driver sends; a driver sends any statement as printCommands.
  */
-export const printStatement = (statement: SqlStatement): string => {
-	boundParams(statement)
-	return statementText(statementTextLoc, (out) => writeStatement(out, statement))
+export const printStatement = (statement: SqlStatement): string => printedStatement(statement).text
+
+/** A statement's text (printStatement) and the type of each of its placeholders (PrintedStatement). */
+export const printedStatement = (statement: SqlStatement): PrintedStatement => {
+	const params = boundParams(statement)
+	return typedStatementText(
+		statementTextLoc,
+		(out) => writeStatement(out, statement),
+		(spelled) => spelled.inOrder(params)
+	)
 }
 
 /**

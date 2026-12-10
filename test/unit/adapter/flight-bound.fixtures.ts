@@ -431,7 +431,7 @@ const statementOfSpec = (spec: StatementSpec): BatchStatement =>
 
 /** A statement of the case as a Db call's flight sends it, a served one: its text named, parsed once per flight. */
 const servedOfSpec = (spec: StatementSpec): PreparedStatement =>
-	preparedStatement(prepared(testSql(textOf(spec.pad))), spec.params)
+	preparedStatement(prepared({ text: testSql(textOf(spec.pad)), types: ["text"] }), spec.params)
 
 const write: Transaction = { access: "readWrite", snapshot: "statement", end: "COMMIT" }
 

@@ -26,7 +26,6 @@ import {
 	type ScalarType,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
-import type { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitHandles,
 	admitSubsetHandle,
@@ -52,9 +51,8 @@ import {
  * - `encode` parses a host value exactly as its carrier's (values/identity.ts parseValue: integer range, numeric
  *   precision and scale with no rounding, a real a binary32 value as it is, -0 as +0, uuid case, range order and fixed
  *   width, vector dimensions, finite components and cosine domain) and writes the value's canonical text. That text is the
- *   parameter text (bound untyped and cast by the statement, $n::type), the element of an input's array (recordset.ts)
- *   and the fact identity's part. Every value is a quoted array element, so NaN and the infinities travel as text and
- *   reach the column's input function exactly.
+ *   scalar parameter text (bound untyped and cast by the statement, $n::type) and the fact identity's part; an input's
+ *   array carries each value in its base type's binary format (codec/binary.ts), never as its text.
  * - `text` writes the canonical text of a value the carrier already admitted (values/identity.ts canonicalText): one
  *   text per value under native equality.
  *
@@ -72,7 +70,7 @@ import {
  * | date | YYYY-MM-DD, 0001-01-01 to 9999-12-31 |
  * | inet, cidr | inet_out's and cidr_out's text of the value inet_in and cidr_in read (scalar/values/net.ts) |
  * | text | the string |
- * | bytes | `\x` and two lowercase hex digits a byte, byteain's hex input; a member's array is binary (codec/bytea.ts) |
+ * | bytes | `\x` and two lowercase hex digits a byte, byteain's hex input; a member's array is binary (codec/binary.ts) |
  * | code | the handle's code, decimal digits |
  * | bits | X then bit(n)'s whole hex digits, position i code i, a hole and the padding 0 |
  * | range4, range8, rangeDate | [start,end) |
@@ -91,7 +89,7 @@ export interface ScalarCodec {
 	/**
 	 * Admit a host value and write its canonical text: the parameter text, the array element, the fact identity's part.
 	 * A bytes value's is byteain's hex text, which no parameter carries, since no parameter is bytes; its member arrays
-	 * travel in binary (codec/bytea.ts).
+	 * travel in binary (codec/binary.ts).
 	 */
 	readonly encode: (value: unknown) => Result.Result<ParamText, CodecFault>
 	/**
@@ -217,7 +215,7 @@ const paramText = nominal<string, ParamText>()
  * The parameter text of a value `spec` admitted, from its canonical text (values/identity.ts canonicalText), which
  * PostgreSQL's input function of its type reads: that text itself, the one a write works out of the value and holds
  * beside it (runtime/write/cells.ts Texts). The one site of the fact that no bytes value is a parameter text: a bytes
- * value travels in binary (codec/bytea.ts), and its canonical text, its digest, is no input of byteain, so one here is a
+ * value travels in binary (codec/binary.ts), and its canonical text, its digest, is no input of byteain, so one here is a
  * defect.
  */
 export const paramOfText = (spec: CarrierSpec, text: string): ParamText => {
@@ -260,17 +258,6 @@ const codecOf = <C extends Carrier>(
 		Result.map(exact(value), (canonical) => paramOfText(spec, canonical))
 	return Object.freeze({ type, spec, encode, text })
 }
-
-/**
- * A column's cell of a value `spec` admitted, as a family write's transport carries it (runtime/write/draw.ts
- * MemberCell), from the value and its canonical text (`paramOfText`): a bytes value itself, which its column's binary
- * array carries (codec/bytea.ts), and any other its parameter text, its canonical text.
- */
-export const cellOfText = (
-	spec: CarrierSpec,
-	value: unknown,
-	text: string
-): ParamText | AdmittedBytes => (spec.carrier === "bytes" ? admitted(spec, value) : paramText(text))
 
 /**
  * A plain text's parameter text: a name, a fingerprint or a JSON document grizzle's own statements send as text, written

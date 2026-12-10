@@ -1,9 +1,10 @@
 /**
  * Relation inputs: the host codec owns the set property and the null ban, deduplicating by fact identity after native
- * coercion and encoding canonically as one array literal per column. The host collects a Stream member whole before it
- * normalizes it (adapter/reader/params.ts). Deduplication and PostgreSQL's reading of the arrays are the pg relation
- * suite's, against PostgreSQL's own DISTINCT and array_in on generated cases (test/pg/codec/relation.test.ts); here,
- * the refusals, the canonical encoding and the literals' grammar, read back by array_in's rules (test/support/arrays.ts).
+ * coercion and encoding canonically as one binary array per column (codec/binary.ts). The host collects a Stream member
+ * whole before it normalizes it (adapter/reader/params.ts). Deduplication and PostgreSQL's reading of the arrays are the
+ * pg relation suite's, against PostgreSQL's own DISTINCT and receive functions on generated cases
+ * (test/pg/codec/relation.test.ts); here, the refusals and the canonical encoding, read back by the binary formats'
+ * layouts (test/support/arrays.ts).
  *
  * - Refusals: a member planted among valid ones is refused as an EncodingFailure naming the slot and the field, never
  *   the value; a range member is admitted exactly at its column's fixed width.
@@ -11,13 +12,11 @@
  *   gives byte-identical arrays, and the host's normalized facts write the raw input's arrays in any column order.
  *   Oracle: the encoding of the set as first given, a differential. A valid fact's fields are values their types hold
  *   as they are (a numeric(5,2) value is a count of hundredths), which the input boundary admits.
- * - Literals: each column's array literal reads back by array_in's rules as the column's texts, whatever they hold, the
- *   longest literal refused past the string bound and written within it, and every type's canonical text carried.
- *   Oracle: array_in's grammar restated (test/support/arrays.ts readArrayLiteral), a second implementation.
+ * - Arrays: every type's value carried in its base type's binary format, read back as its canonical text.
+ *   Oracle: the binary formats' layouts restated (test/support/arrays.ts elementText), a second implementation.
  *
  * Features: each planted refusal; a fixed and another width; an empty set and a set of several facts; each fact spelled
- * once and a fact spelled again; a column of no row, and a row of an empty cell; the bound far within, at, one past and
- * far past.
+ * once and a fact spelled again.
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -26,30 +25,21 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
-import {
-	arrayTexts,
-	normalFacts,
-	parameterNormalizer,
-	relationNormalizer
-} from "#compiler/codec/recordset.ts"
+import { normalFacts, parameterNormalizer, relationNormalizer } from "#compiler/codec/recordset.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { EncodingFailure } from "#compiler/core/errors.ts"
 import { TextsMap } from "#compiler/core/text.ts"
 import type { IdentifiedFact } from "#compiler/ir/products.ts"
-import { arraysEncoder, readArrayLiteral } from "#test/support/arrays.ts"
+import { arraysEncoder, paramArrayTexts } from "#test/support/arrays.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { kindCodes, normalizedBy } from "#test/support/unit/codec/support.ts"
-import { paramText, textOfParam } from "#test/support/wire.ts"
 import {
-	boundCases,
 	encodeNeed,
 	everyFacts,
 	everySpec,
 	everyType,
 	fieldsOfReading,
-	literalCases,
-	type LiteralFeature,
 	normalizeNeed,
 	notesHeading,
 	orderedSets,
@@ -185,7 +175,15 @@ export const relationNormalizationAdmitsAMemberRangeOfItsColumnsFixedWidthAndRef
 						const result = normalize([{ fixed: { start, end: start + width } }])
 						if (width === 15) {
 							c.note("fixed width")
-							assert.deepEqual(succeeded(result).rows, [[paramText(`[${start},${start + 15})`)]])
+							assert.deepEqual(
+								Arr.map(
+									succeeded(arraysEncoder(slotSpec)([{ fixed: { start, end: start + width } }]))
+										.arrays,
+									paramArrayTexts
+								),
+								[[`[${start},${start + 15})`]]
+							)
+							assert.ok(result.ok, "a fixed-width range is admitted")
 						} else {
 							c.note("other width")
 							assert.deepEqual(
@@ -254,7 +252,7 @@ export const relationNormalizationEncodesCanonicallyTheSameSetInAnyOrderGivesByt
 						assert.equal(first.count, facts.length)
 						assert.equal(first.arrays.length, fieldsOfReading.length)
 						for (const array of first.arrays) {
-							assert.equal(readArrayLiteral(array).length, facts.length)
+							assert.equal(paramArrayTexts(array).length, facts.length)
 						}
 					})
 				}),
@@ -307,9 +305,9 @@ export const relationNormalizationWritesEachArrayOfFactsNormalizedOnTheHostAsThe
 					const marked = normalFacts(byIdentity)
 					for (const { encode, write } of statements) {
 						const arrays = succeeded(encode(facts)).arrays
-						assert.deepEqual<ReadonlyArray<string>>(
-							Arr.map(arrays, (_, part) => textOfParam(succeeded(write(marked, part)))),
-							arrays
+						assert.deepEqual(
+							Arr.map(arrays, (_, part) => paramArrayTexts(succeeded(write(marked, part)))),
+							Arr.map(arrays, paramArrayTexts)
 						)
 					}
 				})
@@ -364,7 +362,10 @@ export const relationNormalizationEncodesCanonicallyWhateverInputSpellingEqualFa
 						assert.equal(first.count, facts.length)
 						const a = succeeded(normalize(all))
 						const b = succeeded(normalize(shuffled))
-						assert.deepEqual(b.rows, a.rows)
+						assert.deepEqual(
+							Arr.map(succeeded(encode(shuffled)).arrays, paramArrayTexts),
+							Arr.map(first.arrays, paramArrayTexts)
+						)
 						assert.deepEqual(
 							Arr.map(b.facts, (f) => asDecimal(f["n"]).toString()),
 							Arr.map(a.facts, (f) => asDecimal(f["n"]).toString())
@@ -388,150 +389,8 @@ export const relationNormalizationEncodesCanonicallyWhateverInputSpellingEqualFa
 	})
 
 /**
- * Relation normalization writes one array literal per column that array_in reads back as the column's texts, whatever
- * they hold.
- *
- * Budget: its suite's count before the conversion (unit/codec/arrays-literal: 300 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
- */
-export const relationNormalizationWritesOneArrayLiteralPerColumnThatArrayInReadsBackAsTheColumnsTextsWhateverTheyHold =
-	property.explore(literalCases, {
-		needs: {},
-		situations: [
-			"a column of no row",
-			"an empty cell",
-			"a cell of array syntax"
-		] satisfies ReadonlyArray<
-			Reached<"a column of no row" | "an empty cell" | "a cell of array syntax">
-		>,
-		check:
-			(_, c: Case<"a column of no row" | "an empty cell" | "a cell of array syntax">) =>
-			([width, rows]) =>
-				Effect.sync(() => {
-					if (width > 0 && rows.length === 0) {
-						c.note("a column of no row")
-					}
-					for (const cell of Arr.flatten(rows)) {
-						if (cell === "") {
-							c.note("an empty cell")
-						}
-						if (Arr.some(['"', "\\", ",", "{", "}"], (syntax) => Str.includes(syntax)(cell))) {
-							c.note("a cell of array syntax")
-						}
-					}
-					const columns = Array.from({ length: width }, (_, i) => `f${i}`)
-					const params = Arr.map(rows, (row) => Arr.map(row, paramText))
-					const written = succeeded(arrayTexts("Input", columns, params, 2 ** 20))
-					if (width === 0) {
-						assert.deepEqual(written, [paramText(String(rows.length))])
-						return
-					}
-					assert.equal(written.length, width)
-					for (const [j, literal] of written.entries()) {
-						assert.deepEqual(
-							readArrayLiteral(literal),
-							Arr.map(rows, (row) => defined(row[j])),
-							`column ${j} of ${literal}`
-						)
-					}
-				}),
-		oracle: {
-			kind: "second-implementation",
-			name: "array_in's grammar restated (readArrayLiteral)"
-		},
-		budget: { floor: 75, steered: 0 },
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/codec/recordset.ts",
-				original: `\toverhead === 2 ? \`"\${text}"\` : \`"\${text.replaceAll("\\\\", "\\\\\\\\").replaceAll('"', '\\\\"')}"\``,
-				replacement: `\toverhead === 2 ? \`"\${text}"\` : \`"\${text.replaceAll("\\\\", "\\\\\\\\")}"\``,
-				why: "A quote inside an array element is written bare; the literals' array_in reading fails."
-			}
-		]
-	})
-
-/**
- * Relation normalization refuses a column whose literal would pass the string bound, naming it, and writes every
- * literal within it.
- *
- * Budget: its suite's count before the conversion (unit/codec/arrays-literal-bound: 300 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a).
- */
-export const relationNormalizationRefusesAColumnWhoseLiteralWouldPassTheStringBoundNamingItAndWritesEveryLiteralWithinIt =
-	property.explore(boundCases, {
-		needs: {},
-		situations: [
-			"far within the bound",
-			"at the bound",
-			"one past the bound",
-			"far past the bound"
-		] satisfies ReadonlyArray<Reached<LiteralFeature>>,
-		check:
-			(_, c: Case<LiteralFeature>) =>
-			({ width, rows, by }) =>
-				Effect.sync(() => {
-					const columns = Array.from({ length: width }, (_, i) => `f${i}`)
-					const params = Arr.map(rows, (row) => Arr.map(row, paramText))
-					const whole = succeeded(arrayTexts("Input", columns, params, 2 ** 20))
-					const longest = Arr.reduce(whole, 0, (n, literal) => Math.max(n, literal.length))
-					const limit = Math.max(longest + by, 0)
-					c.note(
-						limit === longest
-							? "at the bound"
-							: limit === longest - 1
-								? "one past the bound"
-								: limit > longest
-									? "far within the bound"
-									: "far past the bound"
-					)
-					const bounded = arrayTexts("Input", columns, params, limit)
-					if (longest <= limit) {
-						assert.deepEqual(succeeded(bounded), whole)
-						return
-					}
-					const bound = failed(bounded)
-					assert.deepEqual(
-						{ _tag: bound._tag, input: bound.input, limit: bound.limit },
-						{ _tag: "LiteralBound", input: "Input", limit }
-					)
-					const at = Arr.findFirstIndex(columns, (column) => column === bound.column)
-					assert.ok(Option.isSome(at), `the refusal names a column: ${bound.column}`)
-					assert.ok(
-						defined(whole[at.value]).length > limit,
-						`${bound.column}'s literal passes the bound`
-					)
-				}),
-		oracle: {
-			kind: "specification",
-			name: "each column's literal written with no bound, against the bound: refused exactly when one is longer, naming one that is"
-		},
-		budget: { floor: 75, steered: 0 },
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/codec/recordset.test.ts#relationNormalizationRefusesAColumnWhoseLiteralWouldPassTheStringBoundNamingItAndWritesEveryLiteralWithinIt:-:0.0.2"
-				),
-				reason:
-					"a column's literal of no row, its braces alone, was written past a bound one short of it",
-				since: "2026-11-07"
-			}
-		],
-		kills: [
-			{
-				file: "packages/engine/src/codec/recordset.ts",
-				original:
-					'\tfor (let at = text.indexOf("\\\\"); at >= 0; at = text.indexOf("\\\\", at + 1)) {\n\t\tadded += 1\n\t}',
-				replacement:
-					'\tfor (let at = text.indexOf("\\\\"); at >= 0; at = text.indexOf("\\\\", at + 1)) {\n\t\tadded += 2\n\t}',
-				why: "Operator mutant (bound) at packages/engine/src/codec/recordset.ts:401 in elementOverhead: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
-	})
-
-/**
- * The arrays of every field type carry each value's canonical text, which array_in reads back exactly, in the facts'
- * canonical order.
+ * The arrays of every field type carry each value in its base type's binary format, which reads back as its canonical
+ * text (test/support/arrays.ts elementText), in the facts' canonical order.
  *
  * Budget: its suite's count before the conversion (unit/codec/arrays-every-type: 200 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
@@ -555,7 +414,7 @@ export const theArraysOfEveryFieldTypeCarryEachValuesCanonicalTextWhichArrayInRe
 					for (const [j, column] of everyType.entries()) {
 						const codec = scalarCodec(column.type, kindCodes)
 						assert.deepEqual(
-							readArrayLiteral(defined(arrays[j])),
+							paramArrayTexts(defined(arrays[j])),
 							Arr.map(normal.facts, (fact) => codec.text(fact[column.name])),
 							`the ${column.name} column`
 						)
@@ -564,7 +423,7 @@ export const theArraysOfEveryFieldTypeCarryEachValuesCanonicalTextWhichArrayInRe
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "array_in's grammar restated, and each value's canonical text"
+			name: "the binary formats read back, and each value's canonical text"
 		},
 		budget: { floor: 50, steered: 0 },
 		kept: [],

@@ -1,0 +1,725 @@
+/**
+ * The binary format of every relation input's column, a hot path: each column of an input travels as one array in
+ * PostgreSQL's array binary format (src/backend/utils/adt/arrayfuncs.c array_send, array_recv), one dimension, no NULL,
+ * each element in its base type's binary format, written from the admitted host value (scalar/values/identity.ts
+ * CarrierHost), never from its text. The statement reads it as `$n::<domain or column>[]` with no other cast
+ * (sql/print.ts printArrayColumn), so PostgreSQL receives the whole array inside Bind (tcop/postgres.c
+ * exec_bind_message, format 1: the parameter type's typreceive over the whole buffer): array_recv reads the header,
+ * then each element by its element type's receive function (ReadArrayBinary); a refinement's domain's is domain_recv
+ * (utils/adt/domains.c), the base's receive then domain_check_input, so every element is checked against the domain's
+ * NOT NULL and CHECKs as the parameter is bound, whatever its base.
+ *
+ * The header names the base type's built-in OID (pg_type.dat). array_recv refuses a header OID other than the
+ * parameter's element type only where both are built-in (42804), and otherwise reads every element as the parameter's
+ * element type: a plain built-in column's array names exactly its type's OID, and a domain's, a set's, a variant's or a
+ * vector's names its base's, which it accepts. The driver sends a Uint8Array parameter with format code 1 and every
+ * other as text (pg-protocol's serializer, `writeValues`), so one statement mixes the two.
+ *
+ * Each element's length is counted from its value before the array is allocated, so an array longer than any message
+ * PostgreSQL reads (messageMaxBytes), which no placeholder carries, is refused as its column's bound before a byte of it
+ * is written.
+ */
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { utf8Length, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
+import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
+import { carrierSpecOf } from "#compiler/codec/scalar.ts"
+import { nominal } from "#compiler/core/brand.ts"
+import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
+import { sha256Hex } from "#compiler/core/sha256.ts"
+import { wellFormed } from "#compiler/core/text.ts"
+import { messageMaxBytes, type ParamBinary } from "#compiler/core/wire.ts"
+import { int8Exact } from "#compiler/ir/carriers.ts"
+import { type Codebook, codeOf, variantLayout } from "#compiler/ir/codes.ts"
+import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
+import type { LiteralBound } from "#compiler/ir/products.ts"
+import {
+	baseOf,
+	type Carrier,
+	isFloatType,
+	type PlainType,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
+import type { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
+import type { Numeric } from "#compiler/scalar/values/decimal.ts"
+import {
+	admitted,
+	type CarrierHost,
+	type CarrierSpec,
+	type SpecOf,
+	type VariantValue
+} from "#compiler/scalar/values/identity.ts"
+import type { Money } from "#compiler/scalar/values/money.ts"
+import { netFamilyCode, netValueOf } from "#compiler/scalar/values/net.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
+
+/** A binary parameter, minted by the array writer of this module alone. */
+const binary = nominal<Uint8Array<ArrayBuffer>, ParamBinary>()
+
+/**
+ * The width of each Int32 field of the array binary format: the dimension count, the flags, the element type, each
+ * dimension's length and lower bound, and each element's length (array_send); and of a record's column count, each
+ * column's type and length (rowtypes.c record_send).
+ *
+ * @formatConstant an Int32 field of the array and record binary formats
+ */
+const int32Bytes = 4
+
+/**
+ * The width of an Int16 field: int2's value, a numeric's header and digit fields, a vector's dimension and unused field.
+ *
+ * @formatConstant an Int16 field of the binary formats
+ */
+const int16Bytes = 2
+
+/**
+ * The width of an Int64 field: int8's and money's value.
+ *
+ * @formatConstant an Int64 field of the binary formats
+ */
+const int64Bytes = 8
+
+/**
+ * The Int32 fields before a one-dimensional array's elements: its dimension count, its flags, its element type, and its
+ * one dimension's length and lower bound.
+ *
+ * @formatConstant the header fields of a one-dimensional array in the array binary format
+ */
+const dimensionedFields = 5
+
+/**
+ * The Int32 fields of an empty array: its dimension count, its flags and its element type, as it has no dimension.
+ *
+ * @formatConstant the header fields of an empty array in the array binary format
+ */
+const emptyFields = 3
+
+/**
+ * The lower bound of every array grizzle sends, PostgreSQL's default.
+ *
+ * @formatConstant the array binary format's default lower bound
+ */
+const lowerBound = 1
+
+/**
+ * The bytes of an array's header in the array binary format: an empty array's, or a dimensioned one's of `count`
+ * elements.
+ */
+export const arrayHeaderBytes = (count: number): number =>
+	(count === 0 ? emptyFields : dimensionedFields) * int32Bytes
+
+/** The bytes one element of `length` bytes adds to an array in the array binary format: its length, then itself. */
+export const arrayElementBytes = (length: number): number => int32Bytes + length
+
+/** Where an element is written: the array's bytes, a view over them, and the offset the next field takes. */
+class BinaryOut {
+	readonly bytes: Uint8Array<ArrayBuffer>
+	readonly #view: DataView
+	at = 0
+
+	constructor(length: number) {
+		this.bytes = new Uint8Array(length)
+		this.#view = new DataView(this.bytes.buffer)
+	}
+
+	byte(n: number): void {
+		this.#view.setUint8(this.at, n)
+		this.at += 1
+	}
+
+	int16(n: number): void {
+		this.#view.setInt16(this.at, n)
+		this.at += int16Bytes
+	}
+
+	int32(n: number): void {
+		this.#view.setInt32(this.at, n)
+		this.at += int32Bytes
+	}
+
+	int64(n: bigint): void {
+		this.#view.setBigInt64(this.at, n)
+		this.at += int64Bytes
+	}
+
+	float32(n: number): void {
+		this.#view.setFloat32(this.at, n)
+		this.at += int32Bytes
+	}
+
+	float64(n: number): void {
+		this.#view.setFloat64(this.at, n)
+		this.at += int64Bytes
+	}
+
+	raw(bytes: Uint8Array): void {
+		this.bytes.set(bytes, this.at)
+		this.at += bytes.length
+	}
+}
+
+/** A write that refused nothing, the one value every element's write but a bytes value's answers. */
+const written: Result.Result<void, CodecFault> = Object.freeze(Result.ok(undefined))
+
+/**
+ * One element type's binary format: `oid`, the built-in OID of the base type its array's header names (0, InvalidOid,
+ * for an extension's type, which has none and whose array array_recv reads by its parameter's element type); `bytes`,
+ * the length of a value's element, which `write` writes exactly; and `write`, the value's bytes at `out`'s offset, which
+ * refuses only a bytes value its caller changed since admission.
+ */
+export interface ElementSend<V> {
+	readonly oid: number
+	readonly bytes: (value: V) => number
+	readonly write: (value: V, out: BinaryOut) => Result.Result<void, CodecFault>
+}
+
+/** An element of a fixed length whose write refuses nothing. */
+const fixed = <V>(
+	oid: number,
+	length: number,
+	write: (value: V, out: BinaryOut) => void
+): ElementSend<V> => ({
+	oid,
+	bytes: () => length,
+	write: (value, out) => {
+		write(value, out)
+		return written
+	}
+})
+
+/**
+ * The OIDs of the base types grizzle sends, each its pg_type.dat entry's: built-in, so array_recv and record_recv
+ * compare them exactly against a built-in parameter or attribute type.
+ *
+ * @formatConstant pg_type.dat's OIDs of the base types the binary arrays name
+ */
+const oids = {
+	bool: 16,
+	bytea: 17,
+	int8: 20,
+	int2: 21,
+	int4: 23,
+	text: 25,
+	float4: 700,
+	float8: 701,
+	money: 790,
+	inet: 869,
+	cidr: 650,
+	date: 1082,
+	bit: 1560,
+	numeric: 1700,
+	record: 2249,
+	uuid: 2950,
+	int4range: 3904,
+	daterange: 3912,
+	int8range: 3926,
+	extension: 0
+} as const
+
+const int2Send = fixed<number>(oids.int2, int16Bytes, (v, out) => out.int16(v))
+const int4Send = fixed<number>(oids.int4, int32Bytes, (v, out) => out.int32(v))
+const int8Send = fixed<bigint>(oids.int8, int64Bytes, (v, out) => out.int64(v))
+
+/**
+ * The days before 2000-01-01 since 0001-01-01: PostgreSQL's date is its days after 2000-01-01 (POSTGRES_EPOCH_JDATE),
+ * date_recv's Int32.
+ */
+const postgresEpochDay = dayNumber("2000-01-01")
+
+const dateSend = fixed<CalendarDate>(oids.date, int32Bytes, (v, out) =>
+	out.int32(dayNumber(v) - postgresEpochDay)
+)
+
+/**
+ * The flag of a range's inclusive lower bound (utils/rangetypes.h RANGE_LB_INC), the one flag every range grizzle
+ * holds carries: each is half-open, `[start,end)`, both bounds finite, so range_recv reads both bounds after it.
+ *
+ * @formatConstant rangetypes.h RANGE_LB_INC
+ */
+const lowerInclusive = 0x02
+
+/** A range over endpoints of `endpoint`'s format (range_send): its flags, then each bound's length and bytes. */
+const rangeSend = <E>(oid: number, endpoint: ElementSend<E>): ElementSend<RangeValue<E>> => ({
+	oid,
+	bytes: (v) => 1 + int32Bytes + endpoint.bytes(v.start) + int32Bytes + endpoint.bytes(v.end),
+	write: (v, out) => {
+		out.byte(lowerInclusive)
+		out.int32(endpoint.bytes(v.start))
+		endpoint.write(v.start, out)
+		out.int32(endpoint.bytes(v.end))
+		endpoint.write(v.end, out)
+		return written
+	}
+})
+
+/**
+ * The sign words of numeric's binary format (utils/adt/numeric.c NUMERIC_POS, NUMERIC_NEG, NUMERIC_NAN, NUMERIC_PINF,
+ * NUMERIC_NINF), which numeric_recv reads.
+ *
+ * @formatConstant numeric.c's sign words
+ */
+const numericSign = {
+	positive: 0x0000,
+	negative: 0x4000,
+	nan: 0xc000,
+	infinity: 0xd000,
+	negativeInfinity: 0xf000
+} as const
+
+/**
+ * numeric's digit base, NBASE, and its decimal digits, DEC_DIGITS: a numeric's digits are base-10000 digits, the first
+ * of weight `weight`, each later one a power of NBASE lower.
+ *
+ * @formatConstant numeric.c NBASE and DEC_DIGITS
+ */
+const nbase = { value: 10_000n, digits: 4 } as const
+
+/**
+ * A finite decimal's base-NBASE digits and weight, `coefficient / 10^scale` (numeric_send's ndigits, weight and
+ * digits): the coefficient scaled to whole NBASE digits past the point, then cut into digits most significant first,
+ * the trailing zero digits dropped, which no value needs; zero is no digit and weight 0, as make_result stores it.
+ */
+const baseDigits = (
+	coefficient: bigint,
+	scale: number
+): { readonly weight: number; readonly digits: ReadonlyArray<number> } => {
+	const fractionDigits = Math.ceil(scale / nbase.digits)
+	let rest = coefficient * 10n ** BigInt(fractionDigits * nbase.digits - scale)
+	const digits: Array<number> = []
+	while (rest > 0n) {
+		digits.push(Number(rest % nbase.value))
+		rest /= nbase.value
+	}
+	digits.reverse()
+	const weight = digits.length === 0 ? 0 : digits.length - 1 - fractionDigits
+	let end = digits.length
+	while (end > 0 && digits[end - 1] === 0) {
+		end--
+	}
+	return { weight, digits: digits.slice(0, end) }
+}
+
+/** The bytes of a numeric of `n` digits: its four Int16 header fields, then its digits. */
+const numericBytes = (n: number): number => (4 + n) * int16Bytes
+
+/** A finite numeric's element (numeric_send): ndigits, weight, sign, dscale `scale`, then its base-NBASE digits. */
+const writeFinite = (
+	negative: boolean,
+	coefficient: bigint,
+	scale: number,
+	out: BinaryOut
+): void => {
+	const { weight, digits } = baseDigits(coefficient, scale)
+	out.int16(digits.length)
+	out.int16(weight)
+	out.int16(negative ? numericSign.negative : numericSign.positive)
+	out.int16(scale)
+	for (const digit of digits) {
+		out.int16(digit)
+	}
+}
+
+/** A special numeric's element: no digit, weight 0, its sign word, dscale 0. */
+const writeSpecial = (sign: number, out: BinaryOut): void => {
+	out.int16(0)
+	out.int16(0)
+	out.int16(sign)
+	out.int16(0)
+}
+
+/**
+ * A Numeric's element: its parts' value at dscale its least scale, as numeric_in reads its one text (numeric_out of
+ * trim_scale), so the value received is the one the text would give, NaN and the infinities among them.
+ */
+const numericSend: ElementSend<Numeric> = {
+	oid: oids.numeric,
+	bytes: (v) =>
+		numericBytes(
+			v.parts.kind === "finite"
+				? baseDigits(v.parts.coefficient, v.parts.minScale).digits.length
+				: 0
+		),
+	write: (v, out) => {
+		const parts = v.parts
+		switch (parts.kind) {
+			case "finite":
+				writeFinite(parts.negative, parts.coefficient, parts.minScale, out)
+				return written
+			case "nan":
+				writeSpecial(numericSign.nan, out)
+				return written
+			case "infinity":
+				writeSpecial(numericSign.infinity, out)
+				return written
+			case "-infinity":
+				writeSpecial(numericSign.negativeInfinity, out)
+				return written
+		}
+	}
+}
+
+/** An integer's numeric element, at dscale 0: an integer numeric's, numeric(p, 0), and a wide exact integer's. */
+const integerNumericSend: ElementSend<bigint> = {
+	oid: oids.numeric,
+	bytes: (v) => numericBytes(baseDigits(v < 0n ? -v : v, 0).digits.length),
+	write: (v, out) => {
+		writeFinite(v < 0n, v < 0n ? -v : v, 0, out)
+		return written
+	}
+}
+
+/**
+ * The cents of money, its amount's scale: an exact money's numeric is its amount at scale 2, as its text writes it.
+ *
+ * @formatConstant money's minor units under lc_monetary C, which every grizzle session runs at
+ */
+const moneyScale = 2
+
+/** An exact money's numeric element: its minor units at dscale 2. */
+const exactMoneySend: ElementSend<Money> = {
+	oid: oids.numeric,
+	bytes: (v) =>
+		numericBytes(
+			baseDigits(v.minorUnits < 0n ? -v.minorUnits : v.minorUnits, moneyScale).digits.length
+		),
+	write: (v, out) => {
+		const units = v.minorUnits
+		writeFinite(units < 0n, units < 0n ? -units : units, moneyScale, out)
+		return written
+	}
+}
+
+/** A uuid's 16 bytes (uuid_recv) from its lowercase hyphenated text, the host's one form of it. */
+const uuidSend = fixed<string>(oids.uuid, 16, (v, out) =>
+	out.raw(Uint8Array.fromHex(v.replaceAll("-", "")))
+)
+
+/**
+ * An inet's or a cidr's element (network_send): its family's code, its mask length, whether it is a cidr, its address's
+ * length and its address, read from its one text by the one parser of that text (scalar/values/net.ts netValueOf).
+ */
+const netSend = (carrier: "inet" | "cidr"): ElementSend<string> => ({
+	oid: oids[carrier],
+	bytes: (v) => 4 + netValueOf(v, carrier).address.length,
+	write: (v, out) => {
+		const net = netValueOf(v, carrier)
+		out.byte(netFamilyCode[net.family])
+		out.byte(net.bits)
+		out.byte(carrier === "cidr" ? 1 : 0)
+		out.byte(net.address.length)
+		out.raw(net.address)
+		return written
+	}
+})
+
+/** A text's element: its UTF-8 bytes (textrecv), written in place by the one UTF-8 encoder (grizzle-text utf8.ts). */
+const textSend: ElementSend<string> = {
+	oid: oids.text,
+	bytes: (v) => utf8Length(v),
+	write: (v, out) => {
+		out.at = writeUtf8(out.bytes, out.at, wellFormed(v))
+		return written
+	}
+}
+
+/**
+ * Whether a value's buffer is detached, which admission refuses (scalar/values/bytes.ts checkBytes), so its caller
+ * detached it since.
+ */
+const detached = (value: Uint8Array): boolean => {
+	const buffer: ArrayBufferLike = value.buffer
+	return buffer instanceof ArrayBuffer && buffer.detached
+}
+
+/**
+ * A bytes value's element (bytearecv): its bytes, copied from its caller's array (scalar/values/bytes.ts
+ * AdmittedBytes), the one copy grizzle makes of it, and the copy checked against the value's digest: a value its
+ * caller changed since admission, its bytes, its length or its buffer, detached since, is refused as byteaChanged, so
+ * the bytes sent are the bytes every identity of the write was worked out from.
+ */
+export const bytesSend: ElementSend<AdmittedBytes> = {
+	oid: oids.bytea,
+	bytes: (v) => v.bytes.length,
+	write: (v, out) => {
+		const at = out.at
+		if (detached(v.bytes)) {
+			return Result.err("byteaChanged")
+		}
+		out.raw(v.bytes)
+		return sha256Hex(out.bytes.subarray(at, out.at)) === v.digest
+			? written
+			: Result.err("byteaChanged")
+	}
+}
+
+/** A digest's element: its 32 bytes, a bytea's (bytearecv). */
+const sha256Send: ElementSend<Uint8Array> = {
+	oid: oids.bytea,
+	bytes: (v) => v.length,
+	write: (v, out) => {
+		out.raw(v)
+		return written
+	}
+}
+
+/** A vector's element (pgvector vector_recv): its dimensions, an unused 0, then each component's binary32, -0 as 0. */
+const vectorSend: ElementSend<Float32Array> = {
+	oid: oids.extension,
+	bytes: (v) => 2 * int16Bytes + v.length * int32Bytes,
+	write: (v, out) => {
+		out.int16(v.length)
+		out.int16(0)
+		for (const component of v) {
+			out.float32(component === 0 ? 0 : component)
+		}
+		return written
+	}
+}
+
+/**
+ * The bits of one byte, which a bit string's bytes hold its positions in, position 0 a string's first byte's most
+ * significant bit (utils/varbit.h).
+ *
+ * @formatConstant a byte: 8 bits
+ */
+const byteBits = 8
+
+/**
+ * A set's element (bit_recv): its roster's width, then whole bytes of its bits, bit c 1 exactly where the set holds the
+ * handle of code c, every hole's and padding bit 0 (ir/codes.ts handlesHex), read under the roster's codes.
+ */
+const bitsSend = (spec: SpecOf<"bits">): ElementSend<ReadonlySet<string>> => {
+	const length = int32Bytes + Math.ceil(spec.roster.width / byteBits)
+	return {
+		oid: oids.bit,
+		bytes: () => length,
+		write: (v, out) => {
+			const start = out.at + int32Bytes
+			out.int32(spec.roster.width)
+			for (const handle of v) {
+				const code = codeOf(spec.roster, handle)
+				const at = start + Math.floor(code / byteBits)
+				out.bytes[at] = defined(out.bytes[at], "a set's byte") | (0x80 >> (code % byteBits))
+			}
+			out.at = start + Math.ceil(spec.roster.width / byteBits)
+			return written
+		}
+	}
+}
+
+/** A closed id's element: its handle's code, an int2. */
+const codeSend = (spec: SpecOf<"code">): ElementSend<string> =>
+	fixed(oids.int2, int16Bytes, (v, out) => out.int16(codeOf(spec.roster, v)))
+
+/**
+ * The element of each carrier, by its admission spec and its declared base type (the column's, which a spec alone does
+ * not tell for an exact integer), under an installation's codes: keyed by carrier, so a carrier has its element by
+ * construction. A search document's is none: no relation input holds one, since no write states one and no parameter
+ * carries one (scalar/search.ts; scalar/values/identity.ts admits none).
+ */
+type Sends = {
+	readonly [C in Carrier]: (
+		spec: SpecOf<C>,
+		base: PlainType,
+		codes: Codebook
+	) => ElementSend<CarrierHost[C]>
+}
+
+const sends: Sends = {
+	int2: () => int2Send,
+	int4: () => int4Send,
+	int8: () => int8Send,
+	numeric: () => numericSend,
+	float4: () => fixed(oids.float4, int32Bytes, (v, out) => out.float32(v)),
+	float8: () => fixed(oids.float8, int64Bytes, (v, out) => out.float64(v)),
+	money: () => fixed(oids.money, int64Bytes, (v, out) => out.int64(v.minorUnits)),
+	bool: () => fixed(oids.bool, 1, (v, out) => out.byte(v ? 1 : 0)),
+	uuid: () => uuidSend,
+	date: () => dateSend,
+	inet: () => netSend("inet"),
+	cidr: () => netSend("cidr"),
+	text: () => textSend,
+	bytes: () => bytesSend,
+	sha256: () => sha256Send,
+	code: (spec) => codeSend(spec),
+	bits: (spec) => bitsSend(spec),
+	range4: () => rangeSend(oids.int4range, int4Send),
+	range8: () => rangeSend(oids.int8range, int8Send),
+	rangeDate: () => rangeSend(oids.daterange, dateSend),
+	vector: () => vectorSend,
+	tsvector: () => defect("a search document travels in no relation input"),
+	exactInteger: (spec, base) =>
+		spec.typmod !== undefined
+			? integerNumericSend
+			: base.carrier !== "exactInteger"
+				? defect("an exact integer's spec of no typmod is of an exact integer type")
+				: int8Exact(base.digits)
+					? int8Send
+					: integerNumericSend,
+	exactMoney: () => exactMoneySend,
+	variant: (spec, base, codes) =>
+		base.carrier === "variant"
+			? variantSend(spec, base.variant, codes)
+			: defect("a variant's spec is of a variant type")
+}
+
+/** The element of one carrier's spec over its base, its values admitted by the spec as they are written. */
+const sendOf = <C extends Carrier>(
+	spec: SpecOf<C> & CarrierSpec,
+	base: PlainType,
+	codes: Codebook
+): ElementSend<unknown> => {
+	const own: SpecOf<C> = spec
+	const make: (spec: SpecOf<C>, base: PlainType, codes: Codebook) => ElementSend<CarrierHost[C]> =
+		sends[own.carrier]
+	const send = make(own, base, codes)
+	return {
+		oid: send.oid,
+		bytes: (value) => send.bytes(admitted(spec, value)),
+		write: (value, out) => send.write(admitted(spec, value), out)
+	}
+}
+
+/**
+ * The element of a column of `type` under `codes`: its base type's binary format, its values admitted host values of
+ * the type's carrier (scalar/values/identity.ts). A value of another carrier's host type is a defect: the column's
+ * facts were admitted by its spec.
+ */
+export const columnSend = (type: ScalarType, codes: Codebook): ElementSend<unknown> =>
+	sendOf(carrierSpecOf(type, codes), baseOf(type), codes)
+
+/**
+ * A variant's element (rowtypes.c record_recv over its composite, physical/ddl/variants.ts): the composite's attribute
+ * count, then each attribute's type OID, its length, -1 for NULL, and its bytes; the tag's code an int2, the tagged
+ * arm's fields each its base type's element, a float's -0 flag a bool, and every other arm's attributes NULL. Each
+ * attribute names its own type's built-in OID, the base type the composite holds it at (ir/physical.ts
+ * variantAttributeType), which record_recv compares exactly where both are built-in.
+ */
+const variantSend = (
+	spec: SpecOf<"variant">,
+	variant: Extract<PlainType, { readonly carrier: "variant" }>["variant"],
+	codes: Codebook
+): ElementSend<VariantValue> => {
+	const layout = variantLayout(variant.arms, spec.roster.names, (f) => isFloatType(f.type))
+	const attributes: Array<number> = Array.from({ length: spec.attributes }, () => oids.int2)
+	/** Each arm's attributes by position: a field's value, or a float field's zero sign beside it. */
+	const arms = new Map(
+		layout.map((arm) => {
+			const at = new Map<number, ArmAttribute>()
+			for (const place of arm.fields) {
+				const field = { name: place.field.name, send: columnSend(place.field.type, codes) }
+				attributes[place.at] = field.send.oid
+				at.set(place.at, { kind: "value", field })
+				if (place.kind === "float") {
+					attributes[place.zero] = oids.bool
+					at.set(place.zero, { kind: "zero", field })
+				}
+			}
+			return [arm.handle, at] as const
+		})
+	)
+	const armOf = (value: VariantValue) => defined(arms.get(value.tag), "an admitted variant's arm")
+	const tagSend = codeSend({ carrier: "code", roster: spec.roster, only: undefined })
+	/** The bytes of an attribute an arm holds of `value`. */
+	const attributeBytes = (value: VariantValue, attribute: ArmAttribute): number => {
+		switch (attribute.kind) {
+			case "value":
+				return attribute.field.send.bytes(value[attribute.field.name])
+			case "zero":
+				return 1
+		}
+	}
+	return {
+		oid: oids.record,
+		bytes: (v) => {
+			let length = int32Bytes + attributes.length * 2 * int32Bytes + int16Bytes
+			for (const attribute of armOf(v).values()) {
+				length += attributeBytes(v, attribute)
+			}
+			return length
+		},
+		write: (v, out) => {
+			const arm = armOf(v)
+			out.int32(attributes.length)
+			out.int32(oids.int2)
+			out.int32(int16Bytes)
+			tagSend.write(v.tag, out)
+			for (const [at, oid] of attributes.entries()) {
+				if (at === 0) {
+					continue
+				}
+				out.int32(oid)
+				const attribute = arm.get(at)
+				if (attribute === undefined) {
+					out.int32(-1)
+					continue
+				}
+				out.int32(attributeBytes(v, attribute))
+				const value = v[attribute.field.name]
+				switch (attribute.kind) {
+					case "value": {
+						const refused = attribute.field.send.write(value, out)
+						if (!refused.ok) {
+							return refused
+						}
+						break
+					}
+					case "zero":
+						out.byte(Object.is(value, -0) ? 1 : 0)
+						break
+				}
+			}
+			return written
+		}
+	}
+}
+
+/** An attribute an arm of a variant holds: a field's value, or a float field's zero sign beside it. */
+type ArmAttribute =
+	| { readonly kind: "value"; readonly field: ArmSend }
+	| { readonly kind: "zero"; readonly field: ArmSend }
+
+/** A field of an arm as its attributes are written: its name and its element. */
+interface ArmSend {
+	readonly name: string
+	readonly send: ElementSend<unknown>
+}
+
+/**
+ * One column's array of `values` in the array binary format, each element `send`'s (see the header): one dimension of
+ * `values.length` elements from 1, no NULL, element type `send.oid`, then each element's length and bytes in order; an
+ * empty input is the array of no dimension. Its length is counted from its elements' before it is allocated, so an
+ * array longer than any message PostgreSQL reads (messageMaxBytes) is refused as `column`'s bound of `input`, and a
+ * bytes value its caller changed since admission as byteaChanged at `input`.
+ */
+export const binaryArray = <V>(
+	send: ElementSend<V>,
+	input: string,
+	column: string,
+	values: ReadonlyArray<V>
+): Result.Result<ParamBinary, LiteralBound | EncodingFailure> => {
+	const lengths = values.map(send.bytes)
+	let length = arrayHeaderBytes(values.length)
+	for (const n of lengths) {
+		length += arrayElementBytes(n)
+	}
+	if (length > messageMaxBytes) {
+		return Result.err({ _tag: "LiteralBound", input, column, limit: messageMaxBytes })
+	}
+	const out = new BinaryOut(length)
+	out.int32(values.length === 0 ? 0 : 1)
+	out.int32(0)
+	out.int32(send.oid)
+	if (values.length > 0) {
+		out.int32(values.length)
+		out.int32(lowerBound)
+	}
+	for (const [i, value] of values.entries()) {
+		out.int32(defined(lengths[i], "each element's length counted"))
+		const refused = send.write(value, out)
+		if (!refused.ok) {
+			return Result.err(encodeFailure(refused.error, slotPlace(input)))
+		}
+	}
+	return Result.ok(binary(out.bytes))
+}

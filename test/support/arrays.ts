@@ -1,134 +1,44 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, String as Str } from "effect"
-import { arrayTexts, parameterNormalizer, type RelationSpec } from "#compiler/codec/recordset.ts"
-import { maxStringLength } from "#compiler/core/canonical.ts"
+import {
+	type AdmittedRelation,
+	normalArray,
+	parameterNormalizer,
+	type RelationSpec
+} from "#compiler/codec/recordset.ts"
+import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { Param } from "#compiler/core/wire.ts"
-import type { RelationParamEncoder } from "#compiler/ir/products.ts"
+import { dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
+import type { LiteralBound } from "#compiler/ir/products.ts"
+import { Money } from "#compiler/scalar/values/money.ts"
+import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
+import { nullAttribute, recordAttribute, recordText } from "#compiler/scalar/values/record.ts"
 
-/**
- * The arrays encoder of one relation parameter's input (ir/products.ts RelationParamEncoder): its normal facts as a
- * relation parameter's (codec/recordset.ts parameterNormalizer), written as its arrays (arrayTexts).
- */
-export const arraysEncoder = (spec: RelationSpec): RelationParamEncoder => {
-	const normalize = parameterNormalizer(spec)
-	const fields = Arr.map(spec.columns, (c) => c.field)
-	return (facts) =>
-		Result.flatMap(normalize(facts), (normalized) =>
-			Result.map(arrayTexts(spec.relation, fields, normalized.rows, maxStringLength), (arrays) => ({
-				arrays,
-				count: normalized.count
-			}))
-		)
+/** A relation parameter's input as its statement's placeholders carry it: its arrays in column order, and its count. */
+interface EncodedArrays {
+	readonly arrays: ReadonlyArray<Param>
+	readonly count: number
 }
 
 /**
- * A one-dimensional text-format array literal read as PostgreSQL's array_in reads it (src/backend/utils/adt/arrayfuncs.c
- * ReadArrayToken), the reference the input arrays' writer (codec/recordset.ts arrayTexts) is checked against: braces
- * around elements separated by commas; a quoted element is its characters with each backslash-escaped character taken
- * as itself, and needs a comma or the closing brace after it, whitespace aside; an unquoted element is its characters
- * with leading and trailing whitespace dropped and backslash escapes taken as quoted ones are, NULL, in any case and
- * unescaped, being no value. A literal that is malformed throws.
+ * The arrays encoder of one relation parameter's input: its normal facts as a relation parameter's (codec/recordset.ts
+ * parameterNormalizer), written as its arrays, one per column in the spec's order (normalArray), or, of no column, its
+ * count.
  */
-export const readArrayLiteral = (literal: string): ReadonlyArray<string | null> => {
-	const space = (c: string | undefined): boolean =>
-		c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\v" || c === "\f"
-	let at = 0
-	const skipSpace = (): void => {
-		while (space(literal[at])) {
-			at += 1
-		}
-	}
-	const fail = (why: string): never => {
-		throw new Error(`malformed array literal at ${at}: ${why}`)
-	}
-	skipSpace()
-	if (literal[at] !== "{") {
-		fail("no opening brace")
-	}
-	at += 1
-	const out: Array<string | null> = []
-	skipSpace()
-	if (literal[at] === "}") {
-		at += 1
-		skipSpace()
-		return at === literal.length ? out : fail("text after the closing brace")
-	}
-	for (;;) {
-		skipSpace()
-		if (literal[at] === '"') {
-			at += 1
-			let element = ""
-			for (;;) {
-				const c = literal[at]
-				if (c === undefined) {
-					return fail("an unterminated quoted element")
-				}
-				if (c === "\\") {
-					const next = literal[at + 1]
-					if (next === undefined) {
-						return fail("a backslash at the end")
-					}
-					element += next
-					at += 2
-					continue
-				}
-				if (c === '"') {
-					at += 1
-					break
-				}
-				element += c
-				at += 1
-			}
-			out.push(element)
-		} else {
-			let element = ""
-			let escaped = false
-			let kept = 0
-			for (;;) {
-				const c = literal[at]
-				if (c === undefined) {
-					return fail("an unterminated element")
-				}
-				if (c === "," || c === "}") {
-					break
-				}
-				if (c === '"' || c === "{") {
-					return fail("a quote or brace inside an unquoted element")
-				}
-				if (c === "\\") {
-					const next = literal[at + 1]
-					if (next === undefined) {
-						return fail("a backslash at the end")
-					}
-					element += next
-					escaped = true
-					at += 2
-					kept = element.length
-					continue
-				}
-				element += c
-				at += 1
-				if (!space(c)) {
-					kept = element.length
-				}
-			}
-			const trimmed = Str.slice(0, kept)(element)
-			if (trimmed === "" && !escaped) {
-				return fail("an empty unquoted element")
-			}
-			out.push(!escaped && Str.toUpperCase(trimmed) === "NULL" ? null : trimmed)
-		}
-		skipSpace()
-		const c = literal[at]
-		at += 1
-		if (c === "}") {
-			skipSpace()
-			return at === literal.length ? out : fail("text after the closing brace")
-		}
-		if (c !== ",") {
-			return fail("no comma or closing brace after an element")
-		}
-	}
+export const arraysEncoder = (
+	spec: RelationSpec
+): ((facts: Iterable<unknown>) => Result.Result<EncodedArrays, EncodingFailure | LiteralBound>) => {
+	const normalize = parameterNormalizer(spec)
+	const write = normalArray(spec)
+	const parts = Array.from({ length: Math.max(spec.columns.length, 1) }, (_, part) => part)
+	return (facts) =>
+		Result.flatMap(normalize(facts), (normalized: AdmittedRelation) =>
+			Result.map(
+				Result.each(parts, (part) => write(normalized, part)),
+				(arrays) => ({ arrays, count: normalized.count })
+			)
+		)
 }
 
 /** A one-dimensional array in the array binary format: its header's flags, element type and lower bound, and its elements. */
@@ -141,7 +51,7 @@ interface BinaryArray {
 
 /**
  * An array in the array binary format read as PostgreSQL's array_recv reads it (src/backend/utils/adt/arrayfuncs.c), the
- * reference the binary arrays' writer (codec/bytea.ts) is checked against: its dimension count, its flags, its element
+ * reference the binary arrays' writer (codec/binary.ts) is checked against: its dimension count, its flags, its element
  * type, then each dimension's length and lower bound, then each element's length and bytes, a length of -1 being NULL.
  * An array of no dimension is empty. One of more than one dimension, of flags other than 0 or 1, or of bytes after its
  * last element throws.
@@ -188,8 +98,194 @@ export const readArrayBinary = (bytes: Uint8Array): BinaryArray => {
 }
 
 /**
- * The elements of the array a placeholder carries, read as its statement binds it: a text parameter's array literal
- * (readArrayLiteral), or a binary parameter's array (readArrayBinary).
+ * The built-in OIDs of the element types grizzle's binary arrays name (codec/binary.ts), each its pg_type.dat entry's,
+ * and 0 for an extension's type, a vector's.
+ *
+ * @formatConstant pg_type.dat's OIDs
  */
-export const paramArrayElements = (param: Param): ReadonlyArray<string | Uint8Array | null> =>
-	typeof param === "string" ? readArrayLiteral(param) : readArrayBinary(param).elements
+const oids = {
+	bool: 16,
+	bytea: 17,
+	int8: 20,
+	int2: 21,
+	int4: 23,
+	text: 25,
+	float4: 700,
+	float8: 701,
+	money: 790,
+	inet: 869,
+	cidr: 650,
+	date: 1082,
+	bit: 1560,
+	numeric: 1700,
+	record: 2249,
+	uuid: 2950,
+	int4range: 3904,
+	daterange: 3912,
+	int8range: 3926,
+	vector: 0
+} as const
+
+/** The days from 0001-01-01 to 2000-01-01, PostgreSQL's date epoch. */
+const postgresEpochDay = dayNumber("2000-01-01")
+
+/** A float's text as the host writes one, -0 apart from 0 (scalar/values/float.ts floatText). */
+const floatText = (x: number): string => (Object.is(x, -0) ? "-0" : String(x))
+
+/** numeric_out of a numeric's binary element (numeric.c numeric_recv's fields): its digits at its display scale. */
+const numericText = (view: DataView): string => {
+	const ndigits = view.getInt16(0)
+	const weight = view.getInt16(2)
+	const sign = view.getUint16(4)
+	const dscale = view.getInt16(6)
+	if (sign === 0xc000) {
+		return "NaN"
+	}
+	if (sign === 0xd000) {
+		return "Infinity"
+	}
+	if (sign === 0xf000) {
+		return "-Infinity"
+	}
+	let digits = 0n
+	for (let i = 0; i < ndigits; i++) {
+		digits = digits * 10_000n + BigInt(view.getInt16(8 + 2 * i))
+	}
+	const shift = 4 * (weight - (ndigits - 1)) + dscale
+	const scaled = shift >= 0 ? digits * 10n ** BigInt(shift) : digits / 10n ** BigInt(-shift)
+	const text = Str.padStart(dscale + 1, "0")(scaled.toString())
+	const point = text.length - dscale
+	const body = dscale === 0 ? text : `${Str.slice(0, point)(text)}.${Str.slice(point)(text)}`
+	return sign === 0x4000 ? `-${body}` : body
+}
+
+/** A network value's element (network_send) as its type's canonical text (scalar/values/net.ts). */
+const netText = (bytes: Uint8Array, cidr: boolean): string => {
+	const [family = 0, bits = 0] = bytes
+	const address = bytes.subarray(4)
+	const text =
+		family === 2
+			? Arr.join(Arr.map(Array.from(address), String), ".")
+			: Arr.join(
+					Array.from({ length: 8 }, (_, i) =>
+						((address[2 * i] ?? 0) * 256 + (address[2 * i + 1] ?? 0)).toString(16)
+					),
+					":"
+				)
+	return cidr ? convertCidr(`${text}/${bits}`) : convertInet(`${text}/${bits}`)
+}
+
+/**
+ * One element of a binary array as the canonical text of its value (scalar/values/identity.ts canonicalText), read by
+ * its element type's OID as PostgreSQL's receive function of that type reads it: the reference the binary writer
+ * (codec/binary.ts) is checked against; a bytea's its `\x` and hex digits, bytea's input text, and a record's its
+ * attributes' texts, record_in's, a bool attribute `t` or `f` as record_out writes it.
+ */
+const elementText = (oid: number, bytes: Uint8Array): string => {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+	switch (oid) {
+		case oids.bool:
+			return bytes[0] === 1 ? "true" : "false"
+		case oids.bytea:
+			return `\\x${bytes.toHex()}`
+		case oids.int8:
+			return String(view.getBigInt64(0))
+		case oids.int2:
+			return String(view.getInt16(0))
+		case oids.int4:
+			return String(view.getInt32(0))
+		case oids.text:
+			return utf8Text(bytes) ?? fail("a text element of no UTF-8")
+		case oids.float4:
+			return floatText(view.getFloat32(0))
+		case oids.float8:
+			return floatText(view.getFloat64(0))
+		case oids.money: {
+			const money = Money.make(view.getBigInt64(0))
+			return money.ok ? money.value.toString() : fail("a money element out of range")
+		}
+		case oids.inet:
+			return netText(bytes, false)
+		case oids.cidr:
+			return netText(bytes, true)
+		case oids.date:
+			return dateOfDayNumber(BigInt(view.getInt32(0) + postgresEpochDay))
+		case oids.bit: {
+			const width = view.getInt32(0)
+			return `X${Str.slice(0, Math.ceil(width / 4))(Str.toUpperCase(bytes.subarray(4).toHex()))}`
+		}
+		case oids.numeric:
+			return numericText(view)
+		case oids.uuid: {
+			const hex = bytes.toHex()
+			const part = (from: number, to: number): string => Str.slice(from, to)(hex)
+			return `${part(0, 8)}-${part(8, 12)}-${part(12, 16)}-${part(16, 20)}-${part(20, 32)}`
+		}
+		case oids.int4range:
+		case oids.int8range:
+		case oids.daterange: {
+			const endpoint =
+				oid === oids.int4range ? oids.int4 : oid === oids.int8range ? oids.int8 : oids.date
+			const lower = view.getInt32(1)
+			const start = elementText(endpoint, bytes.subarray(5, 5 + lower))
+			const end = elementText(
+				endpoint,
+				bytes.subarray(9 + lower, 9 + lower + view.getInt32(5 + lower))
+			)
+			return `[${start},${end})`
+		}
+		case oids.vector: {
+			const dims = view.getInt16(0)
+			return `[${Arr.join(
+				Array.from({ length: dims }, (_, i) => {
+					const x = view.getFloat32(4 + 4 * i)
+					return x === 0 ? "0" : String(x)
+				}),
+				","
+			)}]`
+		}
+		case oids.record: {
+			const columns = view.getInt32(0)
+			let at = 4
+			const attributes: Array<string> = []
+			for (let i = 0; i < columns; i++) {
+				const type = view.getInt32(at)
+				const length = view.getInt32(at + 4)
+				at += 8
+				if (length < 0) {
+					attributes.push(nullAttribute)
+					continue
+				}
+				const attribute = bytes.subarray(at, at + length)
+				at += length
+				attributes.push(
+					recordAttribute(
+						type === oids.bool ? (attribute[0] === 1 ? "t" : "f") : elementText(type, attribute)
+					)
+				)
+			}
+			return recordText(attributes)
+		}
+		default:
+			return fail(`an element of type ${oid}, which grizzle sends none of`)
+	}
+}
+
+/** A malformed binary value, the test's own error. */
+const fail = (why: string): never => {
+	throw new Error(`malformed binary element: ${why}`)
+}
+
+/**
+ * The elements of the binary array a placeholder carries, each its value's text (elementText), as its statement binds
+ * it: a relation input's column. A text parameter carries no array, so reading one is the test's own error, and throws.
+ */
+export const paramArrayTexts = (param: Param): ReadonlyArray<string> => {
+	if (typeof param === "string") {
+		throw new Error("a text parameter where the test reads a column's binary array")
+	}
+	const array = readArrayBinary(param)
+	return Arr.map(array.elements, (element) =>
+		element === null ? fail("a NULL element") : elementText(array.elementType, element)
+	)
+}

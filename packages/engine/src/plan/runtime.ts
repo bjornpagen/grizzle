@@ -9,7 +9,6 @@ export { clockInstantName } from "#compiler/ir/clock.ts"
 export { statedInstant } from "#compiler/core/clock.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
-	columnLiteral,
 	normalArray,
 	parameterNormalizer,
 	positionalColumns,
@@ -48,7 +47,12 @@ export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export { SourceLoc } from "#compiler/core/loc.ts"
 export { builtMark } from "#compiler/core/phantom.ts"
-export { type Prepared, type StatementName, statementNameBytes } from "#compiler/core/prepared.ts"
+export {
+	type PlaceholderTypes,
+	type Prepared,
+	type StatementName,
+	statementNameBytes
+} from "#compiler/core/prepared.ts"
 export { hasProperties, isList, isRecord } from "#compiler/core/record.ts"
 export * as Engine from "@bjornpagen/grizzle-text/base/result"
 export { Sqlstate, sqlstateClass, sqlstates } from "#compiler/core/sqlstate.ts"
@@ -110,6 +114,7 @@ export {
 	estimatedOf,
 	executedOf,
 	type ExplainText,
+	heldOf,
 	measuredCounters,
 	preparedOf
 } from "#compiler/runtime/explain.ts"

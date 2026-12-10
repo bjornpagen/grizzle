@@ -7,28 +7,21 @@ import type {
 	Codebook,
 	Encoder,
 	EncodingFailure,
-	LiteralBound,
 	Param,
 	CallerParamDecl,
 	ParamId,
-	ParamText,
 	RelationParamDecl,
 	ScalarType
 } from "#compiler/plan/common.ts"
 import type {
-	NormalizedRelation,
+	AdmittedRelation,
 	ParameterNormalizer,
 	RelationColumn,
 	RelationSpec
 } from "#compiler/plan/read.ts"
 import {
-	Engine,
-	canonicalEquals,
-	columnLiteral,
-	countParam,
-	defined,
+	defect,
 	encodeFailure,
-	maxStringLength,
 	normalArray,
 	paramEncoder,
 	parameterNormalizer,
@@ -42,11 +35,11 @@ type SlotColumns = ReadonlyArray<{ readonly name: string; readonly type: ScalarT
 /** One relation input, normalized. */
 interface RelationInput {
 	readonly decl: CallerParamDecl
-	readonly normalized: NormalizedRelation
+	readonly normalized: AdmittedRelation
 	/**
 	 * The array at `part` of the input over a statement's `columns`, the columns its placeholders in that statement
-	 * share (codec/recordset.ts arrayTexts): its column's literal, or, of no column, the count; each placeholder writes
-	 * its own.
+	 * share (codec/recordset.ts normalArray): its column's binary array, or, of no column, the count; each placeholder
+	 * writes its own.
 	 */
 	readonly array: (
 		columns: ReadonlyArray<RelationColumn>,
@@ -80,10 +73,6 @@ const normalizerOver = (
 	columns: SlotColumns,
 	codes: Codebook
 ): ParameterNormalizer => parameterNormalizer(specOver(decl, columns, codes))
-
-const sameColumns = (a: SlotColumns, b: SlotColumns): boolean =>
-	a.length === b.length &&
-	Arr.every(Arr.zip(a, b), ([x, y]) => x.name === y.name && canonicalEquals(x.type, y.type))
 
 type Normalizer = ReturnType<typeof normalizerOver>
 
@@ -140,49 +129,29 @@ const prepareInput = (
 	if (typeof value !== "object" || !Predicate.isIterable(value)) {
 		return Result.fail(encodeFailure("factShape", slotPlace(decl.name)))
 	}
-	const declared: SlotColumns = decl.heading
 	const normalized = codec.normalize(value)
 	if (!normalized.ok) {
 		return Result.fail(normalized.error)
 	}
 	const normal = normalized.value
 	/**
-	 * The input's array at `part` over a statement's column list: in the declared order, of the rows normalized above;
-	 * in another, of the normal facts above written again (codec/recordset.ts normalArray), not the input: an iterator
-	 * input is spent by then.
+	 * The input's array at `part` over a statement's column list, of the normal facts above (codec/recordset.ts
+	 * normalArray), not the input: an iterator input is spent by then. A relation parameter holds no bytes column, so no
+	 * value of it is refused as it is written: only its column's bound.
 	 */
 	const array = (
 		columns: ReadonlyArray<RelationColumn>,
 		part: number
 	): Result.Result<Param, InputTooLarge> => {
-		const written = sameColumns(columns, declared)
-			? declaredArray(decl, normal, part)
-			: normalArray(specOver(decl, columns, codec.codes))(normal, part)
-		return written.ok ? Result.succeed(written.value) : Result.fail(literalBound(written.error))
+		const written = normalArray(specOver(decl, columns, codec.codes))(normal, part)
+		if (written.ok) {
+			return Result.succeed(written.value)
+		}
+		return written.error._tag === "LiteralBound"
+			? Result.fail(literalBound(written.error))
+			: defect("a relation parameter's array refuses no value: no parameter is of bytes")
 	}
 	return Result.succeed({ decl, normalized: normal, array })
-}
-
-/**
- * The array at `part` of a relation input over its declared columns, of the rows its normalization wrote in their order
- * (normalizerOver): its column's literal, or, of no column, the count of its facts.
- */
-const declaredArray = (
-	decl: RelationParamDecl,
-	normal: NormalizedRelation,
-	part: number
-): Engine.Result<ParamText, LiteralBound> => {
-	if (decl.heading.length === 0) {
-		return Engine.ok(countParam(normal.count))
-	}
-	const column = defined(decl.heading[part], "a placeholder's column among its input's columns")
-	return columnLiteral(
-		decl.name,
-		column.name,
-		normal.rows,
-		(row) => defined(row[part], "a normalized row's text at its column"),
-		maxStringLength
-	)
 }
 
 /**
@@ -205,7 +174,7 @@ const declaredArray = (
  * in a statement carries one array of its normal facts over the statement's columns, which that placeholder alone
  * writes (`RelationInput.array`), so the input's facts are encoded once in all. The execution's Bind messages are
  * bounded, not its rows: one longer than PostgreSQL reads is refused before the flight is sent (wire/batch.ts), as is a
- * column whose array is longer than one string holds, at its placeholder, each as InputTooLarge, a write's
+ * column whose array is longer than one message holds, at its placeholder, each as InputTooLarge, a write's
  * ExecutionFailure reason and a read's ReadFailure reason at stage resource.
  */
 export const executionInputs = (
