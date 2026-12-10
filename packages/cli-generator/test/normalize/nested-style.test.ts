@@ -70,8 +70,9 @@ export const nestedStyle = property.exhaust(finite(nestedStyleSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "Result.all({ item: Result.transposeOption(built),",
-			replacement: "Result.all({ item: Result.succeed(Option.flatMap(built, Result.getSuccess)),",
+			original: "Result.all({ item: built,",
+			replacement:
+				"Result.all({ item: Result.succeed(built.pipe(Result.getOrElse((): ItemRule<PlainNested> => unruled))),",
 			why: "A nested item's joining style refuses nothing, its rule left out, so the part nesting it is kept; the property fails."
 		},
 		{

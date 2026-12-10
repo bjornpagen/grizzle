@@ -36,15 +36,14 @@ export const dynamicBody = property.exhaust(finite(dynamicBodySpace), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "if (Arr.some(read, (site) => appliesDynamicKeyword(resolution, site))) {",
-			replacement: "if (Arr.some(read, () => false)) {",
+			original: "if (Arr.some(sites, (site) => appliesDynamicKeyword(resolution, site.at))) {",
+			replacement: "if (Arr.some(sites, () => false)) {",
 			why: "A body schema applying a dynamic keyword is read as any other, so its alternative is kept unchecked; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				"const read = [...Option.toArray(sites.schema), ...Option.toArray(sites.itemSchema)]",
-			replacement: "const read = Option.toArray(sites.itemSchema)",
+			original: 'Arr.flatMap(["schema", "itemSchema"] as const,',
+			replacement: 'Arr.flatMap(["itemSchema"] as const,',
 			why: "A body's schema is not among the sites read for a dynamic keyword, so a dynamic one is not seen and its alternative is kept unchecked; the property fails."
 		}
 	]

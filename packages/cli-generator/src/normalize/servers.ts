@@ -13,21 +13,13 @@ import type { JsonPointer } from "#model/pointer.ts"
 import { type SpecLine, specSectionUrl } from "#model/spec-section.ts"
 
 /**
- * The `servers` value of one level and where it sits, as its pointer's reference tokens, which each server's origin
- * extends; `value` is none when the level does not declare `servers`.
+ * The `servers` value a level declares, the level, and where the value sits, as its pointer's reference tokens, which
+ * each server's origin extends.
  */
-export interface ServerSource {
+export interface DeclaredServers {
+	readonly level: ServerLevel
 	readonly tokens: readonly string[]
-	readonly value: Option.Option<Json>
-}
-
-/**
- * The three levels an operation's servers can come from.
- */
-interface ServerLevels {
-	readonly operation?: ServerSource
-	readonly pathItem?: ServerSource
-	readonly root: ServerSource
+	readonly value: Json
 }
 
 /**
@@ -74,15 +66,26 @@ interface BoundOrigins {
 
 type ServerLevel = Server["level"]
 
-/** A Server Variable Object as servers normalization reads it: its default, and its enum when it has one. */
-type Variable = Readonly<{ default: string; enum: Option.Option<readonly string[]> }>
+/**
+ * A Server Variable Object as servers normalization reads it: free, taking any value, or enumerated, taking one of its
+ * `enum`; either way with its default.
+ */
+type Variable =
+	| { readonly default: string; readonly kind: "free" }
+	| { readonly default: string; readonly kind: "enumerated"; readonly values: readonly string[] }
 
 /**
- * A Server Object as servers normalization reads it: its url, its name when it has one, and its variables by name, none
- * when it declares none.
+ * Whether a Server Object states a `name` (3.2), which the author config may accept it by and a help line labels it
+ * with.
+ */
+type ServerNaming = { readonly kind: "unnamed" } | { readonly kind: "named"; readonly name: string }
+
+/**
+ * A Server Object as servers normalization reads it: its url, its naming, and its variables by name, none when it
+ * declares none.
  */
 type RawServer = Readonly<{
-	name: Option.Option<string>
+	naming: ServerNaming
 	url: string
 	variables: Readonly<Record<string, Variable>>
 }>
@@ -103,10 +106,11 @@ const variableOf = (value: Json): Option.Option<Variable> => {
 		Option.filter(Predicate.isString),
 		Option.flatMap((fallback) =>
 			Option.isNone(members)
-				? Option.some({ default: fallback, enum: Option.none() })
-				: Option.map(stringsOf(members.value), (strings) => ({
+				? Option.some<Variable>({ default: fallback, kind: "free" })
+				: Option.map(stringsOf(members.value), (values): Variable => ({
 						default: fallback,
-						enum: Option.some(strings)
+						kind: "enumerated",
+						values
 					}))
 		)
 	)
@@ -134,8 +138,14 @@ const rawServerOf = (entry: Json): Option.Option<RawServer> => {
 		Option.flatMap((url) =>
 			Option.isSome(name) && !Predicate.isString(name.value)
 				? Option.none()
-				: Option.map(variables, (read) => ({
-						name: Option.filter(name, Predicate.isString),
+				: Option.map(variables, (read): RawServer => ({
+						naming: name.pipe(
+							Option.filter(Predicate.isString),
+							Option.match({
+								onNone: (): ServerNaming => ({ kind: "unnamed" }),
+								onSome: (text): ServerNaming => ({ kind: "named", name: text })
+							})
+						),
 						url,
 						variables: read
 					}))
@@ -371,10 +381,17 @@ const sortOrigins = (origins: readonly DocumentUri[]): readonly DocumentUri[] =>
 
 /** Whether the server declares the variable `name` with an enum. */
 const hasEnum = (variables: Readonly<Record<string, Variable>>, name: string): boolean =>
-	Option.exists(Record.get(variables, name), (variable) => Option.isSome(variable.enum))
+	Option.exists(Record.get(variables, name), (variable) => variable.kind === "enumerated")
 
-const domainOf = (variable: Variable): readonly string[] =>
-	Arr.dedupe([...Option.getOrElse(variable.enum, () => []), variable.default])
+/** The values a variable takes: its enum's and its default, or its default alone for a free one. */
+const domainOf = (variable: Variable): readonly string[] => {
+	switch (variable.kind) {
+		case "free":
+			return [variable.default]
+		case "enumerated":
+			return Arr.dedupe([...variable.values, variable.default])
+	}
+}
 
 /**
  * The origins an accepted server expands to, or the rule that refuses it.
@@ -386,7 +403,7 @@ const assignments = (
 	variables: Readonly<Record<string, Variable>>
 ): readonly ReadonlyMap<string, string>[] =>
 	Arr.reduce(names, [new Map()], (acc: readonly ReadonlyMap<string, string>[], name) => {
-		const values = domainOf(variables[name] ?? { default: "", enum: Option.none() })
+		const values = domainOf(variables[name] ?? { default: "", kind: "free" })
 
 		return Arr.flatMap(acc, (assignment) =>
 			Arr.map(values, (value) => new Map<string, string>([...assignment, [name, value]]))
@@ -408,7 +425,7 @@ const judgePathValues = (
 	const defaults = (name: string) => variables[name]?.default ?? ""
 
 	for (const name of Arr.difference(variableNames(raw.url), spanNames)) {
-		for (const value of domainOf(variables[name] ?? { default: "", enum: Option.none() })) {
+		for (const value of domainOf(variables[name] ?? { default: "", kind: "free" })) {
 			if (queryOrFragment.test(value)) {
 				return Option.some(refusals.queryOrFragment)
 			}
@@ -485,7 +502,8 @@ const acceptedIndex = (
 ): Option.Option<number> =>
 	Arr.findFirstIndex(
 		config.servers?.accepted ?? [],
-		(entry) => entry === raw.url || (line32 && Option.contains(raw.name, entry))
+		(entry) =>
+			entry === raw.url || (line32 && raw.naming.kind === "named" && raw.naming.name === entry)
 	)
 
 const rowsOf = (raw: RawServer, level: ServerLevel, implicit: boolean): readonly RowId[] => {
@@ -537,7 +555,9 @@ interface Acceptance {
 }
 
 const nameOf = (raw: RawServer, line32: boolean): Option.Option<SafeText> =>
-	line32 ? Option.filter(raw.name, isSafeText) : Option.none()
+	line32 && raw.naming.kind === "named" && isSafeText(raw.naming.name)
+		? Option.some(raw.naming.name)
+		: Option.none()
 
 const build = (
 	raw: RawServer,
@@ -582,12 +602,14 @@ const build = (
 		rows: rowsOf(raw, level, implicit),
 		template: url,
 		variables: Arr.sort(
-			Arr.map(Record.toEntries(variables), ([variable, { default: fallback, enum: members }]) =>
-				Option.match(members, {
-					onNone: () => ({ default: fallback, name: variable }),
-					onSome: (strings) => ({ default: fallback, enum: strings, name: variable })
-				})
-			),
+			Arr.map(Record.toEntries(variables), ([variable, declared]) => {
+				switch (declared.kind) {
+					case "free":
+						return { default: declared.default, name: variable }
+					case "enumerated":
+						return { default: declared.default, enum: declared.values, name: variable }
+				}
+			}),
 			Order.mapInput(Order.String, (variable: { readonly name: string }) => variable.name)
 		)
 	}
@@ -629,7 +651,9 @@ const implicitLevel = (
 	level: ServerLevel,
 	context: ServersContext
 ): LevelOutcome =>
-	levelOf([build({ name: Option.none(), url: "/", variables: {} }, level, pointer, true, context)])
+	levelOf([
+		build({ naming: { kind: "unnamed" }, url: "/", variables: {} }, level, pointer, true, context)
+	])
 
 const declaredLevel = (
 	value: Json,
@@ -664,19 +688,6 @@ const declaredLevel = (
 	)
 }
 
-const normalizeLevel = (
-	source: ServerSource,
-	level: ServerLevel,
-	context: ServersContext
-): LevelOutcome =>
-	Option.match(source.value, {
-		onNone: () => implicitLevel(formatPointer(source.tokens), level, context),
-		onSome: (value) => declaredLevel(value, source.tokens, level, context)
-	})
-
-const declares = (source: ServerSource | undefined): source is ServerSource =>
-	source !== undefined && Option.isSome(source.value)
-
 /**
  * Chooses the servers an operation uses (operation, then path item, then root) and normalizes that
  * level. An empty override at the operation or path item is refused; an absent or empty root means
@@ -685,15 +696,14 @@ const declares = (source: ServerSource | undefined): source is ServerSource =>
  * other servers raised.
  */
 export const effectiveServers = (
-	levels: ServerLevels,
+	declared: ReadonlyArray<DeclaredServers>,
 	context: ServersContext,
 	operation: DiagnosticOperation
 ): ServersOutcome => {
-	const outcome = declares(levels.operation)
-		? normalizeLevel(levels.operation, "operation", context)
-		: declares(levels.pathItem)
-			? normalizeLevel(levels.pathItem, "pathItem", context)
-			: normalizeLevel(levels.root, "root", context)
+	const outcome = Option.match(Arr.head(declared), {
+		onNone: () => implicitLevel(formatPointer(["servers"]), "root", context),
+		onSome: (nearest) => declaredLevel(nearest.value, nearest.tokens, nearest.level, context)
+	})
 
 	return outcome._tag === "Usable"
 		? ServersOutcome.Usable(outcome.result)
@@ -709,8 +719,11 @@ export const effectiveServers = (
  * the origins they bind. A refused root has none: its refusals are each inheriting operation's, which
  * `effectiveServers` reports with it, so the root reports only the diagnostics its other servers raised.
  */
-export const rootServers = (source: ServerSource, context: ServersContext): ServersResult => {
-	const outcome = normalizeLevel(source, "root", context)
+export const rootServers = (root: Json, context: ServersContext): ServersResult => {
+	const outcome = Option.match(isObject(root) ? Record.get(root, "servers") : Option.none(), {
+		onNone: () => implicitLevel(formatPointer(["servers"]), "root", context),
+		onSome: (value) => declaredLevel(value, ["servers"], "root", context)
+	})
 
 	return outcome._tag === "Usable"
 		? outcome.result

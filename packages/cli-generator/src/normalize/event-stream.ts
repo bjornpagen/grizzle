@@ -171,18 +171,6 @@ const sameRow = (left: StreamEvent, right: StreamEvent): boolean => {
 }
 
 /**
- * The schema at a key after its references, and its node.
- */
-const schemaAt = (
-	resolution: Resolution,
-	at: CanonicalKey
-): Readonly<{ at: CanonicalKey; node: Option.Option<Json> }> => {
-	const settled = settle(resolution, at)
-
-	return { at: settled, node: nodeOption(resolution, settled) }
-}
-
-/**
  * The branches of an `itemSchema`: the members of its `oneOf`, else of its `anyOf`, each after its references; a
  * schema with neither is its own one branch.
  */
@@ -221,18 +209,17 @@ const propertyOf = (
 	resolution: Resolution,
 	branch: CanonicalKey,
 	name: string
-): Option.Option<ReturnType<typeof schemaAt>> =>
+): Option.Option<CanonicalKey> =>
 	Arr.findFirst(
 		flattenSchema(schemaGraphOf(resolution), branch).nodes,
 		({ keywords }) => keywords.properties !== undefined && Rec.has(keywords.properties, name)
-	).pipe(Option.map(({ at }) => schemaAt(resolution, childKey(at, "properties", name))))
+	).pipe(Option.map(({ at }) => settle(resolution, childKey(at, "properties", name))))
 
 /**
  * The one string a schema admits, by `const` or a one-member `enum`.
  */
-const constantOf = (node: Option.Option<Json>): Option.Option<string> =>
-	node.pipe(
-		Option.flatMap(readConstant),
+const constantOf = (node: Json): Option.Option<string> =>
+	readConstant(node).pipe(
 		Option.flatMap((constant) =>
 			Option.match(constant.const, {
 				onNone: () =>
@@ -252,15 +239,12 @@ const constantOf = (node: Option.Option<Json>): Option.Option<string> =>
  */
 const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
 	propertyOf(resolution, branch, "data").pipe(
-		Option.flatMap((data) =>
-			data.node.pipe(
+		Option.flatMap((at) =>
+			nodeOption(resolution, at).pipe(
 				Option.filter((node) =>
 					readContentMediaType(node).pipe(Option.flatten, Option.exists(isJsonFamily))
 				),
-				Option.map((node) => ({
-					at: data.at,
-					schema: isObject(node) && holdsJsonContentSchema(node)
-				}))
+				Option.map((node) => ({ at, schema: isObject(node) && holdsJsonContentSchema(node) }))
 			)
 		),
 		Option.match({
@@ -273,31 +257,20 @@ const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
 /** The roles of `x-stream` a branch's data may be text under: every form but a failure with its retry rule. */
 type PlainRole = Exclude<StreamRole, { readonly _tag: "RetriedError" }>
 
-/** The failure role with its retry rule, which only JSON data carries. */
-type RetryRole = Extract<StreamRole, { readonly _tag: "RetriedError" }>
-
-/** JSON event data: JSON no schema checks, or JSON its `contentSchema` checks. */
-type JsonData = Exclude<EventData, "text">
-
 /**
- * What one branch says: the event it names, if any, its data, and its `x-stream` role: none or a plain role over any
- * data, or a failure with its retry rule over JSON data, so a retry rule on text data is no reading at all.
+ * What one branch says: an event it names, by its row of the contract (its data and its `x-stream` role: none or a
+ * plain role over any data, or a failure with its retry rule over JSON data, so a retry rule on text data is no reading
+ * at all); or no event, only how its data prints, which takes no role.
  */
 type BranchReading =
-	| Readonly<{
-			_tag: "Plain"
-			at: CanonicalKey
-			name: Option.Option<string>
-			data: EventData
-			role: Option.Option<PlainRole>
-	  }>
-	| Readonly<{
-			_tag: "Retried"
-			at: CanonicalKey
-			name: Option.Option<string>
-			data: JsonData
-			retry: RetryRole
-	  }>
+	| Readonly<{ _tag: "Named"; at: CanonicalKey; row: StreamEvent }>
+	| Readonly<{ _tag: "Unnamed"; at: CanonicalKey; data: EventData }>
+
+/** The contract's row of a branch that names the event `name`, its data `data` and its plain role `role`. */
+const plainRow = (name: string, data: EventData, role: PlainRole): StreamEvent =>
+	role._tag === "ReadyThen"
+		? { _tag: "ReadyThen", data, name, next: role.next }
+		: { _tag: role._tag, data, name }
 
 const readBranch = (
 	resolution: Resolution,
@@ -310,8 +283,8 @@ const readBranch = (
 	const at = childKey(branch, "x-stream")
 	const decoded = Option.map(annotation, (value) => Result.getSuccess(streamRole(value)))
 	const name = propertyOf(resolution, branch, "event").pipe(
-		Option.flatMap((event) => event.node),
-		constantOf
+		Option.flatMap((event) => nodeOption(resolution, event)),
+		Option.flatMap(constantOf)
 	)
 	const data = dataOf(resolution, branch)
 	if (Option.exists(decoded, Option.isNone)) {
@@ -319,39 +292,30 @@ const readBranch = (
 	}
 
 	const read = Option.flatten(decoded)
-	if (Option.isSome(read) && Option.isNone(name)) {
-		return Result.fail({ at, code: "MED-18/stream-role-unnamed" })
-	}
 
-	if (Option.isNone(read) || read.value._tag !== "RetriedError") {
-		return Result.succeed({
-			_tag: "Plain",
-			at: branch,
-			name,
-			data,
-			role: Option.filter(read, (role): role is PlainRole => role._tag !== "RetriedError")
-		})
-	}
+	return Option.match(name, {
+		onNone: (): Result.Result<BranchReading, EventStreamFinding> =>
+			Option.isSome(read)
+				? Result.fail({ at, code: "MED-18/stream-role-unnamed" })
+				: Result.succeed({ _tag: "Unnamed", at: branch, data }),
+		onSome: (named) =>
+			Option.match(read, {
+				onNone: (): Result.Result<BranchReading, EventStreamFinding> =>
+					Result.succeed({ _tag: "Named", at: branch, row: { _tag: "Item", data, name: named } }),
+				onSome: (role) => {
+					if (role._tag !== "RetriedError") {
+						return Result.succeed({ _tag: "Named", at: branch, row: plainRow(named, data, role) })
+					}
 
-	return data === "text"
-		? Result.fail({ at, code: "MED-18/stream-retry-not-json" })
-		: Result.succeed({ _tag: "Retried", at: branch, name, data, retry: read.value })
-}
-
-/** The contract's row of a branch read under the name `name`. */
-const rowOf = (name: string, reading: BranchReading): StreamEvent => {
-	if (reading._tag === "Retried") {
-		return { _tag: "RetriedError", data: reading.data, name, retryWhen: reading.retry.retryWhen }
-	}
-
-	const { data } = reading
-
-	return Option.match(reading.role, {
-		onNone: (): StreamEvent => ({ _tag: "Item", data, name }),
-		onSome: (role): StreamEvent =>
-			role._tag === "ReadyThen"
-				? { _tag: "ReadyThen", data, name, next: role.next }
-				: { _tag: role._tag, data, name }
+					return data === "text"
+						? Result.fail({ at, code: "MED-18/stream-retry-not-json" })
+						: Result.succeed({
+								_tag: "Named",
+								at: branch,
+								row: { _tag: "RetriedError", data, name: named, retryWhen: role.retryWhen }
+							})
+				}
+			})
 	})
 }
 
@@ -379,12 +343,9 @@ export const readEventContract = (
 	}
 
 	const named = Arr.flatMap(read.success, (branch) =>
-		Option.match(branch.name, {
-			onNone: () => [],
-			onSome: (name) => [[branch, rowOf(name, branch)] as const]
-		})
+		branch._tag === "Named" ? [[branch, branch.row] as const] : []
 	)
-	const unnamed = Arr.filter(read.success, (branch) => Option.isNone(branch.name))
+	const unnamed = Arr.flatMap(read.success, (branch) => (branch._tag === "Unnamed" ? [branch] : []))
 	const twice = Arr.findFirst(named, ([, row], index) =>
 		Arr.some(
 			Arr.take(named, index),

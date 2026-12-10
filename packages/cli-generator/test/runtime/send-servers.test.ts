@@ -98,9 +98,9 @@ export const boundSends = property.exhaust(sends, {
 			why: "A --server entry outside a level's bound set is sent unless the level binds nothing, so a-get's entry that only the root binds is sent, not refused as a usage error; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: "\tconst outcome = declares(levels.operation)",
-			replacement: "\tconst outcome = declares(levels.operation) && !declares(levels.pathItem)",
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: 'Record.get(raw.node, "servers"),',
+			replacement: "Option.none(),",
 			why: "An operation that declares servers over its path item's takes the path item's, so d-get sends to b's host and binds it; the property fails."
 		}
 	]

@@ -117,15 +117,15 @@ export const serversRules = property.explore(serversSpace, {
 			why: "An author config that accepts no server makes the acceptance lookup throw; the property fails (CATCH's evidence, mutant 78308d1eca)."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: "\t\t: declares(levels.pathItem)",
-			replacement: "\t\t: false",
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: 'itemMember(raw.item.item, "servers"),',
+			replacement: "Option.none(),",
 			why: "The path item's servers are never chosen, so an operation under a path item with servers falls to the root's; the property fails (CATCH's evidence, mutant 8b746147d6)."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: 'normalizeLevel(levels.pathItem, "pathItem", context)',
-			replacement: 'normalizeLevel(levels.pathItem, "root", context)',
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: 'level: "pathItem",',
+			replacement: 'level: "root",',
 			why: "A path item's servers are built at the root level, so they lose SRV-15 and an empty path item list reads as the implicit `/` where it is refused as SRV-16; the property fails."
 		},
 		{

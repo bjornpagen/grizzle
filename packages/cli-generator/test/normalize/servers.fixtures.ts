@@ -15,7 +15,7 @@ import {
 	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
-import { boundOrigins, effectiveServers, type ServerSource } from "#normalize/servers.ts"
+import { boundOrigins, effectiveServers, type DeclaredServers } from "#normalize/servers.ts"
 import {
 	authorConfigOf,
 	configText,
@@ -851,11 +851,16 @@ export const expectedOf = (sketch: ServersSketch): ServersModel => {
 	}
 }
 
-/** A level's source as effectiveServers reads it. */
-const sourceOf = (value: Option.Option<Level>, at: LevelName): ServerSource => ({
-	tokens: levelTokens[at],
-	value: Option.map(value, (declared) => levelJson(at, declared))
-})
+/** The levels that declare servers, nearest first, as effectiveServers reads them. */
+const declaredOf = (sketch: ServersSketch): ReadonlyArray<DeclaredServers> =>
+	Arr.flatMap(Arr.reverse(levelsOf(sketch)), ([at, value]) =>
+		Option.match(value, {
+			onNone: () => [],
+			onSome: (declared): ReadonlyArray<DeclaredServers> => [
+				{ level: at, tokens: levelTokens[at], value: levelJson(at, declared) }
+			]
+		})
+	)
 
 /** The sketch's levels written into a document whose one operation is `GET /a`. */
 const documentOf = (sketch: ServersSketch): Json => {
@@ -892,15 +897,7 @@ export const actualOf = (sketch: ServersSketch) =>
 			line: sketch.line,
 			openapi: openapiOf[sketch.line]
 		}
-		const outcome = effectiveServers(
-			{
-				root: sourceOf(sketch.root, "root"),
-				pathItem: sourceOf(sketch.pathItem, "pathItem"),
-				operation: sourceOf(sketch.operation, "operation")
-			},
-			context,
-			{ method: "GET", path: "/a" }
-		)
+		const outcome = effectiveServers(declaredOf(sketch), context, { method: "GET", path: "/a" })
 		const result =
 			outcome._tag === "Usable" ? outcome : { diagnostics: outcome.diagnostics, servers: [] }
 		const bound = boundOrigins(result.servers, context)

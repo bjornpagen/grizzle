@@ -291,11 +291,17 @@ interface FindingText {
 }
 
 /**
- * A refusal's text, with the hint that tells the author what to do instead when it has one.
+ * A refusal's text, with its advice: a hint that tells the author what to do instead, or none, its message the whole
+ * story.
  */
 interface RefusalText extends FindingText {
-	readonly hint: Option.Option<string>
+	readonly advice: Advice
 }
+
+/** What a refusal tells the author beside its message: what to do instead, or nothing more. */
+type Advice = { readonly kind: "hinted"; readonly hint: string } | { readonly kind: "plain" }
+
+const plainAdvice: Advice = { kind: "plain" }
 
 /**
  * One finding of a body (design 8.1, 8.5): a notice, an author-choice notice, which a refused form
@@ -321,7 +327,15 @@ const refusal = (
 	message: string,
 	at: CanonicalKey,
 	hint: string
-): RefusalText => ({ anchor, at, code, element, hint: Option.some(hint), message, related: [] })
+): RefusalText => ({
+	advice: { hint, kind: "hinted" },
+	anchor,
+	at,
+	code,
+	element,
+	message,
+	related: []
+})
 
 /**
  * A refusal whose message is the whole story.
@@ -332,7 +346,7 @@ const plainRefusal = (
 	element: string,
 	message: string,
 	at: CanonicalKey
-): RefusalText => ({ anchor, at, code, element, hint: Option.none(), message, related: [] })
+): RefusalText => ({ advice: plainAdvice, anchor, at, code, element, message, related: [] })
 
 const notice = (
 	code: string,
@@ -470,7 +484,9 @@ const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
  * reference it cannot follow, a node that is no readable schema, the `false` schema) or meets a
  * composition it does not resolve; then every property counts as required.
  */
-type Requirement = Option.Option<ReadonlySet<string>>
+type Requirement =
+	| { readonly kind: "every" }
+	| { readonly kind: "listed"; readonly names: ReadonlySet<string> }
 
 /**
  * Keywords that can make a property required on a path the walk does not follow; `then` and `else`
@@ -483,11 +499,20 @@ const requirementOf = (flat: FlattenedSchema<CanonicalKey>): Requirement =>
 	Arr.some(flat.nodes, ({ keywords }) =>
 		Arr.some(unresolved, (name) => keywords[name] !== undefined)
 	)
-		? Option.none()
-		: Option.some(new Set(Arr.flatMap(flat.nodes, ({ keywords }) => keywords.required ?? [])))
+		? { kind: "every" }
+		: {
+				kind: "listed",
+				names: new Set(Arr.flatMap(flat.nodes, ({ keywords }) => keywords.required ?? []))
+			}
 
-const isRequired = (requirement: Requirement, name: string): boolean =>
-	Option.match(requirement, { onNone: () => true, onSome: (names) => names.has(name) })
+const isRequired = (requirement: Requirement, name: string): boolean => {
+	switch (requirement.kind) {
+		case "every":
+			return true
+		case "listed":
+			return requirement.names.has(name)
+	}
+}
 
 /**
  * How a string schema says its bytes travel, read once by its line: 3.0 says it by `format` (`binary`, or `byte`, sent
@@ -1148,11 +1173,19 @@ const nestedEntries = (
 	])
 }
 
+/**
+ * The rule of every position after a prefix (`itemEncoding`, ENC-09): those positions are ruled by `rule`, or take no
+ * rule of their own.
+ */
+type ItemRule<R> = { readonly kind: "ruled"; readonly rule: R } | { readonly kind: "unruled" }
+
+const unruled: ItemRule<never> = { kind: "unruled" }
+
 interface Nesting {
 	/**
 	 * The nested `itemEncoding`'s rule, after the nested positions (ENC-09).
 	 */
-	readonly item: Option.Option<PlainNested>
+	readonly item: ItemRule<PlainNested>
 	readonly nested: readonly PlainNested[]
 	readonly rows: ReadonlyArray<RowId>
 }
@@ -1366,14 +1399,9 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 		return nested
 	}
 
+	const noItem: Result.Result<ItemRule<PlainNested>, RefusalText> = Result.succeed(unruled)
 	const item = yield* Option.match(Option.fromUndefinedOr(node.itemEncoding), {
-		onNone: () =>
-			Effect.succeed(
-				Step.Kept({
-					findings: [],
-					value: Option.none<Result.Result<PlainNested, RefusalText>>()
-				})
-			),
+		onNone: () => Effect.succeed(Step.Kept({ findings: [], value: noItem })),
 		onSome: (itemNode) =>
 			Effect.map(
 				buildNestedRule(ctx, styled, {
@@ -1382,13 +1410,17 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 					schema: members.items,
 					target: { index: (node.prefixEncoding ?? []).length, kind: "position" }
 				}),
-				(step) => mapStep(step, Option.some)
+				(step) =>
+					mapStep(
+						step,
+						Result.map((rule): ItemRule<PlainNested> => ({ kind: "ruled", rule }))
+					)
 			)
 	})
 
 	return mapStep(after(nested.findings, item), (built) =>
 		Result.map(
-			Result.all({ item: Result.transposeOption(built), nested: Result.all(nested.value) }),
+			Result.all({ item: built, nested: Result.all(nested.value) }),
 			({ item: itemRule, nested: rules }) => ({
 				item: itemRule,
 				nested: rules,
@@ -1563,8 +1595,8 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		]),
 		target: input.target,
 		...(base64 ? { contentEncoding: "base64" as const } : {}),
-		...(nested.length > 0 || Option.isSome(item) ? { nested } : {}),
-		...Option.match(item, { onNone: () => ({}), onSome: (nestedItem) => ({ nestedItem }) })
+		...(nested.length > 0 || item.kind === "ruled" ? { nested } : {}),
+		...(item.kind === "ruled" ? { nestedItem: item.rule } : {})
 	}
 
 	return Step.Kept({ findings: nesting.findings, value: BuiltRule.Usable({ rule }) })
@@ -1692,28 +1724,30 @@ const readMedia = (
  * The schemas of an alternative its codec reads, each at its place: none of an XML body, which is
  * opaque, so its schema is never consulted (design 6.3, D-SCH3).
  */
-interface SchemaSites {
-	readonly itemSchema: Option.Option<CanonicalKey>
-	readonly schema: Option.Option<CanonicalKey>
+interface SchemaSite {
+	readonly at: CanonicalKey
+	readonly field: "itemSchema" | "schema"
 }
 
-const schemaSitesOf = (codec: Codec, media: Media): SchemaSites => {
-	const siteOf = (field: "itemSchema" | "schema"): Option.Option<CanonicalKey> =>
-		codec === "xml" || media.node[field] === undefined
-			? Option.none()
-			: Option.some(childKey(media.home, field))
+const schemaSitesOf = (codec: Codec, media: Media): ReadonlyArray<SchemaSite> =>
+	codec === "xml"
+		? []
+		: Arr.flatMap(["schema", "itemSchema"] as const, (field): ReadonlyArray<SchemaSite> =>
+				media.node[field] === undefined ? [] : [{ at: childKey(media.home, field), field }]
+			)
 
-	return { itemSchema: siteOf("itemSchema"), schema: siteOf("schema") }
-}
+/** Whether the codec reads the alternative's `field`. */
+const readsField = (sites: ReadonlyArray<SchemaSite>, field: SchemaSite["field"]): boolean =>
+	Arr.some(sites, (site) => site.field === field)
 
 const alternativeRows = (
 	line: SpecLine,
 	codec: Codec,
 	node: MediaNode,
-	sites: SchemaSites
+	sites: ReadonlyArray<SchemaSite>
 ): ReadonlyArray<RowId> => {
-	const schema = Option.isSome(sites.schema)
-	const itemSchema = Option.isSome(sites.itemSchema)
+	const schema = readsField(sites, "schema")
+	const itemSchema = readsField(sites, "itemSchema")
 
 	return sorted([
 		"MED-01",
@@ -1736,7 +1770,7 @@ type Parts = Data.TaggedEnum<{
 	Kept: {
 		readonly encoding: readonly PlainRule[]
 		readonly findings: readonly Finding[]
-		readonly itemEncoding: Option.Option<PlainRule>
+		readonly item: ItemRule<PlainRule>
 		readonly prefixEncoding: readonly PlainRule[]
 		/**
 		 * The properties refused at `field` scope, in property order (design 8.5).
@@ -1874,7 +1908,7 @@ const propertyInputs = (
  * item rule, which applies after the positions.
  */
 interface PartInputs {
-	readonly item: Option.Option<PartInput>
+	readonly item: ItemRule<PartInput>
 	readonly prefix: readonly PartInput[]
 	readonly properties: readonly NamedInput[]
 }
@@ -1916,16 +1950,19 @@ const partInputs = (
 	return Result.map(propertyInputs(media, members), (properties) => ({
 		item:
 			item === undefined && !defaulted
-				? Option.none()
-				: Option.some<PartInput>({
-						actual:
-							item === undefined && itemSchema !== undefined
-								? itemSchema
-								: childKey(home, "itemEncoding"),
-						node: item,
-						schema: itemSchema,
-						target: { index: count, kind: "position" }
-					}),
+				? unruled
+				: {
+						kind: "ruled",
+						rule: {
+							actual:
+								item === undefined && itemSchema !== undefined
+									? itemSchema
+									: childKey(home, "itemEncoding"),
+							node: item,
+							schema: itemSchema,
+							target: { index: count, kind: "position" }
+						}
+					},
 		prefix: positions,
 		properties
 	}))
@@ -2082,7 +2119,7 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 		Effect.map(buildRule(ctx, kind, input), (step) => propertyOutcome(input, step))
 	)
 	const positions = yield* Effect.forEach(prefix, positionOf)
-	const items = yield* item.pipe(Option.toArray, Effect.forEach(positionOf))
+	const items = yield* Effect.forEach(item.kind === "ruled" ? [item.rule] : [], positionOf)
 	const settled = settleParts(home, requirementOf(flat), [...named, ...positions, ...items])
 	if (Result.isFailure(settled)) {
 		return droppedParts([...before, ...settled.failure])
@@ -2091,7 +2128,10 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 	return Parts.Kept({
 		encoding: acceptedRules(named),
 		findings: [...before, ...settled.success.findings],
-		itemEncoding: Arr.head(acceptedRules(items)),
+		item: Option.match(Arr.head(acceptedRules(items)), {
+			onNone: (): ItemRule<PlainRule> => unruled,
+			onSome: (rule): ItemRule<PlainRule> => ({ kind: "ruled", rule })
+		}),
 		prefixEncoding: acceptedRules(positions),
 		refusedFields: settled.success.refusedFields
 	})
@@ -2220,7 +2260,7 @@ const styleRefusalOf = (
 		at: input.actual,
 		code: found.code,
 		element: "Encoding style under form-urlencoded",
-		hint: Option.fromUndefinedOr(found.hint),
+		advice: found.hint === undefined ? plainAdvice : { hint: found.hint, kind: "hinted" },
 		message: found.message,
 		related: []
 	}))
@@ -2467,7 +2507,7 @@ const formParts = Effect.fnUntraced(function* formParts(
 	return Parts.Kept({
 		encoding: acceptedRules(outcomes),
 		findings: [...before, ...settled.success.findings],
-		itemEncoding: Option.none(),
+		item: unruled,
 		prefixEncoding: [],
 		refusedFields: settled.success.refusedFields
 	})
@@ -2486,7 +2526,7 @@ const ignoredParts = (line: SpecLine, media: Media): Parts => {
 	return Parts.Kept({
 		encoding: [],
 		findings: present ? [encodingIgnored(line, home)] : [],
-		itemEncoding: Option.none(),
+		item: unruled,
 		prefixEncoding: [],
 		refusedFields: []
 	})
@@ -2522,8 +2562,7 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 	const media = yield* readMedia(resolution, mediaSite)
 	const { home, node } = media
 	const sites = schemaSitesOf(codec, media)
-	const read = [...Option.toArray(sites.schema), ...Option.toArray(sites.itemSchema)]
-	if (Arr.some(read, (site) => appliesDynamicKeyword(resolution, site))) {
+	if (Arr.some(sites, (site) => appliesDynamicKeyword(resolution, site.at))) {
 		return stopAlternative([])
 	}
 
@@ -2540,16 +2579,12 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 		prefixEncoding: parts.prefixEncoding,
 		rows: alternativeRows(line, codec, node, sites)
 	}
-	if (Option.isSome(sites.schema)) {
-		result.schema = { key: schemaKeyAt(resolution, sites.schema.value) }
+	for (const site of sites) {
+		result[site.field] = { key: schemaKeyAt(resolution, site.at) }
 	}
 
-	if (Option.isSome(sites.itemSchema)) {
-		result.itemSchema = { key: schemaKeyAt(resolution, sites.itemSchema.value) }
-	}
-
-	if (Option.isSome(parts.itemEncoding)) {
-		result.itemEncoding = parts.itemEncoding.value
+	if (parts.item.kind === "ruled") {
+		result.itemEncoding = parts.item.rule
 	}
 
 	if (parts.refusedFields.length > 0) {
@@ -2594,21 +2629,36 @@ type Report = Pick<DiagnosticInput, "hint" | "scope" | "severity" | "wire">
 
 const noticeReport: Report = { scope: "element", severity: "notice" }
 
+/** A refusal's hint as a diagnostic carries it: under `hint` where it advises, nothing where its message is all. */
+const adviceReport = (advice: Advice): Pick<Report, "hint"> => {
+	switch (advice.kind) {
+		case "hinted":
+			return { hint: advice.hint }
+		case "plain":
+			return {}
+	}
+}
+
 const reportOf = Finding.$match({
 	AuthorChoice: (): Report => noticeReport,
-	ElementRefusal: ({ hint }): Report => ({
-		hint: Option.getOrUndefined(hint),
+	ElementRefusal: ({ advice }): Report => ({
+		...adviceReport(advice),
 		scope: "element",
 		severity: "refusal"
 	}),
-	FieldRefusal: ({ hint, wire }): Report => ({
-		hint: Option.getOrUndefined(hint),
+	FieldRefusal: ({ advice, wire }): Report => ({
+		...adviceReport(advice),
 		scope: "field",
 		severity: "refusal",
 		wire
 	}),
 	Notice: (): Report => noticeReport
 })
+
+/**
+ * Where a body's findings stand: on the body as a whole, or under one of its content entries, `site`.
+ */
+type Placement = { readonly kind: "body" } | { readonly kind: "media"; readonly site: CanonicalKey }
 
 /**
  * The use site is the operation's request body; when it is a reference, the element's own
@@ -2621,12 +2671,13 @@ const reportOf = Finding.$match({
 const toDiagnostics = (
 	ctx: Context,
 	findings: readonly Finding[],
-	mediaSite: Option.Option<CanonicalKey>
+	placement: Placement
 ): Effect.Effect<readonly Diagnostic[]> =>
 	Effect.forEach(findings, (item) => {
-		const viaEntry = Option.flatMap(mediaSite, (entry) =>
-			underMediaSite(ctx.resolution, entry, item.at)
-		)
+		const viaEntry =
+			placement.kind === "media"
+				? underMediaSite(ctx.resolution, placement.site, item.at)
+				: Option.none()
 		const own = Option.getOrElse(viaEntry, () => item.at)
 		/**
 		 * Placed away from its own location, the element names it first; under a referenced body,
@@ -2880,14 +2931,17 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 	const keys = Record.keys(node.content)
 	if (keys.length === 0) {
 		const empty = emptyContent(resolution.line, childKey(target, "content"))
-		const diagnostics = yield* toDiagnostics(ctx, [empty], Option.none())
+		const diagnostics = yield* toDiagnostics(ctx, [empty], { kind: "body" })
 
 		return BodyOutcome.Refused({ diagnostics, required })
 	}
 
 	const results = yield* Effect.forEach(keys, (key) => normalizeAlternative(ctx, target, key))
 	const placed = yield* Effect.forEach(results, (result, index) =>
-		toDiagnostics(ctx, result.findings, Option.some(childKey(target, "content", keys[index] ?? "")))
+		toDiagnostics(ctx, result.findings, {
+			kind: "media",
+			site: childKey(target, "content", keys[index] ?? "")
+		})
 	)
 	const diagnostics = placed.flat()
 	const alternatives = Arr.getSomes(
@@ -2952,8 +3006,8 @@ export const formContentRules = Effect.fnUntraced(function* formContentRules(
 	}
 	const mediaSite = childKey(follow(resolution, use), "content", mediaType)
 	const media = yield* readMedia(resolution, mediaSite)
-	const parts = yield* formParts(ctx, media, () => Option.none())
-	const diagnostics = yield* toDiagnostics(ctx, parts.findings, Option.some(mediaSite))
+	const parts = yield* formParts(ctx, media, (): Requirement => ({ kind: "every" }))
+	const diagnostics = yield* toDiagnostics(ctx, parts.findings, { kind: "media", site: mediaSite })
 	if (Parts.$is("Dropped")(parts)) {
 		return FormContentOutcome.Refused({ diagnostics })
 	}

@@ -614,8 +614,11 @@ const explodeNotApplicableFinding = (row: RowId): Finding =>
 		"The style table defines no value type for this style with explode true."
 	)
 
-const decideContent = (node: ParameterNode, content: Content): Result.Result<Built, Finding> => {
-	const { mediaType, schemaKey } = content
+const decideContent = (
+	node: ParameterNode,
+	content: Exclude<Media, { readonly kind: "style" }>
+): Result.Result<Built, Finding> => {
+	const { mediaType } = content
 	if (!isMediaType(mediaType)) {
 		return Result.fail(
 			plainRefusal(
@@ -627,7 +630,7 @@ const decideContent = (node: ParameterNode, content: Content): Result.Result<Bui
 		)
 	}
 
-	if (Option.isNone(schemaKey)) {
+	if (content.kind === "schemaless") {
 		return Result.fail(
 			plainRefusal(
 				"PRM-15/missing-schema",
@@ -644,7 +647,7 @@ const decideContent = (node: ParameterNode, content: Content): Result.Result<Bui
 			kind: "content",
 			mediaType,
 			rows: contentRows(node.in),
-			schemaKey: schemaKey.value
+			schemaKey: content.schemaKey
 		}
 	})
 }
@@ -663,8 +666,7 @@ const honorsAllowReserved = (node: ParameterNode, style: StyleName, line: SpecLi
 const styleNotices = (
 	node: ParameterNode,
 	line: SpecLine,
-	honored: boolean,
-	deepRow: Option.Option<RowId>
+	honored: boolean
 ): readonly Finding[] => {
 	const findings: Finding[] = []
 	if (node.allowEmptyValue === true && node.in !== "query") {
@@ -677,10 +679,6 @@ const styleNotices = (
 
 	if (node.allowReserved === true && !honored) {
 		findings.push(allowReservedIgnored)
-	}
-
-	if (Option.isSome(deepRow) && line !== "3.2" && node.explode !== true) {
-		findings.push(deepObjectExplode(deepRow.value))
 	}
 
 	return findings
@@ -789,7 +787,7 @@ const decideStyle = (
 	const honored = honorsAllowReserved(node, style, line)
 	const allowReserved = honored && node.allowReserved === true
 	if (location === "cookie") {
-		const findings = styleNotices(node, line, honored, Option.none())
+		const findings = styleNotices(node, line, honored)
 
 		return decideCookie(line, { allowReserved, explode, style }, traits.multiple, findings)
 	}
@@ -835,7 +833,10 @@ const decideStyle = (
 
 	return Result.succeed({
 		findings: [
-			...styleNotices(node, line, honored, deepRow),
+			...styleNotices(node, line, honored),
+			...(Option.isSome(deepRow) && line !== "3.2" && node.explode !== true
+				? [deepObjectExplode(deepRow.value)]
+				: []),
 			...(marks.value.nested ? [bracketAuthorChoice] : []),
 			...(marks.value.scalars ? [scalarAuthorChoice] : [])
 		],
@@ -898,16 +899,14 @@ const decideName = (node: ParameterNode): Result.Result<WireName, NameDecision> 
 }
 
 /**
- * A parameter's one content entry: its media type and the schema key of its media type object.
- * A `querystring` form entry's Encoding Objects are decided by the body form rules (design 6.1), in
- * the operation assembly.
+ * How a parameter's value is serialized as its node declares it: by its style, or by its one content entry, its media
+ * type with the schema key of its media type object, or with none where that object states no schema. A `querystring`
+ * form entry's Encoding Objects are decided by the body form rules (design 6.1), in the operation assembly.
  */
-interface Content {
-	readonly mediaType: string
-	readonly schemaKey: Option.Option<string>
-}
-
-type Media = Option.Option<Content>
+type Media =
+	| { readonly kind: "style" }
+	| { readonly kind: "content"; readonly mediaType: string; readonly schemaKey: string }
+	| { readonly kind: "schemaless"; readonly mediaType: string }
 
 /**
  * STY-45: a querystring is content only.
@@ -927,10 +926,7 @@ const serialize = (
 	media: Media,
 	traits: Traits
 ): Result.Result<Built, Finding> =>
-	Option.match(media, {
-		onNone: () => decideStyle(node, line, traits),
-		onSome: (content) => decideContent(node, content)
-	})
+	media.kind === "style" ? decideStyle(node, line, traits) : decideContent(node, media)
 
 const decide = (node: ParameterNode, line: SpecLine, media: Media, traits: Traits): Decision => {
 	const named = decideName(node)
@@ -984,16 +980,15 @@ const mediaContent = (
 	resolution: Resolution,
 	mediaType: string,
 	mediaSite: CanonicalKey
-): Content => {
+): Media => {
 	const home = follow(resolution, mediaSite)
-	const declared = Option.filter(readAt(resolution, home, members), (media) =>
+	const declared = Option.exists(readAt(resolution, home, members), (media) =>
 		Record.has(media, "schema")
 	)
 
-	return {
-		mediaType,
-		schemaKey: Option.map(declared, () => schemaKeyAt(resolution, childKey(home, "schema")))
-	}
+	return declared
+		? { kind: "content", mediaType, schemaKey: schemaKeyAt(resolution, childKey(home, "schema")) }
+		: { kind: "schemaless", mediaType }
 }
 
 interface Related {
@@ -1481,9 +1476,11 @@ export const formStyleRefusal = (
 }
 
 const mediaOf = (resolution: Resolution, source: Source): Media =>
-	Option.map(Arr.head(Record.keys(source.node.content ?? {})), (mediaType) =>
-		mediaContent(resolution, mediaType, childKey(source.target, "content", mediaType))
-	)
+	Option.match(Arr.head(Record.keys(source.node.content ?? {})), {
+		onNone: (): Media => ({ kind: "style" }),
+		onSome: (mediaType) =>
+			mediaContent(resolution, mediaType, childKey(source.target, "content", mediaType))
+	})
 
 const serializationOf = (
 	node: ParameterNode,

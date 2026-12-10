@@ -14,12 +14,13 @@ import type { Types } from "effect"
 import { itemMember, operationsOf, pathItems } from "#check/path-items.ts"
 import type { PathItem as ItemReading } from "#check/path-items.ts"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
-import type { MethodToken, PathTemplate } from "#model/brands.ts"
+import type { MethodToken, PathTemplate, SafeText } from "#model/brands.ts"
 import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type {
 	Body,
 	ContentSerialization,
+	Docs,
 	Naming,
 	NamingAlias,
 	NamingHint,
@@ -27,7 +28,7 @@ import type {
 	Parameter,
 	RowId
 } from "#model/entities.ts"
-import { isArray, isObject } from "#model/json-tree.ts"
+import { isArray, isObject, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { childPointer, formatPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -48,7 +49,7 @@ import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSecurityPolicy } from "#normalize/security.ts"
 import type { SchemeNormalization } from "#normalize/security.ts"
 import { effectiveServers, ServersOutcome } from "#normalize/servers.ts"
-import type { ServerSource, ServersContext } from "#normalize/servers.ts"
+import type { DeclaredServers, ServersContext } from "#normalize/servers.ts"
 import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
 
@@ -136,13 +137,13 @@ const rootServersOf = (value: Json): Option.Option<Json> =>
 	isObject(value) ? Record.get(value, "servers") : Option.none()
 
 /**
- * A path item as assembly reads it: its reading (check/path-items.ts, the members beside a `$ref` among them), its
- * `parameters` and its `servers`, each with the tokens of the object that holds it.
+ * A path item as assembly reads it: its reading (check/path-items.ts, the members beside a `$ref` among them, its
+ * `servers` read from it where an operation's servers are chosen), and its `parameters` with the pointer of the object
+ * that holds them, none at the path item's own pointer where it declares none.
  */
 interface PathItem {
 	readonly item: ItemReading
-	readonly parameters: Option.Option<Readonly<{ list: ReadonlyArray<unknown>; owner: JsonPointer }>>
-	readonly servers: ServerSource
+	readonly parameters: Readonly<{ list: ReadonlyArray<unknown>; owner: string }>
 }
 
 /**
@@ -151,62 +152,60 @@ interface PathItem {
  */
 const pathItemOf = (item: ItemReading): Option.Option<PathItem> => {
 	const additional = itemMember(item, "additionalOperations")
-	const parameters = itemMember(item, "parameters")
-	const servers = itemMember(item, "servers")
-	const lists = Option.match(parameters, {
-		onNone: () => Option.some(Option.none()),
+	const parameters = Option.match(itemMember(item, "parameters"), {
+		onNone: (): Option.Option<PathItem["parameters"]> =>
+			Option.some({ list: [], owner: item.pointer }),
 		onSome: ({ owner, value }) =>
 			Read.array(Read.anything)(value).pipe(
 				Result.getSuccess,
-				Option.map((list) => Option.some({ list, owner: formatPointer(owner) }))
+				Option.map((list) => ({ list, owner: formatPointer(owner) }))
 			)
 	})
 
 	return Option.exists(additional, ({ value }) => !isObject(value))
 		? Option.none()
-		: Option.map(lists, (read): PathItem => ({
-				item,
-				parameters: read,
-				servers: Option.match(servers, {
-					onNone: () => serverSource(item.tokens, Option.none()),
-					onSome: ({ owner, value }) => serverSource(owner, Option.some(value))
-				})
-			}))
+		: Option.map(parameters, (read): PathItem => ({ item, parameters: read }))
 }
 
 /**
- * The members of an Operation Object that assembly reads; `requestBody` and `servers` are read where they apply.
+ * The members of an Operation Object that assembly reads: whether it is deprecated, false where it says nothing, as
+ * the specification defaults it; its prose; and its own `parameters` and `tags`, none where it states none. Which of
+ * them it states (its rows), its `operationId`, its `requestBody` and its `servers` are read from the object itself
+ * where they apply.
  */
 interface OperationFields {
-	readonly deprecated: Option.Option<boolean>
-	readonly description: Option.Option<string>
-	readonly operationId: Option.Option<string>
-	readonly parameters: Option.Option<ReadonlyArray<unknown>>
-	readonly requestBody: Option.Option<Json>
-	readonly servers: Option.Option<Json>
-	readonly summary: Option.Option<string>
-	readonly tags: Option.Option<ReadonlyArray<string>>
+	readonly deprecated: boolean
+	readonly docs: Docs
+	readonly parameters: ReadonlyArray<unknown>
+	readonly tags: ReadonlyArray<SafeText>
 }
 
 /**
  * An Operation Object's members, or none when one of them is of another type than its own.
  */
 const operationFieldsOf = (node: JsonObject): Option.Option<OperationFields> =>
-	Result.getSuccess(
-		Read.struct(
-			node,
-			{
-				deprecated: Read.optionalMember(node, "deprecated", Read.boolean),
-				description: Read.optionalMember(node, "description", Read.string),
-				operationId: Read.optionalMember(node, "operationId", Read.string),
-				parameters: Read.optionalMember(node, "parameters", Read.array(Read.anything)),
-				requestBody: Result.succeed(Record.get(node, "requestBody")),
-				servers: Result.succeed(Record.get(node, "servers")),
-				summary: Read.optionalMember(node, "summary", Read.string),
-				tags: Read.optionalMember(node, "tags", Read.array(Read.string))
-			},
-			Read.anything
-		)
+	Read.struct(
+		node,
+		{
+			deprecated: Read.optionalMember(node, "deprecated", Read.boolean),
+			description: Read.optionalMember(node, "description", Read.string),
+			operationId: Read.optionalMember(node, "operationId", Read.string),
+			parameters: Read.optionalMember(node, "parameters", Read.array(Read.anything)),
+			summary: Read.optionalMember(node, "summary", Read.string),
+			tags: Read.optionalMember(node, "tags", Read.array(Read.string))
+		},
+		Read.anything
+	).pipe(
+		Result.getSuccess,
+		Option.map((read): OperationFields => ({
+			deprecated: Option.getOrElse(read.deprecated, () => false),
+			docs: docsOf(Option.getOrUndefined(read.description), Option.getOrUndefined(read.summary)),
+			parameters: Option.getOrElse(read.parameters, (): ReadonlyArray<unknown> => []),
+			tags: Option.match(read.tags, {
+				onNone: () => [],
+				onSome: (tags) => Arr.map(tags, stripUnsafeText)
+			})
+		}))
 	)
 
 /**
@@ -355,17 +354,13 @@ const parameterKey = (resolution: Resolution, pointer: string): ParameterKey => 
 const entriesOf = (
 	resolution: Resolution,
 	owner: string,
-	list: Option.Option<ReadonlyArray<unknown>>,
+	list: ReadonlyArray<unknown>,
 	level: Level
 ): readonly ParameterEntry[] =>
-	Option.match(list, {
-		onNone: () => [],
-		onSome: (entries) =>
-			Arr.map(entries, (_entry, index) => {
-				const pointer = childPointer(childPointer(owner, "parameters"), String(index))
+	Arr.map(list, (_entry, index) => {
+		const pointer = childPointer(childPointer(owner, "parameters"), String(index))
 
-				return { key: parameterKey(resolution, pointer), level, pointer }
-			})
+		return { key: parameterKey(resolution, pointer), level, pointer }
 	})
 
 interface Merged {
@@ -416,18 +411,16 @@ interface Shared {
 	readonly checkFindings: readonly Diagnostic[]
 	readonly context: ServersContext
 	readonly resolution: Resolution
-	/**
-	 * The document root's `servers`, which every operation inherits where nothing nearer overrides them.
-	 */
-	readonly rootServers: Option.Option<Json>
 	readonly schemes: SchemeNormalization
 }
 
-const operationInfo = (raw: RawOperation): DiagnosticOperation =>
-	Option.match(raw.fields.operationId, {
-		onNone: () => ({ method: raw.method, path: raw.path }),
-		onSome: (operationId) => ({ method: raw.method, operationId, path: raw.path })
-	})
+const operationInfo = (raw: RawOperation): DiagnosticOperation => {
+	const operationId = stringMember(raw.node, "operationId")
+
+	return operationId === undefined
+		? { method: raw.method, path: raw.path }
+		: { method: raw.method, operationId, path: raw.path }
+}
 
 /**
  * A 3.2 `querystring` parameter's form content takes Encoding Objects as for bodies (design 6.1):
@@ -529,11 +522,17 @@ const assembleParameters = Effect.fnUntraced(function* assembleParameters(
 	}
 })
 
-interface BodyResult {
-	readonly body: Option.Option<Body>
-	readonly diagnostics: readonly Diagnostic[]
-	readonly refusedRequired: boolean
-}
+/**
+ * An operation's body as assembled: sent, or unsent, where it declares none, 3.0 ignores it on a bodyless method or it
+ * is refused, required or not.
+ */
+type BodyResult =
+	| { readonly kind: "sent"; readonly body: Body; readonly diagnostics: readonly Diagnostic[] }
+	| {
+			readonly kind: "unsent"
+			readonly diagnostics: readonly Diagnostic[]
+			readonly refusedRequired: boolean
+	  }
 
 /**
  * A site a diagnostic relates to: its document and pointer. The author config's requirement is related to in the
@@ -572,8 +571,8 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 	shared: Shared,
 	raw: RawOperation
 ): Effect.fn.Return<BodyResult, BodyNotReadable> {
-	if (Option.isNone(raw.fields.requestBody)) {
-		return { body: Option.none(), diagnostics: [], refusedRequired: false }
+	if (!Record.has(raw.node, "requestBody")) {
+		return { diagnostics: [], kind: "unsent", refusedRequired: false }
 	}
 
 	const pointer = childPointer(raw.pointer, "requestBody")
@@ -581,7 +580,7 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 	if (bodylessMethods.has(raw.method) && shared.resolution.line === "3.0") {
 		const ignored = yield* diagnose(shared, "OPR-10/body-ignored", { operation, pointer }, [])
 
-		return { body: Option.none(), diagnostics: [ignored], refusedRequired: false }
+		return { diagnostics: [ignored], kind: "unsent", refusedRequired: false }
 	}
 
 	/**
@@ -595,36 +594,39 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 
 	const outcome = yield* normalizeBody(shared.resolution, site)
 	if (BodyOutcome.$is("Refused")(outcome)) {
-		return {
-			body: Option.none(),
-			diagnostics: outcome.diagnostics,
-			refusedRequired: outcome.required
-		}
+		return { diagnostics: outcome.diagnostics, kind: "unsent", refusedRequired: outcome.required }
 	}
 
 	const hinted = hintDiscriminators(shared.resolution, outcome.body, shared.checkFindings)
 
-	return { body: Option.some(hinted), diagnostics: outcome.diagnostics, refusedRequired: false }
+	return { body: hinted, diagnostics: outcome.diagnostics, kind: "sent" }
 })
 
 /**
- * The `servers` of the level whose reference tokens are `tokens`.
+ * The `servers` the levels of an operation declare, nearest first: the operation's own, its path item's and the
+ * document root's, each with the reference tokens of where it stands.
  */
-const serverSource = (tokens: ReadonlyArray<string>, value: Option.Option<Json>): ServerSource => ({
-	tokens: [...tokens, "servers"],
-	value
-})
+const declaredServers = (shared: Shared, raw: RawOperation): ReadonlyArray<DeclaredServers> =>
+	Arr.getSomes([
+		Option.map(Record.get(raw.node, "servers"), (value): DeclaredServers => ({
+			level: "operation",
+			tokens: [...raw.tokens, "servers"],
+			value
+		})),
+		Option.map(itemMember(raw.item.item, "servers"), ({ owner, value }): DeclaredServers => ({
+			level: "pathItem",
+			tokens: [...owner, "servers"],
+			value
+		})),
+		Option.map(rootServersOf(shared.resolution.value), (value): DeclaredServers => ({
+			level: "root",
+			tokens: ["servers"],
+			value
+		}))
+	])
 
 const effectiveServersOf = (shared: Shared, raw: RawOperation): ServersOutcome =>
-	effectiveServers(
-		{
-			operation: serverSource(raw.tokens, raw.fields.servers),
-			pathItem: raw.item.servers,
-			root: serverSource([], shared.rootServers)
-		},
-		shared.context,
-		operationInfo(raw)
-	)
+	effectiveServers(declaredServers(shared, raw), shared.context, operationInfo(raw))
 
 /**
  * A row an operation records only when what it stands for is there.
@@ -635,24 +637,26 @@ const rowsOf = (
 	shared: Shared,
 	raw: RawOperation,
 	merged: Merged,
-	built: { readonly body: Option.Option<Body>; readonly declared: boolean }
+	body: BodyResult,
+	declared: boolean
 ): ReadonlyArray<RowId> => {
-	const keptBody = Option.isSome(built.body) && bodylessMethods.has(raw.method)
+	const sent = body.kind === "sent"
+	const keptBody = sent && bodylessMethods.has(raw.method)
 	const rows: ReadonlyArray<RowId> = [
 		"OPR-01",
 		"OPR-12",
 		raw.additional ? "PTH-23" : (methodRows.get(raw.method) ?? "PTH-23"),
-		...rowWhen(Option.isSome(raw.fields.operationId), "OPR-06"),
-		...rowWhen(Option.isSome(raw.fields.deprecated), "OPR-14"),
-		...rowWhen(Option.isSome(raw.fields.parameters), "OPR-08"),
+		...rowWhen(Record.has(raw.node, "operationId"), "OPR-06"),
+		...rowWhen(Record.has(raw.node, "deprecated"), "OPR-14"),
+		...rowWhen(Record.has(raw.node, "parameters"), "OPR-08"),
 		...rowWhen(
 			Arr.some(merged.entries, (entry) => entry.level === "pathItem"),
 			"PTH-26"
 		),
 		...rowWhen(merged.overridden, "PTH-27"),
-		...rowWhen(Option.isSome(built.body), "OPR-09"),
+		...rowWhen(sent, "OPR-09"),
 		...rowWhen(keptBody && shared.resolution.line !== "3.0", "OPR-11"),
-		...rowWhen(built.declared, "OPR-15")
+		...rowWhen(declared, "OPR-15")
 	]
 
 	return Arr.sort(Arr.dedupe(rows), Order.String)
@@ -665,10 +669,16 @@ interface NamingNotice {
 	readonly pointer: string
 }
 
-interface NamingRead<A> {
-	readonly notices: readonly NamingNotice[]
-	readonly value: Option.Option<A>
-}
+/**
+ * What a holder's naming keys read as, beside the notices their unusable values raised: a name, or nothing usable.
+ */
+type NamingRead<A> =
+	| { readonly kind: "named"; readonly notices: readonly NamingNotice[]; readonly value: A }
+	| { readonly kind: "unnamed"; readonly notices: readonly NamingNotice[] }
+
+/** The names of the reads that name something, in order. */
+const namesOf = <A>(reads: ReadonlyArray<NamingRead<A>>): ReadonlyArray<A> =>
+	Arr.flatMap(reads, (read) => (read.kind === "named" ? [read.value] : []))
 
 /**
  * The keys each source names a group and a method by (design 4.4 Naming extensions).
@@ -690,11 +700,12 @@ const dottedGroup: Read.Reader<ReadonlyArray<string>> = (value) =>
  * A group is a dotted string, split at `.`, or an array whose elements are kept whole; no segment
  * may be empty. Any other shape is unusable.
  */
-const groupSegments = (value: Json): Option.Option<Arr.NonEmptyReadonlyArray<string>> =>
-	Result.getSuccess(Read.union([dottedGroup, Read.array(Read.string)])(value)).pipe(
-		Option.filter(Arr.isReadonlyArrayNonEmpty),
-		Option.filter((segments) => Arr.every(segments, (segment) => segment !== ""))
-	)
+const groupSegments: Read.Reader<Arr.NonEmptyReadonlyArray<string>> = Read.refine(
+	Read.union([dottedGroup, Read.array(Read.string)]),
+	(segments): segments is Arr.NonEmptyReadonlyArray<string> =>
+		Arr.isReadonlyArrayNonEmpty(segments) && Arr.every(segments, (segment) => segment !== ""),
+	"a group of non-empty segments"
+)
 
 const methodName: Read.Reader<string> = Read.refine(
 	Read.string,
@@ -714,32 +725,33 @@ const hintOf = (
 	source: keyof typeof namingKeys
 ): NamingRead<NamingHint> => {
 	const keys = namingKeys[source]
-	const read = <A>(key: string, parse: (value: Json) => Option.Option<A>): NamingRead<A> =>
+	const read = <A>(key: string, reader: Read.Reader<A>): NamingRead<A> =>
 		Option.match(Record.get(holder, key), {
-			onNone: () => ({ notices: [], value: Option.none() }),
-			onSome: (value) => {
-				const parsed = parse(value)
-
-				return {
-					notices: Option.isNone(parsed) ? [invalid(childPointer(pointer, key))] : [],
-					value: parsed
-				}
-			}
+			onNone: (): NamingRead<A> => ({ kind: "unnamed", notices: [] }),
+			onSome: (value) =>
+				Result.match(reader(value), {
+					onFailure: (): NamingRead<A> => ({
+						kind: "unnamed",
+						notices: [invalid(childPointer(pointer, key))]
+					}),
+					onSuccess: (parsed): NamingRead<A> => ({ kind: "named", notices: [], value: parsed })
+				})
 		})
 	const group = read(keys.group, groupSegments)
-	const method = read(keys.method, (value) => Result.getSuccess(methodName(value)))
+	const method = read(keys.method, methodName)
 	const notices = [...group.notices, ...method.notices]
-	if (Option.isNone(group.value) && Option.isNone(method.value)) {
-		return { notices, value: Option.none() }
+	if (group.kind === "unnamed" && method.kind === "unnamed") {
+		return { kind: "unnamed", notices }
 	}
 
 	return {
+		kind: "named",
 		notices,
-		value: Option.some({
-			...(Option.isSome(group.value) ? { group: group.value.value } : {}),
-			...(Option.isSome(method.value) ? { method: method.value.value } : {}),
+		value: {
+			...(group.kind === "named" ? { group: group.value } : {}),
+			...(method.kind === "named" ? { method: method.value } : {}),
 			pointer
-		})
+		}
 	}
 }
 
@@ -750,12 +762,12 @@ const hintOf = (
  */
 const aliasOf = (element: Json, pointer: JsonPointer, index: number): NamingRead<NamingAlias> => {
 	if (!isObject(element)) {
-		return { notices: [invalid(pointer)], value: Option.none() }
+		return { kind: "unnamed", notices: [invalid(pointer)] }
 	}
 
 	const forge = hintOf(element, pointer, "forge")
 	const fern = hintOf(element, pointer, "fern")
-	const hints = [...Option.toArray(forge.value), ...Option.toArray(fern.value)]
+	const hints = namesOf([forge, fern])
 	const named =
 		Arr.some(hints, (hint) => hint.group !== undefined) &&
 		Arr.some(hints, (hint) => hint.method !== undefined)
@@ -770,20 +782,18 @@ const aliasOf = (element: Json, pointer: JsonPointer, index: number): NamingRead
 	]
 
 	if (!named && Option.isNone(operationId)) {
-		return {
-			notices: [...notices, { code: "EXT-01/alias-unnamed", pointer }],
-			value: Option.none()
-		}
+		return { kind: "unnamed", notices: [...notices, { code: "EXT-01/alias-unnamed", pointer }] }
 	}
 
 	return {
+		kind: "named",
 		notices,
-		value: Option.some({
-			...(Option.isSome(fern.value) ? { fern: fern.value.value } : {}),
-			...(Option.isSome(forge.value) ? { forge: forge.value.value } : {}),
+		value: {
+			...(fern.kind === "named" ? { fern: fern.value } : {}),
+			...(forge.kind === "named" ? { forge: forge.value } : {}),
 			index,
 			...(Option.isSome(operationId) ? { operationId: operationId.value } : {})
-		})
+		}
 	}
 }
 
@@ -796,8 +806,11 @@ const aliasesOf = (
 	tokens: ReadonlyArray<string>
 ): NamingRead<Arr.NonEmptyReadonlyArray<NamingAlias>> =>
 	Option.match(Record.get(holder, aliasesKey), {
-		onNone: () => ({ notices: [], value: Option.none() }),
-		onSome: (value) => {
+		onNone: (): NamingRead<Arr.NonEmptyReadonlyArray<NamingAlias>> => ({
+			kind: "unnamed",
+			notices: []
+		}),
+		onSome: (value): NamingRead<Arr.NonEmptyReadonlyArray<NamingAlias>> => {
 			const arrayPointer = formatPointer([...tokens, aliasesKey])
 			const read = isArray(value)
 				? Arr.map(value, (element, index) =>
@@ -805,11 +818,11 @@ const aliasesOf = (
 					)
 				: []
 			const notices = Arr.flatMap(read, (one) => one.notices)
-			const aliases = Arr.getSomes(Arr.map(read, (one) => one.value))
+			const aliases = namesOf(read)
 
 			return Arr.isReadonlyArrayNonEmpty(aliases)
-				? { notices, value: Option.some(aliases) }
-				: { notices: [invalid(arrayPointer), ...notices], value: Option.none() }
+				? { kind: "named", notices, value: aliases }
+				: { kind: "unnamed", notices: [invalid(arrayPointer), ...notices] }
 		}
 	})
 
@@ -822,24 +835,31 @@ const namingOf = (raw: RawOperation): NamingRead<Naming> => {
 	const fern = hintOf(raw.node, raw.pointer, "fern")
 	const aliases = aliasesOf(raw.node, raw.tokens)
 	const notices = [...forge.notices, ...fern.notices, ...aliases.notices]
-	if (Option.isNone(aliases.value) && Option.isNone(fern.value) && Option.isNone(forge.value)) {
-		return { notices, value: Option.none() }
+	if (aliases.kind === "unnamed" && fern.kind === "unnamed" && forge.kind === "unnamed") {
+		return { kind: "unnamed", notices }
 	}
 
 	return {
+		kind: "named",
 		notices,
-		value: Option.some({
-			...(Option.isSome(aliases.value) ? { aliases: aliases.value.value } : {}),
-			...(Option.isSome(fern.value) ? { fern: fern.value.value } : {}),
-			...(Option.isSome(forge.value) ? { forge: forge.value.value } : {})
-		})
+		value: {
+			...(aliases.kind === "named" ? { aliases: aliases.value } : {}),
+			...(fern.kind === "named" ? { fern: fern.value } : {}),
+			...(forge.kind === "named" ? { forge: forge.value } : {})
+		}
 	}
 }
 
-interface Assembly {
-	readonly diagnostics: readonly Diagnostic[]
-	readonly operation: Option.Option<Operation>
-}
+/**
+ * One operation as assembled: kept, or omitted beside the refusals that omit it.
+ */
+type Assembly =
+	| {
+			readonly kind: "kept"
+			readonly diagnostics: readonly Diagnostic[]
+			readonly operation: Operation
+	  }
+	| { readonly kind: "omitted"; readonly diagnostics: readonly Diagnostic[] }
 
 /**
  * An operation refused whole sends nothing, so none of its elements is sent in the bracket
@@ -855,15 +875,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 ): Effect.fn.Return<Assembly, OperationsError> {
 	const { resolution } = shared
 	const merged = mergeEntries(
-		entriesOf(
-			resolution,
-			Option.match(raw.item.parameters, {
-				onNone: () => raw.item.item.pointer,
-				onSome: (read) => read.owner
-			}),
-			Option.map(raw.item.parameters, (read) => read.list),
-			"pathItem"
-		),
+		entriesOf(resolution, raw.item.parameters.owner, raw.item.parameters.list, "pathItem"),
 		entriesOf(resolution, raw.pointer, raw.fields.parameters, "operation")
 	)
 	const parameters = yield* assembleParameters(shared, raw, merged)
@@ -897,7 +909,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 						}))
 					)
 				]),
-		...(body.refusedRequired
+		...(body.kind === "unsent" && body.refusedRequired
 			? [
 					yield* diagnose(shared, "OPR-09/required-body-refused", site, [
 						{ document: resolution.document, pointer: childPointer(raw.pointer, "requestBody") }
@@ -922,33 +934,30 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 		ServersOutcome.$is("Refused")(servers) ||
 		Arr.some(responses.diagnostics, (diagnostic) => diagnostic.scope === "operation")
 	) {
-		return { diagnostics: withoutAuthorChoiceNotices(diagnostics), operation: Option.none() }
+		return { diagnostics: withoutAuthorChoiceNotices(diagnostics), kind: "omitted" }
 	}
 
-	const operationId = Option.filter(raw.fields.operationId, isNonEmptyText)
+	const operationId = Option.filter(
+		Option.fromUndefinedOr(stringMember(raw.node, "operationId")),
+		isNonEmptyText
+	)
 	const operation: Operation = {
-		...(Option.isSome(body.body) ? { body: body.body.value } : {}),
-		deprecated: Option.getOrElse(raw.fields.deprecated, () => false),
-		docs: docsOf(
-			Option.getOrUndefined(raw.fields.description),
-			Option.getOrUndefined(raw.fields.summary)
-		),
+		...(body.kind === "sent" ? { body: body.body } : {}),
+		deprecated: raw.fields.deprecated,
+		docs: raw.fields.docs,
 		key: { method: raw.method, path: raw.path },
-		...(Option.isSome(naming.value) ? { naming: naming.value.value } : {}),
+		...(naming.kind === "named" ? { naming: naming.value } : {}),
 		...(Option.isSome(operationId) ? { operationId: operationId.value } : {}),
 		origin: { document: resolution.document, pointer: raw.site },
 		parameters: parameters.parameters,
 		responses: responses.responses,
-		rows: rowsOf(shared, raw, merged, { body: body.body, declared: policy.policy.declared }),
+		rows: rowsOf(shared, raw, merged, body, policy.policy.declared),
 		security: policy.policy,
 		servers: servers.servers,
-		tags: Option.match(raw.fields.tags, {
-			onNone: () => [],
-			onSome: (tags) => Arr.map(tags, stripUnsafeText)
-		})
+		tags: raw.fields.tags
 	}
 
-	return { diagnostics, operation: Option.some(operation) }
+	return { diagnostics, kind: "kept", operation }
 })
 
 /**
@@ -1013,7 +1022,6 @@ export const assembleOperations = Effect.fnUntraced(function* assembleOperations
 		checkFindings,
 		context,
 		resolution,
-		rootServers: rootServersOf(resolution.value),
 		schemes
 	}
 	const assembled = yield* Effect.forEach(rawOperations(resolution), (raw) =>
@@ -1030,7 +1038,7 @@ export const assembleOperations = Effect.fnUntraced(function* assembleOperations
 	return {
 		diagnostics: distinctDiagnostics(Arr.flatMap(assembled, (one) => one.diagnostics)),
 		operations: Arr.filter(
-			Arr.getSomes(Arr.map(assembled, (one) => one.operation)),
+			Arr.flatMap(assembled, (one) => (one.kind === "kept" ? [one.operation] : [])),
 			(operation) => !refusedByCheck(operation)
 		)
 	}
