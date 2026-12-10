@@ -423,9 +423,9 @@ export const aRuleThatJoinsIsNavigatedPastAFilterNavigationReadsNoPartOfWhichSta
 			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\tif (arms.some((arm) => arm.every === undefined)) {\n\t\t\tcontinue\n\t\t}",
+				original: '\t\tif (arms.some((arm) => arm.every === "unread")) {\n\t\t\tcontinue\n\t\t}',
 				replacement:
-					"\t\tif (arms.some((arm) => arm.every === undefined)) {\n\t\t\treturn unread\n\t\t}",
+					'\t\tif (arms.some((arm) => arm.every === "unread")) {\n\t\t\treturn unread\n\t\t}',
 				why: "A filter navigation reads no part of, B's greatest value, leaves the whole rule as written: A and B one flat join, as the ledger's limited attempts were read at every start and answer."
 			},
 			{

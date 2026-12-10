@@ -765,8 +765,8 @@ const sharedImports = (
 			sharing.kind === "perRead"
 				? []
 				: [...counts].flatMap(([key, c]) => {
-						const reads = c.n > 1 && !shared.has(key) ? interned.reads(c.rule).one : undefined
-						return reads !== undefined && reads > 1 ? [{ key, depth: c.depth }] : []
+						const reads = c.n > 1 && !shared.has(key) ? interned.reads(c.rule).one : "unread"
+						return reads !== "unread" && reads > 1 ? [{ key, depth: c.depth }] : []
 					})
 		if (!isNonEmpty(joined)) {
 			return new Set([...shared, ...unions])
@@ -1084,7 +1084,7 @@ class Navigator {
 						const arm = filteredArm(written, a.bindings)
 						return (
 							Object.keys(a.bindings).every((field) => equatedAt(arm, field) !== undefined) &&
-							this.#interned.reads(arm).every !== undefined
+							this.#interned.reads(arm).every !== "unread"
 						)
 					})
 				)
@@ -1960,7 +1960,7 @@ const navigate = (
 
 /**
  * What navigation reads of a rule (`ruleReads`): `one`, the stored and closed relations and the deltas the rule reads
- * once its imports are inlined (`Navigator.#inline`), undefined where navigation reads no such rule: one with
+ * once its imports are inlined (`Navigator.#inline`), `unread` where navigation reads no such rule: one with
  * interiors, attachments or a folded or produced head, a match of anything but a stored or closed relation, a delta or
  * an imported query of one such rule binding no parameter, a relational filter below a scalar expression, a filter of
  * anything but a stored or closed relation or an imported query. A filter, a negation or an existence, is no read the
@@ -1977,7 +1977,7 @@ const navigate = (
  * each of its attempts (edullm's answer and record, 1.5 s of 1.7 s at c1).
  *
  * And the same over the rule's conjunctions, never built: `most`, the most relations a conjunction navigation reads
- * reads, undefined where it reads none of them, and `every`, the most where it reads every one of them, undefined where
+ * reads, `unread` where it reads none of them, and `every`, the most where it reads every one of them, `unread` where
  * it reads some one not. A conjunction is a choice of one rule at each read of an import of several rules, at any
  * depth, each read's choice its own, so the most a conjunction reads is the sum of the most each read's rules read; and
  * `filtersJoin`, whether the rule filters by a query a conjunction of which joins (`someConjunctionJoins`), as every
@@ -1985,18 +1985,21 @@ const navigate = (
  * conjunctions are the product of the unions' widths at every depth.
  */
 interface RuleReads {
-	readonly one: number | undefined
-	readonly most: number | undefined
-	readonly every: number | undefined
+	readonly one: ReadCount
+	readonly most: ReadCount
+	readonly every: ReadCount
 	readonly filtersJoin: boolean
 }
 
-/** A rule navigation reads no part of, nor any conjunction of (`RuleReads`). */
-const unread: RuleReads = { one: undefined, most: undefined, every: undefined, filtersJoin: false }
+/** A count of the relations navigation reads (RuleReads), or `unread` where it reads none of them that way. */
+type ReadCount = number | "unread"
 
-/** The sum of two counts of reads, none where either is none. */
-const plus = (a: number | undefined, b: number | undefined): number | undefined =>
-	a === undefined || b === undefined ? undefined : a + b
+/** A rule navigation reads no part of, nor any conjunction of (`RuleReads`). */
+const unread: RuleReads = { one: "unread", most: "unread", every: "unread", filtersJoin: false }
+
+/** The sum of two counts of reads, `unread` where either is. */
+const plus = (a: ReadCount, b: ReadCount): ReadCount =>
+	a === "unread" || b === "unread" ? "unread" : a + b
 
 /** The reads of `rule` (`RuleReads`), each rule of an import it matches or filters by read by `of`. */
 const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): RuleReads => {
@@ -2006,9 +2009,9 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
 	if (Object.values(rule.head).some((h) => h.kind === "aggregate" || h.kind === "producer")) {
 		return unread
 	}
-	let one: number | undefined = 0
-	let most: number | undefined = 0
-	let every: number | undefined = 0
+	let one: ReadCount = 0
+	let most: ReadCount = 0
+	let every: ReadCount = 0
 	for (const m of rule.matches) {
 		const source = m.source
 		if (source.kind === "relation" || source.kind === "delta") {
@@ -2031,19 +2034,18 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
 			continue
 		}
 		const arms = mapNonEmpty(source.query.stage.arms, of)
-		one = plus(one, arms.length === 1 ? arms[0].one : undefined)
+		one = plus(one, arms.length === 1 ? arms[0].one : "unread")
 		most = plus(
 			most,
-			arms.reduce<number | undefined>(
-				(n, arm) => (arm.most === undefined ? n : Math.max(n ?? arm.most, arm.most)),
-				undefined
+			arms.reduce<ReadCount>(
+				(n, arm) => (arm.most === "unread" ? n : Math.max(n === "unread" ? arm.most : n, arm.most)),
+				"unread"
 			)
 		)
 		every = plus(
 			every,
-			arms.reduce<number | undefined>(
-				(n, arm) =>
-					n === undefined || arm.every === undefined ? undefined : Math.max(n, arm.every),
+			arms.reduce<ReadCount>(
+				(n, arm) => (n === "unread" || arm.every === "unread" ? "unread" : Math.max(n, arm.every)),
 				0
 			)
 		)
@@ -2067,7 +2069,7 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
 			continue
 		}
 		const arms = mapNonEmpty(source.query.stage.arms, of)
-		if (arms.some((arm) => arm.every === undefined)) {
+		if (arms.some((arm) => arm.every === "unread")) {
 			continue
 		}
 		filtersJoin ||= arms.some(someConjunctionJoins)
@@ -2089,11 +2091,11 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
  * (test/pg/laws/unit-free.test.ts).
  */
 const joins = (reads: RuleReads): boolean =>
-	reads.one !== undefined && (reads.one > 1 || reads.filtersJoin)
+	reads.one !== "unread" && (reads.one > 1 || reads.filtersJoin)
 
 /** Whether some conjunction of a rule joins (`joins`, `splits`), never built (`RuleReads` `most`). */
 const someConjunctionJoins = (reads: RuleReads): boolean =>
-	reads.most !== undefined && (reads.most > 1 || reads.filtersJoin)
+	reads.most !== "unread" && (reads.most > 1 || reads.filtersJoin)
 
 /**
  * Whether navigation reads `source` apart as a chain that a restriction where it stands pays for (`navigatedRule`,

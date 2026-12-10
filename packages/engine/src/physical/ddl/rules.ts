@@ -1990,7 +1990,7 @@ export const addRules = (
 				[
 					{ rows: lowered(form.added), sign: "+" },
 					{
-						rows: form.removed === undefined ? { kind: "none" } : lowered(form.removed),
+						rows: form.removed === "closed" ? { kind: "none" } : lowered(form.removed),
 						sign: "-"
 					}
 				] satisfies ReadonlyArray<{ readonly rows: Compiled; readonly sign: "+" | "-" }>
@@ -2136,9 +2136,9 @@ export const addRules = (
 						]
 			/** The groups the zero arm loses (CountedForm `emptied`), lowered once, none without a zero arm, where no write
 			 * removes a row of its relation, or where they are provably none. */
-			const left = (form.emptied === undefined ? [] : [lowered(form.emptied)]).flatMap((l) =>
-				l.kind === "none" ? [] : [l]
-			)
+			const left = (
+				form.emptied === "nonzero" || form.emptied === "closed" ? [] : [lowered(form.emptied)]
+			).flatMap((l) => (l.kind === "none" ? [] : [l]))
 			/** Each S row at a group the zero arm lost whose count is zero deleted: S read at each by its key. */
 			const emptied = (groupsLeft: Rows): Removal => {
 				const heading = headingOf(groupsLeft)
@@ -2168,13 +2168,13 @@ export const addRules = (
 					`r${names + 4}`
 				)
 			}
-			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
+			const zeros = form.zeros === "nonzero" ? form.zeros : lowered(form.zeros)
 			return partCall("units", {
 				by: deltaRequester,
 				removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
 				additions: [
 					...applied.flatMap((a) => [a.restored, a.inserted]),
-					...(zeros === undefined ? [] : insertingRows(zeros))
+					...(zeros === "nonzero" ? [] : insertingRows(zeros))
 				]
 			})
 		}

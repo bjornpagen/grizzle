@@ -389,9 +389,9 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original:
-					"\t\t\t\t(n, arm) => (arm.most === undefined ? n : Math.max(n ?? arm.most, arm.most)),",
+					'\t\t\t\t(n, arm) => (arm.most === "unread" ? n : Math.max(n === "unread" ? arm.most : n, arm.most)),',
 				replacement:
-					"\t\t\t\t(n, arm) => (arm.one === undefined ? n : Math.max(n ?? arm.one, arm.one)),",
+					'\t\t\t\t(n, arm) => (arm.one === "unread" ? n : Math.max(n === "unread" ? arm.one : n, arm.one)),',
 				why: "Conjunctions split an import of several rules matched directly alone, so Either, one rule over the query either of two, is no union to them, and its rule is read as written beside its negation of Two; it fails the union's case."
 			}
 		]

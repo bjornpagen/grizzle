@@ -124,7 +124,7 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t...(zeros === undefined ? [] : insertingRows(zeros))\n",
+				original: '\t\t\t\t\t...(zeros === "nonzero" ? [] : insertingRows(zeros))\n',
 				replacement: "",
 				why: "No group the zero arm gains inserted: a pull put with no test holds no count where its definition gives 0."
 			},
@@ -143,15 +143,15 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original:
-					"\t\t\tzero === undefined || !removes(zero.relation) ? undefined : queryOf([lost(zero)], u.loc)\n",
-				replacement: "\t\t\tundefined\n",
+					'\t\t\tzero === "nonzero" ? zero : removes(zero.relation) ? queryOf([lost(zero)], u.loc) : "closed"\n',
+				replacement: '\t\t\t"closed"\n',
 				why: "No group a removal of the zero arm's row left empty deleted: a pull of no test taken still holds a count of 0 its definition no longer derives."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original:
-					'\t\tremoved: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : undefined,\n',
-				replacement: "\t\tremoved: undefined,\n",
+					'\t\tremoved: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : "closed",\n',
+				replacement: '\t\tremoved: "closed",\n',
 				why: "An open relation's removed rows read by no count: a pull whose test was taken still counts it."
 			}
 		]

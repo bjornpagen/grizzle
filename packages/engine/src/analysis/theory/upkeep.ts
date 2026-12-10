@@ -709,7 +709,9 @@ export interface CountedShape {
 	 * stated, its head its groups' variables and the count. */
 	readonly counting: InferredRule
 	readonly holder: string
-	readonly zero: ZeroArm | undefined
+	/** The arm that derives each group of none of the holder's rows at zero (ZeroArm), or `nonzero` where none does, so
+	 * the count derives its nonzero groups alone. */
+	readonly zero: ZeroArm | "nonzero"
 }
 
 /**
@@ -726,8 +728,17 @@ export interface ZeroArm {
 }
 
 /** The variable `e` is, none where it is any other term. */
-const varOf = (e: InferredExpr | InferredHead | undefined): string | undefined =>
-	e?.kind === "var" ? e.var : undefined
+const varOf = (e: InferredExpr | InferredHead): string | undefined =>
+	e.kind === "var" ? e.var : undefined
+
+/** The variable the term at `field` of `terms` is (varOf), none where it holds no term there or another. */
+const varAt = (
+	terms: Readonly<Record<string, InferredExpr | InferredHead>>,
+	field: string
+): string | undefined => {
+	const term = terms[field]
+	return term?.kind === "var" ? term.var : undefined
+}
 
 /**
  * Whether `h`, a head term, reads no variable and folds nothing: a literal or a term of literals and parameters, one
@@ -736,9 +747,9 @@ const varOf = (e: InferredExpr | InferredHead | undefined): string | undefined =
 const fixedTerm = (h: InferredHead): boolean =>
 	h.kind !== "aggregate" && h.kind !== "producer" && varsOf(h, new Set()).size === 0
 
-/** Whether `vars` are distinct and none is undefined, which narrows them. */
-const distinctVars = (vars: ReadonlyArray<string | undefined>): vars is ReadonlyArray<string> =>
-	vars.every((x) => x !== undefined) && new Set(vars).size === vars.length
+/** Whether `terms` are each a variable (varOf), each one no other is. */
+const distinctVars = (terms: ReadonlyArray<InferredExpr | InferredHead>): boolean =>
+	new Set(terms.flatMap((t) => (t.kind === "var" ? [t.var] : []))).size === terms.length
 
 /** Whether `relation` is one whose rows a write changes, an ordinary relation or a stored one, its deltas captured. */
 const heldRelation = (known: ReadonlyMap<string, TheoryRelation>, relation: string): boolean => {
@@ -812,7 +823,7 @@ export const countedOf = (
 	const shape = { count, groups, counting: rule, holder: match.source.name }
 	const [other] = stage.arms.filter((r) => r !== rule)
 	if (other === undefined) {
-		return { ...shape, zero: undefined }
+		return { ...shape, zero: "nonzero" }
 	}
 	const zero = zeroOf(other, shape, known)
 	return zero === undefined ? undefined : { ...shape, zero }
@@ -849,7 +860,7 @@ const zeroOf = (
 		return undefined
 	}
 	/** Each group's variable in the zero arm, by the group's field. */
-	const zeroVar = new Map(shape.groups.map((g) => [g, varOf(rule.head[g])] as const))
+	const zeroVar = new Map(shape.groups.map((g) => [g, varAt(rule.head, g)] as const))
 	const bound = Object.entries(match.bindings).map(([f, e]) => [f, varOf(e)] as const)
 	const zeroVars = new Set(zeroVar.values())
 	const atGroups = new Set(bound.flatMap(([f, x]) => (zeroVars.has(x) ? [f] : [])))
@@ -857,16 +868,16 @@ const zeroOf = (
 	 * arm's variable of that group, and no other field. */
 	const countingAt = new Map(
 		Object.entries(shape.counting.matches[0]?.bindings ?? {}).flatMap(([f, e]) => {
-			const g = shape.groups.find((h) => varOf(shape.counting.head[h]) === varOf(e))
+			const g = shape.groups.find((h) => varAt(shape.counting.head, h) === varOf(e))
 			return g === undefined ? [] : [[f, zeroVar.get(g)] as const]
 		})
 	)
 	const negated = Object.entries(negation.bindings).map(([f, e]) => [f, varOf(e)] as const)
-	const counted = Object.values(shape.counting.matches[0]?.bindings ?? {}).map(varOf)
 	return shape.counting.where.length > 0 ||
-		!distinctVars(counted) ||
-		!distinctVars([...zeroVar.values()]) ||
-		!distinctVars(bound.map(([, x]) => x)) ||
+		!distinctVars(Object.values(shape.counting.matches[0]?.bindings ?? {})) ||
+		!distinctVars(Object.entries(rule.head).flatMap(([f, h]) => (zeroVar.has(f) ? [h] : []))) ||
+		!shape.groups.every((g) => Object.hasOwn(rule.head, g)) ||
+		!distinctVars(Object.values(match.bindings)) ||
 		![...zeroVars].every((x) => bound.some(([, y]) => y === x)) ||
 		!relationKeyNames(r).some((key) => key.every((f) => atGroups.has(f))) ||
 		negated.length !== countingAt.size ||
@@ -880,16 +891,16 @@ const zeroOf = (
  * transaction wrote, read from those rows outward:
  *
  * - `added`, each group's count of the counted relation's rows a write added there, by the count's own rule over the
- *   added rows; `removed`, each group's count of the rows it removed, the same rule over the removed rows, none where
+ *   added rows; `removed`, each group's count of the rows it removed, the same rule over the removed rows, `closed` where
  *   the relation is closed, whose rows no served write removes. The upkeep moves each group's stored count by the
  *   difference, drops each group the difference leaves at zero, and inserts each group it held none of at it;
  * - `zeros`, each group the zero arm gains, at zero: a group of a row its relation's write added, or of a row the
  *   counted relation's write removed where the zero arm's relation holds a row at it, which the removal may have left
  *   at zero; which the upkeep inserts where no group stands, one that stands there holding the counted relation's rows
- *   still: none without a zero arm;
+ *   still: `nonzero` without a zero arm;
  * - `emptied`, each group the zero arm loses, a group of a row its relation's write removed where that relation holds
- *   no row at it as the transaction leaves it, whose stored row the upkeep deletes where its count is zero: none without
- *   a zero arm or where no write removes a row of its relation. A group the count's removal leaves at zero is never one
+ *   no row at it as the transaction leaves it, whose stored row the upkeep deletes where its count is zero: `nonzero` without
+ *   a zero arm, `closed` where no write removes a row of its relation. A group the count's removal leaves at zero is never one
  *   the upkeep finds here: its count moved, it is dropped, and put back at zero by `zeros` alone.
  *
  * The counts are its fields `count` and `groups`, which hold a key of its rows.
@@ -899,9 +910,9 @@ export interface CountedForm {
 	readonly count: string
 	readonly groups: NonEmptyReadonlyArray<string>
 	readonly added: InferredQuery
-	readonly removed: InferredQuery | undefined
-	readonly zeros: InferredQuery | undefined
-	readonly emptied: InferredQuery | undefined
+	readonly removed: InferredQuery | "closed"
+	readonly zeros: InferredQuery | "nonzero"
+	readonly emptied: InferredQuery | "nonzero" | "closed"
 }
 
 /**
@@ -973,7 +984,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 	/** The zero arm's relation holding a row at the group the count's rule's head names, in that rule's variables. */
 	const zeroHeld = (z: ZeroArm): InferredExpr => {
 		const groupOf = new Map(
-			groups.map((g) => [varOf(z.rule.head[g]), varOf(counting.head[g])] as const)
+			groups.map((g) => [varAt(z.rule.head, g), varAt(counting.head, g)] as const)
 		)
 		return {
 			kind: "exists",
@@ -1018,17 +1029,17 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 	]
 	const { reads, withdrawing, lineage, sides } = capturedSides(u, [
 		...writtenSides(holder),
-		...(zero === undefined ? [] : writtenSides(zero.relation))
+		...(zero === "nonzero" ? [] : writtenSides(zero.relation))
 	])
 	const form: CountedForm = Object.freeze({
 		kind: "counted",
 		count: shape.count,
 		groups,
 		added: queryOf([over(counting, holder, "added")], u.loc),
-		removed: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : undefined,
-		zeros: zero === undefined ? undefined : queryOf(gained(zero), u.loc),
+		removed: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : "closed",
+		zeros: zero === "nonzero" ? zero : queryOf(gained(zero), u.loc),
 		emptied:
-			zero === undefined || !removes(zero.relation) ? undefined : queryOf([lost(zero)], u.loc)
+			zero === "nonzero" ? zero : removes(zero.relation) ? queryOf([lost(zero)], u.loc) : "closed"
 	})
 	return Object.freeze({
 		relation: u.name,
