@@ -1254,7 +1254,8 @@ class Specializer {
 				? referenceChoice(theory.laws, theory.relations, discharge, theory.regionFacts)
 				: cycles.references,
 			theory.regionFacts,
-			keys
+			keys,
+			checked.owned.statements.map((st) => st.level)
 		)
 		this.#typing = typingEnv(checked.owned, checked.patterns)
 		this.#laws = new Map([

@@ -98,11 +98,23 @@ interface CompiledMember {
  */
 export const membersOrRefused = (
 	login: ChangeLogin
+): Result.Result<ReadonlyArray<CompiledMember>, ChangeRefused> =>
+	membersOver(login, login.artifacts)
+
+/**
+ * Every change member of `login` compiled as generate compiles it in an installation of artifacts `installation`, the
+ * schema the configuration installs, of which the login's base is a level: its flight proved over what its roles may
+ * write and the borrow facts of the installation's every level (program/isolation/borrows.ts BorrowFacts), as generate
+ * proves a login below the installation's top; or the refusal of the role or program that does not compile.
+ */
+export const membersOver = (
+	login: ChangeLogin,
+	installation: ChangeLogin["artifacts"]
 ): Result.Result<ReadonlyArray<CompiledMember>, ChangeRefused> => {
 	const name = login.named.owned.name
 	const regrouped = regroupedChanges<ChangeEntry, RoleChanges, ChangeRefused>(
-		succeeded(installationWrites(login.artifacts, [login]), "the login's writes"),
-		(w) => installedBorrows(borrowFacts(login.artifacts), w),
+		succeeded(installationWrites(installation, [login]), "the login's writes"),
+		(w) => installedBorrows(borrowFacts(installation), w),
 		(installation, kept) =>
 			Result.map(
 				loginChanges(login, installation, silentPhases, (role, program) =>

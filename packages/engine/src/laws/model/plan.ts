@@ -2516,6 +2516,8 @@ export class Recognizer {
 	readonly #facts: RegionFacts
 	/** The unrepresentable keys the model has met, each index the recognizer plans judged into it (`judge`). */
 	readonly keys: KeyLedger
+	/** The level of each statement of the owned schema, by its index (schema/own.ts StatedStatement `level`). */
+	readonly #statedAt: ReadonlyArray<number>
 
 	constructor(
 		laws: ReadonlyArray<TheoryLaw>,
@@ -2524,9 +2526,11 @@ export class Recognizer {
 		discharge: RuleDischarge,
 		references: ReferenceChoice,
 		facts: RegionFacts,
-		keys: KeyLedger
+		keys: KeyLedger,
+		statedAt: ReadonlyArray<number>
 	) {
 		this.keys = keys
+		this.#statedAt = statedAt
 		const familyLaws = new Map<FamilyKey, TheoryLaw>()
 		const foldLaws = new Map<FamilyKey, Map<number, FoldLaw>>()
 		for (const law of laws) {
@@ -2812,7 +2816,10 @@ export class Recognizer {
 				return done([
 					...(d.pairing.kind === "range"
 						? this.#coverage(d, d.pairing, loc)
-						: this.#scalarContainment(d.from, d.to, "rule", loc, { law: law.id, part: 0 })),
+						: this.#scalarContainment(d.from, d.to, this.#statedDeferral(law, d), loc, {
+								law: law.id,
+								part: 0
+							})),
 					...pins
 				])
 			case "judged":
@@ -2891,6 +2898,25 @@ export class Recognizer {
 				guard: d.from.selection.conjuncts
 			}
 		])
+	}
+
+	/**
+	 * The deferral of a stated containment's foreign key: the schema-wide rule's where the level that states it is the
+	 * level of one of its sides' relations, whose writes a compile over that level orders by it; deferred where it is
+	 * neither's, a law of a level above both (schema/own.ts checkLevels), which no compile of either relation's level
+	 * knows, so none orders its writes by it, and a write of that level making both sides in two statements, the
+	 * source's first, meets it only at the COMMIT, as a write of its own level would where its statements were ordered.
+	 */
+	#statedDeferral(
+		law: TheoryLaw,
+		d: Extract<LawDetail, { readonly kind: "containment" }>
+	): "rule" | "deferred" {
+		const at = defined(
+			this.#statedAt[defined(law.statements[0], "a stated law's first statement")],
+			"a statement's level"
+		)
+		const own = [d.from.relation, d.to.relation].some((r) => this.#relationMap.get(r)?.level === at)
+		return own ? "rule" : "deferred"
 	}
 
 	/**

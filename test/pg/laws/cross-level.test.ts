@@ -6,8 +6,11 @@
  * tables; a login over Serving compiles the same ChangeSet over the ledger and judges each law as its own.
  *
  * Each case (cross-level.fixtures.ts runCrossLevel): one login, over the ledger or over Serving, and one call of a
- * ChangeSet over the ledger writing a lawful step, the step shown written before its gate or after it, or one of three
- * unlawful writes. Oracle: the specification, Serving's laws over the call's facts: a lawful call accepted, an unlawful
+ * ChangeSet over the ledger writing a lawful step, the step shown written before its gate or after it, or in a part of
+ * its own before its gate's and its stop's (ChangeSet.sequence), or one of three unlawful writes. Every containment
+ * here is stated above both of its relations' level, so its foreign key is deferred (laws/model/plan.ts
+ * statedDeferral): no compile of the ledger orders its statements by it, and a step shown in a part before its gate's
+ * meets it at the COMMIT. Oracle: the specification, Serving's laws over the call's facts: a lawful call accepted, an unlawful
  * one refused by the one law it breaks, named `above` with Serving's level where the login is below it.
  */
 
@@ -29,6 +32,7 @@ export const aLevelsContainmentsBetweenALowerLevelsRelationsRefuseExactlyTheLowe
 		situations: [
 			"a lawful write accepted",
 			"a lawful write in the order its containment would refuse at a statement",
+			"a lawful write in two parts, its containment's source first",
 			"refused by a containment above",
 			"a login below the laws",
 			"a login at the laws' level"
@@ -47,7 +51,14 @@ export const aLevelsContainmentsBetweenALowerLevelsRelationsRefuseExactlyTheLowe
 			kind: "specification",
 			name: "Serving's laws over the call's facts: a lawful call accepted, an unlawful one refused by the one law it breaks, above where the login is below Serving"
 		},
-		box: "a login over the ledger or over Serving, and one call of a ChangeSet over the ledger: two lawful orders and three unlawful writes",
+		box: "a login over the ledger or over Serving, and one call of a ChangeSet over the ledger: three lawful orders, one in two parts, and three unlawful writes",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: '\t\treturn own ? "rule" : "deferred"\n',
+				replacement: '\t\treturn "rule"\n',
+				why: "A containment stated above both of its relations' level keeps the schema-wide rule's deferral, immediate off a cycle: the step shown in a part before its gate's is refused by the containment of Shown in Gate at its own statement, though the call's COMMIT is lawful."
+			}
+		]
 	})

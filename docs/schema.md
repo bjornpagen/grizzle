@@ -2014,7 +2014,10 @@ unit, whose delete removes its rows: a write below that inserts a source row mee
 key check holds and nothing removes, where a changing target's check needs the inserting write to borrow it. A
 containment may have both sides below its level: metis's Serving over the ledger it serves from states that every step
 shown is gated and every gate is a stop's and every stop a gate's, each a containment between two ledger relations,
-and a ledger login's write of a lawful step is accepted, one of a gate with no stop refused `above`.
+and a ledger login's write of a lawful step is accepted, one of a gate with no stop refused `above`. Such a
+containment's foreign key is `DEFERRABLE INITIALLY DEFERRED`: no compile of the ledger orders its statements by a law
+above it, so a step shown in a part of its own (`ChangeSet.sequence`) before the part writing its gate meets the law at
+COMMIT. A containment one of whose sides is its own level's keeps that level's deferral.
 
 A rule over a query may read the levels below through its derived relation, as deferred triggers on their tables.
 Every login's writes are proved against it, whatever level the login is over: the snapshot records the installation's

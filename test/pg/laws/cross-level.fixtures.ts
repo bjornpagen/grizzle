@@ -48,12 +48,14 @@ const servingOf = (name: string) =>
 const logins = ["ledger", "serving"] as const
 
 /**
- * What one call writes: a lawful step (an item shown, its gate and its stop, the step shown written first or last); a
- * step shown with no gate; a gate with no stop; a stop with no gate.
+ * What one call writes: a lawful step (an item shown, its gate and its stop, the step shown written first or last, or
+ * in a part of its own before the part writing its gate and its stop); a step shown with no gate; a gate with no stop;
+ * a stop with no gate.
  */
 const calls = [
 	"lawful, shown first",
 	"lawful, shown last",
+	"lawful, in two parts, shown first",
 	"shown ungated",
 	"gate alone",
 	"stop alone"
@@ -62,6 +64,7 @@ const calls = [
 export type CrossLevelFeature =
 	| "a lawful write accepted"
 	| "a lawful write in the order its containment would refuse at a statement"
+	| "a lawful write in two parts, its containment's source first"
 	| "refused by a containment above"
 	| "a login below the laws"
 	| "a login at the laws' level"
@@ -85,6 +88,7 @@ const factsOf = (call: CrossLevel["call"]) => {
 	switch (call) {
 		case "lawful, shown first":
 		case "lawful, shown last":
+		case "lawful, in two parts, shown first":
 			return { Shown: shown, Gate: gate, Stop: stop }
 		case "shown ungated":
 			return { Shown: shown, Gate: [], Stop: [] }
@@ -100,6 +104,7 @@ const expectedLaw = (call: CrossLevel["call"]): string | undefined => {
 	switch (call) {
 		case "lawful, shown first":
 		case "lawful, shown last":
+		case "lawful, in two parts, shown first":
 			return undefined
 		case "shown ungated":
 			return "contained Shown"
@@ -121,8 +126,8 @@ const lawText = (law: Law): { readonly above: boolean; readonly text: string } =
  * One case on a fresh clone: the ledger and Serving above it installed through their first migration with one login,
  * over the ledger alone or over Serving, whose one role writes the ledger's three relations by one ChangeSet over the
  * ledger, and one call of it. A login over the ledger is compiled over the ledger alone and meets Serving's laws by the
- * foreign keys they are on the ledger's tables: a lawful call accepted whichever relation
- * its ChangeSet writes first, and an unlawful one refused by the law, named as Serving states it (`above`); a login
+ * foreign keys they are on the ledger's tables, each deferred, since no compile of the ledger orders its writes by a law
+ * above it: a lawful call accepted whichever relation its ChangeSet writes first, in one part or two, and an unlawful one refused by the law, named as Serving states it (`above`); a login
  * over Serving compiles the same ChangeSet over Serving and is refused by the same law as its own.
  */
 export const runCrossLevel = (cross: CrossLevel, c: Case<CrossLevelFeature>) =>
@@ -141,7 +146,12 @@ export const runCrossLevel = (cross: CrossLevel, c: Case<CrossLevelFeature>) =>
 		const write =
 			cross.call === "lawful, shown last"
 				? ChangeSet.empty(ledger).insert(Gate, []).insert(Stop, []).insert(Shown, [])
-				: ChangeSet.empty(ledger).insert(Shown, []).insert(Gate, []).insert(Stop, [])
+				: cross.call === "lawful, in two parts, shown first"
+					? ChangeSet.sequence(
+							ChangeSet.empty(ledger).insert(Shown, []),
+							ChangeSet.empty(ledger).insert(Gate, []).insert(Stop, [])
+						)
+					: ChangeSet.empty(ledger).insert(Shown, []).insert(Gate, []).insert(Stop, [])
 		yield* withServedDb(done, world(done.schema).server.roles.app, {}, ({ serve }) =>
 			Effect.gen(function* () {
 				const served = yield* serve({ write })
@@ -160,6 +170,9 @@ export const runCrossLevel = (cross: CrossLevel, c: Case<CrossLevelFeature>) =>
 					c.note("a lawful write accepted")
 					if (cross.call === "lawful, shown first") {
 						c.note("a lawful write in the order its containment would refuse at a statement")
+					}
+					if (cross.call === "lawful, in two parts, shown first") {
+						c.note("a lawful write in two parts, its containment's source first")
 					}
 					return
 				}
