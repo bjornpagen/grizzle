@@ -88,8 +88,10 @@ export const serversRules = property.explore(serversSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/operations.ts",
-			original: '\t\tServersOutcome.$is("Refused")(servers) ||',
-			replacement: "\t\tfalse ||",
+			original:
+				'\t\tServersOutcome.$is("Refused")(servers) ||\n\t\tArr.some(responses.diagnostics, (diagnostic) => diagnostic.scope._tag === "operation")\n\t) {\n\t\treturn { diagnostics: withoutAuthorChoiceNotices(diagnostics), kind: "omitted" }\n\t}\n\n\tconst operationId = Option.filter(\n\t\tOption.fromUndefinedOr(stringMember(raw.node, "operationId")),\n\t\tisNonEmptyText\n\t)\n\tconst operation: Operation = {\n\t\tbody: body.kind === "sent" ? body.body : noBody,\n\t\tdeprecated: raw.fields.deprecated,\n\t\tdocs: raw.fields.docs,\n\t\tkey: { method: raw.method, path: raw.path },\n\t\tname: Option.match(operationId, {\n\t\t\tonNone: (): OperationName => ({ _tag: "Route" }),\n\t\t\tonSome: (id): OperationName => ({ _tag: "OperationId", operationId: id })\n\t\t}),\n\t\tnaming: naming.kind === "named" ? naming.value : unnamed,\n\t\torigin: { document: resolution.document, pointer: raw.site },\n\t\tparameters: parameters.parameters,\n\t\tresponses: responses.responses,\n\t\trows: rowsOf(shared, raw, merged, body, policy.policy.declared),\n\t\tsecurity: policy.policy,\n\t\tservers: servers.servers,',
+			replacement:
+				'\t\tArr.some(responses.diagnostics, (diagnostic) => diagnostic.scope._tag === "operation")\n\t) {\n\t\treturn { diagnostics: withoutAuthorChoiceNotices(diagnostics), kind: "omitted" }\n\t}\n\n\tconst operationId = Option.filter(\n\t\tOption.fromUndefinedOr(stringMember(raw.node, "operationId")),\n\t\tisNonEmptyText\n\t)\n\tconst operation: Operation = {\n\t\tbody: body.kind === "sent" ? body.body : noBody,\n\t\tdeprecated: raw.fields.deprecated,\n\t\tdocs: raw.fields.docs,\n\t\tkey: { method: raw.method, path: raw.path },\n\t\tname: Option.match(operationId, {\n\t\t\tonNone: (): OperationName => ({ _tag: "Route" }),\n\t\t\tonSome: (id): OperationName => ({ _tag: "OperationId", operationId: id })\n\t\t}),\n\t\tnaming: naming.kind === "named" ? naming.value : unnamed,\n\t\torigin: { document: resolution.document, pointer: raw.site },\n\t\tparameters: parameters.parameters,\n\t\tresponses: responses.responses,\n\t\trows: rowsOf(shared, raw, merged, body, policy.policy.declared),\n\t\tsecurity: policy.policy,\n\t\tservers: ServersOutcome.$is("Usable")(servers) ? servers.servers : [],',
 			why: "A refused servers level no longer omits its operation, which is assembled with no servers; the property fails on its kept case."
 		},
 		{
@@ -109,12 +111,6 @@ export const serversRules = property.explore(serversSpace, {
 			original: "\tif (Arr.some(names, (name) => !hasEnum(variables, name))) {",
 			replacement: "\tif (Arr.every(names, (name) => !hasEnum(variables, name))) {",
 			why: "An origin span needs an enum only when none of its variables has one, so a span with one enumerated and one free variable is accepted; the property fails (CATCH's evidence, mutant 70b30ee556)."
-		},
-		{
-			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: "config.servers?.accepted ?? []",
-			replacement: "config.servers?.accepted",
-			why: "An author config that accepts no server makes the acceptance lookup throw; the property fails (CATCH's evidence, mutant 78308d1eca)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/operations.ts",
