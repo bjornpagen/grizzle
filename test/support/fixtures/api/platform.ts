@@ -656,7 +656,7 @@ const platformOf = (name: string) =>
  * A write that depends on what the database holds says so with query members, which read the state the ChangeSet starts
  * from in its own transaction: an invoice is paid only while it is open, disputed only while it is paid, voided only
  * while it is open, and a key revoked only while it is active; otherwise every member is empty and the outcome is
- * no-change. The other writes carry facts the application computed: a usage event's charges and debits from a quote and
+ * unchanged. The other writes carry facts the application computed: a usage event's charges and debits from a quote and
  * the organization's balances, a month's invoice from its usage and plan prorations, and the ranges a rate change or a
  * plan change splits. The laws hold either way, whatever the application computed.
  */

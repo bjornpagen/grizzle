@@ -335,6 +335,7 @@
 				"patterns": [
 					"packages/engine/src/core/brand.ts",
 					"packages/engine/src/core/canonical.ts",
+					"packages/engine/src/core/counts.ts",
 					"packages/engine/src/core/causes.ts",
 					"packages/engine/src/core/decimal.ts",
 					"packages/engine/src/core/digest.ts",

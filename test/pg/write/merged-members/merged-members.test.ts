@@ -159,8 +159,8 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 					const model = modelOf(c)
 					if (model.kind === "refused") {
 						assert.ok(
-							outcome.kind === "invariant-rejected",
-							`two facts of one Budget key refuse the call, not ${outcome.kind}`
+							outcome._tag === "invariant-rejected",
+							`two facts of one Budget key refuse the call, not ${outcome._tag}`
 						)
 						assert.deepEqual(
 							Arr.map(namedLaws(outcome.refused), (l) => l.id),
@@ -170,7 +170,7 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 						assert.deepEqual(after, before, "a refused call leaves the stored state")
 						return
 					}
-					assert.ok(outcome.kind === "accepted", `the call is accepted, not ${outcome.kind}`)
+					assert.ok(outcome._tag === "accepted", `the call is accepted, not ${outcome._tag}`)
 					assert.equal(
 						outcome.reads["entered"]?.length,
 						children.length,

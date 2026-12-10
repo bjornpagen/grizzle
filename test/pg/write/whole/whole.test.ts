@@ -2,7 +2,7 @@ import { assert, deepEquals, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Real, refused, runProgram, took } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -379,11 +379,11 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 														...(partial.inst.length > 0 ? [crossingLaws.inst] : [])
 													])
 													assert.equal(
-														outcome.kind,
+														outcome._tag,
 														"invariant-rejected",
 														`${label}: ${verdict.refusal}`
 													)
-													if (outcome.kind === "invariant-rejected") {
+													if (outcome._tag === "invariant-rejected") {
 														const named = Arr.map(namedLaws(outcome.refused), (law) =>
 															names.reported(law)
 														)
@@ -429,15 +429,13 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 												const next = render(after)
 												const unchanged = Arr.every(relationNames, (n) => sameRows(was[n], next[n]))
 												assert.equal(
-													outcome.kind,
-													unchanged ? "no-change" : "accepted",
+													outcome._tag,
+													unchanged ? "unchanged" : "accepted",
 													`${label}: the outcome, ${Formatter.format(outcome)}`
 												)
-												if (outcome.kind === "accepted") {
+												if (outcome._tag === "accepted") {
 													for (const name of relationNames) {
-														const counted_ = Option.getOrUndefined(
-															Arr.findFirst(outcome.counts, (x) => x.relation === name)
-														)
+														const counted_ = Option.getOrUndefined(Rec.get(outcome.counts, name))
 														const added = BigInt(minus(next[name], was[name]))
 														const deleted = BigInt(minus(was[name], next[name]))
 														assert.deepEqual(

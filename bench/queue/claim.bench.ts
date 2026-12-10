@@ -234,7 +234,7 @@ interface Claimed {
 
 /** The leases an observed claim made, by its read-back: none unless it was accepted. */
 const leasedRows = (o: ObservedApply): ReadonlyArray<Claimed> =>
-	o.value.kind === "accepted"
+	o.value._tag === "accepted"
 		? trusted<ReadonlyArray<Claimed>>(readBackRows(o.value.reads, "claimed"))
 		: []
 
@@ -247,8 +247,8 @@ const leasesOf = (c: HolderClaim): ReadonlyArray<Claimed> =>
  * Leased's candidate key on (resource, seat) alone, the law `seatLaw`, lost its seat; any other lost none.
  */
 const lostRaceOf = (o: ObservedApply, seatLaw: LawId): Option.Option<LostRace> => {
-	switch (o.value.kind) {
-		case "no-change":
+	switch (o.value._tag) {
+		case "unchanged":
 			return Option.some("item")
 		case "invariant-rejected":
 			return o.value.refused.kind !== "above" &&
@@ -284,7 +284,7 @@ interface HolderStats {
 	 */
 	unavailable: Map<string, number>
 	/** Settlements of live leases, by their outcome's kind, and those that failed without one, by the ApplyError's tag. */
-	settled: Map<ObservedValue["kind"], number>
+	settled: Map<ObservedValue["_tag"], number>
 	settleUnavailable: Map<string, number>
 	/** Every accepted claim's lease, by its read-back. */
 	claimed: Array<{ readonly key: string; readonly epoch: bigint }>
@@ -692,10 +692,10 @@ export default defineGate({
 							}
 							const retriedClaim = attempt.success.claimed.value
 							const claimed = retriedClaim.last
-							if (claimed.value.kind === "invariant-rejected") {
+							if (claimed.value._tag === "invariant-rejected") {
 								stats.rejected += 1
 							}
-							if (claimed.value.kind === "transient") {
+							if (claimed.value._tag === "transient") {
 								stats.transient += 1
 							}
 							const rows = leasedRows(claimed)
@@ -713,7 +713,7 @@ export default defineGate({
 									)
 									stats.settles.push(performance.now() - t1)
 									if (Result.isSuccess(settled)) {
-										bump(stats.settled, settled.success.last.value.kind)
+										bump(stats.settled, settled.success.last.value._tag)
 									} else {
 										bump(stats.settleUnavailable, settled.failure._tag)
 									}
@@ -1045,7 +1045,7 @@ export default defineGate({
 						held: held.length,
 						probeOutcome: Option.match(probed.claimed, {
 							onNone: () => "nothing claimable",
-							onSome: (r) => r.last.value.kind
+							onSome: (r) => r.last.value._tag
 						}),
 						probeTransient: Option.match(probed.claimed, {
 							onNone: () => undefined,
@@ -1059,7 +1059,7 @@ export default defineGate({
 
 					/**
 					 * Reclaim after worker loss: dead workers lease transcode items with leases already expired, never settle; a live
-					 * claimer reclaims each in its own seat with the next epoch, and the dead worker's late settlement is no-change.
+					 * claimer reclaims each in its own seat with the next epoch, and the dead worker's late settlement is unchanged.
 					 */
 					const [reclaimer] = holders
 					if (reclaimer === undefined) {
@@ -1086,7 +1086,7 @@ export default defineGate({
 						const o = yield* pickedClaim(reclaimer, deadLane, lease.key, 0, now + 10n, forever)
 						reclaimMs.push(performance.now() - t)
 						appendAll(reclaimed, leasesOf(o))
-						lateSettles.push((yield* reclaimer.settle(lease.key, lease.epoch)).value.kind)
+						lateSettles.push((yield* reclaimer.settle(lease.key, lease.epoch)).value._tag)
 					}
 					const reclaimOk =
 						deadLeases.length === options.dead &&
@@ -1321,7 +1321,7 @@ export default defineGate({
 						dataDistribution: `${options.dead} transcode items, ${options.dead} cpu seats`,
 						parameters: {},
 						resultSemantics:
-							"each reclaim takes the next epoch in the dead lease's seat; each late settlement is no-change",
+							"each reclaim takes the next epoch in the dead lease's seat; each late settlement is unchanged",
 						cacheState: "warm: each holder's Db compiled its claim and settlement before the load"
 					},
 					phases: phaseOf("reclaimMs", reclaimMs),
@@ -1440,10 +1440,10 @@ export default defineGate({
 						)
 					),
 					mechanism(
-						"no settlement of a live lease is invariant-rejected or no-change",
+						"no settlement of a live lease is invariant-rejected or unchanged",
 						Arr.every(
 							runs,
-							(r) => !r.stats.settled.has("invariant-rejected") && !r.stats.settled.has("no-change")
+							(r) => !r.stats.settled.has("invariant-rejected") && !r.stats.settled.has("unchanged")
 						),
 						Arr.join(
 							Arr.map(runs, (r) => tally(r.stats.settled)),
@@ -1451,8 +1451,8 @@ export default defineGate({
 						)
 					),
 					mechanism(
-						"reclaim after worker loss: the next epoch in the dead lease's seat, and the late settlement is no-change",
-						reclaimOk && Arr.every(lateSettles, (k) => k === "no-change"),
+						"reclaim after worker loss: the next epoch in the dead lease's seat, and the late settlement is unchanged",
+						reclaimOk && Arr.every(lateSettles, (k) => k === "unchanged"),
 						Formatter.format({ dead: deadLeases.length, reclaimed: reclaimed.length, lateSettles })
 					),
 					mechanism(

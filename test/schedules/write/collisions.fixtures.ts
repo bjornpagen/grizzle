@@ -2,7 +2,7 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, constant } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Result } from "effect"
+import { Array as Arr, Formatter, Option, Record as Rec, Result } from "effect"
 import type { CallError, WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -373,14 +373,17 @@ interface SittingReads {
 
 /** What a call answered: its outcome, with the sittings a query member's call read back and none for an array's, or
  * the failure it met. */
-export type Ran = Result.Result<WriteAnswer<WriteOutcome<Option.Option<SittingReads>>>, CallError>
+export type Ran = Result.Result<
+	WriteAnswer<WriteOutcome<Option.Option<SittingReads>, string>>,
+	CallError
+>
 
 /** A call's answer with what it read back as `reads` makes it of the member's own read-backs. */
 const readingAs =
 	<R>(reads: (own: R) => Option.Option<SittingReads>) =>
 	(
-		answer: WriteAnswer<WriteOutcome<R>>
-	): WriteAnswer<WriteOutcome<Option.Option<SittingReads>>> => {
+		answer: WriteAnswer<WriteOutcome<R, string>>
+	): WriteAnswer<WriteOutcome<Option.Option<SittingReads>, string>> => {
 		switch (answer._tag) {
 			case "accepted":
 				return { _tag: "accepted", counts: answer.counts, reads: reads(answer.reads) }
@@ -412,9 +415,12 @@ export const storedSitting = (row: ReadonlyArray<string>): SittingRow => ({
 })
 
 /** A relation's added count in an accepted outcome, none where it adds none. */
-export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>, relation: string): bigint =>
+export const addedTo = (
+	outcome: WriteAnswer<WriteOutcome<unknown, string>>,
+	relation: string
+): bigint =>
 	outcome._tag === "accepted"
-		? Arr.findFirst(outcome.counts, (c) => c.relation === relation).pipe(
+		? Rec.get(outcome.counts, relation).pipe(
 				Option.map((c) => c.added),
 				Option.getOrElse(() => 0n)
 			)

@@ -144,7 +144,7 @@ import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
  *   the driver's branch, judged like any other;
  * - some serial order of the committed transactions, respecting real time (one that finished before another began
  *   comes first), explains each: applied by the model at its place, each decides what it decided, accepted or
- *   no-change, and the state after the last is the committed state, relation by relation as sets of facts;
+ *   unchanged, and the state after the last is the committed state, relation by relation as sets of facts;
  * - every refusal is explained by a serial order of its own: the committed transactions with the refusal placed, in
  *   real time, where the model refuses it by the law it named, one the model's state after it breaks. A refusal
  *   commits nothing, so no order need place two of them;
@@ -265,7 +265,7 @@ export type Answer =
 /** The platform's installed names: an outcome's law read back to its LawId. */
 const platformNames = installationNamesOf(installationOf(P.Platform, { kind: "declared" }))
 
-export const answerOf = (outcome: CallAnswer<WriteOutcome<unknown>>): Answer => {
+export const answerOf = (outcome: CallAnswer<WriteOutcome<unknown, string>>): Answer => {
 	switch (outcome._tag) {
 		case "refused":
 			return {
@@ -1499,7 +1499,7 @@ const matches = (observed: Observed, decision: Decision): boolean => {
 		case "accepted":
 			return decision.kind === "accepted"
 		case "unchanged":
-			return decision.kind === "no-change"
+			return decision.kind === "unchanged"
 		case "refused":
 			return (
 				decision.kind === "refused" && Arr.some(observed.laws, (law) => decision.laws.includes(law))
@@ -1666,7 +1666,7 @@ const exactRepeats = (
 			(r) =>
 				r.writer === "grizzle" &&
 				r.observed.kind === "accepted" &&
-				r.decide(committed).kind === "no-change"
+				r.decide(committed).kind === "unchanged"
 		)
 		if (Option.isNone(repeat)) {
 			return undefined

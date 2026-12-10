@@ -4,7 +4,15 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { array, codePoint, element, type Gen, int, string } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Formatter,
+	Option,
+	Record as Rec,
+	Result,
+	String as Str
+} from "effect"
 import { dbChangeFrame } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import { type PreparedStatement, runFramed } from "#adapter/wire/batch.ts"
@@ -128,11 +136,10 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 			const applied = yield* store.apply({})
 			const outcome = applied.value
 			if (!c.pair) {
-				assert.equal(outcome.kind, "accepted", `${Formatter.format(c)}: the insert is accepted`)
+				assert.equal(outcome._tag, "accepted", `${Formatter.format(c)}: the insert is accepted`)
 				const added =
-					outcome.kind === "accepted"
-						? Option.getOrUndefined(Arr.findFirst(outcome.counts, (n) => n.relation === "Wide"))
-								?.added
+					outcome._tag === "accepted"
+						? Option.getOrUndefined(Rec.get(outcome.counts, "Wide"))?.added
 						: undefined
 				assert.equal(added, BigInt(c.facts), `${Formatter.format(c)}: every fact is added once`)
 				const substrate = yield* Substrate
@@ -161,9 +168,9 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 				return
 			}
 			assert.equal(
-				outcome.kind,
+				outcome._tag,
 				"invariant-rejected",
-				`${Formatter.format(c)}: two facts at one seq are refused, not ${outcome.kind}`
+				`${Formatter.format(c)}: two facts at one seq are refused, not ${outcome._tag}`
 			)
 			const substrate = yield* Substrate
 			const left = yield* substrate.admin.queryValues(

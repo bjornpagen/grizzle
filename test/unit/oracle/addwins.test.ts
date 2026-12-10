@@ -233,7 +233,7 @@ export const putIsSugarForADescribedDeletionOfTheOccupantsAtItsKeysPlusAnInserti
 
 /**
  * Counts across strata, netted over the per-stratum changes, agree with the per-stratum netting reference on every
- * accepted or no-change sequence.
+ * accepted or unchanged sequence.
  *
  * Budget: its suite's count before the conversion (unit/oracle/addwins-counts: 4000 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).

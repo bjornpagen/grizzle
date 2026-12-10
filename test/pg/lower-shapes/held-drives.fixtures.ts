@@ -381,8 +381,8 @@ const runAt = (c: HeldCase, learners: number) =>
 						: { sittings }
 			)
 			assert.ok(
-				applied.value.kind === "accepted",
-				`${c.form} at ${String(learners)} learners: the call commits, not ${applied.value.kind}`
+				applied.value._tag === "accepted",
+				`${c.form} at ${String(learners)} learners: the call commits, not ${applied.value._tag}`
 			)
 			const target =
 				c.form === "fold" ? Tally : c.form === "array" ? Picked : c.form === "pair" ? Noted : Out

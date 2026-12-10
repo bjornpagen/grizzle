@@ -80,13 +80,13 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * delete of one alone leaves the other's group partial, a refusal WHOLEDEL's suite searches with the others.
  *
  * A replace is judged by the same rule from the stored instance less its deleted units: the state it leaves is
- * (S − units) ∪ the stated rows, it answers `no-change` where that is the stored state and `accepted` otherwise, and an
+ * (S − units) ∪ the stated rows, it answers `unchanged` where that is the stored state and `accepted` otherwise, and an
  * identical replace writes no row, every stored row keeping its ctid and xmin ("A row the replace adds again unchanged
  * is never written"). Its counts are not judged beyond its kind.
  *
  * The oracle is the set rule as a pure model of relations as sets of facts (again.ts againVerdict), with the reference
  * writer (fill.ts writtenRows) for every value grizzle draws:
- * - an insert whose every stated row is stored as stated answers `no-change`, and one that adds a row answers
+ * - an insert whose every stated row is stored as stated answers `unchanged`, and one that adds a row answers
  *   `accepted`, counting each relation's added rows, and every relation then stores the reference writer's rows of
  *   the stored instance and the added rows, a counted member under a stored owner recounting and refolding it;
  * - an insert stating a row that differs from the stored row at its key, a sequence's owner whose members differ
@@ -131,7 +131,7 @@ interface ReinsertCase {
 /** A verdict as a situation names it: a refusal on a key where a stated row differs at its key, else on a closed owner's
  * family a new counted member joins. */
 export type VerdictLabel =
-	| "no-change"
+	| "unchanged"
 	| "accepted"
 	| "refused on a key"
 	| "refused on a closed owner's family"
@@ -186,7 +186,7 @@ export const verdictLabel = (v: AgainVerdict): VerdictLabel =>
 			: "refused on a closed owner's family"
 		: Arr.isReadonlyArrayNonEmpty(v.added)
 			? "accepted"
-			: "no-change"
+			: "unchanged"
 
 /** The target a difference of `stored` aimed at, read back from the difference. */
 export const targetOf = (
@@ -308,9 +308,9 @@ type Aim =
 
 /** The required situations, each with what a witness aims at to reach it, each verdict the set rule's for its aim. */
 const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Aim]> = [
-	["the same instance again: no-change", { kind: "drawn", differences: 0, twice: false }],
+	["the same instance again: unchanged", { kind: "drawn", differences: 0, twice: false }],
 	[
-		"the same instance stated twice in one call: no-change",
+		"the same instance stated twice in one call: unchanged",
 		{ kind: "drawn", differences: 0, twice: true }
 	],
 	[
@@ -394,7 +394,7 @@ const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Aim]> = [
 		{ kind: "target", target: { kind: "removed", family: "ordered" }, mutable: false }
 	],
 	[
-		"a member removed from a counted family: no-change",
+		"a member removed from a counted family: unchanged",
 		{ kind: "target", target: { kind: "removed", family: "counted" }, mutable: true }
 	],
 	[
@@ -418,7 +418,7 @@ const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Aim]> = [
 		{ kind: "target", target: { kind: "moved", family: "counted" }, mutable: true }
 	],
 	[
-		"a top row left out: no-change",
+		"a top row left out: unchanged",
 		{ kind: "target", target: { kind: "left out" }, mutable: true }
 	],
 	[
@@ -438,7 +438,7 @@ const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Aim]> = [
 		{ kind: "target", target: { kind: "renamed", place: "counted member" }, mutable: false }
 	],
 	["two differences in one insert", { kind: "drawn", differences: 2, twice: false }],
-	["a replace of the same units: no-change", { kind: "replace", change: "none" }],
+	["a replace of the same units: unchanged", { kind: "replace", change: "none" }],
 	["a replace with a difference: accepted", { kind: "replace", change: "a difference" }],
 	["a replace dropping a unit: accepted", { kind: "replace", change: "a unit dropped" }]
 ]
@@ -654,9 +654,9 @@ export const judgeRefused = (
 	v: Extract<AgainVerdict, { readonly kind: "refused" }>,
 	laws: Laws
 ): void => {
-	if (outcome.kind !== "invariant-rejected") {
+	if (outcome._tag !== "invariant-rejected") {
 		return assert.fail(
-			`${label}: a stated row differs from the stored row at its key (${Formatter.format(Arr.map(v.keyed, (x) => x.id))}), or a new counted member joins a stored closed owner's family (${Formatter.format(Arr.map(v.joined, (j) => j.row.id))}), so the insert is invariant-rejected, not ${outcome.kind}`
+			`${label}: a stated row differs from the stored row at its key (${Formatter.format(Arr.map(v.keyed, (x) => x.id))}), or a new counted member joins a stored closed owner's family (${Formatter.format(Arr.map(v.joined, (j) => j.row.id))}), so the insert is invariant-rejected, not ${outcome._tag}`
 		)
 	}
 	const keyLaws = new Set(Arr.map(v.keyed, (x) => laws.primaryKey(x.relation)))
@@ -777,9 +777,9 @@ export const storesExactly = (
 
 /** Each relation's added rows in an accepted outcome, none where its counts do not name it. */
 export const addedOf = (
-	outcome: Extract<ApplyOutcome<unknown>, { readonly kind: "accepted" }>,
+	outcome: Extract<ApplyOutcome<unknown>, { readonly _tag: "accepted" }>,
 	relation: string
-) => Option.getOrUndefined(Arr.findFirst(outcome.counts, (n) => n.relation === relation))
+) => Option.getOrUndefined(Rec.get(outcome.counts, relation))
 
 /** A call's facts: under each op of the member's array members, the rows of each, under its relation's name. */
 export type CallFacts = Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>

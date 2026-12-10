@@ -19,7 +19,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Layer, Option } from "effect"
+import { Array as Arr, Effect, Layer, Option, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	bodyBytes,
@@ -94,9 +94,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 								}
 								assert.equal(
 									defined(
-										Option.getOrUndefined(
-											Arr.findFirst(staging.counts, (n) => n.relation === "Held")
-										),
+										Option.getOrUndefined(Rec.get(staging.counts, "Held")),
 										"the held relation's counts"
 									).put,
 									1n,
@@ -159,7 +157,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 								return assert.fail(`the edits are accepted, not ${outcome._tag}`)
 							}
 							const counts = defined(
-								Option.getOrUndefined(Arr.findFirst(outcome.counts, (n) => n.relation === "Blob")),
+								Option.getOrUndefined(Rec.get(outcome.counts, "Blob")),
 								"the edited relation's counts"
 							)
 							assert.deepEqual(

@@ -2,6 +2,7 @@
  * What a served program takes and answers, at the type level, by its program type X: its input, its value and its
  * events, each chosen by the program's shape.
  */
+import type { WrittenCounts } from "#compiler/core/counts.ts"
 import type { Delivering, phantom } from "#compiler/core/phantom.ts"
 import type { EventOfShape, ShapeFailure, ValueEventOfShape } from "#compiler/live/events.ts"
 import type { ReadState, WriteState } from "#compiler/live/fold.ts"
@@ -12,7 +13,8 @@ import type {
 	AnyChangeSet,
 	ArraysOf,
 	FactsCheck,
-	FactsRow
+	FactsRow,
+	StoredWritesOf
 } from "#compiler/types/changeset/changeset.ts"
 import type {
 	BundleParams,
@@ -68,22 +70,15 @@ export interface Window {
 	readonly size: number
 }
 
-/** The counts of one relation a write changed. */
-export interface RelationCounts {
-	readonly relation: string
-	readonly added: bigint
-	readonly deleted: bigint
-	readonly put: bigint
-}
-
 /**
- * A ChangeSet's outcome, sent after its COMMIT: `accepted`, some relation's count is nonzero, with the counts and
- * the read-backs; or `unchanged`, with the read-backs. Every refusal is an error (CallError), never an outcome.
+ * A ChangeSet's outcome, sent after its COMMIT, over its read-backs Reads and the stored relations W it writes:
+ * `accepted`, some relation's count is nonzero, with every written relation's counts and the read-backs; or
+ * `unchanged`, with the read-backs. Every refusal is an error (CallError), never an outcome.
  */
-export type WriteOutcome<Reads> =
+export type WriteOutcome<Reads, W extends string> =
 	| {
 			readonly _tag: "accepted"
-			readonly counts: ReadonlyArray<RelationCounts>
+			readonly counts: WrittenCounts<W>
 			readonly reads: Reads
 	  }
 	| { readonly _tag: "unchanged"; readonly reads: Reads }
@@ -134,7 +129,9 @@ type RecordsOf<X> = ProgramOf<X> extends Delivering<infer A> ? A : never
 export type RowOf<X> = Extract<RecordsOf<X>, object>
 
 /** A served write's outcome: a ChangeSet's over its read-backs, each program of a union its own. */
-export type OutcomeOf<X> = X extends unknown ? WriteOutcome<RecordsOf<X>> : never
+export type OutcomeOf<X> = X extends unknown
+	? WriteOutcome<RecordsOf<X>, StoredWritesOf<ProgramOf<X>>>
+	: never
 
 /** A paged program's input: its ordered query's params, no facts, and the window it reads. */
 export interface WindowInput<P> extends Input<P, NoFacts> {
@@ -327,8 +324,8 @@ export type ServedOutcome<X> =
 	"write" extends ServedShape<X>
 		? ByKeys<X> extends true
 			? string extends keyof X
-				? WriteOutcome<unknown>
-				: WriteOutcome<RecordsByKey<X>>
+				? WriteOutcome<unknown, string>
+				: WriteOutcome<RecordsByKey<X>, StoredWritesOf<ProgramByKey<X>>>
 			: OutcomeOf<X>
 		: never
 

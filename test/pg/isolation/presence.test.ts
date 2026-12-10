@@ -3,7 +3,7 @@
  * window from the earliest start to the latest end of the call's clock reading and every window of its child's stage
  * within 3 s of it (r.range), which displaces each window it overlaps at the range key (write/delete/exact.ts
  * collidingAtKey), READ COMMITTED, under its exclusive borrow of the unit Learner at the child; and a mark, an insertion
- * of one window into the range key, whose exact repeat is met, no-change, read under that borrow (write/insert/
+ * of one window into the range key, whose exact repeat is met, unchanged, read under that borrow (write/insert/
  * protocol.ts buildInsert). The shape: Presence(child, stage, during) keyed (child, stage, during WITHOUT OVERLAPS),
  * mutable in the unit Learner(child), and the role `learner`, whose members are the beacon, served clocked in
  * microseconds, and the mark of a window its parameters state.
@@ -29,7 +29,7 @@
  * commits a window at its key: its own, one overlapping it and differing, or one apart. The put's insert half proposes
  * only the facts no stored row overlaps and reads each stored row it withholds a fact from as a verdict row
  * (write/insert/protocol.ts `withheld`). Oracle: specification, a put asserts its fact: its own window is its
- * no-change, the put succeeding; one apart is no occupant; and one overlapping and differing is a concurrent change,
+ * unchanged, the put succeeding; one apart is no occupant; and one overlapping and differing is a concurrent change,
  * PutTargetConflict's 40Z01, so no put succeeds without its window.
  */
 
@@ -117,14 +117,14 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original: "\t\tconst unstored = withholds ? [storedAbsent(w, relation, inCol)] : []\n",
 				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
-				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, no-change, and the call fails."
+				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, unchanged, and the call fails."
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original: '\tconst withholds = proposes === "unstored"\n',
 				replacement:
 					'\tconst withholds = proposes === "unstored" && (spec.of === "insert" || variant !== "rangeKey")\n',
-				why: "A range key's put half proposes every fact, the occupant equal to it that its deletion kept among them: a beacon that waited at the borrow for one at its child whose window its hull equals, such as the kept case's second beacon, meets the exclusion constraint's 23P01 on its own no-change, and the call fails (qti-pie's same-instant beacons alike)."
+				why: "A range key's put half proposes every fact, the occupant equal to it that its deletion kept among them: a beacon that waited at the borrow for one at its child whose window its hull equals, such as the kept case's second beacon, meets the exclusion constraint's 23P01 on its own unchanged, and the call fails (qti-pie's same-instant beacons alike)."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
@@ -164,7 +164,7 @@ export const aBeaconBesideAWindowCommittedAfterItsDeletionStandsOverItsOwnFactAn
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'a put asserts its fact (docs/reads-and-writes.md "A window a put extends"): an equal stored window is its no-change, one apart no occupant, and one overlapping and differing a concurrent change at its key, PutTargetConflict'
+			name: 'a put asserts its fact (docs/reads-and-writes.md "A window a put extends"): an equal stored window is its unchanged, one apart no occupant, and one overlapping and differing a concurrent change at its key, PutTargetConflict'
 		},
 		box: "a beacon at a child holding no window, beside a window the owner commits between its deletion and its insert half: its own, one overlapping it from 1 s before, or one 10 s after",
 		kept: [],

@@ -937,12 +937,12 @@ export const applySession = (
 			return refusedWith(failed, outcome.failure)
 		}
 		const answer = outcome.success
-		if (answer.kind !== "accepted" && answer.kind !== "no-change") {
+		if (answer._tag !== "accepted" && answer._tag !== "unchanged") {
 			const appliedAnswer = yield* applied(answer, session.refusals)
 			return seen(appliedAnswer)
 		}
 		const readBacks = yield* Effect.forEach(planned, (p) => readBackOf(p, answer.reads))
-		return seen({ kind: "applied", outcome: answer.kind, reads: readBacks })
+		return seen({ kind: "applied", outcome: answer._tag, reads: readBacks })
 	})
 
 /**

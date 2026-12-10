@@ -52,9 +52,9 @@ import type {
  * perturbation grants inherits, its role being created INHERIT, so it acts through the role whatever its SET, and the
  * drift check refuses it. Db.open judges none of it: it contacts nothing.
  */
-type PerturbationEffect = "no-change" | "changed"
+type PerturbationEffect = "unchanged" | "changed"
 
-const noChange: PerturbationEffect = "no-change"
+const noChange: PerturbationEffect = "unchanged"
 const changed: PerturbationEffect = "changed"
 
 /** Whether a role's entry narrows a relation, the tables whose row security the drift check requires for the role. */

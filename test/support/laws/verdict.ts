@@ -43,7 +43,7 @@ type RefusedBy = "one law" | "its laws"
  * laws `relation` holds (`namesLaw`), one law alone where `by` is "one law", never a defect.
  */
 export const lawVerdict = (
-	applied: Result.Result<WriteAnswer<WriteOutcome<unknown>>, unknown>,
+	applied: Result.Result<WriteAnswer<WriteOutcome<unknown, string>>, unknown>,
 	relation: string,
 	lawful: boolean,
 	where: string,

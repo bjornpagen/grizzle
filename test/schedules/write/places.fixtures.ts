@@ -3,7 +3,7 @@
 import { deepEquals } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, subset } from "@bjornpagen/testing/gen"
 import { matches, setOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Formatter, Option, Result } from "effect"
+import { Array as Arr, Formatter, Option, Record as Rec, Result } from "effect"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, place, int4 } from "#compiler/public/fields.ts"
@@ -212,9 +212,9 @@ export interface Stored {
 	readonly stage: number
 }
 
-export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
+export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown, string>>): bigint =>
 	outcome._tag === "accepted"
-		? Arr.findFirst(outcome.counts, (c) => c.relation === "Session").pipe(
+		? Rec.get(outcome.counts, "Session").pipe(
 				Option.map((c) => c.added),
 				Option.getOrElse(() => 0n)
 			)

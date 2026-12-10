@@ -20,10 +20,10 @@
  * table; "An entry over a family's owner writes the owner as a write of the table does"): the stored owner holds each
  * field the entry states at the field it binds, its count its members', and each member the owner's `tag`.
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	type Crossed,
@@ -73,7 +73,31 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 												params: {},
 												facts: { insert: { Labelled: [labelledOwner], Member: members } }
 											})
-											.pipe(writeAnswerOf, Effect.result)
+											.pipe(
+												Effect.tap((outcome) =>
+													Effect.sync(() => {
+														if (outcome._tag !== "accepted") {
+															return
+														}
+														/** Keyed by the stored relations: the entry's Labelled counts as Owner, its target. */
+														const written = ["Member", "Owner"] satisfies ReadonlyArray<
+															keyof typeof outcome.counts
+														>
+														unorderedEqual(
+															Rec.keys(outcome.counts),
+															written,
+															"the counts, under each stored relation written"
+														)
+														assert.deepEqual(
+															outcome.counts.Member,
+															{ added: BigInt(memberIds.length), deleted: 0n, put: 0n },
+															"every member added"
+														)
+													})
+												),
+												writeAnswerOf,
+												Effect.result
+											)
 									}
 									const db = yield* Db.open(served.login.roles.drawer, {})
 									return yield* db.workload.drawn
@@ -81,7 +105,31 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 											params: {},
 											facts: { insert: { Tallied: [talliedHolder], Item: items } }
 										})
-										.pipe(writeAnswerOf, Effect.result)
+										.pipe(
+											Effect.tap((outcome) =>
+												Effect.sync(() => {
+													if (outcome._tag !== "accepted") {
+														return
+													}
+													/** Keyed by the stored relations: the entry's Tallied counts as Holder, its target. */
+													const written = ["Holder", "Item"] satisfies ReadonlyArray<
+														keyof typeof outcome.counts
+													>
+													unorderedEqual(
+														Rec.keys(outcome.counts),
+														written,
+														"the counts, under each stored relation written"
+													)
+													assert.deepEqual(
+														outcome.counts.Item,
+														{ added: BigInt(memberIds.length), deleted: 0n, put: 0n },
+														"every member added"
+													)
+												})
+											),
+											writeAnswerOf,
+											Effect.result
+										)
 								}).pipe(withLayer(served.layer))
 								k.note(`the entry's field named as ${c}`)
 								if (Result.isFailure(applied)) {
@@ -97,8 +145,8 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 								}
 								const owner = c === "a copied field" ? at.Owner.name : at.Holder.name
 								assert.deepEqual(
-									Arr.findFirst(outcome.counts, (x) => x.relation === owner),
-									Option.some({ relation: owner, added: 1n, deleted: 0n, put: 0n }),
+									Rec.get(outcome.counts, owner),
+									Option.some({ added: 1n, deleted: 0n, put: 0n }),
 									`${Formatter.format(c)}: the owner the write inserted, whatever its members' recount rewrote after, counts added against the state before the write`
 								)
 								/** The rows of `table` at `columns`, by their first, each value as its text. */

@@ -96,7 +96,7 @@ export type WriteOutcome =
 			}>
 			readonly reads: Readonly<Record<string, ReadonlyArray<Fact>>>
 	  }
-	| { readonly kind: "no-change"; readonly reads: Readonly<Record<string, ReadonlyArray<Fact>>> }
+	| { readonly kind: "unchanged"; readonly reads: Readonly<Record<string, ReadonlyArray<Fact>>> }
 	| {
 			readonly kind: "invariant-rejected"
 			/**
@@ -641,17 +641,22 @@ const outcomeOf = (
 	described: ReadonlyMap<LawId, RecordedLaw>,
 	o: ApplyOutcome<unknown>
 ): WriteOutcome => {
-	switch (o.kind) {
+	switch (o._tag) {
 		case "invariant-rejected":
 			return {
-				kind: o.kind,
+				kind: o._tag,
 				refused: refusedIdsOf(described, o.refused),
 				witness: o.witness
 			}
 		case "outside-world":
-			return o
+			return { kind: o._tag, relation: o.relation }
 		case "accepted":
-		case "no-change":
-			return { ...o, reads: readsOf(o.reads) }
+			return {
+				kind: o._tag,
+				counts: Arr.map(Rec.toEntries(o.counts), ([relation, c]) => ({ relation, ...c })),
+				reads: readsOf(o.reads)
+			}
+		case "unchanged":
+			return { kind: o._tag, reads: readsOf(o.reads) }
 	}
 }

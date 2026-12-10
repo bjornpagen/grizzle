@@ -182,7 +182,7 @@ export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFe
 				)
 				const applied = yield* store.apply({})
 				assert.equal(
-					applied.value.kind,
+					applied.value._tag,
 					"accepted",
 					`packages ${Formatter.format(pkgs)} are stored`
 				)

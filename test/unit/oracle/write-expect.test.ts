@@ -96,7 +96,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 						case "unorderable":
 							mutant(
 								"mutant: applied where unorderable",
-								Result.succeed({ kind: "no-change", reads: {} })
+								Result.succeed({ kind: "unchanged", reads: {} })
 							)
 							return
 						case "applied":
@@ -127,7 +127,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 							}
 							mutant(
 								"mutant: applied where domain-refused",
-								Result.succeed({ kind: "no-change", reads: {} })
+								Result.succeed({ kind: "unchanged", reads: {} })
 							)
 							mutant(
 								"mutant: a domain's violation unclassified",
@@ -159,7 +159,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 							)
 							mutant(
 								"mutant: applied where refused at bind",
-								Result.succeed({ kind: "no-change", reads: {} })
+								Result.succeed({ kind: "unchanged", reads: {} })
 							)
 							if (anyLaw !== undefined) {
 								mutant(

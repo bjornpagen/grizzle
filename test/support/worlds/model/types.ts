@@ -880,7 +880,7 @@ export type ActionOutcome =
 	| { readonly kind: "rows"; readonly rows: ReadonlyArray<HostFact> }
 	| {
 			readonly kind: "applied"
-			readonly outcome: "accepted" | "no-change"
+			readonly outcome: "accepted" | "unchanged"
 			readonly reads: ReadonlyArray<ReadBack>
 	  }
 	| {
@@ -1263,7 +1263,7 @@ export type WorldFeature =
 	| AdditionFeature
 	| `migration:${MigrationKind}:${ActionOutcome["kind"]}`
 	| `migration-over:${CatalogPerturbation["kind"]}`
-	| `connection:${"shared-by-roles" | "after-commit" | "after-no-change" | "after-invariant-rejected" | "after-outside-world" | "after-compile-refused" | "after-stale-snapshot"}`
+	| `connection:${"shared-by-roles" | "after-commit" | "after-unchanged" | "after-invariant-rejected" | "after-outside-world" | "after-compile-refused" | "after-stale-snapshot"}`
 
 /**
  * The key grizzle completes a page's order with, by the relation paged: a key it proves of a role's entry short of its

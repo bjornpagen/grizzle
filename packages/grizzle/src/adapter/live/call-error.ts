@@ -348,7 +348,7 @@ export const outcomeReading = {
 	"invariant-rejected": "refused",
 	"outside-world": "outsideWorld"
 } as const satisfies Reading<
-	Exclude<ApplyOutcome<unknown>["kind"], "accepted" | "no-change">,
+	Exclude<ApplyOutcome<unknown>["_tag"], "accepted" | "unchanged">,
 	"outcome"
 >
 

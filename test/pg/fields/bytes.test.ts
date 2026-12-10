@@ -18,7 +18,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Layer, Option, Order } from "effect"
+import { Array as Arr, Effect, Layer, Option, Order, Record as Rec } from "effect"
 import { Digest } from "effect/crypto"
 import { Db } from "#adapter/public/db.ts"
 import {
@@ -162,9 +162,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 									}
 									assert.equal(
 										defined(
-											Option.getOrUndefined(
-												Arr.findFirst(deleted.counts, (n) => n.relation === "Blob")
-											),
+											Option.getOrUndefined(Rec.get(deleted.counts, "Blob")),
 											"the deleted values' counts"
 										).deleted,
 										BigInt(facts.length - kept.length),

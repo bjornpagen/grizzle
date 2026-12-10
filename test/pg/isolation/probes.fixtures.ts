@@ -180,7 +180,7 @@ export type ProbeFeature =
 	| `the call answered ${Answer["_tag"]}`
 
 /** The call's answer: its outcome, or the refusal it ended with. */
-type Answer = WriteAnswer<WriteOutcome<unknown>>
+type Answer = WriteAnswer<WriteOutcome<unknown, string>>
 
 /** Whether a standing shares Doc's key across units with the requested fact, and not its id. */
 const atWords = (standing: Standing): boolean =>

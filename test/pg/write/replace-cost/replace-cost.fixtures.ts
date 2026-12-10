@@ -311,12 +311,12 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number, besi
 				{ kind: "none" }
 			)
 			const assembled = yield* assemblies.apply({})
-			assert.equal(assembled.value.kind, "accepted", "the assemblies are stored")
+			assert.equal(assembled.value._tag, "accepted", "the assemblies are stored")
 			const stored = yield* observedChange(db, insertOf(S, units, false), attemptLabel, {
 				kind: "none"
 			})
 			const applied = yield* stored.apply({})
-			assert.equal(applied.value.kind, "accepted", `the unit of ${rows} rows a family is stored`)
+			assert.equal(applied.value._tag, "accepted", `the unit of ${rows} rows a family is stored`)
 			const write = insertOf(
 				S,
 				[{ doc: 1n, rows, changed: situation, tree }],

@@ -14,7 +14,9 @@ import type {
 	ServedParams,
 	ServedRow,
 	ServedShape,
-	ServedValue
+	ServedValue,
+	WriteOutcome,
+	WrittenCounts
 } from "#compiler/live/index.ts"
 import type { AnyChangeSet, BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type {
@@ -260,33 +262,24 @@ export interface ChangeExplain<X> extends MeasureOf<X> {
 }
 
 /**
- * What a write member's call answers: the ChangeSet was accepted, with each written relation's counts
- * and the read-backs; it changed nothing; laws rejected it, `refused` saying which and how grizzle decided them
- * (types/changeset BrokenLaws), with the witness; or a fact it inserts or puts lies outside the written world relation. A
- * rejection names `every` law grizzle decides refused it: each rule of a table's CHECKs a row you stated breaks, the
- * one law of any other object grizzle's statement or PostgreSQL names, or the laws one native object discharges
- * together where it cannot tell them apart, as a family's axis foreign key does every containment merged into it; and
- * the `first` CHECK PostgreSQL reported where the refused row is one only PostgreSQL computes
- * (packages/grizzle/src/adapter/witness/classify.ts).
+ * What a ChangeSet's application answers: a committed one's outcome, the one a write member's call answers (live
+ * WriteOutcome), `accepted` with each written relation's counts and the read-backs or `unchanged` with the read-backs;
+ * laws rejected it, `refused` saying which and how grizzle decided them (types/changeset BrokenLaws), with the witness;
+ * or a fact it inserts or puts lies outside the written world relation. A rejection names `every` law grizzle decides
+ * refused it: each rule of a table's CHECKs a row you stated breaks, the one law of any other object grizzle's
+ * statement or PostgreSQL names, or the laws one native object discharges together where it cannot tell them apart, as
+ * a family's axis foreign key does every containment merged into it; and the `first` CHECK PostgreSQL reported where
+ * the refused row is one only PostgreSQL computes (packages/grizzle/src/adapter/witness/classify.ts). A member's call
+ * answers each refusal as its CallError (db/handles.ts writtenOf), so the committed arms are the one outcome type.
  */
 export type ApplyOutcome<Reads> =
+	| WriteOutcome<Reads, string>
 	| {
-			readonly kind: "accepted"
-			readonly counts: ReadonlyArray<{
-				readonly relation: string
-				readonly added: bigint
-				readonly deleted: bigint
-				readonly put: bigint
-			}>
-			readonly reads: Reads
-	  }
-	| { readonly kind: "no-change"; readonly reads: Reads }
-	| {
-			readonly kind: "invariant-rejected"
+			readonly _tag: "invariant-rejected"
 			readonly refused: BrokenLaws
 			readonly witness: Witness
 	  }
-	| { readonly kind: "outside-world"; readonly relation: string }
+	| { readonly _tag: "outside-world"; readonly relation: string }
 
 /**
  * The outcome values' constructors, the ones the adapter answers with (adapter/outcomes), which type each outcome's
@@ -294,20 +287,17 @@ export type ApplyOutcome<Reads> =
  */
 export interface ApplyOutcomeConstructor {
 	/**
-	 * A committed application: `accepted` with `counts` when some relation's count is nonzero, and `no-change`
+	 * A committed application: `accepted` with `counts` when some relation's count is nonzero, and `unchanged`
 	 * otherwise, each with the read-backs `reads`. The kind follows the counts alone.
 	 */
-	committed<Reads>(
-		counts: Extract<ApplyOutcome<Reads>, { readonly kind: "accepted" }>["counts"],
-		reads: Reads
-	): Extract<ApplyOutcome<Reads>, { readonly kind: "accepted" | "no-change" }>
+	committed<Reads>(counts: WrittenCounts<string>, reads: Reads): WriteOutcome<Reads, string>
 	/** A rejected application: the laws `refused` names and how grizzle decided them, with the `witness`. */
 	invariantRejected(
 		refused: BrokenLaws,
 		witness: Witness
-	): Extract<ApplyOutcome<never>, { readonly kind: "invariant-rejected" }>
+	): Extract<ApplyOutcome<never>, { readonly _tag: "invariant-rejected" }>
 	/** An application a query entry refused: a fact its addition requested lies outside the world `relation`. */
-	outsideWorld(relation: string): Extract<ApplyOutcome<never>, { readonly kind: "outside-world" }>
+	outsideWorld(relation: string): Extract<ApplyOutcome<never>, { readonly _tag: "outside-world" }>
 }
 
 /**

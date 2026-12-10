@@ -506,7 +506,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
  *    - a put is its definition whatever its relation's mutability: the deletion of the occupants at its members' keys
  *      whose payload differs, then the insert protocol as its insert half. An occupant
  *      equal to its member is not displaced, so an identical put deletes nothing and inserts an exact repeat and is
- *      no-change; a pure set's put displaces nothing.
+ *      unchanged; a pure set's put displaces nothing.
  *    A role's query entry adds its checks: an addition the Db's claims leave outside the world is a check of its
  *    member at the start of its stratum, and an addition into an entry is checked against the entry's membership
  *    right before its insert protocol.

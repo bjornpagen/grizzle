@@ -276,7 +276,7 @@ export type WriteOracleFeature =
 	| "flight logged"
 	| "outcome invariant-rejected"
 	| "toast-sized input"
-	| "toast-sized no-change"
+	| "toast-sized unchanged"
 	| "toast-sized accepted"
 	| "delta read-backs of one heading's field names over other types"
 	| "described member wider than its field"
@@ -332,8 +332,8 @@ const printOutcome = (o: Result.Result<WriteOutcome, unknown>): string => {
 					? `${v.witness.relation} ${printFact(v.witness.values)}`
 					: v.witness.kind
 			}`
-		case "no-change":
-			return `no-change reads ${Arr.join(
+		case "unchanged":
+			return `unchanged reads ${Arr.join(
 				Arr.map(Rec.toEntries(v.reads), ([n, rows]) => `${n}=${printSet(rows)}`),
 				" "
 			)}`
@@ -1095,7 +1095,7 @@ interface Ran {
  * the same ChangeSet, so both must give the oracle's outcome.
  *
  * Each database side starts from the same reset state and must give the oracle's outcome: `accepted` with the netted
- * counts per written relation or `no-change`, each with every read-back equal as a set to its definition over the final
+ * counts per written relation or `unchanged`, each with every read-back equal as a set to its definition over the final
  * state and the netted deltas, and the committed state the oracle's final state; or
  * `invariant-rejected` with a law the realization may meet first and a key-only witness of that law, leaving the
  * initial state committed; or, when a stratum adds a value its field's domain refuses, `invariant-rejected` with the
@@ -1407,11 +1407,11 @@ export const runCase = (
 		}
 		/** A TOAST-sized payload among the inputs, and such a case changing nothing or accepted. */
 		const values = inputValues(group, c)
-		const unchanged = expected.kind === "applied" && expected.outcome.kind === "no-change"
+		const unchanged = expected.kind === "applied" && expected.outcome.kind === "unchanged"
 		if (Arr.some(values, (x) => isToastSized(x.value))) {
 			note("toast-sized input")
 			if (unchanged) {
-				note("toast-sized no-change")
+				note("toast-sized unchanged")
 			}
 			if (expected.kind === "applied" && expected.outcome.kind === "accepted") {
 				note("toast-sized accepted")

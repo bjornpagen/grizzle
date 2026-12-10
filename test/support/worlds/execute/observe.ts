@@ -285,10 +285,10 @@ export const applied = (
 	outcome: ApplyOutcome<unknown>,
 	reader: RefusalReader
 ): Effect.Effect<Observation> => {
-	switch (outcome.kind) {
+	switch (outcome._tag) {
 		case "accepted":
-		case "no-change":
-			return Effect.succeed({ kind: "applied", outcome: outcome.kind, reads: [] })
+		case "unchanged":
+			return Effect.succeed({ kind: "applied", outcome: outcome._tag, reads: [] })
 		case "outside-world":
 			return Effect.succeed({ kind: "outside-world", relation: outcome.relation })
 		case "invariant-rejected":

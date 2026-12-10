@@ -69,7 +69,7 @@ import { fullWorldTemplate } from "#test/support/installed.ts"
  * placement whose test it deletes and whose assembly it keeps or the other way about, that group's refusal at commit.
  * The oracles, for every ChangeSet:
  * - every relation stores exactly the model's rows after it, and after a refused one the rows before it;
- * - the outcome is the model's: `no-change` where the rendered state is unchanged, `accepted` with each relation's
+ * - the outcome is the model's: `unchanged` where the rendered state is unchanged, `accepted` with each relation's
  *   counts the difference of the two states otherwise, `invariant-rejected` naming only laws of the units' relations,
  *   and a crossing group left partial naming only the law of each family it leaves partial: the assembly's placements
  *   where a test goes without its assemblies, the instance's where an assembly goes without its tests;

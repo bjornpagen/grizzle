@@ -1831,7 +1831,7 @@ const endedWith = (observation: Observation): Option.Option<WorldFeature> => {
 			return Option.some(
 				observation.outcome === "accepted"
 					? "connection:after-commit"
-					: "connection:after-no-change"
+					: "connection:after-unchanged"
 			)
 		case "invariant-rejected":
 			return Option.some("connection:after-invariant-rejected")
@@ -2370,7 +2370,7 @@ const situations: ReadonlyArray<WorldFeature> = [
 	"deletion:world-gone",
 	"connection:shared-by-roles",
 	"connection:after-commit",
-	"connection:after-no-change",
+	"connection:after-unchanged",
 	"connection:after-invariant-rejected",
 	"connection:after-outside-world",
 	"connection:after-compile-refused",

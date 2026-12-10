@@ -151,17 +151,9 @@ export const insertsIntoAFamilyOwnersPrimaryKeyAgreeWithTheKeysModelOnDrawnStore
 									if (outcome._tag !== "accepted") {
 										return assert.fail(`accepted, not ${outcome._tag}`)
 									}
-									assert.deepEqual(
-										Arr.map(outcome.counts, (n) => ({ ...n })),
-										[
-											{
-												relation: "Owner",
-												added: BigInt(want.added.length),
-												deleted: 0n,
-												put: 0n
-											}
-										]
-									)
+									assert.deepEqual(outcome.counts, {
+										Owner: { added: BigInt(want.added.length), deleted: 0n, put: 0n }
+									})
 									cx.note("a fresh owner added")
 								}).pipe(Effect.scoped, withLayer(o.served.layer))
 							}),

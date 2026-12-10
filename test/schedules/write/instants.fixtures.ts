@@ -2,7 +2,7 @@
 
 import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { matches, multisetOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Formatter, Option, Order } from "effect"
+import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
@@ -142,9 +142,9 @@ export const byStored: Order.Order<Stored> = Order.combine(
 	)
 )
 
-export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
+export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown, string>>): bigint =>
 	outcome._tag === "accepted"
-		? Arr.findFirst(outcome.counts, (c) => c.relation === "Log").pipe(
+		? Rec.get(outcome.counts, "Log").pipe(
 				Option.map((c) => c.added),
 				Option.getOrElse(() => 0n)
 			)

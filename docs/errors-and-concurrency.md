@@ -13,7 +13,9 @@ the write, `refused`, which names the rules it broke and a row that breaks them.
 
 **Outcomes** of a ChangeSet member's `once`, plain values a test of your code writes as they are:
 
-- **`accepted`**: `counts`, each written table's `added`, `deleted` and `put`, and `reads`, the read-backs.
+- **`accepted`**: `counts`, a record under the name of every table the write writes (a query entry's table its own,
+  a family's members' among them, zero counts included) of its `added`, `deleted` and `put`, and `reads`, the
+  read-backs.
 - **`unchanged`**: `reads`, the read-backs; nothing was written.
 
 **Refusals** of a write, each a `CallError` whose `retry` is `"never"`:

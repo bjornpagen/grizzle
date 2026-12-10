@@ -38,7 +38,7 @@ const concurrentReasons = [
  * law or the several merged into one foreign key (fin.md §15 rule 3).
  */
 export type Settled =
-	| { readonly kind: "accepted" | "no-change" }
+	| { readonly kind: "accepted" | "unchanged" }
 	| {
 			readonly kind: "invariant-rejected"
 			readonly laws: Arr.NonEmptyReadonlyArray<LawId>
@@ -104,7 +104,7 @@ const showOps = (ops: ReadonlyArray<HostOp>): string =>
 const describeOutcome = (o: GrizzleSettled): string => {
 	switch (o.kind) {
 		case "accepted":
-		case "no-change":
+		case "unchanged":
 		case "unorderable":
 			return o.kind
 		case "invariant-rejected":
@@ -209,7 +209,7 @@ const placeAt = (
 		? {
 				ok: true,
 				after:
-					expected.kind === "accepted" || expected.kind === "no-change" ? expected.state : state
+					expected.kind === "accepted" || expected.kind === "unchanged" ? expected.state : state
 			}
 		: { ok: false, why }
 }
@@ -320,7 +320,7 @@ const serialOrder = (
  *    is its choice, so either may be the victim;
  * 3. the committed operations take their places in one serial order that respects real time (an operation that ended
  *    before another began comes first): each replayed through the model (model.ts `expect`) from the initial state
- *    commits there, a `no-change` is no-change there, and the order ends at the committed state;
+ *    commits there, a `unchanged` is unchanged there, and the order ends at the committed state;
  * 4. every operation refused as its ChangeSet compiled is one the model refuses so at the initial state, as at any:
  *    which order its stratum's writes require reads no state, so it takes no place in any order;
  * 5. every refusal takes its place in a serial order of the committed operations and that refusal alone, so explained
@@ -352,7 +352,7 @@ export const checkHistory = (h: History): Verdict => {
 	}
 	const committed = Arr.filter(
 		h.recorded,
-		(r) => r.outcome.kind === "accepted" || r.outcome.kind === "no-change"
+		(r) => r.outcome.kind === "accepted" || r.outcome.kind === "unchanged"
 	)
 	const serial = serialOrder(h, committed)
 	if (!serial.ok) {

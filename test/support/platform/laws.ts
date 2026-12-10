@@ -26,7 +26,7 @@
  * holds a value outside its domain or its roster.
  *
  * A write is its operations: facts deleted, inserted, and put at their keys. grizzle applies them as sets: the state
- * after is (S \ D \ the facts at the put keys) ∪ I ∪ P. A write that leaves the state as it was is no-change, one whose
+ * after is (S \ D \ the facts at the put keys) ∪ I ∪ P. A write that leaves the state as it was is unchanged, one whose
  * state after breaks laws is refused by one of them, and any other is accepted. A direct SQL writer's statements run in
  * order, its deletions and then its puts and insertions, a put replacing the fact at its key. Some laws are checked at
  * each statement on a relation they name (a law's checkedAt): keys and row checks at their relation's, a family's owner
@@ -907,7 +907,7 @@ export const putOp: <K extends RelationName>(relation: K, facts: PlatformFacts[K
 /** What a write decided on a state. */
 export type Decision =
 	| { readonly kind: "accepted"; readonly after: State }
-	| { readonly kind: "no-change" }
+	| { readonly kind: "unchanged" }
 	| { readonly kind: "refused"; readonly laws: ReadonlyArray<HostLaw> }
 
 const withRows = (s: State, relation: RelationName, rows: ReadonlyArray<PlatformRow>): State =>
@@ -946,7 +946,7 @@ const applied = (s: State, ops: ReadonlyArray<PlatformOp>): State => {
 export const decideSet = (s: State, ops: ReadonlyArray<PlatformOp>): Decision => {
 	const after = applied(s, ops)
 	if (stateDifference(s, after) === undefined) {
-		return { kind: "no-change" }
+		return { kind: "unchanged" }
 	}
 	const broken = brokenLaws(after)
 	return broken.length === 0 ? { kind: "accepted", after } : { kind: "refused", laws: broken }

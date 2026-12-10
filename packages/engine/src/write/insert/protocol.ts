@@ -164,7 +164,7 @@ const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
 
 /**
  * Whether an insert realizing `of` writes a met side, the stored facts its insertion met and did not refuse
- * (`delta.met`): an insertion, whatever its relation's key; a put's insert half meets only its own no-change or a
+ * (`delta.met`): an insertion, whatever its relation's key; a put's insert half meets only its own unchanged or a
  * concurrent change. The insert statement's Returning is read from it; the plan states the same of its ops
  * (write/schedule/plan.ts opSides: an insertion's sides are added and met, a put's insert half's added).
  */
@@ -299,7 +299,7 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *   Those rows are read from the requested facts, `FROM r1 JOIN <relation> s ON s.<key> = r1.<key>`, so each request
  *   probes the owner's key and no insertion scans the owner. For a put, the row at a requested key is the one the put's
  *   UPDATE wrote, or, where its stratum's family additions write its payload (statement.ts PutPayload `recount`), the
- *   row as the stratum found it, its own no-change either way. The arbiter stays for a concurrent commit at the key.
+ *   row as the stratum found it, its own unchanged either way. The arbiter stays for a concurrent commit at the key.
  * - Pure sets, whose facts state their key alone: ON CONFLICT (every key column) DO SELECT, every row it met an exact
  *   repeat.
  * - Carriers and described members, which nobody normalized on the host, read SELECT DISTINCT over the input and gate
@@ -336,7 +336,7 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * tells no requested fact it met from one it made. An insertion into it, and a put's insert half, propose only the
  * requested facts no stored row overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each
  * stored row a request overlaps is a verdict row of its own, read by the probe at the key, its range overlapping the
- * request's (`arbiterAccess`): an exact repeat, a put's no-change, where it equals the request at every field the
+ * request's (`arbiterAccess`): an exact repeat, a put's unchanged, where it equals the request at every field the
  * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. That
  * conflict is witnessed by the request's key, the one the caller submitted, never the stored row's, whose range
  * overlaps the request's and may differ from it. Under a
@@ -373,7 +373,7 @@ export const buildInsert = <T extends StatementText>(
 	 * `unstored`), an insertion's and a put's insert half's alike: the half of a put whose UPDATE wrote every stored
 	 * occupant it keeps, a unique split's and a family owner's, or a family owner's whose stratum's family additions write
 	 * its payload (statement.ts PutPayload `recount`), and a range key's, whose deletion left at a fact's key
-	 * only the occupant equal to it, its no-change (write/delete/exact.ts collidingAtKey), each such stored row a verdict
+	 * only the occupant equal to it, its unchanged (write/delete/exact.ts collidingAtKey), each such stored row a verdict
 	 * row of its own (`withheld`). */
 	const withholds = proposes === "unstored"
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
@@ -613,7 +613,7 @@ export const buildInsert = <T extends StatementText>(
 		 * A placeholder proposal withholds each requested fact stored at its key (statement.ts Proposal `unstored`), so
 		 * its INSERT never meets one: each one stored there is a verdict row of its own, the stored row read by the probe
 		 * at its key (probe.ts probeKey) under the statement's snapshot, classed as DO SELECT would have classed it: an
-		 * insertion's exact repeat or conflict, a put's own no-change (the row its UPDATE wrote, the occupant its deletion
+		 * insertion's exact repeat or conflict, a put's own unchanged (the row its UPDATE wrote, the occupant its deletion
 		 * kept, the row whose payload its stratum's family additions write after it) or a concurrent change. Each stored row
 		 * is one verdict row: the requests' keys are unique, by the input's proof or, where they are not, by the same-key
 		 * gate, without which the same-key refusal ranks first and the statement raises it whatever these rows are.
@@ -632,7 +632,7 @@ export const buildInsert = <T extends StatementText>(
 			const stored = (f: LawField): Expr => owner.at(column(f))
 			/** The stored row's class: an insertion's, and a put's whose earlier statement settled its payload, as DO SELECT
 			 * would have classed it (`metClass`); a put's whose stratum's family additions write its payload after it
-			 * (statement.ts PutPayload `recount`), its own no-change, whatever the row holds as its stratum found it. */
+			 * (statement.ts PutPayload `recount`), its own unchanged, whatever the row holds as its stratum found it. */
 			const storedClass = (): Expr => {
 				switch (spec.of) {
 					case "insert":

@@ -1859,6 +1859,30 @@ export type WritesOf<C> = C extends Phantom<{ readonly writes: infer W }> ? W : 
 export type ReadsOf<C> = C extends { readonly reads: RowDecoder<infer R> } ? R : never
 
 /**
+ * The stored relations a ChangeSet P writes, read off its phantom by key: each name it writes (types/changeset WritesOf),
+ * a query entry's the one relation of the base it writes through (types/schema/world.ts WorldWrittenName), any other's
+ * its own. A ChangeSet whose writes are not known writes any name.
+ */
+export type StoredWritesOf<P> =
+	PhantomOf<P> extends {
+		readonly writes: infer W extends string
+		readonly schema: Invariant<infer S>
+	}
+		? string extends W
+			? string
+			: StoredNamesOf<RelationsOf<S>, W>
+		: never
+
+/** The stored relation each name of W writes in the relations Rs: a world relation's its base's, any other its own. */
+type StoredNamesOf<Rs, W extends string> = W extends unknown
+	? UnderName<Rs, W> extends infer R
+		? [R] extends [{ readonly kind: "world" }]
+			? WorldWrittenName<R>
+			: W
+		: never
+	: never
+
+/**
  * A ChangeSet over a level of the other's schema combines with it, as db.apply accepts either: the result
  * is over the higher of the two schemas (HigherLevel). Levels form one chain, so of two schemas either one is a level
  * of the other or they do not combine.

@@ -126,7 +126,7 @@ export type BookingFeature =
 	| "the apply refused"
 	| `refused: ${TransientTag}`
 	| "refused: UnseenOccupant with ref's index first"
-	| `the apply answered ${WriteAnswer<WriteOutcome<unknown>>["_tag"]}`
+	| `the apply answered ${WriteAnswer<WriteOutcome<unknown, string>>["_tag"]}`
 	| `${"direct" | "blocker"} ${"committed" | "rolled back" | "aborted" | "failed"}`
 
 /** A range: where it starts, and its width. */
@@ -222,7 +222,7 @@ const values = (b: Booked) => `(${b.id}, ${b.room}, '${rangeText(b)}', ${b.ref})
 /** The features one explained run of `race` reached (see BookingFeature). */
 const featuresOf = (
 	race: BookingRace,
-	e: Explained<WriteAnswer<WriteOutcome<unknown>>>
+	e: Explained<WriteAnswer<WriteOutcome<unknown, string>>>
 ): ReadonlyArray<BookingFeature> => {
 	const waited = Arr.some(e.run.moves, (m) => m.session === "app" && m.observed._tag === "Waited")
 	return [
@@ -269,7 +269,7 @@ const sameBooked = (a: Booked, b: Booked): boolean =>
  */
 const assertSerialRetry = (
 	race: BookingRace,
-	e: Explained<WriteAnswer<WriteOutcome<unknown>>>
+	e: Explained<WriteAnswer<WriteOutcome<unknown, string>>>
 ): void => {
 	if (!identical(race)) {
 		return
@@ -295,12 +295,12 @@ const assertSerialRetry = (
  * it reached. */
 interface Staged {
 	readonly name: string
-	readonly txns: Arr.NonEmptyReadonlyArray<RaceTxn<WriteAnswer<WriteOutcome<unknown>>>>
+	readonly txns: Arr.NonEmptyReadonlyArray<RaceTxn<WriteAnswer<WriteOutcome<unknown, string>>>>
 	readonly initial: ReadonlyArray<string>
 	readonly table: string
 	readonly columns: ReadonlyArray<string>
 	readonly features: (
-		e: Explained<WriteAnswer<WriteOutcome<unknown>>>
+		e: Explained<WriteAnswer<WriteOutcome<unknown, string>>>
 	) => ReadonlyArray<BookingFeature>
 }
 
@@ -356,7 +356,7 @@ export const runRaces = (
 			session: "direct" | "blocker",
 			sql: string,
 			end: "commit" | "rollback"
-		): RaceTxn<WriteAnswer<WriteOutcome<unknown>>> => ({
+		): RaceTxn<WriteAnswer<WriteOutcome<unknown, string>>> => ({
 			kind: "direct",
 			begin: beginReadCommittedAction,
 			session,
@@ -550,7 +550,7 @@ interface SeatRace {
 export type SeatFeature =
 	| "the apply waited"
 	| `refused: ${TransientTag}`
-	| `the apply answered ${WriteAnswer<WriteOutcome<unknown>>["_tag"]}`
+	| `the apply answered ${WriteAnswer<WriteOutcome<unknown, string>>["_tag"]}`
 
 const seatRequested: Seated = { row: 1, col: 1, label: 1 }
 

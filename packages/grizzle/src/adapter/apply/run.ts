@@ -2,7 +2,6 @@ import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Order from "effect/Order"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -81,7 +80,8 @@ import type {
 	StatedRows,
 	StatementAt,
 	Transport,
-	Witness
+	Witness,
+	WrittenCounts
 } from "#compiler/plan/change.ts"
 import type {
 	EncodingFailure,
@@ -104,7 +104,8 @@ import {
 	interpretRows,
 	slotPlace,
 	statementRelations,
-	writeBatching
+	writeBatching,
+	writtenCounts
 } from "#compiler/plan/runtime.ts"
 
 /** The rows of a statement the flight did not send. */
@@ -863,22 +864,14 @@ export const drawnCall = <R>(
 	})
 
 /** Each relation's counts of `counts` added to those `into` holds, by relation. */
-const addCounts = (
-	into: Map<string, RelationCounts>,
-	counts: ReadonlyArray<RelationCounts>
-): void => {
-	for (const c of counts) {
-		const held = into.get(c.relation)
+const addCounts = (into: Map<string, RelationCounts>, counts: WrittenCounts<string>): void => {
+	for (const [relation, c] of Rec.toEntries(counts)) {
+		const held = into.get(relation)
 		into.set(
-			c.relation,
+			relation,
 			held === undefined
 				? c
-				: {
-						relation: c.relation,
-						added: held.added + c.added,
-						deleted: held.deleted + c.deleted,
-						put: held.put + c.put
-					}
+				: { added: held.added + c.added, deleted: held.deleted + c.deleted, put: held.put + c.put }
 		)
 	}
 }
@@ -976,11 +969,7 @@ export const runWriteShares = <R>(
 			)
 		}
 		const sentRows = yield* readBackRows(backs, answer.closing, 0)
-		const total = Arr.sort(
-			[...counts.values()],
-			Order.mapInput(Order.String, (c: RelationCounts) => c.relation)
-		)
-		return applyOutcome.committed(total, reads.read(readsRow(sentRows)))
+		return applyOutcome.committed(writtenCounts(counts), reads.read(readsRow(sentRows)))
 	})
 
 /**

@@ -35,7 +35,7 @@ export const batchProblems = (
 	const problems: Array<string> = []
 	const diagnosed =
 		flights.length === 2 && flights[0]?.commitRefused === true && flights[1]?.ends === "ROLLBACK"
-	if (diagnosed && !(Result.isSuccess(result) && result.success.kind === "invariant-rejected")) {
+	if (diagnosed && !(Result.isSuccess(result) && result.success._tag === "invariant-rejected")) {
 		problems.push("a diagnosis flight after a refusal at COMMIT the outcome is no law's refusal of")
 	}
 	/** The attempt's own flights, its diagnosis aside. */
@@ -57,7 +57,7 @@ export const batchProblems = (
 	}
 	const last = log[log.length - 1]
 	const committed = last?.ends === "COMMIT" && last.committed
-	const applied = Result.isSuccess(result) && result.success.kind !== "invariant-rejected"
+	const applied = Result.isSuccess(result) && result.success._tag !== "invariant-rejected"
 	if (applied) {
 		if (Option.isSome(firstRefused)) {
 			problems.push("an applied outcome after a refused query")
@@ -69,7 +69,7 @@ export const batchProblems = (
 	}
 	/** A refusal before any SQL sent no flight; any other refusal or abort is PostgreSQL's failure. */
 	const refused =
-		(Result.isSuccess(result) && result.success.kind === "invariant-rejected") ||
+		(Result.isSuccess(result) && result.success._tag === "invariant-rejected") ||
 		(Result.isFailure(result) && result.failure._tag === "TransientFailure")
 	if (refused && log.length > 0 && Option.isNone(firstRefused)) {
 		problems.push(

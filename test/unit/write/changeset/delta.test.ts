@@ -17,6 +17,7 @@ import { codePoint, followed, type GenValue, oneOf, string } from "@bjornpagen/t
 import { type Case, property } from "@bjornpagen/testing/property"
 import { uuid } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Option, Order } from "effect"
+import { writtenCounts } from "#compiler/core/counts.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { compareTextsIds, type TextsId, textsId } from "#compiler/core/text.ts"
 import { sideOf } from "#compiler/core/zset.ts"
@@ -290,8 +291,12 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 							)
 						}
 					})
-					const counts = outcomeCounts(written, mine)
-					assert.deepEqual(counts, expected, "one entry per written relation, in code point order")
+					const counts = writtenCounts(outcomeCounts(written, mine))
+					assert.deepEqual(
+						counts,
+						writtenCounts(Arr.map(expected, ({ relation, ...c }) => [relation, c] as const)),
+						"one entry per written relation"
+					)
 					assert.equal(outcomeKind(counts), oracleOutcomeKind(expected))
 				}),
 		oracle: { kind: "second-implementation", name: "the delta and count calculator" },
@@ -314,7 +319,7 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 				file: "packages/engine/src/runtime/write/net.ts",
 				original: "\t\t\t\tif (held.get(value.key) === undefined) {",
 				replacement: "\t\t\t\tif (held.get(value.key) !== undefined) {",
-				why: "An occupant a put displaced counts deleted where a fact stands at its key and uncounted where its key is left empty (runtime/write/net.ts countOf), so a put followed by a later stratum's delete of its fact answers no-change though the row is gone."
+				why: "An occupant a put displaced counts deleted where a fact stands at its key and uncounted where its key is left empty (runtime/write/net.ts countOf), so a put followed by a later stratum's delete of its fact answers unchanged though the row is gone."
 			}
 		]
 	})

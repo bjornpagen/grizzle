@@ -478,7 +478,7 @@ type FirstFailure =
  */
 export type ObservedValue =
 	| ApplyOutcome<ObservedReads>
-	| { readonly kind: "transient"; readonly reason: TransientReason }
+	| { readonly _tag: "transient"; readonly reason: TransientReason }
 
 /**
  * An outcome's read-backs as the harness reads them: the record the ChangeSet's reads decoder assembled, each
@@ -504,7 +504,7 @@ const observedReads = (reads: unknown): ObservedReads => {
 
 /** An outcome with its read-backs as the harness reads them. */
 const observedOutcome = (value: ApplyOutcome<unknown>): ApplyOutcome<ObservedReads> =>
-	value.kind === "invariant-rejected" || value.kind === "outside-world"
+	value._tag === "invariant-rejected" || value._tag === "outside-world"
 		? value
 		: { ...value, reads: observedReads(value.reads) }
 
@@ -782,7 +782,7 @@ export const attemptLabel = (f: AttemptFailure): string =>
 	`${labelText(f.statement)}: ${f.sqlstate}`
 
 /**
- * The load harness's view of an observed attempt. Its outcome is `committed` for an accepted or no-change outcome, the
+ * The load harness's view of an observed attempt. Its outcome is `committed` for an accepted or unchanged outcome, the
  * attempt's wire failure for an invariant-rejected or transient one that a server error decided, and `rolledBack` for
  * one the runtime read from the rows (a DO SELECT conflict witness, a same-key row) or refused before any SQL. A
  * transient attempt is the one the harness discards to retry, with its reason, its wire failure when it had one, and
@@ -794,7 +794,7 @@ const attemptedOf = (
 	labelOf: (f: AttemptFailure) => string
 ): Attempted => {
 	const outcome: Outcome =
-		value.kind === "invariant-rejected" || value.kind === "transient"
+		value._tag === "invariant-rejected" || value._tag === "transient"
 			? failure.kind === "none"
 				? { kind: "rolledBack" }
 				: failedOf(failure.failure)
@@ -802,7 +802,7 @@ const attemptedOf = (
 	return {
 		outcome,
 		transient:
-			value.kind === "transient"
+			value._tag === "transient"
 				? {
 						reason: value.reason._tag,
 						failed: failure.kind === "none" ? undefined : failedOf(failure.failure),
@@ -986,7 +986,7 @@ const observedArtifact = (
 					return appliedChange(observed, running, facts, params).pipe(
 						Effect.map((value): ObservedValue => observedOutcome(value)),
 						Effect.catchTag("TransientFailure", (error) =>
-							Effect.succeed<ObservedValue>({ kind: "transient", reason: error.reason })
+							Effect.succeed<ObservedValue>({ _tag: "transient", reason: error.reason })
 						),
 						Effect.flatMap(finish)
 					)

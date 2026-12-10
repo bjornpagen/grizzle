@@ -84,7 +84,7 @@ const applied = (db: OpenedDb, changes: unknown, what: string) =>
 	Effect.gen(function* () {
 		const observed = yield* observedChange(db, changes, attemptLabel, { kind: "none" })
 		const outcome = yield* observed.apply({})
-		assert.equal(outcome.value.kind, "accepted", `${what} is accepted: ${outcome.value.kind}`)
+		assert.equal(outcome.value._tag, "accepted", `${what} is accepted: ${outcome.value._tag}`)
 	})
 
 /**

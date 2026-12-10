@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { detailValue } from "#compiler/codec/read.ts"
 import { tupleConverter } from "#compiler/codec/row.ts"
+import { type RelationCounts, type WrittenCounts, writtenCounts } from "#compiler/core/counts.ts"
 import type { RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
 import { type TextsId, TextsMap } from "#compiler/core/text.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
@@ -11,7 +11,6 @@ import { keyHostOf } from "#compiler/runtime/write/fill.ts"
 import {
 	type ChangeRow,
 	outcomeCounts,
-	type RelationCounts,
 	relationIdentity,
 	type Tag,
 	tagSide
@@ -28,8 +27,8 @@ import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/change
 
 /** The changes an artifact's statements made. */
 interface WriteChanges {
-	/** One entry per written relation, in code point order. */
-	readonly counts: ReadonlyArray<RelationCounts>
+	/** Every written relation's counts, by name. */
+	readonly counts: WrittenCounts<string>
 }
 
 /**
@@ -300,13 +299,13 @@ export const interpretRows = (
 		})
 	}
 	return {
-		counts: [
+		counts: writtenCounts([
 			...outcomeCounts(
 				netted.map((w) => w.relation),
 				changes
 			),
-			...inserted.map((relation) => insertedCounts(relation, steps))
-		].toSorted((a, b) => compareCodePoints(a.relation, b.relation))
+			...inserted.map((relation) => [relation, insertedCounts(relation, steps)] as const)
+		])
 	}
 }
 
@@ -327,7 +326,7 @@ const insertedCounts = (
 			added += BigInt(w.rows.length)
 		}
 	}
-	return { relation, added, deleted: 0n, put: 0n }
+	return { added, deleted: 0n, put: 0n }
 }
 
 /** The witness decoder of a write, converting grizzle's own texts without a check into a witness:

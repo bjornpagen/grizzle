@@ -207,11 +207,11 @@ const hostKeys = (keys: ReadonlyArray<WitnessKey>): ReadonlyArray<WitnessKey> =>
  * no fact lies outside them, so an outside-world outcome is a defect.
  */
 const grizzleOutcome = (names: Names, o: ApplyOutcome<unknown>): Effect.Effect<Settled> => {
-	if (o.kind === "outside-world") {
+	if (o._tag === "outside-world") {
 		return Effect.die(new Error(`a full role's write is outside its world: ${o.relation}`))
 	}
-	if (o.kind !== "invariant-rejected") {
-		return Effect.succeed({ kind: o.kind })
+	if (o._tag !== "invariant-rejected") {
+		return Effect.succeed({ kind: o._tag })
 	}
 	return Effect.succeed({
 		kind: "invariant-rejected",

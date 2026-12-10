@@ -61,7 +61,9 @@ type Claim = { readonly kind: "claim"; readonly from: "1" | "3" | "5"; readonly 
  * What a worker's write answered: its claim's or its settlement's answer, or, for a claim, that pick found nothing
  * claimable.
  */
-type WorkerAnswer = WriteAnswer<WriteOutcome<unknown>> | { readonly _tag: "nothing claimable" }
+type WorkerAnswer =
+	| WriteAnswer<WriteOutcome<unknown, string>>
+	| { readonly _tag: "nothing claimable" }
 
 /**
  * A race a claim lost to the other write's commit, after which its holder picks again: the item it picked stopped
@@ -171,7 +173,7 @@ const isTransient = (error: CallError): error is CallErrorOf<"transient"> =>
  * by Leased's candidate key on (resource, seat) alone, the law `seatLaw`, lost its seat; any other answer lost none.
  */
 const lostRaceOf = (
-	answer: WriteAnswer<WriteOutcome<unknown>>,
+	answer: WriteAnswer<WriteOutcome<unknown, string>>,
 	seatLaw: LawId
 ): Option.Option<LostRace> => {
 	switch (answer._tag) {

@@ -522,7 +522,7 @@ export interface Violation {
  * run in a cycle (UnorderableStratum).
  */
 export type Expected =
-	| { readonly kind: "accepted" | "no-change"; readonly state: HostState }
+	| { readonly kind: "accepted" | "unchanged"; readonly state: HostState }
 	| { readonly kind: "invariant-rejected"; readonly violations: ReadonlyArray<Violation> }
 	| { readonly kind: "unorderable"; readonly order: StratumOrder }
 
@@ -951,7 +951,7 @@ const byLaw = (found: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
  * occupants at its facts' keys plus their insertion. Its outcome follows from S': a violation of an immediate law (a
  * key, a range key, a row check, a containment into a target it references whole, holdOf) is refused with one of
  * the immediate laws violated, raised at its statement before any deferred law; otherwise a
- * violation of any other law is refused with one of the violated laws; otherwise it is accepted, or no-change when S'
+ * violation of any other law is refused with one of the violated laws; otherwise it is accepted, or unchanged when S'
  * is S. A key's or a range key's refusal names the violating facts by the law's own fields (witnessOf); a deferred
  * containment's or coverage's, refused at COMMIT, may name a source fact it leaves unmatched by its primary key
  * (Violation `unmatched`); every other native violation, whose key PostgreSQL reports only in prose, carries none.
@@ -1081,7 +1081,7 @@ export const expect = (
 	const judged = judgedOps(schema, state, ops)
 	return judged.kind === "commits"
 		? {
-				kind: sameState(schema, state, judged.state) ? "no-change" : "accepted",
+				kind: sameState(schema, state, judged.state) ? "unchanged" : "accepted",
 				state: judged.state
 			}
 		: judged

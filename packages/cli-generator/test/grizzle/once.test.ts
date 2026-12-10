@@ -1152,9 +1152,9 @@ export const grizzleOnce = property.explore(
 			{
 				file: "packages/engine/src/live/shape.ts",
 				original:
-					'\t\t\t\t[wireTag, { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],',
+					'\t\t\t\t[wireTag, { const: "accepted" satisfies WriteOutcome<unknown, string>["_tag"] }],',
 				replacement:
-					'\t\t\t\t["kind", { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],',
+					'\t\t\t\t["kind", { const: "accepted" satisfies WriteOutcome<unknown, string>["_tag"] }],',
 				why: "The OpenAPI document states an accepted outcome's arm by `kind` where the codec writes `_tag`, so the generated CLI refuses every accepted write's outcome as invalidData; the property fails."
 			}
 		]

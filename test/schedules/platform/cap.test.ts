@@ -11,7 +11,7 @@
  * since a debit is a member of its grant's family too (test/support/fixtures/api/platform.ts setCaps).
  *
  * The swarm adds spend recorded before the race, a cap put, the caps given, and a request submitted twice by two
- * writers (its keys make the second no-change or refused, never a second charge).
+ * writers (its keys make the second unchanged or refused, never a second charge).
  *
  * A race's writers are all grizzle writers or all direct ones (support.ts Writers): a direct writer takes no borrow,
  * so nothing orders it against a served call, and every write here joins the month's charges or changes its cap.

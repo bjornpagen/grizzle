@@ -251,7 +251,7 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 			const db = yield* openFull(fx, S)
 			const load = yield* observedChange(db, loadOf(S), attemptLabel, { kind: "none" })
 			const loaded = yield* load.apply({})
-			assert.equal(loaded.value.kind, "accepted", "the rooms and the stored stay are accepted")
+			assert.equal(loaded.value._tag, "accepted", "the rooms and the stored stay are accepted")
 			const model = modelOf(c)
 			const write = yield* observedChange(db, changeOf(S, c.form, asks[c.ask]), attemptLabel, {
 				kind: "none"
@@ -262,8 +262,8 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 				model.verdict === "refused for a pair within it" ||
 				model.verdict === "refused at the stored stay"
 			) {
-				if (outcome.value.kind !== "invariant-rejected") {
-					return assert.fail(`the ${what} is refused by the key's law, not ${outcome.value.kind}`)
+				if (outcome.value._tag !== "invariant-rejected") {
+					return assert.fail(`the ${what} is refused by the key's law, not ${outcome.value._tag}`)
 				}
 				const names = namesOf(fx.installed)
 				assert.deepEqual(
@@ -273,8 +273,8 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 				)
 			} else {
 				assert.equal(
-					outcome.value.kind,
-					model.verdict === "accepted" ? "accepted" : "no-change",
+					outcome.value._tag,
+					model.verdict === "accepted" ? "accepted" : "unchanged",
 					`the ${what}'s outcome`
 				)
 			}

@@ -54,7 +54,7 @@ export type LeaveFeature =
 	| "the insert waited"
 	| "the insert refused"
 	| `refused: ${TransientTag}`
-	| `the insert answered ${WriteAnswer<WriteOutcome<unknown>>["_tag"]}`
+	| `the insert answered ${WriteAnswer<WriteOutcome<unknown, string>>["_tag"]}`
 	| `the writer ${"committed" | "rolled back" | "aborted" | "failed"}`
 
 const reasons = ["vacation", "sick", "unpaid"] as const
@@ -122,7 +122,7 @@ const instantOf = (days: number) => toInstant(t0 + BigInt(days) * day)
 
 /** The features one explained run reached (see LeaveFeature). */
 const featuresOf = (
-	e: Explained<WriteAnswer<WriteOutcome<unknown>>>
+	e: Explained<WriteAnswer<WriteOutcome<unknown, string>>>
 ): ReadonlyArray<LeaveFeature> => {
 	const waited = Arr.some(e.run.moves, (m) => m.session === "g" && m.observed._tag === "Waited")
 	return [

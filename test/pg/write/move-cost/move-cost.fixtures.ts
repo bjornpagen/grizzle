@@ -308,7 +308,7 @@ export const costOf = (shape: Shape, keys: number) =>
 			const seeded = yield* (yield* observedChange(db, seedOf(s, shape), attemptLabel, {
 				kind: "none"
 			})).apply({})
-			assert.equal(seeded.value.kind, "accepted", `${shape}: the stored state is written`)
+			assert.equal(seeded.value._tag, "accepted", `${shape}: the stored state is written`)
 			const write = writeOf(s, shape, keys)
 			const analyzed = yield* substrate.admin.queryValues(
 				`SELECT coalesce(sum(analyze_count + autoanalyze_count), 0)::text FROM pg_catalog.pg_stat_user_tables WHERE relid IN (${Arr.join(

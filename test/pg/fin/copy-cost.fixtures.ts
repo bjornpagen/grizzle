@@ -111,7 +111,7 @@ export const copyCostOf = (n: number) =>
 							Arr.map(indices(2 * n), (k) => ({ id: BigInt(k), owner: BigInt(1 + (k % 2)) }))
 						)
 					const observed = yield* observedChange(db, family, attemptLabel, { kind: "none" })
-					return (yield* observed.apply({})).value.kind
+					return (yield* observed.apply({})).value._tag
 				})
 			)
 			assert.equal(stored, "accepted", `two owners of ${n} members each are stored`)
@@ -141,7 +141,7 @@ export const copyCostOf = (n: number) =>
 				})
 			)
 			assert.equal(
-				put.kind,
+				put._tag,
 				"accepted",
 				`the put of an owner of ${n} members: ${Formatter.format(put)}`
 			)

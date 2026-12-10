@@ -147,8 +147,8 @@ const runAt = (due: Due, scale: number) =>
 			const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
 			const applied = yield* observed.apply(params)
 			assert.ok(
-				applied.value.kind === "accepted" || applied.value.kind === "no-change",
-				`${due} at scale ${scale}: the call commits, not ${applied.value.kind}`
+				applied.value._tag === "accepted" || applied.value._tag === "unchanged",
+				`${due} at scale ${scale}: the call commits, not ${applied.value._tag}`
 			)
 			const stamps = yield* Effect.map(
 				s.admin.queryValues(

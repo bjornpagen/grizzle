@@ -1,7 +1,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
 import { applyOutcome, deadlockRefusal } from "#adapter/outcomes/index.ts"
@@ -100,22 +100,22 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 							drawnCase.counts,
 							drawnCase.reads
 						)
-						c.note(`outcome ${outcome.kind}`)
+						c.note(`outcome ${outcome._tag}`)
 						assert.ok(Object.isFrozen(outcome))
 						const changed = Arr.some(
-							drawnCase.counts,
+							Rec.values(drawnCase.counts),
 							(count) => count.added !== 0n || count.deleted !== 0n || count.put !== 0n
 						)
-						switch (outcome.kind) {
+						switch (outcome._tag) {
 							case "accepted":
 								assert.ok(changed, "accepted only when some count is nonzero")
 								assert.deepEqual(outcome.counts, drawnCase.counts)
 								assert.ok(Object.isFrozen(outcome.counts))
-								assert.ok(Arr.every(outcome.counts, (count) => Object.isFrozen(count)))
+								assert.ok(Arr.every(Rec.values(outcome.counts), (count) => Object.isFrozen(count)))
 								assert.equal(outcome.reads, drawnCase.reads)
 								return
-							case "no-change":
-								assert.ok(!changed, "no-change only when every count is zero")
+							case "unchanged":
+								assert.ok(!changed, "unchanged only when every count is zero")
 								assert.equal(outcome.reads, drawnCase.reads)
 								return
 						}
@@ -131,7 +131,7 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 							c.note("outcome invariant-rejected of three laws or more out of canonical order")
 						}
 						assert.deepEqual(outcome, {
-							kind: "invariant-rejected",
+							_tag: "invariant-rejected",
 							refused: canonicalOf(drawnCase.refused),
 							witness: drawnCase.witness
 						})
@@ -141,7 +141,7 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 						c.note("outcome outside-world")
 						const outcome: ApplyOutcome<Reads> = applyOutcome.outsideWorld(drawnCase.relation)
 						assert.ok(Object.isFrozen(outcome))
-						assert.deepEqual(outcome, { kind: "outside-world", relation: drawnCase.relation })
+						assert.deepEqual(outcome, { _tag: "outside-world", relation: drawnCase.relation })
 						return
 					}
 				}

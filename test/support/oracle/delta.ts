@@ -237,12 +237,12 @@ export const netCounts = (
 	return { added: insert, deleted, put }
 }
 
-/** accepted when some relation's count is nonzero, no-change otherwise. */
-export const outcomeKind = (counts: Iterable<Counts>): "accepted" | "no-change" => {
+/** accepted when some relation's count is nonzero, unchanged otherwise. */
+export const outcomeKind = (counts: Iterable<Counts>): "accepted" | "unchanged" => {
 	for (const c of counts) {
 		if (c.added !== 0n || c.deleted !== 0n || c.put !== 0n) {
 			return "accepted"
 		}
 	}
-	return "no-change"
+	return "unchanged"
 }

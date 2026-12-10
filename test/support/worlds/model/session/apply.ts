@@ -787,7 +787,7 @@ const onHost = (refusal: ActionOutcome): Called => ({ kind: "host", refusals: [r
  *   comes first is the order of the stratum's statements, which the model leaves open, as docs/access.md "Writing through a
  *   role" leaves which refusal a ChangeSet meets first: an op's own refusal stops its statement before it writes;
  * - each stratum's S' = (S \ D) ∪ A meets the laws PostgreSQL checks at a statement, and the final state the laws it
- *   checks at COMMIT, each refusal's witness the most docs/errors-and-concurrency.md "Errors and outcomes" allows; else `accepted`, or `no-change` when the
+ *   checks at COMMIT, each refusal's witness the most docs/errors-and-concurrency.md "Errors and outcomes" allows; else `accepted`, or `unchanged` when the
  *   final state is the first. Nothing is written on any refusal.
  */
 export const applyCall = (
@@ -918,7 +918,7 @@ export const applyCall = (
 			}
 		})
 		return sameState(state.host, state.reality, now)
-			? [stay({ kind: "applied", outcome: "no-change", reads: readBacks })]
+			? [stay({ kind: "applied", outcome: "unchanged", reads: readBacks })]
 			: [{ observation: { kind: "applied", outcome: "accepted", reads: readBacks }, next }]
 	}
 	return { kind: "sends", sql }

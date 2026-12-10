@@ -367,10 +367,10 @@ const bench = (scale: Scale) =>
 			rss: process.resourceUsage().maxRSS
 		}))
 		const after = yield* backends
-		if (outcome.kind !== "accepted") {
-			return yield* new BulkMisrun({ reason: `the release was ${outcome.kind}` })
+		if (outcome._tag !== "accepted") {
+			return yield* new BulkMisrun({ reason: `the release was ${outcome._tag}` })
 		}
-		const counts = Rec.fromEntries(Arr.map(outcome.counts, (c) => [c.relation, c.added] as const))
+		const counts = Rec.map(outcome.counts, (c) => c.added)
 		const expected = expectedCounts(scale)
 		const misCounted = Arr.filter(Rec.keys(expected), (name) => counts[name] !== expected[name])
 		if (Arr.isReadonlyArrayNonEmpty(misCounted)) {

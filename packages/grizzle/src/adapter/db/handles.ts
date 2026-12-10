@@ -127,7 +127,7 @@ export type OnceCalls =
 	  }
 
 /** What a write member's once answers: a ChangeSet's outcome over its read-backs. */
-export type WrittenOutcome = WriteOutcome<unknown>
+export type WrittenOutcome = WriteOutcome<unknown, string>
 
 /**
  * A read member's call parsed from its input: its read call, and the execution inputs its statement binds, which its
@@ -643,14 +643,13 @@ const applyChange = (
 const writtenOf = (
 	outcome: ApplyOutcome<unknown>
 ): Result.Result<WrittenOutcome, FailureOf<"outcome">> => {
-	switch (outcome.kind) {
+	switch (outcome._tag) {
 		case "accepted":
-			return Result.succeed({ _tag: "accepted", counts: outcome.counts, reads: outcome.reads })
-		case "no-change":
-			return Result.succeed({ _tag: "unchanged", reads: outcome.reads })
+		case "unchanged":
+			return Result.succeed(outcome)
 		case "invariant-rejected":
 			return Result.fail(
-				callError(outcomeReading[outcome.kind], {
+				callError(outcomeReading[outcome._tag], {
 					message: "the schema's laws refused the write",
 					refused: outcome.refused,
 					witness: outcome.witness
@@ -658,7 +657,7 @@ const writtenOf = (
 			)
 		case "outside-world":
 			return Result.fail(
-				callError(outcomeReading[outcome.kind], {
+				callError(outcomeReading[outcome._tag], {
 					message: `a fact the write adds lies outside the world relation ${outcome.relation}`,
 					relation: outcome.relation
 				})

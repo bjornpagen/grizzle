@@ -26,7 +26,7 @@ import { pickFrom, pickGen } from "#test/support/pick.ts"
  * payloads refuse with the key law and that key as the witness (before any SQL when enumerated, where it takes
  * precedence; a described member's statement may report the stored conflict beside it first); failing that, a requested
  * owner at a stored key with another payload refuses the same way; otherwise the stored state gains each requested
- * owner at a key no row holds, its family empty, accepted with those owners counted as added, or no-change when there
+ * owner at a key no row holds, its family empty, accepted with those owners counted as added, or unchanged when there
  * are none. A refusal leaves the stored state as it was, and no outcome touches a stored member.
  *
  * The oracle is a second implementation, the host model of the key above.

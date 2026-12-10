@@ -97,7 +97,7 @@ type Answer =
 
 /** A call's answer (answerOf), its input refused before any statement among them, every other failure still its own. */
 const answerOfCall = (
-	write: Effect.Effect<WriteOutcome<Issued>, CallError>
+	write: Effect.Effect<WriteOutcome<Issued, string>, CallError>
 ): Effect.Effect<Answer, CallError> =>
 	write.pipe(
 		writeAnswerOf,
@@ -115,7 +115,7 @@ type Issued = {
 	readonly issued: ReadonlyArray<{ readonly number: number | bigint; readonly issue: string }>
 }
 
-const answerOf = (answer: WriteAnswer<WriteOutcome<Issued>>): Answer => {
+const answerOf = (answer: WriteAnswer<WriteOutcome<Issued, string>>): Answer => {
 	switch (answer._tag) {
 		case "accepted":
 			return {

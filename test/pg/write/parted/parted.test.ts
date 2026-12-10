@@ -133,7 +133,7 @@ export const aSingleStatementsShapesWriteJudgeAndCaptureAsItsWholeStatementDoesA
 						const holds = { p1: box.facts.p1 > 0, p2: box.facts.p2 > 0, p3: box.facts.p3 > 0 }
 						const refused = box.orphan && holds.p2
 						const committed =
-							Result.isSuccess(parts.outcome) && parts.outcome.success.kind === "accepted"
+							Result.isSuccess(parts.outcome) && parts.outcome.success._tag === "accepted"
 						assert.equal(committed, !refused, "the judge refuses exactly an orphan's facts")
 						assert.deepEqual(
 							Arr.map(Arr.take(parts.rows, 3), (stored) => stored.length),

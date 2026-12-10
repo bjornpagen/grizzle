@@ -151,13 +151,13 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 							) =>
 								Effect.gen(function* () {
 									const seed = yield* apply("seed", seeded(relation.name, items.name, before))
-									assert.equal(seed.kind, "accepted", `the seed: ${Formatter.format(seed)}`)
+									assert.equal(seed._tag, "accepted", `the seed: ${Formatter.format(seed)}`)
 									const outcome = yield* apply(c, {
 										put: { [relation.name]: [{ owner, v: -1 }] },
 										...change
 									})
 									assert.equal(
-										outcome.kind,
+										outcome._tag,
 										"accepted",
 										`the put of v -1 beside the count's change from ${String(before)} to ${String(after)}: ${Formatter.format(outcome)}`
 									)
@@ -186,13 +186,13 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 											Copy: [{ owner, v: 0n, m: [{ k: 1 }, { k: 2 }] }]
 										}
 									})
-									assert.equal(seed.kind, "accepted", `the seed: ${Formatter.format(seed)}`)
+									assert.equal(seed._tag, "accepted", `the seed: ${Formatter.format(seed)}`)
 									const outcome = yield* apply(c, {
 										put: { Copy: [{ owner, v: 5n }] },
 										insert: { CopyItem: [{ owner, k: 1 }] }
 									})
 									assert.equal(
-										outcome.kind,
+										outcome._tag,
 										"accepted",
 										`the put of v 5 beside an insert of an item copying g: ${Formatter.format(outcome)}`
 									)
@@ -211,7 +211,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 								}
 								case "vanished": {
 									const seed = yield* apply("seed", seeded(Rise.name, RiseItem.name, 0))
-									assert.equal(seed.kind, "accepted", `the seed: ${Formatter.format(seed)}`)
+									assert.equal(seed._tag, "accepted", `the seed: ${Formatter.format(seed)}`)
 									const facts = {
 										put: { Rise: [{ owner, v: 5 }] },
 										insert: { RiseItem: [{ owner, k: 1 }] }
@@ -244,7 +244,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 									yield* rowsOf(Rise, RiseItem, "after the refused call", { owners: [], items: [] })
 									const again = yield* apply("rise", facts)
 									assert.equal(
-										again.kind,
+										again._tag,
 										"accepted",
 										`the put sent again, its row gone: ${Formatter.format(again)}`
 									)

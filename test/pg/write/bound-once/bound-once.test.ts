@@ -200,9 +200,9 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 								? outcome.applied
 								: assert.fail(`the ChangeSet loads, not ${Formatter.format(outcome.refusal)}`)
 						const reads =
-							applied.kind === "accepted" || applied.kind === "no-change"
+							applied._tag === "accepted" || applied._tag === "unchanged"
 								? applied.reads
-								: assert.fail(`the call commits, not ${applied.kind}`)
+								: assert.fail(`the call commits, not ${applied._tag}`)
 						/** The ids a table holds, in order. */
 						const ids = (table: string) =>
 							Effect.map(admin.query(`SELECT id FROM ${table} ORDER BY id`, []), (result) =>
@@ -330,9 +330,9 @@ export const aBindingNoStratumAtOrAfterItsPartWritesIsEvaluatedOnceAfterTheWrite
 								})
 						)
 						const reads =
-							applied.kind === "accepted" || applied.kind === "no-change"
+							applied._tag === "accepted" || applied._tag === "unchanged"
 								? applied.reads
-								: assert.fail(`the call commits, not ${applied.kind}`)
+								: assert.fail(`the call commits, not ${applied._tag}`)
 						const marks = yield* Effect.map(
 							admin.query(`SELECT id FROM ${names.table(Mark)} ORDER BY id`, []),
 							(result) => Arr.map(result.rows, (row) => Number(row["id"]))
@@ -443,8 +443,8 @@ export const aBindingsQueryReadsTheCallsOwnRelationParameterThroughEveryComposit
 								})
 						)
 						assert.ok(
-							applied.kind === "accepted" || applied.kind === "no-change",
-							`the call commits, not ${applied.kind}`
+							applied._tag === "accepted" || applied._tag === "unchanged",
+							`the call commits, not ${applied._tag}`
 						)
 						const ids = (table: string) =>
 							Effect.map(admin.query(`SELECT id FROM ${table} ORDER BY id`, []), (result) =>

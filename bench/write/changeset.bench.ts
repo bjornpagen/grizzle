@@ -63,7 +63,7 @@ import { programWrites } from "#test/support/worlds.ts"
  *   same ChangeSet in the program's conservative realization, every statement in sequence, which the write oracle
  *   compares against: its statements, catalog rows and time in each, the same outcomes, counts, reads and final state
  *   on distinct accounts, and concurrent overlapping appliers posting one account in each, of which exactly one posts
- *   the account's entries and every other ends no-change or in a TransientFailure.
+ *   the account's entries and every other ends unchanged or in a TransientFailure.
  */
 const Account = defineRelation("Account", { id: int8, balance: int8 }, ["id"])
 const Pending = defineRelation("Pending", { id: int8, account: int8, amount: int8 }, ["id"])
@@ -345,15 +345,15 @@ export default defineGate({
 			 * must end accepted with its read-back, its one new row, or transient.
 			 */
 			const accepted = (o: typeof overlapping) =>
-				Arr.filter(o.values, (x) => x.kind === "accepted").length
+				Arr.filter(o.values, (x) => x._tag === "accepted").length
 			const transient = (o: typeof overlapping) =>
-				Arr.filter(o.values, (x) => x.kind === "transient").length
+				Arr.filter(o.values, (x) => x._tag === "transient").length
 			const acceptedWithRow = (x: ObservedValue) =>
-				x.kind === "transient" ||
-				(x.kind === "accepted" && readBackRows(x.reads, "after").length === 1)
+				x._tag === "transient" ||
+				(x._tag === "accepted" && readBackRows(x.reads, "after").length === 1)
 			const kinds = (o: typeof overlapping) =>
 				Arr.join(
-					Arr.map(o.values, (x) => x.kind),
+					Arr.map(o.values, (x) => x._tag),
 					", "
 				)
 			/**
@@ -424,10 +424,10 @@ export default defineGate({
 			 */
 			const postedWhole = (o: ObservedApply): boolean => {
 				const value = o.value
-				if (value.kind !== "accepted") {
+				if (value._tag !== "accepted") {
 					return false
 				}
-				const of = (relation: string) => Arr.findFirst(value.counts, (c) => c.relation === relation)
+				const of = (relation: string) => Rec.get(value.counts, relation)
 				const n = BigInt(options.pendingPerAccount)
 				return (
 					Option.exists(of("Entry"), (c) => c.added === n) &&
@@ -472,20 +472,20 @@ export default defineGate({
 			const overlapSingle = yield* overlapPost("single", options.accounts)
 			const overlapSequential = yield* overlapPost("sequential", options.accounts - 1)
 			/**
-			 * Exactly one applier posts the account's amounts; every other ends no-change, finding none left, or in a
+			 * Exactly one applier posts the account's amounts; every other ends unchanged, finding none left, or in a
 			 * TransientFailure once the caller's retries ran out; the account ends with its entries and no pending amount.
 			 */
 			const postedOnce = (o: typeof overlapSingle): boolean =>
 				Arr.filter(o.values, postedWhole).length === 1 &&
 				Arr.every(
 					o.values,
-					(x) => postedWhole(x) || x.value.kind === "no-change" || x.value.kind === "transient"
+					(x) => postedWhole(x) || x.value._tag === "unchanged" || x.value._tag === "transient"
 				) &&
 				o.pending === 0 &&
 				o.entries === options.pendingPerAccount
 			const postKinds = (o: typeof overlapSingle) =>
 				Arr.join(
-					Arr.map(o.values, (x) => x.value.kind),
+					Arr.map(o.values, (x) => x.value._tag),
 					", "
 				)
 			const singleWrites = Arr.flatMap(single.statements, (x) =>
@@ -517,7 +517,7 @@ export default defineGate({
 						statements: statementsText(putRun.statements),
 						catalogTuplesPerTransaction: putRun.catalogPerTransaction,
 						outcomes: Arr.join(
-							Arr.map(putRun.timed.values, (o) => o.value.kind),
+							Arr.map(putRun.timed.values, (o) => o.value._tag),
 							", "
 						)
 					}
@@ -567,7 +567,7 @@ export default defineGate({
 						statements: statementsText(single.statements),
 						catalogTuplesPerTransaction: single.catalogPerTransaction,
 						outcomes: Arr.join(
-							Arr.map(single.timed.values, (o) => o.value.kind),
+							Arr.map(single.timed.values, (o) => o.value._tag),
 							", "
 						)
 					}
@@ -593,7 +593,7 @@ export default defineGate({
 						statements: statementsText(sequential.statements),
 						catalogTuplesPerTransaction: sequential.catalogPerTransaction,
 						outcomes: Arr.join(
-							Arr.map(sequential.timed.values, (o) => o.value.kind),
+							Arr.map(sequential.timed.values, (o) => o.value._tag),
 							", "
 						)
 					}
@@ -630,9 +630,9 @@ export default defineGate({
 					),
 					equivalence(
 						"every credit is accepted",
-						Arr.every(putRun.timed.values, (o) => o.value.kind === "accepted"),
+						Arr.every(putRun.timed.values, (o) => o.value._tag === "accepted"),
 						Arr.join(
-							Arr.map(putRun.timed.values, (o) => o.value.kind),
+							Arr.map(putRun.timed.values, (o) => o.value._tag),
 							", "
 						)
 					),
@@ -676,7 +676,7 @@ export default defineGate({
 						"the single statement and the sequential realization post every account alike: accepted, each pending amount added to Entry and deleted from Pending, the read-back the new entries",
 						Arr.every([...single.timed.values, ...sequential.timed.values], postedWhole),
 						Arr.join(
-							Arr.map([...single.timed.values, ...sequential.timed.values], (o) => o.value.kind),
+							Arr.map([...single.timed.values, ...sequential.timed.values], (o) => o.value._tag),
 							", "
 						)
 					),
@@ -689,7 +689,7 @@ export default defineGate({
 						`single ${finalPosts.single.pending} pending ${finalPosts.single.entries} entries, sequential ${finalPosts.sequential.pending} pending ${finalPosts.sequential.entries} entries`
 					),
 					equivalence(
-						"concurrent overlapping appliers post an account exactly once in both realizations, every other ending no-change or in a TransientFailure",
+						"concurrent overlapping appliers post an account exactly once in both realizations, every other ending unchanged or in a TransientFailure",
 						postedOnce(overlapSingle) && postedOnce(overlapSequential),
 						`single ${postKinds(overlapSingle)}; sequential ${postKinds(overlapSequential)}`
 					)

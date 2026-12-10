@@ -1,5 +1,6 @@
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
+import type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import { type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
@@ -44,12 +45,6 @@ interface Standing {
 /** A change to one relation as a Z-set (core/zset.ts): its facts by identity, each with the tag of the change it
  * stands by and its key. */
 export type RelationChange = ZSet<Standing>
-
-interface Counts {
-	readonly added: bigint
-	readonly deleted: bigint
-	readonly put: bigint
-}
 
 /** One returned row of a stratum's statements: a fact it made present or absent, its key, and why. */
 export interface ChangeRow {
@@ -121,7 +116,7 @@ const createdKeys = (strata: ReadonlyArray<ReadonlyArray<ChangeRow>>): TextsMap<
  * which a later stratum deleted after a put replaced it; an occupant displaced by a fact standing at its key is a
  * replacement, its new fact's count.
  */
-const countOf = (change: RelationChange, created: TextsMap<true>): Counts => {
+const countOf = (change: RelationChange, created: TextsMap<true>): RelationCounts => {
 	const held = new TextsMap<true>()
 	for (const { weight, value } of change.values()) {
 		if (weight > 0) {
@@ -152,22 +147,18 @@ const countOf = (change: RelationChange, created: TextsMap<true>): Counts => {
 	return { added, deleted, put }
 }
 
-/** accepted when some relation's count is nonzero, no-change otherwise. */
-export const outcomeKind = (counts: Iterable<Counts>): "accepted" | "no-change" => {
-	for (const c of counts) {
+/** accepted when some written relation's count is nonzero, unchanged otherwise. */
+export const outcomeKind = (counts: WrittenCounts<string>): "accepted" | "unchanged" => {
+	for (const c of Object.values(counts)) {
 		if (c.added !== 0n || c.deleted !== 0n || c.put !== 0n) {
 			return "accepted"
 		}
 	}
-	return "no-change"
-}
-
-export interface RelationCounts extends Counts {
-	readonly relation: StoredRelationName
+	return "unchanged"
 }
 
 /**
- * The outcome's counts: one entry per relation the ChangeSet writes, in code point order of the names, each the sum of
+ * The outcome's counts: one entry per relation the ChangeSet writes, each the sum of
  * the strata's changes to it in stratum order (`relationChange`), its standing facts counted under their tags. A
  * written relation no stratum changed counts zero.
  *
@@ -191,13 +182,13 @@ export interface RelationCounts extends Counts {
 export const outcomeCounts = (
 	written: ReadonlyArray<StoredRelationName>,
 	strata: ReadonlyArray<ReadonlyMap<StoredRelationName, ReadonlyArray<ChangeRow>>>
-): ReadonlyArray<RelationCounts> =>
-	[...new Set(written)].toSorted(codePointOrder).map((relation) => {
+): ReadonlyArray<readonly [StoredRelationName, RelationCounts]> =>
+	[...new Set(written)].map((relation) => {
 		const changes = strata.flatMap((s) => {
 			const rows = s.get(relation)
 			return rows === undefined ? [] : [rows]
 		})
-		return { relation, ...countOf(relationChange(changes), createdKeys(changes)) }
+		return [relation, countOf(relationChange(changes), createdKeys(changes))] as const
 	})
 
 /**

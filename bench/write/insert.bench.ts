@@ -63,9 +63,9 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * runs the protocol with a grizzle writer (a Db opened through its login's served layer, applying ChangeSets as members
  * of its served workload) beside a direct SQL writer that takes on the same role through its login:
  * - an identical insert in flight waits, then after its commit meets the committed row at its key, so its call is the
- *   exact repeat, `no-change`, on its one try, an enumerated insert and a described one alike, and after its abort is
+ *   exact repeat, `unchanged`, on its one try, an enumerated insert and a described one alike, and after its abort is
  *   inserted; a committed different payload is a conflict with the key law; exact repeats are
- *   `no-change`. The insert in flight is reached by the substrate's lock-wait barrier: the grizzle writer's backend
+ *   `unchanged`. The insert in flight is reached by the substrate's lock-wait barrier: the grizzle writer's backend
  *   observed blocked by the direct writer's, never a poll on a clock;
  * - two concurrent overlapping additions to a relation whose only unique index is the primary key complete without
  *   40P01, whatever order each writer's host supplied its facts in; on a relation with an additional key, whose unique
@@ -180,20 +180,20 @@ const doSelectOn = (insert: Insert, columns: ReadonlyArray<string>): boolean => 
 }
 
 const kinds = (xs: ReadonlyArray<{ readonly value: ObservedApply["value"] }>) =>
-	Arr.map(xs, (x) => x.value.kind)
+	Arr.map(xs, (x) => x.value._tag)
 
 const allKind = (xs: ReadonlyArray<ObservedApply>, kind: string) =>
-	Arr.every(xs, (x) => x.value.kind === kind)
+	Arr.every(xs, (x) => x.value._tag === kind)
 
 const deadlocks = (l: LoadMeasure) => l.retries.bySqlstate["40P01"]
 
 /** An outcome as its measure reads: its kind, and the SQLSTATE of its wire failure when it had one. */
 const outcomeText = (o: ObservedApply) =>
-	`${o.value.kind}${o.failure.kind === "none" ? "" : ` ${o.failure.failure.sqlstate}`}`
+	`${o.value._tag}${o.failure.kind === "none" ? "" : ` ${o.failure.failure.sqlstate}`}`
 
 /** The call in flight met the committed row on its one try: the exact repeat, with no wire failure. */
 const metAfterWait = (x: InFlight) =>
-	x.observed.value.kind === "no-change" && x.observed.failure.kind === "none"
+	x.observed.value._tag === "unchanged" && x.observed.failure.kind === "none"
 
 export default defineGate({
 	name: "write-insert",
@@ -282,7 +282,7 @@ export default defineGate({
 				yield* direct.values(end, [])
 				const observed = yield* Fiber.join(fiber)
 				const second: Second =
-					observed.value.kind === "transient"
+					observed.value._tag === "transient"
 						? { kind: "called", observed: yield* apply }
 						: { kind: "none" }
 				const run: InFlight = { observed, second }
@@ -450,7 +450,7 @@ export default defineGate({
 						dataDistribution: "Item keyed by id, immutable",
 						parameters: {},
 						resultSemantics:
-							"a repeat is no-change, an aborted holder's fact is inserted, a conflict is invariant-rejected with the key law",
+							"a repeat is unchanged, an aborted holder's fact is inserted, a conflict is invariant-rejected with the key law",
 						cacheState: warmedOnce
 					},
 					phases: {},
@@ -463,13 +463,13 @@ export default defineGate({
 						enumeratedAbort: scheduleText(enumeratedAbort),
 						describedRepeat: scheduleText(describedRepeat),
 						conflict:
-							conflict.value.kind === "invariant-rejected"
+							conflict.value._tag === "invariant-rejected"
 								? `invariant-rejected ${Arr.join(
 										Arr.map(refusedLaws(conflict.value.refused), (l) => l.kind),
 										", "
 									)}`
-								: conflict.value.kind,
-						repeat: `${first.value.kind} then ${repeat.value.kind}`
+								: conflict.value._tag,
+						repeat: `${first.value._tag} then ${repeat.value._tag}`
 					}
 				},
 				{
@@ -509,7 +509,7 @@ export default defineGate({
 						dataDistribution: "Item keyed by id",
 						parameters: { batch: options.batch },
 						resultSemantics:
-							"accepted, no-change, invariant-rejected; DO NOTHING reports no conflict",
+							"accepted, unchanged, invariant-rejected; DO NOTHING reports no conflict",
 						cacheState: warmedOnce
 					},
 					phases: { operationMs: newFacts.ms },
@@ -594,7 +594,7 @@ export default defineGate({
 					),
 					equivalence(
 						"after the holder's abort the fact is inserted",
-						enumeratedAbort.observed.value.kind === "accepted",
+						enumeratedAbort.observed.value._tag === "accepted",
 						scheduleText(enumeratedAbort)
 					),
 					equivalence(
@@ -604,17 +604,17 @@ export default defineGate({
 					),
 					equivalence(
 						"a committed different payload is a conflict, invariant-rejected with the key law",
-						conflict.value.kind === "invariant-rejected" &&
+						conflict.value._tag === "invariant-rejected" &&
 							Arr.every(namedLaws(conflict.value.refused), (l) => reported(l) === itemKey),
 						outcomeText(conflict)
 					),
 					equivalence(
-						"an exact repeat is no-change",
-						first.value.kind === "accepted" && repeat.value.kind === "no-change",
-						`${first.value.kind} then ${repeat.value.kind}`
+						"an exact repeat is unchanged",
+						first.value._tag === "accepted" && repeat.value._tag === "unchanged",
+						`${first.value._tag} then ${repeat.value._tag}`
 					),
 					equivalence(
-						"every overlapping addition ends accepted or no-change within the caller's retries, a deadlock being a TransientFailure, and the further key holds",
+						"every overlapping addition ends accepted or unchanged within the caller's retries, a deadlock being a TransientFailure, and the further key holds",
 						Arr.every([overlapItem, overlapCoded], (l) => l.outcomes.committed === l.operations) &&
 							codedRows === options.rounds * options.keys &&
 							codedCodes === options.rounds * options.keys,
@@ -625,9 +625,9 @@ export default defineGate({
 						})
 					),
 					equivalence(
-						"batches: new facts accepted, repeats no-change, other payloads invariant-rejected",
+						"batches: new facts accepted, repeats unchanged, other payloads invariant-rejected",
 						allKind(newFacts.values, "accepted") &&
-							allKind(repeats.values, "no-change") &&
+							allKind(repeats.values, "unchanged") &&
 							allKind(conflicts.values, "invariant-rejected"),
 						Arr.join(
 							[...kinds(newFacts.values), ...kinds(repeats.values), ...kinds(conflicts.values)],

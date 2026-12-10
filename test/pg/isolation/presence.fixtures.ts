@@ -57,7 +57,7 @@ const stretch = 3_000_000n
  * database's clock at the child and stage its parameters name, as README's beacon does: one put of the window from the
  * earliest start to the latest end of the reading, [now, now + 1 µs), and every window of the stage within 3 s of it,
  * served clocked in microseconds; and whose member `mark` inserts the window its parameters state at the child and
- * stage they name, an insertion into the range key, an exact repeat of a stored window its no-change.
+ * stage they name, an insertion into the range key, an exact repeat of a stored window its unchanged.
  */
 const presenceShape = (name: string) => {
 	const base = schema(name, [Presence], [unit("Learner", { child: LearnerId }), mutable(Presence)])
@@ -799,7 +799,7 @@ export const besideFeatureOf = (beside: Beside): BesideFeature => {
 
 /**
  * What a beacon beside a committed window should show (docs/reads-and-writes.md "A window a put extends"): its put
- * asserts its window, so a committed window equal to it is its no-change, the put succeeding over the one window; a
+ * asserts its window, so a committed window equal to it is its unchanged, the put succeeding over the one window; a
  * window apart is no occupant, the put succeeding beside it; and one overlapping it and differing is a concurrent change
  * at its key, PutTargetConflict's 40Z01, the beacon rolled back and the committed window alone. The problems are every
  * difference.

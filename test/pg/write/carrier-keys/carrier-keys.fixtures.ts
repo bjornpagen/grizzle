@@ -292,7 +292,7 @@ export const plannedOf = (sketch: Sketch) =>
 			const seeded = yield* (yield* observedChange(db, seedOf(s), attemptLabel, {
 				kind: "none"
 			})).apply({})
-			assert.equal(seeded.value.kind, "accepted", "the stored state is written")
+			assert.equal(seeded.value._tag, "accepted", "the stored state is written")
 			const names = new Map(Arr.map(boxRelations, (r) => [fx.relationName(r), r] as const))
 			const plans = yield* explainedChange(db, writeOf(s, sketch), {})
 			assert.ok(plans.length > 0, "the write runs a statement")

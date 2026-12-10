@@ -13,6 +13,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals, type Path } from "#compiler/core/canonical.ts"
+import { writtenCounts } from "#compiler/core/counts.ts"
 import type { TransientReason, TransientTag } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
@@ -801,17 +802,21 @@ const encodeOutcome = (wire: MemberWire, value: unknown): WireJson => {
 		defect("a ChangeSet's outcome")
 	}
 	const counts = ownMember(value, "counts")
-	if (!isList(counts)) {
-		defect("a ChangeSet's counts")
-	}
 	return {
 		[wireTag]: tag,
-		counts: counts.map((count) => ({
-			relation: plainJson(ownMember(count, "relation")),
-			added: countText(ownMember(count, "added")),
-			deleted: countText(ownMember(count, "deleted")),
-			put: countText(ownMember(count, "put"))
-		})),
+		counts: Object.fromEntries(
+			wire.outcome.relations.map((relation) => {
+				const count = ownMember(counts, relation)
+				return [
+					relation,
+					{
+						added: countText(ownMember(count, "added")),
+						deleted: countText(ownMember(count, "deleted")),
+						put: countText(ownMember(count, "put"))
+					}
+				]
+			})
+		),
 		reads
 	}
 }
@@ -834,17 +839,20 @@ const decodeOutcome = (wire: MemberWire, json: WireJson): unknown => {
 	if (trustedMember(record, wireTag) === "unchanged") {
 		return Object.freeze({ [wireTag]: "unchanged", reads })
 	}
+	const counts = trustedRecord(trustedMember(record, "counts"))
 	return Object.freeze({
 		[wireTag]: "accepted",
-		counts: Object.freeze(
-			trustedArray(trustedMember(record, "counts")).map((item) => {
-				const count = trustedRecord(item)
-				return Object.freeze({
-					relation: trustedString(trustedMember(count, "relation")),
-					added: BigInt(trustedString(trustedMember(count, "added"))),
-					deleted: BigInt(trustedString(trustedMember(count, "deleted"))),
-					put: BigInt(trustedString(trustedMember(count, "put")))
-				})
+		counts: writtenCounts(
+			wire.outcome.relations.map((relation) => {
+				const count = trustedRecord(trustedMember(counts, relation))
+				return [
+					relation,
+					{
+						added: BigInt(trustedString(trustedMember(count, "added"))),
+						deleted: BigInt(trustedString(trustedMember(count, "deleted"))),
+						put: BigInt(trustedString(trustedMember(count, "put")))
+					}
+				]
 			})
 		),
 		reads

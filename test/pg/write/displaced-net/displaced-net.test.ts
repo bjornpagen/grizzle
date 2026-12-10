@@ -65,7 +65,7 @@ export const aWritesOutcomeIsItsNetChangeSoAPutsDisplacedOccupantThatALaterStrat
 									}
 									assert.deepEqual(
 										outcome.counts,
-										[{ relation: "Slot", added: 0n, deleted: 1n, put: 0n }],
+										{ Slot: { added: 0n, deleted: 1n, put: 0n } },
 										"the stored fact is counted deleted"
 									)
 								}).pipe(Effect.scoped, withLayer(o.served.layer))

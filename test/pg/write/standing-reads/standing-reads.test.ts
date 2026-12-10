@@ -162,8 +162,8 @@ const runAt = (earlier: Earlier, scale: number) =>
 			})
 			const applied = yield* observed.apply(call)
 			assert.ok(
-				applied.value.kind === "accepted" || applied.value.kind === "no-change",
-				`${earlier} at scale ${scale}: the call commits, not ${applied.value.kind}`
+				applied.value._tag === "accepted" || applied.value._tag === "unchanged",
+				`${earlier} at scale ${scale}: the call commits, not ${applied.value._tag}`
 			)
 			return {
 				assignments: yield* rowsOf(names, Assignment, [

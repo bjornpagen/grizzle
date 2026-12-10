@@ -146,7 +146,7 @@ export const plannedAt = (size: Size, placement: Placement) =>
 			const seeded = yield* (yield* observedChange(db, seedOf(built, size), attemptLabel, {
 				kind: "none"
 			})).apply({})
-			assert.equal(seeded.value.kind, "accepted", "the demands are written")
+			assert.equal(seeded.value._tag, "accepted", "the demands are written")
 			const demand = fx.relationName("Demand")
 			const plans = yield* explainedChange(db, writeOf(built), paramsOf(namedAt(placement)))
 			assert.ok(plans.length > 0, "the write runs a statement")

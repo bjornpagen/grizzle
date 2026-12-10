@@ -50,7 +50,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, steeredAt } from "@bjornpagen/testing/gen"
 import { matches, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Order, Record as Rec, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import {
 	addedTo,
@@ -410,7 +410,11 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 								)
 								const added = (x: TriedWrite): bigint =>
 									Result.isSuccess(x.ran) && x.ran.success._tag === "accepted"
-										? Arr.reduce(x.ran.success.counts, 0n, (n, count) => n + count.added)
+										? Arr.reduce(
+												Rec.values(x.ran.success.counts),
+												0n,
+												(n, count) => n + count.added
+											)
 										: 0n
 								const departures = Arr.filter(
 									[

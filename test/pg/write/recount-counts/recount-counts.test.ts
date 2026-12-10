@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Effect, Formatter, Option, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	type Drawn,
@@ -86,18 +86,18 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 								if (outcome._tag !== "accepted") {
 									return assert.fail(`the write changes the owner: ${Formatter.format(outcome)}`)
 								}
-								const of = (name: string) =>
-									Option.getOrUndefined(Arr.findFirst(outcome.counts, (x) => x.relation === name))
+								const of = (name: "Owner" | "Member") =>
+									Option.getOrUndefined(Rec.get(outcome.counts, name))
 								assert.deepEqual(
 									of("Owner"),
 									k.stored
-										? { relation: "Owner", added: 0n, deleted: 0n, put: 1n }
-										: { relation: "Owner", added: 1n, deleted: 0n, put: 0n },
+										? { added: 0n, deleted: 0n, put: 1n }
+										: { added: 1n, deleted: 0n, put: 0n },
 									`the owner's counts, its fact before and after: ${Formatter.format(outcome.counts)}`
 								)
 								assert.deepEqual(
 									of("Member"),
-									{ relation: "Member", added: BigInt(k.members), deleted: 0n, put: 0n },
+									{ added: BigInt(k.members), deleted: 0n, put: 0n },
 									"the members' counts"
 								)
 							}).pipe(Effect.scoped, withLayer(o.served.layer))

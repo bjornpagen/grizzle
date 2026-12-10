@@ -42,7 +42,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /**
- * A stored instance inserted again answers no-change where every stated row is stored as stated, accepted where it adds rows, and invariant-rejected on the key of a stated row that differs, witnessed by that row's key.
+ * A stored instance inserted again answers unchanged where every stated row is stored as stated, accepted where it adds rows, and invariant-rejected on the key of a stated row that differs, witnessed by that row's key.
  */
 export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey =
 	property.explore(steered(reinsertCases), {
@@ -145,8 +145,8 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 								"any"
 							)
 							assert.equal(
-								first.kind,
-								rows.length === 0 ? "no-change" : "accepted",
+								first._tag,
+								rows.length === 0 ? "unchanged" : "accepted",
 								`the first insert of ${Formatter.format(spec)}`
 							)
 							yield* storesExactly(done, spec, built.relations, rows, "the first insert")
@@ -193,8 +193,8 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 										? !sameWritten(spec, stored, verdict.rows)
 										: Arr.isReadonlyArrayNonEmpty(verdict.added)
 									assert.equal(
-										outcome.kind,
-										changed ? "accepted" : "no-change",
+										outcome._tag,
+										changed ? "accepted" : "unchanged",
 										`${label}: every stated row is stored as stated, adding ${Formatter.format(Arr.map(verdict.added, (x) => x.id))}${Arr.isReadonlyArrayNonEmpty(step.units) ? ` after deleting the units ${Formatter.format(deleted.units)} whole` : ""}, so it is not ${Formatter.format(outcome)}`
 									)
 									if (identical) {
@@ -205,7 +205,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 											`${label}: an identical replace writes no row, every row's ctid and xmin kept (docs/schema.md "Families", replace)`
 										)
 									}
-									if (outcome.kind === "accepted" && !Arr.isReadonlyArrayNonEmpty(step.units)) {
+									if (outcome._tag === "accepted" && !Arr.isReadonlyArrayNonEmpty(step.units)) {
 										for (const [r] of spec.relations.entries()) {
 											const counted = addedOf(outcome, relationName(r))
 											assert.equal(
@@ -225,7 +225,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 								const v: VerdictLabel =
 									verdict.kind === "written" && Arr.isReadonlyArrayNonEmpty(step.units)
 										? sameWritten(spec, stored, verdict.rows)
-											? "no-change"
+											? "unchanged"
 											: "accepted"
 										: verdictLabel(verdict)
 								const [only, ...more] = step.differences
@@ -319,7 +319,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:7.2.1.1.2.3.0.0.2.2.3.1.1.2.2.1.0.1.0.0.0.2.2.1.0.0.1.0.1.5.1.3.0.0.0.1.1.0.0.1.1.1.1.0.0.0.1.1.0.0"
 				),
 				reason:
-					"a tree's node inserted again without the stored member of the counted family it owns: R0 and R1 mutable, R0 a tree's relation and the owner of R1's counted family, node 2 the child of root 1 and the owner of R1 member 4, root 3 beside them. The insert again states every stored row but member 4, a no-change, a counted family being a set its inserts append to. Node 2 is a nested row, whose count of R1's family the host draws from the members it nests, as a fresh owner's (runtime/write/bind.ts freshOwners): 0, where its stored row holds 1. A nested row states every column the walk fills of it and never one its counted families fill (write/family/nesting.ts \"What a nested fact states\"), so node 2 repeats its stored row and appends nothing. A nested row compared at its counts too differs from its stored row there, is appended, and is refused on R0's primary key (write/family/additions.ts statesColumn). The insert of a new member beside its restated owner, the shape KEYSTRESS's G4 found this defect by (1ad6e4df9), no longer shows it: the member's additions recount the owner before the owner's additions compare it, so its stored count is the host's by then",
+					"a tree's node inserted again without the stored member of the counted family it owns: R0 and R1 mutable, R0 a tree's relation and the owner of R1's counted family, node 2 the child of root 1 and the owner of R1 member 4, root 3 beside them. The insert again states every stored row but member 4, a unchanged, a counted family being a set its inserts append to. Node 2 is a nested row, whose count of R1's family the host draws from the members it nests, as a fresh owner's (runtime/write/bind.ts freshOwners): 0, where its stored row holds 1. A nested row states every column the walk fills of it and never one its counted families fill (write/family/nesting.ts \"What a nested fact states\"), so node 2 repeats its stored row and appends nothing. A nested row compared at its counts too differs from its stored row there, is appended, and is refused on R0's primary key (write/family/additions.ts statesColumn). The insert of a new member beside its restated owner, the shape KEYSTRESS's G4 found this defect by (1ad6e4df9), no longer shows it: the member's additions recount the owner before the owner's additions compare it, so its stored count is the host's by then",
 				since: "2026-12-05"
 			}
 		],

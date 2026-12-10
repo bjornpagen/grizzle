@@ -49,5 +49,6 @@ export {
 	type ValueEventOf,
 	Vector,
 	type Window,
-	type WriteOutcome
+	type WriteOutcome,
+	type WrittenCounts
 } from "#compiler/plan/client.ts"

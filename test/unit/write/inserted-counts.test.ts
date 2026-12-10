@@ -103,8 +103,8 @@ export const anInsertionOnlyRelationsCountsAreItsRowsCountedUnderTheirInsertions
 				c.note(`keyed by ${box.key}`)
 				c.note(box.rows === 0 ? "no row returned" : box.rows === 1 ? "one row" : "many rows")
 				assert.deepEqual(
-					Arr.map(counts, (x) => ({ ...x })),
-					[{ relation: StoredRelationName("Note"), added: BigInt(box.rows), deleted: 0n, put: 0n }],
+					counts,
+					{ Note: { added: BigInt(box.rows), deleted: 0n, put: 0n } },
 					"the counts are the rows' count, added"
 				)
 				assert.equal(reads.count, 0, "no cell of an insertion's row is read")

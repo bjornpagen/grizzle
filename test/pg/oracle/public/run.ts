@@ -1594,10 +1594,7 @@ const store = (c: ProgramCase, members: Members): Effect.Effect<void, Disagreeme
 			outcome?._tag === "accepted" &&
 			Arr.every(c.schema.relations, (r) => {
 				const held = BigInt((c.facts.get(r.name) ?? []).length)
-				const added = Option.map(
-					Arr.findFirst(outcome.counts, (n) => n.relation === r.name),
-					(n) => n.added
-				)
+				const added = Option.map(Rec.get(outcome.counts, r.name), (n) => n.added)
 				return held === 0n ? Option.getOrElse(added, () => 0n) === 0n : Option.contains(added, held)
 			})
 		if (!counted) {
@@ -1608,7 +1605,10 @@ const store = (c: ProgramCase, members: Members): Effect.Effect<void, Disagreeme
 						: "no outcome"
 					: outcome._tag === "accepted"
 						? `accepted, adding ${Arr.join(
-								Arr.map(outcome.counts, (n) => `${n.added} to ${n.relation}`),
+								Arr.map(
+									Rec.toEntries(outcome.counts),
+									([relation, n]) => `${n.added} to ${relation}`
+								),
 								", "
 							)}`
 						: outcome._tag

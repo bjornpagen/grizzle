@@ -100,9 +100,9 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 									member(loaded, w.kind)
 								)({ params: {}, facts })
 								if (verdict.kind === "refused") {
-									if (outcome.kind !== "invariant-rejected") {
+									if (outcome._tag !== "invariant-rejected") {
 										return assert.fail(
-											`${label}: it breaks ${Formatter.format([...verdict.broken])}, so it is invariant-rejected, not ${outcome.kind}`
+											`${label}: it breaks ${Formatter.format([...verdict.broken])}, so it is invariant-rejected, not ${outcome._tag}`
 										)
 									}
 									const allowed = new Set(Arr.map([...verdict.broken], (b) => lawOf[b]))
@@ -176,7 +176,7 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 										)
 									}
 								} else {
-									assert.equal(outcome.kind, verdict.changed ? "accepted" : "no-change", label)
+									assert.equal(outcome._tag, verdict.changed ? "accepted" : "unchanged", label)
 								}
 								c.noteAll(situationsOf(state, w, verdict))
 								state = verdict.kind === "written" ? verdict.next : state

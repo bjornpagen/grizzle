@@ -71,7 +71,6 @@ export type {
 	KeyRead,
 	NoInput,
 	OutcomeOf,
-	RelationCounts,
 	RowOf,
 	ServedArrays,
 	ServedInput,
@@ -87,3 +86,4 @@ export type {
 	WindowInput,
 	WriteOutcome
 } from "#compiler/live/program.ts"
+export type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"

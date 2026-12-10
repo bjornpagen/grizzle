@@ -702,7 +702,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 }
 
 const verdict = (
-	applied: Result.Result<WriteAnswer<WriteOutcome<unknown>>, unknown>,
+	applied: Result.Result<WriteAnswer<WriteOutcome<unknown, string>>, unknown>,
 	relation: string,
 	lawful: boolean,
 	where: string

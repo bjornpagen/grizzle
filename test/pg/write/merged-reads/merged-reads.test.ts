@@ -111,12 +111,12 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 					 * evaluation, in the call's starting state. */
 					const standing = c.standing === "the state" ? model : storedFacts
 					const reads =
-						outcome.kind === "accepted" || outcome.kind === "no-change"
+						outcome._tag === "accepted" || outcome._tag === "unchanged"
 							? outcome.reads
-							: assert.fail(`the call commits, not ${outcome.kind}`)
+							: assert.fail(`the call commits, not ${outcome._tag}`)
 					assert.equal(
-						outcome.kind,
-						deepEquals(new Set(model), new Set(storedFacts)) ? "no-change" : "accepted",
+						outcome._tag,
+						deepEquals(new Set(model), new Set(storedFacts)) ? "unchanged" : "accepted",
 						"the call is no change exactly where the whole ChangeSet leaves the stored state"
 					)
 					assertThat(

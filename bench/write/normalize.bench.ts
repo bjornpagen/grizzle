@@ -1,5 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import {
 	type CaseRecord,
 	defineGate,
@@ -57,19 +57,19 @@ interface Options extends Readonly<Record<string, unknown>> {
 
 /** The facts an accepted outcome made present, over every relation. */
 const addedOf = (o: ObservedApply): bigint | "not accepted" =>
-	o.value.kind === "accepted"
-		? Arr.reduce(o.value.counts, 0n, (sum, x) => sum + x.added)
+	o.value._tag === "accepted"
+		? Arr.reduce(Rec.values(o.value.counts), 0n, (sum, x) => sum + x.added)
 		: "not accepted"
 
 /** An outcome as its measure reads: its kind, its law when rejected, and the SQLSTATE of its wire failure. */
 const outcomeText = (o: ObservedApply): string =>
 	`${
-		o.value.kind === "invariant-rejected"
+		o.value._tag === "invariant-rejected"
 			? `invariant-rejected ${Arr.join(
 					Arr.map(refusedLaws(o.value.refused), (l) => l.kind),
 					", "
 				)}`
-			: o.value.kind
+			: o.value._tag
 	}; ${o.failure.kind === "none" ? "no wire failure" : `wire ${o.failure.failure.sqlstate}`}`
 
 export default defineGate({
@@ -226,8 +226,8 @@ export default defineGate({
 					loads: {},
 					measures: {
 						sameKey: outcomeText(sameKey),
-						repeated: `${repeated.value.kind} added ${addedOf(repeated)}`,
-						arrayed: `${arrayed.value.kind} added ${addedOf(arrayed)}`,
+						repeated: `${repeated.value._tag} added ${addedOf(repeated)}`,
+						arrayed: `${arrayed.value._tag} added ${addedOf(arrayed)}`,
 						foldedStatement: foldedInsert.sql,
 						storedKeyStatement: srcInsert.sql
 					}
@@ -252,7 +252,7 @@ export default defineGate({
 					measures: {
 						withoutEvidenceOperationMs: withoutEvidence.ms,
 						outcomes: Arr.join(
-							Arr.map([...withEvidence.values, ...withoutEvidence.values], (o) => o.value.kind),
+							Arr.map([...withEvidence.values, ...withoutEvidence.values], (o) => o.value._tag),
 							", "
 						)
 					}
@@ -277,7 +277,7 @@ export default defineGate({
 					),
 					equivalence(
 						"two facts with one key and different payloads are refused with the key law, never PostgreSQL's error",
-						sameKey.value.kind === "invariant-rejected" &&
+						sameKey.value._tag === "invariant-rejected" &&
 							Arr.every(namedLaws(sameKey.value.refused), (l) => reported(l) === itemKey) &&
 							(sameKeyWire.kind === "none" ||
 								(sameKeyWire.failure.sqlstate !== "21000" &&
@@ -287,21 +287,21 @@ export default defineGate({
 					equivalence(
 						"a fact repeated in a described member counts once",
 						addedOf(repeated) === 1n,
-						`${repeated.value.kind} added ${addedOf(repeated)}`
+						`${repeated.value._tag} added ${addedOf(repeated)}`
 					),
 					equivalence(
 						"a fact repeated in an array member's call counts once",
 						addedOf(arrayed) === 2n,
-						`${arrayed.value.kind} added ${addedOf(arrayed)}`
+						`${arrayed.value._tag} added ${addedOf(arrayed)}`
 					),
 					equivalence(
 						"with and without evidence every batch is accepted",
 						Arr.every(
 							[...withEvidence.values, ...withoutEvidence.values],
-							(o) => o.value.kind === "accepted"
+							(o) => o.value._tag === "accepted"
 						),
 						Arr.join(
-							Arr.map([...withEvidence.values, ...withoutEvidence.values], (o) => o.value.kind),
+							Arr.map([...withEvidence.values, ...withoutEvidence.values], (o) => o.value._tag),
 							", "
 						)
 					)

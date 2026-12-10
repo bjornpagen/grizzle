@@ -53,7 +53,7 @@ interface Tried<A> {
 }
 
 /** A grizzle write's tried call: its answer (calls.ts writeAnswerOf) once it is no TransientFailure, and its runs. */
-export type TriedWrite = Tried<WriteAnswer<WriteOutcome<unknown>>>
+export type TriedWrite = Tried<WriteAnswer<WriteOutcome<unknown, string>>>
 
 /**
  * `call` run as untilAnswered runs it, again after each transient refusal, each run counted, its last run's failure

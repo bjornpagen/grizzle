@@ -215,7 +215,7 @@ export default defineGate({
 									})
 								})
 						})
-						const applied = (yield* observed.apply({})).value.kind
+						const applied = (yield* observed.apply({})).value._tag
 						const [reading] = readings
 						return reading === undefined
 							? ({ kind: "unread", applied } satisfies Counted)
@@ -229,7 +229,7 @@ export default defineGate({
 						const db = yield* openFull(fx, S)
 						const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
 						const applied = yield* timed(observed.apply({}))
-						return { applied: applied.value.value.kind, ms: applied.ms } satisfies Timed
+						return { applied: applied.value.value._tag, ms: applied.ms } satisfies Timed
 					})
 				)
 			/**
@@ -266,7 +266,7 @@ export default defineGate({
 					const observed = yield* observedChange(db, storedGroups(S, groups), attemptLabel, {
 						kind: "none"
 					})
-					return (yield* observed.apply({})).value.kind
+					return (yield* observed.apply({})).value._tag
 				})
 			)
 			yield* settle(fx)

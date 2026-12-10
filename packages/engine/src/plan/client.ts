@@ -59,13 +59,13 @@ export type {
 	CallArgs,
 	InputCheck,
 	InputOf,
-	RelationCounts,
 	ShapeOf,
 	ValueEventOf,
 	ValueOf,
 	Window,
 	WriteOutcome
 } from "#compiler/live/program.ts"
+export type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"
 export type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
 export { trustedMember, type WireJson, type WireScalar } from "#compiler/live/wire.ts"
 export { Numeric } from "#compiler/scalar/values/decimal.ts"

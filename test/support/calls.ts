@@ -2,7 +2,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
 import type { Plan, PlanFunction } from "#adapter/types/db.ts"
-import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
+import type { CallError, CallErrorOf, WriteOutcome } from "#compiler/live/index.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 
 /**
@@ -40,11 +40,17 @@ export type WriteAnswer<O> = O | WriteRefusal
 export const isRefusal = (error: CallError): error is WriteRefusal =>
 	error._tag === "refused" || error._tag === "outsideWorld"
 
-/** A write's answer (WriteAnswer): its refusal moved into the value, every other CallError still its failure. */
-export const writeAnswerOf = <O, R>(
-	write: Effect.Effect<O, CallError, R>
-): Effect.Effect<WriteAnswer<O>, CallError, R> =>
-	Effect.catchIf(write, isRefusal, (refusal) => Effect.succeed<WriteAnswer<O>>(refusal))
+/**
+ * A write's answer (WriteAnswer): its refusal moved into the value, every other CallError still its failure, its outcome
+ * read over any written relations, its counts by name (WrittenCounts<string>), so the answers of members that write
+ * different relations over one read-back record are one type.
+ */
+export const writeAnswerOf = <Reads, R>(
+	write: Effect.Effect<WriteOutcome<Reads, string>, CallError, R>
+): Effect.Effect<WriteAnswer<WriteOutcome<Reads, string>>, CallError, R> =>
+	Effect.catchIf(write, isRefusal, (refusal) =>
+		Effect.succeed<WriteAnswer<WriteOutcome<Reads, string>>>(refusal)
+	)
 
 /** A read member's once over its rows, from its untyped calls: a write member here is a defect of the test. */
 export const readOnce =

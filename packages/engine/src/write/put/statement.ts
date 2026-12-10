@@ -141,7 +141,7 @@ export type UpdateResult = {
  *     SELECT "r2".…::text ... FROM "r2"
  *
  *   Every returned row is a fact the put made present: inserted, or updated because its payload differed. An occupant
- *   equal to its member satisfies neither and returns nothing, so an identical put is no-change.
+ *   equal to its member satisfies neither and returns nothing, so an identical put is unchanged.
  *
  * - UPDATE ... FROM, a described put proved to read only existing keys. The member is the
  *   input CTE, read through SELECT DISTINCT and gated by the same-key check of the insert protocol, because an UPDATE

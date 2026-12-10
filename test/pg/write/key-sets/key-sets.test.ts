@@ -152,8 +152,8 @@ const runAt = (readers: Readers, scale: number) =>
 			const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
 			const applied = yield* observed.apply({ session })
 			assert.ok(
-				applied.value.kind === "accepted" || applied.value.kind === "no-change",
-				`${readers} at scale ${scale}: the call commits, not ${applied.value.kind}`
+				applied.value._tag === "accepted" || applied.value._tag === "unchanged",
+				`${readers} at scale ${scale}: the call commits, not ${applied.value._tag}`
 			)
 			const rowsOf = (r: typeof Out0 | typeof Out1) =>
 				Effect.map(

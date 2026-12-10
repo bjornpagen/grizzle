@@ -289,7 +289,7 @@ interface RelationCounts extends Counts {
 }
 
 export interface AppliedOutcome {
-	readonly kind: "accepted" | "no-change"
+	readonly kind: "accepted" | "unchanged"
 	readonly state: OracleState
 	/** One entry per relation the ChangeSet writes, in code point order of the names. */
 	readonly counts: ReadonlyArray<RelationCounts>

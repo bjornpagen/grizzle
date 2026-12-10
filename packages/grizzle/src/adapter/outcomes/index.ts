@@ -12,7 +12,7 @@ import {
 	type ServerError,
 	UnseenOccupant
 } from "#adapter/errors/failures.ts"
-import type { ApplyOutcome, ApplyOutcomeConstructor } from "#adapter/types/db.ts"
+import type { ApplyOutcomeConstructor } from "#adapter/types/db.ts"
 import {
 	canonicalRefusal,
 	rosterDomainBreak,
@@ -34,7 +34,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *
  * Two kinds of result leave a write transaction, and they stay distinct:
  *
- * - an outcome value: `accepted` or `no-change`, with counts and reads, released only after COMMIT succeeded;
+ * - an outcome value: `accepted` or `unchanged`, with counts and reads, released only after COMMIT succeeded;
  *   `invariant-rejected` with the laws it broke, decided as types/changeset BrokenLaws says, and its witness, or `outside-world` naming
  *   the query entry an addition wrote outside of, each reported only after the failing transaction rolled back;
  * - a failure in the error channel: TransientFailure when a concurrent transaction's work met the transaction, the
@@ -441,17 +441,6 @@ export const hiddenOccupantRefusal = (
 		: undefined
 }
 
-/** The public counts of a WriteProgram's netted outcome: one entry per written relation, in code point order. */
-type PublicCounts = Extract<ApplyOutcome<unknown>, { readonly kind: "accepted" }>["counts"]
-
-/** Each entry's counts, as the outcome holds them: its relation and its three counts, frozen. */
-const publicCounts = (counts: PublicCounts): PublicCounts =>
-	Object.freeze(
-		Arr.map(counts, (c) =>
-			Object.freeze({ relation: c.relation, added: c.added, deleted: c.deleted, put: c.put })
-		)
-	)
-
 /**
  * The outcome values, each frozen, built only here: a committed application's, its kind following its counts
  * (runtime/write/net.ts outcomeKind) and its read-backs the record the reads decoder assembled; a rejected application's; and
@@ -460,9 +449,9 @@ const publicCounts = (counts: PublicCounts): PublicCounts =>
 export const applyOutcome: ApplyOutcomeConstructor = {
 	committed: (counts, reads) =>
 		outcomeKind(counts) === "accepted"
-			? Object.freeze({ kind: "accepted", counts: publicCounts(counts), reads })
-			: Object.freeze({ kind: "no-change", reads }),
+			? Object.freeze({ _tag: "accepted", counts, reads })
+			: Object.freeze({ _tag: "unchanged", reads }),
 	invariantRejected: (refused, witness) =>
-		Object.freeze({ kind: "invariant-rejected", refused: canonicalRefusal(refused), witness }),
-	outsideWorld: (relation) => Object.freeze({ kind: "outside-world", relation })
+		Object.freeze({ _tag: "invariant-rejected", refused: canonicalRefusal(refused), witness }),
+	outsideWorld: (relation) => Object.freeze({ _tag: "outside-world", relation })
 }

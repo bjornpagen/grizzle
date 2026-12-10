@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { fixtureOf } from "#bench/query/support/kit.ts"
 import { openFull } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -457,9 +457,8 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				)
 				return
 			}
-			const counts = "counts" in outcome ? outcome.counts : []
-			const addedOf = (relation: string) =>
-				Option.getOrUndefined(Arr.findFirst(counts, (n) => n.relation === relation))?.added
+			const counts = "counts" in outcome ? outcome.counts : {}
+			const addedOf = (relation: string) => Option.getOrUndefined(Rec.get(counts, relation))?.added
 			assert.ok(
 				"_tag" in outcome && outcome._tag === "accepted",
 				`${Formatter.format({ ...c })}: the call is accepted, ${Formatter.format(outcome)}`

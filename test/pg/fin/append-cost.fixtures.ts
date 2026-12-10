@@ -294,7 +294,7 @@ export const costOf = (kind: Kind, n: number) =>
 					const observed = yield* observedChange(db, storedFamily(S, kind, n), attemptLabel, {
 						kind: "none"
 					})
-					return (yield* observed.apply({})).value.kind
+					return (yield* observed.apply({})).value._tag
 				})
 			)
 			assert.equal(stored, "accepted", `${kind} of ${n} members is stored`)
@@ -316,7 +316,7 @@ export const costOf = (kind: Kind, n: number) =>
 				})
 			)
 			assert.equal(
-				appended.kind,
+				appended._tag,
 				"accepted",
 				`the append to ${kind} of ${n} members: ${Formatter.format(appended)}`
 			)

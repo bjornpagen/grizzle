@@ -137,7 +137,7 @@ export type WireWitness<L> = {
 }
 
 /**
- * A write's outcome: a ChangeSet's, accepted with the counts of `relations`, the relations it writes, or unchanged,
+ * A write's outcome: a ChangeSet's, accepted with the counts of each of `relations`, the stored relations it writes, by name, or unchanged,
  * each with its read-backs' record.
  */
 export type WireOutcome<L> = {
@@ -525,24 +525,21 @@ const countSchema: WireSchema = { type: "string", pattern: patternOf(naturals(0n
 /** The JSON Schema of a write's outcome. */
 const outcomeSchema = <L>(outcome: WireOutcome<L>, leaf: (l: L) => WireSchema): WireSchema => {
 	const reads = recordSchema(outcome.reads, leaf)
-	const counts: WireSchema = {
-		type: "array",
-		items: closedObject([
-			["relation", { type: "string", enum: [...outcome.relations] }],
-			["added", countSchema],
-			["deleted", countSchema],
-			["put", countSchema]
-		])
-	}
+	const relationCounts = closedObject([
+		["added", countSchema],
+		["deleted", countSchema],
+		["put", countSchema]
+	])
+	const counts = closedObject(outcome.relations.map((relation) => [relation, relationCounts]))
 	return {
 		oneOf: [
 			closedObject([
-				[wireTag, { const: "accepted" satisfies WriteOutcome<unknown>["_tag"] }],
+				[wireTag, { const: "accepted" satisfies WriteOutcome<unknown, string>["_tag"] }],
 				["counts", counts],
 				["reads", reads]
 			]),
 			closedObject([
-				[wireTag, { const: "unchanged" satisfies WriteOutcome<unknown>["_tag"] }],
+				[wireTag, { const: "unchanged" satisfies WriteOutcome<unknown, string>["_tag"] }],
 				["reads", reads]
 			])
 		]

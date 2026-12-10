@@ -129,9 +129,9 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 					const applied = yield* observed.apply({})
 					const outcome = applied.value
 					const reads =
-						outcome.kind === "accepted" || outcome.kind === "no-change"
+						outcome._tag === "accepted" || outcome._tag === "unchanged"
 							? outcome.reads
-							: assert.fail(`the call commits, not ${outcome.kind}`)
+							: assert.fail(`the call commits, not ${outcome._tag}`)
 					const written = reads["written"]
 					assertThat(
 						Arr.map(Arr.isArray(written) ? written : [], rowText),

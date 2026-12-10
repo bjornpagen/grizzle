@@ -555,7 +555,7 @@ export type ExpectedCause =
  *   name (`origins`);
  * - `refused`: invariant-rejected, naming only laws of `laws`, where two facts share a key, a family's member names no
  *   owner, an immediate law fails at the end of a stratum, or any law fails at the end;
- * - `written`: accepted, or no-change where nothing stored changes, leaving `next`.
+ * - `written`: accepted, or unchanged where nothing stored changes, leaving `next`.
  */
 export type StepVerdict =
 	| { readonly kind: "written"; readonly next: State; readonly changed: boolean }

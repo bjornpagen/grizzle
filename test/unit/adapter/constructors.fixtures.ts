@@ -24,8 +24,9 @@ import * as Failures from "#adapter/errors/failures.ts"
 import { literalBound, messageBound } from "#adapter/errors/failures.ts"
 import { type FenceStep } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
-import type { ConcurrentChange } from "#compiler/plan/change.ts"
+import type { ConcurrentChange, WrittenCounts } from "#compiler/plan/change.ts"
 import { type LiteralBound, type MessageBound } from "#compiler/plan/common.ts"
+import { writtenCounts } from "#compiler/plan/runtime.ts"
 import { CompileError, EncodingFailure, Sqlstate } from "#compiler/public/errors.ts"
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
 import * as Public from "#index.ts"
@@ -229,20 +230,13 @@ const reportOf = (code: Gen<string>): Gen<Report> =>
 /** A read-back record of any shape: the outcome holds it as given. */
 export type Reads = Readonly<Record<string, ReadonlyArray<number>>>
 
-type CountEntry = {
-	readonly relation: string
-	readonly added: bigint
-	readonly deleted: bigint
-	readonly put: bigint
-}
-
 type Case =
 	| { readonly kind: "report"; readonly report: Report; readonly snapshot: string }
 	| { readonly kind: "transient"; readonly reason: ConcurrentChange }
 	| { readonly kind: "bound"; readonly bound: MessageBound | LiteralBound }
 	| {
 			readonly kind: "committed"
-			readonly counts: ReadonlyArray<CountEntry>
+			readonly counts: WrittenCounts<string>
 			readonly reads: Reads
 	  }
 	| {
@@ -453,7 +447,7 @@ const caseGen: Gen<Case> = oneOf<Case>([
 							deleted: s.draw(countGen),
 							put: s.draw(countGen)
 						}),
-						(c): CountEntry => c
+						({ relation, ...counts }) => [relation, counts] as const
 					),
 					{ min: 0, max: 3 }
 				)
@@ -461,7 +455,11 @@ const caseGen: Gen<Case> = oneOf<Case>([
 			read: source.draw(nameGen),
 			rows: source.draw(array(int(0, 9), { min: 0, max: 2 }))
 		}),
-		(c): Case => ({ kind: "committed", counts: c.counts, reads: { [c.read]: c.rows } })
+		(c): Case => ({
+			kind: "committed",
+			counts: writtenCounts(c.counts),
+			reads: { [c.read]: c.rows }
+		})
 	),
 	map(
 		(source) => ({ refused: source.draw(refusedGen), witness: source.draw(witnessGen) }),
@@ -586,7 +584,7 @@ export type Feature =
 	| `transient ${ConcurrentChange["_tag"]}`
 	| `bound ${(MessageBound | LiteralBound)["_tag"]}`
 	| "outcome accepted"
-	| "outcome no-change"
+	| "outcome unchanged"
 	| "outcome invariant-rejected"
 	| "outcome outside-world"
 	| "outcome invariant-rejected of three laws or more out of canonical order"
@@ -602,7 +600,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"bound MessageBound",
 	"bound LiteralBound",
 	"outcome accepted",
-	"outcome no-change",
+	"outcome unchanged",
 	"outcome invariant-rejected",
 	"outcome outside-world",
 	"outcome invariant-rejected of three laws or more out of canonical order"

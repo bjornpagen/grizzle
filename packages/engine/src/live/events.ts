@@ -283,7 +283,7 @@ export type CallError<N extends string = string> = CallErrorIn<CallErrorKind, N>
  */
 export const wireTag = "_tag" as const satisfies keyof CallError &
 	keyof UnavailableReason &
-	keyof WriteOutcome<unknown>
+	keyof WriteOutcome<unknown, string>
 
 /** The error of kind `kind` with its payload, its retry the classification's. */
 export const callError = <K extends CallErrorKind>(
