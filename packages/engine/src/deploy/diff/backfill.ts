@@ -9,7 +9,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
-import { unsupported } from "#compiler/core/errors.ts"
+import type { BackfillDrawn, BackfillWhy } from "#compiler/core/causes.ts"
+import { unsupportedMigration } from "#compiler/core/errors.ts"
 /**
  * The backfill of the families a migration adds to relations that may hold rows: grizzle draws every
  * value a family holds (each index, count, copy and accumulator), so a family new to stored rows takes its values from
@@ -243,13 +244,13 @@ export interface Backfill {
 const backfillLoc = SourceLoc("backfill", [])
 
 /** A function declaration, so that control flow knows a call never returns. */
-function refuseBackfill(family: Family, what: string): never {
-	throw new Refusal(
-		unsupported(
-			backfillLoc,
-			`backfilling the family ${family.owner.name}.${family.count.name} added to relations that may hold rows: ${what}`
-		)
-	)
+function refuseBackfill(family: Family, why: BackfillWhy): never {
+	return refuseDrawn({ kind: "family", family: family.id }, why)
+}
+
+/** A function declaration, so that control flow knows a call never returns. */
+function refuseDrawn(drawn: BackfillDrawn, why: BackfillWhy): never {
+	throw new Refusal(unsupportedMigration(backfillLoc, { kind: "backfill", drawn, why }))
 }
 
 /** The stored relation of the target's theory named `name`: a family's owner and member are stored relations. */
@@ -516,7 +517,7 @@ const memberKey = (
 	}
 	const was = input.previous.relations[member.name]
 	if (was?.kind !== "relation") {
-		return refuseBackfill(family, `${member.name}'s stored rows have no key the snapshot records`)
+		return refuseBackfill(family, { kind: "unkeyed", member: member.name })
 	}
 	const columns = was.primaryKey.map((name): string => {
 		const field = was.fields.find((f) => f.name === name)
@@ -526,7 +527,7 @@ const memberKey = (
 		return field.column
 	})
 	if (!isNonEmpty(columns) || columns.some((c) => added.has(c))) {
-		return refuseBackfill(family, `the key ${member.name}'s stored rows were distinct by is gone`)
+		return refuseBackfill(family, { kind: "keyGone", member: member.name })
 	}
 	return columns
 }
@@ -724,10 +725,7 @@ const memberDerivation = (
 	const drawIndex = added.has(index)
 	const folds = family.folds.filter((fold) => planesAdded(fold, added))
 	if (drawIndex && folds.length < family.folds.length) {
-		return refuseBackfill(
-			family,
-			"its index is drawn anew while a fold keeps its stored accumulators"
-		)
+		return refuseBackfill(family, { kind: "indexAnew" })
 	}
 	const drawn = drawnAt(
 		installation,
@@ -1978,24 +1976,26 @@ interface Planned {
 	readonly derivation: Derivation
 }
 
-/** The refusal of a backfill of `drawer`'s columns, for `what`. */
-const refuseDrawer = (drawer: Drawer, what: string): never => {
+/** The refusal of a backfill of `drawer`'s columns, for `why`. */
+const refuseDrawer = (drawer: Drawer, why: BackfillWhy): never => {
 	switch (drawer.kind) {
 		case "family":
-			return refuseBackfill(drawer.family, what)
+			return refuseBackfill(drawer.family, why)
 		case "place":
-			throw new Refusal(
-				unsupported(
-					backfillLoc,
-					`backfilling the place ${drawer.place.relation}.${drawer.place.field.name} added to a relation that may hold rows: ${what}`
-				)
+			return refuseDrawn(
+				{ kind: "place", relation: drawer.place.relation, field: drawer.place.field.name },
+				why
 			)
 		case "carried":
-			throw new Refusal(
-				unsupported(
-					backfillLoc,
-					`backfilling ${drawer.carry.table.name}.${drawer.carry.column}, which a containment carries from ${drawer.carry.source.name}.${drawer.carry.value}, added to a table that may hold rows: ${what}`
-				)
+			return refuseDrawn(
+				{
+					kind: "carried",
+					table: drawer.carry.table.name,
+					column: drawer.carry.column,
+					source: drawer.carry.source.name,
+					value: drawer.carry.value
+				},
+				why
 			)
 	}
 }
@@ -2039,15 +2039,13 @@ const ordered = (planned: ReadonlyArray<Planned>): ReadonlyArray<Derivation> => 
 			const open = walk.findIndex((w) => w.at === by)
 			if (open !== -1) {
 				const cycle = [...walk.slice(open), { at: p, reading }]
-				return refuseDrawer(
-					by.drawer,
-					`no order draws its columns, each derivation of a cycle reading a column the next draws: ${cycle
-						.map(
-							(w) =>
-								`${drawsOf(w.at.derivation).map(cellName).join(", ")} drawn reading ${cellName(w.reading)}`
-						)
-						.join("; ")}`
-				)
+				return refuseDrawer(by.drawer, {
+					kind: "cycle",
+					cycle: cycle.map((w) => ({
+						draws: drawsOf(w.at.derivation).map(cellName),
+						reading: cellName(w.reading)
+					}))
+				})
 			}
 			walk.push({ at: p, reading })
 			place(by)
@@ -2541,10 +2539,7 @@ export const backfillOf = (input: BackfillInput): Backfill => {
 			]
 			const intervals = [shape.start.column, shape.end.column].filter((c) => onMember.has(c))
 			if (isNonEmpty(intervals)) {
-				return refuseBackfill(
-					family,
-					`its rows' pre-order intervals, ${intervals.join(", ")}, drawn anew: the stored rows alone determine a tree only by an installed tree's intervals the migration keeps`
-				)
+				return refuseBackfill(family, { kind: "intervals", intervals })
 			}
 			if (onMember.has(shape.parent.column)) {
 				plan(family, parentDerivation(input, family, shape, memberTable, onMember))

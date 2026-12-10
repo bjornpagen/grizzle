@@ -16,7 +16,8 @@ import {
 	Refusal,
 	unwrap
 } from "#compiler/core/canonical.ts"
-import { CompileError, unsupported } from "#compiler/core/errors.ts"
+import type { DraftRefusal } from "#compiler/core/causes.ts"
+import { CompileError, unsupportedMigration } from "#compiler/core/errors.ts"
 import {
 	admittedIdentifier,
 	type Identity,
@@ -316,17 +317,6 @@ const reexpresses = (fate: ColumnFate | undefined): boolean => {
 
 /** The fate of each column of a table, fields and law columns, by name. */
 type ColumnFates = ReadonlyMap<string, ColumnFate>
-
-/** The capability a draft refuses when a name moves between a login and a role in one migration, as when the two
- * exchange names: its PostgreSQL role would turn from a login into a role, or back, which no statement does, so the
- * draft is refused at that role, never drafted. */
-export const loginRoleExchange =
-	"a login and a role exchanging one name, which no statement turns into each other: rename one of them"
-
-/** The capability a draft refuses when a variant's composite changes otherwise than by attributes appended after every
- * one it holds (Differ rowTypeGrown): PostgreSQL would rewrite every stored value of it, which a draft never does. */
-export const variantRearranged =
-	"a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration"
 
 /** What a migration drops: an object of every kind but those no step drops (the ledger, the rule judge, extensions and
  * the database's defaults outlive it, the judge since its arm's trigger names it and PostgreSQL refuses to drop a
@@ -2221,8 +2211,7 @@ class Differ {
 				} else if (!sameRecord(before, o)) {
 					refuseUnsupported({
 						loc: SourceLoc(`object ${o.ident}`, []),
-						capability:
-							"changing the installed schema, the migration identity or an extension's schema: a new installation"
+						migration: { kind: "installedSchema" }
 					})
 				}
 				return
@@ -2325,7 +2314,7 @@ class Differ {
 				} else if (!sameRecord(before, o)) {
 					refuseUnsupported({
 						loc: SourceLoc(`object ${o.ident}`, []),
-						capability: loginRoleExchange
+						migration: { kind: "loginRoleExchange" }
 					})
 				}
 				return
@@ -2657,8 +2646,7 @@ class Differ {
 			if (!sameRecord(before, o)) {
 				refuseUnsupported({
 					loc: SourceLoc(`object ${o.ident}`, []),
-					capability:
-						"changing the installed schema, the migration identity or an extension's schema: a new installation"
+					migration: { kind: "installedSchema" }
 				})
 			}
 			return
@@ -2725,7 +2713,7 @@ class Differ {
 		) {
 			refuseUnsupported({
 				loc: SourceLoc(`type ${printObjectName(v.create.name)}`, []),
-				capability: variantRearranged
+				migration: { kind: "variantRearranged" }
 			})
 		}
 		this.sql(
@@ -2758,8 +2746,7 @@ class Differ {
 		) {
 			refuseUnsupported({
 				loc: SourceLoc(`domain ${printObjectName(create.name)}`, []),
-				capability:
-					"changing the base type of a domain, which changes the type of every column it types: a custom migration"
+				migration: { kind: "domainBase" }
 			})
 		}
 		/** The domain's one constraint replaced in place under its name: dropped, then added NOT VALID, so a domain never
@@ -3868,9 +3855,10 @@ class Differ {
 		switch (v.kind) {
 			case "schema":
 				if (o.ident === namedIdent("schema", this.schema)) {
-					throw new Refusal(
-						unsupported(SourceLoc(`object ${o.ident}`, []), "removing the installed schema")
-					)
+					refuseUnsupported({
+						loc: SourceLoc(`object ${o.ident}`, []),
+						migration: { kind: "removing", object: "schema" }
+					})
 				}
 				drop(
 					v.kind,
@@ -3878,16 +3866,15 @@ class Differ {
 				)
 				return
 			case "ledger":
-				throw new Refusal(
-					unsupported(SourceLoc(`object ${o.ident}`, []), "removing the installed schema's ledger")
-				)
+				refuseUnsupported({
+					loc: SourceLoc(`object ${o.ident}`, []),
+					migration: { kind: "removing", object: "ledger" }
+				})
 			case "ruleJudge":
-				throw new Refusal(
-					unsupported(
-						SourceLoc(`object ${o.ident}`, []),
-						"removing the rule judge, which every installation holds"
-					)
-				)
+				refuseUnsupported({
+					loc: SourceLoc(`object ${o.ident}`, []),
+					migration: { kind: "removing", object: "judge" }
+				})
 			case "extension":
 			case "privileges":
 				return
@@ -4320,15 +4307,15 @@ class Differ {
 	}
 }
 
-/** A refusal a rule decides before it is reached, thrown where it is: UnsupportedOperation at `loc`. */
+/** A change a draft does not make, decided before it is reached, thrown where it is: UnsupportedOperation at `loc`. */
 interface Unsupported {
 	readonly loc: SourceLoc
-	readonly capability: string
+	readonly migration: DraftRefusal
 }
 
 /** A function declaration, so that control flow knows a call never returns. */
 function refuseUnsupported(u: Unsupported): never {
-	throw new Refusal(unsupported(u.loc, u.capability))
+	throw new Refusal(unsupportedMigration(u.loc, u.migration))
 }
 
 /** A table's key (NameKey) with a set of its columns: each column after a NUL, in one order. */
@@ -4719,7 +4706,7 @@ const keyGenerationsKept = (
 		if ((isKeyGeneration(was) || isKeyGeneration(now)) && !canonicalEquals(was, now)) {
 			refuseUnsupported({
 				loc: SourceLoc(`object ${table}`, ["columns", column]),
-				capability: `migrate: the key generation ${column} of a table that stands, declared, dropped or generated otherwise; a key generation is part of the primary key every stored row is known by, so it changes only with a table created afresh`
+				migration: { kind: "keyGeneration", column }
 			})
 		}
 	}

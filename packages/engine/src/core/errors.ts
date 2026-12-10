@@ -26,6 +26,7 @@ import {
 	keyFaultText,
 	type LoginRule,
 	loginRuleText,
+	type DraftRefusal,
 	type PlaceRule,
 	placeRuleText,
 	type RecursionRefusal,
@@ -1616,6 +1617,14 @@ export const formatRefused = (file: FormattedFile, value: unknown): CompileError
 	})
 
 /** A capability the compiler does not have, refused at `at`. */
+/** A change a migration's draft does not make, refused at `at` (UnsupportedOperation, DraftRefusal). */
+export const unsupportedMigration = (at: SourceLoc, migration: DraftRefusal): CompileError =>
+	CompileError.make({
+		_tag: "UnsupportedOperation",
+		at,
+		capability: { kind: "migration", migration }
+	})
+
 export const unsupported = (at: SourceLoc, capability: string): CompileError =>
 	new CompileError(prose("UnsupportedOperation", at, capability))
 

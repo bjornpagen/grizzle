@@ -22,7 +22,7 @@ import {
 	type CompileError,
 	compileReasonText,
 	uncheckedDeltaText,
-	unsupported
+	unsupportedMigration
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
@@ -441,9 +441,9 @@ export const withAttnums = <S extends Pick<SnapshotContent, "theory" | "levels">
 				: r.attnums
 		if (attnums > limit) {
 			return Result.err(
-				unsupported(
+				unsupportedMigration(
 					SourceLoc(`grizzle generate of schema ${headNonEmpty(state.levels).name}`, [name]),
-					`a column of ${name} past its ${limit} attribute numbers, ${attnums} counting the dropped columns', which PostgreSQL never reuses: recreate the table`
+					{ kind: "attributes", table: name, limit, attnums }
 				)
 			)
 		}

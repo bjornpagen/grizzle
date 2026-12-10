@@ -1725,17 +1725,149 @@ export type ConcatBound =
  * - `prose`: an operation in its own words, `sentence`, whose facts no field holds yet;
  * - `unboundedResolve`: resolveReference in a query over texts whose patterns bound its target, a concatenation, at
  *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
- *   never fails on a value, so it is resolved in a domain predicate, row check or generated field.
+ *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
+ * - `migration`: a change a migration's draft does not make (DraftRefusal).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
 	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
+	| { readonly kind: "migration"; readonly migration: DraftRefusal }
+
+/**
+ * What a backfill draws anew on a relation that may hold rows (DraftRefusal `backfill`): the counts and ends of the
+ * family `family` (`family`), the place `relation`.`field` (`place`), or the column `table`.`column` a containment
+ * carries from `source`.`value` (`carried`).
+ */
+export type BackfillDrawn =
+	| { readonly kind: "family"; readonly family: FamilyName }
+	| { readonly kind: "place"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "carried"
+			readonly table: string
+			readonly column: string
+			readonly source: string
+			readonly value: string
+	  }
+
+/**
+ * Why no backfill draws a drawn column of stored rows (DraftRefusal `backfill`): the member's stored rows have no
+ * key the snapshot records (`unkeyed`) or the key they were distinct by is gone (`keyGone`); the family's index is drawn
+ * anew while a fold keeps its stored accumulators (`indexAnew`); no order draws the columns, each derivation of a
+ * `cycle` reading a column the next draws, each step the cells it draws and the one it reads (`cycle`); or a tree's
+ * pre-order `intervals` are drawn anew, which the stored rows determine only by intervals the migration keeps
+ * (`intervals`).
+ */
+export type BackfillWhy =
+	| { readonly kind: "unkeyed"; readonly member: string }
+	| { readonly kind: "keyGone"; readonly member: string }
+	| { readonly kind: "indexAnew" }
+	| {
+			readonly kind: "cycle"
+			readonly cycle: ReadonlyArray<{
+				readonly draws: ReadonlyArray<string>
+				readonly reading: string
+			}>
+	  }
+	| { readonly kind: "intervals"; readonly intervals: NonEmptyReadonlyArray<string> }
+
+/** What a backfill draws, and why it cannot, as a draft's refusal names it. */
+const backfillText = (drawn: BackfillDrawn, why: BackfillWhy): string => {
+	const what = ((): string => {
+		switch (drawn.kind) {
+			case "family":
+				return `the family ${drawn.family.owner}.${drawn.family.count} added to relations that may hold rows`
+			case "place":
+				return `the place ${drawn.relation}.${drawn.field} added to a relation that may hold rows`
+			case "carried":
+				return `${drawn.table}.${drawn.column}, which a containment carries from ${drawn.source}.${drawn.value}, added to a table that may hold rows`
+		}
+	})()
+	const reason = ((): string => {
+		switch (why.kind) {
+			case "unkeyed":
+				return `${why.member}'s stored rows have no key the snapshot records`
+			case "keyGone":
+				return `the key ${why.member}'s stored rows were distinct by is gone`
+			case "indexAnew":
+				return "its index is drawn anew while a fold keeps its stored accumulators"
+			case "cycle":
+				return `no order draws its columns, each derivation of a cycle reading a column the next draws: ${why.cycle.map((w) => `${w.draws.join(", ")} drawn reading ${w.reading}`).join("; ")}`
+			case "intervals":
+				return `its rows' pre-order intervals, ${why.intervals.join(", ")}, drawn anew: the stored rows alone determine a tree only by an installed tree's intervals the migration keeps`
+		}
+	})()
+	return `backfilling ${what}: ${reason}`
+}
+
+/**
+ * A change a migration's draft does not make (UnsupportedCapability `migration`): the installed schema, the migration
+ * identity or an extension's schema changed (`installedSchema`); the installed schema, its ledger or the rule judge
+ * removed (`removing`); a login and a role exchanging one name (`loginRoleExchange`); a variant's arms changed
+ * otherwise than in place (`variantRearranged`); a domain's base type changed (`domainBase`); the key generation
+ * `column` of a standing table changed (`keyGeneration`); a backfill of drawn columns no rule draws (`backfill`); two
+ * decisions of a draft, the `decided` and the `other`, each its site's role in its file, spelled alike as `spelled`
+ * (`decisionsAlike`); or a column of `table` past its `limit` attribute numbers, `attnums` counting the dropped ones
+ * (`attributes`).
+ */
+export type DraftRefusal =
+	| { readonly kind: "installedSchema" }
+	| { readonly kind: "removing"; readonly object: "schema" | "ledger" | "judge" }
+	| { readonly kind: "loginRoleExchange" }
+	| { readonly kind: "variantRearranged" }
+	| { readonly kind: "domainBase" }
+	| { readonly kind: "keyGeneration"; readonly column: string }
+	| { readonly kind: "backfill"; readonly drawn: BackfillDrawn; readonly why: BackfillWhy }
+	| {
+			readonly kind: "decisionsAlike"
+			readonly decided: { readonly role: string; readonly file: string }
+			readonly other: { readonly role: string; readonly file: string }
+			readonly spelled: string
+	  }
+	| {
+			readonly kind: "attributes"
+			readonly table: string
+			readonly limit: number
+			readonly attnums: number
+	  }
+
+/** A change a draft does not make, as its refusal names it. */
+const draftRefusalText = (m: DraftRefusal): string => {
+	switch (m.kind) {
+		case "installedSchema":
+			return "changing the installed schema, the migration identity or an extension's schema: a new installation"
+		case "removing":
+			switch (m.object) {
+				case "schema":
+					return "removing the installed schema"
+				case "ledger":
+					return "removing the installed schema's ledger"
+				case "judge":
+					return "removing the rule judge, which every installation holds"
+			}
+		case "loginRoleExchange":
+			return "a login and a role exchanging one name, which no statement turns into each other: rename one of them"
+		case "variantRearranged":
+			return "a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration"
+		case "domainBase":
+			return "changing the base type of a domain, which changes the type of every column it types: a custom migration"
+		case "keyGeneration":
+			return `migrate: the key generation ${m.column} of a table that stands, declared, dropped or generated otherwise; a key generation is part of the primary key every stored row is known by, so it changes only with a table created afresh`
+		case "backfill":
+			return backfillText(m.drawn, m.why)
+		case "decisionsAlike":
+			return `a draft whose decisions read apart: ${m.decided.role} in ${m.decided.file} and ${m.other.role} in ${m.other.file} are spelled alike (${m.spelled}), so the reviewed SQL cannot tell the two decisions apart; make the changes in two migrations`
+		case "attributes":
+			return `a column of ${m.table} past its ${m.limit} attribute numbers, ${m.attnums} counting the dropped columns', which PostgreSQL never reuses: recreate the table`
+	}
+}
 
 /** What a compile does not support, as its sentence. */
 export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 	switch (c.kind) {
 		case "prose":
 			return c.sentence
+		case "migration":
+			return draftRefusalText(c.migration)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}

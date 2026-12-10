@@ -20,7 +20,6 @@ import type { Named } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
-import { loginRoleExchange } from "#compiler/deploy/diff/diff.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -1222,8 +1221,8 @@ const exchange = (h: History, before: Model, p: Params["exchange a login's and a
 		const reason = error.reason
 		assert.ok(
 			reason._tag === "UnsupportedOperation" &&
-				reason.capability.kind === "prose" &&
-				reason.capability.sentence === loginRoleExchange,
+				reason.capability.kind === "migration" &&
+				reason.capability.migration.kind === "loginRoleExchange",
 			`step ${h.steps}: the exchange is refused as another unsupported change`
 		)
 		const roles = worldRoles(before, h.plan)

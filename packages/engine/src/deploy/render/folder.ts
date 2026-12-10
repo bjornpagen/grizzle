@@ -10,7 +10,7 @@ import {
 	type CompileError,
 	malformedArtifact,
 	malformedDescription,
-	unsupported
+	unsupportedMigration
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
@@ -348,17 +348,15 @@ interface Indistinct {
 	readonly other: Site
 }
 
-/** The rule a record breaks, as a refusal says it. */
-const recordFaultText = ({ decided, other }: Indistinct): string =>
-	`${roleText[decided.role]} in ${decided.file} and ${roleText[other.role]} in ${other.file} are spelled alike (${decided.statement.spelled.text}), so the reviewed SQL cannot tell the two decisions apart`
-
 /** A decision record that does not read, as the draft's refusal: two decisions spelled alike, which a review cannot
  * tell apart. */
-const recordRefusal = (fault: Indistinct): CompileError =>
-	unsupported(
-		SourceLoc("grizzle generate", []),
-		`a draft whose decisions read apart: ${recordFaultText(fault)}; make the changes in two migrations`
-	)
+const recordRefusal = ({ decided, other }: Indistinct): CompileError =>
+	unsupportedMigration(SourceLoc("grizzle generate", []), {
+		kind: "decisionsAlike",
+		decided: { role: roleText[decided.role], file: decided.file },
+		other: { role: roleText[other.role], file: other.file },
+		spelled: decided.statement.spelled.text
+	})
 
 /** Every statement whose presence decides something is spelled unlike every other drafted statement (spelledAlike);
  * the first deciding one, in draft order, and the first other statement that is not. */

@@ -8,7 +8,6 @@ import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { variantRearranged } from "#compiler/deploy/diff/diff.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -608,8 +607,8 @@ const refusedAfterSecond = (
 		)
 		const error = refused(drafted, "UnsupportedOperation", `${what} is drafted`)
 		assert.ok(
-			error.reason.capability.kind === "prose" &&
-				error.reason.capability.sentence === variantRearranged,
+			error.reason.capability.kind === "migration" &&
+				error.reason.capability.migration.kind === "variantRearranged",
 			`${what} is refused as a variant's arms rearranged, naming the custom migration`
 		)
 	})
