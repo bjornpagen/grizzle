@@ -12,7 +12,7 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
-import { OpId, rangeOp, type VariantOp } from "#compiler/ir/expr.ts"
+import { type ExprSpec, OpId, rangeOp, type ScalarExpr, type VariantOp } from "#compiler/ir/expr.ts"
 import {
 	conservativeMeta,
 	type Heading,
@@ -376,17 +376,21 @@ export const variantIdentities = (
 		functions: noFunctions,
 		observer: unobserved
 	})
+	/** The operation over the operand 1, its non-null proof its kind's: a field of an arm's "arm", every other's "strict". */
+	const spec = (op: VariantOp): ExprSpec => {
+		const args: readonly [ScalarExpr] = [q.int(1, int4Type)]
+		switch (op.kind) {
+			case "tag":
+			case "digest":
+				return { kind: "variant", op, args, type: int4Type, nonNull: "strict" }
+			case "field":
+				return { kind: "variant", op, args, type: int4Type, nonNull: "arm" }
+			case "make":
+				return { kind: "variant", op, args, type: int4Type, nonNull: "strict" }
+		}
+	}
 	const identity = (op: VariantOp): ValueIdentity =>
-		reference.termOf(
-			q.b.expr({
-				kind: "variant",
-				op,
-				args: [q.int(1, int4Type)],
-				type: int4Type,
-				nonNull: "strict"
-			}),
-			noBindings
-		)
+		reference.termOf(q.b.expr(spec(op)), noBindings)
 	return [identity(pair[0]), identity(pair[1])]
 }
 

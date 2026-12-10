@@ -5,16 +5,17 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
  * capabilities its carrier, its roster's order or its arms derive (ir/scalar.ts nativeCapabilities), an arm's check a predicate over
  * its variant's VALUE as a domain's predicate is over its base, and a roster's closed relation by the name it holds,
  * a declared name or one a library derives, of any length. A call's outside form passes one parameter for each
- * argument.
+ * argument, and a variant's operation its own number of arguments: one subject for its tag, its digest and a field.
  *
  * Property: each descriptor below decodes as itself where it holds its kind's rule, and is refused where it breaks it,
  * never decoded with a field dropped or a claim taken as stated.
  *
- * Oracle: the specification of each kind's fields (ir/scalar.ts ScalarType, ir/expr.ts ExprSpecOver `call`).
+ * Oracle: the specification of each kind's fields (ir/scalar.ts ScalarType, ir/expr.ts ExprSpecOver `call` and
+ * `variant`).
  *
  * Inputs, exhaustive: a domain stating a search configuration, a plain type claiming a capability its carrier lacks or
  * lacking one it has, a variant whose arm's check reads another type's VALUE, a closed id of a roster whose derived
- * name passes an identifier's length, and a call of an argument no parameter types.
+ * name passes an identifier's length, a call of an argument no parameter types, and a variant's tag of two subjects.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -46,6 +47,7 @@ type Feature =
 	| "an arm's check over another type's VALUE"
 	| "a closed id of a long derived roster name"
 	| "a call of an argument no parameter types"
+	| "a variant's tag of two subjects"
 
 const features = [
 	"a domain stating a search configuration",
@@ -53,7 +55,8 @@ const features = [
 	"a plain type lacking a capability its carrier has",
 	"an arm's check over another type's VALUE",
 	"a closed id of a long derived roster name",
-	"a call of an argument no parameter types"
+	"a call of an argument no parameter types",
+	"a variant's tag of two subjects"
 ] as const satisfies ReadonlyArray<Reached<Feature>>
 
 /** A roster whose closed relation's name a library derives, longer than any identifier PostgreSQL holds. */
@@ -147,6 +150,25 @@ const descriptorOf = (
 					),
 				live: undefined
 			}
+		case "a variant's tag of two subjects":
+			return {
+				decode: () =>
+					decodeWith(
+						tableExprShape,
+						{
+							id: ExprId("e#0"),
+							kind: "variant",
+							op: { kind: "tag" },
+							args: [ExprId("e#1"), ExprId("e#2")],
+							type: plainType("int2"),
+							nonNull: "strict",
+							volatility: "immutable",
+							deps: { params: [], nodes: [] }
+						},
+						"a variant's tag"
+					),
+				live: undefined
+			}
 	}
 }
 
@@ -175,7 +197,7 @@ export const aScalarTypesDescriptorHoldsExactlyItsKindsFieldsAndItsDerivedCapabi
 				}),
 			oracle: {
 				kind: "specification",
-				name: "each scalar type kind's fields, its capabilities its carrier's derivation, and a call's parameters one per argument"
+				name: "each scalar type kind's fields, its capabilities its carrier's derivation, a call's parameters one per argument, and a variant operation's arity"
 			},
 			box: "one descriptor of each rule a scalar type's decoder holds beyond its kind's field shapes",
 			kept: [],
@@ -210,6 +232,12 @@ export const aScalarTypesDescriptorHoldsExactlyItsKindsFieldsAndItsDerivedCapabi
 					original: "\t\t(call) => call.params.length === call.args.length,\n",
 					replacement: "\t\t(call) => call.params.length >= 0,\n",
 					why: "A call's outside form passes an argument no parameter types: it decodes, and its lowering casts no argument to its parameter's base."
+				},
+				{
+					file: "packages/engine/src/ir/scalar-shape.ts",
+					original: "\t\t\ttag: S.struct(common(operand, strict)),\n",
+					replacement: "\t\t\ttag: S.struct(common(S.array(exprIdShape), strict)),\n",
+					why: "A variant's tag decodes at any number of arguments: a tag of two subjects decodes, and its lowering and evaluation read one of them."
 				}
 			]
 		}

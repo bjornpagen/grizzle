@@ -267,40 +267,31 @@ export const variantRecord = (
 	)
 }
 
-/** The SQL of a variant's operation `expr`, of kind `variant`, over its arguments' SQL `args`. */
+/** The SQL of a variant's operation `expr`, of kind `variant`, each of its arguments lowered by `lower`. */
 export const lowerVariant = (
 	expr: Extract<ScalarExpr, { readonly kind: "variant" }>,
-	args: ReadonlyArray<Expr>,
+	lower: (arg: ScalarExpr) => Expr,
 	names: PhysicalNames
 ): Expr => {
 	switch (expr.op.kind) {
 		case "tag":
+			return { kind: "attribute", record: lower(expr.args[0]), attribute: variantTagAttribute }
+		case "digest": {
+			const [subject] = expr.args
+			return variantDigest(variantOf(subject), lower(subject), names)
+		}
+		case "field": {
+			const [subject] = expr.args
 			return {
 				kind: "attribute",
-				record: defined(args[0], "a tag's subject"),
-				attribute: variantTagAttribute
+				record: lower(subject),
+				attribute: attributeOf(variantOf(subject), names, expr.op.handle, expr.op.field)
 			}
-		case "digest":
-			return variantDigest(
-				variantOf(defined(expr.args[0], "a digest's subject")),
-				defined(args[0], "a digest's subject"),
-				names
-			)
-		case "field":
-			return {
-				kind: "attribute",
-				record: defined(args[0], "a field's subject"),
-				attribute: attributeOf(
-					variantOf(defined(expr.args[0], "a field's subject")),
-					names,
-					expr.op.handle,
-					expr.op.field
-				)
-			}
+		}
 		case "make": {
 			const variant = variantOf(expr)
 			return cast(
-				variantRecord(variant, expr.op.handle, args, names),
+				variantRecord(variant, expr.op.handle, expr.args.map(lower), names),
 				qualifiedType(names.variantDomain(variant.name))
 			)
 		}

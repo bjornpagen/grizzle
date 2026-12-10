@@ -995,15 +995,21 @@ const statedExprShape: S.Shape<StatedExpr> = S.tagged<StatedExpr>()("kind", {
 		(call) => call.params.length === call.args.length,
 		"a call passing each argument at its parameter's type, one parameter for each argument"
 	),
-	variant: S.struct({
-		...common(S.array(exprIdShape), S.literalsShape(["strict", "arm"])),
-		op: S.tagged<VariantOp>()("kind", {
+	variant: S.taggedBy(
+		"op",
+		S.tagged<VariantOp>()("kind", {
 			tag: S.struct({}),
 			digest: S.struct({}),
 			field: S.struct({ handle: S.nonEmptyString, field: S.nonEmptyString }),
 			make: S.struct({ handle: S.nonEmptyString })
-		})
-	})
+		}),
+		{
+			tag: S.struct(common(operand, strict)),
+			digest: S.struct(common(operand, strict)),
+			field: S.struct(common(operand, S.literalsShape(["arm"]))),
+			make: S.struct(common(S.array(exprIdShape), strict))
+		}
+	)
 })
 
 /**

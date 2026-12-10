@@ -574,9 +574,21 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			 * order, a value of `type`, the variant.
 			 */
 			readonly kind: "variant"
-			readonly op: VariantOp
+			readonly op: VariantSubjectOp
+			readonly args: readonly [R["expr"]]
+			readonly nonNull: "strict"
+	  }
+	| {
+			readonly kind: "variant"
+			readonly op: VariantFieldOp
+			readonly args: readonly [R["expr"]]
+			readonly nonNull: "arm"
+	  }
+	| {
+			readonly kind: "variant"
+			readonly op: VariantMakeOp
 			readonly args: ReadonlyArray<R["expr"]>
-			readonly nonNull: "strict" | "arm"
+			readonly nonNull: "strict"
 	  }
 	| {
 			/**
@@ -635,11 +647,23 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
  * A variant's operation (ir/scalar.ts VariantType): its tag; one field of the arm `handle`; a value of the arm `handle`
  * made of its fields; or its identity image (scalar/variant-digest.ts), a SHA-256 digest.
  */
-export type VariantOp =
-	| { readonly kind: "tag" }
-	| { readonly kind: "digest" }
-	| { readonly kind: "field"; readonly handle: string; readonly field: string }
-	| { readonly kind: "make"; readonly handle: string }
+export type VariantOp = VariantSubjectOp | VariantFieldOp | VariantMakeOp
+
+/** A variant's operation of its one argument's value as a whole: its tag, or its identity image. */
+export type VariantSubjectOp = { readonly kind: "tag" } | { readonly kind: "digest" }
+
+/** One field `field` of the arm `handle` of its one argument. */
+export interface VariantFieldOp {
+	readonly kind: "field"
+	readonly handle: string
+	readonly field: string
+}
+
+/** A value of the arm `handle`, its fields its arguments in declared order. */
+export interface VariantMakeOp {
+	readonly kind: "make"
+	readonly handle: string
+}
 
 /** An expression as a builder states it: its kind, its type, and its argument expressions themselves. */
 export type ExprSpec = ExprSpecOver<LiveArgs>
@@ -926,15 +950,46 @@ export function* mapArgs<R extends ArgKinds, S extends ArgKinds>(
 			}
 			return { ...spec, args: [head, ...tail] }
 		}
+		case "variant":
+			return yield* mapVariantArgs<R, S>(spec)
 		case "closedRow":
-		case "call":
-		case "variant": {
+		case "call": {
 			const args: Array<S["expr"]> = []
 			for (const a of spec.args) {
 				const value: S["expr"] = yield a
 				args.push(value)
 			}
 			return { ...spec, args }
+		}
+	}
+}
+
+/**
+ * A variant operation with each argument yielded (mapArgs), its operation's arity kept: one subject for its tag, its
+ * digest and a field of an arm, one argument per field of its arm for a made value.
+ *
+ * @yields each argument, in operand order, the value sent back standing in its place
+ */
+function* mapVariantArgs<R extends ArgKinds, S extends ArgKinds>(
+	spec: Extract<ExprSpecOver<R>, { readonly kind: "variant" }>
+): Generator<R["expr"], ExprSpecOver<S>, S["expr"]> {
+	switch (spec.op.kind) {
+		case "tag":
+		case "digest": {
+			const subject: S["expr"] = yield spec.args[0]
+			return { kind: "variant", type: spec.type, op: spec.op, args: [subject], nonNull: "strict" }
+		}
+		case "field": {
+			const subject: S["expr"] = yield spec.args[0]
+			return { kind: "variant", type: spec.type, op: spec.op, args: [subject], nonNull: "arm" }
+		}
+		case "make": {
+			const args: Array<S["expr"]> = []
+			for (const a of spec.args) {
+				const value: S["expr"] = yield a
+				args.push(value)
+			}
+			return { kind: "variant", type: spec.type, op: spec.op, args, nonNull: "strict" }
 		}
 	}
 }

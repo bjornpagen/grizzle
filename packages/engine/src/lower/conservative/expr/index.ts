@@ -297,7 +297,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 		case "call":
 			return declaredCall(site, expr, expr.args.map(lower))
 		case "variant":
-			return lowerVariant(expr, expr.args.map(lower), site.names)
+			return lowerVariant(expr, lower, site.names)
 	}
 }
 

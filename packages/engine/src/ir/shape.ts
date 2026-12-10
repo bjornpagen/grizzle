@@ -1224,6 +1224,74 @@ export const tagged =
 		})
 	}
 
+/** The case K of a union told apart by its property `O`'s own tag (taggedBy): M[K], with O the member of Op tagged K. */
+type TaggedByCase<
+	O extends string,
+	Op extends { readonly kind: string },
+	M,
+	K extends keyof M & Op["kind"]
+> = Simplify<{ readonly [P in O]: Extract<Op, { readonly kind: K }> } & M[K]>
+type TaggedByOf<O extends string, Op extends { readonly kind: string }, M> = {
+	[K in keyof M & Op["kind"]]: TaggedByCase<O, Op, M, K>
+}[keyof M & Op["kind"]]
+
+/**
+ * A decoder of a union whose members are told apart by the tag of one of their properties, `outer`, itself a tagged
+ * union `Op` (a variant expression's `op`, whose kind fixes its arguments' arity and its non-null proof): `outer` is
+ * decoded first, by `op`, and the case its kind names decodes the object's other fields, so the object is read once and
+ * no case is tried and abandoned. One case for each kind of Op and none other.
+ */
+export const taggedBy = <
+	const O extends string,
+	Op extends { readonly kind: string },
+	M extends { readonly [K in Op["kind"]]: object }
+>(
+	outer: O,
+	op: Shape<Op>,
+	stated: ShapesOf<M> & NoInfer<{ readonly [K in Exclude<keyof M, Op["kind"]>]: never }>
+): Shape<TaggedByOf<O, Op, M>> => {
+	const cases: ShapesOf<M> = stated
+	const isCase = (decoded: Op): decoded is Extract<Op, { readonly kind: keyof M & Op["kind"] }> =>
+		Object.hasOwn(cases, decoded.kind)
+	/**
+	 * The case `tag` names, its other fields decoded from `copy`, `decoded` its `outer`.
+	 *
+	 * @yields each task its steps hand the driver (a ref's part, which the driver runs on its own stack)
+	 */
+	const caseOf = function* <K extends keyof M & Op["kind"]>(
+		tag: K,
+		decoded: Extract<Op, { readonly kind: K }>,
+		copy: Readonly<Record<string, unknown>>,
+		path: DecodePath
+	): Decoding<{ [P in K]: TaggedByCase<O, Op, M, P> }[K]> {
+		const own = singleton(outer, decoded)
+		return Object.freeze({ ...own, ...(yield* cases[tag].fields(copy, path, outer)) })
+	}
+	return plain({
+		expected: `an object with ${outer} one of ${Object.keys(cases).join(", ")}`,
+		/**
+		 * The caller's object stands on the path; its `outer` decodes first, and then the case its kind names.
+		 *
+		 * @yields each task its steps hand the driver (a ref's part, which the driver runs on its own stack)
+		 */
+		parse: function* (value, path) {
+			const object = readObject(value, path)
+			if (object.kind === "other") {
+				return refuseAtPath(path, `a plain object, not ${describe(value, path)}`)
+			}
+			const decoded = yield* within(
+				object.container,
+				path,
+				path.at(outer, op.parse(object.copy[outer], path))
+			)
+			if (!isCase(decoded)) {
+				return refuseAt(path, outer, `one of ${Object.keys(cases).join(", ")}`)
+			}
+			return yield* within(object.container, path, caseOf(decoded.kind, decoded, object.copy, path))
+		}
+	})
+}
+
 /**
  * `step`'s answer, or the mismatch it refuses, taken off `path`, so a union can try its next alternative; an abort and
  * any other throw propagate.

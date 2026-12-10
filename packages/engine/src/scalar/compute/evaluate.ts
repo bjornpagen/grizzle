@@ -1247,37 +1247,45 @@ const danglingExpr =
  */
 const variantExpr = (
 	expr: TableExprOf<"variant">,
-	args: ReadonlyArray<CompiledExpr>,
-	argTypes: ReadonlyArray<ScalarType>
+	operand: (id: ExprId, use: (arg: CompiledExpr, type: ScalarType) => CompiledExpr) => CompiledExpr,
+	operands: (
+		ids: ReadonlyArray<ExprId>,
+		use: (args: ReadonlyArray<CompiledExpr>, types: ReadonlyArray<ScalarType>) => CompiledExpr
+	) => CompiledExpr
 ): CompiledExpr => {
 	const { op } = expr
 	switch (op.kind) {
-		case "digest": {
-			const subject = defined(args[0], "a variant digest's subject")
-			const base = baseOf(defined(argTypes[0], "a variant digest's subject's type"))
-			if (base.carrier !== "variant") {
-				return refusedExpr("a digest of a variant's value")
-			}
-			return (leaves, patterns) =>
-				Result.map(subject(leaves, patterns), (v): SqlValue =>
-					v === sqlNull ? sqlNull : hostVariantDigest(base.variant, hostOf("variant", v))
-				)
-		}
+		case "digest":
+			return operand(expr.args[0], (subject, type) => {
+				const base = baseOf(type)
+				if (base.carrier !== "variant") {
+					return refusedExpr("a digest of a variant's value")
+				}
+				return (leaves, patterns) =>
+					Result.map(subject(leaves, patterns), (v): SqlValue =>
+						v === sqlNull ? sqlNull : hostVariantDigest(base.variant, hostOf("variant", v))
+					)
+			})
 		case "tag":
-		case "field": {
-			const subject = defined(args[0], "a variant operation's subject")
-			return (leaves, patterns) =>
-				Result.map(subject(leaves, patterns), (v): SqlValue => {
-					if (v === sqlNull) {
-						return sqlNull
-					}
-					const held = hostOf("variant", v)
-					if (op.kind === "tag") {
-						return held.tag
-					}
-					return held.tag === op.handle ? evaluatedValue(expr.type, held[op.field]) : sqlNull
-				})
-		}
+			return operand(
+				expr.args[0],
+				(subject) => (leaves, patterns) =>
+					Result.map(subject(leaves, patterns), (v): SqlValue =>
+						v === sqlNull ? sqlNull : hostOf("variant", v).tag
+					)
+			)
+		case "field":
+			return operand(
+				expr.args[0],
+				(subject) => (leaves, patterns) =>
+					Result.map(subject(leaves, patterns), (v): SqlValue => {
+						if (v === sqlNull) {
+							return sqlNull
+						}
+						const held = hostOf("variant", v)
+						return held.tag === op.handle ? evaluatedValue(expr.type, held[op.field]) : sqlNull
+					})
+			)
 		case "make": {
 			const base = baseOf(expr.type)
 			if (base.carrier !== "variant") {
@@ -1287,7 +1295,7 @@ const variantExpr = (
 			if (arm === undefined) {
 				return refusedExpr(`the arm ${op.handle} of variant ${base.variant.name}`)
 			}
-			return (leaves, patterns) => {
+			return operands(expr.args, (args) => (leaves, patterns) => {
 				const value: Record<string, unknown> = { tag: op.handle }
 				for (const [i, field] of arm.fields.entries()) {
 					const v = defined(args[i], `the field ${field.name} of a made value`)(leaves, patterns)
@@ -1300,7 +1308,7 @@ const variantExpr = (
 					value[field.name] = heldValue(field.type, v.value)
 				}
 				return Result.ok(Object.freeze({ ...value, tag: op.handle }))
-			}
+			})
 		}
 	}
 }
@@ -1345,6 +1353,14 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 			types.push(operand.type)
 		}
 		return use(args, types)
+	}
+	/** The operand `id` compiled and its type, which `use` stages over, as typedOperands states it of one operand. */
+	const typedOperand = (
+		id: ExprId,
+		use: (arg: CompiledExpr, type: ScalarType) => CompiledExpr
+	): CompiledExpr => {
+		const operand = entryOf(id)
+		return operand === undefined ? danglingExpr([], node(id)) : use(node(id), operand.type)
 	}
 	/** One expression of the table compiled, its operands compiled first (node). */
 	const compiledNode = (expr: TableExpr): CompiledExpr => {
@@ -1435,7 +1451,7 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 			case "closedHas":
 				return closedExpr(expr, expr.args.map(node))
 			case "variant":
-				return typedOperands(expr.args, (args, types) => variantExpr(expr, args, types))
+				return variantExpr(expr, typedOperand, typedOperands)
 			case "call":
 				return refusedExpr(
 					`a call of the declared function ${expr.function.name}, which PostgreSQL alone evaluates`
