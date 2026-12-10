@@ -92,14 +92,6 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 			why: "A regeneration resumes over a no-transaction file the started draft stopped within, some of whose statements may have committed, where it must be refused at `order`."
 		},
 		{
-			file: "packages/engine/src/deploy/render/sql.ts",
-			original:
-				"\treturn [{ above, write: first }, ...rest.map((write): Spelled => ({ above: [], write }))]",
-			replacement:
-				"\treturn [\n\t\t{\n\t\t\tabove,\n\t\t\twrite: (out) => {\n\t\t\t\tlet pending = first\n\t\t\t\tfor (const next of rest) {\n\t\t\t\t\tterminated(out, pending)\n\t\t\t\t\tpending = next\n\t\t\t\t}\n\t\t\t\tpending(out)\n\t\t\t}\n\t\t}\n\t]",
-			why: "A statement of several commands is recorded as one text, as before 3e9bbb2c, so a redraft resumed past Shop v1's Publish, whose GRANTs on the schema each follow the database lock, is refused: the folder does not record 05-publish.sql as it ran."
-		},
-		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
 			original: "\t]\n\t\t.toSorted(([x], [y]) => compareStrings(x, y))\n\t\t.map(([, d]) => d)\n",
 			replacement: "\t].map(([, d]) => d)\n",

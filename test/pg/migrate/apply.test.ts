@@ -41,6 +41,9 @@
  * markers its files hold, as a set, or, with none, at `decision`, naming exactly the losses its meta.json records, a
  * multiset of places, and, with neither, is its reviewed texts, so the apply that follows is its own; the data step at
  * `commit`, by a foreign-key violation (23503) naming laws the snapshot holds at the COMMIT, natively or by the judge.
+ * A case may stop its first install at a reviewer's file after its drafted ones, refused there with every drafted
+ * file recorded and the folder partial, and resume it redrafted, its meta.json edited, past Publish's statements of
+ * several commands, which the redraft's record holds as the file splits them; every later directory holds that folder.
  * Once its walk ends, a case applies a custom folder over the last snapshot whose files take drawn ordinals, a
  * reviewer's numbering, which may skip some, whole or stopped at its last file, maybe hand edited: the head's rule
  * restated, a folder is complete exactly when every file of it is recorded, so the ledger reads it complete and the
@@ -108,6 +111,14 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/deploy/render/sql.ts",
+					original:
+						"\treturn [{ above, write: first }, ...rest.map((write): Spelled => ({ above: [], write }))]",
+					replacement:
+						"\treturn [\n\t\t{\n\t\t\tabove,\n\t\t\twrite: (out) => {\n\t\t\t\tlet pending = first\n\t\t\t\tfor (const next of rest) {\n\t\t\t\t\tterminated(out, pending)\n\t\t\t\t\tpending = next\n\t\t\t\t}\n\t\t\t\tpending(out)\n\t\t\t}\n\t\t}\n\t]",
+					why: "A statement of several commands is recorded as one text, as before 3e9bbb2c, so the first install resumed redrafted past its Publish, whose GRANTs on the schema each follow the database lock, is refused: the folder does not record its Publish file as it ran."
+				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/plan.ts",
 					original: '\t\t...(state.kind === "partial" ? editsOf(state.partial, () => []) : [])',

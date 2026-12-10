@@ -37,7 +37,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { AbandonedSchema } from "#compiler/deploy/diff/plan.ts"
+import { type AbandonedSchema, draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
 import { customMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -45,7 +45,7 @@ import { findMarkers, isNoTransaction } from "#compiler/deploy/render/markers.ts
 import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { catalogExpr } from "#compiler/sql/print.ts"
+import { catalogExpr, commandsOf } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type Catalog, readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
@@ -346,6 +346,14 @@ const customFolderGen: Gen<CustomFolder> = (s) => ({
 })
 
 /**
+ * How a case's first install runs: as drafted, or stopped at a reviewer's file after its drafted ones, every drafted
+ * file of it recorded, Publish's statements of several commands among them, and resumed redrafted, its meta.json
+ * edited, a folder every later directory holds so (firstHeld). A drawn case runs it as drafted, which draws nothing, so
+ * the tapes kept before the stop stand; the aim at a redraft resumed past a statement of several commands stops it.
+ */
+type FirstInstall = "as drafted" | "stopped past its drafted files"
+
+/**
  * A case: a walk of two to five migrations whose writes are lawful along it, so each migration applies unstopped
  * (lawfulWalkDrawGen), which of its migrations that draft a folder it stops (StepPick), the apply it first makes there
  * that runs nothing (Refusal), how the migration stops, and where in its folder, among its points (stops.ts pointsOf),
@@ -363,6 +371,7 @@ interface ApplyCase {
 	readonly recorded: number
 	readonly resume: Resume
 	readonly custom: CustomFolder
+	readonly first: FirstInstall
 }
 
 /** The case aimed at a hand edit of `kind`: its custom folder edited so, every file of it run, at the walk of a contained
@@ -510,6 +519,10 @@ const aims = {
 		refusal: { kind: "the stopped folder unreviewed" }
 	}),
 	"apply unreviewed with a loss undecided": (c) => c,
+	"a redraft resumed past a completed statement of several commands": (c) => ({
+		...c,
+		first: "stopped past its drafted files"
+	}),
 	"commit refused": (c) => ({
 		...c,
 		draw: judgedContainmentDraw,
@@ -547,7 +560,8 @@ export const caseSteered: Steered<ApplyCase, Feature>["under"] = (steering) => (
 		point: { kind: "share", share: source.draw(int(0, pointRange - 1)) },
 		recorded: source.draw(pickGen),
 		resume: source.draw(element(resumes)),
-		custom: source.draw(customFolderGen)
+		custom: source.draw(customFolderGen),
+		first: "as drafted"
 	}
 	const aimed = Option.flatMap(steering, (pending) =>
 		Arr.findFirst(aimedSituations, (situation) => pending.aimed(situation))
@@ -587,6 +601,7 @@ export type Feature =
 	| "apply unreviewed without markers"
 	| "apply unreviewed with a loss undecided"
 	| "commit refused"
+	| "a redraft resumed past a completed statement of several commands"
 	| HandEditFeature
 
 /**
@@ -1367,6 +1382,101 @@ const customApplied = (
 		}
 	})
 
+/** The reviewer's file a first install stopped past its drafted files holds after them, its text `text`. */
+const trailingFile = (w: DraftedWalk, text: string): FolderTexts["files"][number] => ({
+	name: stepName(defined(w.steps[0], "the first install").files.length + 1),
+	text: chunked(text)
+})
+
+/** `w` with its first install's folder as the case holds it (FirstInstall): as drafted, or with the reviewer's file
+ * after its drafted ones, `SELECT 1`, and its meta.json edited, the redraft it resumed under. */
+const firstHeld = (w: DraftedWalk, first: FirstInstall): DraftedWalk => {
+	switch (first) {
+		case "as drafted":
+			return w
+		case "stopped past its drafted files": {
+			const [step, ...rest] = w.steps
+			const installed = defined(step, "the first install")
+			const folder = redrafted({
+				name: installed.generated.folder.name,
+				metaText: installed.generated.folder.metaText,
+				files: installed.files
+			})
+			return {
+				...w,
+				steps: [
+					{
+						...installed,
+						generated: {
+							...installed.generated,
+							folder: { ...installed.generated.folder, metaText: folder.metaText }
+						},
+						files: [...installed.files, trailingFile(w, "SELECT 1;\n")]
+					},
+					...rest
+				]
+			}
+		}
+	}
+}
+
+/**
+ * The first install of `drafted`, `held` the walk as the case holds it (firstHeld): applied as drafted; or stopped at
+ * the reviewer's file after its drafted ones, refused there (22012) with every drafted file of it recorded, the ledger
+ * holding the folder partial and the guard refusing every Db, then resumed under its redraft, every later directory
+ * holding it so. Publish's GRANTs on the schema, each behind the database lock (sql/print.ts commandsOf), are a recorded
+ * file's statements of several commands, which the redraft's meta.json records as the file splits them.
+ */
+const firstInstalled = (
+	drafted: DraftedWalk,
+	held: DraftedWalk,
+	first: FirstInstall,
+	m: MigrationSession,
+	notes: Case<Feature>
+) =>
+	Effect.gen(function* () {
+		const target = directory(held.steps, 0)
+		switch (first) {
+			case "as drafted":
+				return yield* apply(m, target, noFurther)
+			case "stopped past its drafted files": {
+				const installed = defined(drafted.steps[0], "the first install")
+				const folder = Arr.lastNonEmpty(
+					nonEmpty(directory(drafted.steps, 0).folders, "the first install's folder")
+				)
+				const failing = trailingFile(drafted, `${failingStatement};\n`)
+				const e = yield* refusal(
+					apply(
+						m,
+						{ ...target, folders: [{ ...folder, files: [...folder.files, failing] }] },
+						noFurther
+					)
+				)
+				assert.ok(
+					e.stage === "statement" &&
+						(e.place.kind === "file" || e.place.kind === "statement") &&
+						e.place.file === failing.name,
+					`refused at the reviewer's file after the drafted ones: ${e.message}`
+				)
+				const ledger = yield* observedLedger(m, drafted.schema)
+				assert.deepEqual(
+					partialOf(ledger),
+					{ kind: "partial", folder: folder.name, done: Arr.map(folder.files, (_, i) => i + 1) },
+					"the first install partial, every drafted file of it recorded"
+				)
+				yield* apply(m, target, noFurther)
+				if (
+					Arr.some(installed.generated.files, ({ file }) =>
+						Arr.some(Arr.flatMap(file.drafts, draftedStatements), (st) => commandsOf(st).length > 1)
+					)
+				) {
+					notes.note("a redraft resumed past a completed statement of several commands")
+				}
+				return
+			}
+		}
+	})
+
 /** `t` with its folder of `held`'s name as `held` holds it: the folder a redraft the ledger recorded left. */
 const holding = (t: TextTarget, held: FolderTexts): TextTarget => ({
 	...t,
@@ -1395,7 +1505,8 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 			const substrate = yield* Substrate
 			const allocated = yield* substrate.schema({ create: false, label: "apply" })
 			const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-			const w = yield* draftedWalk(p, allocated)
+			const drafted = yield* draftedWalk(p, allocated)
+			const w = firstHeld(drafted, c.first)
 			const m = yield* openMigrator(substrate, substrate.owner)
 			const holder = yield* substrate.session({ ...ownerSession(), label: "apply lock holder" })
 			const elsewhere = yield* substrate.schema({ create: false, label: "apply_elsewhere" })
@@ -1459,7 +1570,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 			const ended = directory(w.steps, w.steps.length - 1)
 			yield* recordedBeforeTheLedger(w, m, notes)
 			yield* unreviewedFirstInstall(w, schema, m, notes)
-			yield* apply(m, directory(w.steps, 0), noFurther)
+			yield* firstInstalled(drafted, w, c.first, m, notes)
 			yield* reached(directory(w.steps, 0))
 			yield* fixturesAt(w, 0)
 			if (!Arr.isReadonlyArrayNonEmpty(drafting)) {
