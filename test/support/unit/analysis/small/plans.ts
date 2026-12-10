@@ -82,6 +82,9 @@ export type PlanStep =
 			readonly field: UniverseField
 			readonly inclusive: boolean
 			readonly conjunct: boolean
+			/** The group's fold: its count, total, one row at every parent (ir/rel.ts FoldOver); or the greatest other
+			 * field, of no identity, one row only where the group is nonempty. */
+			readonly fold: "count" | "max"
 	  }
 
 /** A parent column an attached child's field is bound to. */
@@ -567,7 +570,12 @@ const extend = (plan: Plan, step: PlanStep): Plan => {
 					},
 					...(step.conjunct ? [nonzero] : [])
 				],
-				head: { n: { kind: "aggregate", fn: "count" } },
+				head: {
+					n:
+						step.fold === "count"
+							? { kind: "aggregate", fn: "count" }
+							: { kind: "aggregate", fn: "max", arg: variable("c") }
+				},
 				interiors: [],
 				attach: []
 			}
@@ -833,16 +841,19 @@ const stepsAfter = (plan: Plan, grammar: Grammar): ReadonlyArray<PlanStep> => {
 					)
 				: [])
 		]),
-		...Arr.flatMap(ordinals, (source) =>
-			Arr.flatMap(fieldNames, (field) =>
-				Arr.flatMap([true, false], (inclusive) =>
-					Arr.map([false, true], (conjunct): PlanStep => ({
-						op: "ordinal",
-						source,
-						field,
-						inclusive,
-						conjunct
-					}))
+		...Arr.flatMap(["count", "max"] as const, (fold) =>
+			Arr.flatMap(ordinals, (source) =>
+				Arr.flatMap(fieldNames, (field) =>
+					Arr.flatMap([true, false], (inclusive) =>
+						Arr.map([false, true], (conjunct): PlanStep => ({
+							op: "ordinal",
+							source,
+							field,
+							inclusive,
+							conjunct,
+							fold
+						}))
+					)
 				)
 			)
 		)
@@ -936,10 +947,11 @@ const stepsAfter = (plan: Plan, grammar: Grammar): ReadonlyArray<PlanStep> => {
  *   apart;
  * - attach: a child query matching a source whose field equals a parent column, or both of whose fields equal two
  *   parent columns;
- * - ordinal: of a root scanning R or S whose head holds both of the scan's own columns, the count of the scanned
- *   relation's facts in the root fact's group by one field whose other field is at or before the root fact's
- *   (inclusive) or before it (strict), beside a conjunct that it is not 0 or none: a group the root's own fact keeps
- *   nonempty exactly when inclusive with no further conjunct.
+ * - ordinal: of a root scanning R or S whose head holds both of the scan's own columns, the count, or the greatest other
+ *   field, of the scanned relation's facts in the root fact's group by one field whose other field is at or before the
+ *   root fact's (inclusive) or before it (strict), beside a conjunct that it is not 0 or none: a count is one row at
+ *   every parent whatever its group holds (a total fold), and the greatest one exactly where the group is nonempty,
+ *   which the root's own fact keeps it exactly when inclusive with no further conjunct.
  *
  * The extended grammar adds the sources and operators the remaining claims turn on:
  *
@@ -991,6 +1003,7 @@ export type PlanFeature =
 	| `attach ${Extract<PlanStep, { readonly op: "attach" }>["source"]} by both fields`
 	| `ordinal ${"inclusive" | "strict"}`
 	| "ordinal beside a conjunct"
+	| "ordinal of the greatest"
 	| Exclude<
 			PlanStep["op"],
 			"filter" | "join" | "negate" | "union" | "compute" | "attach" | "ordinal"
@@ -1026,6 +1039,11 @@ export const planOps = (plan: Plan): Arr.NonEmptyReadonlyArray<PlanFeature> => [
 	`scan ${plan.scan}`,
 	...Arr.map(plan.steps, stepOp),
 	...Arr.flatMap(plan.steps, (s): ReadonlyArray<PlanFeature> =>
-		s.op === "ordinal" && s.conjunct ? ["ordinal beside a conjunct"] : []
+		s.op === "ordinal"
+			? [
+					...(s.conjunct ? (["ordinal beside a conjunct"] as const) : []),
+					...(s.fold === "max" ? (["ordinal of the greatest"] as const) : [])
+				]
+			: []
 	)
 ]

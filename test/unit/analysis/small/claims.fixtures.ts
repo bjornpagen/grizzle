@@ -579,7 +579,8 @@ const coreSnapshotRequired: Arr.NonEmptyReadonlyArray<ClaimFeature> = [
 	"precision: bare ordinal",
 	"a shared child",
 	"ordinal strict",
-	"ordinal beside a conjunct"
+	"ordinal beside a conjunct",
+	"ordinal of the greatest"
 ]
 
 /** What the core grammar's population must reach in a transaction context, which only evidence held at commit opens. */

@@ -1,5 +1,3 @@
-import { coreGrammar, extendedGrammar } from "#test/support/unit/analysis/small/plans.ts"
-import { variants } from "#test/support/unit/analysis/small/universe.ts"
 /**
  * The analyses' claims against the truth of a small closed universe, exhaustively.
  *
@@ -33,7 +31,8 @@ import { variants } from "#test/support/unit/analysis/small/universe.ts"
  * The bare child is judged over every shape a rule proves it by: a containment of one field, of two fields into a
  * whole-heading key (correlated by both, an attachment by both fields), and of a selected source (the scan of S's facts
  * whose a is 1, where a scan of every fact of S owes an Option); and the root's ordinal, inclusive and with no further
- * conjunct, where a strict ordinal or one beside a conjunct owes an Option, so a claim of one there is unsound.
+ * conjunct, where a strict ordinal of the greatest or one beside a conjunct owes an Option, so a claim of one there is
+ * unsound; a count is one at every parent whatever its group holds.
  *
  * Shared children: each plan whose attachment scans a source is annotated again with that child read twice, as the
  * attachment's child and as a root of its own, and the child claims exactly the universe's minimal keys of its own
@@ -43,6 +42,9 @@ import { variants } from "#test/support/unit/analysis/small/universe.ts"
  * Features: every claim checked, every precision situation each grammar must reach, and each elision reason
  * (ClaimFeature).
  */
+import { ReplayToken } from "@bjornpagen/testing/property"
+import { coreGrammar, extendedGrammar } from "#test/support/unit/analysis/small/plans.ts"
+import { variants } from "#test/support/unit/analysis/small/universe.ts"
 import {
 	coreRequired,
 	exhaustUpTo,
@@ -54,8 +56,24 @@ import {
 export const theAnalysesOverASmallClosedUniverseEveryCoreQueryOfUpToTwoOperatorsSoundOnEveryDatabasePreciseWhereTheUniverseProves =
 	exhaustUpTo(coreGrammar, variants, 2, {
 		situations: coreRequired,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/analysis/small/claims.test.ts#theAnalysesOverASmallClosedUniverseEveryCoreQueryOfUpToTwoOperatorsSoundOnEveryDatabasePreciseWhereTheUniverseProves:-:0.0.1b"
+				),
+				reason:
+					"the root's ordinal, a count of R's rows at or below the parent's a under c <> 0, a total fold (ir/rel.ts FoldOver) the analysis rightly judges one, its count 0 at a parent with none: the reference (oracle/reference/evaluate.ts group) folded it by groups, no row at such a parent, and read the claim unsound (lane R2-IR-EXPR-3's red at main cbbd5dac)",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					'\t\t\t\t\t\t\tinput.card === "one" || (reading.kind === "Group" && reading.over.kind === "total"),\n',
+				replacement: '\t\t\t\t\t\t\tinput.card === "one",\n',
+				why: "A total fold not proved one (logical/props.ts): the ordinal's count, one row at every parent on every database, is judged an array; imprecise."
+			},
 			{
 				file: "packages/engine/src/logical/attach.ts",
 				original:
@@ -81,7 +99,7 @@ export const theAnalysesOverASmallClosedUniverseEveryCoreQueryOfUpToTwoOperators
 					"\t\t\tfilters.every((f) => evaluate(f.pred, (name) => sym.get(name), f.input.id) === true)",
 				replacement:
 					"\t\t\tfilters.every((f) => evaluate(f.pred, (name) => sym.get(name), f.input.id) !== false)",
-				why: "A filter the root's own fact leaves unknown counts as satisfied (logical/attach.ts reflexiveOne); unsound for an ordinal beside a conjunct."
+				why: "A filter the root's own fact leaves unknown counts as satisfied (logical/attach.ts reflexiveOne); unsound for an ordinal of the greatest beside a conjunct."
 			},
 			{
 				file: "packages/engine/src/logical/annotate.ts",
@@ -97,8 +115,24 @@ export const theAnalysesOverASmallClosedUniverseEveryCoreQueryOfUpToTwoOperators
 export const theAnalysesOverASmallClosedUniverseEveryExtendedQueryOfUpToTwoOperatorsOverSingleKeysWithAContainmentAndWithout =
 	exhaustUpTo(extendedGrammar, extendedVariants, 2, {
 		situations: extendedRequired,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/analysis/small/claims.test.ts#theAnalysesOverASmallClosedUniverseEveryExtendedQueryOfUpToTwoOperatorsOverSingleKeysWithAContainmentAndWithout:-:0.0.29"
+				),
+				reason:
+					"the root's ordinal, a count of R's rows at or below the parent's a under c <> 0, a total fold (ir/rel.ts FoldOver) the analysis rightly judges one, its count 0 at a parent with none: the reference (oracle/reference/evaluate.ts group) folded it by groups, no row at such a parent, and read the claim unsound (lane R2-IR-EXPR-3's red at main cbbd5dac)",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					'\t\t\t\t\t\t\tinput.card === "one" || (reading.kind === "Group" && reading.over.kind === "total"),\n',
+				replacement: '\t\t\t\t\t\t\tinput.card === "one",\n',
+				why: "A total fold not proved one (logical/props.ts): the ordinal's count, one row at every parent on every database, is judged an array; imprecise."
+			},
 			{
 				file: "packages/engine/src/analysis/physical/rules.ts",
 				original: "\t\tif (new Set(values).size === values.length && rows.length > 0) {",

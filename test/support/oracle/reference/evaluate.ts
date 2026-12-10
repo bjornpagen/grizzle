@@ -2352,13 +2352,18 @@ export class Reference {
 		const boundLayout = layoutOf(heading)
 		const keyHeading: Heading = Arr.map(node.keys, (k) => columnNamed(boundLayout, k, node.id))
 		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(boundLayout, k, node.id))
-		const groups = groupedRows(
-			tuples,
-			(t) => Arr.map(keyIndexes, (i) => valueAt(t, i)),
-			keyHeading,
-			`a group key of ${node.id}`,
-			this.identities
-		)
+		/** A total fold (ir/rel.ts FoldOver) is one group of every tuple at its keys' outer values, none or many. */
+		const groups =
+			node.over.kind === "total"
+				? [{ key: Arr.map(node.over.keys, (k) => this.expr(k.expr, scope)), members: tuples }]
+				: groupedRows(
+						tuples,
+						(t) => Arr.map(keyIndexes, (i) => valueAt(t, i)),
+						keyHeading,
+						`a group key of ${node.id}`,
+						this.identities
+					)
+		const identities = node.over.kind === "total" ? node.over.identities : []
 		const keyLayout = layoutOf(keyHeading)
 		const out: Array<Row> = []
 		for (const { key, members } of groups) {
@@ -2371,6 +2376,10 @@ export class Reference {
 					const agg = Arr.findFirst(node.aggs, (a) => a.name === c.name)
 					if (Option.isNone(agg)) {
 						assert.fail(`${node.id}: a key or aggregate named ${c.name}`)
+					}
+					const identity = Arr.findFirst(identities, (i) => i.name === c.name)
+					if (members.length === 0 && Option.isSome(identity)) {
+						return literalOf(identity.value.value, c.type)
 					}
 					const arg = agg.value.args[0]
 					const argType = arg?.type
