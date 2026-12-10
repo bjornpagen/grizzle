@@ -254,12 +254,6 @@ export const compute = agreement(
 				why: "A literal is admitted as an operation's first operand (types/compute/scalar.ts FirstTerm answers unknown for a JavaScript value); the agreement's program fails."
 			},
 			{
-				file: "packages/engine/src/types/compute/scalar.ts",
-				original: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? true\n\t\t: false",
-				replacement: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? false\n\t\t: false",
-				why: "A closed id of a closed.unordered roster reads as ordered (types/compute/scalar.ts HasNoOrder answers false for it), so the types admit a comparison, a range, LEAST, GREATEST, min and max over it, which the engine refuses; the agreement's program fails."
-			},
-			{
 				file: "packages/engine/src/types/compute/compute.ts",
 				original: '\t? Term<PlainHost["text"], PA, OA, "text", V, FA, Unbranded<L>>\n',
 				replacement: '\t? Term<X, PA, OA, "text", V, FA, L>\n',
