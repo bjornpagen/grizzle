@@ -4,11 +4,11 @@
  * (runtime/write/witness.ts verdictOf `endpoint`, Judge levelMember), never by its membership in the levels below: an
  * endpoint outside an inner domain is judged against the outer domain's CHECK too, which it may hold.
  *
- * The box: Span, a range over Capped, a domain from 0 over at most 100, itself over Natural, a domain of int4 from 0; an
- * insert of one span whose start is below 0, which breaks Natural's endpoint CHECK and holds Capped's, refused by
+ * The box: Booking, a range over Capped, a domain from 0 over at most 100, itself over Natural, a domain of int4 from 0; an
+ * insert of one booking whose start is below 0, which breaks Natural's endpoint CHECK and holds Capped's, refused by
  * Natural's.
  *
- * The oracle, the specification: the refusal names every law the span breaks, Natural's alone, its witness the span.
+ * The oracle, the specification: the refusal names every law the booking breaks, Natural's alone, its witness the booking.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -45,20 +45,20 @@ const Natural = domain(naturalKey, "ChainedNatural", int4, (n) => Logic.ge(n, 0)
 /** A Natural of at most 100. */
 const Capped = domain(cappedKey, "ChainedCapped", Natural, (n) => Logic.le(n, 100))
 
-const Span = relation("Span", { id: Id, window: range(Capped) }, ["id"])
+const Booking = relation("Booking", { id: Id, window: range(Capped) }, ["id"])
 
-const chained = schema("ChainedEndpoints", [Span], [])
+const chained = schema("ChainedEndpoints", [Booking], [])
 
-/** A span starting below 0 refused by Natural's endpoint CHECK names Natural's law alone, witnessed by the span. */
+/** A booking starting below 0 refused by Natural's endpoint CHECK names Natural's law alone, witnessed by the booking. */
 export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnCheck =
 	property.exhaust(
-		finite((source) => source.draw(element(["a span starting below 0"] as const))),
+		finite((source) => source.draw(element(["a booking starting below 0"] as const))),
 		{
 			needs: {},
 			situations: [],
 			check: () => () =>
 				Effect.sync(() => {
-					const value = ChangeSet.empty(chained).insert(Span, [
+					const value = ChangeSet.empty(chained).insert(Booking, [
 						{ id: uuidOf(1), window: { start: -5, end: 3 } }
 					])
 					const reality = writeOver(succeeded(testArtifacts(chained, testCompile)))
@@ -82,10 +82,10 @@ export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnChec
 						program.frontend.schema.closedTable(),
 						new CompilePatterns()
 					).witness
-					const name = StoredRelationName("Span")
+					const name = StoredRelationName("Booking")
 					const table = defined(
 						Option.getOrUndefined(Arr.findFirst(witness.data.tables, (t) => t.name === name)),
-						"Span's witness table"
+						"Booking's witness table"
 					)
 					const endpoint = (domainName: string) =>
 						defined(
@@ -108,20 +108,20 @@ export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnChec
 					)
 					assert.deepEqual(
 						judged.witness,
-						{ kind: "key", relation: "Span", values: { id: uuidOf(1) } },
-						"the span is the witness"
+						{ kind: "key", relation: "Booking", values: { id: uuidOf(1) } },
+						"the booking is the witness"
 					)
 					assert.equal(judged.laws.kind, "every", "the host judges both endpoint CHECKs")
 					if (judged.laws.kind === "every") {
 						assert.deepEqual(
 							Arr.map(judged.laws.laws, (l): string => l.id),
 							Arr.map(natural.laws, (l): string => l.law),
-							"Natural's law alone: the span holds Capped's own predicate"
+							"Natural's law alone: the booking holds Capped's own predicate"
 						)
 					}
 				}),
-			oracle: { kind: "specification", name: "Natural's law alone, the span its witness" },
-			box: "one span over a chain of two domains whose start breaks the inner and holds the outer",
+			oracle: { kind: "specification", name: "Natural's law alone, the booking its witness" },
+			box: "one booking over a chain of two domains whose start breaks the inner and holds the outer",
 			kept: [],
 			kills: [
 				{
