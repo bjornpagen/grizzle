@@ -70,9 +70,8 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
 			original:
-				"Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: new InvalidPercentEscape() }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t}).pipe(\n\t\tResult.flatMap((decoded) =>\n\t\t\tResult.mapError(\n\t\t\t\tparsePointerResult(decoded),\n\t\t\t\t(failure) => new PointerSyntaxError({ pointer: fragment, reason: failure.reason })\n\t\t\t)\n\t\t)\n\t)",
-			replacement:
-				"Result.try({\n\t\tcatch: () => new PointerSyntaxError({ pointer: fragment, reason: new InvalidPercentEscape() }),\n\t\ttry: () => decodeURIComponent(Str.slice(1)(fragment))\n\t})",
+				"Result.flatMap((decoded) =>\n\t\t\tResult.mapError(\n\t\t\t\tparsePointerResult(decoded),\n\t\t\t\t(failure) => new PointerSyntaxError({ pointer: fragment, reason: failure.reason })\n\t\t\t)\n\t\t)",
+			replacement: "Result.map((decoded) => [decoded])",
 			why: "A fragment is percent-decoded but never parsed as a pointer, so its tokens are wrong; the property fails (CATCH's evidence, mutant a7fdf4a4db)."
 		},
 		{
@@ -157,7 +156,7 @@ export const pointerNames = property.explore(nameSpace, {
 		{
 			file: "packages/cli-generator/src/model/defs-ref.ts",
 			original: "JsonPointer.parseUriFragment(ref) ?? []",
-			replacement: "[ref.slice(2, 7), JsonPointer.unescapeToken(ref.slice(8))]",
+			replacement: "JsonPointer.parseUriFragment(encodeURI(ref)) ?? []",
 			why: "A reference's key is its slice after `#/$defs/` with `~1` and `~0` unescaped but nothing percent-decoded, so a key holding a `#`, `{`, `%`, space or non-ASCII letter reads back as its encoding; the property fails (neon-r2 cg-emit#2)."
 		},
 		{
