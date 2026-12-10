@@ -46,7 +46,7 @@
 		"test:cli-generator": "toolchain-test run packages/cli-generator/test",
 		"test:properties": "toolchain-test run",
 		"load": "toolchain-test load",
-		"formats": "toolchain-test run test/unit/deploy/record-shape.test.ts test/unit/core/crossing.test.ts",
+		"formats": "toolchain-test run test/unit/deploy/record-shape.test.ts test/unit/core/crossing.test.ts test/unit/cli/manifest.test.ts",
 		"fuzz": "toolchain-test fuzz",
 		"mutate": "toolchain-test mutate",
 		"bench": "node bench/main.ts",

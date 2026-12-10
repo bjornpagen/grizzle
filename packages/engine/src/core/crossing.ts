@@ -29,7 +29,10 @@ export interface Crossing {
 	readonly to: string
 	/** What changed, in words: the commit that moved the shape, and what the step does about it. */
 	readonly change: string
-	/** The record of a committed snapshot at `from` (CrossedRecord), as `to` states it. */
+	/** The record of a committed snapshot at `from` (CrossedRecord), as `to` states it: it rewrites each node of `from`'s
+	 * shape and keeps each node of `to`'s as it stands, so a record already at `to` is its own crossing, and the chain
+	 * steps this grizzle's record (but for the derived facts, which reach every step as the oldest format's) to itself
+	 * (manifest.test.ts, a crossed draft). */
 	readonly step: (record: CrossedRecord) => Result.Result<CrossedRecord, CompileError>
 }
 
@@ -107,12 +110,18 @@ const offsetZeroIsBarrier = everyNode((node) => {
 	return { ...query, fence: "barrier" }
 })
 
-/** A recorded WITH, LIMIT or OFFSET as sql/ast.ts names its states: an absent member the state it stood for. */
+/** A recorded WITH, LIMIT or OFFSET as sql/ast.ts names its states: an absent member the state it stood for, a count
+ * naming its state already (no Expr is of kind `all`, `none` or `count`) kept, as a WITH naming its own keeps its kind
+ * over the `ctes` it is spread on. */
 const withNamed = (w: unknown): unknown =>
 	w === undefined ? { kind: "none" } : isPlainRecord(w) ? { kind: "ctes", ...w } : w
 
 const countNamed = (count: unknown, absent: "all" | "none"): unknown =>
-	count === undefined ? { kind: absent } : { kind: "count", count }
+	count === undefined
+		? { kind: absent }
+		: isPlainRecord(count) && (count["kind"] === absent || count["kind"] === "count")
+			? count
+			: { kind: "count", count }
 
 /**
  * Each clause a recorded statement may leave out names its state (sql/ast.ts): a query's and a data-modifying
@@ -223,11 +232,16 @@ const probeNamesFound = everyNode((node) =>
 
 /**
  * A recorded filter as the list of its conjuncts (sql/ast.ts CoreFrame `where`): none, which a record omits, the empty
- * list; an AND its arguments; any other condition itself, alone. So the AND of the list is the condition recorded.
+ * list; an AND its arguments; any other condition itself, alone. So the AND of the list is the condition recorded. A
+ * filter that is a list is the list of its conjuncts already, a record of the format this step steps to, which it
+ * keeps (Crossing `step`).
  */
 const conjunctsRecorded = (filter: unknown): ReadonlyArray<unknown> => {
 	if (filter === undefined) {
 		return []
+	}
+	if (isList(filter)) {
+		return filter
 	}
 	return isPlainRecord(filter) && filter["kind"] === "and" && isList(filter["args"])
 		? filter["args"]
@@ -383,7 +397,7 @@ const levelsOverChain = (record: CrossedRecord): Result.Result<CrossedRecord, Co
  * its check, primaryKey, unique or foreignKey), a derived relation's unique index (`index:<schema>.<name>` on the table),
  * a sealed unit's member's seal trigger, the trigger of its name the manifest records on the table
  * (`trigger:<schema>.<table>.<name>`), or a rule's trigger, which installs no object of its name, its refusal its rule's
- * query: every entry the installation lists is one of these.
+ * query: every entry the installation lists is one of these. An entry of its kind already, a record, is kept.
  */
 const tableConstraintKinds = (
 	record: CrossedRecord
@@ -447,7 +461,7 @@ const tableConstraintKinds = (
 							? Object.fromEntries(
 									Object.entries(named).map(([name, laws]) => [
 										name,
-										{ kind: kinds.get(`${owner}.${name}`) ?? "trigger", laws }
+										isList(laws) ? { kind: kinds.get(`${owner}.${name}`) ?? "trigger", laws } : laws
 									])
 								)
 							: named

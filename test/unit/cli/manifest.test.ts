@@ -2,7 +2,7 @@ import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { readSnapshot } from "#adapter/boundary/snapshot.ts"
+import { readDraftedFrom, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { check } from "#cli/check.ts"
 import { formatOf } from "#compiler/core/format.ts"
 /**
@@ -205,6 +205,22 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 							],
 							"check finds a snapshot of a crossing's format as the format it records"
 						)
+						const stepped = succeeded(
+							readDraftedFrom({
+								snapshot: chunked(pair.snapshot),
+								manifest: chunked(pair.manifest)
+							}),
+							"the crossed draft reads at its crossing's format"
+						)
+						assert.ok(stepped.kind === "crossed", "the crossed draft is crossed")
+						assert.deepEqual(
+							stepped.snapshot,
+							succeeded(
+								readSnapshot({ snapshot: chunked(snapshot), manifest: chunked(manifest) }),
+								"the draft reads"
+							).snapshot,
+							"the chain steps the crossed draft to the draft's own record: each crossing keeps a node of the shape it writes"
+						)
 						const names = yield* cliOver(ws, config, ["names", configName])
 						assert.equal(names.code, 1, names.stdout)
 						assert.ok(
@@ -265,6 +281,24 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/core/crossing.ts",
+				original: "\tif (isList(filter)) {",
+				replacement: "\tif (isList(filter) && filter !== filter) {",
+				why: "The filters' crossing wraps a filter already the list of its conjuncts as one conjunct: an index's WHERE of this grizzle's record becomes a list holding a list, which the diff reads as an expression, an internal error where generate crosses the draft."
+			},
+			{
+				file: "packages/engine/src/core/crossing.ts",
+				original: '(count["kind"] === absent || count["kind"] === "count")',
+				replacement: 'count["kind"] === "never"',
+				why: "The clauses' crossing counts a LIMIT or OFFSET already naming its state as an expression: a query of this grizzle's record LIMITs by the state ALL, an internal error where generate crosses the draft."
+			},
+			{
+				file: "packages/engine/src/core/crossing.ts",
+				original: "isList(laws) ? {",
+				replacement: "!isPlainRecord(laws) || isList(laws) || true ? {",
+				why: "The table constraints' crossing gives an entry already of its kind a kind again, its laws the entry: the crossed draft's constraint map is not the draft's."
+			},
 			{
 				file: "packages/engine/src/core/crossing.ts",
 				original: `\treturn typeof named === "string" ? \`\${lock["kind"]} \${named}\` : undefined`,

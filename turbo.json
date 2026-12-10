@@ -87,7 +87,7 @@
 			"cache": false
 		},
 		"//#formats": {
-			"description": "Each file's format holds its roster's chain (record-shape.test.ts, core/crossing.test.ts): every formatted file's shape is the digest of the type it is written from, and each roster of crossings runs from its origin at grizzle 95f9bdfb to this grizzle's format, so no landing moves a file's shape without the crossing from the format it leaves. Uncached by turbo: toolchain-test keeps each property's pass by its closure hash.",
+			"description": "Each file's format holds its roster's chain (record-shape.test.ts, core/crossing.test.ts): every formatted file's shape is the digest of the type it is written from, and each roster of crossings runs from its origin at grizzle 95f9bdfb to this grizzle's format, so no landing moves a file's shape without the crossing from the format it leaves; and the chain steps a record already at this grizzle's format to itself (manifest.test.ts, a crossed draft), so no step rewrites a node of the shape it writes. Uncached by turbo: toolchain-test keeps each property's pass by its closure hash.",
 			"cache": false
 		},
 		"//#dead-code": {
