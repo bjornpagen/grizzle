@@ -156,6 +156,7 @@ const committedZones = [
 	"openapi",
 	"openapi-document",
 	"plan-client",
+	"plan-decode",
 	"plan-openapi",
 	"plan-runtime",
 	"reader",

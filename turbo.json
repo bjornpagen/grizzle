@@ -75,6 +75,7 @@
 			"outputs": []
 		},
 		"//#oxlint": {
+			"description": "The root lint, then the property that lints probes under oxlint.config.ts's test-tier layering (test/unit/deps/layering.test.ts), which reads the configuration through oxlint, never by import.",
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},
 		"//#workspace-gate": {
@@ -90,11 +91,16 @@
 			"description": "Each file's format holds its roster's chain (record-shape.test.ts, core/crossing.test.ts): every formatted file's shape is the digest of the type it is written from, and each roster of crossings runs from its origin at grizzle 95f9bdfb to this grizzle's format, so no landing moves a file's shape without the crossing from the format it leaves; and the chain steps a record already at this grizzle's format to itself (manifest.test.ts, a crossed draft), so no step rewrites a node of the shape it writes. Uncached by turbo: toolchain-test keeps each property's pass by its closure hash.",
 			"cache": false
 		},
+		"//#documents": {
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: no file spells a retired name or word (old-names), every citation of a document names one heading of it (references), and the README's examples mirror, generate and check as the code does (test/types/examples blocks, generates and examples). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"cache": false
+		},
 		"//#dead-code": {
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},
 		"//#architecture": {
-			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+			"description": "fallow's boundaries and cycles over .fallowrc.json, then the properties that read its zones as data (test/unit/entry runtime, domain and dsl, test/unit/cli/entry), which no test's imports lead to, so a zone change cannot land without them. Uncached by turbo: fallow's check takes about a second, and toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"cache": false
 		},
 		"//#dedupe": {
 			"description": "pnpm dedupe --check reads the manifests, the lockfile and what they install, never source.",
