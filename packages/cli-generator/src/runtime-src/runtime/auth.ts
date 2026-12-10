@@ -125,9 +125,22 @@ export interface Credential {
 }
 
 /**
+ * Where a token scheme's credential is read: the environment, or the file or stdin (`-`) its `--<scheme>-file` names.
+ */
+export type CredentialSource =
+	| { readonly _tag: "Environment" }
+	| { readonly _tag: "File"; readonly path: string }
+
+/** No `--<scheme>-file`: the environment holds the credential. */
+export const fromEnvironment: CredentialSource = { _tag: "Environment" }
+
+/** The file or stdin (`-`) a `--<scheme>-file` names. */
+export const fromCredentialFile = (path: string): CredentialSource => ({ _tag: "File", path })
+
+/**
  * The global setting `--<scheme>-file <path|->` of one scheme.
  */
-type FileSetting = GlobalFlag.Setting<string, Option.Option<string>>
+type FileSetting = GlobalFlag.Setting<string, CredentialSource>
 
 /**
  * The security table, the environment prefix and the credential file settings the root registered,
@@ -212,7 +225,8 @@ export const credentialFileSetting = (scheme: string): FileSetting => {
 			Flag.withDescription(
 				`Read the ${scheme} credential from <path>, or from stdin when <path> is -`
 			),
-			Flag.optional
+			Flag.optional,
+			Flag.map(Option.match({ onNone: () => fromEnvironment, onSome: fromCredentialFile }))
 		)
 	})
 }
@@ -321,19 +335,20 @@ const credentialOf = (
 
 		const name = fileFlagName(scheme)
 		const setting = Arr.findFirst(files, (each) => each.id === name)
-		const given: Option.Option<Option.Option<string>> = Option.isSome(setting)
+		const given: Option.Option<CredentialSource> = Option.isSome(setting)
 			? yield* Effect.serviceOption(setting.value)
 			: Option.none()
-		const file = Option.flatten(given)
-		const value = Option.isSome(file)
-			? yield* fromFile(scheme, file.value).pipe(
-					Effect.filterOrFail(
-						(text) => text !== "",
-						() => usage(scheme, `the credential for ${scheme} is empty`)
-					),
-					Effect.map((text) => Option.some(Redacted.make(text)))
-				)
-			: yield* fromEnv(scheme, envName(envPrefix, scheme, definition))
+		const source = Option.getOrElse(given, () => fromEnvironment)
+		const value =
+			source._tag === "File"
+				? yield* fromFile(scheme, source.path).pipe(
+						Effect.filterOrFail(
+							(text) => text !== "",
+							() => usage(scheme, `the credential for ${scheme} is empty`)
+						),
+						Effect.map((text) => Option.some(Redacted.make(text)))
+					)
+				: yield* fromEnv(scheme, envName(envPrefix, scheme, definition))
 
 		return value.pipe(
 			Option.map((credential) => ({

@@ -193,8 +193,9 @@ export const credentialChoice = property.explore(
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
-				original: `Flag.String(name).pipe(\n\t\t\tFlag.withMetavar("path|-"),\n\t\t\tFlag.withDescription(\n\t\t\t\t\`Read the \${scheme} credential from <path>, or from stdin when <path> is -\`\n\t\t\t),\n\t\t\tFlag.optional\n\t\t)`,
-				replacement: `Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(\n\t\t\t\t\`Read the \${scheme} credential from <path>, or from stdin when <path> is -\`\n\t\t\t))`,
+				original:
+					"\t\t\tFlag.optional,\n\t\t\tFlag.map(Option.match({ onNone: () => fromEnvironment, onSome: fromCredentialFile }))",
+				replacement: "\t\t\tFlag.map(fromCredentialFile)",
 				why: "A scheme's file setting is required, not optional, so a run that does not give it fails to parse; the property fails (CATCH's evidence, mutant ee5060f3d1)."
 			},
 			{

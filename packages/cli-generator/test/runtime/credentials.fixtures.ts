@@ -732,7 +732,8 @@ export const evaluated = (drawn: World) =>
 		const run = Arr.reduce(
 			settings,
 			Auth.evaluate("users-update", drawn.requirement),
-			(program, [setting, path]) => program.pipe(Effect.provideService(setting, Option.some(path)))
+			(program, [setting, path]) =>
+				program.pipe(Effect.provideService(setting, Auth.fromCredentialFile(path)))
 		)
 		const exit = yield* run.pipe(
 			Effect.provideService(Auth.Schemes, {
@@ -812,10 +813,11 @@ export const settingsRead = (drawn: World) =>
 /** The reading the model expects of each scheme's file setting. */
 export const expectedSettings = (
 	drawn: World
-): ReadonlyArray<readonly [string, Option.Option<string>, Option.Option<string>]> =>
+): ReadonlyArray<readonly [string, Auth.CredentialSource, Auth.CredentialSource]> =>
 	Arr.map(
 		drawn.sources,
-		([scheme]) => [NAMES[scheme][1], Option.none(), Option.some("/run/x")] as const
+		([scheme]) =>
+			[NAMES[scheme][1], Auth.fromEnvironment, Auth.fromCredentialFile("/run/x")] as const
 	)
 
 /** A base or request origin as drawn: the bound origin, spelled as given, or another. */
