@@ -455,7 +455,7 @@ export const referenceRows = (
 					]
 		})
 	)
-	const answer = SessionReference.over(dag, input, contextFacts).eval(dag.roots[0], noBindings)
+	const answer = SessionReference.over(dag, input, contextFacts).eval(dag.root, noBindings)
 	return Arr.map(answer.rows, (r) =>
 		Rec.fromEntries(
 			Arr.map(answer.heading, (c, i) => [c.name, referenceText(r[i], c.name)] as const)

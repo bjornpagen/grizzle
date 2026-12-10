@@ -178,7 +178,7 @@ export const observedOf = (c: CountCase): Observed =>
 			if (!admitted.ok) {
 				return refusal(admitted.error)
 			}
-			const [root] = admitted.value.dag.roots
+			const root = admitted.value.dag.root
 			const n = defined(
 				Option.getOrUndefined(Arr.findFirst(root.heading, (h) => h.name === "n")),
 				"the head field n"

@@ -56,9 +56,9 @@ const checkedHeading = (
 	query: InferredQuery
 ): ReadonlyMap<string, ScalarType> =>
 	new Map(
-		unwrap(
-			checkDefinition(checked, `derived ${relation}`, query, session)
-		).dag.roots[0].heading.map((c) => [c.name, c.type] as const)
+		unwrap(checkDefinition(checked, `derived ${relation}`, query, session)).dag.root.heading.map(
+			(c) => [c.name, c.type] as const
+		)
 	)
 
 /**
@@ -113,7 +113,7 @@ const typedHeading = (
 		session
 	})
 	return result.ok
-		? new Map(result.value.dag.roots[0].heading.map((c) => [c.name, c.type] as const))
+		? new Map(result.value.dag.root.heading.map((c) => [c.name, c.type] as const))
 		: undefined
 }
 

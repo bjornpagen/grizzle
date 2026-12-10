@@ -517,7 +517,7 @@ export const determinismAndTheCatalogPassProducesByteIdenticalDAGsAndSQLFromIden
 					catalog: labOptions().catalog
 				})
 				const out = succeeded(catalogPass(labOptions().analyses).run(a.q, ctx))
-				assert.equal(out.value.dag.roots[0].id, a.q.dag.roots[0].id)
+				assert.equal(out.value.dag.root.id, a.q.dag.root.id)
 				assert.deepEqual(
 					Arr.map(out.certificates, (x) => x.rule),
 					Arr.map(a.r.certificates, (x) => x.rule)

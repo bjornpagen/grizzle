@@ -346,7 +346,7 @@ export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterW
 					params: {},
 					functions: noFunctions,
 					observer: unobserved
-				}).eval(q.dag.roots[0], noBindings)
+				}).eval(q.dag.root, noBindings)
 				const tagged = (item: number, at: (label: number) => boolean): boolean =>
 					Arr.some(c.tags, ([i, l]) => i === item && at(l))
 				const answered = Arr.map(answer.rows, (row) => row[0])

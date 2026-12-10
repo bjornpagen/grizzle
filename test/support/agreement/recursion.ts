@@ -515,7 +515,7 @@ const verdictOf = (spec: RecursionSpec): Verdict => {
 				)
 			),
 			params: paramsType(template.value.params),
-			keys: keysType(template.value.analyzed.roots[0])
+			keys: keysType(template.value.analyzed.root)
 		}
 	}
 }

@@ -96,7 +96,7 @@ export type Decision = "true" | "false" | "undecided"
  */
 const decisionOf = (ran: Ran, region: RelNode, filterNode: RelNode, pred: ScalarExpr): Decision => {
 	const dag = ran.query.dag
-	const root = dag.roots[0]
+	const root = dag.root
 	if (root.id === region.id) {
 		assert.deepEqual(nodesOf(dag, "Filter"), [])
 		return "true"

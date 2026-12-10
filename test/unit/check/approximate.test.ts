@@ -137,7 +137,7 @@ export const approximateNearestBansAPageOverAndADerivedDefinitionOfExactlyTheRes
 					),
 					p.composition
 				)
-				const root = q.dag.roots[0]
+				const root = q.dag.root
 				const page = approximatePageMisuse(root)
 				const derived = approximateMisuse(q.dag, { derivedDefinition: true })
 				if (!approximate(p.composition)) {

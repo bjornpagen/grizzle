@@ -469,7 +469,7 @@ const storedRelationOf = (
 	const digests = new Map(
 		[
 			...lineageDigests(
-				defined(a.query.dag.roots[0], `the root of ${a.name}'s definition`),
+				defined(a.query.dag.root, `the root of ${a.name}'s definition`),
 				(base) => relationDigests(base.relation),
 				new Map()
 			)

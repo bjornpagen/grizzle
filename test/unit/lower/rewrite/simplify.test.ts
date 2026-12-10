@@ -392,7 +392,7 @@ export const branchRemovalAnEmptyInputIsRemovedWhateverEvaluationsItDrops = prop
 					const left = arms === 1 ? first : q.union(built, [])
 					const ran = simplified(q.build(anti ? q.anti(left, empty(), [["id", "id"]]) : left).dag)
 					const dag = ran.query.dag
-					const [root] = dag.roots
+					const root = dag.root
 					const live = Arr.filter(
 						upTo(arms, (arm) => arm),
 						(arm) => !isEmpty(arm)
@@ -476,7 +476,7 @@ export const branchRemovalAFoldOverAnEmptyInputIsTheEmptyRelationWithKeysOrWitho
 				)
 				c.note(keyed ? "a fold by a key" : "a fold of no key")
 				const ran = simplified(q.build(group).dag)
-				const [root] = ran.query.dag.roots
+				const root = ran.query.dag.root
 				assert.ok(root.kind === "Closed" && root.rows.length === 0, "the empty relation")
 			}),
 		oracle: {

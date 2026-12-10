@@ -398,7 +398,7 @@ const answerBound = (
 	const nodes = topoOrder(dag)
 	const bounds = rowsBounds(nodes, facts, params)
 	const rows = (n: RelNode): number => defined(bounds.get(n.id), "a node of the case's DAG")
-	return Arr.reduce(nodes, rows(dag.roots[0]), (sum, n) =>
+	return Arr.reduce(nodes, rows(dag.root), (sum, n) =>
 		n.kind === "Attach" ? sum + rows(n.child) : sum
 	)
 }
@@ -558,7 +558,7 @@ interface OrderedQuery {
  * as the checker completes an orderBy; undefined when a column has no admitted order.
  */
 const orderedQuery = (o: OrderedCase): OrderedQuery | undefined => {
-	const top = o.c.query.dag.roots[0]
+	const top = o.c.query.dag.root
 	if (
 		Arr.some(
 			top.heading,
@@ -819,7 +819,7 @@ const fullResult = (
 		if (!compare.ok) {
 			throw new Error(compare.error.message)
 		}
-		const rootNode = query.dag.roots[0]
+		const rootNode = query.dag.root
 		if (rootNode.kind !== "OrderedResult") {
 			throw new Error("an ordered result")
 		}

@@ -1745,7 +1745,7 @@ const compile = (
 				!isSequence(f) &&
 				members.some((m) => addedBy(m).has(f.member.name))
 		)
-		if (appended === undefined || existingKeysProof(query.dag.roots[0], relation, [])) {
+		if (appended === undefined || existingKeysProof(query.dag.root, relation, [])) {
 			return
 		}
 		throw new Refusal(
@@ -1921,7 +1921,7 @@ const compile = (
 				for (const p of query.params) {
 					merge(params, p, loc)
 				}
-				const root = query.dag.roots[0]
+				const root = query.dag.root
 				if (root.kind !== "ProjectSet") {
 					defect(
 						`the computed fields of ${relation.name} checked as one rule's projection, not a ${root.kind}`

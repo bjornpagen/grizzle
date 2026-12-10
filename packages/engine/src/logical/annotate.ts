@@ -14,7 +14,8 @@ import {
 	relNode,
 	scopesOver,
 	topoOrder,
-	unchangedEdges
+	unchangedEdges,
+	mapRooted
 } from "#compiler/ir/dag.ts"
 import { type EvidenceCatalog, strongest, type TemplateContext } from "#compiler/ir/evidence.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
@@ -26,12 +27,11 @@ import {
 	inputsOf,
 	type KeySet,
 	type MetaSpec,
-	mapRoots,
 	metaSpecOf,
 	type NodeOver,
 	type RelDag,
 	type RelNode,
-	type Roots,
+	type RootedDag,
 	replacedEdges,
 	type ValidDag,
 	type ValueRefs
@@ -151,15 +151,15 @@ export const keptNodes = (nodes: Iterable<RelNode>): KeptProps =>
 	Object.freeze({ kind: "named", nodes: new Set(nodes) })
 
 /** The logical analysis of a DAG. */
-export interface LogicalAnalysis<R extends Roots = Roots> {
+export interface LogicalAnalysis {
 	/** The DAG annotated: every node's logical metadata computed, every attachment's delivered type judged. */
-	readonly dag: ValidDag<R>
+	readonly dag: ValidDag
 	/**
 	 * The DAG analyzed, nothing restated but each attachment's judged delivered type (rel.ts Attach judged) and each
 	 * union's telling columns as the analysis chose them (rel.ts Telling): the analysis's judgment beside the claims the
 	 * DAG states, which a lowering of it keeps, so every analysis of the lowering reads the one choice.
 	 */
-	readonly judged: ValidDag<R>
+	readonly judged: ValidDag
 	/**
 	 * A node of the analyzed DAG (the one analyzeLogical was given): its annotated counterpart in `dag` and its judged
 	 * twin. An attachment's exclusive child's are its revision relative to the parent.
@@ -635,18 +635,18 @@ const reviseChild = (
 	return revision.node
 }
 
-class Annotator<R extends Roots> {
-	readonly dag: ValidDag<R>
+class Annotator {
+	readonly dag: ValidDag
 	readonly shared: SharedAnalyses
 	readonly kept: KeptProps
 
-	constructor(dag: ValidDag<R>, shared: SharedAnalyses, kept: KeptProps) {
+	constructor(dag: ValidDag, shared: SharedAnalyses, kept: KeptProps) {
 		this.dag = dag
 		this.shared = shared
 		this.kept = kept
 	}
 
-	run(): LogicalAnalysis<R> {
+	run(): LogicalAnalysis {
 		const { shared, kept } = this
 		const { env } = shared
 		const { count, whole, touched } = readersIn(shared.state, this.dag)
@@ -842,8 +842,8 @@ class Annotator<R extends Roots> {
 			})
 		)
 		const of = annotatedOf(fold)
-		const dag = assembledDag(mapRoots(this.dag.roots, rootOf(of, "node")))
-		const judged = assembledDag(mapRoots(this.dag.roots, rootOf(of, "judged")))
+		const dag = assembledDag(this.dag.roots.map(rootOf(of, "node")))
+		const judged = assembledDag(this.dag.roots.map(rootOf(of, "judged")))
 		recordInto(shared.state, annotated, of, propsOf, scopeOf(scopes), revised, agreed)
 		for (const node of live.keys()) {
 			handOff(node)
@@ -914,6 +914,16 @@ const rootOf =
 	(root: RelNode): RelNode =>
 		of(root)[which]
 
+/**
+ * A rooted DAG as an analysis of it (analyzeLogical) left it: each of its roots the analysis's annotated node of it
+ * (`node`, as LogicalAnalysis `dag` holds it) or its judged twin (`judged`, as `judged` holds it), its root first.
+ */
+export const analyzedRooted = (
+	dag: RootedDag,
+	analysis: LogicalAnalysis,
+	which: "node" | "judged"
+): RootedDag => mapRooted(dag, rootOf(analysis.of, which))
+
 /** A node's annotated node as the analysis reports it: an exclusive child's revision, or the fold's. */
 const revisedOf =
 	(revisions: ReadonlyMap<RelNode, AnnotatedNode>, of: (node: RelNode) => AnnotatedNode) =>
@@ -946,11 +956,11 @@ const annotationStep = (
  * under the environment of the compile's shared analyses, reading and recording theirs (SharedAnalyses); or the first
  * refusal (a derived relation's definition the environment's key provider refuses).
  */
-export const analyzeLogical = <R extends Roots>(
-	dag: ValidDag<R>,
+export const analyzeLogical = (
+	dag: ValidDag,
 	env: LogicalEnv | SharedAnalyses,
 	kept: KeptProps
-): Result.Result<LogicalAnalysis<R>, CompileError> =>
+): Result.Result<LogicalAnalysis, CompileError> =>
 	catchRefusal(() =>
 		new Annotator(
 			dag,
@@ -973,12 +983,12 @@ export const analyzeLogical = <R extends Roots>(
  * root reads. Only the imports `dag` holds are walked, each node once, so a completion walks no import a check read
  * outside it.
  */
-export const withLogicalMeta = <R extends Roots>(
-	dag: ValidDag<R>,
-	analysis: LogicalAnalysis<R>,
+export const withLogicalMeta = (
+	dag: RootedDag,
+	analysis: LogicalAnalysis,
 	bodyOf: (node: RelNode) => RelNode,
 	kept: ReadonlySet<RelNode>
-): ValidDag<R> => {
+): RootedDag => {
 	const imports = topoOrder(dag).filter((node) => kept.has(node))
 	const settled = new Set(postorder(imports, inputsOf))
 	const restated = new Fold<RelNode, RelNode>(function* (node) {
@@ -996,7 +1006,7 @@ export const withLogicalMeta = <R extends Roots>(
 			? node
 			: relNode(node.id, { ...body, meta: metaSpecOf(annotated.meta) })
 	})
-	return assembledDag(mapRoots(dag.roots, (root) => restated.of(root)))
+	return mapRooted(dag, (root) => restated.of(root))
 }
 
 /**
@@ -1013,8 +1023,8 @@ const asDelivered = (node: RelNode, body: NodeOver<ValueRefs<RelNode>>): RelNode
 }
 
 /** A DAG with its attachments judged, and the counterpart there of each node of the DAG it was judged from. */
-export interface JudgedDag<R extends Roots> {
-	readonly dag: ValidDag<R>
+export interface JudgedDag {
+	readonly dag: ValidDag
 	readonly of: (node: RelNode) => RelNode
 }
 
@@ -1023,12 +1033,12 @@ export interface JudgedDag<R extends Roots> {
  * type the analysis restated it to, and nothing else restated: a write's read-backs, which its lowering takes as their
  * analysis restated them, so that analysis judged each attachment's delivered type there.
  */
-export const judgedAsDelivered = <R extends Roots>(dag: ValidDag<R>): JudgedDag<R> => {
+export const judgedAsDelivered = (dag: ValidDag): JudgedDag => {
 	const judged = new Fold<RelNode, RelNode>(function* (node) {
 		return asDelivered(node, yield* edgeValues<RelNode>(node))
 	})
 	return {
-		dag: assembledDag(mapRoots(dag.roots, (root) => judged.of(root))),
+		dag: assembledDag(dag.roots.map((root) => judged.of(root))),
 		of: (node) => judged.of(node)
 	}
 }
@@ -1055,4 +1065,7 @@ export const annotateQuery = <Q extends LogicalQuery>(
 	query: Q,
 	env: LogicalEnv | SharedAnalyses
 ): Result.Result<Q, CompileError> =>
-	Result.map(analyzeLogical(query.dag, env, keptNodes([])), (a) => ({ ...query, dag: a.dag }))
+	Result.map(analyzeLogical(query.dag, env, keptNodes([])), (a) => ({
+		...query,
+		dag: analyzedRooted(query.dag, a, "node")
+	}))

@@ -54,8 +54,8 @@ export const generatedQueryCasesAreValidDescriptionFactsUnderTheLawsANormalizedV
 					holds(false, `ownership: ${owned.error.message}`, c)
 				}
 				validateDag(c.query.dag)
-				assert.deepEqual(c.query.dag.roots, [c.query.dag.roots[0]])
-				const root = c.query.dag.roots[0]
+				assert.deepEqual(c.query.dag.roots, [c.query.dag.root])
+				const root = c.query.dag.root
 				assert.equal(root.id, NodeId("n#0"))
 				unorderedEqual(Record.keys(c.query.params), root.meta.paramDeps)
 				for (const p of Record.values(c.query.params)) {

@@ -26,7 +26,14 @@ import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
-import { assembledDag, edgeValues, relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
+import {
+	assembledDag,
+	edgeValues,
+	relNode,
+	topoOrder,
+	unchangedEdges,
+	rooted
+} from "#compiler/ir/dag.ts"
 import type { EvidenceContext, TemplateContext } from "#compiler/ir/evidence.ts"
 import { type ScalarExpr, storedColumn, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
@@ -36,7 +43,6 @@ import {
 	type HeadingColumn,
 	headingOrder,
 	inputsOf,
-	mapRoots,
 	metaSpecOf,
 	type RelNode,
 	type ValidDag,
@@ -305,7 +311,7 @@ const provingCase = (c: QueryCase, picks: ReadonlyArray<number>): QueryCase => {
 	return {
 		...c,
 		facts: narrowedFacts(c, narrowed),
-		query: { dag: validateDag(b.build(roots)), params: {} }
+		query: { dag: validateDag(rooted(roots)), params: {} }
 	}
 }
 
@@ -578,7 +584,7 @@ const builtCase = (make: (q: Ir) => RelNode): QueryCase => {
 	return {
 		schema: builtSchema,
 		facts: builtFacts,
-		query: { dag: validateDag(q.b.build([make(q)])), params: {} },
+		query: { dag: validateDag(rooted([make(q)])), params: {} },
 		spelling: { mode: "drawn", edge: false }
 	}
 }
@@ -912,7 +918,7 @@ const rebuiltWithMeta = (dag: ValidDag, analysis: LogicalAnalysis): ValidDag => 
 			? node
 			: relNode(node.id, { ...body, meta: metaSpecOf(annotated.meta) })
 	})
-	return assembledDag(mapRoots(dag.roots, (root) => rebuilt.of(root)))
+	return assembledDag(Arr.map(dag.roots, (root) => rebuilt.of(root)))
 }
 
 /**

@@ -96,7 +96,7 @@ export const checkMemberHeading = (
 	drawn: ReadonlySet<string>,
 	loc: SourceLoc
 ): void => {
-	const root = query.dag.roots[0]
+	const root = query.dag.root
 	if (root.kind === "Union" && root.groups.length > 1) {
 		refuseWith({
 			_tag: "DescribedHeadingMismatch",

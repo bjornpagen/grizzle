@@ -946,12 +946,12 @@ const runDifferential = (
 						query.dag,
 						conservativeRun,
 						"conservative",
-						isOrdered(query.dag.roots[0]),
+						isOrdered(query.dag.root),
 						names.codes
 					)
 					const baselineRead = readRun(baseline.run)
 					const optimizedDag = optimizedProgram.query.dag
-					const optimizedOrdered = isOrdered(optimizedDag.roots[0])
+					const optimizedOrdered = isOrdered(optimizedDag.root)
 					const label = "optimized"
 					const keySets = keySetSites(optimizedProgram)
 					const run = yield* executeSent(

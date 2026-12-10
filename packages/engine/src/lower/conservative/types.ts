@@ -262,7 +262,7 @@ export interface ConservativeInput {
 export const conservativeInput = (query: Pick<LogicalQuery, "dag">): ConservativeInput => ({
 	dag: query.dag,
 	narrowing: unnarrowed,
-	root: query.dag.roots[0]
+	root: query.dag.root
 })
 
 /**

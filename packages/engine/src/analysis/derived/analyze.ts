@@ -46,8 +46,7 @@ import {
 	type DeclaredKey,
 	type HeadingColumn,
 	keptRowsOf,
-	type RelNode,
-	type Rooted
+	type RelNode
 } from "#compiler/ir/rel.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import { unitColumns } from "#compiler/ir/unit-bound.ts"
@@ -321,7 +320,7 @@ const declaredHeading = (
 export interface AnalyzedDefinition {
 	readonly checked: AdmittedQuery
 	readonly root: RelNode
-	readonly analyzed: LogicalAnalysis<Rooted>
+	readonly analyzed: LogicalAnalysis
 	readonly heading: NonEmptyReadonlyArray<HeadingColumn>
 	readonly declared: NonEmptyReadonlyArray<DeclaredColumn>
 }
@@ -343,7 +342,7 @@ const definitionShape = (
 	query: QueryDesc,
 	at: SourceLoc
 ): Result.Result<ShapedDefinition, CompileError> => {
-	const root = checked.dag.roots[0]
+	const root = checked.dag.root
 	const obstacle = spineObstacle(query, root)
 	if (obstacle !== undefined) {
 		return Result.err(obstacleRefusals[obstacle](at))
@@ -413,7 +412,7 @@ export const analyzedDefinition = (
 export interface DerivedDefinition {
 	readonly checked: AdmittedQuery
 	readonly root: RelNode
-	readonly analyzed: LogicalAnalysis<Rooted>
+	readonly analyzed: LogicalAnalysis
 	readonly heading: NonEmptyReadonlyArray<HeadingColumn>
 	readonly read: ViewRead
 }

@@ -42,7 +42,6 @@ import {
 	exprsOf,
 	type LiveRefs,
 	mapNode,
-	mapRoots,
 	metaSpecOf,
 	type RelDag,
 	type RelNode,
@@ -162,7 +161,7 @@ const reformed = (dag: RelDag): { readonly dag: RelDag; readonly count: number }
 		})
 		return relNode(node.id, spec)
 	})
-	const rebuilt = assembledDag(mapRoots(dag.roots, (root) => nodes.of(root)))
+	const rebuilt = assembledDag(Arr.map(dag.roots, (root) => nodes.of(root)))
 	return { dag: rebuilt, count }
 }
 

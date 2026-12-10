@@ -10,7 +10,7 @@ import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import type { Rooted, RootedDag, VarDecl } from "#compiler/ir/rel.ts"
+import type { RootedDag, VarDecl } from "#compiler/ir/rel.ts"
 import {
 	carriesNothing,
 	evaluatedAsItStands,
@@ -36,7 +36,7 @@ export const int8 = plainType("int8")
 export const rewrite = (
 	desc: QueryDesc,
 	options: CatalogOptions
-): { readonly q: LogicalQuery; readonly r: CatalogResult<Rooted> } => {
+): { readonly q: LogicalQuery; readonly r: CatalogResult } => {
 	const q = checkedQuery(desc)
 	return { q, r: succeeded(rewriteCatalog(q.dag, options)) }
 }
@@ -50,7 +50,7 @@ export const appliedTo = (
 	options: CatalogOptions
 ): ReadonlyArray<CertificateRule> => rules(rewrite(desc, options).r)
 
-export const sql = (q: LogicalQuery, r: CatalogResult<Rooted>): ReadonlyArray<string> =>
+export const sql = (q: LogicalQuery, r: CatalogResult): ReadonlyArray<string> =>
 	Arr.map(
 		flight(
 			succeeded(
@@ -73,7 +73,7 @@ export const sql = (q: LogicalQuery, r: CatalogResult<Rooted>): ReadonlyArray<st
 							evaluatedAsItStands,
 							carriesNothing
 						)
-					).program(r.dag.roots[0])
+					).program(r.root(q.dag.root))
 				)
 			).roots
 		),

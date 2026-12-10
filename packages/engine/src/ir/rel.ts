@@ -2,7 +2,6 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { isAdmittedCodePoint } from "@bjornpagen/grizzle-text/regex/charset"
-import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
 import type {
@@ -1524,16 +1523,10 @@ export interface Cell {
 /** A DAG's roots: any number of them, or, for a query's DAG, at least one (Rooted). */
 export type Roots = ReadonlyArray<RelNode>
 export type Rooted = NonEmptyReadonlyArray<RelNode>
-/**
- * The roots `R` mapped root for root (a renaming, a rewrite moving a root): a one-for-one map keeps the list's shape,
- * so a non-empty list stays non-empty.
- */
-export const mapRoots = <R extends Roots>(roots: R, f: (root: RelNode) => RelNode): R =>
-	nominal<Roots, R>()(roots.map((root) => f(root)))
 
 /** One scoped DAG: its roots, which hold every node it has. */
-export interface RelDag<R extends Roots = Roots> {
-	readonly roots: R
+export interface RelDag {
+	readonly roots: Roots
 }
 
 /**
@@ -1543,14 +1536,14 @@ export interface RelDag<R extends Roots = Roots> {
  * one, and nothing else does. The tests' strict re-reader checks every rule again over its table
  * (test/support/oracle/dag-validate.ts).
  */
-export type ValidDag<R extends Roots = Roots> = RelDag<R> & { readonly [validDagBrand]: true }
+export type ValidDag = RelDag & { readonly [validDagBrand]: true }
 declare const validDagBrand: unique symbol
 
 /**
- * A query's DAG: valid, with the query's root first among its roots (the others are the read-backs a write's DAG
- * roots beside it).
+ * A query's DAG: valid, with the query's root, `root`, first among its roots (the others are the read-backs a write's
+ * DAG roots beside it). dag.ts mints it where its roots are stated (rooted), `root` read off them there once.
  */
-export type RootedDag = ValidDag<Rooted>
+export type RootedDag = ValidDag & { readonly root: RelNode }
 
 /**
  * The outside form of a DAG (dag.ts toTable, normalizeDag): its roots' labels, and every node and expression it holds

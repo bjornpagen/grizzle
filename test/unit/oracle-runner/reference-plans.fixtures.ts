@@ -77,13 +77,13 @@ const transcript = (c: QueryCase, nested: boolean): ReadonlyArray<TranscriptEntr
 	}
 	const ref = nested ? NestedLoops.nested(c.query.dag, input) : Reference.of(c.query.dag, input)
 	const ran = Result.try(() => {
-		const rel = ref.eval(c.query.dag.roots[0], noBindings)
+		const rel = ref.eval(c.query.dag.root, noBindings)
 		lines.push({
 			kind: "rows",
 			label: "root",
 			rows: Arr.map(rel.rows, (r) => rowIdentity(r, rel.heading))
 		})
-		for (const s of expectedStatements(ref, c.query.dag.roots[0])) {
+		for (const s of expectedStatements(ref, c.query.dag.root)) {
 			lines.push({
 				kind: "rows",
 				label: s.label,

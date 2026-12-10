@@ -21,6 +21,7 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { mapRooted } from "#compiler/ir/dag.ts"
 import { rewriteCatalog } from "#compiler/lower/shapes/catalog/rewrite.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { factsGen, labOptions, oracleCase } from "#test/support/pg/catalog/support.ts"
@@ -44,7 +45,10 @@ export const theCatalogsRewritesAgainstTheirCompositionsByTheReferenceDeliverOne
 				for (const [label, desc] of entries) {
 					const original = oracleCase(label, desc, facts)
 					const rewritten = succeeded(rewriteCatalog(original.query.dag, labOptions()), label)
-					if (agrees(original, { dag: rewritten.dag, params: [] }) === "agree") {
+					if (
+						agrees(original, { dag: mapRooted(original.query.dag, rewritten.root), params: [] }) ===
+						"agree"
+					) {
 						c.note(`judged: ${label}`)
 					}
 				}

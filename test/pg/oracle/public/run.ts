@@ -261,7 +261,7 @@ const attachmentForms = (template: OracleTemplate): ReadonlyMap<string, "fused" 
  * delivered order to the reference's.
  */
 const orderable = (template: OracleTemplate): boolean => {
-	const root = template.programs.checked.dag.roots[0]
+	const root = template.programs.checked.dag.root
 	return root.kind !== "OrderedResult" || Arr.some(root.orders, (order) => order.keys.length > 0)
 }
 

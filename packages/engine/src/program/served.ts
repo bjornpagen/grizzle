@@ -108,7 +108,7 @@ export const pageAdvice = (
  * rows share a key, a field a group lacks read as none (live/key.ts keyOf).
  */
 export const templateKey = (template: QueryTemplate): ServedKey => {
-	const root = template.programs.optimized.query.dag.roots[0]
+	const root = template.programs.optimized.query.dag.root
 	if (root.kind !== "OrderedResult") {
 		defect("a served read's root is its ordered result (check/checker.ts rootOrder)")
 	}

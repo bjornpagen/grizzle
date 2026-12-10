@@ -4,7 +4,7 @@ import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { relNode } from "#compiler/ir/dag.ts"
-import { type Cell, edgesOf, metaSpecOf, type Roots, type ValidDag } from "#compiler/ir/rel.ts"
+import { type Cell, edgesOf, metaSpecOf, type RootedDag } from "#compiler/ir/rel.ts"
 import {
 	relationalRewrites,
 	semanticSimplification
@@ -13,18 +13,20 @@ import { existencePass } from "#compiler/lower/optimize/existence/index.ts"
 import { fusePass } from "#compiler/lower/optimize/fuse/index.ts"
 import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
-import { rebuildDag } from "#test/support/dag.ts"
+import { rebuildQueryDag } from "#test/support/dag.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 
 /** Where the rewritten root sits among a DAG's roots: first, the query's own, or after it. */
 export type RootPosition = "the query's root" | "a later root"
 
 /**
- * A fresh copy of a DAG: every node rebuilt under its own label over its inputs' copies (dag.ts rebuildDag), each shared
+ * A fresh copy of a DAG: every node rebuilt under its own label over its inputs' copies (test/support/dag.ts rebuildQueryDag), each shared
  * node copied once, so the copy holds the same content in objects no pass has seen.
  */
-export const freshCopy = <R extends Roots>(dag: ValidDag<R>): ValidDag<R> =>
-	rebuildDag(dag, (node, inputs) => relNode(node.id, { ...inputs, meta: metaSpecOf(node.meta) }))
+export const freshCopy = (dag: RootedDag): RootedDag =>
+	rebuildQueryDag(dag, (node, inputs) =>
+		relNode(node.id, { ...inputs, meta: metaSpecOf(node.meta) })
+	)
 
 /** What the frame suites reach: a pass that delivered the DAG it was given, and one that changed it. */
 export type FrameFeature = "a pass delivered the settled DAG" | "a pass changed the DAG"
@@ -90,7 +92,7 @@ export const handOverSites = Object.freeze({
 	frames: { file: "packages/engine/src/lower/optimize/demand/frame.ts", name: "editorOf" },
 	reopened: { file: "packages/engine/src/lower/optimize/demand/editor.ts", name: "reopened" },
 	built: { file: "packages/engine/src/ir/dag.ts", name: "cellTable" },
-	changed: { file: "packages/engine/src/lower/optimize/demand/editor.ts", name: "finish" }
+	changed: { file: "packages/engine/src/lower/optimize/demand/frame.ts", name: "finishedQuery" }
 } satisfies Readonly<Record<string, CountedFunction>>)
 
 /** What the hand-over property reaches: a frame that reopened the editor the frame before it held, and a run that changed nothing. */

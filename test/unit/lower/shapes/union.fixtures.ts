@@ -96,7 +96,7 @@ export const optimized = (built: LogicalQuery): number => {
 				facts,
 				state,
 				sentText(costChosen)
-			).optimizedProgram(built.dag.roots[0]).roots
+			).optimizedProgram(built.dag.root).roots
 		),
 		0,
 		(n, s) => n + (s.role.kind === "attachment" ? 1 : 0) + s.fused.length

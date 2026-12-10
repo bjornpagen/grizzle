@@ -61,7 +61,10 @@ const cardOf = (cell: Cell): Card => {
 		),
 		(input) =>
 			Result.flatMap(checkQuery(checked, input.desc, checkOptions("a call key")), (query) =>
-				analyzeLogical(query.dag, queryEvidence, everyNode)
+				Result.map(
+					analyzeLogical(query.dag, queryEvidence, everyNode),
+					(a) => a.of(query.dag.root).node
+				)
 			)
 	)
 	if (!analysis.ok) {
@@ -69,7 +72,7 @@ const cardOf = (cell: Cell): Card => {
 			`the engine refuses ${cell.call}, pinned ${String(cell.pinned)}, its place ${String(cell.place)}: ${analysis.error.reason._tag}`
 		)
 	}
-	return analysis.value.dag.roots[0].meta.card
+	return analysis.value.meta.card
 }
 
 /** A cell's lines: its query, its row's id pinned by a parameter where the cell pins it, and its card the engine's. */

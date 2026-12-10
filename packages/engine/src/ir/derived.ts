@@ -14,7 +14,8 @@ import {
 	LabelSupply,
 	nodeScopes,
 	nodeShapes,
-	relNode
+	relNode,
+	mapRooted
 } from "#compiler/ir/dag.ts"
 import { builtExpr, type LiveArgs, mapArgs, type ScalarExpr, sameArgs } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
@@ -29,13 +30,11 @@ import {
 	keptRefs,
 	type LiveRefs,
 	mapNode,
-	mapRoots,
 	metaSpecOf,
 	type NodeOf,
 	type NodeSpec,
 	type RelNode,
 	type RootedDag,
-	type Roots,
 	type SpecRefs,
 	regionVarClasses,
 	unionArms,
@@ -45,8 +44,8 @@ import {
 
 /** A DAG whose derived relations read their rows where the lowering reads them, and the node standing there in the
  * place of each node of the DAG it was made from. */
-export interface ServedDag<R extends Roots> {
-	readonly dag: ValidDag<R>
+export interface ServedDag {
+	readonly dag: ValidDag
 	readonly of: (node: RelNode) => RelNode
 }
 
@@ -489,7 +488,7 @@ const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefi
  * (lower/shapes/share/sites.ts), so the relation is probed at the owner's keys wherever the lowering reads it. Each
  * owner is spliced in once, its own reads read whole: the owner is what the world's rows are the keys of.
  */
-export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows): ServedDag<R> => {
+export const servedDag = (dag: ValidDag, rows: DerivedRows): ServedDag => {
 	/** Whether the lowering reads `node`, a Base, as its definition. */
 	const replacedBase = (node: NodeOf<"Base">): boolean =>
 		node.relationKind === "derived" && !tableServes(rows, node.relation)
@@ -515,7 +514,7 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 	/** Each unit's owner spliced into the DAG's label space once, its root there. */
 	const owners = new Map<string, RelNode>()
 	const ownerRoot = (owner: Owning): RelNode =>
-		owners.getOrInsertComputed(owner.unit, () => supply.renamed(owner.dag)(owner.dag.roots[0]))
+		owners.getOrInsertComputed(owner.unit, () => supply.renamed(owner.dag)(owner.dag.root))
 	/** Whether the world restricts the relation a Base reads (WorldRows). */
 	const restricts = (relation: string): boolean =>
 		worldRestrictions(rows.world, relation).length > 0
@@ -590,7 +589,7 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 			return known
 		}
 		const definition = rows.definition(relation).dag
-		const root = supply.renamed(definition)(definition.roots[0])
+		const root = supply.renamed(definition)(definition.root)
 		spliced.set(relation, root)
 		return root
 	}
@@ -658,7 +657,7 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 			: relNode(node.id, spec)
 	})
 	return {
-		dag: assembledDag(mapRoots(dag.roots, (root) => nodes.of(root))),
+		dag: assembledDag(dag.roots.map((root) => nodes.of(root))),
 		of: (node) => nodes.of(node)
 	}
 }
@@ -667,7 +666,7 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
  * definition. */
 export const servedQuery = <Q extends LogicalQuery>(query: Q, rows: DerivedRows): Q => ({
 	...query,
-	dag: servedDag(query.dag, rows).dag
+	dag: mapRooted(query.dag, servedDag(query.dag, rows).of)
 })
 
 /** The relations a read writes: none. A read, a judge and an upkeep read every stored table their COMMIT's upkeep made

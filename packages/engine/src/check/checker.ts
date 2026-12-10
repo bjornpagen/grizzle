@@ -85,7 +85,13 @@ import {
 	readingOf,
 	statedReading
 } from "#compiler/ir/clock.ts"
-import { deliverySpine, groupHeadings, heterogeneousUnion, relNode } from "#compiler/ir/dag.ts"
+import {
+	deliverySpine,
+	groupHeadings,
+	heterogeneousUnion,
+	relNode,
+	rooted
+} from "#compiler/ir/dag.ts"
 import {
 	bareHeadField,
 	bindTerms,
@@ -1588,7 +1594,7 @@ export class Checker {
 		const root = order === undefined ? out.node : this.#orderedResult(out.node, order)
 		const completed: LogicalQuery["dag"] = unwrap(
 			completeStated(
-				this.b.build([root]),
+				rooted([root]),
 				this.b,
 				this.#stated,
 				this.#merges,
@@ -3344,14 +3350,14 @@ export class Checker {
 				? built
 				: unwrap(
 						completeStated(
-							this.b.build([built] as const),
+							rooted([built]),
 							this.b,
 							stated,
 							merges,
 							this.#importRoots,
 							this.options.session.analyses
 						)
-					).roots[0]
+					).root
 		const nodes = this.#ownNodes(built)
 		const held = new Set(nodes)
 		const standIns =

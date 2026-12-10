@@ -196,8 +196,8 @@ export const judged = (c: ProgramCase, read: QueryRead, note: (f: Feature) => vo
 		`the conservative lowering refuses a navigated read\n${printCase(c)}`
 	)
 	const shape = shapeOf(read.query)
-	const meant = expectedFrom(c, read, { dag: as.dag, root: as.dag.roots[0] }, unobserved)
-	const walked = expectedFrom(c, read, { dag: nav.dag, root: nav.dag.roots[0] }, unobserved)
+	const meant = expectedFrom(c, read, { dag: as.dag, root: as.dag.root }, unobserved)
+	const walked = expectedFrom(c, read, { dag: nav.dag, root: nav.dag.root }, unobserved)
 	if (
 		joinsAFloatThroughAnImport(c, as.dag) &&
 		Result.isSuccess(meant) &&

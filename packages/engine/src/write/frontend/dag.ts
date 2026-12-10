@@ -101,7 +101,7 @@ export class QueryMerger {
 			}
 			appendAll(queue, inputsOf(node))
 		}
-		return merged.node(query.dag.roots[0])
+		return merged.node(query.dag.root)
 	}
 
 	get dag(): LabelledDag {
@@ -224,7 +224,7 @@ export class GlueBuilder {
 	}
 
 	/** The DAG rooted at `roots`, every node of which the one constructor built (ir/dag.ts assembledDag). */
-	build<R extends Roots>(roots: R): ValidDag<R> {
+	build(roots: Roots): ValidDag {
 		return assembledDag(roots)
 	}
 }

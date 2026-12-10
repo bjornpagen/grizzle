@@ -464,7 +464,7 @@ export const worldSound = (
 						functions: noFunctions,
 						observer: unobserved
 					}),
-					ir.dag.roots[0]
+					ir.dag.root
 				),
 				(statement) => statement.role === "main"
 			).pipe(Option.getOrUndefined)

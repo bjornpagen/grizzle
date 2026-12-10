@@ -63,7 +63,7 @@ export const headLiteralTypingTypesAHeadLiteralByTheFieldItWritesItsUnionsTermTy
 					return
 				}
 				const dag = succeeded(result, "the union the rule types is checked").dag
-				const root = dag.roots[0]
+				const root = dag.root
 				Option.match(
 					Arr.findFirst(root.heading, (col) => col.name === "c"),
 					{

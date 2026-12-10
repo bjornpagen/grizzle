@@ -20,7 +20,6 @@ import {
 	keptRefs,
 	mapNode,
 	type RelNode,
-	type Roots,
 	regionVarClasses,
 	unionArms,
 	type ValidDag,
@@ -1060,10 +1059,10 @@ export const propagatePass = traversalPass({ name: "propagate", step: propagate(
  * label kept, `dag` itself where it edits nothing. A write's compile records no rewrite's certificate, and a cycle an
  * edit made is the refusal its finish throws, as every step of a write's compile throws one.
  */
-export const propagatedWrite = <R extends Roots>(
-	dag: ValidDag<R>,
+export const propagatedWrite = (
+	dag: ValidDag,
 	producers: Producers
-): { readonly dag: ValidDag<R>; readonly node: (node: RelNode) => RelNode } => {
+): { readonly dag: ValidDag; readonly node: (node: RelNode) => RelNode } => {
 	const editor = new DagEditor(dag)
 	propagate(producers)({ editor, cells: editor.cellState(), certify: () => undefined })
 	if (editor.version === 0) {

@@ -900,7 +900,7 @@ export const ruleViolation = (
 			}
 			/** As its writer's readers lower it, each over the rows a COMMIT leaves: a stored relation's table, current. */
 			const served = servedQuery(admitted, checked.rows(noneWritten))
-			return Result.ok({ dag: served.dag, root: served.dag.roots[0] })
+			return Result.ok({ dag: served.dag, root: served.dag.root })
 		}
 	)
 

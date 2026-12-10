@@ -3,7 +3,7 @@ import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from 
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder, type ReservedNode } from "#compiler/ir/builder.ts"
-import { groupHeadings } from "#compiler/ir/dag.ts"
+import { groupHeadings, rooted } from "#compiler/ir/dag.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import {
 	OpId,
@@ -688,7 +688,7 @@ export class Q {
 			this.#params.values(),
 			Order.mapInput(Order.String, (p: { readonly name: string }) => p.name)
 		)
-		return { dag: this.b.build(Arr.of(root)), params }
+		return { dag: rooted([root]), params }
 	}
 }
 

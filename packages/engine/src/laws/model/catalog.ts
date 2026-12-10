@@ -74,7 +74,7 @@ const derivedEvidence = (
 		}))
 	),
 	containments: checked.derived.flatMap((a) =>
-		viewContainments(checked.containments, a.name, a.query.dag.roots[0]).flatMap(
+		viewContainments(checked.containments, a.name, a.query.dag.root).flatMap(
 			(c): ReadonlyArray<ExistenceConstraint> => {
 				const hops = c.through.map((h) =>
 					existence.filter((e) => e.from.relation === h.relation && e.to.relation === h.target)

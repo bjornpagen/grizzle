@@ -42,6 +42,7 @@ import {
 	type Occurrence,
 	type RelNode,
 	unchosen,
+	type RootedDag,
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -111,7 +112,7 @@ import {
 } from "#test/support/oracle/public/program.ts"
 import { termDesc } from "#test/support/oracle/public/terms.ts"
 
-import { groupHeadings } from "#compiler/ir/dag.ts"
+import { groupHeadings, rooted } from "#compiler/ir/dag.ts"
 import { noClosedRelations, noParams } from "#compiler/scalar/compute/typing.ts"
 import {
 	type ExpectedStatement,
@@ -1309,9 +1310,9 @@ class Translation {
 const completedOf = (
 	t: Translation,
 	node: RelNode
-): { readonly dag: ValidDag; readonly root: RelNode } => {
+): { readonly dag: RootedDag; readonly root: RelNode } => {
 	const completed = completeStated(
-		t.b.build([node]),
+		rooted([node]),
 		t.b,
 		new Map(),
 		t.merges,
@@ -1321,7 +1322,7 @@ const completedOf = (
 	if (!completed.ok) {
 		throw new Error(`the program's meaning does not complete: ${completed.error.message}`)
 	}
-	return { dag: completed.value, root: defined(completed.value.roots[0], "the completed root") }
+	return { dag: completed.value, root: completed.value.root }
 }
 
 const meaningOf = (

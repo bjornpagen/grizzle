@@ -578,7 +578,7 @@ export const referenceOf = (
 			n.kind === "Base" ? [[n.relation, n.heading] as const] : []
 		)
 	)
-	const root = checked.dag.roots[0]
+	const root = checked.dag.root
 	return Result.try({
 		try: () =>
 			Reference.of(checked.dag, {

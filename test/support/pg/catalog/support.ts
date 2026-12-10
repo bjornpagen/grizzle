@@ -258,7 +258,7 @@ export const catalogLowering = (
 									evaluatedAsItStands,
 									carriesNothing
 								)
-							).program(rewritten.dag.roots[0])
+							).program(rewritten.root(query.dag.root))
 						),
 						sentConservative
 					)

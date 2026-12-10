@@ -4,6 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Certificate } from "#compiler/ir/certificate.ts"
+import { rooted, mapRooted } from "#compiler/ir/dag.ts"
 import type { Certified, PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -290,7 +291,7 @@ export const sharedDags: Gen<LogicalQuery> = (s) => {
 	}
 	const last = defined(built.at(-1), "the last node")
 	const roots = s.draw(int(0, 1)) === 1 && built.length > 1 ? [last, pick()] : [last]
-	return { dag: q.b.build(nonEmptyList(roots, "the roots")), params: [] }
+	return { dag: rooted(nonEmptyList(roots, "the roots")), params: [] }
 }
 
 /** Which wake a gadget (wakeGadget) needs to fire as a scan of every cell does. */
@@ -336,7 +337,7 @@ export const wakeGadget = (wake: Wake): LogicalQuery => {
 			const first = q.region([of(q.filter(j, holds()))])
 			const second = q.region([of(j), of(q.filter(leaf(), holds()))])
 			return {
-				dag: q.b.build(nonEmptyList([q.union([first, second], [])], "the roots")),
+				dag: rooted(nonEmptyList([q.union([first, second], [])], "the roots")),
 				params: []
 			}
 		}
@@ -344,7 +345,7 @@ export const wakeGadget = (wake: Wake): LogicalQuery => {
 			const first = q.region([of(leaf())])
 			const second = q.filter(leaf(), holds())
 			return {
-				dag: q.b.build(nonEmptyList([q.union([first, second], [])], "the roots")),
+				dag: rooted(nonEmptyList([q.union([first, second], [])], "the roots")),
 				params: []
 			}
 		}
@@ -359,7 +360,7 @@ export const wakeGadget = (wake: Wake): LogicalQuery => {
 			)
 			const second = q.filter(leaf(), holds())
 			return {
-				dag: q.b.build(nonEmptyList([q.union([first, second], [])], "the roots")),
+				dag: rooted(nonEmptyList([q.union([first, second], [])], "the roots")),
 				params: []
 			}
 		}
@@ -389,7 +390,7 @@ export const foldChain = (regions: number, filters: number): LogicalQuery => {
 	for (let i = 0; i < filters; i++) {
 		at = q.filter(at, q.lit({ kind: "bool", value: true }, T.bool))
 	}
-	return { dag: q.b.build(nonEmptyList([at], "the roots")), params: [] }
+	return { dag: rooted(nonEmptyList([at], "the roots")), params: [] }
 }
 
 /**
@@ -443,7 +444,10 @@ export const scanned = (
 		assert.ok(editor.version > 0, "a firing edits")
 	}
 	return {
-		value: editor.version === 0 ? query : { ...query, dag: editor.finish() },
+		value:
+			editor.version === 0
+				? query
+				: { ...query, dag: mapRooted(query.dag, editor.finished().root) },
 		certificates
 	}
 }

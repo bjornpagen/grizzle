@@ -108,8 +108,8 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 					"the scan analyzes"
 				)
 				const root = {
-					node: analysis.of(query.dag.roots[0]).node,
-					props: defined(analysis.props.get(query.dag.roots[0]), "the scan's properties, kept")
+					node: analysis.of(query.dag.root).node,
+					props: defined(analysis.props.get(query.dag.root), "the scan's properties, kept")
 				}
 				assert.deepEqual(
 					statedKeys(root.props.keys),
@@ -181,9 +181,9 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 					"the view's scan analyzes"
 				)
 				const viewRoot = {
-					node: viewAnalysis.of(overView.dag.roots[0]).node,
+					node: viewAnalysis.of(overView.dag.root).node,
 					props: defined(
-						viewAnalysis.props.get(overView.dag.roots[0]),
+						viewAnalysis.props.get(overView.dag.root),
 						"the view scan's properties, kept"
 					)
 				}

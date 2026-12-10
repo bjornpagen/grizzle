@@ -28,7 +28,7 @@ import type {
 	ProgramAccess,
 	WorkloadAccess
 } from "#compiler/ir/products.ts"
-import type { RelNode, Rooted, RootedDag } from "#compiler/ir/rel.ts"
+import type { RelNode, RootedDag } from "#compiler/ir/rel.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import {
 	analyzeLogical,
@@ -465,7 +465,7 @@ const workloadReads = (
  * (logical/annotate.ts), and its parameters.
  */
 const rowsIr = (analyzed: AnalyzedQuery): ProgramIr => ({
-	roots: [withLogicalMeta(analyzed.dag, analyzed.analysis, (node) => node, new Set()).roots[0]],
+	roots: [withLogicalMeta(analyzed.dag, analyzed.analysis, (node) => node, new Set()).root],
 	params: analyzed.params
 })
 
@@ -474,7 +474,7 @@ export interface AnalyzedQuery {
 	/** The query as its lowering reads it (ir/derived.ts servedQuery), checked, before its normal forms. */
 	readonly served: AdmittedQuery
 	readonly dag: RootedDag
-	readonly analysis: LogicalAnalysis<Rooted>
+	readonly analysis: LogicalAnalysis
 	/** What its footprint reads of each node's logical properties (logical/routes.ts RouteFacts), the rest dropped. */
 	readonly facts: ReadonlyMap<RelNode, RouteFacts>
 	readonly params: ReadonlyArray<ParamDecl>

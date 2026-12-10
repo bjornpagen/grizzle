@@ -3,7 +3,13 @@ import { Array as Arr } from "effect"
 import { catchRefusal, presentationTag, Refusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ExprId, NodeId } from "#compiler/core/ids.ts"
-import { assembledDag, edgeValues, normalizeWithin, topoOrder } from "#compiler/ir/dag.ts"
+import {
+	assembledDag,
+	edgeValues,
+	mapRooted,
+	normalizeWithin,
+	topoOrder
+} from "#compiler/ir/dag.ts"
 import {
 	exprClosure,
 	exprPresentation,
@@ -22,11 +28,10 @@ import {
 	keptRefs,
 	type LiveRefs,
 	mapNode,
-	mapRoots,
 	type NodeOver,
 	type RelDag,
 	type RelNode,
-	type Roots,
+	type RootedDag,
 	type TableNode,
 	type TableRefs,
 	type ValidDag,
@@ -35,21 +40,32 @@ import {
 import * as S from "#compiler/ir/shape.ts"
 
 /**
- * The DAG with every node rebuilt by `step`, inputs first: `step` reads the node and its reading with each input
- * replaced by that input's rebuilt node (ir/dag.ts edgeValues), and returns the node standing in its place, under its
- * label (a re-annotation of its logical metadata, a completion of its orders, through relNode). A step that changes
- * nothing returns the node itself, so an unchanged part of the DAG stays the same objects.
+ * Every node rebuilt by `step`, inputs first: `step` reads the node and its reading with each input replaced by that
+ * input's rebuilt node (ir/dag.ts edgeValues), and returns the node standing in its place, under its label (a
+ * re-annotation of its logical metadata, a completion of its orders, through relNode). A step that changes nothing
+ * returns the node itself, so an unchanged part of the DAG stays the same objects.
  */
-export const rebuildDag = <R extends Roots>(
-	dag: ValidDag<R>,
+const rebuilt = (
 	step: (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>) => RelNode
-): ValidDag<R> => {
-	const rebuilt = new Fold<RelNode, RelNode>(function* (node) {
+): ((node: RelNode) => RelNode) => {
+	const fold = new Fold<RelNode, RelNode>(function* (node) {
 		const inputs = yield* edgeValues<RelNode>(node)
 		return step(node, inputs)
 	})
-	return assembledDag(mapRoots(dag.roots, (root) => rebuilt.of(root)))
+	return (node) => fold.of(node)
 }
+
+/** The DAG with every node rebuilt by `step` (rebuilt). */
+export const rebuildDag = (
+	dag: ValidDag,
+	step: (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>) => RelNode
+): ValidDag => assembledDag(Arr.map(dag.roots, rebuilt(step)))
+
+/** A query's DAG with every node rebuilt by `step` (rebuilt), its root first. */
+export const rebuildQueryDag = (
+	dag: RootedDag,
+	step: (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>) => RelNode
+): RootedDag => mapRooted(dag, rebuilt(step))
 
 /** An expression's outside form: its arguments by label. */
 const tableExprOf = (e: ScalarExpr): TableExpr => {

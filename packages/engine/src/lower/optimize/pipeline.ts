@@ -306,7 +306,7 @@ const pageWindow = (
 	ctx: PassContext,
 	subject: OptimizedSubject
 ): Certified<PageWindow> => {
-	const root = query.dag.roots[0]
+	const root = query.dag.root
 	if (subject.kind !== "page" || root.kind !== "OrderedResult") {
 		return { value: asItStands, certificates: [] }
 	}
@@ -452,7 +452,7 @@ const optimizedLowering = <T extends StatementText>(
 	const ctx = makePassContext({ evidenceContext: options.context, catalog: options.catalog })
 	return Result.flatMap(planned(input, ctx, options), (p) =>
 		Result.map(
-			catchRefusal(() => delivery(p, options, text).optimizedProgram(p.query.dag.roots[0])),
+			catchRefusal(() => delivery(p, options, text).optimizedProgram(p.query.dag.root)),
 			(delivered) => ({
 				...delivered,
 				query: p.query,

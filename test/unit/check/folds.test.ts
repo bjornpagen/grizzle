@@ -84,7 +84,7 @@ export const aFoldReadsEachFactItMatchesOnceByAKeyIsRefusedExactlyWhereAMatchBin
 				if (c.fn === "sum" && equalValuesTwice(c, b)) {
 					k.note("equal values summed twice")
 				}
-				const root = checked.value.dag.roots[0]
+				const root = checked.value.dag.root
 				assert.deepEqual(
 					referenceAnswer(root, checked.value.dag, c, b),
 					hostAnswer(c, b),

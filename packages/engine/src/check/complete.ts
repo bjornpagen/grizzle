@@ -4,7 +4,7 @@ import { completedOrders, orderReads, type StatedOrder } from "#compiler/check/o
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
 import { relNode, topoOrder } from "#compiler/ir/dag.ts"
-import { metaSpecOf, type RelNode, type Roots, type ValidDag } from "#compiler/ir/rel.ts"
+import { metaSpecOf, type RelNode, type RootedDag } from "#compiler/ir/rel.ts"
 import {
 	analyzeLogical,
 	keptNodes,
@@ -34,14 +34,14 @@ import {
  * analyses under it, which a completion reads the shared closed imports' annotations from), or the first stated order
  * that has no correct completion.
  */
-export const completeStated = <R extends Roots>(
-	dag: ValidDag<R>,
+export const completeStated = (
+	dag: RootedDag,
 	b: DagBuilder,
 	orders: ReadonlyMap<RelNode, StatedOrder>,
 	merges: ReadonlyMap<RelNode, StatedMerge>,
 	kept: ReadonlySet<RelNode>,
 	evidence: LogicalEnv | SharedAnalyses
-): Result.Result<ValidDag<R>, CompileError> => {
+): Result.Result<RootedDag, CompileError> => {
 	if (orders.size === 0 && merges.size === 0) {
 		return Result.ok(dag)
 	}

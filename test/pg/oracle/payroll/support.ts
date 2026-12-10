@@ -190,7 +190,7 @@ const runProgram = (
 			checked.dag,
 			conservativeRun,
 			"conservative",
-			ordered(checked.dag.roots[0]),
+			ordered(checked.dag.root),
 			program.codes
 		)
 		const run = yield* executeSent(
@@ -204,7 +204,7 @@ const runProgram = (
 			optimized.query.dag,
 			run,
 			"optimized",
-			ordered(optimized.query.dag.roots[0]),
+			ordered(optimized.query.dag.root),
 			program.codes
 		)
 		return {

@@ -377,7 +377,7 @@ export const answerOf = (c: RowsCase, member: InferredQuery): ReadonlyArray<stri
 		functions: noFunctions,
 		observer: unobserved
 	})
-	const answer = reference.eval(ir.dag.roots[0], noBindings)
+	const answer = reference.eval(ir.dag.root, noBindings)
 	return Arr.sort(
 		Arr.map(answer.rows, (row) => Arr.join(Arr.map(row, String), ",")),
 		Order.String

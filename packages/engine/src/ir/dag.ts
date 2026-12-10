@@ -85,7 +85,6 @@ import {
 	keptRowsOf,
 	type LiveRefs,
 	mapNode,
-	mapRoots,
 	metaSpecOf,
 	type NodeMeta,
 	type NodeOf,
@@ -193,19 +192,33 @@ export const relNode = (id: NodeId, spec: NodeSpec): RelNode => {
 }
 
 /** The one mint of ValidDag, which only the constructions below reach. */
-const valid = <R extends Roots>(dag: RelDag<R>): ValidDag<R> =>
-	nominal<RelDag<R>, ValidDag<R>>()(dag)
+const valid = (dag: RelDag): ValidDag => nominal<RelDag, ValidDag>()(dag)
 
 /**
  * The DAG of `roots`, each a node the one constructor built (relNode) under a label its construction minted once: a
  * builder's (DagBuilder.build) or an editor's. Its nodes need no further assembly: their structural fields are final
  * when they are built.
  */
-export const assembledDag = <R extends Roots>(roots: R): ValidDag<R> =>
-	valid(freeze({ roots: freeze(roots) }))
+export const assembledDag = (roots: Roots): ValidDag => valid(freeze({ roots: freeze(roots) }))
 
-/** A valid DAG read from other roots, each a node of it: a write's read-back, a query's root moved first. */
-export const rooted = (roots: Rooted): RootedDag => assembledDag(roots)
+/**
+ * The one mint of RootedDag: a valid DAG read from other roots, each a node of it (a write's read-back, a query's root
+ * moved first), its root the first of them.
+ */
+export const rooted = (roots: Rooted): RootedDag =>
+	nominal<RelDag & { readonly root: RelNode }, RootedDag>()(
+		freeze({ roots: freeze(roots), root: roots[0] })
+	)
+
+/**
+ * A rooted DAG transformed (a renaming, a rewrite moving a root, an analysis restating its nodes): its root and each
+ * other root mapped by `f`, one for one, so the root stays first; the DAG itself where `f` moves none of them, so a
+ * reader keyed by the DAG reads it as it did.
+ */
+export const mapRooted = (dag: RootedDag, f: (root: RelNode) => RelNode): RootedDag => {
+	const roots = mapNonEmpty([dag.root, ...dag.roots.slice(1)], (root) => f(root))
+	return sameOrder(roots, dag.roots) ? dag : rooted(roots)
+}
 
 type AllocatedKind = keyof typeof allocatedKinds
 
@@ -217,11 +230,11 @@ export type LabelTops = Readonly<Record<AllocatedKind, number>>
  * labels the extension past the tops and reads none of its labels. A merge answers one (mergeDags), the empty DAG is
  * one, and so is the DAG of a theory's laws (LabelSupply.dag), which starts from its builder's DAG's labels, read once.
  */
-export type LabelledDag<R extends Roots = Roots> = ValidDag<R> & { readonly tops: LabelTops }
+export type LabelledDag = ValidDag & { readonly tops: LabelTops }
 
 /** The one mint of LabelledDag: `roots`, each a node a construction built, with the tops of the labels they reach. */
-const labelledDag = <R extends Roots>(roots: R, tops: LabelTops): LabelledDag<R> =>
-	nominal<RelDag<R> & { readonly tops: LabelTops }, LabelledDag<R>>()(
+const labelledDag = (roots: Roots, tops: LabelTops): LabelledDag =>
+	nominal<RelDag & { readonly tops: LabelTops }, LabelledDag>()(
 		freeze({ roots: freeze(roots), tops: freeze(tops) })
 	)
 
@@ -663,8 +676,8 @@ export interface FoldedCell {
 }
 
 /** What an editor's cells hold now: the DAG, and the node each cell stands as in it. */
-export interface FinishedCells<R extends Roots> {
-	readonly dag: ValidDag<R>
+export interface FinishedCells {
+	readonly dag: ValidDag
 	/** Each cell this finish folded, what it folded it into: the next finish's `previous` (finishCells). */
 	readonly folded: ReadonlyMap<Cell, FoldedCell>
 	/**
@@ -672,6 +685,11 @@ export interface FinishedCells<R extends Roots> {
 	 * inputs no rewrite left in a cycle.
 	 */
 	readonly node: (cell: Cell) => RelNode
+	/**
+	 * The node a root of the DAG the editor started from stands as in `dag`, its cell's: what a rooted DAG's
+	 * transformation maps its roots by (mapRooted).
+	 */
+	readonly root: (root: RelNode) => RelNode
 }
 
 /**
@@ -687,11 +705,11 @@ export interface FinishedCells<R extends Roots> {
  * and the cells above them alone, and a reader keyed by node (an analysis's fold) reads every other node of the new DAG
  * as it read it in the old.
  */
-export const finishCells = <R extends Roots>(
-	roots: R,
+export const finishCells = (
+	roots: Roots,
 	cellOf: (root: RelNode) => Cell,
 	previous: ReadonlyMap<Cell, FoldedCell>
-): Result.Result<FinishedCells<R>, CompileError> => {
+): Result.Result<FinishedCells, CompileError> => {
 	const cycle = cellCycle(roots.map((root) => cellOf(root)))
 	if (cycle !== undefined) {
 		return Result.err(
@@ -710,8 +728,9 @@ export const finishCells = <R extends Roots>(
 		folded.set(cell, { current, node })
 		return node
 	})
-	const dag = assembledDag(mapRoots(roots, (root) => built.of(cellOf(root))))
-	return Result.ok({ dag, folded, node: (cell) => built.of(cell) })
+	const root = (at: RelNode): RelNode => built.of(cellOf(at))
+	const dag = assembledDag(roots.map(root))
+	return Result.ok({ dag, folded, node: (cell) => built.of(cell), root })
 }
 
 /** The highest numeric suffix of each allocated kind among a DAG's labels, so fresh labels can follow it. */
@@ -936,7 +955,7 @@ export class LabelSupply {
 	}
 
 	/** The DAG of `roots`, the builder's DAG's nodes and the Forbid nodes forbid gave, with the labels' tops. */
-	dag<R extends Roots>(roots: R): LabelledDag<R> {
+	dag(roots: Roots): LabelledDag {
 		return labelledDag(roots, { ...this.#tops })
 	}
 }

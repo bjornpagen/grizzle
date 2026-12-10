@@ -186,7 +186,7 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 		),
 		"the checker admits the check over every row"
 	)
-	const root = defined(checked.dag.roots[0], "the check's root")
+	const root = defined(checked.dag.root, "the check's root")
 	assert.equal(
 		namesOf(root.heading),
 		namesOf(forbid.violation.heading),

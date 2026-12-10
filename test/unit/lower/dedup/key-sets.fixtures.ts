@@ -106,7 +106,7 @@ const pageVariants: Arr.NonEmptyReadonlyArray<PageVariant> = ["first", "last", "
  * relation, an ordered result's input; for a heading group, the heterogeneous union its rows are a group of.
  */
 const rowsOrigin = (dag: RootedDag, role: RowsRole): RelNode => {
-	const root = dag.roots[0]
+	const root = dag.root
 	const rows = root.kind === "OrderedResult" ? root.input : root
 	if (role.kind === "main") {
 		return rows
@@ -217,7 +217,7 @@ const optimizedOf = (
 
 /** The case's query ordered by its root's heading, ascending, or none where a column of it has no admitted order. */
 const orderedQuery = (c: QueryCase): LogicalQuery | undefined => {
-	const top = c.query.dag.roots[0]
+	const top = c.query.dag.root
 	if (
 		!Arr.every(
 			top.heading,

@@ -176,7 +176,7 @@ interface OrderedQuery {
  * as the checker completes an orderBy; undefined when a column has no admitted order.
  */
 export const orderedQuery = (o: OrderedCase): OrderedQuery | undefined => {
-	const top = o.c.query.dag.roots[0]
+	const top = o.c.query.dag.root
 	if (
 		Arr.some(
 			top.heading,

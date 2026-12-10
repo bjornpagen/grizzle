@@ -7,11 +7,11 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
 import { builtExpr, type ScalarExpr } from "#compiler/ir/expr.ts"
-import type { RelDag, Roots, ValidDag } from "#compiler/ir/rel.ts"
+import type { RelDag, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import { analyzeLogical, everyNode, queryEvidence } from "#compiler/logical/annotate.ts"
 import { conjuncts, type Fixed, type NamedValue } from "#compiler/logical/props.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
-import { rebuildDag } from "#test/support/dag.ts"
+import { rebuildQueryDag } from "#test/support/dag.ts"
 import { Ir } from "#test/support/fixtures/ir/build.ts"
 import { workModel } from "#test/support/fixtures/ir/work.ts"
 import { andOp } from "#test/support/oracle/gen/ops.ts"
@@ -34,8 +34,8 @@ const reversedAnd = (e: ScalarExpr): ScalarExpr => {
 }
 
 /** The DAG with every filter's conjuncts in the other order, every node above one rebuilt under its own label. */
-export const reversedConjuncts = <R extends Roots>(dag: ValidDag<R>): ValidDag<R> =>
-	rebuildDag(dag, (node, inputs) => {
+export const reversedConjuncts = (dag: RootedDag): RootedDag =>
+	rebuildQueryDag(dag, (node, inputs) => {
 		if (inputs.kind === "Filter") {
 			return relNode(node.id, { ...inputs, pred: reversedAnd(inputs.pred) })
 		}
@@ -82,8 +82,8 @@ const twinOf = (c: ScalarExpr, input: NodeId): ReadonlyArray<ScalarExpr> => {
  * The DAG with every filter's equality of a column to a value fixed per evaluation doubled by its twin (twinOf), the
  * filter's predicate the conjunction of its own and the twins, so each such column is fixed to two values.
  */
-export const twiceFixed = <R extends Roots>(dag: ValidDag<R>): ValidDag<R> =>
-	rebuildDag(dag, (node, inputs) => {
+export const twiceFixed = (dag: RootedDag): RootedDag =>
+	rebuildQueryDag(dag, (node, inputs) => {
 		const twins =
 			inputs.kind === "Filter"
 				? Arr.flatMap(conjuncts(inputs.pred), (c) => twinOf(c, inputs.input.id))
@@ -149,7 +149,7 @@ const physicalClaims = (dag: RelDag, env: PhysicalEnv): ReadonlyArray<string> =>
 }
 
 /** What the logical analysis claims of each node: its keys, its cardinality and its fixed columns' names. */
-const logicalClaims = <R extends Roots>(dag: ValidDag<R>): ReadonlyArray<string> => {
+const logicalClaims = (dag: ValidDag): ReadonlyArray<string> => {
 	const analysis = analyzeLogical(dag, queryEvidence, everyNode)
 	if (!analysis.ok) {
 		return [`logical refusal: ${analysis.error.message}`]
@@ -163,10 +163,7 @@ const logicalClaims = <R extends Roots>(dag: ValidDag<R>): ReadonlyArray<string>
 }
 
 /** Every claim both analyses make of the DAG's nodes, in label order. */
-export const claimsOf = <R extends Roots>(
-	dag: ValidDag<R>,
-	env: PhysicalEnv
-): ReadonlyArray<string> =>
+export const claimsOf = (dag: ValidDag, env: PhysicalEnv): ReadonlyArray<string> =>
 	Arr.sort([...physicalClaims(dag, env), ...logicalClaims(dag)], Order.String)
 
 /** Whether a node of the DAG holds a column the physical analysis fixes to two values. */

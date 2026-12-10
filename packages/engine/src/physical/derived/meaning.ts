@@ -36,7 +36,7 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 			const pruned = unwrap(
 				lastPrune(
 					{
-						query: { dag: rooted([served.dag.roots[0]]), params: [] },
+						query: { dag: rooted([served.dag.root]), params: [] },
 						held: "none",
 						certificates: []
 					},

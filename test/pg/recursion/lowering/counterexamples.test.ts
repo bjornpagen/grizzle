@@ -96,7 +96,7 @@ export const diamondKillsTheOptimizedFeedbackUnionAll = oracleProperty(
 					})
 				}
 				const counted = sites(c)
-				const recursions = reachableRecursions(c.query.dag.roots[0])
+				const recursions = reachableRecursions(c.query.dag.root)
 				if (!formsHold(recursions, counted.recursive)) {
 					return yield* new NotKilled({
 						message: `${recursions} reachable recursions, a WITH RECURSIVE shown: ${counted.recursive}`

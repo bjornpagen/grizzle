@@ -98,7 +98,7 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 						context: "snapshot",
 						catalog
 					})
-					const root = query.dag.roots[0]
+					const root = query.dag.root
 					if (root.kind === "Attach") {
 						n.note("attached root")
 					} else if (root.kind === "Union" && root.groups.length > 1) {

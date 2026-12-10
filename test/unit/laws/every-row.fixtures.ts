@@ -123,7 +123,7 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 				session: CheckSession.own()
 			})
 		)
-		const root = defined(checked.dag.roots[0], "the probe's root")
+		const root = defined(checked.dag.root, "the probe's root")
 		return {
 			heading: Arr.join(
 				Arr.sort(

@@ -17,7 +17,7 @@ import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { noClock } from "#compiler/ir/clock.ts"
-import { assembledDag } from "#compiler/ir/dag.ts"
+import { rooted } from "#compiler/ir/dag.ts"
 import type { InferredQuery, ReadBackDesc, WriteOp } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 
@@ -40,7 +40,7 @@ const admitted = nominal<LogicalQuery, AdmittedQuery>()
 
 /** `query`, admitted, or refused at `loc` as UnsupportedOperation. */
 const admit = (query: LogicalQuery, loc: SourceLoc): AdmittedQuery => {
-	const overSearch = pipelinedOverSearch(query.dag.roots[0])
+	const overSearch = pipelinedOverSearch(query.dag.root)
 	if (overSearch !== undefined) {
 		refuseApproximate(loc, overSearch)
 	}
@@ -154,7 +154,7 @@ export const checkClosedImport = (
 		catchRefusal(() => {
 			const loc = SourceLoc(label, [])
 			const node = Checker.closedImport(base, options, resolveImport(q, session), loc)
-			return admit({ dag: assembledDag([node]), params: [] }, loc)
+			return admit({ dag: rooted([node]), params: [] }, loc)
 		})
 	)
 }

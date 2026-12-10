@@ -11,7 +11,7 @@ import {
 } from "#compiler/check/allen.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
+import { topoOrder, mapRooted } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { RelDag, RootedDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -169,5 +169,5 @@ const normalizedDag = (dag: RootedDag): Result.Result<RootedDag, CompileError> =
 				editor.set(cell, { ...node, pred })
 			}
 		}
-		return editor.version === 0 ? dag : editor.finish()
+		return editor.version === 0 ? dag : mapRooted(dag, editor.finished().root)
 	})

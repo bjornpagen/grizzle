@@ -26,7 +26,8 @@ import {
 	analyzeLogical,
 	keptNodes,
 	type LogicalEnv,
-	SharedAnalyses
+	SharedAnalyses,
+	analyzedRooted
 } from "#compiler/logical/annotate.ts"
 import type { ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import {
@@ -355,7 +356,10 @@ export const compileQuery = (
 	 * The checked query with each attachment judged as the template's analysis judges it (rel.ts Attach judged): what
 	 * the lowering takes, so every Attach node of its program carries the delivered type the reader delivers.
 	 */
-	const judged: AdmittedQuery = { ...checked, dag: analyzed.value.judged }
+	const judged: AdmittedQuery = {
+		...checked,
+		dag: analyzedRooted(checked.dag, analyzed.value, "judged")
+	}
 	/**
 	 * The judged query as the lowering reads it (ir/derived.ts servedQuery), which its optimized artifact, its pages
 	 * (lower/shapes/page/compile.ts) and its conservative artifact lower: a snapshot read reads each stored derived
@@ -404,14 +408,14 @@ export const compileQuery = (
 		context,
 		optimized: [run.value.statement.spec],
 		certificates: optimized.certificates,
-		heading: checked.dag.roots[0].heading,
+		heading: checked.dag.root.heading,
 		params: callerParams(checked.params),
 		clocked: clockedParams(checked.params),
 		delivery: optimized.delivery,
 		reading: reading.value,
 		programs: { optimized, checked: served },
 		run: run.value,
-		analyzed: analyzed.value.dag
+		analyzed: analyzedRooted(checked.dag, analyzed.value, "node")
 	}
 	return Result.ok(template)
 }

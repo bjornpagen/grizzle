@@ -68,7 +68,7 @@ const keyHolds = (
 	}
 	const { template } = form.compiled
 	const { query } = template.programs.optimized
-	const root = query.dag.roots[0]
+	const root = query.dag.root
 	assert.ok(
 		root.kind === "OrderedResult",
 		`${member.name}: a served read's root is its ordered result\n${printed()}`

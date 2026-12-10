@@ -370,7 +370,7 @@ const loweredDefinition = (
 		)
 	}
 	const main = parts.delivered
-	const expected = query.dag.roots[0].heading.map((c) => c.name)
+	const expected = query.dag.root.heading.map((c) => c.name)
 	if (
 		main.heading.length !== expected.length ||
 		main.heading.some((c, i) => c.name !== expected[i])

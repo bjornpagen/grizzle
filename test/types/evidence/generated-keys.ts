@@ -124,7 +124,7 @@ const cardOf = (cell: Cell): Card => {
 			`the engine refuses Ref binding ${cell.binds} pinned on ${jsonText(cell.pinned)}`
 		)
 	}
-	return template.value.analyzed.roots[0].meta.card
+	return template.value.analyzed.root.meta.card
 }
 
 /** A cell's lines: its query, pinned by its parameters, and its card the engine's. */

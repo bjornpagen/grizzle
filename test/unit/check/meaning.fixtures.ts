@@ -219,12 +219,7 @@ export const judged = (
 	}
 	const shape = shapeOf(read.query)
 	const meant = expectedQuery(c, read, observer)
-	const fromChecked = expectedFrom(
-		c,
-		read,
-		{ dag: checked.dag, root: checked.dag.roots[0] },
-		observer
-	)
+	const fromChecked = expectedFrom(c, read, { dag: checked.dag, root: checked.dag.root }, observer)
 	if (negationDecides(c, read, meant)) {
 		note("a negation deciding part of the answer")
 	}
@@ -268,7 +263,7 @@ export const judgedMixed = (
 	const fromChecked = expectedMixedFrom(
 		c,
 		read.root,
-		{ dag: checked.dag, root: checked.dag.roots[0] },
+		{ dag: checked.dag, root: checked.dag.root },
 		observer
 	)
 	for (const [g, shape] of mixedShapes(read.root).entries()) {

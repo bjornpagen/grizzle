@@ -292,7 +292,7 @@ export const drawnCalls = (volatility: FunctionVolatility, twice: boolean) => {
 			[]
 		)
 	)
-	return { dag: built.dag, root: built.dag.roots[0], roots, calls: [...new Set(reads)] }
+	return { dag: built.dag, root: built.dag.root, roots, calls: [...new Set(reads)] }
 }
 
 /** A function's volatility, and whether its rows are read by two calls or by one call twice. */

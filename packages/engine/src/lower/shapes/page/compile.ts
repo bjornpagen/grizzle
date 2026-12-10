@@ -1044,7 +1044,7 @@ const pagedGroupsOrder = (union: NodeOf<"Union">, orders: GroupOrders): Complete
 export const completedPage = (
 	input: Pick<PageCompileInput, "checked" | "names"> & { readonly stated: StatedOrder }
 ): Result.Result<CompletedPage, CompileError> => {
-	const root = input.checked.dag.roots[0]
+	const root = input.checked.dag.root
 	if (root.kind !== "OrderedResult") {
 		return Result.err(
 			malformedBy(SourceLoc("page compiler", []), { kind: "lowering", fault: { kind: "pageRoot" } })
@@ -1133,7 +1133,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 	catchRefusal(() => {
 		const at = "page compiler"
 		const { root: checkedRoot, shape: conservativeShape, order } = input.completed
-		const optimizedRoot = input.optimized.query.dag.roots[0]
+		const optimizedRoot = input.optimized.query.dag.root
 		if (optimizedRoot.kind !== "OrderedResult") {
 			return refuseFault(at, { kind: "pageRoot" })
 		}

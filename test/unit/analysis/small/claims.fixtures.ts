@@ -326,7 +326,7 @@ const judge = (inst: Installed, plan: Plan, c: Case<ClaimFeature>): void => {
 			throw new Error(`the logical analysis refuses: ${annotated.error.message}\n${at}`)
 		}
 		const dag = annotated.value.dag
-		const root = dag.roots[0]
+		const root = annotated.value.of(checked.value.dag.root).node
 		const physicals = Arr.map(placementsOf(root), ([placement, realization]): PhysicalTruth => {
 			const analyzed = analyzePhysical(dag, { ...inst.physical(context), realization })
 			c.noteAll(claimFeatures(dag, root, analyzed))

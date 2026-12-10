@@ -905,7 +905,7 @@ const referenceStatements = (
 			},
 			multiplier
 		)
-		return Result.succeed({ statements: expectedStatements(ref, c.query.dag.roots[0]), declines })
+		return Result.succeed({ statements: expectedStatements(ref, c.query.dag.root), declines })
 	} catch (e) {
 		if (e instanceof ReferenceUnsupported) {
 			return Result.fail(e)

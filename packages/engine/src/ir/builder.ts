@@ -52,7 +52,7 @@ export class DagBuilder {
 	}
 
 	/** The DAG rooted at `roots`, frozen: every node it holds is final when it is built. */
-	build<R extends Roots>(roots: R): ValidDag<R> {
+	build(roots: Roots): ValidDag {
 		return assembledDag(roots)
 	}
 }

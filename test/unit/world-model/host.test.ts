@@ -238,7 +238,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 								continue
 							}
 							const proved = Arr.some(
-								compiled.value.analyzed.roots[0].meta.logicalKeys,
+								compiled.value.analyzed.root.meta.logicalKeys,
 								(claim) => claim.proof.key.length === 0
 							)
 							const read = `read of ${role.name}.${name} by ${Arr.join(names, ", ")}`

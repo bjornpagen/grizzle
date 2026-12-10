@@ -91,7 +91,7 @@ const cardOf = (pinned: ReadonlyArray<Column>): Card => {
 	if (!template.ok) {
 		throw new Error(`the engine refuses Allowed pinned on ${jsonText(pinned)}`)
 	}
-	return template.value.analyzed.roots[0].meta.card
+	return template.value.analyzed.root.meta.card
 }
 
 /** A cell's lines: its query, pinned by its parameters, and its card the engine's. */

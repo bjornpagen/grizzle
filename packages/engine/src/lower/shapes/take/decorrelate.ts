@@ -4,6 +4,7 @@ import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, OccurrenceId } from "#compiler/core/ids.ts"
+import { mapRooted } from "#compiler/ir/dag.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -259,7 +260,7 @@ export const everyParentTakes = <Q extends LogicalQuery>(
 			}
 			const done = ed.finished()
 			return Result.ok({
-				query: { ...query, dag: done.dag },
+				query: { ...query, dag: mapRooted(query.dag, done.root) },
 				node: (n: RelNode) => done.node(ed.cellOf(n))
 			})
 		}),

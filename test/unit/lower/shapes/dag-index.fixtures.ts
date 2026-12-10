@@ -95,7 +95,7 @@ export const lowered = (
 		dispatching.carrying
 	)
 	new OptimizedDelivery<never, EmittedSql>(cx, facts, state, sentText(costChosen)).optimizedProgram(
-		query.dag.roots[0]
+		query.dag.root
 	)
 	return {
 		visits: cx.indexVisits,

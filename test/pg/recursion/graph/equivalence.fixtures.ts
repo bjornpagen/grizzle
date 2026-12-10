@@ -257,7 +257,7 @@ export const agreeOn = (population: Population) =>
 						notes.note("nonempty")
 					}
 					const program = outcome.left.program
-					const unseen = formsBroken(c.query.dag.roots[0], program)
+					const unseen = formsBroken(c.query.dag.root, program)
 					if (unseen !== undefined) {
 						return yield* new PropertyFailed({ report: `${unseen}\n${printOutcome(outcome)}` })
 					}

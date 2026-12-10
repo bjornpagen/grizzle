@@ -3,6 +3,7 @@ import { Array as Arr, Option } from "effect"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, type NodeId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
+import { rooted } from "#compiler/ir/dag.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type Heading, type MetaSpec, type VarDecl } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -338,7 +339,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 			]),
 			Ref: Arr.map(s.refs, ([id, doc, n]) => [int(id), int(doc), int(n)])
 		}),
-		query: { dag: validateDag(b.build(Arr.of(root))), params: {} },
+		query: { dag: validateDag(rooted([root])), params: {} },
 		spelling: { mode: "drawn", edge: false }
 	}
 }

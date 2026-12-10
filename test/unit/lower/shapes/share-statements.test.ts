@@ -122,7 +122,7 @@ export const subQueriesRepeatedInsideOneStatementComputeAnUnboundedSubQueryAClos
 						new DagTemplates("derivation"),
 						placedPlain
 					)
-					const ctes = statementCtes(index, built.dag.roots[0], () => false)
+					const ctes = statementCtes(index, built.dag.root, () => false)
 					const expected =
 						reads > 1 ? [present(index.cteKey(present(copies[0], "a copy")), "its key")] : []
 					yield* agree(

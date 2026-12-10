@@ -4,12 +4,12 @@ import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type CatalogRule, type Certificate, certificate } from "#compiler/ir/certificate.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
+import { mapRooted, topoOrder } from "#compiler/ir/dag.ts"
 import { type Grounds, strongest } from "#compiler/ir/evidence.ts"
 import type { OpId } from "#compiler/ir/expr.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import type { Cell, RelKind, Roots, ValidDag } from "#compiler/ir/rel.ts"
+import type { Cell, RelKind, RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { CatalogContext, type CatalogOptions } from "#compiler/lower/shapes/catalog/context.ts"
 import { CatalogEditor } from "#compiler/lower/shapes/catalog/edit.ts"
@@ -106,8 +106,10 @@ type CatalogDecision =
 	| { readonly node: NodeId; readonly entry: string; readonly applied: ReadonlyArray<string> }
 	| { readonly node: NodeId; readonly entry: string; readonly reason: string }
 
-export interface CatalogResult<R extends Roots = Roots> {
-	readonly dag: ValidDag<R>
+export interface CatalogResult {
+	readonly dag: ValidDag
+	/** The node each root of the DAG the rewrites were given stands as in `dag` (mapRooted). */
+	readonly root: (root: RelNode) => RelNode
 	readonly certificates: ReadonlyArray<Certificate>
 	readonly decisions: ReadonlyArray<CatalogDecision>
 }
@@ -162,10 +164,10 @@ export interface CatalogResult<R extends Roots = Roots> {
  * entry is a general interpreter. R24, the conditional aggregates, is the aggregate shapes' (shapes/aggregate); its
  * running form is R41's here. Bounded subsets are the take shapes' (shapes/take).
  */
-export const rewriteCatalog = <R extends Roots>(
-	dag: ValidDag<R>,
+export const rewriteCatalog = (
+	dag: ValidDag,
 	options: CatalogOptions
-): Result.Result<CatalogResult<R>, CompileError> =>
+): Result.Result<CatalogResult, CompileError> =>
 	catchRefusal(() => {
 		const ed = new CatalogEditor(dag)
 		const cx = new CatalogContext(ed, options)
@@ -218,11 +220,11 @@ export const rewriteCatalog = <R extends Roots>(
 				break
 			}
 		}
-		return {
-			dag: decisions.some((d) => "applied" in d) ? ed.build() : dag,
-			certificates,
-			decisions
+		if (!decisions.some((d) => "applied" in d)) {
+			return { dag, root: (root) => root, certificates, decisions }
 		}
+		const done = ed.finished()
+		return { dag: done.dag, root: done.root, certificates, decisions }
 	})
 
 /**
@@ -234,7 +236,7 @@ export const catalogPass = (analyses: SharedAnalyses): Pass<LogicalQuery, Logica
 	run: (query, ctx) => {
 		const options: CatalogOptions = { catalog: ctx.catalog, analyses }
 		return Result.map(rewriteCatalog(query.dag, options), (result) => ({
-			value: { ...query, dag: result.dag },
+			value: { ...query, dag: mapRooted(query.dag, result.root) },
 			certificates: result.certificates
 		}))
 	}

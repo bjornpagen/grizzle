@@ -3857,7 +3857,7 @@ const verdictOf = (spec: QuerySpec, source: string): Verdict => {
 		return { kind: "refused", refused: widened }
 	}
 	const all: Arr.NonEmptyReadonlyArray<QueryTemplate> = [first, ...rest]
-	const roots = Arr.map(all, (t) => t.analyzed.roots[0])
+	const roots = Arr.map(all, (t) => t.analyzed.root)
 	const rootOf =
 		(reading: ClosedReading) =>
 		(s: QuerySpec, what: string): RootOf => {
@@ -3866,7 +3866,7 @@ const verdictOf = (spec: QuerySpec, source: string): Verdict => {
 				(q) => templateOf(s, q, testCompile.read)
 			)
 			return template.ok
-				? template.value.analyzed.roots[0]
+				? template.value.analyzed.root
 				: failed(`${what}: ${messageOf(template.error)}`)
 		}
 	const rows = cardinalityOf(spec, roots, rootOf("rows"))
@@ -4180,7 +4180,7 @@ const lookupsOf = (spec: QuerySpec, params: string): ReadonlyArray<Lookup> => {
 				`the engine refuses a lookup of an admitted union by ${field}: ${messageOf(compiled.error)}`
 			)
 		}
-		return compiled.value.analyzed.roots[0].meta.card
+		return compiled.value.analyzed.root.meta.card
 	}
 	return Arr.flatMap(first.head, ([field, h]) => {
 		const value = constantOf(h)

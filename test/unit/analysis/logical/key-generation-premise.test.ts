@@ -102,7 +102,7 @@ export const aKeyProofThroughAKeyGenerationNamesItsPrimaryKeysLawAndOneThroughAS
 					analyzeLogical(query.dag, checkerEvidence, everyNode),
 					"the scan analyzes"
 				)
-				const root = query.dag.roots[0]
+				const root = query.dag.root
 				const props = defined(analysis.props.get(root), "the scan's properties")
 				const proof = Option.getOrThrow(
 					Arr.findFirst(props.keys, (k) => k.key.length === 1 && k.key[0] === "a")

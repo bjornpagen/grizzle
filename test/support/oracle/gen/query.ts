@@ -3212,7 +3212,7 @@ export const resolveQuery =
 	(source) => {
 		const r = new QueryResolver(source, schema, spelling, config, swarm, rewrite, soundness, names)
 		const root = r.root(sketch)
-		const built = r.b.build(Arr.of(root))
+		const built = rooted([root])
 		/**
 		 * The stated orders completed as the checker completes them, every node then carrying the logical metadata, and
 		 * every float a generated projection delivers its canonical zero (check/merge.ts `always`): the generator states

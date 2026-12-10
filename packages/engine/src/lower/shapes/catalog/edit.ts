@@ -16,7 +16,6 @@ import {
 	exprsOf,
 	inputsOf,
 	type RelNode,
-	type Roots,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
 import { FreshIds } from "#compiler/lower/optimize/demand/editor.ts"
@@ -84,8 +83,8 @@ export interface EditMark {
  * mints the allocated kinds' own prefixes past every label the DAG holds, the optimizer's `nw`, `ew`, `vw`, `ow` and
  * `sw` labels, so for one DAG they mint different labels.
  */
-export class CatalogEditor<R extends Roots = Roots> {
-	readonly base: ValidDag<R>
+export class CatalogEditor {
+	readonly base: ValidDag
 	/** Every cell, in creation order: the base's, each after its inputs, then each one a rewrite added. */
 	readonly #cells: Array<Cell> = []
 	/** The cell of each node of the base, made when the editor starts. */
@@ -96,7 +95,7 @@ export class CatalogEditor<R extends Roots = Roots> {
 	/** What the last finish folded each cell into, which the next one keeps where the cell is as it was (finishCells). */
 	#folded: ReadonlyMap<Cell, FoldedCell> = new Map()
 
-	constructor(dag: ValidDag<R>) {
+	constructor(dag: ValidDag) {
 		this.base = dag
 		this.#cellOf = cellTable(dag.roots, (cell) => {
 			this.#cells.push(cell)
@@ -194,14 +193,14 @@ export class CatalogEditor<R extends Roots = Roots> {
 	 * The DAG the cells the roots reach hold now, and the node each cell stands as (ir/dag.ts finishCells): every
 	 * structural field computed. A cycle a rewrite made through the cells is that rewrite's refusal.
 	 */
-	finished(): FinishedCells<R> {
+	finished(): FinishedCells {
 		const done = unwrap(finishCells(this.base.roots, (root) => this.cellOf(root), this.#folded))
 		this.#folded = done.folded
 		return done
 	}
 
 	/** The DAG the cells the roots reach hold now (finished). */
-	build(): ValidDag<R> {
+	build(): ValidDag {
 		return this.finished().dag
 	}
 }

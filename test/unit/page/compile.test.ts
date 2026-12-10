@@ -129,7 +129,7 @@ export const aUnionKeyedByTheFieldsItsGroupsShareOrdersEveryGroupByThatKeySoItsT
 					switch (form) {
 						case "delivered in the union's one order": {
 							const root = succeeded(compileTemplate(flaggedWithAidRows, undefined, testCompile))
-								.programs.checked.dag.roots[0]
+								.programs.checked.dag.root
 							assert.ok(root.kind === "OrderedResult", "a delivered read is an ordered result")
 							assert.deepEqual(
 								Arr.map(root.orders, (o) => o.keys),
@@ -214,7 +214,7 @@ export const aKeylessHeadingHoldingBytesIsDeliveredTheBytesBreakingItsTiesAndNei
 					switch (form) {
 						case "delivered, the bytes breaking ties": {
 							const root = succeeded(compileTemplate(attachedData, undefined, testCompile)).programs
-								.checked.dag.roots[0]
+								.checked.dag.root
 							assert.ok(root.kind === "OrderedResult", "a delivered read is an ordered result")
 							assert.deepEqual(
 								Arr.map(root.orders, (o) => Arr.map(o.keys, (k) => k.column)),

@@ -46,7 +46,7 @@ import {
 } from "#test/support/agreement/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { lowerAligned } from "#test/support/compile.ts"
-import { rebuildDag } from "#test/support/dag.ts"
+import { rebuildQueryDag } from "#test/support/dag.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
 import {
 	Document,
@@ -61,7 +61,7 @@ import { checking, checkOptions, owning } from "#test/support/policy.ts"
 import { transformOperand } from "#test/support/sql.ts"
 import { nodeOfKind } from "#test/support/unit/lower/support.ts"
 
-/** A node rebuilt over its rebuilt inputs, the node itself where none changed (ir/dag.ts rebuildDag). */
+/** A node rebuilt over its rebuilt inputs, the node itself where none changed (test/support/dag.ts rebuildQueryDag). */
 const kept = (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>): RelNode =>
 	unchangedEdges(node, inputs) ? node : relNode(node.id, { ...inputs, meta: metaSpecOf(node.meta) })
 
@@ -146,7 +146,7 @@ export const searchUnderAttach = (q: LogicalQuery): LogicalQuery => {
 		() => new Error("an attachment")
 	)
 	const dag = validateDag(
-		rebuildDag(q.dag, (node, inputs) => {
+		rebuildQueryDag(q.dag, (node, inputs) => {
 			if (node !== attach || inputs.kind !== "Attach") {
 				return kept(node, inputs)
 			}
@@ -306,8 +306,7 @@ export const searchAlsoOutside = (q: LogicalQuery): LogicalQuery => {
 		),
 		() => new Error("a search")
 	)
-	const [root, ...others] = q.dag.roots
-	return { ...q, dag: validateDag(rooted([root, ...others, search])) }
+	return { ...q, dag: validateDag(rooted([q.dag.root, ...q.dag.roots.slice(1), search])) }
 }
 
 /**
@@ -316,7 +315,7 @@ export const searchAlsoOutside = (q: LogicalQuery): LogicalQuery => {
  * search is the input of the root's order, the candidates' key, which every served read is delivered in.
  */
 export const literalScore = (q: LogicalQuery): LogicalQuery => {
-	const ann = nodeOfKind(nodeOfKind(q.dag.roots[0], "OrderedResult").input, "ApproximateNearest")
+	const ann = nodeOfKind(nodeOfKind(q.dag.root, "OrderedResult").input, "ApproximateNearest")
 	const projection = nodeOfKind(ann.source, "ProjectSet")
 	const distance = Option.getOrThrowWith(
 		Arr.findFirst(projection.out, (o) => o.name === "distance"),
@@ -338,7 +337,7 @@ export const literalScore = (q: LogicalQuery): LogicalQuery => {
 	 */
 	const account = Arr.filter(projection.meta.paramDeps, (p) => p !== "vector")
 	const dag = validateDag(
-		rebuildDag(q.dag, (node, inputs) => {
+		rebuildQueryDag(q.dag, (node, inputs) => {
 			if (node === projection && inputs.kind === "ProjectSet") {
 				const out = Arr.map(inputs.out, (o) =>
 					o.name === "distance" ? { ...o, expr: literal } : o

@@ -349,7 +349,7 @@ export const rowsUnder = (checked: LogicalQuery, facts: Facts): ReadonlyArray<st
 			}
 		}
 	}
-	const root = checked.dag.roots[0]
+	const root = checked.dag.root
 	const reference = Reference.of(checked.dag, {
 		schema: genSchemaOf(checked),
 		facts: genFactsOf(facts),

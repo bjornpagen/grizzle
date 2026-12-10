@@ -37,7 +37,7 @@ import {
 } from "#compiler/analysis/physical/analyze.ts"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
+import { topoOrder, rooted } from "#compiler/ir/dag.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import {
 	type Cell,
@@ -139,7 +139,7 @@ export const aDAGsRootsARootStaysAtItsPositionAmongTheDAGsRootsWhenARewriteRepla
 						)
 						const ran = succeeded(
 							simplifyPass.run(
-								{ dag: q.b.build(built), params: [] },
+								{ dag: rooted(built), params: [] },
 								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 							)
 						).value
@@ -160,12 +160,12 @@ export const aDAGsRootsARootStaysAtItsPositionAmongTheDAGsRootsWhenARewriteRepla
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/lower/optimize/demand/editor.ts",
+					file: "packages/engine/src/ir/dag.ts",
 					original:
-						"\t\tconst done = unwrap(finishCells(this.base.roots, (root) => this.#rootCell(root), this.#folded))",
+						"\tconst roots = mapNonEmpty([dag.root, ...dag.roots.slice(1)], (root) => f(root))\n",
 					replacement:
-						"\t\tconst done = unwrap(finishCells([...this.base.roots].reverse(), (root) => this.#rootCell(root), this.#folded))",
-					why: "The editor finishes a DAG with its roots reversed; the frame-root-position search fails."
+						"\tconst roots = mapNonEmpty([dag.root, ...dag.roots.slice(1).reverse()], (root) => f(root))\n",
+					why: "A rooted DAG's later roots mapped in reverse (ir/dag.ts mapRooted), which places every root of the DAG a frame delivers, its editor's finish mapping cells to nodes by root and no longer ordering them; the frame-root-position search fails."
 				}
 			]
 		}
@@ -270,7 +270,7 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 						)
 					).value
 					assert.deepEqual(again.dag, fresh.dag)
-					assert.equal(again.dag.roots[0].id, fresh.dag.roots[0].id)
+					assert.equal(again.dag.root.id, fresh.dag.root.id)
 					if (again.dag !== settled.dag) {
 						assert.notEqual(
 							succeeded(encode(again.dag, everyProperty)),
@@ -289,10 +289,10 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/demand/frame.ts",
-				original:
-					"\treturn editor.version === 0\n\t\t? { query: input.query, held: editor, certificates }\n",
-				replacement: "\treturn false\n\t\t? { query: input.query, held: editor, certificates }\n",
-				why: "A pass that changes nothing delivers a rebuilt copy of its DAG; the frame-delivered search fails."
+				original: "\t\t? { query: input.query, held: editor, certificates }\n",
+				replacement:
+					"\t\t? { query: { ...input.query, dag: { ...input.query.dag } }, held: editor, certificates }\n",
+				why: "A frame that changed nothing delivers a copy of the DAG it started from, not that DAG (frame.ts settle; finishing its editor would map every root to itself, ir/dag.ts mapRooted, and deliver the DAG itself); the frame-delivered search fails."
 			}
 		]
 	})
@@ -328,7 +328,7 @@ export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComput
 							)
 							const fresh = freshRun.value
 							assert.deepEqual(hot.dag, fresh.dag)
-							assert.equal(hot.dag.roots[0].id, fresh.dag.roots[0].id)
+							assert.equal(hot.dag.root.id, fresh.dag.root.id)
 							assert.deepEqual(hotRun.certificates, freshRun.certificates)
 							if (hot.dag !== warm.dag) {
 								c.note("a pass changed the DAG")

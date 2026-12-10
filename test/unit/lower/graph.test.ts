@@ -97,7 +97,7 @@ export const carriedStateColumnsShapesAttachRecursiveCarriedTsOnGeneratedRecursi
 			Effect.sync(() => {
 				const q = { dag: validateDag(c.query.dag), params: genParamDecls(c.query) }
 				/** The state consumer delivers the case's recursion itself; a stratum it negates is another recursion. */
-				const recursion = nodeOfKind(q.dag.roots[0], "Recursive")
+				const recursion = nodeOfKind(q.dag.root, "Recursive")
 				/** The end a pair closure's step keeps, or the origin a walk or a reach carries from its seed. */
 				const parts = c.parts
 				const kept =

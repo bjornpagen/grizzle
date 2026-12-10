@@ -134,7 +134,7 @@ export const unionPropagationTypesAUnionsColumnAsTheCommonGuaranteesOfItsArmsWhi
 							return
 						}
 						const delivered = columnType(
-							succeeded(result, why).dag.roots[0].heading,
+							succeeded(result, why).dag.root.heading,
 							"value",
 							"the union's value"
 						)

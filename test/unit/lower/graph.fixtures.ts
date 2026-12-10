@@ -221,7 +221,7 @@ export const shared = (q: LogicalQuery, sharing: Sharing): LogicalQuery => {
 	}
 	const rec = present(recursions(q)[0], "the recursion")
 	if (sharing === "also a root") {
-		return { ...q, dag: rooted([q.dag.roots[0], rec]) }
+		return { ...q, dag: rooted([q.dag.root, rec]) }
 	}
 	const ordered = relNode(NodeId("n_ordered"), {
 		kind: "OrderedResult",
@@ -231,7 +231,7 @@ export const shared = (q: LogicalQuery, sharing: Sharing): LogicalQuery => {
 		meta: metaSpecOf(rec.meta),
 		loc: undefined
 	})
-	return { ...q, dag: validateDag(rooted([q.dag.roots[0], ordered])) }
+	return { ...q, dag: validateDag(rooted([q.dag.root, ordered])) }
 }
 
 /** How many of the rules are seed pushdowns. */

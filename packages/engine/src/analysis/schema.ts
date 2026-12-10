@@ -505,11 +505,11 @@ const worldTables = (
 		const read =
 			holding?.kind !== "stored" || restricted.size === 0
 				? unrestrictedRows
-				: carriedRestrictions(base.definition(relation).dag.roots[0], {
+				: carriedRestrictions(base.definition(relation).dag.root, {
 						definition: (b) =>
 							b.relationKind === "derived" &&
 							base.canonicalNamed(b.relation)?.holding.kind !== "stored"
-								? base.definition(b.relation).dag.roots[0]
+								? base.definition(b.relation).dag.root
 								: undefined,
 						rows: (b) => {
 							const by = restricted.get(b.relation)
@@ -1361,7 +1361,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 * (check/index.ts checkClosedImport), checked once for the schema, and its form. */
 			const formOf = (query: QueryDesc, label: string): Formed => {
 				const checked = unwrap(checkClosedImport(this, label, query, session))
-				const root = checked.dag.roots[0]
+				const root = checked.dag.root
 				return {
 					checked,
 					form: { digest: unwrap(digests.of(root)), shape: formShape(shapes, root) }

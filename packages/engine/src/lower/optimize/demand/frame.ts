@@ -12,10 +12,10 @@ import {
 	type CertificateRule,
 	localCertificate
 } from "#compiler/ir/certificate.ts"
-import type { FinishedCells } from "#compiler/ir/dag.ts"
+import { type FinishedCells, mapRooted } from "#compiler/ir/dag.ts"
 import type { Pass, PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import type { Cell, Heading, Rooted, Roots, VarDecl } from "#compiler/ir/rel.ts"
+import type { Cell, Heading, VarDecl } from "#compiler/ir/rel.ts"
 import { type CellState, DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { QuietCells } from "#compiler/lower/optimize/demand/quiet.ts"
 
@@ -31,10 +31,7 @@ export interface CellDemand {
 }
 
 /** The demand analysis of a snapshot, read cell by cell. */
-export const cellDemand = (
-	snapshot: FinishedCells<Roots>,
-	analysis: DemandAnalysis
-): CellDemand => ({
+export const cellDemand = (snapshot: FinishedCells, analysis: DemandAnalysis): CellDemand => ({
 	analysis,
 	demanded: (cell) => analysis.demanded(snapshot.node(cell)),
 	liveVars: (cell) => analysis.liveVars(snapshot.node(cell))
@@ -80,7 +77,7 @@ export const certifyLocal = (
 
 /** What a decision reads of the DAG as its driver found it: the DAG finished, each cell's node in it. */
 export interface FinishedAnalyses {
-	readonly dag: FinishedCells<Roots>
+	readonly dag: FinishedCells
 }
 
 /** The finished DAG, and its physical analysis in the artifact's evidence context. */
@@ -157,7 +154,7 @@ interface RewritePassSpec {
  */
 export interface Framed {
 	readonly query: LogicalQuery
-	readonly held: DagEditor<Rooted> | "none"
+	readonly held: DagEditor | "none"
 	/** The certificates of every rewrite the run's passes made so far, in the order they made them. */
 	readonly certificates: ReadonlyArray<Certificate>
 }
@@ -211,7 +208,7 @@ export const sequence = (name: string, passes: ReadonlyArray<FramePass>): FrameP
 	})
 
 /** The editor a frame edits its input's DAG through: the one the pass before held over it, reopened, else one made now. */
-const editorOf = (input: Framed): DagEditor<Rooted> =>
+const editorOf = (input: Framed): DagEditor =>
 	input.held === "none" ? new DagEditor(input.query.dag) : input.held.reopened()
 
 /**
@@ -220,14 +217,20 @@ const editorOf = (input: Framed): DagEditor<Rooted> =>
  */
 const settle = (
 	input: Framed,
-	editor: DagEditor<Rooted>,
+	editor: DagEditor,
 	certified: ReadonlyArray<Certificate>
 ): Framed => {
 	const certificates = [...input.certificates, ...certified]
 	return editor.version === 0
 		? { query: input.query, held: editor, certificates }
-		: { query: { ...input.query, dag: editor.finish() }, held: "none", certificates }
+		: { query: finishedQuery(input.query, editor), held: "none", certificates }
 }
+
+/** The query a frame that changed its DAG delivers: its editor's cells finished, its root mapped there (mapRooted). */
+const finishedQuery = (query: LogicalQuery, editor: DagEditor): LogicalQuery => ({
+	...query,
+	dag: mapRooted(query.dag, editor.finished().root)
+})
 
 /** Each compile's physical properties under no placement (compileProps), made once for as long as its context lives. */
 const propsOfCompile = new WeakMap<PassContext, PropsUnder>()

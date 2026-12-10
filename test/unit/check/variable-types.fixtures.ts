@@ -57,7 +57,7 @@ export const deliveredBy = (holder: Refinement): ScalarType => {
 const deliveredChild = (template: OracleTemplate): ScalarType =>
 	defined(
 		Option.getOrUndefined(
-			Arr.findFirst(template.programs.checked.dag.roots[0].heading, (c) => c.name === "child")
+			Arr.findFirst(template.programs.checked.dag.root.heading, (c) => c.name === "child")
 		),
 		"the read delivers its child"
 	).type

@@ -34,7 +34,6 @@ import {
 	type NodeOver,
 	type RefKinds,
 	type RelNode,
-	type Roots,
 	scopeLabels,
 	type ValidDag,
 	type VarDecl
@@ -633,7 +632,7 @@ export interface Above {
  * this one mints `nw`, `ew`, `vw`, `ow` and `sw` labels, the catalog the allocated kinds' own prefixes, so for one DAG
  * they mint different labels.
  */
-export class DagEditor<R extends Roots = Roots> {
+export class DagEditor {
 	/**
 	 * The cells that read each cell, kept as each cell's node changes: what a redirection rewrites (Readers). It holds
 	 * every cell in creation order: the base's, each after its inputs, then each one a rewrite added.
@@ -707,14 +706,14 @@ export class DagEditor<R extends Roots = Roots> {
 	#folded: ReadonlyMap<Cell, FoldedCell>
 
 	/** The DAG the editor started from. */
-	readonly base: ValidDag<R>
+	readonly base: ValidDag
 
 	/** Bumped by every change, so analyses memoized over a snapshot know when they are stale. */
 	get version(): number {
 		return this.#version
 	}
 
-	constructor(dag: ValidDag<R>) {
+	constructor(dag: ValidDag) {
 		this.base = dag
 		const cells: Array<Cell> = []
 		this.#cellOf = cellTable(dag.roots, (cell) => {
@@ -1362,14 +1361,9 @@ export class DagEditor<R extends Roots = Roots> {
 	 * The DAG the cells the roots reach hold now, and each cell's node in it (ir/dag.ts finishCells): every structural
 	 * field computed from what the edits left. A cycle a rewrite made through the cells is that rewrite's refusal.
 	 */
-	finished(): FinishedCells<R> {
+	finished(): FinishedCells {
 		const done = unwrap(finishCells(this.base.roots, (root) => this.#rootCell(root), this.#folded))
 		this.#folded = done.folded
 		return done
-	}
-
-	/** The DAG the cells the roots reach hold now (finished). */
-	finish(): ValidDag<R> {
-		return this.finished().dag
 	}
 }

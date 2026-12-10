@@ -312,8 +312,8 @@ export const sameDelivery = (
 	expected: LogicalQuery,
 	actual: LogicalQuery
 ): void => {
-	const want = delivery(expected.dag, expected.dag.roots[0], input)
-	const got = delivery(actual.dag, actual.dag.roots[0], input)
+	const want = delivery(expected.dag, expected.dag.root, input)
+	const got = delivery(actual.dag, actual.dag.root, input)
 	const difference = deliveryEquivalence.diff(want, got)
 	if (Option.isSome(difference)) {
 		throw new Error(
@@ -360,8 +360,8 @@ export const agrees = (c: QueryCase, rewritten: LogicalQuery): RewriteAgreement 
 		functions: noFunctions,
 		observer: unobserved
 	}
-	const expected = referenceDelivery(c.query.dag, c.query.dag.roots[0], input)
-	const rewrittenDelivery = referenceDelivery(rewritten.dag, rewritten.dag.roots[0], input)
+	const expected = referenceDelivery(c.query.dag, c.query.dag.root, input)
+	const rewrittenDelivery = referenceDelivery(rewritten.dag, rewritten.dag.root, input)
 	if (expected === "unsupported" || rewrittenDelivery === "unsupported") {
 		return "unsupported"
 	}

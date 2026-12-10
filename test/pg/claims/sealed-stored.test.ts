@@ -223,7 +223,7 @@ export const aScopedRoleReadsAStoredTableOverASealedUnitsMembersByReferenceOverI
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\t\t\t\t\t\t? base.definition(b.relation).dag.roots[0]\n",
+				original: "\t\t\t\t\t\t\t\t? base.definition(b.relation).dag.root\n",
 				replacement: "\t\t\t\t\t\t\t\t? undefined\n",
 				why: "A live relation a definition reads taken as its own rows, never its definition's: Copied, a join of ItemFlag, a live copy of the content's items, read whole, every package's items' adaptivity whatever the claims bind."
 			}

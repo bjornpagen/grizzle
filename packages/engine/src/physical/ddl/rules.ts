@@ -448,7 +448,7 @@ const lowerJudged = (
 			statement: { ...statement, body: unaliased(statement.body) },
 			heading: main.heading.map((c) => c.name)
 		},
-		needs: needsOf(program.query.dag.roots[0])
+		needs: needsOf(program.query.dag.root)
 	}
 }
 
