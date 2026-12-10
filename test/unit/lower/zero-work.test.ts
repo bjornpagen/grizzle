@@ -78,13 +78,6 @@ export const aFloatsZeroCostsAStatementWorkExactlyWhereItsValueIsAFloatTheWorkIt
 				original: "\t!equalityIsIdentityOf[carrier]",
 				replacement: "\ttrue",
 				why: "Every carrier's equality reads as no identity, as a float's does: every merged value takes the canonical form, and a merge of any other type asks a canonical form no type but a float's has, and the property fails."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\tif (o.zeroSign === undefined || !noNegativeZero(expr)) {\n\t\t\tordered.push({ ...o, expr })\n\t\t}\n",
-				replacement: "\t\tordered.push({ ...o, expr })\n",
-				why: "A take's fold keeps the zero-sign key of a float in its canonical form: the ordered take of a projection's merged float folds into the projection's SELECT DISTINCT with its ORDER BY keyed by that float's zero sign, an expression no target of the DISTINCT is, the print refuses it, and the take compiles to no program."
 			}
 		]
 	})

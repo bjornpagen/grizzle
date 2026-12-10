@@ -4223,7 +4223,8 @@ const oneRowLimit = (e: Expr): boolean => countOf(e) === 1n
  * column of the DISTINCT's own output, every one of them delivered (`distinct`), its DISTINCT kept at the take's level.
  * A zero-sign key (sql/ast.ts OrderItem) orders by whether its column is -0, an expression no target of the DISTINCT
  * is, which PostgreSQL refuses under it, so `distinct` asks that each one's column be a float in its canonical form, no
- * -0 in any row (sql/build.ts noNegativeZero), whose zero sign orders nothing and folds away (`takenThrough`).
+ * -0 in any row (sql/build.ts noNegativeZero), whose zero sign orders nothing, which the print leaves out (sql/print.ts
+ * queryOrder).
  */
 type ProjectionFold = "plain" | "oneRow" | "distinct"
 
@@ -4328,7 +4329,7 @@ const projectionFolded = (
  * read, 20,001 pairs). Where the take reads a column it does not deliver, or orders by a key no column of the DISTINCT
  * is, a zero-sign key of a column that may hold -0 among them, the fence stands: a DISTINCT over fewer columns, or an
  * ORDER BY outside its targets, is another query; the zero-sign key of a float in its canonical form orders nothing
- * and is dropped (foldOf). The core's WHERE, read through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold
+ * and the print leaves it out (sql/print.ts queryOrder). The core's WHERE, read through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold
  * keeps every level PostgreSQL plans but the projections', and the rows are the same: an OFFSET of 0 skips none, a
  * filter over a projection of columns is the filter of what it projects, and a column read twice is read once. Each
  * target keeps the name it delivered. So the take's level reads the stored table its ORDER BY orders, which its read is
@@ -4408,9 +4409,7 @@ const takenThrough = (
 		if (expr === undefined) {
 			return undefined
 		}
-		if (o.zeroSign === undefined || !noNegativeZero(expr)) {
-			ordered.push({ ...o, expr })
-		}
+		ordered.push({ ...o, expr })
 	}
 	const where = taken.where.map(through)
 	if (!isDefinedEach(where)) {
