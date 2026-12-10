@@ -57,6 +57,7 @@ import {
 	type EvalStop,
 	compiledExpr,
 	noParamLeaf,
+	noValueLeaf,
 	rowlessLeaves,
 	type SqlValue,
 	sqlNull
@@ -568,7 +569,7 @@ export const hostEvaluator =
 	(closed: EvalLeaves["closed"], patterns: PatternReads): HostEvaluator =>
 	(relation, table, read) => {
 		const leaves: EvalLeaves = {
-			value: undefined,
+			value: noValueLeaf,
 			column: (ref) => {
 				const type = relation.types.get(ref.name)
 				const value = read(ref.name)

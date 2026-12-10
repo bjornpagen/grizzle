@@ -43,7 +43,12 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
-import { compiledExpr, type EvalLeaves, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	type EvalLeaves,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { hostColumns } from "#test/support/null/build.ts"
@@ -78,7 +83,7 @@ const hostAt =
 	(item: Item, id: number): string => {
 		const table = predicateTable(expr)
 		const value = compiledExpr(table)(
-			{ value: undefined, column: hostColumns(item, id), closed, param: noParamLeaf },
+			{ value: noValueLeaf, column: hostColumns(item, id), closed, param: noParamLeaf },
 			ProgramPatterns.of(tablePatterns(table))
 		)
 		return value.ok ? valueText(value.value) : `no value: ${Formatter.format(value.error)}`

@@ -40,6 +40,7 @@ import {
 	comparisonHolds,
 	type EvalLeaves,
 	noParamLeaf,
+	noValueLeaf,
 	type EvalStop,
 	compiledExpr,
 	type SqlResult,
@@ -878,7 +879,7 @@ export const judgeOf = (table: ClosedTable, patterns: PatternReads): Judge => {
 			return value
 		}
 		const leaves: EvalLeaves = {
-			value: undefined,
+			value: noValueLeaf,
 			column: (ref) => column(ref.name),
 			closed,
 			param: noParamLeaf

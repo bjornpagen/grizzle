@@ -5,7 +5,7 @@ import { array, constant, element, type Gen, int, map, steeredAt } from "@bjornp
 import { Array as Arr, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -180,7 +180,7 @@ export const hostQuotient = (
 	const value = succeeded(
 		compiledExpr(table)(
 			{
-				value: undefined,
+				value: noValueLeaf,
 				column: (ref) => (ref.name === "x" ? row.x : row.y),
 				closed: () => undefined,
 				param: noParamLeaf

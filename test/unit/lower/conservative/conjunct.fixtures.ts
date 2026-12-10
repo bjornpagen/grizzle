@@ -17,7 +17,12 @@ import {
 	storedColumn
 } from "#compiler/ir/expr.ts"
 import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	sqlNull,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { connectiveOps, definedIdOf, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
@@ -332,7 +337,7 @@ export const hostValue = (
 	const table = predicateTable(e)
 	const value = compiledExpr(table)(
 		{
-			value: undefined,
+			value: noValueLeaf,
 			column: (ref) =>
 				ref.name === "kind" ? row.kind : ref.name === "base" ? row.base : undefined,
 			closed: () => (row.kind === 633 ? 633 : sqlNull),

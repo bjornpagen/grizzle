@@ -131,11 +131,22 @@ export type ClosedReadNode =
  * unsupported (a computed field's term over the call: runtime/write/binding.ts ComputedFields).
  */
 export interface EvalLeaves {
-	readonly value: HostValue | undefined
+	readonly value: ValueLeaf
 	readonly column: (ref: ColumnRef) => SqlValue | undefined
 	readonly closed: (read: ClosedReadNode, args: ReadonlyArray<HostValue>) => SqlValue | undefined
 	readonly param: (param: ParamId) => SqlValue | undefined
 }
+
+/**
+ * A domain predicate's VALUE as an evaluation reads it (EvalLeaves `value`): the value the predicate judges, or none,
+ * `outside`, where the evaluation is of no domain predicate, which refuses a VALUE as unsupported.
+ */
+export type ValueLeaf =
+	| { readonly kind: "value"; readonly value: HostValue }
+	| { readonly kind: "outside" }
+
+/** The VALUE leaf of an evaluation of no domain predicate (ValueLeaf `outside`). */
+export const noValueLeaf: ValueLeaf = Object.freeze({ kind: "outside" })
 
 /** The parameter leaf of an evaluation that reads no call's parameters (EvalLeaves `param`): none of them. */
 export const noParamLeaf: EvalLeaves["param"] = () => undefined
@@ -1237,15 +1248,14 @@ const danglingExpr =
 const variantExpr = (
 	expr: TableExprOf<"variant">,
 	args: ReadonlyArray<CompiledExpr>,
-	argTypes: ReadonlyArray<ScalarType | undefined>
+	argTypes: ReadonlyArray<ScalarType>
 ): CompiledExpr => {
 	const { op } = expr
 	switch (op.kind) {
 		case "digest": {
 			const subject = defined(args[0], "a variant digest's subject")
-			const type = argTypes[0]
-			const base = type === undefined ? undefined : baseOf(type)
-			if (base?.carrier !== "variant") {
+			const base = baseOf(defined(argTypes[0], "a variant digest's subject's type"))
+			if (base.carrier !== "variant") {
 				return refusedExpr("a digest of a variant's value")
 			}
 			return (leaves, patterns) =>
@@ -1312,19 +1322,36 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 		if (known !== undefined) {
 			return known
 		}
-		const made = compiledNode(id, entryOf(id))
+		const expr = entryOf(id)
+		const made = expr === undefined ? refusedExpr(`an expression named ${id}`) : compiledNode(expr)
 		compiled.set(id, made)
 		return made
 	}
-	/** One expression of the table compiled, its operands compiled first (node). */
-	const compiledNode = (id: ExprId, expr: TableExpr | undefined): CompiledExpr => {
-		if (expr === undefined) {
-			return refusedExpr(`an expression named ${id}`)
+	/**
+	 * The operands `ids` compiled and their types, which `use` stages over; where the table holds no expression of
+	 * one, an evaluation of the operands before it and then of it, which refuses it (danglingExpr).
+	 */
+	const typedOperands = (
+		ids: ReadonlyArray<ExprId>,
+		use: (args: ReadonlyArray<CompiledExpr>, types: ReadonlyArray<ScalarType>) => CompiledExpr
+	): CompiledExpr => {
+		const args = ids.map(node)
+		const types: Array<ScalarType> = []
+		for (const [i, a] of ids.entries()) {
+			const operand = entryOf(a)
+			if (operand === undefined) {
+				return danglingExpr(args.slice(0, i), node(a))
+			}
+			types.push(operand.type)
 		}
+		return use(args, types)
+	}
+	/** One expression of the table compiled, its operands compiled first (node). */
+	const compiledNode = (expr: TableExpr): CompiledExpr => {
 		switch (expr.kind) {
 			case "value": {
 				const stop = unsupported("a domain's VALUE outside a domain predicate")
-				return (leaves) => (leaves.value === undefined ? stop : Result.ok(leaves.value))
+				return (leaves) => (leaves.value.kind === "outside" ? stop : Result.ok(leaves.value.value))
 			}
 			case "column": {
 				const ref = expr.column
@@ -1396,30 +1423,19 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 				if (op === undefined) {
 					return refusedExpr(`the operator ${describeOp(expr.op)}`)
 				}
-				const args = expr.args.map(node)
 				if (op.fn === "and" || op.fn === "or") {
-					return connective(op.fn, args)
+					return connective(op.fn, expr.args.map(node))
 				}
-				const types: Array<ScalarType> = []
-				for (const [i, a] of expr.args.entries()) {
-					const operand = entryOf(a)
-					if (operand === undefined) {
-						return danglingExpr(args.slice(0, i), node(a))
-					}
-					types.push(operand.type)
-				}
-				return operationExpr(args, operation(op, types, expr.type))
+				return typedOperands(expr.args, (args, types) =>
+					operationExpr(args, operation(op, types, expr.type))
+				)
 			}
 			case "closedAt":
 			case "closedRow":
 			case "closedHas":
 				return closedExpr(expr, expr.args.map(node))
 			case "variant":
-				return variantExpr(
-					expr,
-					expr.args.map(node),
-					expr.args.map((a) => entryOf(a)?.type)
-				)
+				return typedOperands(expr.args, (args, types) => variantExpr(expr, args, types))
 			case "call":
 				return refusedExpr(
 					`a call of the declared function ${expr.function.name}, which PostgreSQL alone evaluates`
@@ -1468,7 +1484,7 @@ export const compiledExpr = (table: ExprTable): CompiledExpr => {
 export const rowlessLeaves = (
 	closed: EvalLeaves["closed"],
 	param: EvalLeaves["param"]
-): EvalLeaves => ({ value: undefined, column: () => undefined, closed, param })
+): EvalLeaves => ({ value: noValueLeaf, column: () => undefined, closed, param })
 
 /**
  * The host's value of `form`, which reads no row and no call's parameters, its closed reads answered by `closed` and
@@ -1624,7 +1640,7 @@ const predicateHolds = (
 		return Result.ok(true)
 	}
 	const holds = compiledExpr(predicate)(
-		{ value: v, column: noRead, closed: noRead, param: noParamLeaf },
+		{ value: { kind: "value", value: v }, column: noRead, closed: noRead, param: noParamLeaf },
 		patterns
 	)
 	return !holds.ok ? Result.err(holds.error) : Result.ok(holds.value === true)

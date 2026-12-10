@@ -23,7 +23,12 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	sqlNull,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { matchAre, matchPattern } from "#compiler/scalar/regex/admit.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
@@ -67,7 +72,7 @@ export const values = (
 		Engine.mapError(
 			compiledExpr(table)(
 				{
-					value: undefined,
+					value: noValueLeaf,
 					column: (ref) => row.get(ref.name),
 					closed: () => undefined,
 					param: noParamLeaf

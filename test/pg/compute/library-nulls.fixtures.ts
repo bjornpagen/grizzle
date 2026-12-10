@@ -8,7 +8,12 @@ import type { LibraryFn } from "#compiler/core/library.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { exprClosure, predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { libraryCreate } from "#compiler/physical/ddl/library.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	sqlNull,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { libraryOf, nativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { sameBytes } from "#compiler/scalar/values/bytes.ts"
@@ -222,7 +227,7 @@ export const hostValue = (call: LoweredCall, row: NullRow): LibraryValue => {
 	const value = succeeded(
 		compiledExpr(table)(
 			{
-				value: undefined,
+				value: noValueLeaf,
 				column: (ref) => row.args[ref.name === "a" ? 0 : 1] ?? sqlNull,
 				closed: () => undefined,
 				param: noParamLeaf

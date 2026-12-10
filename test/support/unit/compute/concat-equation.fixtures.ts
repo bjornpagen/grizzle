@@ -28,7 +28,12 @@ import {
 	textBoundsOf,
 	wildcardPattern
 } from "#compiler/ir/scalar.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	sqlNull,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
@@ -384,7 +389,7 @@ const hostValue = (
 		Engine.mapError(
 			compiledExpr(table)(
 				{
-					value: undefined,
+					value: noValueLeaf,
 					column: (ref) => column(ref.name) ?? sqlNull,
 					closed: () => undefined,
 					param: noParamLeaf

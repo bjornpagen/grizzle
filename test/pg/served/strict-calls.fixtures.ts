@@ -37,7 +37,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
-import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -565,7 +565,7 @@ export const hostAnswers = (
 		Arr.map(keys, (other) => {
 			const value = evaluate(
 				{
-					value: undefined,
+					value: noValueLeaf,
 					column: (ref) => (ref.name === "key" ? key : ref.name === "other" ? other : undefined),
 					closed: (read, args) => {
 						if (read.kind !== "closedAt" || (read.field !== "n" && read.field !== "t")) {

@@ -22,7 +22,12 @@ import {
 import { Array as Arr, Formatter, Number as Num, Record as Rec } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	sqlNull,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -68,7 +73,7 @@ export const values = (
 		Engine.mapError(
 			compiledExpr(table)(
 				{
-					value: undefined,
+					value: noValueLeaf,
 					column: (ref) => row.get(ref.name),
 					closed: () => undefined,
 					param: noParamLeaf

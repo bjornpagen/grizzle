@@ -5,7 +5,7 @@ import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/te
 import { Array as Arr, Formatter } from "effect"
 import { type NetFn, netFns } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -194,7 +194,7 @@ export const hostHolds = (term: ScalarExpr, a: string, b: string): boolean => {
 	const value = succeeded(
 		compiledExpr(table)(
 			{
-				value: undefined,
+				value: noValueLeaf,
 				column: (ref) => (ref.name === "a" ? a : b),
 				closed: () => undefined,
 				param: noParamLeaf

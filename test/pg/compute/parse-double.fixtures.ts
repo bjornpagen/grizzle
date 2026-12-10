@@ -14,7 +14,7 @@ import { generated, float8, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { float8Text } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -134,7 +134,7 @@ export const hostBits = (text: string): bigint => {
 	const value = succeeded(
 		Engine.mapError(
 			compiledExpr(table)(
-				{ value: undefined, column: () => text, closed: () => undefined, param: noParamLeaf },
+				{ value: noValueLeaf, column: () => text, closed: () => undefined, param: noParamLeaf },
 				patterns
 			),
 			(stop) => new Error(Formatter.format(stop))

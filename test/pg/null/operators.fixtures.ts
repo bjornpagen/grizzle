@@ -27,7 +27,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
-import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { type NativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
@@ -676,7 +676,7 @@ const roundingCase = (e: Extract<Expression, { readonly kind: "rounding" }>, c: 
 		const table = predicateTable(node)
 		const host = compiledExpr(table)(
 			{
-				value: undefined,
+				value: noValueLeaf,
 				column: (ref) => (ref.name !== "d" ? undefined : decimalOf(payload.d)),
 				closed: () => undefined,
 				param: noParamLeaf
@@ -717,7 +717,12 @@ export const operatorCase = (owner: CaseSession, oc: OperatorCase, c: Case<Featu
 			return assert.fail("the check compares the case's term")
 		}
 		const host = compiledExpr({ exprs: table.exprs, root: evaluated })(
-			{ value: undefined, column: () => undefined, closed: closedRows(model), param: noParamLeaf },
+			{
+				value: noValueLeaf,
+				column: () => undefined,
+				closed: closedRows(model),
+				param: noParamLeaf
+			},
 			ProgramPatterns.of(tablePatterns(table))
 		)
 		const sort: Sort = e.kind === "pred" ? "bool" : sortOf(e.term)

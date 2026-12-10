@@ -41,7 +41,12 @@ import {
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
-import { compiledExpr, type EvalLeaves, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	compiledExpr,
+	type EvalLeaves,
+	noParamLeaf,
+	noValueLeaf
+} from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
@@ -414,7 +419,7 @@ const postgresAnswers = (
 const hostValueOf = (closed: EvalLeaves["closed"], expr: ScalarExpr, item: Item, id: number) => {
 	const table = predicateTable(expr)
 	return compiledExpr(table)(
-		{ value: undefined, column: hostColumns(item, id), closed, param: noParamLeaf },
+		{ value: noValueLeaf, column: hostColumns(item, id), closed, param: noParamLeaf },
 		ProgramPatterns.of(tablePatterns(table))
 	)
 }
