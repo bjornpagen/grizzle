@@ -33,7 +33,7 @@ import {
 	type OptimizedProgram
 } from "#compiler/lower/optimize/pipeline.ts"
 import type { DeliveredPart, StatementParts } from "#compiler/lower/shapes/index.ts"
-import { compilePage } from "#compiler/lower/shapes/page/compile.ts"
+import { compilePage, completedPage } from "#compiler/lower/shapes/page/compile.ts"
 import type { PageVariant } from "#compiler/lower/shapes/page/seek.ts"
 import { discardCertificates, shapeFactsFromPlan } from "#compiler/lower/shapes/share/physical.ts"
 import { isOrderedValue, isQueryValue } from "#compiler/query/build/query.ts"
@@ -261,13 +261,21 @@ export const judgeCase = (c: QueryCase, note: (feature: KeySetFeature) => void):
 	if (ordered === undefined || orderedProgram === undefined || !orderedProgram.ok) {
 		return
 	}
-	const page = compilePage({
-		binding: costChosen,
-		checked: ordered,
-		optimized: orderedProgram.value,
-		names,
-		stated: { keys: [], at: SourceLoc("generated orderBy", []) }
-	})
+	const page = Engine.flatMap(
+		completedPage({
+			checked: ordered,
+			names,
+			stated: { keys: [], at: SourceLoc("generated orderBy", []) }
+		}),
+		(completed) =>
+			compilePage({
+				binding: costChosen,
+				checked: ordered,
+				optimized: orderedProgram.value,
+				names,
+				completed
+			})
+	)
 	if (!page.ok) {
 		return
 	}

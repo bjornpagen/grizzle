@@ -49,22 +49,22 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 	if (!input.ok) {
 		return input
 	}
-	const source = querySchema(input.value, undefined)
-	if (!source.ok) {
-		return source
+	const choice = querySchema(input.value, undefined)
+	if (!choice.ok) {
+		return choice
 	}
-	const owned = ownedOf(source.value.schema)
+	const owned = ownedOf(choice.value.schema)
 	if (!owned.ok) {
 		return owned
 	}
-	const artifacts = schemaArtifacts(source.value.schema, {
+	const artifacts = schemaArtifacts(choice.value.schema, {
 		codes: firstCodebook(rostersOf(owned.value))
 	})
 	if (!artifacts.ok) {
 		return artifacts
 	}
 	const template = compileQuery(
-		source.value,
+		choice.value.source,
 		{
 			context: "snapshot",
 			artifacts: artifacts.value,

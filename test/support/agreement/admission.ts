@@ -3,12 +3,10 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { compilePage, statedOrderOf } from "#compiler/lower/shapes/page/compile.ts"
+import { compilePageOf } from "#compiler/lower/shapes/page/compile.ts"
 import { type QueryTemplate } from "#compiler/program/compile.ts"
-import { queryInput } from "#compiler/program/input.ts"
 import { Numeric, Money, Vector, int4 } from "#compiler/public/fields.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
@@ -473,21 +471,11 @@ interface Statement {
 
 /**
  * A built query's page as a paged workload member's page compiles (adapter/page/template.ts): the page compiler over
- * the template compiled for a page and the stated order of the query's Description, against the schema's names.
+ * the template compiled for a page and the page that compile completed, against the schema's names.
  */
-const paged = (q: unknown, template: QueryTemplate): Result.Result<unknown, CompileError> =>
+const paged = (template: QueryTemplate): Result.Result<unknown, CompileError> =>
 	Result.flatMap(testArtifacts(Agree, testCompile), (artifacts) =>
-		Result.flatMap(queryInput(q), (input) =>
-			Result.flatMap(statedOrderOf(input.desc, SourceLoc("query", [])), (stated) =>
-				compilePage({
-					binding: costChosen,
-					checked: template.programs.checked,
-					stated,
-					optimized: template.programs.optimized,
-					names: artifacts.names
-				})
-			)
-		)
+		compilePageOf(template, { binding: costChosen, names: artifacts.names })
 	)
 
 /** A built query's engine verdict: the builder admits it and the compiler compiles it, read as rows or a page. */
@@ -498,7 +486,7 @@ const compiles =
 			Result.flatMap(
 				compileTemplate(q, undefined, { ...testCompile, read }),
 				(template): Result.Result<unknown, CompileError> =>
-					read === "page" ? paged(q, template) : Result.ok(template)
+					read === "page" ? paged(template) : Result.ok(template)
 			)
 		).ok
 

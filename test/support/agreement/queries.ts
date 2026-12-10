@@ -8,16 +8,14 @@ import { Array as Arr, Data, Effect, Option, pipe, Record as Rec, String as Str 
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { headingsOf } from "#compiler/core/decoder.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Refused, unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type KeyClaim, type KeyClasses } from "#compiler/ir/keys.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { Card } from "#compiler/ir/rel.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import { compilePage, statedOrderOf } from "#compiler/lower/shapes/page/compile.ts"
+import { compilePageOf } from "#compiler/lower/shapes/page/compile.ts"
 import { type QueryTemplate } from "#compiler/program/compile.ts"
-import { queryInput } from "#compiler/program/input.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
 import { Vector, int4 } from "#compiler/public/fields.ts"
 import { keyLookup } from "#compiler/query/build/key.ts"
@@ -3719,7 +3717,8 @@ const headOf = (spec: QuerySpec): string =>
 
 /**
  * A page of the query ordered by its first head field, as a paged member's page compiles (adapter/page/template.ts):
- * the page compiler over the template compiled for a page and its stated order, against the schema's names.
+ * the page compiler over the template compiled for a page and the page that compile completed, against the schema's
+ * names; the query unordered is refused by its compile for a page, which reads no stated order of it.
  */
 const pageOf = (spec: QuerySpec): PageVerdict => {
 	const by = orderedBy(spec)
@@ -3727,17 +3726,7 @@ const pageOf = (spec: QuerySpec): PageVerdict => {
 		catchCompileError(() => built(spec, "rows").orderBy([by, "asc"])),
 		(ordered) =>
 			Result.flatMap(templateOf(spec, ordered, "page"), (template) =>
-				Result.flatMap(queryInput(ordered), (input) =>
-					Result.flatMap(statedOrderOf(input.desc, SourceLoc("query", [])), (stated) =>
-						compilePage({
-							binding: costChosen,
-							checked: template.programs.checked,
-							stated,
-							optimized: template.programs.optimized,
-							names: artifactsOf(spec).names
-						})
-					)
-				)
+				compilePageOf(template, { binding: costChosen, names: artifactsOf(spec).names })
 			)
 	)
 	if (!paged.ok) {
@@ -3745,8 +3734,7 @@ const pageOf = (spec: QuerySpec): PageVerdict => {
 	}
 	const unordered = Result.flatMap(
 		catchCompileError(() => built(spec, "rows")),
-		(q) =>
-			Result.flatMap(queryInput(q), (input) => statedOrderOf(input.desc, SourceLoc("query", [])))
+		(q) => templateOf(spec, q, "page")
 	)
 	return { by, unordered: !unordered.ok }
 }

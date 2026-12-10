@@ -5,9 +5,8 @@ import { toResult } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { type CompiledProgram, compiledPageRuntime } from "#adapter/served/forms.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
-import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
+import { catchRefusal } from "#compiler/core/canonical.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -20,7 +19,7 @@ import {
 	type PageArtifact,
 	type PageCompileInput,
 	type PageTemplate,
-	statedOrderOf
+	pageInputOf
 } from "#compiler/lower/shapes/page/compile.ts"
 import { type SpecifiedArtifact, specifiedProgram } from "#compiler/lower/template.ts"
 import type { QueryTemplate } from "#compiler/program/compile.ts"
@@ -106,21 +105,10 @@ export const conservativePageRuntime = (
 	{ readonly runtime: PageRuntime; readonly artifact: PageArtifact },
 	CompileError
 > =>
-	EffectResult.flatMap(toResult(statedOrderOf(desc, SourceLoc("query", []))), (stated) =>
-		EffectResult.map(
-			toResult(
-				conservativePage(
-					{
-						checked: template.programs.checked,
-						optimized: template.programs.optimized,
-						stated,
-						names: artifacts.reads,
-						binding: costChosen
-					},
-					runtime.page
-				)
-			),
-			(artifact) => ({
+	EffectResult.flatMap(
+		toResult(pageInputOf(template, { names: artifacts.reads, binding: costChosen })),
+		(input) =>
+			EffectResult.map(toResult(conservativePage(input, runtime.page)), (artifact) => ({
 				runtime: compiledPageRuntime({
 					advice: noAdvice,
 					page: {
@@ -134,8 +122,7 @@ export const conservativePageRuntime = (
 					spine: servedSpine(desc)
 				}),
 				artifact
-			})
-		)
+			}))
 	)
 
 /**
@@ -171,25 +158,14 @@ export const conservativeChange = (
 
 /**
  * The conservative lowering of a page compiled from `input` (lower/shapes/page/compile.ts compilePage), its
- * statements lowered over the template's checked query with no evidence, in `page`'s order and comparators: the page
+ * statements lowered over the template's checked query and completed page with no evidence, in `page`'s order and comparators: the page
  * oracle's baseline, which no page compiles.
  */
 export const conservativePage = (
 	input: PageCompileInput,
 	page: Pick<PageTemplate, "order" | "comparators">
 ): Result.Result<PageArtifact, CompileError> =>
-	catchRefusal(() => {
-		const checkedRoot = input.checked.dag.roots[0]
-		if (checkedRoot.kind !== "OrderedResult") {
-			throw new Refusal(
-				malformedDescription(
-					SourceLoc("page compiler", []),
-					"a page over an Ordered query, its root an ordered result"
-				)
-			)
-		}
-		return conservativePageArtifact(input, checkedRoot, page.order, page.comparators)
-	})
+	catchRefusal(() => conservativePageArtifact(input, page.order, page.comparators))
 
 /**
  * The conservative artifact of a write: its conservative realization's steps (oracle/write/realize.ts), every statement

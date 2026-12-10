@@ -1,4 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
+import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import {
@@ -69,7 +70,11 @@ import {
 } from "#compiler/lower/conservative/types.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
 import { conservativeStatement } from "#compiler/lower/shapes/index.ts"
-import { compilePage, type PageTemplate } from "#compiler/lower/shapes/page/compile.ts"
+import {
+	compilePage,
+	completedPage,
+	type PageTemplate
+} from "#compiler/lower/shapes/page/compile.ts"
 import type { Row as DeliveredRow } from "#compiler/plan/common.ts"
 import { columnPosition, rowCell, scalarReader } from "#compiler/plan/runtime.ts"
 import { keyColumns, statementOutput } from "#compiler/runtime/lower/tree.ts"
@@ -1489,14 +1494,17 @@ export const generatedProperty = (
 			}
 			/** The generated order is stated at a location of its own, which a refusal to complete it names. */
 			const statedAt = SourceLoc("generated orderBy", [])
-			const pageInput = {
-				binding: costChosen,
-				checked: query,
-				optimized: optimized.value,
-				names,
-				stated: { keys: ordered.stated, at: statedAt }
-			}
-			const page = compilePage(pageInput)
+			const page = Engine.flatMap(
+				completedPage({ checked: query, names, stated: { keys: ordered.stated, at: statedAt } }),
+				(completed) =>
+					compilePage({
+						binding: costChosen,
+						checked: query,
+						optimized: optimized.value,
+						names,
+						completed
+					})
+			)
 			if (!page.ok) {
 				return yield* new PropertyFailed({
 					report: `page compiler: ${page.error.message}\n${printCase(o)}`

@@ -35,7 +35,11 @@ import {
 	optimizedInput,
 	type PageLowering
 } from "#compiler/lower/optimize/pipeline.ts"
-import { completedPageOrder, statedOrderOf } from "#compiler/lower/shapes/page/compile.ts"
+import {
+	completedPage,
+	statedOrderOf,
+	type TemplateRead
+} from "#compiler/lower/shapes/page/compile.ts"
 
 import { type SpecifiedArtifact, specifiedProgram } from "#compiler/lower/template.ts"
 import { roleGrants } from "#compiler/physical/ddl/roles.ts"
@@ -58,6 +62,12 @@ export interface QueryTemplate extends ProgramArtifacts {
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	/** How the runtime delivers the result. */
 	readonly delivery: ProgramDelivery
+	/**
+	 * How the template is read (CompileQueryOptions read): as rows, or as pages, with the page its compile completed over
+	 * `programs.checked` (lower/shapes/page/compile.ts completedPage), which the page compiler reads and never derives
+	 * again (pageInputOf).
+	 */
+	readonly reading: TemplateRead
 	/**
 	 * The optimized lowering, its statement's AST included, for inspection; and the checked query it lowers, each
 	 * attachment judged (rel.ts Attach judged), which a page's order is completed over.
@@ -143,73 +153,78 @@ const schemaOfInput = (
 }
 
 /**
- * A query's Description and the schema it compiles against (schemaOfInput): what compileQuery compiles. querySchema is
- * its one maker, so a compilation never skips the level choice; the caller's value was parsed once, by queryInput.
+ * A query's Description, its schema chosen (schemaOfInput): what compileQuery compiles. querySchema is its one maker, so
+ * a compilation never skips the level choice; the caller's value was parsed once, by queryInput.
  */
 interface QuerySource {
 	readonly desc: QueryDesc
+}
+
+/**
+ * The level choice of a query (schemaOfInput): its source, which compileQuery compiles, and the schema chosen, which a
+ * caller building the artifacts the query compiles over reads (program/schema.ts schemaArtifacts).
+ */
+export interface SchemaChoice {
+	readonly source: QuerySource
 	readonly schema: SchemaInput
 }
 
 /**
- * The query's Description and the schema it compiles against (schemaOfInput): the one place the choice is made, which
- * every compilation of the query goes through before compileQuery.
+ * The query's source and the schema it compiles against (schemaOfInput): the one place the choice is made, which every
+ * compilation of the query goes through before compileQuery.
  */
 export const querySchema = (
 	input: QueryInput,
 	schema: SchemaInput | undefined
-): Result.Result<QuerySource, CompileError> =>
-	Result.map(schemaOfInput(input, schema), (chosen): QuerySource => ({
-		desc: input.desc,
+): Result.Result<SchemaChoice, CompileError> =>
+	Result.map(schemaOfInput(input, schema), (chosen): SchemaChoice => ({
+		source: { desc: input.desc },
 		schema: chosen
 	}))
 
 /**
- * What a query read by pages is lowered as (lower/optimize/pipeline.ts PageLowering): its ordered result in the order
- * its pages compare by (lower/shapes/page/compile.ts completedPageOrder), which a window's driver is read in, and each
- * relation's unit key fields; or the refusal of a query no page reads, at once, before any lowering: a Description
- * that states no orderBy, a checked root that is no ordered result, or an order no page completes, each refused as the
- * page compiler refuses it.
+ * How a query's template is read, read as `read` (TemplateReading): as rows, or as pages, its page completed over the
+ * served query `checked` (lower/shapes/page/compile.ts completedPage) in the order its Description states
+ * (statedOrderOf), once, before any lowering; a query no page reads refused at once: a Description that states no
+ * orderBy, a checked root that is no ordered result, or an order no page completes.
  */
-const pageSubject = (
-	checked: AdmittedQuery,
-	desc: QueryDesc,
-	names: PhysicalNames,
-	owned: Owned
-): Result.Result<PageLowering, CompileError> => {
-	const root = checked.dag.roots[0]
-	return Result.flatMap(statedOrderOf(desc, SourceLoc("query", [])), (stated) =>
-		root.kind === "OrderedResult"
-			? Result.map(
-					catchRefusal(() => completedPageOrder({ checked, names, stated }, root)),
-					(completed): PageLowering => ({
-						kind: "page",
-						order: completed.order,
-						unitOf: (relation) => owned.unitOf.get(relation)?.fields ?? []
-					})
-				)
-			: Result.err(
-					malformedDescription(
-						SourceLoc("page compiler", []),
-						"a page over an Ordered query, its root an ordered result"
-					)
-				)
-	)
-}
-
-/** What a query's statements are lowered as, read as `read` (TemplateReading): its rows, or its pages (pageSubject). */
-const subjectOf = (
+const readingOf = (
 	read: TemplateReading["read"],
 	checked: AdmittedQuery,
 	desc: QueryDesc,
-	names: PhysicalNames,
-	owned: Owned
-): Result.Result<PageLowering | { readonly kind: "query" }, CompileError> => {
+	names: PhysicalNames
+): Result.Result<TemplateRead, CompileError> => {
 	switch (read) {
 		case "rows":
-			return Result.ok({ kind: "query" })
+			return Result.ok({ kind: "rows" })
 		case "page":
-			return pageSubject(checked, desc, names, owned)
+			return Result.flatMap(statedOrderOf(desc, SourceLoc("query", [])), (stated) =>
+				Result.map(completedPage({ checked, names, stated }), (completed): TemplateRead => ({
+					kind: "page",
+					completed
+				}))
+			)
+	}
+}
+
+/**
+ * What a query's statements are lowered as (lower/optimize/pipeline.ts PageLowering), read as `reading`: its rows, or
+ * its pages, in the order its pages compare by, which a window's driver is read in, with each relation's unit key
+ * fields.
+ */
+const loweringOf = (
+	reading: TemplateRead,
+	owned: Owned
+): PageLowering | { readonly kind: "query" } => {
+	switch (reading.kind) {
+		case "rows":
+			return { kind: "query" }
+		case "page":
+			return {
+				kind: "page",
+				order: reading.completed.order,
+				unitOf: (relation) => owned.unitOf.get(relation)?.fields ?? []
+			}
 	}
 }
 
@@ -358,10 +373,10 @@ export const compileQuery = (
 		imports,
 		member: "a served read"
 	})
-	/** What its statements are lowered as, a page read's completed order refused here, before any lowering. */
-	const subject = subjectOf(options.read, served, source.desc, artifacts.reads, read.owned)
-	if (!subject.ok) {
-		return subject
+	/** How it is read, a page read's page completed here, or refused, before any lowering. */
+	const reading = readingOf(options.read, served, source.desc, artifacts.reads)
+	if (!reading.ok) {
+		return reading
 	}
 	/** The query as the optimized lowering takes it (optimizedInput), annotated under the read's evidence, through a store
 	 * of its own. */
@@ -372,7 +387,7 @@ export const compileQuery = (
 	const lowered = lowerOptimized(rewritten.value, {
 		binding: readBinding(artifacts),
 		names: artifacts.reads,
-		subject: subject.value,
+		subject: loweringOf(reading.value, read.owned),
 		catalog: evidenceCatalog(artifacts),
 		context
 	})
@@ -393,6 +408,7 @@ export const compileQuery = (
 		params: callerParams(checked.params),
 		clocked: clockedParams(checked.params),
 		delivery: optimized.delivery,
+		reading: reading.value,
 		programs: { optimized, checked: served },
 		run: run.value,
 		analyzed: analyzed.value.dag

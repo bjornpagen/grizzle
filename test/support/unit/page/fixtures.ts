@@ -1,12 +1,11 @@
 import { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	compilePage,
 	type PageArtifact,
 	type PageTemplate,
-	statedOrderOf
+	pageInputOf
 } from "#compiler/lower/shapes/page/compile.ts"
 import { type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
@@ -177,12 +176,12 @@ interface CompiledPage {
 
 /**
  * The page template of an ordered query: its query template compiled for a page, then the page compiler over the
- * stated order of its Description.
+ * page that compile completed.
  * The ordered query's own schema is the one it is compiled against.
  *
  * The pagination fixture over the public API, and helpers that compile a page template the way the page
  * runtime does: compileQuery with read "page" (program/compile.ts), then compilePage over the template's programs
- * with the schema's physical names (program/schema.ts).
+ * and completed page (pageInputOf) with the schema's physical names (program/schema.ts).
  */
 export const compiledPageResult = (
 	ordered: unknown,
@@ -193,17 +192,11 @@ export const compiledPageResult = (
 			compileTemplate(ordered, undefined, { ...options, read: "page" })
 		)
 		const parsed = yield* toResult(queryInput(ordered))
-		const source = yield* toResult(querySchema(parsed, undefined))
-		const artifacts = yield* toResult(inputArtifacts(source.schema, options))
-		const desc = parsed.desc
-		const stated = yield* toResult(statedOrderOf(desc, SourceLoc("query", [])))
-		const input = {
-			binding: costChosen,
-			checked: template.programs.checked,
-			stated,
-			optimized: template.programs.optimized,
-			names: artifacts.names
-		}
+		const choice = yield* toResult(querySchema(parsed, undefined))
+		const artifacts = yield* toResult(inputArtifacts(choice.schema, options))
+		const input = yield* toResult(
+			pageInputOf(template, { binding: costChosen, names: artifacts.names })
+		)
 		const page = yield* toResult(compilePage(input))
 		const baseline = yield* toResult(conservativePage(input, page))
 		return { query: template, page, baseline }

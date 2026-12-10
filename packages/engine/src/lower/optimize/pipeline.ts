@@ -88,7 +88,7 @@ type OptimizedSubject =
 
 /**
  * A query read by pages (program/compile.ts, read "page"): a query whose windows may be driven
- * (lower/shapes/page/driver.ts), in the page's completed order (page/compile.ts completedPageOrder), each relation's
+ * (lower/shapes/page/driver.ts), in the page's completed order (page/compile.ts completedPage), each relation's
  * unit key fields `unitOf` telling a driver's seek that reads one unit's rows.
  */
 export interface PageLowering {

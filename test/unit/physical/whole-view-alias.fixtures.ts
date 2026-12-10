@@ -162,7 +162,7 @@ export const installedAndRead = (
 			(read) =>
 				Result.flatMap(
 					Result.flatMap(queryInput(roots), (input) => querySchema(input, undefined)),
-					(source) =>
+					({ source }) =>
 						compileQuery(
 							source,
 							{

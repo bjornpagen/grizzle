@@ -209,12 +209,11 @@ export interface PageCompileInput {
 	/** The template's checked query, which its conservative artifact lowers (program/compile.ts programs.checked). */
 	readonly checked: LogicalQuery
 	/**
-	 * The user's own order keys, the fields and directions of the outermost orderBy of the template's Description
-	 * (statedOrderOf), and where they were stated. The page completes them itself, by the policy the checker's
-	 * completion uses (check/order.ts) and under the schema's query evidence (`derived`); a heterogeneous union's page
-	 * pages by the union's own order, every heading group's (pagedGroupsOrder).
+	 * The page `checked` completes (completedPage): its ordered result, the shape its conservative artifact delivers and
+	 * the order its pages compare by, completed once, where the template was compiled for pages (program/compile.ts
+	 * QueryTemplate reading).
 	 */
-	readonly stated: StatedOrder
+	readonly completed: CompletedPage
 	/**
 	 * The template's optimized lowering: the rewritten query, the narrowing of its sources the last prune left beside
 	 * it, its duplicate-elimination placement, its CTE plan and its key sets (lower/optimize/pipeline.ts
@@ -237,10 +236,31 @@ export interface PageCompileInput {
  * The order a user stated for a page: the outermost orderBy's fields and directions, located where the checker
  * locates the stated order (check/checker.ts), so a refusal to complete it names the caller's orderBy.
  */
-interface StatedOrder {
+export interface StatedOrder {
 	readonly keys: ReadonlyArray<OrderKey>
 	readonly at: SourceLoc
 }
+
+/**
+ * A page of a checked query, completed (completedPage): the query's ordered result, the shape its conservative artifact
+ * delivers, and the order its pages compare by, the user's stated keys completed by the policy the checker's completion
+ * uses (check/order.ts) under the schema's query evidence, a heterogeneous union's the union's own order, every heading
+ * group's (pagedGroupsOrder). What the page compiler pages by, and what the query's optimized lowering reads a window's
+ * driver in (program/compile.ts, read "page"; lower/shapes/page/driver.ts).
+ */
+export interface CompletedPage {
+	readonly root: NodeOf<"OrderedResult">
+	readonly shape: PageShape
+	readonly order: CompletedOrder
+}
+
+/**
+ * How a query template is read (program/compile.ts QueryTemplate reading): as rows, or as pages, with the page its
+ * compile completed, so the page compiler reads the one completion and never derives it again.
+ */
+export type TemplateRead =
+	| { readonly kind: "rows" }
+	| { readonly kind: "page"; readonly completed: CompletedPage }
 
 /** What a page delivers in one artifact: one relation, or one per heading group. */
 type PageShape =
@@ -941,13 +961,13 @@ const artifactOf = <SP, SA, SO>(
 }
 
 /**
- * The page oracle's baseline artifact over the checked query's ordered result `root`, in `order` and `comparators`:
+ * The page oracle's baseline artifact over the checked query's ordered result (its completed page's root), in `order`
+ * and `comparators`:
  * every window variant lowered by the conservative kit (conservativeKit), which no page compiles
  * (test/support/conservative.ts conservativePage).
  */
 export const conservativePageArtifact = (
 	input: PageCompileInput,
-	root: NodeOf<"OrderedResult">,
 	order: CompletedOrder,
 	comparators: ReadonlyArray<PageComparator>
 ): PageArtifact =>
@@ -957,7 +977,7 @@ export const conservativePageArtifact = (
 			anchored: () => conservativeKit<AnchoredFill>(input),
 			positioned: () => conservativeKit<PositionedFill>(input)
 		},
-		root,
+		input.completed.root,
 		order,
 		comparators
 	)
@@ -1027,42 +1047,53 @@ const pagedGroupsOrder = (union: NodeOf<"Union">, orders: GroupOrders): Complete
 	sharedOrder(orders, union.heading, nodeLabel(union), "a page over a heterogeneous union")
 
 /**
- * The order a page over the checked query's ordered result `root` compares by (pageOrderOf, or pagedGroupsOrder for a
- * heterogeneous union delivered per heading group), with the shape its conservative artifact delivers: what the page
- * compiler pages by, and what the query's optimized lowering reads a window's driver in (program/compile.ts, read
- * "page"; lower/shapes/page/driver.ts). Refused where the stated order does not begin the query's completed order.
+ * The page of `checked` stated in `stated`, completed (CompletedPage): the order a page over the checked query's
+ * ordered result compares by (pageOrderOf, or pagedGroupsOrder for a heterogeneous union delivered per heading group),
+ * with the shape its conservative artifact delivers. Refused where the checked root is no ordered result, or where the
+ * stated order does not begin the query's completed order. The one completion of a page: a query template compiled for
+ * pages carries it (program/compile.ts QueryTemplate reading), and the page compiler reads it there.
  */
-export const completedPageOrder = (
-	input: Pick<PageCompileInput, "checked" | "names" | "stated">,
-	root: NodeOf<"OrderedResult">
-): { readonly shape: PageShape; readonly order: CompletedOrder } => {
-	const shape = pageShapeOf(conservativeKit<PageFill>(input).delivery, root)
-	/**
-	 * The checker's completion begins with the stated keys up to their first prefix that holds a key, after which a
-	 * stated key orders nothing and is cut (check/checker.ts complete, logical/order.ts keyedPrefix): the two agree on
-	 * the keys both hold.
-	 */
-	const shared = Math.min(shape.order.keys.length, input.stated.keys.length)
-	if (
-		!canonicalEquals(
-			shape.order.keys.slice(0, shared),
-			input.stated.keys.slice(0, shared).map((k) => ({ column: k.column, dir: k.dir }))
-		)
-	) {
-		return refuseStep(
-			"MalformedDescription",
-			"page compiler",
-			"a page template whose stated order begins its query's completed order"
+export const completedPage = (
+	input: Pick<PageCompileInput, "checked" | "names"> & { readonly stated: StatedOrder }
+): Result.Result<CompletedPage, CompileError> => {
+	const root = input.checked.dag.roots[0]
+	if (root.kind !== "OrderedResult") {
+		return Result.err(
+			malformedDescription(
+				SourceLoc("page compiler", []),
+				"a page over an Ordered query, its root an ordered result"
+			)
 		)
 	}
-	const order =
-		shape.kind === "rows"
-			? soleOrder(unwrap(pageOrderOf(input.checked, shape.rows, input.stated, queryEvidence)))
-			: pagedGroupsOrder(
-					shape.plan.union,
-					unwrap(pageOrderOf(input.checked, shape.plan.union, input.stated, queryEvidence))
-				)
-	return { shape, order }
+	return catchRefusal(() => {
+		const shape = pageShapeOf(conservativeKit<PageFill>(input).delivery, root)
+		/**
+		 * The checker's completion begins with the stated keys up to their first prefix that holds a key, after which a
+		 * stated key orders nothing and is cut (check/checker.ts complete, logical/order.ts keyedPrefix): the two agree on
+		 * the keys both hold.
+		 */
+		const shared = Math.min(shape.order.keys.length, input.stated.keys.length)
+		if (
+			!canonicalEquals(
+				shape.order.keys.slice(0, shared),
+				input.stated.keys.slice(0, shared).map((k) => ({ column: k.column, dir: k.dir }))
+			)
+		) {
+			return refuseStep(
+				"MalformedDescription",
+				"page compiler",
+				"a page template whose stated order begins its query's completed order"
+			)
+		}
+		const order =
+			shape.kind === "rows"
+				? soleOrder(unwrap(pageOrderOf(input.checked, shape.rows, input.stated, queryEvidence)))
+				: pagedGroupsOrder(
+						shape.plan.union,
+						unwrap(pageOrderOf(input.checked, shape.plan.union, input.stated, queryEvidence))
+					)
+		return { root, shape, order }
+	})
 }
 
 /**
@@ -1120,9 +1151,9 @@ export const completedPageOrder = (
 export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate, CompileError> =>
 	catchRefusal(() => {
 		const at = "page compiler"
-		const checkedRoot = input.checked.dag.roots[0]
+		const { root: checkedRoot, shape: conservativeShape, order } = input.completed
 		const optimizedRoot = input.optimized.query.dag.roots[0]
-		if (checkedRoot.kind !== "OrderedResult" || optimizedRoot.kind !== "OrderedResult") {
+		if (optimizedRoot.kind !== "OrderedResult") {
 			return refuseStep(
 				"MalformedDescription",
 				at,
@@ -1145,7 +1176,6 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 			derivedDefinition: false,
 			certify: discardCertificates
 		})
-		const { shape: conservativeShape, order } = completedPageOrder(input, checkedRoot)
 		const comparators = pageComparators(order, conservativeShape.heading)
 		/**
 		 * A window's anchor binds each comparator's value as a parameter, and no parameter carries bytes or a search
@@ -1176,12 +1206,44 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		}
 	})
 
+/** What the page compiler reads of a query template (program/compile.ts QueryTemplate): how it is read, and its programs. */
+interface PagedPrograms {
+	readonly reading: TemplateRead
+	readonly programs: {
+		readonly checked: LogicalQuery
+		readonly optimized: PageCompileInput["optimized"]
+	}
+}
+
 /**
- * The page template of a query template's programs (program/compile.ts QueryTemplate.programs), with the stated order
- * of the template's Description (statedOrderOf).
+ * The page compiler's input of a query template (program/compile.ts QueryTemplate): its programs and the page its
+ * reading completed, under `options`. A template compiled as rows is refused here, the one place a page meets one.
  */
+export const pageInputOf = (
+	template: PagedPrograms,
+	options: Pick<PageCompileInput, "names" | "binding">
+): Result.Result<PageCompileInput, CompileError> => {
+	switch (template.reading.kind) {
+		case "rows":
+			return Result.err(
+				malformedDescription(
+					SourceLoc("page compiler", []),
+					'a page over a query template compiled for pages (read "page")'
+				)
+			)
+		case "page":
+			return Result.ok({
+				checked: template.programs.checked,
+				completed: template.reading.completed,
+				optimized: template.programs.optimized,
+				...options
+			})
+	}
+}
+
+/** The page template of a query template compiled for pages (pageInputOf), under `options`. */
 export const compilePageOf = (
-	programs: { readonly checked: LogicalQuery; readonly optimized: PageCompileInput["optimized"] },
-	options: Omit<PageCompileInput, "checked" | "optimized">
+	template: PagedPrograms,
+	options: Pick<PageCompileInput, "names" | "binding">
 ): Result.Result<PageTemplate, CompileError> =>
-	compilePage({ checked: programs.checked, optimized: programs.optimized, ...options })
+	Result.flatMap(pageInputOf(template, options), compilePage)

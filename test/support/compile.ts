@@ -54,7 +54,12 @@ import {
 } from "#compiler/physical/install/plan.ts"
 import { paramInputText, textOfParam } from "#test/support/wire.ts"
 
-import { compileQuery, type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
+import {
+	compileQuery,
+	type QueryTemplate,
+	querySchema,
+	type SchemaChoice
+} from "#compiler/program/compile.ts"
 import { queryInput, parseSchemaInput, type SchemaInput } from "#compiler/program/input.ts"
 
 import {
@@ -332,9 +337,9 @@ export const compileInputTemplate = (
 	input: SchemaInput | undefined,
 	options: TestCompileOptions
 ): Result.Result<OracleTemplate, CompileError> =>
-	Result.flatMap(inputSource(query, input), (source) =>
-		Result.flatMap(inputArtifacts(source.schema, options), (artifacts) =>
-			templateOver(source, artifacts, options)
+	Result.flatMap(inputChoice(query, input), (choice) =>
+		Result.flatMap(inputArtifacts(choice.schema, options), (artifacts) =>
+			templateOver(choice.source, artifacts, options)
 		)
 	)
 
@@ -355,22 +360,22 @@ export const compileTemplateOver = (
 	artifacts: SchemaArtifacts,
 	options: TestCompileOptions
 ): Result.Result<OracleTemplate, CompileError> =>
-	Result.flatMap(templateSource(query, schema), (source) =>
-		templateOver(source, artifacts, options)
+	Result.flatMap(templateChoice(query, schema), (choice) =>
+		templateOver(choice.source, artifacts, options)
 	)
 
-/** The query and the schema it reads, `schema` parsed as the compiler's boundary parses a caller's. */
-const templateSource = (
+/** The query's level choice (querySchema), `schema` parsed as the compiler's boundary parses a caller's. */
+const templateChoice = (
 	query: unknown,
 	schema: FixtureSchema | undefined
-): Result.Result<Parameters<typeof compileQuery>[0], CompileError> =>
-	Result.flatMap(parsedSchema(schema), (input) => inputSource(query, input))
+): Result.Result<SchemaChoice, CompileError> =>
+	Result.flatMap(parsedSchema(schema), (input) => inputChoice(query, input))
 
-/** The query and the schema it reads, over the parsed schema input `input` (undefined: the query's own). */
-const inputSource = (
+/** The query's level choice (querySchema) over the parsed schema input `input` (undefined: the query's own). */
+const inputChoice = (
 	query: unknown,
 	input: SchemaInput | undefined
-): Result.Result<Parameters<typeof compileQuery>[0], CompileError> =>
+): Result.Result<SchemaChoice, CompileError> =>
 	Result.flatMap(queryInput(query), (parsed) => querySchema(parsed, input))
 
 /** A query's template against the artifacts of the schema it reads, its lowering checked. */
@@ -611,8 +616,8 @@ export const declaredOf = (
 	const named = schema === undefined ? Result.ok(undefined) : parseSchemaInput(schema)
 	const codes = Result.flatMap(named, (parsed) =>
 		Result.flatMap(queryInput(query), (input) =>
-			Result.flatMap(querySchema(input, parsed), (source) =>
-				codebookFor(source.schema, naming.codes)
+			Result.flatMap(querySchema(input, parsed), (choice) =>
+				codebookFor(choice.schema, naming.codes)
 			)
 		)
 	)

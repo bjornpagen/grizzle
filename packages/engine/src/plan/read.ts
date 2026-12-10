@@ -43,8 +43,7 @@ export {
 	type PageArtifact,
 	type PageProgram,
 	type PageRequestProgram,
-	type PageTemplate,
-	statedOrderOf
+	type PageTemplate
 } from "#compiler/lower/shapes/page/compile.ts"
 export type {
 	AnchoredFill,

@@ -1,3 +1,4 @@
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { followed } from "@bjornpagen/testing/gen"
@@ -10,7 +11,7 @@ import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
-import { compilePage } from "#compiler/lower/shapes/page/compile.ts"
+import { compilePage, completedPage } from "#compiler/lower/shapes/page/compile.ts"
 /**
  * The page compiler and the page runtime template are total on generated ordered queries, without a database.
  *
@@ -109,19 +110,28 @@ export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrdere
 						context: "snapshot",
 						catalog
 					})
-					const pageInput = {
-						binding: costChosen,
-						checked: query,
-						optimized: optimized.value,
-						names,
-						stated: { keys: orderedRead.stated, at: SourceLoc("generated orderBy", []) }
-					}
-					const page = compilePage(pageInput)
+					const page = Result.flatMap(
+						completedPage({
+							checked: query,
+							names,
+							stated: { keys: orderedRead.stated, at: SourceLoc("generated orderBy", []) }
+						}),
+						(completed) => {
+							const input = {
+								binding: costChosen,
+								checked: query,
+								optimized: optimized.value,
+								names,
+								completed
+							}
+							return Result.map(compilePage(input), (template) => ({ input, template }))
+						}
+					)
 					if (!page.ok) {
 						assert.ok(page.error.reason._tag !== "MalformedDescription", page.error.message)
 						return
 					}
-					const template = page.value
+					const { input: pageInput, template } = page.value
 					const baseline = succeeded(conservativePage(pageInput, template))
 					registryTypes([template.artifact, baseline])
 					if (baseline.requests.first.delivery.kind === "headingGroups") {

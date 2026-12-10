@@ -5,14 +5,9 @@ import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { RoleName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
-import {
-	compilePageOf,
-	type PageTemplate,
-	statedOrderOf
-} from "#compiler/lower/shapes/page/compile.ts"
+import { compilePageOf, type PageTemplate } from "#compiler/lower/shapes/page/compile.ts"
 import type { NamedRole } from "#compiler/physical/ddl/names.ts"
 import { type CheckedRead, readBinding } from "#compiler/program/compile.ts"
 import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
@@ -77,7 +72,7 @@ type ReadCompile = (
 
 /**
  * A paged member's page: its ordered query compiled for pages by `compile` and its page template compiled over the
- * stated order (lower/shapes/page/compile.ts compilePageOf); what generate's workload plan reads the plans of and a
+ * page that compile completed (pageOf); what generate's workload plan reads the plans of and a
  * served file serves. Its query spells no parent variable of an attachment: its Description was read where its
  * workload was built (program/input.ts parseBuiltQuery), which refuses one.
  */
@@ -89,19 +84,15 @@ const pagedTemplate = (
 		Result.map(pageOf(read), (page) => ({ ...read, page }))
 	)
 
-/** The page template of a query compiled for pages, over the order its Description states (statedOrderOf). */
-export const pageOf = (read: ReadTemplate): Result.Result<PageTemplate, CompileError> => {
-	const { compiled, artifacts } = read
-	/** The location compileQuery checks the template's Description at (program/compile.ts, label "query"). */
-	const checkedAt = SourceLoc("query", [])
-	return Result.flatMap(statedOrderOf(compiled.desc, checkedAt), (stated) =>
-		compilePageOf(compiled.template.programs, {
-			stated,
-			names: artifacts.reads,
-			binding: readBinding(artifacts)
-		})
-	)
-}
+/**
+ * The page template of a query compiled for pages, over the page its compile completed (lower/shapes/page/compile.ts
+ * compilePageOf).
+ */
+export const pageOf = ({
+	compiled,
+	artifacts
+}: ReadTemplate): Result.Result<PageTemplate, CompileError> =>
+	compilePageOf(compiled.template, { names: artifacts.reads, binding: readBinding(artifacts) })
 
 /** A read member of a workload: every program but a ChangeSet. */
 export type ReadMember = Exclude<WorkloadProgram, { readonly kind: "changeSet" }>

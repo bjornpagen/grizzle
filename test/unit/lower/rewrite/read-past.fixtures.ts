@@ -208,7 +208,7 @@ const artifacts = succeeded(testArtifacts(ReadPast, testCompile))
  * binds it fails where it ran.
  */
 export const rulesFired = (read: unknown): ReadonlyArray<CertificateRule> => {
-	const source = succeeded(
+	const { source } = succeeded(
 		Result.flatMap(queryInput(read), (parsed) => querySchema(parsed, undefined))
 	)
 	const checked = succeeded(checkQuery(artifacts.checked, source.desc, checkOptions("query")))

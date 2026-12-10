@@ -382,7 +382,7 @@ const basesOf = (dag: RelDag): ReadonlyArray<string> =>
 const readOf = (schemaValue: unknown, program: unknown, artifacts: SchemaArtifacts) =>
 	Result.flatMap(parseSchemaInput(schemaValue), (input) =>
 		Result.flatMap(queryInput(program), (q) =>
-			Result.flatMap(querySchema(q, input), (source) =>
+			Result.flatMap(querySchema(q, input), ({ source }) =>
 				Result.map(
 					compileQuery(
 						source,

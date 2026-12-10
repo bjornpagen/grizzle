@@ -44,7 +44,7 @@ export const templateFor = (
 	request: ExecutionRequest,
 	planned: CheckedRead | undefined
 ): Result.Result<CompiledTemplate, CompileError> =>
-	Result.flatMap(querySchema(query, schema), (source) =>
+	Result.flatMap(querySchema(query, schema), ({ source }) =>
 		Result.map(
 			compileQuery(
 				source,

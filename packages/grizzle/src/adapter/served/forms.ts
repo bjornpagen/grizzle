@@ -139,7 +139,7 @@ export interface CompiledPageTemplate {
 
 /**
  * The page runtime of a query template compiled for a page, with its compiled page template: its page compiled over
- * the stated order (engine program/workload/reads.ts pageOf), its runtime that page's (pageRuntimeOver).
+ * the page its compile completed (engine program/workload/reads.ts pageOf), its runtime that page's (pageRuntimeOver).
  */
 export const compiledPageTemplateFor = (
 	input: PageTemplateInput
