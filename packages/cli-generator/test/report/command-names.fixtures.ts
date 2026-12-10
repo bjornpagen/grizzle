@@ -283,7 +283,7 @@ type Outcome = Readonly<{
 	acceptedServers: ReadonlyArray<string>
 	commandNames: ReadonlyArray<Listed>
 	refusals: ReadonlyArray<readonly [code: string, pointer: string]>
-	authorSuppliedSchemes: Option.Option<ReadonlyArray<Readonly<{ key: string; name: string }>>>
+	authorSuppliedSchemes: ReadonlyArray<Readonly<{ key: string; name: string }>>
 }>
 
 const emitted = (c: NamesCase): ReadonlyArray<Entry> =>
@@ -313,9 +313,10 @@ export const expectedOf = (c: NamesCase): Outcome => ({
 		Arr.filter(c.operations, (op) => op.refused),
 		(op) => ["EMT-1/unsupported-body", pointerOf(op)] as const
 	),
-	authorSuppliedSchemes: Option.map(c.scheme, (name) => [
-		{ key: `security.add.schemes.${name}`, name }
-	])
+	authorSuppliedSchemes: Option.match(c.scheme, {
+		onNone: () => [],
+		onSome: (name) => [{ key: `security.add.schemes.${name}`, name }]
+	})
 })
 
 const primaryFields = (words: Words, primary: Primary): Readonly<Record<string, Json>> => {
@@ -464,10 +465,7 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 				refusal.code,
 				refusal.pointer
 			]),
-			authorSuppliedSchemes: Option.liftPredicate(
-				report.authorSuppliedSchemes,
-				Arr.isReadonlyArrayNonEmpty
-			)
+			authorSuppliedSchemes: report.authorSuppliedSchemes
 		}
 		return outcome
 	})

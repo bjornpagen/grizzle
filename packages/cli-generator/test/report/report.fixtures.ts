@@ -1,6 +1,6 @@
 /**
  * What the properties of report.test.ts read: the run a generation report records (accepted servers, diagnostics of
- * either severity at every scope, input documents and the digests of their contents, renames and the generator's
+ * either severity at every scope, input documents and the digests of their contents and the generator's
  * version), and the report design 8.1 makes of it.
  */
 
@@ -106,11 +106,10 @@ type RunSketch = Readonly<{
 	servers: ReadonlyArray<string>
 	diagnostics: ReadonlyArray<DiagnosticSketch>
 	inputs: ReadonlyArray<Readonly<{ document: string; content: string }>>
-	renames: ReadonlyArray<Readonly<{ from: string; to: string }>>
 	version: string
 }>
 
-/** Runs of up to four diagnostics, three inputs, two servers and two renames, in any order. */
+/** Runs of up to four diagnostics, three inputs and two servers, in any order. */
 export const runSpace: Gen<RunSketch> = (source) => ({
 	servers: source.draw(
 		array(element(["https://api.example.com", "https://eu.example.com/v2"]), { min: 0, max: 2 })
@@ -127,15 +126,6 @@ export const runSpace: Gen<RunSketch> = (source) => ({
 			{ min: 1, max: 3 }
 		)
 	),
-	renames: source.draw(
-		array(
-			(inner) => ({
-				from: inner.draw(element(["list", "get"])),
-				to: inner.draw(element(["list-2", "get-2"]))
-			}),
-			{ min: 0, max: 2 }
-		)
-	),
 	version: source.draw(element(["0.1.0", "1.0.0-rc.1"]))
 })
 
@@ -144,7 +134,6 @@ export type RunFeature =
 	| "a notice"
 	| "refusals and notices interleaved"
 	| "two inputs"
-	| "a rename"
 	| "no server"
 
 export const runFeatures = (run: RunSketch): ReadonlyArray<RunFeature> => {
@@ -163,7 +152,6 @@ export const runFeatures = (run: RunSketch): ReadonlyArray<RunFeature> => {
 			"refusals and notices interleaved"
 		),
 		...when(run.inputs.length > 1, "two inputs"),
-		...when(Arr.isReadonlyArrayNonEmpty(run.renames), "a rename"),
 		...when(Arr.isReadonlyArrayEmpty(run.servers), "no server")
 	]
 }
@@ -189,11 +177,6 @@ export const inputOf = (
 				diagnostics,
 				inputs,
 				nonStandard: [],
-				renames: Arr.map(run.renames, ({ from, to }) => ({
-					from,
-					pointer: formatPointer(["paths", "/x", from]),
-					to
-				})),
 				schemes: [],
 				skipped: [],
 				version: run.version
@@ -211,8 +194,8 @@ export const reportEntry = fixedDocumentUri("file:///spec.json")
 const labelOf = (document: string): string => Str.replace("file:///", "")(document)
 
 /**
- * Design 8.1's report of a run as its text prints it: its servers, inputs in the order given, version and renames as
- * given, its refusals and its notices each in the order given, every document named by its label (labelOf), each
+ * Design 8.1's report of a run as its text prints it: its servers, inputs in the order given, its version as given,
+ * its added schemes, none, its refusals and its notices each in the order given, every document named by its label (labelOf), each
  * diagnostic its members alone since it states no hint or related origin, its scope by its name, an operation's and a
  * field's with the sketch's operation and a field's with its wire name, and no command,
  * non-standard element, skipped operation or added scheme, which the run has none of.
@@ -235,6 +218,7 @@ export const expectedReport = (
 	})
 	return {
 		acceptedServers: input.acceptedServers,
+		authorSuppliedSchemes: [],
 		commandNames: [],
 		generator: { version: input.version },
 		inputs: Arr.map(input.inputs, (entry) => ({ ...entry, document: labelOf(entry.document) })),
@@ -247,7 +231,6 @@ export const expectedReport = (
 			Arr.filter(diagnostics, (diagnostic) => diagnostic.severity === "refusal"),
 			labelled
 		),
-		renames: input.renames,
 		skipped: []
 	}
 }

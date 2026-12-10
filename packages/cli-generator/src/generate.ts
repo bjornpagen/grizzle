@@ -536,9 +536,8 @@ const analyze = (input: GenerationInput, config: AuthorConfig, configDocument: D
  * operation never reaches a host accepted only for another or only at the root. The domain emitter
  * reads the validation copy normalize derived, and help reads the defaults its edits refused. Help's REFUSED line
  * reads every diagnostic so far, normalize's element and field refusals among them, which `emitCli` takes beside the
- * plan. The names plan reports renames as notices only, so the report carries no rename
- * pairs, and it emits no command for an operation the author config skips (design 8.2): the report's `skipped`
- * entries are the plan's.
+ * plan. The names plan reports renames as notices, and it emits no command for an operation the author config skips
+ * (design 8.2): the report's `skipped` entries are the plan's.
  */
 export const generation = (
 	input: GenerationInput,
@@ -615,7 +614,6 @@ export const generation = (
 				{ document: configDocument, sha256: configSha256 }
 			],
 			nonStandard: nonStandardEntries(cli.emitted, order),
-			renames: [],
 			schemes: api.securitySchemes,
 			skipped: skippedEntries(plan.skipped, order),
 			version

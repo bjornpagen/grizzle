@@ -7,7 +7,7 @@
  * child groups, then the root's), each with its visible path, its operation's use site, the source of its group's and
  * its command's name and an alias's index; an operation emitCli refuses is refused once, as `EMT-1/unsupported-body`
  * at its pointer, and none of its names is listed; and a scheme the author config adds is listed under
- * `authorSuppliedSchemes` by its config key, which is absent when it adds none.
+ * `authorSuppliedSchemes` by its config key, which is empty when it adds none.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"

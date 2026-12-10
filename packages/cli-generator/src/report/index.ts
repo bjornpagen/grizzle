@@ -60,7 +60,7 @@ type SkippedOperation =
 	| Readonly<{ _tag: "keyed"; document: DocumentUri; pointer: JsonPointer; reason: "config-skip" }>
 
 /**
- * `generation-report.json` (design 8.1, 3.7): what one run refused, noticed, renamed and accepted,
+ * `generation-report.json` (design 8.1, 3.7): what one run refused, noticed and accepted,
  * and the digests of its inputs, each a digest the generator computed (Sha256Hex). There is no
  * timestamp, so equal inputs give equal bytes. Fields are alphabetical; the order that matters is
  * carried by arrays. It is JSON as it stands, so printing it cannot fail.
@@ -76,11 +76,6 @@ export type GenerationReport = {
 	readonly nonStandard: ReadonlyArray<NonStandardEntry>
 	readonly notices: ReadonlyArray<Diagnostic>
 	readonly refusals: ReadonlyArray<Diagnostic>
-	readonly renames: ReadonlyArray<{
-		readonly from: string
-		readonly pointer: JsonPointer
-		readonly to: string
-	}>
 	/** Always present, empty unless the author config skipped an operation. */
 	readonly skipped: ReadonlyArray<SkippedOperation>
 }
@@ -97,7 +92,6 @@ export interface GenerationReportInput {
 	readonly inputs: GenerationReport["inputs"]
 	/** The non-standard elements in diagnostic order. */
 	readonly nonStandard: GenerationReport["nonStandard"]
-	readonly renames: GenerationReport["renames"]
 	readonly schemes: readonly SecurityScheme[]
 	/** The author-skipped operations in diagnostic order. */
 	readonly skipped: GenerationReport["skipped"]
@@ -202,7 +196,6 @@ export const makeGenerationReport = (input: GenerationReportInput): GenerationRe
 	nonStandard: input.nonStandard,
 	notices: Arr.filter(input.diagnostics, (diagnostic) => !isRefusal(diagnostic)),
 	refusals: Arr.filter(input.diagnostics, isRefusal),
-	renames: input.renames,
 	skipped: input.skipped
 })
 
@@ -262,9 +255,7 @@ const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
 
 	return {
 		acceptedServers: report.acceptedServers,
-		...(Arr.isReadonlyArrayNonEmpty(report.authorSuppliedSchemes)
-			? { authorSuppliedSchemes: report.authorSuppliedSchemes }
-			: {}),
+		authorSuppliedSchemes: report.authorSuppliedSchemes,
 		commandNames: Arr.map(report.commandNames, (name) => commandNameJson(name, label)),
 		generator: report.generator,
 		inputs: Arr.map(report.inputs, ({ document, sha256 }) => ({
@@ -274,7 +265,6 @@ const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
 		nonStandard: Arr.map(report.nonStandard, labelledBy(entry)),
 		notices: Arr.map(report.notices, (diagnostic) => diagnosticJson(diagnostic, label)),
 		refusals: Arr.map(report.refusals, (diagnostic) => diagnosticJson(diagnostic, label)),
-		renames: report.renames,
 		skipped: Arr.map(report.skipped, (skipped) => skippedJson(skipped, label))
 	}
 }

@@ -2,7 +2,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 /**
  * The generation report (report/index.ts, design 8.1): a run's report, printed and read back, is the report design 8.1
- * makes of the run, its servers, inputs and their digests in the order given, its version and renames, and its
+ * makes of the run, its servers, inputs and their digests in the order given, its version, and its
  * refusals and notices split by severity, each in the order given, its top-level keys printed sorted.
  */
 import { assertThat, isSortedBy } from "@bjornpagen/testing/matcher"
@@ -30,7 +30,6 @@ export const reportBytes = property.explore(runSpace, {
 		"a notice",
 		"refusals and notices interleaved",
 		"two inputs",
-		"a rename",
 		"no server"
 	] satisfies ReadonlyArray<Reached<RunFeature>>,
 	check: (resources, k: Case<RunFeature>) => (run) =>
@@ -73,6 +72,13 @@ export const reportBytes = property.explore(runSpace, {
 			original: "inputs: input.inputs,",
 			replacement: "inputs: Arr.reverse(input.inputs),",
 			why: "The inputs are recorded out of document order, so a digest stands beside another document; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/report/index.ts",
+			original: "authorSuppliedSchemes: report.authorSuppliedSchemes,",
+			replacement:
+				"...(Arr.isReadonlyArrayNonEmpty(report.authorSuppliedSchemes) ? { authorSuppliedSchemes: report.authorSuppliedSchemes } : {}),",
+			why: "A report whose config adds no scheme leaves authorSuppliedSchemes out of its file, unlike nonStandard and skipped; the property fails."
 		}
 	]
 })
