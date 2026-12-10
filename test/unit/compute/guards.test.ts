@@ -23,6 +23,7 @@ import { Array as Arr, Effect } from "effect"
 import { succeeded } from "#test/support/assert.ts"
 import { v } from "#test/support/unit/compute/support.ts"
 import {
+	boundOf,
 	type Feature,
 	kinds,
 	lowered,
@@ -83,6 +84,25 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 								c.note("a named guard, written, admitted")
 								return
 							}
+							case "named within": {
+								const guard = reason.guard
+								if (guard.kind !== "within") {
+									return assert.fail(`the ${kind} operation names its bounds, not ${guard.kind}`)
+								}
+								const low = boundOf(guard.low, plant.operand)
+								const high = boundOf(guard.high, plant.operand)
+								if (low === undefined || high === undefined) {
+									return assert.fail(
+										`the bounds ${guard.low} and ${guard.high} are literals of a ${carrier}`
+									)
+								}
+								succeeded(
+									lowered(kind, mended.term(x, low, high), plant.operand),
+									`the ${kind} operation under Num.within at its named bounds is admitted`
+								)
+								c.note("a named guard, written, admitted")
+								return
+							}
 							case "typed": {
 								assert.equal(reason.guard.kind, "typed")
 								succeeded(
@@ -106,8 +126,21 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 				{
 					file: "packages/engine/src/scalar/compute/lower.ts",
 					original:
-						'\t\t\treturn withinGuards(baseOf(operand.nominal).carrier) ? { kind: "within" } : { kind: "typed" }',
-					replacement: '\t\t\treturn { kind: "within" }',
+						'\t\t\treturn range === undefined ? { kind: "chosenWithin" } : withinTest(range, operand.nominal)',
+					replacement: '\t\t\treturn { kind: "chosenWithin" }',
+					why: "A narrowing's guard names no bounds where the target's range is in hand, its remedy Num.within at bounds the caller chooses; the named-bounds case fails."
+				},
+				{
+					file: "packages/engine/src/scalar/compute/lower.ts",
+					original: `\treturn bound.scale === 0 && (carrier === "int8" || carrier === "exactInteger") ? \`\${text}n\` : text`,
+					replacement: "\treturn text",
+					why: "A bigint operand's bounds written as numbers, a literal Num.within over it does not take; the named-bounds case fails."
+				},
+				{
+					file: "packages/engine/src/scalar/compute/lower.ts",
+					original:
+						'\t\t\treturn withinGuards(baseOf(operand.nominal).carrier)\n\t\t\t\t? { kind: "chosenWithin" }\n\t\t\t\t: { kind: "typed" }',
+					replacement: '\t\t\treturn { kind: "chosenWithin" }',
 					why: "A domain's guard is Num.within whatever its operand's type, so the text and boolean domain casts name a guard no scalar test writes over them; the refusal property fails."
 				},
 				{

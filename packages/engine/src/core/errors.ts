@@ -321,18 +321,27 @@ export type GuardTest =
 	| { readonly kind: "nonnegative" }
 	| { readonly kind: "positive" }
 	| { readonly kind: "isFinite" }
-	| { readonly kind: "within" }
-	| { readonly kind: "stateWithin" }
-	| { readonly kind: "matches"; readonly pattern: "target" | "lexicalForm" | "float8Text" }
+	| { readonly kind: "within"; readonly low: string; readonly high: string }
+	| { readonly kind: "chosenWithin" }
+	| { readonly kind: "stateWithin"; readonly low: string; readonly high: string }
+	| {
+			readonly kind: "matches"
+			readonly pattern: "target" | "lexicalForm"
+			readonly target: string
+	  }
+	| { readonly kind: "matches"; readonly pattern: "float8Text" }
 	| { readonly kind: "matches"; readonly pattern: "numericText"; readonly bytes: number }
 	| { readonly kind: "octets"; readonly bytes: number }
-	| { readonly kind: "integral" }
+	| { readonly kind: "integral"; readonly target: string }
 	| { readonly kind: "typed" }
 	| { readonly kind: "proves"; readonly domain: string }
 
-/** The Logic.when to write over `operand` around `operation`, its test `check`. */
-const whenText = (check: string, operand: string, operation: string): string =>
-	`Logic.when(${check}, (${operand}) => ${operation}, <your value>)`
+/**
+ * The Logic.when to write around `operation`, its test `check` over the operand: its branch binds the operand, proved,
+ * as `x`, which the operation reads in the operand's place, since only the branch's parameter is proved.
+ */
+const whenText = (check: string, operation: string): string =>
+	`Logic.when(${check}, (x) => …, <your value>), its branch's ${operation} reading x`
 
 /** The guard of a text's language a Text.matches remedy writes over `operand` around `operation`, by its pattern. */
 const matchesText = (
@@ -340,17 +349,17 @@ const matchesText = (
 	operand: string,
 	operation: string
 ): string => {
-	const when = (check: string): string => whenText(check, operand, operation)
+	const when = (check: string): string => whenText(check, operation)
 	switch (remedy.pattern) {
 		case "target":
-			return `a text whose type's pattern lies inside the target's, or ${when(`Text.matches(${operand}, <the target's pattern>)`)}`
+			return `a text whose type's pattern lies inside ${remedy.target}'s, or ${when(`Text.matches(${operand}, pattern)`)}, pattern the Text.pattern of the source ${remedy.target} is refined by`
 		case "lexicalForm":
-			return `a text whose type proves the target's lexical form, str.regex(lexicalForm(<target>).source) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(<target>))`)}`
+			return `a text whose type proves ${remedy.target}'s lexical form, str.regex(lexicalForm(${remedy.target}).source) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(${remedy.target}))`)}`
 		case "float8Text":
 			return `a text whose type proves a double's decimal text, str.regex(float8Text.source) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
 		case "numericText": {
-			const within = `Logic.when(Num.within(Text.octetLength(${operand}), 0, ${remedy.bytes}), () => ${operation}, <your value>)`
-			return `a text whose type proves a decimal text of at most ${remedy.bytes} bytes, str.bytes(${remedy.bytes}, str.regex(numericText.source)) or a refinement of it, or, where octetLength stands, Logic.when(Text.matches(${operand}, numericText), (${operand}) => ${within}, <your value>)`
+			const within = `Logic.when(Num.within(Text.octetLength(x), 0, ${remedy.bytes}), () => …, <your value>)`
+			return `a text whose type proves a decimal text of at most ${remedy.bytes} bytes, str.bytes(${remedy.bytes}, str.regex(numericText.source)) or a refinement of it, or, where octetLength stands, Logic.when(Text.matches(${operand}, numericText), (x) => ${within}, <your value>), its inner branch's ${operation} reading x`
 		}
 	}
 }
@@ -366,7 +375,7 @@ const remedyText = (
 	operand: string,
 	operation: string
 ): string => {
-	const when = (check: string): string => whenText(check, operand, operation)
+	const when = (check: string): string => whenText(check, operation)
 	switch (remedy.kind) {
 		case "proves":
 			return `declare it: domain ${remedy.domain}'s predicate implies it, and a domain's facts are the ones it declares: domain("${remedy.domain}", <base>, <predicate>, { proves: [..., "${precondition}"] })`
@@ -379,15 +388,17 @@ const remedyText = (
 		case "isFinite":
 			return `guard it: ${when(`Num.isFinite(${operand})`)}`
 		case "within":
-			return `guard it: ${when(`Num.within(${operand}, <low>, <high>)`)}, its bounds within which the operation is defined`
+			return `guard it: ${when(`Num.within(${operand}, ${remedy.low}, ${remedy.high})`)}`
+		case "chosenWithin":
+			return `guard it: ${when(`Num.within(${operand}, low, high)`)}, at literal bounds low and high within which the operation is defined over every operand`
 		case "stateWithin":
-			return `guard it: ${whenText(`Num.within(${operand}, <low>, <high>)`, operand, "Type.cast(<the step>, <the state field>)")}, or a counter seeded by literals and bound by a literal the step's filter compares it with`
+			return `guard it: ${when(`Num.within(${operand}, ${remedy.low}, ${remedy.high})`)}, or a counter seeded by literals and bound by a literal the step's filter compares it with`
 		case "matches":
 			return `guard it: ${matchesText(remedy, operand, operation)}`
 		case "octets":
 			return `guard it: Logic.when(Num.within(Text.octetLength(${operand}), 0, ${remedy.bytes}), () => ${operation}, <your value>)`
 		case "integral":
-			return `use a value whose type has no fraction digits (an integer, numeric(p, 0) or an exact integer), or the text ${operand} was parsed from cast into the target itself, Logic.when(Text.matches(<text>, lexicalForm(<target>)), (t) => Type.cast(t, <target>), <your value>): no guard bounds ${operand}'s fraction digits, and nothing rounds into the target`
+			return `use a value whose type has no fraction digits (an integer, numeric(p, 0) or an exact integer), or the text ${operand} was parsed from cast into ${remedy.target} itself, Logic.when(Text.matches(text, lexicalForm(${remedy.target})), (t) => Type.cast(t, ${remedy.target}), <your value>) over that text: no guard bounds ${operand}'s fraction digits, and nothing rounds into ${remedy.target}`
 		case "typed":
 			return `use a value of the target's type, a parameter its binding checks or a literal its admission judges: no scalar test over ${operand}'s type proves the target's domain`
 	}

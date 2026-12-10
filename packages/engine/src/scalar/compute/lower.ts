@@ -362,12 +362,19 @@ const refinementOf = (target: ScalarType): RegexRef | undefined =>
  * The pattern a parse's guard matches its text against: the target's lexical form, every double's decimal text, or
  * every decimal text.
  */
-const parseRemedy: { readonly [F in ParseForm]: Extract<GuardTest, { readonly kind: "matches" }> } =
-	{
-		target: { kind: "matches", pattern: "lexicalForm" },
-		float8Text: { kind: "matches", pattern: "float8Text" },
-		numericText: { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes }
+const parseRemedy = (
+	form: ParseForm,
+	target: ScalarType
+): Extract<GuardTest, { readonly kind: "matches" }> => {
+	switch (form) {
+		case "target":
+			return { kind: "matches", pattern: "lexicalForm", target: typeLabel(target) }
+		case "float8Text":
+			return { kind: "matches", pattern: "float8Text" }
+		case "numericText":
+			return { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes }
 	}
+}
 
 /**
  * The remedy of a parse whose operand is not proved a member of its form: Text.matches of the form's pattern
@@ -380,7 +387,7 @@ const lexicalRemedy = (
 	target: ScalarType,
 	patterns: PatternAutomata
 ): GuardTest => {
-	const matches = parseRemedy[form]
+	const matches = parseRemedy(form, target)
 	const lexical = parseTargetOf(form, target)
 	const octets = lexical === undefined ? undefined : formOctets(lexical)
 	const regex = regexRefOf(operand.nominal)
@@ -417,17 +424,23 @@ const guardTest = (
 				? factTests[precondition.kind]
 				: { kind: "proves", domain: domain.name }
 		}
-		case "fits":
+		case "fits": {
+			const range = fitRange(target)
+			return range === undefined ? { kind: "chosenWithin" } : withinTest(range, operand.nominal)
+		}
+		case "clock":
+			return withinTest(clockRange, operand.nominal)
 		case "powerRange":
 		case "bucketDomain":
-		case "clock":
-			return { kind: "within" }
+			return { kind: "chosenWithin" }
 		case "integral":
-			return { kind: "integral" }
+			return { kind: "integral", target: typeLabel(target) }
 		case "powerDomain":
 			return { kind: "positive" }
 		case "domain":
-			return withinGuards(baseOf(operand.nominal).carrier) ? { kind: "within" } : { kind: "typed" }
+			return withinGuards(baseOf(operand.nominal).carrier)
+				? { kind: "chosenWithin" }
+				: { kind: "typed" }
 		case "language":
 			return languageRemedy(operand, target, patterns)
 		case "lexical":
@@ -453,16 +466,49 @@ const languageRemedy = (
 	const octets = refinement === undefined ? undefined : octetsOf(refinement.check)
 	const text = textOf(operand.nominal)
 	if (refinement === undefined || octets === undefined || text === undefined) {
-		return { kind: "matches", pattern: "target" }
+		return { kind: "matches", pattern: "target", target: typeLabel(target) }
 	}
 	const bytes = textInfoBounds(text)?.bytes
 	if (bytes !== undefined && bytes <= octets) {
-		return { kind: "matches", pattern: "target" }
+		return { kind: "matches", pattern: "target", target: typeLabel(target) }
 	}
 	return patternIncludes(textPatterns(text), refinement.patterns, patterns).kind === "included"
 		? { kind: "octets", bytes: octets }
-		: { kind: "matches", pattern: "target" }
+		: { kind: "matches", pattern: "target", target: typeLabel(target) }
 }
+
+/**
+ * A bound of a Num.within guard over an operand of `operand`'s type, as the literal its caller writes: a bigint's,
+ * an int8's or an exact integer's, with its n, any other its decimal text.
+ */
+const boundLiteral = (bound: Exact, operand: ScalarType): string => {
+	const negative = bound.units < 0n
+	const digits = (negative ? -bound.units : bound.units).toString().padStart(bound.scale + 1, "0")
+	const whole = digits.slice(0, digits.length - bound.scale)
+	const text = `${negative ? "-" : ""}${bound.scale === 0 ? whole : `${whole}.${digits.slice(whole.length)}`}`
+	const carrier = baseOf(operand).carrier
+	return bound.scale === 0 && (carrier === "int8" || carrier === "exactInteger") ? `${text}n` : text
+}
+
+/**
+ * The guard of a recursion's exact-integer state its step narrows into its state column of `column`, an integer's:
+ * Num.within the column's range, its ends written as the exact integer's literals.
+ */
+export const stateGuard = (column: ScalarType): GuardTest => {
+	const [low, high] = defined(fitRange(column), "an integer state column's range")
+	return {
+		kind: "stateWithin",
+		low: `${String(low.units)}n`,
+		high: `${String(high.units)}n`
+	}
+}
+
+/** The Num.within guard of an operand of type `operand` within `range`, its ends written as its caller's literals. */
+const withinTest = (range: readonly [Exact, Exact], operand: ScalarType): GuardTest => ({
+	kind: "within",
+	low: boundLiteral(range[0], operand),
+	high: boundLiteral(range[1], operand)
+})
 
 /** The scalar test that proves each fact of its subject. */
 const factTests: { readonly [F in Fact]: GuardTest } = {

@@ -18,7 +18,7 @@ import {
 	typeLabel
 } from "#compiler/ir/scalar.ts"
 import { exactOf, finiteEnds, insideRange } from "#compiler/scalar/compute/bounds.ts"
-import { intervalCastProof } from "#compiler/scalar/compute/lower.ts"
+import { intervalCastProof, stateGuard } from "#compiler/scalar/compute/lower.ts"
 import { binaryCoercion, castOf } from "#compiler/scalar/compute/registry.ts"
 import { compatible, isInteger } from "#compiler/scalar/compute/types.ts"
 import { boundsOfType } from "#compiler/scalar/compute/typing.ts"
@@ -171,7 +171,7 @@ const counterNarrowing = (
 				operation: `the recursion's ${target.name}, narrowed into ${typeLabel(target.type)}`,
 				precondition: "fits",
 				operand: target.name,
-				guard: { kind: "stateWithin" }
+				guard: stateGuard(target.type)
 			})
 		)
 	}

@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { regexTextMaxBytes, type GuardTest, type PreconditionKind } from "#compiler/core/errors.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
@@ -35,9 +35,20 @@ export const kinds: Arr.NonEmptyReadonlyArray<PreconditionKind> = [
 	"clock"
 ]
 
-/** The term with its fault mended: the named guard written around it, its operand a typed parameter, or neither. */
+/**
+ * The term with its fault mended: the named guard written around it, Num.within at the bounds the refusal names
+ * (GuardTest `within`) written around it, its operand a typed parameter, or neither.
+ */
 type Mended =
 	| { readonly kind: "guarded"; readonly term: (x: ScalarTerm) => { readonly expr: OpenExpr } }
+	| {
+			readonly kind: "named within"
+			readonly term: (
+				x: ScalarTerm,
+				low: LiteralDesc,
+				high: LiteralDesc
+			) => { readonly expr: OpenExpr }
+	  }
 	| { readonly kind: "typed"; readonly term: () => { readonly expr: OpenExpr } }
 	| { readonly kind: "beyond one guard" }
 
@@ -98,15 +109,15 @@ const nonzero = (operand: TestField): Plant => ({
 	}
 })
 
-/** A narrowing of the operand into `target`, guarded by computeCore.within at zero, which every target holds. */
+/** A narrowing of the operand into `target`, guarded by computeCore.within at the bounds its refusal names. */
 const fits = (operand: TestOperand, target: TestField): Plant => ({
 	operand,
 	faulty: (x) => computeCore.cast(x, target),
 	mended: {
-		kind: "guarded",
-		term: (x) =>
+		kind: "named within",
+		term: (x, low, high) =>
 			computeCore.when(
-				computeCore.within(x, zeroOf(operand), zeroOf(operand)),
+				computeCore.within(x, low, high),
 				(y: ScalarTerm) => computeCore.cast(y, target),
 				zeroOf(target)
 			)
@@ -197,16 +208,16 @@ const utc = (): ScalarTerm => param("zone", testPg.zone)
 
 /**
  * The zone's wall clock at the operand, a bigint of any value, which timestamptz's range does not bound, guarded by
- * computeCore.within at zero, the Unix epoch, which it holds.
+ * computeCore.within at the bounds its refusal names, the instants a millis reading of the clock can be.
  */
 const clock = (operand: TestField): Plant => ({
 	operand,
 	faulty: (x) => computeCore.wall(x, utc()),
 	mended: {
-		kind: "guarded",
-		term: (x) =>
+		kind: "named within",
+		term: (x, low, high) =>
 			computeCore.when(
-				computeCore.within(x, 0n, 0n),
+				computeCore.within(x, low, high),
 				(y: ScalarTerm) => computeCore.wall(y, utc()),
 				0n
 			)
@@ -352,7 +363,15 @@ export const writable = (carrier: Carrier): ReadonlyArray<GuardTest["kind"]> => 
 		case "money":
 		case "exactInteger":
 		case "exactMoney":
-			return ["nonzero", "nonnegative", "positive", "isFinite", "within", "integral"]
+			return [
+				"nonzero",
+				"nonnegative",
+				"positive",
+				"isFinite",
+				"within",
+				"chosenWithin",
+				"integral"
+			]
 		case "text":
 			return ["matches", "octets", "typed"]
 		case "sha256":
@@ -394,6 +413,44 @@ export const lowered = (
 		false,
 		baseParams
 	)
+
+/**
+ * A bound a GuardTest `within` names, as the literal of its operand's carrier it is written as: an int8's or an exact integer's a bigint
+ * written with its n, a numeric's a Numeric, any other number's a JavaScript number; undefined where the text is no
+ * such literal.
+ */
+export const boundOf = (text: string, operand: TestOperand): LiteralDesc | undefined => {
+	switch (operand.scalar.carrier) {
+		case "int8":
+		case "exactInteger":
+			return Str.endsWith("n")(text) ? BigInt(Str.slice(0, -1)(text)) : undefined
+		case "numeric":
+			return Numeric.of(text)
+		case "int2":
+		case "int4":
+		case "float4":
+		case "float8":
+		case "money":
+		case "exactMoney":
+		case "bits":
+		case "bool":
+		case "bytes":
+		case "cidr":
+		case "code":
+		case "date":
+		case "inet":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "sha256":
+		case "text":
+		case "tsvector":
+		case "uuid":
+		case "variant":
+		case "vector":
+			return Number(text)
+	}
+}
 
 /** The widest list of plants, which bounds the box's operand picks. */
 export const widest = Arr.reduce(Rec.values(plants), 0, (n, list) => Math.max(n, list.length))
