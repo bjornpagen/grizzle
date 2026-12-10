@@ -1,10 +1,12 @@
 /** What sealed.test.ts reads: its sealed schema and its unsealed twin, their templates, its space, and each case's run. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
+import { foundingTableOf } from "#compiler/physical/ddl/seal.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
@@ -567,6 +569,124 @@ export const runSealed = (
 			}
 			if (openVerdicts[i]?.refused === undefined) {
 				c.note("the unsealed twin committed a row the seal refused")
+			}
+		}
+	})
+
+/**
+ * A case of the seal's cost (sealed.test.ts): a statement inserting into a wider member, Cell or Note, rows at `fresh`
+ * sheets no transaction founded, and at a sheet its own transaction founded first where `own`.
+ */
+interface CostCase {
+	readonly into: "Cell" | "Note"
+	readonly fresh: number
+	readonly own: boolean
+}
+
+export const costSpace: Gen<CostCase> = (s) => ({
+	into: s.draw(element(["Cell", "Note"] as const)),
+	fresh: s.draw(int(1, 4)),
+	own: s.draw(boolean)
+})
+
+export type SealCostFeature =
+	| "a statement founding its keys"
+	| "a statement at a key its transaction founded"
+	| "a founding table of 10,000 keys"
+
+/** The founding table's counters a statement moves, as pg_stat_xact_user_tables keeps them for its transaction. */
+interface FoundingWork {
+	readonly seqScans: number
+	readonly seqRows: number
+	readonly indexScans: number
+	readonly indexRows: number
+}
+
+/** The founding table sizes a case measures its statement at, each ten or a hundred times the one before. */
+const foundingSizes = [10, 1_000, 10_000] as const
+
+/**
+ * One case of the seal's cost: the founding table of the sealed unit Sheet grown to each of `foundingSizes` keys by
+ * committed foundings, and at each size the case's statement run in a transaction of its own and rolled back, the
+ * founding table's counters it moved read around it. The seal guard reads the founding table through its key alone, one
+ * arbiter's probe a distinct key the statement inserted at, so the statement's work is its delta's: the same at every
+ * size, and no scan of the founding table at any (physical/ddl/seal.ts). A guard that read the founding table whole,
+ * as 73,161 scans of edullm's bulk load read 109,319,356 rows of its 3,017 packages, reads at each size every key it
+ * holds.
+ */
+export const runSealCost = (
+	installed: Installed,
+	session: RawSession,
+	cost: CostCase,
+	c: Case<SealCostFeature>
+) =>
+	Effect.gen(function* () {
+		const names = namesOf(installed)
+		const founding = foundingTableOf(installed.installation.names, "Sheet")
+		const foundingName = `${quoteIdent(founding.schema)}.${quoteIdent(founding.name)}`
+		const sheetTable = names.table(Sheet)
+		const memberTable = names.table(cost.into === "Cell" ? Cell : Note)
+		const columns = cost.into === "Cell" ? "(sheet, place, amount)" : "(sheet, line)"
+		const counters = `SELECT seq_scan, seq_tup_read, COALESCE(idx_scan, 0), COALESCE(idx_tup_fetch, 0) FROM pg_catalog.pg_stat_xact_user_tables WHERE relid = '${foundingName}'::pg_catalog.regclass`
+		const read = Effect.map(session.values(counters, []), (rows): FoundingWork => {
+			const [row] = rows
+			const n = (at: number) => Number(defined(row, "the founding table's counters")[at])
+			return { seqScans: n(0), seqRows: n(1), indexScans: n(2), indexRows: n(3) }
+		})
+		/** Sheets founded by committed transactions, from 1; the case's statement's sheets past them, fresh at each size. */
+		let founded = 0
+		let next = 1_000_000
+		const measured: Array<readonly [number, FoundingWork]> = []
+		for (const size of foundingSizes) {
+			yield* attempt(session, [
+				`INSERT INTO ${sheetTable} (sheet, label) SELECT g, 0 FROM pg_catalog.generate_series(${founded + 1}, ${size}) AS g`
+			])
+			founded = size
+			const own = next
+			const sheets = Array.from({ length: cost.fresh }, (_, i) => next + 1 + i)
+			next += cost.fresh + 1
+			const rowsAt = [...(cost.own ? [own] : []), ...sheets]
+			const values = Arr.join(
+				Arr.map(rowsAt, (sheet, i) =>
+					cost.into === "Cell" ? `(${sheet}, ${i}, 0)` : `(${sheet}, ${i})`
+				),
+				", "
+			)
+			yield* session.begin
+			if (cost.own) {
+				yield* session.values(`INSERT INTO ${sheetTable} (sheet, label) VALUES (${own}, 0)`, [])
+			}
+			const before = yield* read
+			yield* session.values(`INSERT INTO ${memberTable} ${columns} VALUES ${values}`, [])
+			const after = yield* read
+			yield* session.rollback
+			measured.push([
+				size,
+				{
+					seqScans: after.seqScans - before.seqScans,
+					seqRows: after.seqRows - before.seqRows,
+					indexScans: after.indexScans - before.indexScans,
+					indexRows: after.indexRows - before.indexRows
+				}
+			])
+		}
+		c.note("a statement founding its keys")
+		if (cost.own) {
+			c.note("a statement at a key its transaction founded")
+		}
+		c.note("a founding table of 10,000 keys")
+		const [first] = measured
+		const work = defined(first, "the work at the first size")[1]
+		for (const [size, at] of measured) {
+			if (at.seqScans !== 0 || at.seqRows !== 0) {
+				return yield* new Disagreed({
+					message: `the seal guard scanned the founding table ${at.seqScans} times, reading ${at.seqRows} rows, for one statement at ${Formatter.format(cost)} over ${size} founded keys`
+				})
+			}
+			if (at.indexScans !== work.indexScans || at.indexRows !== work.indexRows) {
+				return yield* new Disagreed({
+					message: `the seal guard's work grew with the founding table: ${Formatter.format(measured)} at ${Formatter.format(cost)}`
+				})
 			}
 		}
 	})

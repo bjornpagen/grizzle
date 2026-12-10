@@ -382,11 +382,12 @@ export const mutable = (relationName: string): AuthoredStatementDesc => ({
 	relation: relationName
 })
 
-/** An unsealed unit over a heading of fields in order, each with its type, which every member's primary key leads
- * with. */
-export const unit = (
+/** A unit over a heading of fields in order, each with its type, which every member's primary key leads with, sealed
+ * at founding or not. */
+export const unitSealed = (
 	name: string,
-	heading: Readonly<Record<string, FieldDesc>>
+	heading: Readonly<Record<string, FieldDesc>>,
+	sealed: boolean
 ): AuthoredStatementDesc => ({
 	kind: "unit",
 	name,
@@ -394,8 +395,14 @@ export const unit = (
 		Arr.map(Rec.toEntries(heading), ([field, type]) => ({ field, type })),
 		`the heading of unit ${name}`
 	),
-	sealed: false
+	sealed
 })
+
+/** An unsealed unit over a heading of fields in order (`unitSealed`). */
+export const unit = (
+	name: string,
+	heading: Readonly<Record<string, FieldDesc>>
+): AuthoredStatementDesc => unitSealed(name, heading, false)
 
 export const check = (
 	name: string,

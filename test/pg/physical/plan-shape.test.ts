@@ -3,7 +3,8 @@
  * planned under the plan advice it carries, and PostgreSQL plans exactly that plan, whatever its tables' statistics
  * hold, because nothing of the plan is PostgreSQL's choice any more (CARRY THE PLAN D1-D6).
  *
- * - **Property:** over drawn shapes (a unit of one or two fields or none; one to three relations, members of the unit
+ * - **Property:** over drawn shapes (a unit of one or two fields or none, sealed where no member is mutable, so each
+ *   member's seal guard stands under the laws; one to three relations, members of the unit
  *   or not, mutable inside it or not, keyed by one or two fields of their own after the unit's, with up to one key more;
  *   the second referencing the first's primary key; up to three equality lookups of a workload, each an index beside
  *   the keys, the first relation, half the time, keyed by two fields of its own with a lookup on the second; a third of
@@ -51,6 +52,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: [
 		"a unit's members",
+		"a sealed unit's members",
 		"a relation in no unit",
 		"a mutable member",
 		"a reference between members",
@@ -83,7 +85,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 	kept: [
 		{
 			token: ReplayToken(
-				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0"
+				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0"
 			),
 			reason:
 				"two members of a unit and no judged relation (LAWS's run at 6230b6610): the installation held no stand-up, so no session ever stood the sentinel, and its judge's one query, DELETE FROM the sentinel, could not be planned (42P01), a function no capture fires; the judge with no table judged is an empty body (physical/ddl/rules.ts `judging`)",
@@ -91,7 +93,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		},
 		{
 			token: ReplayToken(
-				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0"
+				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0"
 			),
 			reason:
 				"R1's rows contained in R0's f0 within the unit, a containment the rule judge reads through its law's index on R0 (doc, f0), beside a workload lookup on R0's f1 alone, whose index holds none of the columns the judge's read binds and stands before the law's in the set, the fewest keys first (physical/indexes/coverage.ts indexOrder): the judge's read of R0 lands on the law's index, the one of R0's that serves it, never that sibling (landingIn), and its walk reads each delta log row at the tuple id the row before it links, a TID scan, never the whole log hashed on ctid (sql/bind.ts tableEntry atTid). Re-derived from both kills (TC21, 2026-12-01), which no witness reached once the shapes moved: no case drew a law's index beside a later sibling, and Law 2 read only a Join Filter, never a Hash Cond",

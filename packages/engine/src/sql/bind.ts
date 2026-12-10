@@ -484,7 +484,10 @@ type Stored =
 /**
  * Whether a relation is one of PostgreSQL's system catalogs, of its schema pg_catalog (sql/ast.ts closedSearchPath's
  * first): a read of it is planned by PostgreSQL's costs over the catalog's real statistics (sql/plan.ts PlanScan
- * `catalog`).
+ * `catalog`). A read of any other relation the binding's catalog holds no table of is an internal compiler error
+ * (Binder tableEntry): one of grizzle's own tables the catalog lacked was read whole whatever bound it, its advice a
+ * hash join over every row it held, as a sealed unit's founding table was at each statement of its members' seal
+ * guards (physical/ddl/seal.ts), O(N) a statement as the table grew.
  */
 const systemCatalog = (name: ObjectName): boolean => name.schema === closedSearchPath[0]
 
@@ -7790,10 +7793,11 @@ class Binder {
 			readonly scan: PlanItem<AccessIndexRequest>["scan"]
 		} => {
 			if (table === undefined) {
-				return {
-					source: read({ kind: "whole" }),
-					scan: systemCatalog(source.table) ? { kind: "catalog" } : { kind: "rows" }
-				}
+				return systemCatalog(source.table)
+					? { source: read({ kind: "whole" }), scan: { kind: "catalog" } }
+					: defect(
+							`the read of ${source.table.schema}.${source.table.name}, a table the catalog holds (physical/access/catalog.ts installCatalog)`
+						)
 			}
 			/** The read through the one index search `served` makes (`searchOf`), a search document's match's none. */
 			const through = (

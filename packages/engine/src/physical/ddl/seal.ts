@@ -11,12 +11,14 @@
  *     CONSTRAINT "<founding key>" PRIMARY KEY ("<k1>", …))
  *   REVOKE ALL ON TABLE "<schema>"."<founding of U>" FROM PUBLIC
  *   CREATE OR REPLACE FUNCTION "<schema>"."<seal guard of M>"() RETURNS trigger … SECURITY DEFINER AS $$
+ *   DECLARE "__foreign" xid8;
  *   BEGIN
- *     INSERT INTO "<schema>"."<founding of U>" ("<k1>", …, "__founder")
- *       SELECT DISTINCT "r1"."<m1>", …, pg_catalog.pg_current_xact_id() FROM "news" AS "r1"
- *       ON CONFLICT ("<k1>", …) DO NOTHING;
- *     IF EXISTS (SELECT FROM "news" AS "r1", "<schema>"."<founding of U>" AS "r2" WHERE "r2"."<k1>" = "r1"."<m1>"
- *         AND … AND "r2"."__founder" <> pg_catalog.pg_current_xact_id()) THEN
+ *     WITH "founded" AS (INSERT INTO "<schema>"."<founding of U>" AS "r2" ("<k1>", …, "__founder")
+ *         SELECT DISTINCT "r1"."<m1>", …, pg_catalog.pg_current_xact_id() FROM "news" AS "r1"
+ *         ON CONFLICT ("<k1>", …) DO SELECT RETURNING "r2"."__founder" AS "c1")
+ *       SELECT "r3"."c1" FROM "founded" AS "r3" WHERE "r3"."c1" <> pg_catalog.pg_current_xact_id()
+ *       INTO "__foreign";
+ *     IF pg_catalog.num_nonnulls("__foreign") > 0 THEN
  *       RAISE EXCEPTION '…' USING ERRCODE = 'foreign_key_violation', CONSTRAINT = '__sealed',
  *         SCHEMA = TG_TABLE_SCHEMA, TABLE = TG_TABLE_NAME, HINT = '…';
  *     END IF;
@@ -25,9 +27,12 @@
  *   CREATE TRIGGER "__sealed" AFTER INSERT ON <M> REFERENCING NEW TABLE AS "news" FOR EACH STATEMENT
  *     EXECUTE FUNCTION "<schema>"."<seal guard of M>"()
  *
- * The first statement founds each key the statement inserted at that no transaction has founded, under the inserting
- * transaction's id; the second refuses the statement where a key it inserted at is founded by another. One probe of the
- * founding key a key the statement inserted at: each statement's work is its delta's.
+ * One statement founds each key the statement inserted at that no transaction has founded, under the inserting
+ * transaction's id, and returns each key's founding row, the one it founded or the one already there, which ON CONFLICT
+ * DO SELECT fetches at the tuple its arbiter's probe found (PostgreSQL 19, nodeModifyTable.c ExecInsert,
+ * ExecOnConflictSelect); the guard refuses the statement where one of them holds another transaction as its founder.
+ * The founding table is read by its key's arbiter alone, one probe a distinct key the statement inserted at, never by a
+ * scan any plan chooses: each statement's work is its delta's, whatever the founding table holds.
  *
  * Why it is exact. pg_current_xact_id() is the 64-bit id of the top-level transaction, inside a subtransaction too
  * (PostgreSQL 19, src/backend/utils/adt/xid8funcs.c pg_current_xact_id, GetTopFullTransactionId), and no two
@@ -35,10 +40,11 @@
  * PL/pgSQL exception blocks it was written, and stands exactly where the row that founded it stands: a savepoint rolled
  * back takes both, and the key is founded again by the next row inserted there. A key some transaction founded is
  * founded by no other: its founding row's key refuses a second, and an insert that meets one in flight waits for its
- * transaction to end (nodeModifyTable.c's speculative insertion), then finds it committed and does nothing, or finds it
- * gone and founds the key itself. At READ COMMITTED the refusal's read is a statement of its own, whose snapshot holds
- * the founding row its insert waited for; under a transaction snapshot, a direct writer's REPEATABLE READ, a founding
- * row committed past the snapshot refuses its insert with 40001 (nodeModifyTable.c ExecCheckTIDVisible). Comparing the members' xmin instead is not
+ * transaction to end (nodeModifyTable.c's speculative insertion), then finds it committed and returns it, or finds it
+ * gone and founds the key itself. DO SELECT fetches the row its arbiter found under SnapshotAny (ExecOnConflictSelect,
+ * table_tuple_fetch_row_version), so at READ COMMITTED it reads the founder of the row its insert waited for; under a
+ * transaction snapshot, a direct writer's REPEATABLE READ, a founding row committed past the snapshot refuses its insert
+ * with 40001 (ExecCheckTupleVisible). Comparing the members' xmin instead is not
  * exact: a row inserted inside a savepoint holds the subtransaction's xid, which no SQL function relates to its
  * top-level transaction, and xmin is 32 bits, which a frozen row keeps as it was inserted (heap_getsysattr reads the
  * raw xmin), so an old row's xmin can equal a later transaction's own.
@@ -76,26 +82,35 @@ import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import type { Owned, SealedUnit, UnitMember } from "#compiler/schema/own.ts"
 import {
 	type ColumnDef,
+	type ConflictAction,
 	type CreateTable,
 	type CreateTransitionTrigger,
 	type FromItem,
 	type Insert,
 	type ObjectName,
+	type OperandSelect,
+	type PlDeclaration,
 	type PlStatement,
+	type Target,
 	transitionTables
 } from "#compiler/sql/ast.ts"
 import {
 	binary,
+	call,
 	col,
+	cte,
+	cteRefAs,
 	distinctCore,
-	eq,
-	exists,
+	gt,
+	lit,
 	objectName,
 	select,
 	simpleSelect,
 	table,
 	target,
-	types
+	targetAs,
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
@@ -204,26 +219,55 @@ const foundingTable = (
 	}
 }
 
-/** The alias of the rows a seal's statement reads, and of the founding table beside them. */
-const [rows, founded] = ["r1", "r2"] as const
+/** The alias of the rows a seal's statement reads, of the founding table it writes, and of the founding rows it returns. */
+const [rows, founded, returned] = ["r1", "r2", "r3"] as const
+
+/** The founding rows a seal guard's founding returns (`founding`), one for each key its statement inserted at, and
+ * their one column, each row's founder, under the name a nested column takes. */
+const [foundedRows, foundedFounder] = ["founded", "c1"] as const
+
+/** The seal guard's variable of the founder of a key its statement inserted at that another transaction founded. */
+const foreignFounder = "__foreign"
+
+/**
+ * What a founding does at a key its transaction or another has founded (`founding`), by its use: a migration's fill
+ * nothing; a seal guard's returns the key's founding row, the one it founds or the one its arbiter's probe found, so its
+ * founder is read through that probe and no other read (ON CONFLICT DO SELECT, PostgreSQL 19 nodeModifyTable.c
+ * ExecOnConflictSelect), each row's founder its one column.
+ */
+const foundings = {
+	fill: { action: { kind: "doNothing" }, returning: [] },
+	guard: {
+		action: { kind: "doSelect", where: [] },
+		returning: [targetAs(col(founded, founderColumn), foundedFounder)]
+	}
+} as const satisfies Record<
+	string,
+	{ readonly action: ConflictAction; readonly returning: ReadonlyArray<Target> }
+>
+
+/** A founding's use (`foundings`). */
+type Founded = keyof typeof foundings
 
 /**
  * The founding of each key of `from`'s rows, read under the alias `rows` by its key columns `keys`, that no transaction
- * has founded, under this transaction's id, into the founding table `into` over `foundingKeys`: a seal guard's of the
- * rows its statement inserted, and a migration's fill of the rows a member holds.
+ * has founded, under this transaction's id, into the founding table `into` over `foundingKeys`, as its use `at` does
+ * at a founded key (`foundings`): a seal guard's of the rows its statement inserted, and a migration's fill of the rows a
+ * member holds.
  */
 const founding = (
 	into: ObjectName,
 	foundingKeys: NonEmptyReadonlyArray<string>,
 	keys: NonEmptyReadonlyArray<string>,
-	from: FromItem
+	from: FromItem,
+	at: Founded
 ): Insert => ({
 	kind: "insert",
 	with: { kind: "none" },
 	table: into,
-	alias: { kind: "table" },
-	onConflict: { kind: "columns", columns: foundingKeys, action: { kind: "doNothing" } },
-	returning: [],
+	alias: { kind: "as", name: founded },
+	onConflict: { kind: "columns", columns: foundingKeys, action: foundings[at].action },
+	returning: foundings[at].returning,
 	columns: [...foundingKeys, founderColumn],
 	source: {
 		kind: "query",
@@ -254,57 +298,63 @@ export const foundingFill = (
 		foundingTableOf(names, unit.name),
 		keys,
 		keys,
-		table(memberName.schema, memberName.name, rows)
+		table(memberName.schema, memberName.name, rows),
+		"fill"
 	)
 }
 
 /**
  * The seal guard's body over a member of `unit` whose key columns are `keys` (see the header), the founding table
- * `into` keyed by `foundingKeys`.
+ * `into` keyed by `foundingKeys`: one statement, the founding of each key the statement inserted at, returning each
+ * key's founding row, the one it founds or the one its arbiter's probe found, and of them a founder other than this
+ * transaction into `foreignFounder`, none where every key is this transaction's; and the refusal where one is.
  */
 const guardBody = (
 	unit: SealedUnit,
 	into: ObjectName,
 	foundingKeys: NonEmptyReadonlyArray<string>,
 	keys: NonEmptyReadonlyArray<string>
-): NonEmptyReadonlyArray<PlStatement> => {
+): {
+	readonly declare: ReadonlyArray<PlDeclaration>
+	readonly body: NonEmptyReadonlyArray<PlStatement>
+} => {
 	const inserted: FromItem = { kind: "transition", table: transitionTables.news, alias: rows }
-	/** A key the statement inserted at whose founding row holds another transaction as its founder. */
-	const foreign = exists(
-		simpleSelect(
-			[],
-			[inserted, table(into.schema, into.name, founded)],
-			[
-				...mapNonEmpty(foundingKeys, (k, i) =>
-					eq(
-						col(founded, k),
-						col(rows, defined(keys[i], "a member's key column at each of its unit's"))
-					)
-				),
-				binary("<>", col(founded, founderColumn), thisTransaction)
-			]
-		)
+	const foreign: OperandSelect = {
+		...simpleSelect(
+			[target(col(returned, foundedFounder))],
+			[cteRefAs(foundedRows, returned)],
+			[binary("<>", col(returned, foundedFounder), thisTransaction)]
+		),
+		with: withOf([cte(foundedRows, founding(into, foundingKeys, keys, inserted, "guard"))])
+	}
+	/** Whether a key the statement inserted at is founded by another transaction: `foreignFounder` holds its founder. */
+	const foreignFound = gt(
+		call("num_nonnulls", [{ kind: "plVar", name: foreignFounder }]),
+		lit.int(0, types.integer)
 	)
-	return [
-		{ kind: "modify", statement: founding(into, foundingKeys, keys, inserted) },
-		{
-			kind: "if",
-			branches: [
-				{
-					condition: foreign,
-					body: [
-						triggerRefusal({
-							errcode: "foreign_key_violation",
-							constraint: { kind: "constraint", name: sealTriggerName },
-							message: `a row of sealed unit ${unit.name} is inserted at a key another transaction founded`,
-							hint: `insert every row of unit ${unit.name} at a key in the transaction that inserts the first of them`
-						})
-					]
-				}
-			],
-			else: []
-		}
-	]
+	return {
+		declare: [{ name: foreignFounder, type: types.xid8 }],
+		body: [
+			{ kind: "into", statement: foreign, into: [foreignFounder] },
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: foreignFound,
+						body: [
+							triggerRefusal({
+								errcode: "foreign_key_violation",
+								constraint: { kind: "constraint", name: sealTriggerName },
+								message: `a row of sealed unit ${unit.name} is inserted at a key another transaction founded`,
+								hint: `insert every row of unit ${unit.name} at a key in the transaction that inserts the first of them`
+							})
+						]
+					}
+				],
+				else: []
+			}
+		]
+	}
 }
 
 /**
@@ -345,15 +395,12 @@ export const addSeals = (b: InstallBuilder): void => {
 			const memberNode = b.table(member.relation)
 			const guardNamed = identity.sealGuard(unit.name, member.relation)
 			const guard = objectName(b.schema, b.name(guardNamed))
+			const guarded = guardBody(unit, into, foundingKeys, keyColumnsOf(b.checked, member))
 			const guardNode = b.add(
 				{
 					kind: "lawFunction",
 					ident: b.qualified("function", guardNamed),
-					ddl: definerTrigger(
-						guard,
-						[],
-						guardBody(unit, into, foundingKeys, keyColumnsOf(b.checked, member))
-					),
+					ddl: definerTrigger(guard, guarded.declare, guarded.body),
 					reasons,
 					phase: "validate"
 				},

@@ -1309,19 +1309,50 @@ export const aReadPrintedTwiceInOneStatementIsAnInternalCompilerErrorOfItsBindin
  * session tables' standing and overgrowth (sql/print.ts sessionTablesStanding, sessionTableOvergrown) read pg_class, the
  * live source's slot drop pg_replication_slots, each by PostgreSQL's costs over the catalog's real statistics, which no
  * advice holds; a level joining a catalog's relation to another, a join no plan of grizzle's states, is an internal
- * compiler error. Over pg_class read alone and read beside T.
+ * compiler error. A read of any other relation the binding's catalog holds no table of is an internal compiler error
+ * too: a table of grizzle's the catalog lacked was read whole whatever bound it, a sealed unit's founding table hashed
+ * whole at every statement of its members' seal guards (physical/ddl/seal.ts), O(N) a statement as it grew. Over
+ * pg_class read alone and read beside T, and a table of the application's schema the catalog lacks read alone.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aReadOfTheSystemCatalogIsPlannedAsOneAloneAtItsLevel = property.exhaust(
-	finite((source) => source.draw(element(["alone", "beside T"] as const))),
+	finite((source) => source.draw(element(["alone", "beside T", "uncatalogued"] as const))),
 	{
 		needs: {},
-		situations: ["a catalog's relation read alone", "a catalog's relation joined to another"],
+		situations: [
+			"a catalog's relation read alone",
+			"a catalog's relation joined to another",
+			"a table the catalog lacks refused"
+		],
 		check:
-			(_, c: Case<"a catalog's relation read alone" | "a catalog's relation joined to another">) =>
+			(
+				_,
+				c: Case<
+					| "a catalog's relation read alone"
+					| "a catalog's relation joined to another"
+					| "a table the catalog lacks refused"
+				>
+			) =>
 			(place) =>
 				Effect.sync(() => {
+					if (place === "uncatalogued") {
+						c.note("a table the catalog lacks refused")
+						const lacked = select(
+							keyedSet(
+								[target(col("u", "k"))],
+								[table("app", "uncatalogued", "u")],
+								[],
+								"a read of a table the catalog lacks"
+							)
+						)
+						assert.throws(
+							() => bindSelect(lacked, new AdviceScope(), catalog),
+							(e: unknown) => Str.includes("a table the catalog holds")(String(e)),
+							"a read of a table of the application's schema the catalog lacks is an internal compiler error"
+						)
+						return
+					}
 					const statement = select(
 						keyedSet(
 							[target(col("c", "relname"))],
@@ -1355,15 +1386,20 @@ export const aReadOfTheSystemCatalogIsPlannedAsOneAloneAtItsLevel = property.exh
 			kind: "specification",
 			name: "a system catalog's relation, its schema pg_catalog's, is PostgreSQL's to plan, alone at its level"
 		},
-		box: "pg_class read alone and beside T",
+		box: "pg_class read alone and beside T, and a table of the application's schema the catalog lacks read alone",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t\t\tscan: systemCatalog(source.table) ? { kind: "catalog" } : { kind: "rows" }\n',
-				replacement: '\t\t\t\t\tscan: { kind: "rows" }\n',
+				original: '\t\t\t\t\t? { source: read({ kind: "whole" }), scan: { kind: "catalog" } }\n',
+				replacement: '\t\t\t\t\t? { source: read({ kind: "whole" }), scan: { kind: "rows" } }\n',
 				why: "A read of the system catalog is planned as a session table's rows: its advice holds a NO_GATHER of it, and Law 1 and the budget judge PostgreSQL's cost choice of a relation grizzle proves no plan of."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\treturn systemCatalog(source.table)\n",
+				replacement: "\t\t\t\treturn true\n",
+				why: "A read of a table the catalog lacks is read whole as a catalog's relation is, whatever binds it: a sealed unit's founding table hashed whole at every statement of its seal guards, the binding refusing nothing."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

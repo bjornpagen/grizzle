@@ -22,11 +22,15 @@
  * seal refused committed by the unsealed twin.
  */
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	costSpace,
 	openTemplate,
+	runSealCost,
 	runSealed,
+	type SealCostFeature,
 	type SealedFeature,
 	sealedTemplate,
 	space
@@ -88,8 +92,8 @@ export const aSealedUnitsRowsAtAKeyAreInsertedOnlyByTheTransactionThatFoundedItT
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/seal.ts",
-				original: "\t\t\t\t\tcondition: foreign,",
-				replacement: "\t\t\t\t\tcondition: lit.bool(false),",
+				original: "\t\t\t\t\t\tcondition: foreignFound,",
+				replacement: "\t\t\t\t\t\tcondition: lit.bool(false),",
 				why: "The seal guard's check is dropped, so it always passes: a later transaction's row at a unit an earlier one founded commits, as the unsealed twin's does."
 			},
 			{
@@ -100,3 +104,45 @@ export const aSealedUnitsRowsAtAKeyAreInsertedOnlyByTheTransactionThatFoundedItT
 			}
 		]
 	})
+
+/**
+ * A seal guard's work at a statement is its delta's, whatever its unit's founding table holds: a statement inserting
+ * rows at a few sheets, fresh or founded by its own transaction, moves the founding table's counters alike at 10,
+ * 1,000 and 10,000 founded keys, and scans it at none (sealed.fixtures.ts runSealCost). The oracle is the counters
+ * PostgreSQL keeps for the transaction (pg_stat_xact_user_tables), never a clock.
+ *
+ * Budget: every case of its box, 16, each measured at the three sizes.
+ */
+export const aSealGuardsWorkAtAStatementIsItsDeltasWhateverItsFoundingTableHolds = property.exhaust(
+	finite(costSpace),
+	{
+		box: "a statement into Cell or Note at one to four fresh sheets, with and without a sheet its own transaction founded first, 16 cases",
+		needs: { sealed: Substrate.fresh(sealedTemplate) },
+		situations: [
+			"a statement founding its keys",
+			"a statement at a key its transaction founded",
+			"a founding table of 10,000 keys"
+		] satisfies ReadonlyArray<Reached<SealCostFeature>>,
+		check:
+			({ sealed }, c) =>
+			(cost) =>
+				Effect.gen(function* () {
+					const s = yield* sealed
+					const session = yield* s.substrate.session({ ...ownerSession(), label: "sealed" })
+					yield* runSealCost(s.value.installed, session, cost, c)
+				}).pipe(Effect.scoped),
+		oracle: {
+			kind: "specification",
+			name: "the seal's bound: a statement's founding probes each key it inserted at through the founding table's key, so its counters of that table are the same at every size the table grows to, and it scans the table at none"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/seal.ts",
+				original: "\t\t\t[cteRefAs(foundedRows, returned)],\n",
+				replacement: "\t\t\t[table(into.schema, into.name, returned)],\n",
+				why: "The guard reads its founders from the founding table itself, every key it holds, where the founding's returned rows hold the statement's keys alone: a read of a table the binding's catalog lacks, an internal compiler error at generate, as main's read of it whole at every statement, O(N), was not."
+			}
+		]
+	}
+)

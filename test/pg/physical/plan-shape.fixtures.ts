@@ -29,13 +29,14 @@ import {
 	on,
 	relation,
 	type SchemaDesc,
-	unit
+	unitSealed
 } from "#test/support/fixtures/ir/desc.ts"
 import { installMigrated } from "#test/support/install-migrate.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 export type PlanShapeFeature =
 	| "a unit's members"
+	| "a sealed unit's members"
 	| "a relation in no unit"
 	| "a mutable member"
 	| "a reference between members"
@@ -73,7 +74,9 @@ interface LookupSketch {
 }
 
 /**
- * A shape: a unit of one or two fields or none; the rows a unit holds in the load, 2^unitRows; one to three relations;
+ * A shape: a unit of one or two fields or none, sealed or not, sealed only where no member is mutable (schema/own.ts:
+ * a sealed unit's relations are closed), so its members' seal guards stand under the laws as every routine does; the
+ * rows a unit holds in the load, 2^unitRows; one to three relations;
  * whether the second references the first's primary key; the first's fields, none of its keys among them, that the
  * second's rows are contained in, a containment no foreign key states, which the rule judge reads whole within the unit
  * where both are immutable members, or none; and the
@@ -81,6 +84,7 @@ interface LookupSketch {
  */
 interface ShapeSketch {
 	readonly unitWidth: 0 | 1 | 2
+	readonly sealed: boolean
 	readonly unitRows: number
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSketch>
 	readonly references: boolean
@@ -195,11 +199,19 @@ export const shapeGen: Gen<ShapeSketch> = (source) => {
 	const target = judgedArm
 		? source.draw(subset(positions(first.fields.length), { min: 1, max: 2 }))
 		: []
+	const unitRows = source.draw(int(4, 6))
+	const references = paired && source.draw(boolean)
+	/** Drawn last, so a case kept before units were drawn sealed replays its draws as it did, one more after them. */
+	const sealed =
+		Arr.some(relations, (r) => r.member) &&
+		!Arr.some(relations, (r) => r.mutable) &&
+		source.draw(boolean)
 	return {
 		unitWidth,
-		unitRows: source.draw(int(4, 6)),
+		sealed,
+		unitRows,
 		relations,
-		references: paired && source.draw(boolean),
+		references,
 		judged: Arr.some([first.primary, ...Arr.map(first.keys, (k) => k.fields)], (k) =>
 			Arr.every(k, (at) => target.includes(at))
 		)
@@ -320,7 +332,13 @@ const describe = (
 	const first = sketch.relations[0]
 	const statements: Array<AuthoredStatementDesc> = [
 		...(Arr.some(sketch.relations, (r) => r.member)
-			? [unit("Doc", Rec.fromEntries(Arr.map(units, (u) => [u, f.bigint] as const)))]
+			? [
+					unitSealed(
+						"Doc",
+						Rec.fromEntries(Arr.map(units, (u) => [u, f.bigint] as const)),
+						sketch.sealed
+					)
+				]
 			: []),
 		...Arr.flatMap(sketch.relations, (r, at) => [
 			...(r.mutable ? [mutable(relationName(at))] : []),
@@ -436,6 +454,9 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 		const read = (sql: string) => substrate.superuserRead((rows) => rows(sql))
 		for (const r of sketch.relations) {
 			note(r.member ? "a unit's members" : "a relation in no unit")
+			if (r.member && sketch.sealed) {
+				note("a sealed unit's members")
+			}
 			note(`a relation ${r.state}`)
 			if (r.mutable) {
 				note("a mutable member")
