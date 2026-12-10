@@ -728,15 +728,15 @@ const keysOfChange = (
 			if (t.routes.length === 0) {
 				keys.add(notificationText({ kind: "table", table: named }))
 			}
-			for (const [i, column] of t.routes.entries()) {
-				keys.add(
-					notificationText({
-						kind: "keyed",
-						table: named,
-						column: admittedIdentifier<"column">(column),
-						value: row.routed[i] ?? ""
-					})
-				)
+			const [first, ...rest] = Arr.sort(
+				Arr.map([...t.routes.entries()], ([i, column]) => ({
+					column: admittedIdentifier<"column">(column),
+					value: row.routed[i] ?? ""
+				})),
+				Order.mapInput(Order.String, (cell: { readonly column: string }) => cell.column)
+			)
+			if (first !== undefined) {
+				keys.add(notificationText({ kind: "keyed", table: named, cells: [first, ...rest] }))
 			}
 		}
 	}

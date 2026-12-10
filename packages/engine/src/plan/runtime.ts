@@ -74,6 +74,8 @@ export {
 	parseLiveSecret,
 	parseNotification,
 	parseWalPosition,
+	reaches,
+	type RouteCell,
 	type RouteColumn,
 	type RouteKey,
 	type RouteTable,

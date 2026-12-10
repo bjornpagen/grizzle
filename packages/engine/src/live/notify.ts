@@ -1,4 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 /**
@@ -17,6 +18,7 @@ import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { namedatalen } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { blockSize } from "#compiler/core/page.ts"
 import { open, seal, sealKeyBytes, sealNonceBytes, sealTagBytes } from "#compiler/core/seal.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -59,25 +61,60 @@ export type RouteTable = Identifier<"table">
 /** A stored relation's field's installed column, by its identifier, as a route key names it. */
 export type RouteColumn = Identifier<"column">
 
+/** A routed column of a table and its value, PostgreSQL's output text of the column's value. */
+export interface RouteCell {
+	readonly column: RouteColumn
+	readonly value: string
+}
+
 /**
- * What a committed write changed of one table, as the runtime routes it:
+ * A table's rows as the runtime routes them, one key for a subscription and for a change alike:
  *
- * - `keyed`: the rows of `table` whose `column` holds `value`, PostgreSQL's output text of the column's value, among
- *   the rows the write touched, each by the image it had before the write and the one it left;
- * - `table`: every row of `table`, where no route narrows a change: a TRUNCATE, a change whose routed value the
- *   reader of the changes cannot read, or a keyed key too long to seal alone.
+ * - `keyed`: the rows of `table` whose columns hold the values its `cells` give, each column once, in code point order.
+ *   A subscription's keyed key is the conjunction its read fixes, every routed column of the table to its parameter's
+ *   value (served/forms.ts ServedRoutes); a change's is one image of a row the write touched, the one it had before
+ *   the write or the one it left, each routed column it says (an image that says none is its table's key);
+ * - `table`: every row of `table`, where no route narrows it: a subscription that reads the table by no route, a
+ *   TRUNCATE, or a keyed key too long to seal alone.
  *
- * A program fixing `column` of `table` to `value` hears its keyed key and its table's; a program that reads `table`
- * by no route hears every key of `table`.
+ * A change's keyed key reaches a subscription's keyed key of its table where every column both name holds the same
+ * value in each, since a row whose image says a column with another value than the read fixes is no row of its
+ * answer, and a column the image does not say excludes nothing (reaches); a table key reaches every key
+ * of its table and is reached by every change of it.
  */
 export type RouteKey =
 	| { readonly kind: "table"; readonly table: RouteTable }
 	| {
 			readonly kind: "keyed"
 			readonly table: RouteTable
-			readonly column: RouteColumn
-			readonly value: string
+			readonly cells: NonEmptyReadonlyArray<RouteCell>
 	  }
+
+/**
+ * Whether a change's key `change` reaches a subscription's key `held` (RouteKey): of one table, and where both are
+ * keyed, every column both name holding the same value in each. Both keys' cells are in code point order, so one walk
+ * of both decides it.
+ */
+export const reaches = (change: RouteKey, held: RouteKey): boolean => {
+	if (change.table !== held.table) {
+		return false
+	}
+	if (change.kind === "table" || held.kind === "table") {
+		return true
+	}
+	let at = 0
+	for (const cell of held.cells) {
+		let said = change.cells[at]
+		while (said !== undefined && compareStrings(said.column, cell.column) < 0) {
+			at += 1
+			said = change.cells[at]
+		}
+		if (said !== undefined && said.column === cell.column && said.value !== cell.value) {
+			return false
+		}
+	}
+	return true
+}
 
 /**
  * What the fan-out channel carries: a route key; that the installation's change source is lost, `before` the WAL
@@ -95,7 +132,9 @@ export type Notification =
 	| { readonly kind: "migrated" }
 
 /**
- * The text of a notification: `<table>:<column>=<value>` for a keyed key, `<table>:` for a table's,
+ * The text of a notification: `<table>:` then, for each cell of a keyed key, `<column>=<length>:<value>`, its value's
+ * length in UTF-16 code units in decimal before it, so no value's text can be read as the next cell's; `<table>:`
+ * alone for a table's key;
  * `:invalidated=<position>` for the lost source, its WAL position in decimal, `:stands` for the slot standing, and
  * `:migrated` for a migration, led by
  * `:` where every key's text is led by its table's identifier. An installed
@@ -113,7 +152,9 @@ export const notificationText = (notification: Notification): string => {
 		case "table":
 			return `${notification.table}:`
 		case "keyed":
-			return `${notification.table}:${notification.column}=${notification.value}`
+			return `${notification.table}:${notification.cells
+				.map((cell) => `${cell.column}=${cell.value.length}:${cell.value}`)
+				.join("")}`
 	}
 }
 
@@ -176,8 +217,8 @@ const isInstalledIdentifier = (text: string): boolean => {
 
 /**
  * The notification a text spells (`notificationText`), or what it parts from the grammar at: `:invalidated=` and a WAL
- * position, `:stands` or `:migrated` whole, or a table's
- * identifier and `:`, then nothing for the table's key, or a column's identifier, `=` and the value.
+ * position, `:stands` or `:migrated` whole, or a table's identifier and `:`, then nothing for the table's key, or its
+ * cells (parseCells).
  */
 export const parseNotification = (text: string): Result.Result<Notification, LiveTextRefused> => {
 	if (text.startsWith(invalidatedLead)) {
@@ -204,17 +245,49 @@ export const parseNotification = (text: string): Result.Result<Notification, Liv
 	if (route.length === 0) {
 		return Result.ok({ kind: "table", table: admittedIdentifier<"table">(table) })
 	}
-	const equals = route.indexOf("=")
-	const column = route.slice(0, Math.max(0, equals))
-	if (equals < 0 || !isInstalledIdentifier(column)) {
-		return refused(text, "nothing after ':', or an installed column's identifier, then '='")
-	}
-	return Result.ok({
+	return Result.map(parseCells(text, route), (cells) => ({
 		kind: "keyed",
 		table: admittedIdentifier<"table">(table),
-		column: admittedIdentifier<"column">(column),
-		value: route.slice(equals + 1)
-	})
+		cells
+	}))
+}
+
+/**
+ * The cells of a keyed key's text `route`, after its table's `:` (notificationText): each an installed column's
+ * identifier, `=`, its value's length in UTF-16 code units in canonical decimal, `:` and that many units, one cell at
+ * least, each column after the one before it in code point order.
+ */
+const parseCells = (
+	text: string,
+	route: string
+): Result.Result<NonEmptyReadonlyArray<RouteCell>, LiveTextRefused> => {
+	const cells: Array<RouteCell> = []
+	let at = 0
+	while (at < route.length) {
+		const equals = route.indexOf("=", at)
+		const column = route.slice(at, Math.max(at, equals))
+		const previous = cells.at(-1)
+		if (
+			equals < 0 ||
+			!isInstalledIdentifier(column) ||
+			(previous !== undefined && compareStrings(previous.column, column) >= 0)
+		) {
+			return refused(
+				text,
+				"nothing after ':', or cells, each an installed column's identifier after the one before it, then '='"
+			)
+		}
+		const colon = route.indexOf(":", equals + 1)
+		const length = route.slice(equals + 1, Math.max(equals + 1, colon))
+		const end = colon + 1 + Number(length)
+		if (colon < 0 || !isCanonicalNatural(length, 0) || end > route.length) {
+			return refused(text, "a cell's value's length in decimal, ':', and that many units")
+		}
+		cells.push({ column: admittedIdentifier<"column">(column), value: route.slice(colon + 1, end) })
+		at = end
+	}
+	const [first, ...rest] = cells
+	return first === undefined ? refused(text, "a cell after ':'") : Result.ok([first, ...rest])
 }
 
 declare const liveSecretBrand: unique symbol

@@ -4,16 +4,19 @@
  * installation's migrations ledger's tables, its folders' and its files', read by the transaction reader, against the
  * coverage rule restated over the drawn changes.
  *
- * - Each change of a routed table is, for each side it carries, the keyed key at that side's value of the routed column
- *   where the side says it, and the table's key where it does not: a NULL, a TOASTed value left unchanged, a column a
- *   key-only old image leaves out, an update's old side with no old image beyond its key. A change of a table read whole
- *   is its table's key; of an unread table, nothing; of either table of the ledger, whatever row it writes, `migrated`,
- *   a migration.
+ * - Each change of a routed table, routed by two columns, is, for each side it carries, one keyed key whose cells are
+ *   the routed columns the side says, each at its value, and the table's key where it says neither: a NULL, a TOASTed
+ *   value left unchanged, a column a key-only old image leaves out, an update's old side with no old image beyond its
+ *   key say nothing. A change of a table read whole is its table's key; of an unread table, nothing; of either table of
+ *   the ledger, whatever row it writes, `migrated`, a migration. A transaction's notifications are those keys coalesced:
+ *   `migrated` alone where any change is one, else a table's key alone where any change of the table is one, else its
+ *   keyed keys, each once.
  *   Oracle: the rule, restated over the drawn change, a second implementation.
  *
  * Features: an insert, an update with a whole old image, one with a key-only image, one with none, a delete, a NULL
- * routed value, an unchanged TOASTed value, a change of a whole-read table, of an unread table, of the ledger's folders
- * and of its files.
+ * routed value, an unchanged TOASTed value, a side that says one routed column of two, a change of a whole-read table,
+ * of an unread table, of the ledger's folders and of its files, a migration beside a live table's change, and a table's
+ * key beside a keyed key of its table.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -27,6 +30,7 @@ import { lengthHashedKeyings, longFamily } from "#test/support/kernel/long-keys.
 import {
 	type Change,
 	changeGen,
+	coalesced,
 	expectedOf,
 	type Feature,
 	ledger,
@@ -35,6 +39,7 @@ import {
 	messageOf,
 	relationMessages,
 	routedId,
+	routedTable,
 	tables,
 	textsOf,
 	unreadId,
@@ -61,7 +66,10 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 			"a change of a whole-read table",
 			"a change of an unread table",
 			"a change of the ledger's folders",
-			"a change of the ledger's files"
+			"a change of the ledger's files",
+			"a side that says one routed column of two",
+			"a migration beside a live table's change",
+			"a table's key beside a keyed key of its table"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, c: Case<Feature>) =>
@@ -84,11 +92,32 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 					assert.ok(transaction !== undefined, "one transaction")
 					assert.equal(transaction.xid, 9)
 					assert.equal(transaction.endLsn, 42n)
+					const keys = Arr.flatMap(steps, expectedOf)
 					assert.deepEqual(
 						textsOf(transaction.notifications),
-						textsOf(Arr.flatMap(steps, expectedOf)),
-						"the transaction's keys are the rule's"
+						textsOf(coalesced(keys)),
+						"the transaction's keys are the rule's, coalesced"
 					)
+					assert.equal(
+						transaction.notifications.length,
+						textsOf(transaction.notifications).length,
+						"each notification once"
+					)
+					if (
+						Arr.some(keys, (k) => k.kind === "migrated") &&
+						Arr.some(keys, (k) => k.kind !== "migrated")
+					) {
+						c.note("a migration beside a live table's change")
+					}
+					if (
+						Arr.some(keys, (k) => k.kind === "table" && k.table === routedTable) &&
+						Arr.some(keys, (k) => k.kind === "keyed")
+					) {
+						c.note("a table's key beside a keyed key of its table")
+					}
+					if (Arr.some(keys, (k) => k.kind === "keyed" && k.cells.length === 1)) {
+						c.note("a side that says one routed column of two")
+					}
 					for (const change of steps) {
 						if (change.relation === wholeId) {
 							c.note("a change of a whole-read table")
@@ -119,11 +148,11 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 								c.note("a delete")
 								break
 						}
-						const next = change.kind === "delete" ? undefined : change.next
-						if (next?.kind === "null") {
+						const next = change.kind === "delete" ? [] : [change.next.g, change.next.h]
+						if (Arr.some(next, (value) => value.kind === "null")) {
 							c.note("a NULL routed value")
 						}
-						if (next?.kind === "unchanged") {
+						if (Arr.some(next, (value) => value.kind === "unchanged")) {
 							c.note("an unchanged TOASTed value")
 						}
 					}
@@ -135,6 +164,25 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/live/changes.ts",
+				original: "\t\t\t\t\tArr.isReadonlyArrayNonEmpty(cells)\n",
+				replacement: "\t\t\t\t\tcells.length === relation.routes.length\n",
+				why: "A side that does not say every routed column is its table's key, as a missing value made the change before, so a change that names one column wakes every read of the table; the change property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/changes.ts",
+				original: "\topen.pending = migratedPending\n",
+				replacement:
+					'\tadd(open.pending, { kind: "table", table: admittedIdentifier<"table">("__ledger") })\n',
+				why: "A write of the ledger is a table's key beside the transaction's others, never `migrated` alone, so a migration ends no live read and its keys go out beside it; the change property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/changes.ts",
+				original: "\t\t\tpending.tables.set(key.table, wholeTable)\n",
+				replacement: "",
+				why: "A table's key is dropped, so a change no route narrows wakes no read of its table; the change property fails."
+			},
 			{
 				file: "packages/grizzle/src/adapter/live/changes.ts",
 				original:
@@ -181,7 +229,10 @@ export const theLiveLeaderKeysNoNativeMapByATransactionsKeyV8HashesByItsLength =
 					const steps: ReadonlyArray<Change> = Arr.map(values, (at) => ({
 						kind: "insert",
 						relation: routedId,
-						next: { kind: "text", text: family[at] ?? assert.fail("a value of the family") }
+						next: {
+							g: { kind: "text", text: family[at] ?? assert.fail("a value of the family") },
+							h: { kind: "null" }
+						}
 					}))
 					const messages: ReadonlyArray<Message> = [
 						...relationMessages,
@@ -210,7 +261,7 @@ export const theLiveLeaderKeysNoNativeMapByATransactionsKeyV8HashesByItsLength =
 					)
 					assert.deepEqual(
 						textsOf(transaction.notifications),
-						textsOf(Arr.flatMap(steps, expectedOf)),
+						textsOf(coalesced(Arr.flatMap(steps, expectedOf))),
 						"the transaction's keys are each value's keyed key"
 					)
 					c.note(

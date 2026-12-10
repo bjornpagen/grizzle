@@ -5,13 +5,15 @@
  * and `=` among them, so keys collide often.
  *
  * - A key reaches exactly the subscriptions some key of which it matches: of one table, and a table key on either
- *   side, or both keyed at one column and one value. Oracle: that filter over every subscription still registered, a
- *   second implementation, which reads no index.
+ *   side, or both keyed and every column both name at one value in each, a subscription's keyed key the conjunction of
+ *   its columns, never a disjunction. Oracle: that filter over every subscription still registered, a second
+ *   implementation, which reads no index.
  * - Deregistering keeps no empty bucket: the index holds a table exactly when some subscription still registered holds
  *   a key of it. Oracle: the registered subscriptions' tables.
  *
- * Features: a keyed key reaching a keyed subscription, a keyed key reaching a table-wide one, a table key reaching a
- * keyed one, a key reaching none, a deregistered subscription a key would have reached, and one subscription registered
+ * Features: a keyed key reaching a keyed subscription, a key at one column of a subscription at two that agrees with
+ * it, a key at both columns of a subscription at both that disagrees at one, a keyed key reaching a table-wide one, a
+ * table key reaching a keyed one, a key reaching none, a deregistered subscription a key would have reached, and one subscription registered
  * under several keys a key reaches.
  */
 
@@ -63,6 +65,8 @@ export const theLiveRouterAKeyReachesExactlyTheSubscriptionsItMatchesAndDeregist
 			needs: {},
 			situations: [
 				"a keyed key reaching a keyed subscription",
+				"a key at one column of a subscription at two, agreeing",
+				"a key at both columns of a subscription at both, one disagreeing",
 				"a keyed key reaching a table-wide one",
 				"a table key reaching a keyed one",
 				"a key reaching none",
@@ -105,6 +109,21 @@ export const theLiveRouterAKeyReachesExactlyTheSubscriptionsItMatchesAndDeregist
 							"the index holds a table exactly when a registered subscription holds a key of it"
 						)
 						for (const d of registered) {
+							for (const key of d.keys) {
+								if (key.kind === "keyed" && routed.kind === "keyed" && key.table === routed.table) {
+									if (key.cells.length === 2 && routed.cells.length === 1 && matches(key, routed)) {
+										c.note("a key at one column of a subscription at two, agreeing")
+									}
+									if (
+										key.cells.length === 2 &&
+										routed.cells.length === 2 &&
+										Arr.some(key.cells, (cell, at) => routed.cells[at]?.value === cell.value) &&
+										!matches(key, routed)
+									) {
+										c.note("a key at both columns of a subscription at both, one disagreeing")
+									}
+								}
+							}
 							const hits = Arr.filter(d.keys, (key) => matches(key, routed))
 							for (const key of hits) {
 								if (routed.kind === "keyed" && key.kind === "keyed") {
@@ -140,9 +159,16 @@ export const theLiveRouterAKeyReachesExactlyTheSubscriptionsItMatchesAndDeregist
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/live/router.ts",
-					original: "\t}\n\tswitch (key.kind) {",
-					replacement: '\t}\n\tswitch (key.kind === "keyed" ? "table" : key.kind) {',
-					why: "route visits every subscription of the key's table whatever the key's column and value, so every change of a table re-runs every read of it; the routing property fails."
+					original: "\t\t\tif (reaches(key, held.key)) {\n",
+					replacement: "\t\t\tif (held.key.table === key.table) {\n",
+					why: "A change that says some of a subscription's columns reaches it whatever values it says, so a subscription at two columns wakes on a change that disagrees at one, as the disjunction of single-column keys did; the routing property fails."
+				},
+				{
+					file: "packages/engine/src/live/notify.ts",
+					original:
+						"\t\tif (said !== undefined && said.column === cell.column && said.value !== cell.value) {\n\t\t\treturn false\n\t\t}\n",
+					replacement: "",
+					why: "reaches excludes no subscription by a column the change says with another value, so every change of a table re-runs every read of it; the routing property fails."
 				}
 			]
 		}

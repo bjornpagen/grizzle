@@ -256,9 +256,9 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/live/router.ts",
-					original: "\t}\n\tswitch (key.kind) {",
-					replacement: '\t}\n\tswitch (key.kind === "keyed" ? "table" : key.kind) {',
-					why: "route visits every subscription of the key's table whatever the key's column and value, so a subscription no delivered key reaches is marked; the routing property fails."
+					original: "\t\t\tconst held = group.values.get(valuesId(said))\n",
+					replacement: "\t\t\tconst held = group.values.values().next().value\n",
+					why: "route visits one bucket of a key's table's columns whatever values the key says, so a subscription no delivered key reaches is marked; the routing property fails."
 				}
 			]
 		}
@@ -321,7 +321,11 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 										c.note("a change sent before the expiry")
 										const row: Row = { id: 1, g: reach.kind === "group" ? reach.g : 0, v: 1 }
 										model.set(row.id, row)
-										sink.touched({ kind: "keyed", table, column, value: String(row.g) })
+										sink.touched({
+											kind: "keyed",
+											table,
+											cells: [{ column, value: String(row.g) }]
+										})
 										const batch = yield* pull
 										assert.equal(
 											Arr.lastNonEmpty(batch)._tag,

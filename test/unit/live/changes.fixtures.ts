@@ -7,10 +7,11 @@ import {
 	admittedIdentifier,
 	type Notification,
 	notificationText,
+	type RouteCell,
 	type RouteKey
 } from "#compiler/plan/runtime.ts"
 
-/** The relations of the stream: a routed table, by `g`; a table read whole; a table no program reads; and the
+/** The relations of the stream: a routed table, by `g` and `h`; a table read whole; a table no program reads; and the
  * migrations ledger's tables, its folders' and its files'. */
 export const routedId = 1
 
@@ -30,10 +31,11 @@ export const ledger = ["__ledger", "__ledger_files"] as const
 const isLedger = (relation: number): boolean =>
 	relation === ledgerFoldersId || relation === ledgerFilesId
 
-/** Every relation's columns: its key `id`, and `g`, the routed table's routed column. */
+/** Every relation's columns: its key `id`, and `g` and `h`, the routed table's routed columns. */
 const columns = [
 	{ name: "id", key: true },
-	{ name: "g", key: false }
+	{ name: "g", key: false },
+	{ name: "h", key: false }
 ] as const
 
 export const relationMessages: ReadonlyArray<Message> = [
@@ -45,7 +47,7 @@ export const relationMessages: ReadonlyArray<Message> = [
 ]
 
 export const tables: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
-	["routed", ["g"]],
+	["routed", ["h", "g"]],
 	["whole", []]
 ])
 
@@ -64,19 +66,27 @@ const valueGen: Gen<Value> = (source) => {
 			: { kind: "text", text: source.draw(element(["0", "1", "a=b:c", ""])) }
 }
 
+/** A side's routed values, of `g` and of `h`. */
+interface Values {
+	readonly g: Value
+	readonly h: Value
+}
+
+const valuesGen: Gen<Values> = (source) => ({ g: source.draw(valueGen), h: source.draw(valueGen) })
+
 /** A drawn change, a step of the transaction: its relation, its kind, and its sides' routed values. */
 export type Change =
-	| { readonly kind: "insert"; readonly relation: number; readonly next: Value }
+	| { readonly kind: "insert"; readonly relation: number; readonly next: Values }
 	| {
 			readonly kind: "update"
 			readonly relation: number
-			readonly next: Value
-			readonly old: { readonly image: "whole" | "key" | "none"; readonly value: Value }
+			readonly next: Values
+			readonly old: { readonly image: "whole" | "key" | "none"; readonly value: Values }
 	  }
 	| {
 			readonly kind: "delete"
 			readonly relation: number
-			readonly old: { readonly image: "whole" | "key"; readonly value: Value }
+			readonly old: { readonly image: "whole" | "key"; readonly value: Values }
 	  }
 
 const relationGen: Gen<number> = weighted([
@@ -91,15 +101,15 @@ export const changeGen: Gen<Change> = (source) => {
 	const relation = source.draw(relationGen)
 	switch (source.draw(int(0, 2))) {
 		case 0:
-			return { kind: "insert", relation, next: source.draw(valueGen) }
+			return { kind: "insert", relation, next: source.draw(valuesGen) }
 		case 1:
 			return {
 				kind: "update",
 				relation,
-				next: source.draw(valueGen),
+				next: source.draw(valuesGen),
 				old: {
 					image: source.draw(element(["whole", "key", "none"] as const)),
-					value: source.draw(valueGen)
+					value: source.draw(valuesGen)
 				}
 			}
 		default:
@@ -108,7 +118,7 @@ export const changeGen: Gen<Change> = (source) => {
 				relation,
 				old: {
 					image: source.draw(element(["whole", "key"] as const)),
-					value: source.draw(valueGen)
+					value: source.draw(valuesGen)
 				}
 			}
 	}
@@ -117,12 +127,16 @@ export const changeGen: Gen<Change> = (source) => {
 const cellOf = (value: Value): Cell =>
 	value.kind === "text" ? { kind: "text", text: value.text } : { kind: value.kind }
 
-const tupleOf = (g: Value): Tuple => [{ kind: "text", text: "7" }, cellOf(g)]
+const tupleOf = (values: Values): Tuple => [
+	{ kind: "text", text: "7" },
+	cellOf(values.g),
+	cellOf(values.h)
+]
 
-const imageOf = (image: "whole" | "key", value: Value): OldImage =>
+const imageOf = (image: "whole" | "key", values: Values): OldImage =>
 	image === "whole"
-		? { kind: "whole", tuple: tupleOf(value) }
-		: { kind: "key", tuple: [{ kind: "text", text: "7" }, { kind: "null" }] }
+		? { kind: "whole", tuple: tupleOf(values) }
+		: { kind: "key", tuple: [{ kind: "text", text: "7" }, { kind: "null" }, { kind: "null" }] }
 
 /** The pgoutput message of a drawn change. */
 export const messageOf = (change: Change): Message => {
@@ -148,12 +162,23 @@ export const messageOf = (change: Change): Message => {
 	}
 }
 
-const routedTable = admittedIdentifier<"table">("routed")
+export const routedTable = admittedIdentifier<"table">("routed")
 
-const routedColumn = admittedIdentifier<"column">("g")
-
-/** A side's routed value as the rule reads it: its text, or none where the side does not say it. */
-const said = (value: Value): string | undefined => (value.kind === "text" ? value.text : undefined)
+/**
+ * A side's routed values as the rule reads them: each column it says, by its text, in code point order, `g` before `h`;
+ * a NULL and an unchanged TOASTed value say nothing.
+ */
+const said = (values: Values): ReadonlyArray<RouteCell> =>
+	Arr.flatMap(
+		[
+			["g", values.g],
+			["h", values.h]
+		] as const,
+		([column, value]): ReadonlyArray<RouteCell> =>
+			value.kind === "text"
+				? [{ column: admittedIdentifier<"column">(column), value: value.text }]
+				: []
+	)
 
 /** The keys the rule gives a drawn change (see the header). */
 export const expectedOf = (change: Change): ReadonlyArray<Notification> => {
@@ -166,24 +191,39 @@ export const expectedOf = (change: Change): ReadonlyArray<Notification> => {
 	if (change.relation === wholeId) {
 		return [{ kind: "table", table: admittedIdentifier<"table">("whole") }]
 	}
-	const sides: Array<string | undefined> = []
+	const sides: Array<ReadonlyArray<RouteCell>> = []
 	switch (change.kind) {
 		case "insert":
 			sides.push(said(change.next))
 			break
 		case "update":
 			sides.push(said(change.next))
-			sides.push(change.old.image === "whole" ? said(change.old.value) : undefined)
+			sides.push(change.old.image === "whole" ? said(change.old.value) : [])
 			break
 		case "delete":
-			sides.push(change.old.image === "whole" ? said(change.old.value) : undefined)
+			sides.push(change.old.image === "whole" ? said(change.old.value) : [])
 			break
 	}
-	return Arr.map(sides, (value): RouteKey =>
-		value === undefined
+	return Arr.map(sides, (cells): RouteKey => {
+		const [first, ...rest] = cells
+		return first === undefined
 			? { kind: "table", table: routedTable }
-			: { kind: "keyed", table: routedTable, column: routedColumn, value }
-	)
+			: { kind: "keyed", table: routedTable, cells: [first, ...rest] }
+	})
+}
+
+/**
+ * A transaction's notifications as the rule coalesces them: `migrated` alone where any change is one; else, of each
+ * table, its table's key alone where any change of it is one, else its keyed keys.
+ */
+export const coalesced = (
+	notifications: ReadonlyArray<Notification>
+): ReadonlyArray<Notification> => {
+	if (Arr.some(notifications, (n) => n.kind === "migrated")) {
+		return [{ kind: "migrated" }]
+	}
+	const whole = new Set(Arr.flatMap(notifications, (n) => (n.kind === "table" ? [n.table] : [])))
+	return Arr.filter(notifications, (n) => n.kind !== "keyed" || !whole.has(n.table))
 }
 
 export const textsOf = (notifications: ReadonlyArray<Notification>): ReadonlyArray<string> =>
@@ -202,3 +242,6 @@ export type Feature =
 	| "a change of an unread table"
 	| "a change of the ledger's folders"
 	| "a change of the ledger's files"
+	| "a side that says one routed column of two"
+	| "a migration beside a live table's change"
+	| "a table's key beside a keyed key of its table"

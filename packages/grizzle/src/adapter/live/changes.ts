@@ -1,10 +1,12 @@
-import { Array as Arr, Data, Option, Result } from "effect"
+import { Array as Arr, Data, Option, Order, Result } from "effect"
 import type { Column, Message, OldImage, Tuple } from "#adapter/live/pgoutput.ts"
 import {
 	admittedIdentifier,
 	type Notification,
 	notificationText,
+	type RouteCell,
 	type RouteColumn,
+	type RouteKey,
 	type RouteTable,
 	TextsMap,
 	textsId
@@ -16,16 +18,21 @@ import {
  * table its live programs read with the columns some program routes it by.
  *
  * A change of a table no program reads routes nowhere, and a change of a table read with no route is its table's key.
- * A change of a routed table is decided by one predicate, coverage: for each routed column, on each side the change
- * carries (the row it left, for an insert and an update; the row it replaced, for an update and a delete), the side's
- * value of the column is its keyed key, so a subscription at either value hears it, and a side that does not say the
- * value makes the change its table's key, which every program of the table hears: a missing image costs re-runs, never
- * a missed change. Each side is first read into one representation, each column's text or absent (sidesOf), so the
- * predicate reads no image's kind. A TRUNCATE is each read table's key.
+ * A change of a routed table is one keyed key for each side it carries (the row it left, for an insert and an update;
+ * the row it replaced, for an update and a delete), its cells the routed columns the side says, each with its value
+ * (engine live/notify.ts RouteKey), so a subscription hears it unless the side says one of its columns with another
+ * value than its read fixes: a column a side does not say excludes no subscription, and a missing image costs re-runs,
+ * never a missed change. A side that says no routed column is its table's key. Each side is first read into one
+ * representation, each column's text or absent (sidesOf), so no image's kind is read past it. A TRUNCATE is each read
+ * table's key.
  *
  * A change of the installation's migrations ledger, which the publication holds beside the live tables, is a migration:
  * its transaction's notification is `migrated` (engine live/notify.ts), whatever row it wrote, and every live read of
  * the installation ends `stale` once it is fanned out (live/listen.ts).
+ *
+ * A transaction's notifications are the least set that reaches what its changes reach (Pending): `migrated` alone once
+ * it wrote the ledger, since it ends every live read; else, for each table, its table's key alone once a change of it
+ * is one, since that key reaches every subscription of the table; else each distinct keyed key of it.
  *
  * A stored derived relation's table is a live table like an authored relation's: the judge's upkeep writes its rows in
  * the transaction whose writes change them, so its changes arrive with that transaction's. The stream carries no
@@ -78,8 +85,9 @@ const ledgerRoutes: RelationRoutes = { kind: "ledger" }
 const migrated: Notification = { kind: "migrated" }
 
 /**
- * A Relation message's routes under `tables`: a routed column the relation does not hold leaves the table routed by
- * none of its columns, read whole, so its every change is its table's key.
+ * A Relation message's routes under `tables`, in its columns' code point order, the order a keyed key's cells take: a
+ * routed column the relation does not hold leaves the table routed by none of its columns, read whole, so its every
+ * change is its table's key.
  */
 const relationRoutes = (
 	tables: LiveTables,
@@ -99,19 +107,75 @@ const relationRoutes = (
 		}
 		routes.push({ column: admittedIdentifier<"column">(column), position: position.value })
 	}
-	return routes.length === 0 ? { kind: "whole", table } : { kind: "routed", table, columns, routes }
+	return routes.length === 0
+		? { kind: "whole", table }
+		: {
+				kind: "routed",
+				table,
+				columns,
+				routes: Arr.sort(
+					routes,
+					Order.mapInput(Order.String, (route: { readonly column: RouteColumn }) => route.column)
+				)
+			}
 }
 
 /**
- * The notifications of one transaction, each once, by its text as an identity (core/text.ts TextsId): a keyed key's
- * text holds a replicated row's value, of any length, and V8 hashes a text past 16,383 units by its length alone, so
- * a native Map of such texts would be one chain.
+ * The notifications an open transaction has made so far, each subsumed one gone: `migrated`, which reaches every live
+ * read, once it wrote the ledger; else each table's changes (TableChanges).
  */
-type Keys = TextsMap<Notification>
+type Pending =
+	| { readonly kind: "migrated" }
+	| { readonly kind: "changes"; readonly tables: Map<RouteTable, TableChanges> }
 
-const add = (keys: Keys, notification: Notification): void => {
-	keys.set(textsId([notificationText(notification)]), notification)
+/**
+ * One table's changes in an open transaction: `whole`, its table's key, once a change of it is one; else its distinct
+ * keyed keys, by each one's text as an identity (core/text.ts TextsId): a keyed key's text holds a replicated row's
+ * values, of any length, and V8 hashes a text past 16,383 units by its length alone, so a native Map of such texts would
+ * be one chain.
+ */
+type TableChanges =
+	| { readonly kind: "whole" }
+	| {
+			readonly kind: "keyed"
+			readonly keys: TextsMap<Extract<RouteKey, { readonly kind: "keyed" }>>
+	  }
+
+const wholeTable: TableChanges = { kind: "whole" }
+
+const migratedPending: Pending = { kind: "migrated" }
+
+/** `pending` with the key `key` of a change: a key a table key or `migrated` subsumes adds nothing. */
+const add = (pending: Pending, key: RouteKey): void => {
+	if (pending.kind === "migrated") {
+		return
+	}
+	const held = pending.tables.get(key.table)
+	switch (key.kind) {
+		case "table":
+			pending.tables.set(key.table, wholeTable)
+			return
+		case "keyed": {
+			if (held?.kind === "whole") {
+				return
+			}
+			const keys = held === undefined ? new TextsMap<typeof key>() : held.keys
+			keys.set(textsId([notificationText(key)]), key)
+			if (held === undefined) {
+				pending.tables.set(key.table, { kind: "keyed", keys })
+			}
+			return
+		}
+	}
 }
+
+/** The notifications of a transaction's pending changes, each once (Pending). */
+const notificationsOf = (pending: Pending): ReadonlyArray<Notification> =>
+	pending.kind === "migrated"
+		? [migrated]
+		: Arr.flatMap([...pending.tables], ([table, changes]): ReadonlyArray<Notification> =>
+				changes.kind === "whole" ? [{ kind: "table", table }] : [...changes.keys.values()]
+			)
 
 /** One side of a row change as coverage reads it: each column's text, by position, or absent where the side does not say it. */
 type Side = ReadonlyArray<string | undefined>
@@ -158,31 +222,48 @@ const sidesOf = (
 	}
 }
 
-/** The keys of one row change of `relation` (see the header). */
+/** An open transaction: its xid, and the notifications its changes have made so far (Pending). */
+interface OpenTransaction {
+	readonly xid: number
+	pending: Pending
+}
+
+/** The open transaction wrote the installation's migrations ledger: its every notification is `migrated`. */
+const migrate = (open: OpenTransaction): void => {
+	open.pending = migratedPending
+}
+
+/** The keys of one row change of `relation` (see the header), made in the open transaction `open`. */
 const changeKeys = (
-	keys: Keys,
+	open: OpenTransaction,
 	relation: RelationRoutes,
 	message: Extract<Message, { readonly kind: "insert" | "update" | "delete" }>
 ): void => {
 	switch (relation.kind) {
 		case "ledger":
-			add(keys, migrated)
+			migrate(open)
 			return
 		case "unread":
 			return
 		case "whole":
-			add(keys, { kind: "table", table: relation.table })
+			add(open.pending, { kind: "table", table: relation.table })
 			return
 		case "routed": {
 			const table = relation.table
 			for (const side of sidesOf(relation.columns, message)) {
-				for (const { column, position } of relation.routes) {
-					const value = side[position]
-					add(
-						keys,
-						value === undefined ? { kind: "table", table } : { kind: "keyed", table, column, value }
-					)
-				}
+				const cells = Arr.flatMap(
+					relation.routes,
+					({ column, position }): ReadonlyArray<RouteCell> => {
+						const value = side[position]
+						return value === undefined ? [] : [{ column, value }]
+					}
+				)
+				add(
+					open.pending,
+					Arr.isReadonlyArrayNonEmpty(cells)
+						? { kind: "keyed", table, cells }
+						: { kind: "table", table }
+				)
 			}
 			return
 		}
@@ -206,9 +287,7 @@ export const transactionReader = (
 	ledger: ReadonlyArray<string>
 ): TransactionReader => {
 	const relations = new Map<number, RelationRoutes>()
-	const stream: { open: { readonly xid: number; readonly keys: Keys } | undefined } = {
-		open: undefined
-	}
+	const stream: { open: OpenTransaction | undefined } = { open: undefined }
 	const unroutable = (at: string) => Result.fail(new ChangesUnroutable({ at }))
 	return {
 		read: (message) => {
@@ -229,7 +308,7 @@ export const transactionReader = (
 				if (open !== undefined) {
 					return unroutable("a transaction begun inside another")
 				}
-				stream.open = { xid: message.xid, keys: new TextsMap() }
+				stream.open = { xid: message.xid, pending: { kind: "changes", tables: new Map() } }
 				return Result.succeed(undefined)
 			}
 			if (open === undefined) {
@@ -241,7 +320,7 @@ export const transactionReader = (
 					return Result.succeed({
 						xid: open.xid,
 						endLsn: message.endLsn,
-						notifications: [...open.keys.values()]
+						notifications: notificationsOf(open.pending)
 					})
 				case "insert":
 				case "update":
@@ -250,7 +329,7 @@ export const transactionReader = (
 					if (relation === undefined) {
 						return unroutable("a change of a relation never named")
 					}
-					changeKeys(open.keys, relation, message)
+					changeKeys(open, relation, message)
 					return Result.succeed(undefined)
 				}
 				case "truncate":
@@ -261,13 +340,13 @@ export const transactionReader = (
 						}
 						switch (relation.kind) {
 							case "ledger":
-								add(open.keys, migrated)
+								migrate(open)
 								break
 							case "unread":
 								break
 							case "whole":
 							case "routed":
-								add(open.keys, { kind: "table", table: relation.table })
+								add(open.pending, { kind: "table", table: relation.table })
 						}
 					}
 					return Result.succeed(undefined)

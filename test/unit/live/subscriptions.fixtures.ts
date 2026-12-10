@@ -65,14 +65,10 @@ export const changeGen: Gen<Change> = (source) =>
 export const keysOf = (reach: Reach): ReadonlyArray<RouteKey> =>
 	reach.kind === "whole"
 		? [{ kind: "table", table }]
-		: [{ kind: "keyed", table, column, value: String(reach.g) }]
+		: [{ kind: "keyed", table, cells: [{ column, value: String(reach.g) }] }]
 
 /** Whether a key sent reaches a key registered (unit/live/router's rule). */
-export const matches = (registered: RouteKey, sent: RouteKey): boolean =>
-	registered.table === sent.table &&
-	(registered.kind === "table" ||
-		sent.kind === "table" ||
-		(registered.column === sent.column && registered.value === sent.value))
+export { matches } from "#test/unit/live/router.fixtures.ts"
 
 /** The model's rows a subscription of `reach` reads, by id. */
 export const readOf = (model: ReadonlyMap<number, Row>, reach: Reach): ReadonlyArray<Row> =>
@@ -94,7 +90,11 @@ export const upsertsOf = (rows: ReadonlyArray<Row>): ReadonlyArray<ListEvent<Row
 /** `commit` applied to `model`, and the keys a leader sends for it. */
 export const applied = (model: Map<number, Row>, commit: Commit): ReadonlyArray<RouteKey> => {
 	const keys: Array<RouteKey> = []
-	const keyed = (g: number): RouteKey => ({ kind: "keyed", table, column, value: String(g) })
+	const keyed = (g: number): RouteKey => ({
+		kind: "keyed",
+		table,
+		cells: [{ column, value: String(g) }]
+	})
 	for (const change of commit.changes) {
 		const id = change.kind === "put" ? change.row.id : change.id
 		const before = model.get(id)

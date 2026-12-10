@@ -58,7 +58,7 @@ export const aSealedBatchOfTheFanOutOpensToExactlyItsNotificationsEveryValueByte
 			Effect.gen(function* () {
 				const notifications = Arr.map(
 					Arr.dedupe(Arr.map(k.values, (scalars) => Arr.join(scalars, ""))),
-					(value): Notification => ({ kind: "keyed", table, column, value })
+					(value): Notification => ({ kind: "keyed", table, cells: [{ column, value }] })
 				)
 				if (Arr.some(k.values, (scalars) => scalars[0] === BYTE_ORDER_MARK)) {
 					c.note("a value that begins with U+FEFF")

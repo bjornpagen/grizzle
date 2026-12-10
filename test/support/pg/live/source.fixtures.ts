@@ -1,6 +1,6 @@
 /** What the properties of source.test.ts read: its spaces, models and helpers. */
 
-import { Array as Arr, Data, Effect, Formatter, Option, Result, String as Str } from "effect"
+import { Array as Arr, Data, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { type LiveTable, parseWalPosition } from "#compiler/live/notify.ts"
 import {
@@ -121,7 +121,10 @@ export const bounds: LiveBounds = {
 /** The fields of a live fact, each the integer its column holds. */
 const factFields = ["id", "g", "o", "val"] as const
 
-/** A table's route keys of one image of a row: its routed columns' keys, or the table's own where none routes it. */
+/**
+ * A table's route key of one image of a row: its routed columns each at the image's value, in their identifiers' code
+ * point order, or the table's own where none routes it.
+ */
 const keysOfImage = (
 	table: RouteTable,
 	routed: ReadonlyArray<{
@@ -129,15 +132,15 @@ const keysOfImage = (
 		readonly field: (typeof factFields)[number]
 	}>,
 	image: LiveFact
-): ReadonlyArray<Notification> =>
-	Arr.isReadonlyArrayNonEmpty(routed)
-		? Arr.map(routed, ({ column, field }) => ({
-				kind: "keyed",
-				table,
-				column,
-				value: String(image[field])
-			}))
-		: [{ kind: "table", table }]
+): Notification => {
+	const [first, ...rest] = Arr.sort(
+		Arr.map(routed, ({ column, field }) => ({ column, value: String(image[field]) })),
+		Order.mapInput(Order.String, (cell: { readonly column: string }) => cell.column)
+	)
+	return first === undefined
+		? { kind: "table", table }
+		: { kind: "keyed", table, cells: [first, ...rest] }
+}
 
 /** The images a write leaves its relation's rows with: an insert's new row, a delete's old one, an update's both. */
 const imagesOf = (write: LiveWrite): ReadonlyArray<LiveFact> => {
@@ -176,8 +179,8 @@ export const expectedKeys = (live: LiveInstallation, commit: LiveCommit): Readon
 					? [{ column: admittedIdentifier<"column">(names.column(relation, field)), field }]
 					: []
 			)
-			return Arr.flatMap(imagesOf(write), (image) =>
-				Arr.map(keysOfImage(table, routed, image), notificationText)
+			return Arr.map(imagesOf(write), (image) =>
+				notificationText(keysOfImage(table, routed, image))
 			)
 		})
 	)
