@@ -35,6 +35,7 @@ import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { buildInstall, type Built } from "#test/support/worlds/execute/build.ts"
 import { nextVersion, plannedVersion } from "#test/support/worlds/execute/catalog.ts"
+import { samePlain } from "#test/support/worlds/model/session/state.ts"
 import type { InstallSpec } from "#test/support/worlds/model/types.ts"
 
 /**
@@ -256,19 +257,60 @@ export const standingGrants = (install: InstallSpec, role: string): ReadonlyArra
 
 /**
  * The indexes an installation creates of its own (physical/indexes/engine.ts PlannedIndex, `created`), each by its
- * relation and its name: an access index a role's read or a world object asks for, beside the key and enforcement
- * indexes its laws install, whose name its definition hashes, so the indexes a migration builds and drops are those one
- * installation's set holds and the other's lacks (deploy/diff/diff.ts index, buildConcurrently, removed).
+ * relation, its name and its definition (`shape`): an access index a role's read or a world object asks for, beside the
+ * key and enforcement indexes its laws install. Its name hashes its definition and the columns its requests filter
+ * beside it (core/identity.ts accessIndex), so two installations can name one definition otherwise.
  */
 export const createdIndexes = (
 	install: InstallSpec
 ): ReadonlyArray<{
 	readonly relation: string
 	readonly name: string
+	readonly shape: ReadonlyArray<unknown>
 }> =>
 	Arr.flatMap(compiledOf(install).installation.indexes, (i) =>
-		i.index.kind === "created" ? [{ relation: i.relation, name: i.index.name }] : []
+		i.index.kind === "created"
+			? [
+					{
+						relation: i.relation,
+						name: i.index.name,
+						shape: [i.relation, i.method, i.keys, i.unique, i.predicate]
+					}
+				]
+			: []
 	)
+
+/**
+ * The created indexes a folder from `from` to `to` builds, renames and drops (createdIndexes), as generate pairs the
+ * indexes of each table by definition (deploy/diff/declared.ts pairedParts): each of `from` with one of `to` of its own
+ * name first, then with one of another name and the same definition, each taken once. A pair of two names is `renamed`
+ * in Setup, never built again; one of `to` paired with none is `built` (deploy/diff/diff.ts index), and one of `from`
+ * paired with none `dropped` (removed).
+ */
+export const indexChanges = (
+	from: InstallSpec,
+	to: InstallSpec
+): {
+	readonly built: ReadonlyArray<{ readonly relation: string; readonly name: string }>
+	readonly renamed: ReadonlyArray<{ readonly relation: string; readonly name: string }>
+	readonly dropped: ReadonlyArray<{ readonly relation: string; readonly name: string }>
+} => {
+	const before = createdIndexes(from)
+	const pool = new Map(Arr.map(createdIndexes(to), (i) => [i.name, i] as const))
+	const take = (name: string): boolean => pool.delete(name)
+	const unnamed = Arr.filter(before, (b) => !take(b.name))
+	const paired = Arr.flatMap(unnamed, (b) => {
+		const found = Option.getOrUndefined(
+			Arr.findFirst([...pool.values()], (i) => samePlain(i.shape, b.shape))
+		)
+		return found !== undefined && take(found.name) ? [{ from: b, to: found }] : []
+	})
+	return {
+		built: [...pool.values()],
+		renamed: Arr.map(paired, (p) => p.to),
+		dropped: Arr.filter(unnamed, (b) => !Arr.some(paired, (p) => p.from === b))
+	}
+}
 
 /** Each installation's maintenance indexes (maintenanceIndexes), by its laws' places among its base's laws, read once
  * per value. */

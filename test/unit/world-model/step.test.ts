@@ -189,6 +189,14 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 			kept: [
 				{
 					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.0.0.1.0.0.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0.0.0.mil.1.1.5h.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.1.3.0.1h.1.0.2.0.0.0.0.1.0.0.0.0.0.0.2.0.0.0"
+					),
+					reason:
+						"gamma reads Note without its doc in one installation and alpha's View0 reads Note at no 0 beside an author in the next (rotating seed 0xf163d87d, case 56, lane W-MODEL): each asks for one B-tree index on Note(no), its author filtered beside it, under two names, since an access index's name hashes the columns its requests filter beside it (core/identity.ts accessIndex); generate pairs the two by their definition and renames the index in a Setup file (deploy/diff/declared.ts pairedParts), where the model read a name the next installation alone holds as an index built anew and drafted no Setup; the model now pairs the indexes by definition as generate does (model/session/compiled.ts indexChanges)",
+					since: "2026-12-09"
+				},
+				{
+					token: ReplayToken(
 						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.2.0.0.0.1.9"
 					),
 					reason:
@@ -277,6 +285,12 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 				}
 			],
 			kills: [
+				{
+					file: "test/support/worlds/model/session/migrate.ts",
+					original: "\t\trenamed.length > 0 ||\n",
+					replacement: "",
+					why: "An index kept under another name drafts no Setup file: the model drafts none for Note's index on no, which the next installation names otherwise for the author filtered beside it, where generate renames it in Setup (kept); this property fails."
+				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\ttable === undefined || !isNonEmpty(restricted)\n",

@@ -15,7 +15,7 @@ import {
 	unalterableLogin
 } from "#test/support/worlds/model/session/catalog.ts"
 import {
-	createdIndexes,
+	indexChanges,
 	maintenanceIndexes,
 	standingGrants
 } from "#test/support/worlds/model/session/compiled.ts"
@@ -379,7 +379,15 @@ const draftedFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderF
 			)
 		)
 	const capturedBefore = capturedSides(was)
+	/**
+	 * The access indexes the folder builds, renames and drops (compiled.ts indexChanges): one `to` creates that `from`
+	 * holds by no definition, built concurrently on a relation that may hold rows and in the Indexes file on a new one;
+	 * one `from` creates under another name, renamed in Setup; one `from` creates that `to` does not, dropped in Publish.
+	 * A world view's read asks for them as a role's reads do, so a worlds change alone builds one.
+	 */
+	const { built, renamed, dropped: droppedIndexes } = indexChanges(from, to)
 	const setup =
+		renamed.length > 0 ||
 		Arr.some([...capturedSides(now)], (side) => !capturedBefore.has(side)) ||
 		rosterChanged ||
 		Arr.some(now.closed, (c) => !Arr.some(was.closed, (x) => x.name === c.name)) ||
@@ -396,17 +404,8 @@ const draftedFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderF
 	 * this folder attaches, which Publish adds once the key is (intoAttached). */
 	const addedNotValid = Arr.filter(notValid, (law) => !intoAttached(law))
 	const structure = worlds || gains || addedNotValid.length > 0 || rosterChanged
-	/**
-	 * The access indexes the folder builds and drops (compiled.ts createdIndexes): one `to` creates that `from` does not,
-	 * built concurrently on a relation that may hold rows and in the Indexes file on a new one; one `from` creates that
-	 * `to` does not, dropped in Publish. A world view's read asks for them as a role's reads do, so a worlds change alone
-	 * builds one.
-	 */
-	const createdBefore = createdIndexes(from)
-	const createdAfter = createdIndexes(to)
-	const built = Arr.filter(createdAfter, (i) => !Arr.some(createdBefore, (b) => b.name === i.name))
 	const builtConcurrently = Arr.some(built, (i) => held(i.relation))
-	const dropped = Arr.some(createdBefore, (b) => !Arr.some(createdAfter, (i) => i.name === b.name))
+	const dropped = droppedIndexes.length > 0
 	const indexes =
 		Arr.some(native, (law) => uniqueIndexed(law) && !onHeld(law)) ||
 		Arr.some(built, (i) => !held(i.relation))
