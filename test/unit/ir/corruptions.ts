@@ -2304,7 +2304,7 @@ const expressions: ReadonlyArray<DagCorruption> = [
 						params: [otherType(other.type)],
 						args: [other.id],
 						type: e.type,
-						nonNull: "strict",
+						nonNull: "returned",
 						volatility: "immutable",
 						deps: e.deps
 					}),
