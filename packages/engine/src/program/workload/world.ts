@@ -29,14 +29,14 @@ interface InlinedWorld {
 }
 
 /**
- * A query over a role read over its base (inlineWorlds), and whether it reads a world relation of the role: a source, a
- * match or a variable's origin naming one, each of which the base reads through the relation's definition. A query
- * that reads none is the role's query as it was, each relation it reads one its role holds whole, the base's own.
+ * A query over a role as its base reads it (inlineWorlds): unchanged, where it reads no world relation of the role, each
+ * relation it reads one its role holds whole, the base's own, so the base reads the query itself; or inlined, where it
+ * reads one (a source, a match or a variable's origin naming it), the query with each read of a world relation reading
+ * the relation's definition.
  */
-export interface InlinedQuery {
-	readonly query: QueryDesc
-	readonly inlined: boolean
-}
+export type InlinedQuery =
+	| { readonly kind: "unchanged" }
+	| { readonly kind: "inlined"; readonly query: QueryDesc }
 
 /**
  * A program over a role, read over the role's base for planning.
@@ -45,7 +45,8 @@ export interface InlinedQuery {
  * tables' indexes its definition reads through. inlineWorlds rewrites a query over a role so that each match of a world
  * relation imports its definition instead, a query source over the base, under the same bindings: the definition's
  * heading is the world relation's, so every binding names the same column. A whole entry is the base relation of its
- * name and stays. The access-path extraction (physical/access/extract.ts) then reads base relations only, so a program
+ * name and stays. The workload's plan reads the inlined query over the base (program/workload/compile.ts queryRead and
+ * plannedRead, through analyzedQuery), its footprint and its access paths reading base relations only, so a program
  * over a role plans exactly the indexes its views' definitions need, and a world relation's own name, which may be a
  * base relation's, never reaches an index. A variable a world relation's field named is a fresh one over the base.
  *
@@ -58,8 +59,8 @@ export interface InlinedQuery {
  * own check over the role (program/compile.ts compileQuery). A negated match binds only what it constrains, and
  * imports the definition under its bindings.
  *
- * `query`, over `role`, the role's checked schema, with every match of a world relation importing its definition, and
- * whether it reads one (InlinedQuery `inlined`).
+ * `query`, over `role`, the role's checked schema: inlined, every match of a world relation importing its definition,
+ * where it reads one; else unchanged, the query itself being what the base reads.
  */
 export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): InlinedQuery => {
 	const worlds = new Map<string, InlinedWorld>(
@@ -205,5 +206,5 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): InlinedQuer
 	}
 	const inQuery = (q: QueryDesc): QueryDesc => ({ ...q, stage: stage(q.stage) })
 	const inlined = inQuery(query)
-	return { query: inlined, inlined: read.size > 0 }
+	return read.size > 0 ? { kind: "inlined", query: inlined } : { kind: "unchanged" }
 }

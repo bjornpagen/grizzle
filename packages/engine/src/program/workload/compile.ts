@@ -93,7 +93,7 @@ import {
 } from "#compiler/program/workload/reads.ts"
 import { loginRole, programsOn, runsOn } from "#compiler/program/workload/roles.ts"
 import { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
-import { inlineWorlds } from "#compiler/program/workload/world.ts"
+import { type InlinedQuery, inlineWorlds } from "#compiler/program/workload/world.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import { isLevelOf } from "#compiler/schema/levels.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
@@ -324,11 +324,15 @@ const queryRead = (
 	reads: WorkloadReads,
 	clock: ClockBinding
 ): Result.Result<AnalyzedQuery, CompileError> =>
-	analyzedQuery(
-		reads.world.kind === "role" ? inlineWorlds(query, reads.world.checked).query : query,
-		reads.artifacts.checked,
-		clock
-	)
+	analyzedQuery(overBase(query, inlinedOf(query, reads.world)), reads.artifacts.checked, clock)
+
+/** A query of a workload over `world` as its base reads it: over a role, each world relation's definition inlined. */
+const inlinedOf = (query: QueryDesc, world: WorkloadWorld): InlinedQuery =>
+	world.kind === "role" ? inlineWorlds(query, world.checked) : { kind: "unchanged" }
+
+/** The query the base reads of `query`, `inlined` its inlining: the inlined query, or the query itself. */
+const overBase = (query: QueryDesc, inlined: InlinedQuery): QueryDesc =>
+	inlined.kind === "inlined" ? inlined.query : query
 
 /**
  * A query program's checked IR as its plan reads it (queryRead), with the check it hands the query's served compile on
@@ -352,11 +356,8 @@ const plannedRead = (
 	CompileError
 > => {
 	const base = reads.artifacts.checked
-	const inlined =
-		reads.world.kind === "role"
-			? inlineWorlds(query, reads.world.checked)
-			: { query, inlined: false }
-	if (reader !== undefined && !inlined.inlined) {
+	const inlined = inlinedOf(query, reads.world)
+	if (reader !== undefined && inlined.kind === "unchanged") {
 		const session = CheckSession.own()
 		const admitted = checkQuery(reader.world, query, {
 			read: "rows",
@@ -378,7 +379,7 @@ const plannedRead = (
 			}))
 		}
 	}
-	return Result.map(analyzedQuery(inlined.query, base, clock), (read) => ({
+	return Result.map(analyzedQuery(overBase(query, inlined), base, clock), (read) => ({
 		read,
 		checked: undefined
 	}))
