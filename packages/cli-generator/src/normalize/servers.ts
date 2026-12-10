@@ -2,7 +2,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Option, Order, Predicate, Record, Result, String as Str } from "effect"
 import { Url } from "effect/http"
-import type { AuthorConfig } from "#model/author-config.ts"
+import type { AuthorConfig, RetrievalBase } from "#model/author-config.ts"
 import { type DocumentUri, isDocumentUri, isSafeText, isServerTemplate } from "#model/brands.ts"
 import type { SafeText } from "#model/brands.ts"
 import { advised, documentScope, plainAdvice } from "#model/diagnostic.ts"
@@ -56,14 +56,6 @@ export type ServersOutcome = Data.TaggedEnum<{
 }>
 
 export const ServersOutcome = Data.taggedEnum<ServersOutcome>()
-
-/**
- * The bound origin set, sorted and without duplicates, and the diagnostics raised producing it.
- */
-interface BoundOrigins {
-	readonly diagnostics: readonly Diagnostic[]
-	readonly origins: readonly DocumentUri[]
-}
 
 type ServerLevel = Server["level"]
 
@@ -207,11 +199,7 @@ const refusals = {
 		advice: advised("Use https, or set allowInsecure in the author config for a local fixture."),
 		message: "An accepted default must use https."
 	}),
-	notAnOrigin: refusal("SRV-02", "not-an-origin", {
-		element: "Accepted origin",
-		advice: advised("List the scheme and authority only, such as https://api.example.com."),
-		message: "An accepted origin has a path."
-	}),
+
 	unparseable: refusal("SRV-02", "unparseable", {
 		advice: plainAdvice,
 		element: "Accepted server",
@@ -342,19 +330,19 @@ const fill = (template: string, valueOf: (name: string) => string): string =>
 const originSpan = (template: string): Option.Option<string> =>
 	Option.map(Str.match(authoritySpan)(template), (found) => found[0])
 
-/** What a server URL is read against: the author config's retrievalUri, or nothing, the URL standing alone. */
-type Base = Readonly<{ _tag: "Retrieval"; uri: string }> | Readonly<{ _tag: "Alone" }>
+const alone: RetrievalBase = { _tag: "Alone" }
 
-const alone: Base = { _tag: "Alone" }
-
-/** The base of the author config's retrievalUri, where it gives one. */
-const baseOf = (context: ServersContext): Base =>
-	context.config.retrievalUri === undefined
-		? alone
-		: { _tag: "Retrieval", uri: context.config.retrievalUri }
+/** A relative path server's origin: its base's, which the author config's retrievalUri names, or none without one. */
+const relativeOrigin = (
+	base: RetrievalBase,
+	allowInsecure: boolean
+): Result.Result<DocumentUri, Refusal> =>
+	base._tag === "Retrieval"
+		? judge(base.uri, alone, allowInsecure)
+		: Result.fail(refusals.relativeNeedsRetrievalUri)
 
 /** A URL text parsed against its base. */
-const urlAt = (text: string, base: Base) =>
+const urlAt = (text: string, base: RetrievalBase) =>
 	base._tag === "Retrieval" ? Url.fromString(text, base.uri) : Url.fromString(text)
 
 /**
@@ -363,7 +351,7 @@ const urlAt = (text: string, base: Base) =>
  */
 const judge = (
 	text: string,
-	base: Base,
+	base: RetrievalBase,
 	allowInsecure: boolean
 ): Result.Result<DocumentUri, Refusal> => {
 	if (queryOrFragment.test(text)) {
@@ -438,7 +426,7 @@ const judgePathValues = (
 	raw: RawServer,
 	spanNames: readonly string[],
 	origins: readonly DocumentUri[],
-	base: Base
+	base: RetrievalBase
 ): Option.Option<Refusal> => {
 	const { variables } = raw
 	const defaults = (name: string) => variables[name]?.default ?? ""
@@ -473,7 +461,7 @@ const expandOrigins = (
 	allowInsecure: boolean
 ): Expansion => {
 	const span = originSpan(raw.url)
-	const { retrievalUri } = context.config
+	const base = context.config.retrievalUri
 	const { variables } = raw
 	const names = Option.match(span, { onNone: () => [], onSome: variableNames })
 
@@ -481,7 +469,7 @@ const expandOrigins = (
 		return Result.fail(refusals.unsupportedForm)
 	}
 
-	if (!Option.exists(span, (text) => schemePrefix.test(text)) && retrievalUri === undefined) {
+	if (!Option.exists(span, (text) => schemePrefix.test(text)) && base._tag === "Alone") {
 		return Result.fail(refusals.relativeNeedsRetrievalUri)
 	}
 
@@ -491,11 +479,11 @@ const expandOrigins = (
 
 	const verdicts = Arr.map(assignments(names, variables), (assignment) =>
 		Option.match(span, {
-			onNone: () => judge(retrievalUri ?? "", alone, allowInsecure),
+			onNone: () => relativeOrigin(base, allowInsecure),
 			onSome: (text) =>
 				judge(
 					fill(text, (name) => assignment.get(name) ?? ""),
-					baseOf(context),
+					base,
 					allowInsecure
 				)
 		})
@@ -508,7 +496,7 @@ const expandOrigins = (
 
 	const origins = sortOrigins(Arr.getSuccesses(verdicts))
 
-	return Option.match(judgePathValues(raw, names, origins, baseOf(context)), {
+	return Option.match(judgePathValues(raw, names, origins, context.config.retrievalUri), {
 		onNone: () => Result.succeed(origins),
 		onSome: Result.fail
 	})
@@ -520,7 +508,7 @@ const acceptedIndex = (
 	config: AuthorConfig
 ): Option.Option<number> =>
 	Arr.findFirstIndex(
-		config.servers?.accepted ?? [],
+		config.servers.accepted,
 		(entry) =>
 			entry === raw.url || (line32 && raw.naming.kind === "named" && raw.naming.name === entry)
 	)
@@ -604,7 +592,7 @@ const build = (
 		(index): Acceptance => ({
 			expansion: queryOrFragment.test(url)
 				? Result.fail(refusals.queryOrFragment)
-				: expandOrigins(raw, context, context.config.allowInsecure === true),
+				: expandOrigins(raw, context, context.config.allowInsecure),
 			index
 		})
 	)
@@ -758,41 +746,14 @@ export const rootServers = (root: Json, context: ServersContext): ServersResult 
 }
 
 /**
- * One `acceptedOrigins` entry: its origin, or the diagnostic that refuses it.
- */
-const acceptedOrigin = (
-	entry: string,
-	index: number,
-	context: ServersContext
-): Result.Result<DocumentUri, Diagnostic> => {
-	const site = configSite(context, formatPointer(["acceptedOrigins", String(index)]))
-	const verdict = judge(entry, alone, context.config.allowInsecure === true)
-
-	if (Result.isFailure(verdict)) {
-		return Result.fail(diagnose(context, verdict.failure, site))
-	}
-
-	const parsed = new URL(entry)
-
-	return parsed.pathname === "/" && parsed.search === "" && parsed.hash === ""
-		? Result.succeed(verdict.success)
-		: Result.fail(diagnose(context, refusals.notAnOrigin, site))
-}
-
-/**
  * The bound origin set (design 6.4, 9 I3): the origins of the accepted servers' expansions plus the
- * author's `acceptedOrigins`, each checked against the baked-default rules.
+ * author's `acceptedOrigins`, which the author config decoded as origins under the same rules.
  */
-export const boundOrigins = (servers: readonly Server[], context: ServersContext): BoundOrigins => {
-	const listed = Arr.map(context.config.acceptedOrigins ?? [], (entry, index) =>
-		acceptedOrigin(entry, index, context)
-	)
-
-	return {
-		diagnostics: Arr.getFailures(listed),
-		origins: sortOrigins([
-			...Arr.flatMap(servers, (server) => (server.accepted ? server.origins : [])),
-			...Arr.getSuccesses(listed)
-		])
-	}
-}
+export const boundOrigins = (
+	servers: readonly Server[],
+	config: AuthorConfig
+): readonly DocumentUri[] =>
+	sortOrigins([
+		...Arr.flatMap(servers, (server) => (server.accepted ? server.origins : [])),
+		...config.acceptedOrigins
+	])

@@ -61,8 +61,8 @@ export const boundSends = property.exhaust(sends, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",
-			original: "boundOrigins: (servers) => boundOrigins(servers, serversContext).origins,",
-			replacement: "boundOrigins: () => bound.origins,",
+			original: "boundOrigins: (servers) => boundOrigins(servers, author.value),",
+			replacement: "boundOrigins: () => boundOrigins(api.servers, author.value),",
 			why: "Every table the generator emits binds the root's origins, a document-wide set, so an override's table binds none of its own servers' origins and the credential follows a redirect to the root's host; the property fails."
 		},
 		{

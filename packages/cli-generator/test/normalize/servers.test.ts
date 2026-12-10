@@ -8,7 +8,8 @@
  * fragment; a relative server only through retrievalUri; a scheme or authority variable only with an enum; a path
  * variable value staying on the server's origin), the first refusing assignment of its variables naming the code, at
  * the config entry that accepts it and never echoing the secret it carries. An accepted server expands to every origin
- * its enums give; the bound set adds the author's acceptedOrigins under the same rules, sorted and without repeats.
+ * its enums give; the bound set adds the author's acceptedOrigins, which the author config decodes as origins under the
+ * same rules, sorted and without repeats.
  *
  * Oracle: design 6.4's server levels and baked-default rules, applied to the drawn templates as they are written.
  */
@@ -59,7 +60,6 @@ export const serversRules = property.explore(serversSpace, {
 		"two variables expanded",
 		"path variable value refused",
 		"value leaves the authority",
-		"accepted origin refused",
 		"accepted origins bound"
 	] satisfies ReadonlyArray<Reached<ServersFeature>>,
 	check: (_, c: Case<ServersFeature>) => (sketch) =>
@@ -77,7 +77,7 @@ export const serversRules = property.explore(serversSpace, {
 	kept: [
 		{
 			token: ReplayToken(
-				"packages/cli-generator/test/normalize/servers.test.ts#serversRules:1fffffff.0:0.1.0.0.0.0.0.0.0.0.0.0"
+				"packages/cli-generator/test/normalize/servers.test.ts#serversRules:fffffff.0:0.1.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
 				"a 3.1 root whose servers is no list (SRV-01, operation scope): its one operation was assembled with no server, so its command called the root's servers silently, where the refusal omits it (operations.ts assembleOne read no servers outcome; neon-r2 cg-normalize#3)",
@@ -123,12 +123,6 @@ export const serversRules = property.explore(serversSpace, {
 			original: 'level: "pathItem",',
 			replacement: 'level: "root",',
 			why: "A path item's servers are built at the root level, so they lose SRV-15 and an empty path item list reads as the implicit `/` where it is refused as SRV-16; the property fails."
-		},
-		{
-			file: "packages/cli-generator/src/normalize/servers.ts",
-			original: '["acceptedOrigins", String(index)]',
-			replacement: '["acceptedOrigins"]',
-			why: "A refused acceptedOrigins entry is reported at the list, not at its own index; the property fails (CATCH's evidence, mutant eb8c9b6cf2)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/servers.ts",

@@ -80,10 +80,9 @@ export const reservedNamespaces = property.explore(nameSpace, {
 			why: "generate reads a diagnosis with refusals as clean and a clean one as refused, so the report holds the wrong refusals and commands; the property fails (CATCH's evidence, mutant cadc46d05f)."
 		},
 		{
-			file: "packages/cli-generator/src/names/index.ts",
-			original: "const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)",
-			replacement:
-				'const fixedFlagIdentifiers: ReadonlySet<string> = new Set(Arr.filter(runtimeFlagKeys, (key) => key !== "follow"))',
+			file: "packages/cli-generator/src/names/reserved.ts",
+			original: '(held._tag === "Command" ? [held.key] : [])',
+			replacement: '(held._tag === "Command" && held.key !== "follow" ? [held.key] : [])',
 			why: "A path parameter named follow keeps the identifier follow, the config key of --follow, so a command that may follow its stream holds the key twice and the printer refuses the package (duplicate-key), as before cligen.2 #8; the property fails."
 		}
 	]

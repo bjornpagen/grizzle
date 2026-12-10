@@ -92,13 +92,13 @@ import type {
 	PlannedCommand,
 	PlannedFlag,
 	PlannedGroup,
-	PlannedPositional,
-	RuntimeFlagKey
+	PlannedPositional
 } from "#names/index.ts"
 import { inputRepeats } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
-import { envPrefixOf, readingMedia, readingOf, rootNamespace } from "#names/plan.ts"
+import { readingMedia, readingOf, rootNamespace } from "#names/plan.ts"
 import type { BodyReading, FlagSource } from "#names/plan.ts"
+import type { RuntimeFlagKey } from "#names/reserved.ts"
 import { removesNonconformingDefault } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
 import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
@@ -2370,7 +2370,7 @@ const groupFile = (
 /**
  * `commands.module` as the config read it: `./` then plain segments inside the package root.
  */
-type CommandsModule = NonNullable<AuthorConfig["commands"]>["module"]
+type CommandsModule = Extract<AuthorConfig["commands"], { _tag: "Declared" }>["module"]
 
 /** `commands.module` as `cli/root.ts` imports it: its segments under `../../`. */
 const commandsModule = (module: CommandsModule) =>
@@ -2379,7 +2379,7 @@ const commandsModule = (module: CommandsModule) =>
 const authorCommands = (config: AuthorConfig) =>
 	Effect.gen(function* commands() {
 		const declared = config.commands
-		if (declared === undefined) {
+		if (declared._tag === "GeneratedOnly") {
 			return { bindings: [], names: [] }
 		}
 
@@ -2446,7 +2446,7 @@ const rootFile = (
 	Effect.gen(function* file() {
 		const { emitted, statements } = built
 		const author = yield* authorCommands(config)
-		const prefix = str(envPrefixOf(config))
+		const prefix = str(config.envPrefix)
 		const commands = Arr.map(emitted, (command) => ident(command.identifier))
 		const others = [...commands, ...Arr.map(author.names, ident)]
 		const files: readonly Statement[] =
@@ -2638,7 +2638,7 @@ export const emitCli = (
 			defs: api.schemas.defs,
 			diagnostics: input.diagnostics,
 			domain: plan.domain,
-			envPrefix: envPrefixOf(config),
+			envPrefix: config.envPrefix,
 			plan,
 			refusedDefaults: refusedDefaultsOf(input.validationEdits),
 			targets

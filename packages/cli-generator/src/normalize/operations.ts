@@ -13,7 +13,6 @@ import {
 import type { Types } from "effect"
 import { itemMember, operationsOf, pathItems } from "#check/path-items.ts"
 import type { PathItem as ItemReading } from "#check/path-items.ts"
-import type { AuthorConfig } from "#model/author-config.ts"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
 import type { MethodToken, PathTemplate, SafeText } from "#model/brands.ts"
 import {
@@ -33,7 +32,6 @@ import type {
 	AliasName,
 	NamingAlias,
 	NamingKey,
-	NonStandard,
 	Operation,
 	OperationName,
 	Parameter,
@@ -70,12 +68,6 @@ import { effectiveServers, ServersOutcome } from "#normalize/servers.ts"
 import type { DeclaredServers, ServersContext } from "#normalize/servers.ts"
 import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
-
-/** The author config's non-standard switches, each off where the config leaves it out (design 6.1, D-OQ1). */
-const switchesOf = (config: AuthorConfig): NonStandard => ({
-	deepObjectBrackets: config.nonStandard?.deepObjectBrackets === true,
-	deepObjectScalars: config.nonStandard?.deepObjectScalars === true
-})
 
 /**
  * The operations of the entry document and the diagnostics found assembling them. An operation
@@ -510,7 +502,7 @@ const parameterOutcome = Effect.fnUntraced(function* parameterOutcome(
 	raw: RawOperation,
 	entry: ParameterEntry
 ): Effect.fn.Return<ParameterOutcome, BodyNotReadable | ParameterNotReadable> {
-	const nonStandard = switchesOf(shared.context.config)
+	const nonStandard = shared.context.config.nonStandard
 	const { openapi } = shared.context
 	const read = (site: ParameterSite) =>
 		Effect.flatMap(normalizeParameter(shared.resolution, site), (normalized) =>
@@ -630,7 +622,7 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 	 * The author config's bracket switch reaches the body as it reaches the parameters.
 	 */
 	const site: Types.Mutable<BodySite> = {
-		nonStandard: switchesOf(shared.context.config),
+		nonStandard: shared.context.config.nonStandard,
 		openapi: shared.context.openapi,
 		owner: operationOwner(operation),
 		pointer

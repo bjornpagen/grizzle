@@ -558,23 +558,12 @@ export const generation = (
 			order,
 			validation
 		} = yield* analyze(input, author.value, configDocument)
-		const serversContext = {
-			config: author.value,
-			configDocument,
-			document,
-			line: api.line,
-			openapi: api.openapi
-		}
-		const bound = boundOrigins(api.servers, serversContext)
 		const plan = yield* planNames(api, {
 			config: author.value,
 			configDocument,
 			strict: input.strict
 		})
-		const planned = sortDiagnostics(
-			order,
-			distinctDiagnostics([...analyzed, ...bound.diagnostics, ...plan.diagnostics])
-		)
+		const planned = sortDiagnostics(order, distinctDiagnostics([...analyzed, ...plan.diagnostics]))
 		if (Arr.some(planned, isDocumentRefusal)) {
 			return yield* refused(new DocumentRefused())(planned)
 		}
@@ -593,7 +582,7 @@ export const generation = (
 		)
 		const apiFiles = yield* emitApi({
 			api,
-			boundOrigins: (servers) => boundOrigins(servers, serversContext).origins,
+			boundOrigins: (servers) => boundOrigins(servers, author.value),
 			emitted: cli.emitted,
 			plan
 		})

@@ -10,7 +10,7 @@ import {
 	UndefinedOr
 } from "effect"
 import { listAt, operationsOf, pathItems } from "#check/path-items.ts"
-import type { AuthorConfig } from "#model/author-config.ts"
+import type { AddedSecurity, AuthorConfig, SchemeFields, SchemeText } from "#model/author-config.ts"
 import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import {
@@ -112,11 +112,6 @@ type Built<F = Finding> =
 const modelled = (built: ReadonlyArray<Built>, index: number): boolean =>
 	built[index]?._tag === "Modelled"
 
-/**
- * The text members of a Security Scheme Object that normalize reads.
- */
-type SchemeText = "in" | "name" | "oauth2MetadataUrl" | "openIdConnectUrl" | "scheme"
-
 const schemeTexts: ReadonlyArray<SchemeText> = [
 	"in",
 	"name",
@@ -124,18 +119,6 @@ const schemeTexts: ReadonlyArray<SchemeText> = [
 	"openIdConnectUrl",
 	"scheme"
 ]
-
-/**
- * The members of a Security Scheme Object that normalize reads: its `type`; whether it is deprecated, false where it
- * says nothing, as the specification defaults it; its `flows`, none where it states none; and the text members it
- * states, each under its member name, a member it leaves out not among them.
- */
-interface SchemeFields {
-	readonly deprecated: boolean
-	readonly flows: Read.Members
-	readonly texts: ReadonlyMap<SchemeText, string>
-	readonly type: string
-}
 
 /**
  * The text members `names` that `node` states, each under its member name; refused when one holds no string.
@@ -176,27 +159,12 @@ const schemeFields: Read.Reader<SchemeFields> = Read.object(
 	Read.anything
 )
 
-/**
- * An author-supplied scheme, which the author config has read already, as the members normalize reads. The config
- * admits no discovery URL, so it states none.
- */
-const addedFields = (
-	added: NonNullable<NonNullable<AuthorConfig["security"]>["add"]>["schemes"][string]
-): SchemeFields => ({
-	deprecated: added.deprecated ?? false,
-	flows: added.flows ?? {},
-	texts: new Map(
-		Arr.flatMap(
-			[
-				["in", added.in],
-				["name", added.name],
-				["scheme", added.scheme]
-			] as const,
-			([name, text]) => (text === undefined ? [] : [[name, text] as const])
-		)
-	),
-	type: added.type
-})
+/** The requirement `security.add` supplies, none when it adds nothing. */
+const addedRequirement = (add: AddedSecurity) => (add._tag === "Supplied" ? add.requirement : [])
+
+/** The schemes `security.add` adds, by name, none when it adds nothing. */
+const addedByName = (add: AddedSecurity): Readonly<Record<string, SchemeFields>> =>
+	add._tag === "Supplied" ? add.schemes : {}
 
 /**
  * The URL members of an OAuth Flow Object that a help line reads.
@@ -642,7 +610,7 @@ const requirementNames = (
 	return [
 		...namesOf(resolution.value),
 		...Arr.flatMap(operations, (operation) => namesOf(operation.node)),
-		...Arr.flatMap(author.config.security?.add?.requirement ?? [], Record.keys)
+		...Arr.flatMap(addedRequirement(author.config.security.add), Record.keys)
 	]
 }
 
@@ -732,7 +700,7 @@ const addedSchemes = (
 	author: AuthorConfigSource,
 	line: SpecLine
 ): Added => {
-	const entries = Record.toEntries(author.config.security?.add?.schemes ?? {})
+	const entries = Record.toEntries(addedByName(author.config.security.add))
 	const built = Arr.map(entries, ([name, node]): Built =>
 		declared.has(name)
 			? { _tag: "Unmodelled", findings: [collision(author, name)] }
@@ -744,7 +712,7 @@ const addedSchemes = (
 						pointer: formatPointer(["security", "add", "schemes", name]),
 						source: "author-supplied"
 					},
-					addedFields(node)
+					node
 				)
 	)
 
@@ -800,7 +768,7 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 	})
 	const uris = reachedSchemes(
 		resolution,
-		new Set([...names, ...Record.keys(author.config.security?.add?.schemes ?? {})]),
+		new Set([...names, ...Record.keys(addedByName(author.config.security.add))]),
 		requirementNames(resolution, author)
 	)
 	const reached = Arr.map(uris.reached, (scheme) =>
@@ -813,11 +781,11 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 		(finding) => toDiagnostic(resolution, finding)
 	)
 
-	const requirement = author.config.security?.add?.requirement
+	const { add } = author.config.security
 	const supplied: SchemeNormalization["supplied"] =
-		requirement === undefined
+		add._tag === "Unsupplied"
 			? { _tag: "Unsupplied" }
-			: { _tag: "Supplied", document: author.configDocument, requirement }
+			: { _tag: "Supplied", document: author.configDocument, requirement: add.requirement }
 
 	return {
 		byUri: uris.byUri,

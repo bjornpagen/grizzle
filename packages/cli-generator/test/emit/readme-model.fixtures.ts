@@ -8,7 +8,6 @@ import { fixedDocumentUri } from "#model/brands.ts"
 import { concerns, isRefusal, scopeName } from "#model/diagnostic.ts"
 import { planNames } from "#names/index.ts"
 import type { PlannedCommand } from "#names/plan.ts"
-import { envPrefixOf } from "#names/plan.ts"
 import { normalize } from "#normalize/index.ts"
 import { resolve } from "#resolve/index.ts"
 import { configGen, configOf, documentGen, documentOf } from "#test/support/openapi-gen.ts"
@@ -158,7 +157,7 @@ export const readmeFindings = (
 	const elements = remaining("element")
 	const fields = remaining("field")
 	const webhooks = drawnCase.document.webhooks
-	const prefix = envPrefixOf(input.config)
+	const prefix = input.config.envPrefix
 	const headings = [
 		"## Usage",
 		"## How a command runs",

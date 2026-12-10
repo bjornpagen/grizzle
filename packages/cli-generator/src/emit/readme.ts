@@ -7,7 +7,6 @@ import { isRefusal, operationOfScope, scopeName } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api } from "#model/entities.ts"
 import type { NamePlan } from "#names/index.ts"
-import { envPrefixOf } from "#names/plan.ts"
 import type { PlannedCredential } from "#names/plan.ts"
 import { reservedCommandNames, reservedFlagNames } from "#names/reserved.ts"
 
@@ -159,7 +158,7 @@ const certificates = (input: ReadmeInput): Option.Option<string> =>
 								`- \`${certificate.certEnv}\`, \`${certificate.keyEnv}\` and \`${certificate.caEnv}\``
 						)
 					),
-					`The files are read once at start-up, before the command line is parsed. A file that cannot be read or is not a regular file fails with exit code 2 before any flag is read, so its error follows \`${envPrefixOf(input.config)}_ERROR_FORMAT\` alone, never \`--error-format\`, and names the environment variable, never the path.`,
+					`The files are read once at start-up, before the command line is parsed. A file that cannot be read or is not a regular file fails with exit code 2 before any flag is read, so its error follows \`${input.config.envPrefix}_ERROR_FORMAT\` alone, never \`--error-format\`, and names the environment variable, never the path.`,
 					"The certificate is presented only to the origins this package accepts. It is never presented on a cross-origin redirect, or to an origin `--base-url` or its environment variable names outside them, even with `--allow-credentials-for-base-url`: such a request is sent without it, and stderr says so."
 				])
 			)
@@ -241,7 +240,7 @@ const table = (header: readonly string[], rows: readonly (readonly string[])[]):
 
 /** Ruling X7 (b): one row per runtime setting, precedence flag > env > author default > built-in. */
 const settings = (config: AuthorConfig): string => {
-	const prefix = envPrefixOf(config)
+	const prefix = config.envPrefix
 
 	return joinBlocks([
 		"## Settings",
@@ -272,7 +271,7 @@ const retries = (): string =>
 	])
 
 const timeouts = (config: AuthorConfig): string => {
-	const prefix = envPrefixOf(config)
+	const prefix = config.envPrefix
 
 	return joinBlocks([
 		"## Timeouts",

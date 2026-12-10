@@ -81,7 +81,7 @@ export const securityDocuments = property.exhaust(finite(schemeSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original: "...Arr.flatMap(author.config.security?.add?.requirement ?? [], Record.keys)",
+			original: "...Arr.flatMap(addedRequirement(author.config.security.add), Record.keys)",
 			replacement: "",
 			why: "The author config's requirement names are never read, so a URI it names is undeclared; the property fails."
 		}

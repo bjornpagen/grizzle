@@ -1,62 +1,80 @@
 import { Array as Arr } from "effect"
 
-/** Effect's built-in global flags a generated CLI keeps, with their one-letter forms. */
-const builtInFlags: readonly string[] = ["completions", "h", "help", "log-level", "v", "version"]
+/** A flag Effect negates as `no-<name>` (a boolean) or one that takes a value. */
+type Arity = "boolean" | "valued"
 
-const runtimeFlags: readonly string[] = [
-	"accept",
-	"allow-credentials-for-base-url",
-	"base-url",
-	"body",
-	"body-file",
-	"content-type",
-	"describe",
-	"dry-run",
-	"error-format",
-	"follow",
-	"force",
-	"idle-timeout",
-	"max-record-bytes",
-	"output",
-	"raw",
-	"retries",
-	"retry-unsafe",
-	"server",
-	"server-variable",
-	"timeout",
-	"verbose"
-]
+/** Effect's built-in global flags a generated CLI keeps, with their one-letter forms; built-ins negate on their long names only. */
+const builtInFlags = [
+	{ arity: "valued", name: "completions" },
+	{ arity: "valued", name: "h" },
+	{ arity: "boolean", name: "help" },
+	{ arity: "valued", name: "log-level" },
+	{ arity: "valued", name: "v" },
+	{ arity: "boolean", name: "version" }
+] as const satisfies ReadonlyArray<{ readonly arity: Arity; readonly name: string }>
 
 /**
- * The boolean flags: Effect negates every boolean flag as `no-<name>` and throws on a duplicate,
- * so each boolean's negation is reserved with it. Built-ins negate on their long names only.
+ * The runtime's own flags, the one roster (design 4.4): each one's name, its arity, and where the generated CLI holds
+ * it: in a command's config beside its planned flags and positionals, under its key (`--body` and `--body-file` when
+ * the command takes a body, `--content-type` when the operator chooses the body's media type, `--accept` when the
+ * responses offer several, `--follow` when a stream may be followed past its ready event), or among the root
+ * command's settings, every command's.
  */
-const booleanNames: readonly string[] = [
-	"allow-credentials-for-base-url",
-	"describe",
-	"dry-run",
-	"follow",
-	"force",
-	"help",
-	"raw",
-	"retry-unsafe",
-	"verbose",
-	"version"
-]
+const runtimeFlags = [
+	{ arity: "valued", held: { _tag: "Command", key: "accept" }, name: "accept" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "allow-credentials-for-base-url" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "base-url" },
+	{ arity: "valued", held: { _tag: "Command", key: "body" }, name: "body" },
+	{ arity: "valued", held: { _tag: "Command", key: "bodyFile" }, name: "body-file" },
+	{ arity: "valued", held: { _tag: "Command", key: "contentType" }, name: "content-type" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "describe" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "dry-run" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "error-format" },
+	{ arity: "boolean", held: { _tag: "Command", key: "follow" }, name: "follow" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "force" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "idle-timeout" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "max-record-bytes" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "output" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "raw" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "retries" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "retry-unsafe" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "server" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "server-variable" },
+	{ arity: "valued", held: { _tag: "Root" }, name: "timeout" },
+	{ arity: "boolean", held: { _tag: "Root" }, name: "verbose" }
+] as const satisfies ReadonlyArray<{
+	readonly arity: Arity
+	readonly held: { readonly _tag: "Command"; readonly key: string } | { readonly _tag: "Root" }
+	readonly name: string
+}>
+
+/** A config key a command's config gives one of the runtime's own flags (`runtimeFlags`). */
+export type RuntimeFlagKey = Extract<
+	(typeof runtimeFlags)[number]["held"],
+	{ readonly _tag: "Command" }
+>["key"]
+
+/**
+ * The config keys the runtime's own flags hold in a command's config: no planned flag or positional of a command takes
+ * one, so its config object never states a key twice.
+ */
+export const runtimeFlagKeys: ReadonlySet<string> = new Set(
+	Arr.flatMap(runtimeFlags, ({ held }) => (held._tag === "Command" ? [held.key] : []))
+)
 
 /**
  * Flag names a specification may not claim (design 4.4): Effect's built-in flags, the runtime's
  * flags (including those not yet emitted, so later milestones rename nothing) and every
- * `no-<boolean>` negation. Flags and commands are two namespaces: a `--flag` token and a command
- * token never meet in effect/cli's parsing, and negation exists only for flags, so these names are
- * held against body, parameter and credential flags only, never against a group or command name.
- * `<scheme>-file` flags depend on the specification and are not listed here.
+ * `no-<boolean>` negation, since Effect negates every boolean flag and throws on a duplicate. Flags and commands are two
+ * namespaces: a `--flag` token and a command token never meet in effect/cli's parsing, and negation exists only for
+ * flags, so these names are held against body, parameter and credential flags only, never against a group or command
+ * name. `<scheme>-file` flags depend on the specification and are not listed here.
  */
-export const reservedFlagNames: ReadonlySet<string> = new Set([
-	...builtInFlags,
-	...runtimeFlags,
-	...Arr.map(booleanNames, (name) => `no-${name}`)
-])
+export const reservedFlagNames: ReadonlySet<string> = new Set(
+	Arr.flatMap([...builtInFlags, ...runtimeFlags], ({ arity, name }) =>
+		arity === "boolean" ? [name, `no-${name}`] : [name]
+	)
+)
 
 /**
  * Group and command names a specification may not claim (design 4.4): the words an operator types

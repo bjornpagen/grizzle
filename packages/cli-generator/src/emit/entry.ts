@@ -28,7 +28,6 @@ import {
 import type { Expr, Import, Module, Param, PrinterError, Statement } from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { fixedIdentifier } from "#names/fold.ts"
-import { envPrefixOf } from "#names/plan.ts"
 import type { PlannedCertificate } from "#names/plan.ts"
 
 /** A named import: of values (`named`) or of types alone (`namedTypes`). */
@@ -109,11 +108,7 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 	const formatted = (command: Expr) =>
 		fn("Effect.provideService", path("CliOutput.Formatter"), fn("Output.formatter", command))
 	const exitForHelp = path("Output.exitForHelp")
-	const finalCatch = fn(
-		"Output.finalCatch",
-		arr([]),
-		obj([["envPrefix", str(envPrefixOf(config))]])
-	)
+	const finalCatch = fn("Output.finalCatch", arr([]), obj([["envPrefix", str(config.envPrefix)]]))
 	const imported = (effect: readonly string[]): Import[] => [
 		named("effect", effect),
 		named("effect/cli", ["CliOutput", "Command"]),
@@ -389,7 +384,7 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 								)
 							)
 						),
-						fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
+						fn("Output.finalCatch", arr([]), obj([["envPrefix", str(config.envPrefix)]]))
 					]),
 				provided: (layer) =>
 					piped(layer, [

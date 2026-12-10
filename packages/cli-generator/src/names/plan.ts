@@ -2,7 +2,13 @@ import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { expression, expressionsOf } from "#check/path-items.ts"
-import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
+import { noOverride } from "#model/author-config.ts"
+import type {
+	AuthorConfig,
+	ConfigAlias,
+	OperationOverride,
+	ParameterOverride
+} from "#model/author-config.ts"
 import { advised, documentScope, operationOf, plainAdvice } from "#model/diagnostic.ts"
 import type { Advice, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
@@ -342,9 +348,6 @@ export interface OverrideSite {
 	readonly override: OperationOverride
 }
 
-/** The override of an operation the author config has no entry for: it renames, groups and skips nothing. */
-const noOverride: OperationOverride = {}
-
 /**
  * The override `record` holds at `key`, `noOverride` where it holds none. Keys come from untrusted documents, so
  * `Record.get` reads own members only, never the prototype chain.
@@ -359,7 +362,7 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
 		return {
 			configKey: `naming.operations[${jsonText(id)}]`,
 			configPointer: `/naming/operations/${escapeToken(id)}`,
-			override: overrideAt(config.naming?.operations ?? {}, id)
+			override: overrideAt(config.naming.operations, id)
 		}
 	}
 
@@ -368,7 +371,7 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
 	return {
 		configKey: `naming.byPointer[${jsonText(pointer)}]`,
 		configPointer: `/naming/byPointer/${escapeToken(pointer)}`,
-		override: overrideAt(config.naming?.byPointer ?? {}, pointer)
+		override: overrideAt(config.naming.byPointer, pointer)
 	}
 }
 
@@ -457,16 +460,19 @@ export const commandName = (
 	}
 
 	if (namer._tag === "ConfigAlias") {
-		const { method } = namer.alias
+		const { alias } = namer
+		if (alias._tag === "Method") {
+			return sourced(foldKebab(alias.method), "config")
+		}
 
-		return method === undefined
-			? foldedDefault(operation, groupLabels)
-			: sourced(foldKebab(method), "config")
+		return alias.method._tag === "Named"
+			? sourced(foldKebab(alias.method.name), "config")
+			: foldedDefault(operation, groupLabels)
 	}
 
-	const { override } = namer
-	if (override.command !== undefined) {
-		return sourced(foldKebab(override.command), "config")
+	const { command } = namer.override
+	if (command._tag === "Named") {
+		return sourced(foldKebab(command.name), "config")
 	}
 
 	return Option.match(firstMethod(operation.naming.keys), {
@@ -475,36 +481,51 @@ export const commandName = (
 	})
 }
 
-/**
- * The parameter overrides that name `parameter`: the exact `<in>:<name>` key, and for headers every
- * key equal ignoring case (design 2.2 compares header names case-insensitively).
- */
-const overrideKeysFor = (override: OperationOverride, parameter: Parameter): readonly string[] => {
-	const exact = `${parameter.location}:${parameter.wireName}`
+/** A parameter override's key as the config writes it: `<in>:<name>`. */
+const overrideKey = (override: Pick<ParameterOverride, "location" | "name">): string =>
+	`${override.location}:${override.name}`
 
-	return Arr.filter(Record.keys(override.parameters ?? {}), (key) =>
-		parameter.location === "header"
-			? Str.toLowerCase(key) === Str.toLowerCase(exact)
-			: key === exact
+/** The key a hint names for a parameter: its first override's, else the key an override of it would take. */
+const overrideKeyOf = (overrides: readonly ParameterOverride[], parameter: Parameter): string =>
+	overrideKey(
+		Arr.head(overrides).pipe(
+			Option.getOrElse(() => ({ location: parameter.location, name: parameter.wireName }))
+		)
 	)
-}
 
 /**
- * The visible name of a parameter: the `flag` of the first of its override `keys` that sets one, else its wire name,
- * through the kebab fold.
+ * The parameter overrides that name `parameter`: its location and exact name, and for headers every name equal
+ * ignoring case (design 2.2 compares header names case-insensitively).
+ */
+const overridesFor = (
+	override: OperationOverride,
+	parameter: Parameter
+): readonly ParameterOverride[] =>
+	Arr.filter(
+		override.parameters,
+		(named) =>
+			named.location === parameter.location &&
+			(parameter.location === "header"
+				? Str.toLowerCase(named.name) === Str.toLowerCase(parameter.wireName)
+				: named.name === parameter.wireName)
+	)
+
+/**
+ * The visible name of a parameter: the flag the first of its `overrides` renames it to, else its wire name, through
+ * the kebab fold.
  */
 const parameterName = (
-	override: OperationOverride,
-	keys: readonly string[],
+	overrides: readonly ParameterOverride[],
 	parameter: Parameter
-): Result.Result<Folded<string>, EmptyFold> => {
-	const renamed = Arr.head(keys).pipe(
-		Option.flatMap((key) => Record.get(override.parameters ?? {}, key)),
-		Option.flatMap(({ flag }) => Option.fromUndefinedOr(flag))
+): Result.Result<Folded<string>, EmptyFold> =>
+	foldKebab(
+		Arr.head(overrides).pipe(
+			Option.match({
+				onNone: () => parameter.wireName,
+				onSome: ({ flag }) => (flag._tag === "Renamed" ? flag.flag : parameter.wireName)
+			})
+		)
 	)
-
-	return foldKebab(renamed.pipe(Option.getOrElse(() => parameter.wireName)))
-}
 
 /**
  * The environment names of a `mutualTls` scheme's client certificate: `<PREFIX>_<SCHEME>_CERT`,
@@ -545,7 +566,7 @@ export const credentialNames = (
 
 	return {
 		_tag: "Token",
-		env: Record.get(config.security?.credentials ?? {}, scheme.name).pipe(
+		env: Record.get(config.security.credentials, scheme.name).pipe(
 			Option.flatMap(({ env }) => Option.fromUndefinedOr(env)),
 			Option.getOrElse(() => defaultEnvName(envPrefix, scheme.name))
 		),
@@ -553,12 +574,6 @@ export const credentialNames = (
 		kind
 	}
 }
-
-/**
- * The environment prefix: `envPrefix`, else `binName` in SCREAMING_SNAKE (design D-AD11).
- */
-export const envPrefixOf = (config: AuthorConfig): string =>
-	config.envPrefix ?? Str.replaceAll("-", "_")(Str.toUpperCase(config.binName))
 
 /**
  * The reserved environment names after the prefix (design 4.4), including `<SCHEME>_CERT`,
@@ -1038,13 +1053,13 @@ const draftParameter = (
 	subject: Subject,
 	context: DraftContext,
 	parameter: Parameter,
-	keys: readonly string[]
+	overrides: readonly ParameterOverride[]
 ): Option.Option<DraftParameter> => {
 	const { operation, site } = subject
 	const { collector } = context
 	const { pointer } = parameter.origin
-	const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
-	if (keys.length > 1) {
+	const hint = parameterHint(site, overrideKeyOf(overrides, parameter))
+	if (overrides.length > 1) {
 		collector.report(
 			operation,
 			code("CFG-1", "ambiguous-override"),
@@ -1056,7 +1071,7 @@ const draftParameter = (
 		return Option.none()
 	}
 
-	const name = parameterName(site.override, keys, parameter)
+	const name = parameterName(overrides, parameter)
 	if (Result.isFailure(name)) {
 		collector.report(
 			operation,
@@ -1094,11 +1109,11 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 	const flags: DraftFlag[] = []
 	const parameters: DraftedParameter[] = []
 	const positionals: DraftPositional[] = []
-	const usedKeys = new Set<string>()
+	const used = new Set<ParameterOverride>()
 	for (const [parameter, key] of Arr.zip(operation.parameters, inputKeysOf(operation.parameters))) {
-		const keys = overrideKeysFor(site.override, parameter)
-		for (const overrideKey of keys) {
-			usedKeys.add(overrideKey)
+		const overrides = overridesFor(site.override, parameter)
+		for (const named of overrides) {
+			used.add(named)
 		}
 
 		const constant = constantOf(context.defs, parameter)
@@ -1121,12 +1136,12 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 			continue
 		}
 
-		const found = draftParameter(subject, context, parameter, keys)
+		const found = draftParameter(subject, context, parameter, overrides)
 		if (Option.isNone(found)) {
 			continue
 		}
 
-		const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
+		const hint = parameterHint(site, overrideKeyOf(overrides, parameter))
 		switch (found.value._tag) {
 			case "Positional": {
 				const { positional } = found.value
@@ -1157,10 +1172,10 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 		}
 	}
 
-	for (const key of Record.keys(site.override.parameters ?? {})) {
-		if (!usedKeys.has(key)) {
+	for (const named of site.override.parameters) {
+		if (!used.has(named)) {
 			context.collector.unmatched(
-				`${site.configPointer}/parameters/${escapeToken(key)}`,
+				`${site.configPointer}/parameters/${escapeToken(overrideKey(named))}`,
 				"The operation has no such parameter."
 			)
 		}
@@ -1222,7 +1237,7 @@ export const skipHint = (site: OverrideSite): string =>
 const renamed = (site: OverrideSite, flag: BodyFlag): BodyFlag =>
 	isWholeBody(flag.kind)
 		? flag
-		: Option.match(Record.get(site.override.fields ?? {}, flag.pointer), {
+		: Option.match(Record.get(site.override.fields, flag.pointer), {
 				onNone: () => flag,
 				onSome: (configured) => ({ ...flag, name: configured.flag, notes: [] })
 			})
@@ -1539,7 +1554,7 @@ const draftBody = (
 			}
 		}
 
-		for (const field of Record.keys(site.override.fields ?? {})) {
+		for (const field of Record.keys(site.override.fields)) {
 			if (!fields.has(field)) {
 				collector.unmatched(
 					`${site.configPointer}/fields/${escapeToken(field)}`,

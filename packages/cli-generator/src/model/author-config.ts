@@ -2,6 +2,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import {
 	Array as Arr,
+	Brand,
 	Data,
 	Effect,
 	Option,
@@ -10,19 +11,14 @@ import {
 	Result,
 	String as Str
 } from "effect"
-import type { Brand } from "effect"
+import { Url } from "effect/http"
 import { isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import {
-	advised,
-	documentScope,
-	makeDiagnostic,
-	plainAdvice,
-	sortDiagnostics
-} from "#model/diagnostic.ts"
-import type { Advice, Diagnostic } from "#model/diagnostic.ts"
+import { documentScope, makeDiagnostic, plainAdvice, sortDiagnostics } from "#model/diagnostic.ts"
+import type { Diagnostic } from "#model/diagnostic.ts"
+import { strict } from "#model/entities.ts"
+import type { NonStandard } from "#model/entities.ts"
 import { isJson } from "#model/json-tree.ts"
-import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer, isJsonPointer, nonEmptyPointerPattern } from "#model/pointer.ts"
 import {
 	all,
@@ -52,8 +48,6 @@ const isBinName = (value: unknown): value is BinName =>
 	Predicate.isString(value) && binNamePattern.test(value)
 
 const environmentNamePattern = regex("^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$", "u")
-
-const parameterKeyPattern = regex("^(?:cookie|header|path|query):.+$", "u")
 
 const flagNamePattern = regex(
 	"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*$",
@@ -145,26 +139,34 @@ const isCommandsModule = (value: unknown): value is CommandsModule => {
 	)
 }
 
+/** The text members of a Security Scheme Object that normalize reads. */
+export type SchemeText = "in" | "name" | "oauth2MetadataUrl" | "openIdConnectUrl" | "scheme"
+
 /**
- * The Security Scheme Object subset an author may add (D-OQ3 (b)); normalization refuses a type
- * or scheme the runtime cannot send exactly as it does a declared one.
+ * The members of a Security Scheme Object that normalize reads: its `type`; whether it is deprecated, false where it
+ * says nothing, as the specification defaults it; its `flows`, none where it states none; and the text members it
+ * states, each under its member name, a member it leaves out not among them. A declared scheme is read into it by
+ * normalize/security.ts, an added one by the author config's reader.
  */
-interface AddedScheme {
-	readonly deprecated?: boolean
-	readonly flows?: JsonObject
-	readonly in?: string
-	readonly name?: string
-	readonly scheme?: string
+export interface SchemeFields {
+	readonly deprecated: boolean
+	readonly flows: Readonly<Record<string, unknown>>
+	readonly texts: ReadonlyMap<SchemeText, string>
 	readonly type: string
 }
 
 /**
- * What `security.add` adds (D-OQ3 (b)): its schemes, by name, and the requirement naming them.
+ * What `security.add` adds (D-OQ3 (b)): its schemes, by name, and the requirement naming them, which replaces the
+ * document's own (`Supplied`); or nothing, the document's schemes and requirements standing as they are
+ * (`Unsupplied`).
  */
-interface AddedSecurity {
-	readonly requirement: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>
-	readonly schemes: Readonly<Record<string, AddedScheme>>
-}
+export type AddedSecurity =
+	| { readonly _tag: "Unsupplied" }
+	| {
+			readonly _tag: "Supplied"
+			readonly requirement: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>
+			readonly schemes: Readonly<Record<string, SchemeFields>>
+	  }
 
 /**
  * The environment variable a declared scheme's credential is read from (D-AD11).
@@ -179,23 +181,32 @@ interface CredentialVariable {
  * scheme's name with its credential environment variable (D-AD11); so no scheme is named `add`.
  */
 interface AuthorSecurity {
-	readonly add?: AddedSecurity
+	readonly add: AddedSecurity
 	readonly credentials: Readonly<Record<string, CredentialVariable>>
 }
 
-/**
- * An alias group, like the naming extensions' group keys (design 4.4): a dotted string split at
- * `.`, or an array whose elements are kept whole; no segment is empty.
- */
-type AliasGroup = string | Arr.NonEmptyReadonlyArray<string>
+/** A name the author config gives (`Named`), or none, the name the document's own keys derive (`Derived`). */
+type AuthorName = { readonly _tag: "Derived" } | { readonly _tag: "Named"; readonly name: string }
+
+const derived: AuthorName = { _tag: "Derived" }
 
 /**
- * One alias command for an operation, named like the extension keys: by a group, with or without
- * a method, or by a method alone.
+ * One alias command for an operation, named like the extension keys (design 4.4): in a group, its segments (a dotted
+ * string split at `.`, or an array whose elements are kept whole; no segment is empty), with its method named or
+ * derived; or at the root by its method alone.
  */
 export type ConfigAlias =
-	| { readonly group: AliasGroup; readonly method?: string }
-	| { readonly group?: never; readonly method: string }
+	| {
+			readonly _tag: "Grouped"
+			readonly method: AuthorName
+			readonly segments: Arr.NonEmptyReadonlyArray<string>
+	  }
+	| { readonly _tag: "Method"; readonly method: string }
+
+/** An operation's alias commands: its `x-forge-aliases` (`Kept`), or the author config's list (`Replaced`; `[]` drops them). */
+type AliasOverride =
+	| { readonly _tag: "Kept" }
+	| { readonly _tag: "Replaced"; readonly aliases: ReadonlyArray<ConfigAlias> }
 
 /**
  * A renamed body field's flag.
@@ -204,57 +215,104 @@ interface FieldOverride {
 	readonly flag: FlagName
 }
 
+/** A parameter's location, as a Parameter Object's `in` names it. */
+type ParameterLocation = "cookie" | "header" | "path" | "query" | "querystring"
+
+const parameterLocations: ReadonlyArray<ParameterLocation> = [
+	"cookie",
+	"header",
+	"path",
+	"query",
+	"querystring"
+]
+
 /**
- * A renamed parameter's flag.
+ * One parameter override, keyed `<in>:<name>` in the config: the parameter it names, by its location and wire name,
+ * and its flag, renamed by the author (`Renamed`) or named by its wire name (`Wire`).
  */
-interface ParameterOverride {
-	readonly flag?: string
+export interface ParameterOverride {
+	readonly flag: { readonly _tag: "Renamed"; readonly flag: string } | { readonly _tag: "Wire" }
+	readonly location: ParameterLocation
+	readonly name: string
 }
 
 /**
- * The naming an author gives one operation. `aliases` replaces the operation's `x-forge-aliases`;
- * an empty list drops them.
+ * The naming an author gives one operation (design 4.4): its aliases, its command and group names, its body fields'
+ * and parameters' flags, and whether it is skipped. An operation the config names nothing for has `noOverride`.
  */
 export interface OperationOverride {
-	readonly aliases?: ReadonlyArray<ConfigAlias>
-	readonly command?: string
+	readonly aliases: AliasOverride
+	readonly command: AuthorName
 	/**
 	 * Renames a body field's flag, keyed by the field's pointer relative to the body root.
 	 */
-	readonly fields?: Readonly<Record<string, FieldOverride>>
-	readonly group?: string
-	readonly parameters?: Readonly<Record<string, ParameterOverride>>
-	readonly skip?: boolean
+	readonly fields: Readonly<Record<string, FieldOverride>>
+	readonly group: AuthorName
+	readonly parameters: ReadonlyArray<ParameterOverride>
+	readonly skip: boolean
 }
 
+/** The override of an operation the author config has no entry for: it renames, groups and skips nothing. */
+export const noOverride: OperationOverride = {
+	aliases: { _tag: "Kept" },
+	command: derived,
+	fields: {},
+	group: derived,
+	parameters: [],
+	skip: false
+}
+
+/** The commands an author module adds beside the generated ones (`Declared`), or none (`GeneratedOnly`). */
+type AuthorCommands =
+	| { readonly _tag: "GeneratedOnly" }
+	| {
+			readonly _tag: "Declared"
+			readonly module: CommandsModule
+			readonly names: ReadonlyArray<string>
+	  }
+
+/** What a server URL is read against: the author config's `retrievalUri` (`Retrieval`), or nothing (`Alone`). */
+export type RetrievalBase =
+	| { readonly _tag: "Alone" }
+	| { readonly _tag: "Retrieval"; readonly uri: DocumentUri }
+
 /**
- * The author config (design 4.8, D-AD11); `decodeAuthorConfig` is the only constructor. Overrides
- * are keyed by `operationId`, or by JSON Pointer for operations that have none.
+ * An origin `acceptedOrigins` binds (design 6.4): `https://` (or `http://` under `allowInsecure`), a host and a port
+ * where it states one, and nothing else, as the URL parser serializes it.
+ */
+type AcceptedOrigin = DocumentUri & Brand.Brand<"AcceptedOrigin">
+
+/** Mints an accepted origin from the origin the URL parser serialized, once `origin` has judged it. */
+const acceptedOriginOf = Brand.nominal<AcceptedOrigin>()
+
+/**
+ * The author config (design 4.8, D-AD11); `decodeAuthorConfig` is the only constructor, and it decodes what each key's
+ * absence means: no accepted origin, no insecure origin, no naming override, strict serialization, the document's own
+ * security, no accepted server, and the environment prefix folded from `binName`. Overrides are keyed by
+ * `operationId`, or by JSON Pointer for operations that have none.
  */
 export interface AuthorConfig {
-	readonly acceptedOrigins?: ReadonlyArray<DocumentUri>
-	readonly allowInsecure?: boolean
+	readonly acceptedOrigins: ReadonlyArray<AcceptedOrigin>
+	readonly allowInsecure: boolean
 	readonly binName: BinName
-	readonly commands?: { readonly module: CommandsModule; readonly names: ReadonlyArray<string> }
-	readonly envPrefix?: string
-	readonly naming?: {
-		readonly byPointer?: Readonly<Record<string, OperationOverride>>
-		readonly operations?: Readonly<Record<string, OperationOverride>>
+	readonly commands: AuthorCommands
+	/** The environment prefix: `envPrefix`, else `binName` in SCREAMING_SNAKE (design D-AD11). */
+	readonly envPrefix: string
+	readonly naming: {
+		readonly byPointer: Readonly<Record<string, OperationOverride>>
+		readonly operations: Readonly<Record<string, OperationOverride>>
 	}
 	/**
 	 * Opt-in switches for behavior outside the OpenAPI specification (D-AD11, D-OQ1), each separate
 	 * and never inferred from the other: `deepObjectBrackets` for nested members in the bracket
 	 * convention, `deepObjectScalars` for a scalar `deepObject` value as `name=value` (design 6.1
-	 * Scalar switch). Absent and `false` both mean strict.
+	 * Scalar switch). An absent switch is `false`, strict.
 	 */
-	readonly nonStandard?: {
-		readonly deepObjectBrackets?: boolean
-		readonly deepObjectScalars?: boolean
-	}
+	readonly nonStandard: NonStandard
 	readonly package: { readonly name: PackageName; readonly version: PackageVersion }
-	readonly retrievalUri?: DocumentUri
-	readonly security?: AuthorSecurity
-	readonly servers?: { readonly accepted: ReadonlyArray<string> }
+	readonly retrievalUri: RetrievalBase
+	readonly security: AuthorSecurity
+	readonly servers: { readonly accepted: ReadonlyArray<string> }
 	/**
 	 * The generated package's `tsconfig.json` `extends`: the consumer's base config, whose compiler
 	 * options and language service plugins the package checks under, declaring none of its own.
@@ -270,12 +328,10 @@ class AuthorConfigRefused extends Data.TaggedError("AuthorConfigRefused")<{
 }> {}
 
 /**
- * Where the config was read from and, when known, the folded `info.title` that a missing `binName`
- * hint suggests.
+ * Where the config was read from.
  */
 export interface AuthorConfigContext {
 	readonly document: DocumentUri
-	readonly foldedTitle?: string
 }
 
 /**
@@ -285,14 +341,15 @@ const rules = [
 	"invalid-bin-name",
 	"invalid-field-flag",
 	"invalid-field-pointer",
+	"insecure-origin",
+	"invalid-origin",
 	"invalid-package-name",
 	"invalid-version",
 	"invalid-value",
 	"missing-bin-name",
 	"missing-key",
 	"unknown-key",
-	"unsafe-commands-module",
-	"unsupported-key"
+	"unsafe-commands-module"
 ] as const
 
 type Rule = (typeof rules)[number]
@@ -309,20 +366,18 @@ const refusedFor = (rule: Rule): Result.Result<never, ReadIssues> =>
 	Result.fail([{ path: [], refusal: { _tag: "Keyword", reason: because(rule) } }])
 
 /**
- * The member `key` of `object`, read by `reader`, as the author config's shape holds it: `{ [key]: value }` where the
- * object states it, no member where it leaves the key out.
+ * The member `key` of `object`, read by `reader`, or `absent`, what the author config means where it leaves the key
+ * out.
  */
-const stated = <K extends string, A>(
+const defaulted = <A>(
 	object: Members,
-	key: K,
-	reader: Reader<A>
-): Result.Result<{ readonly [Key in K]?: A }, ReadIssues> =>
+	key: string,
+	reader: Reader<A>,
+	absent: A
+): Result.Result<A, ReadIssues> =>
 	Result.map(
 		optionalMember(object, key, reader),
-		Option.match({
-			onNone: (): { readonly [Key in K]?: A } => ({}),
-			onSome: (read) => Record.singleton(key, read)
-		})
+		Option.getOrElse(() => absent)
 	)
 
 const nonEmptyText = check(string, Str.isNonEmpty, because("invalid-value"))
@@ -354,8 +409,21 @@ const dottedGroup = check(
 
 const groupList = refine(array(nonEmptyText), Arr.isReadonlyArrayNonEmpty, because("invalid-value"))
 
-const aliasGroup: Reader<AliasGroup> = (value) =>
-	Arr.isArray(value) ? groupList(value) : dottedGroup(value)
+/** An alias group's segments: an array's elements whole, or a dotted string split at `.`. */
+const aliasSegments: Reader<Arr.NonEmptyReadonlyArray<string>> = (value) =>
+	Arr.isArray(value)
+		? groupList(value)
+		: Result.map(dottedGroup(value), (group) => Str.split(group, "."))
+
+/** A name the config may give: `Named` where it states one, else `Derived`. */
+const authorName = (object: Members, key: string): Result.Result<AuthorName, ReadIssues> =>
+	Result.map(
+		optionalMember(object, key, nonEmptyText),
+		Option.match({
+			onNone: (): AuthorName => derived,
+			onSome: (name): AuthorName => ({ _tag: "Named", name })
+		})
+	)
 
 const configAlias: Reader<ConfigAlias> = (value) =>
 	Result.flatMap(members(value), (object) =>
@@ -363,26 +431,18 @@ const configAlias: Reader<ConfigAlias> = (value) =>
 			struct(
 				object,
 				{
-					group: optionalMember(object, "group", aliasGroup),
-					method: optionalMember(object, "method", nonEmptyText)
+					group: optionalMember(object, "group", aliasSegments),
+					method: authorName(object, "method")
 				},
 				false
 			),
 			({ group, method }): Result.Result<ConfigAlias, ReadIssues> =>
 				Option.match(group, {
 					onNone: () =>
-						Option.match(method, {
-							onNone: () => refusedFor("invalid-value"),
-							onSome: (named) => Result.succeed({ method: named })
-						}),
-					onSome: (grouped) =>
-						Result.succeed({
-							group: grouped,
-							...Option.match(method, {
-								onNone: () => ({}),
-								onSome: (named) => ({ method: named })
-							})
-						})
+						method._tag === "Named"
+							? Result.succeed({ _tag: "Method", method: method.name })
+							: refusedFor("invalid-value"),
+					onSome: (segments) => Result.succeed({ _tag: "Grouped", method, segments })
 				})
 		)
 	)
@@ -396,101 +456,130 @@ const fieldOverride: Reader<FieldOverride> = (value) =>
 		)
 	)
 
-const parameterOverride: Reader<ParameterOverride> = (value) =>
+/** A parameter override's flag: `Renamed` where it states one, else its wire name. */
+const parameterFlag: Reader<ParameterOverride["flag"]> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		Result.map(
-			struct(object, { flag: stated(object, "flag", nonEmptyText) }, false),
-			(read) => read.flag
+			struct(object, { flag: optionalMember(object, "flag", nonEmptyText) }, false),
+			({ flag }) =>
+				Option.match(flag, {
+					onNone: (): ParameterOverride["flag"] => ({ _tag: "Wire" }),
+					onSome: (renamed): ParameterOverride["flag"] => ({ _tag: "Renamed", flag: renamed })
+				})
 		)
+	)
+
+/** A parameter override's key, `<in>:<name>`, as the location and wire name it names; any other key is unknown. */
+const parameterKeyOf = (key: string): Option.Option<Omit<ParameterOverride, "flag">> =>
+	Option.flatMap(Str.indexOf(":")(key), (at) => {
+		const name = Str.slice(at + 1)(key)
+
+		return Option.flatMap(
+			Arr.findFirst(parameterLocations, (each) => each === Str.slice(0, at)(key)),
+			(location) => (Str.isNonEmpty(name) ? Option.some({ location, name }) : Option.none())
+		)
+	})
+
+/** `parameters`: each key decoded to the parameter it names, beside its flag. */
+const parameterOverrides: Reader<ReadonlyArray<ParameterOverride>> = (value) =>
+	Result.map(
+		record(
+			keyWhere((key) => Option.isSome(parameterKeyOf(key)), "unknown-key"),
+			parameterFlag
+		)(value),
+		(read) =>
+			Arr.flatMap(Record.toEntries(read), ([key, flag]) =>
+				Option.match(parameterKeyOf(key), {
+					onNone: () => [],
+					onSome: (named) => [{ ...named, flag }]
+				})
+			)
 	)
 
 const operationOverride: Reader<OperationOverride> = (value) =>
 	Result.flatMap(members(value), (object) =>
-		Result.map(
-			struct(
-				object,
-				{
-					aliases: stated(object, "aliases", array(configAlias)),
-					command: stated(object, "command", nonEmptyText),
-					fields: stated(
-						object,
-						"fields",
-						record(
-							keyWhere((pointer) => nonEmptyPointerPattern.test(pointer), "invalid-field-pointer"),
-							fieldOverride
-						)
+		struct(
+			object,
+			{
+				aliases: Result.map(
+					optionalMember(object, "aliases", array(configAlias)),
+					Option.match({
+						onNone: (): AliasOverride => noOverride.aliases,
+						onSome: (aliases): AliasOverride => ({ _tag: "Replaced", aliases })
+					})
+				),
+				command: authorName(object, "command"),
+				fields: defaulted(
+					object,
+					"fields",
+					record(
+						keyWhere((pointer) => nonEmptyPointerPattern.test(pointer), "invalid-field-pointer"),
+						fieldOverride
 					),
-					group: stated(object, "group", nonEmptyText),
-					parameters: stated(
-						object,
-						"parameters",
-						record(
-							keyWhere((key) => parameterKeyPattern.test(key), "unknown-key"),
-							parameterOverride
-						)
-					),
-					skip: stated(object, "skip", boolean)
-				},
-				false
-			),
-			(read) => ({
-				...read.aliases,
-				...read.command,
-				...read.fields,
-				...read.group,
-				...read.parameters,
-				...read.skip
-			})
+					noOverride.fields
+				),
+				group: authorName(object, "group"),
+				parameters: defaulted(object, "parameters", parameterOverrides, noOverride.parameters),
+				skip: defaulted(object, "skip", boolean, noOverride.skip)
+			},
+			false
 		)
 	)
 
-const naming: Reader<NonNullable<AuthorConfig["naming"]>> = (value) =>
+/** No naming override: what an absent `naming` or either of its maps means. */
+const noNaming: AuthorConfig["naming"] = { byPointer: {}, operations: {} }
+
+const naming: Reader<AuthorConfig["naming"]> = (value) =>
+	Result.flatMap(members(value), (object) =>
+		struct(
+			object,
+			{
+				byPointer: defaulted(
+					object,
+					"byPointer",
+					record(keyWhere(isJsonPointer, "unknown-key"), operationOverride),
+					noNaming.byPointer
+				),
+				operations: defaulted(
+					object,
+					"operations",
+					record(keyWhere(Str.isNonEmpty, "unknown-key"), operationOverride),
+					noNaming.operations
+				)
+			},
+			false
+		)
+	)
+
+/** The texts an added scheme may state, each under its member name. */
+const addedTexts = ["in", "name", "scheme"] as const satisfies ReadonlyArray<SchemeText>
+
+const addedScheme: Reader<SchemeFields> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		Result.map(
 			struct(
 				object,
 				{
-					byPointer: stated(
-						object,
-						"byPointer",
-						record(keyWhere(isJsonPointer, "unknown-key"), operationOverride)
-					),
-					operations: stated(
-						object,
-						"operations",
-						record(keyWhere(Str.isNonEmpty, "unknown-key"), operationOverride)
-					)
-				},
-				false
-			),
-			(read) => ({
-				...read.byPointer,
-				...read.operations
-			})
-		)
-	)
-
-const addedScheme: Reader<AddedScheme> = (value) =>
-	Result.flatMap(members(value), (object) =>
-		Result.map(
-			struct(
-				object,
-				{
-					deprecated: stated(object, "deprecated", boolean),
-					flows: stated(object, "flows", record(string, json)),
-					in: stated(object, "in", string),
-					name: stated(object, "name", string),
-					scheme: stated(object, "scheme", string),
+					deprecated: defaulted(object, "deprecated", boolean, false),
+					flows: defaulted(object, "flows", record(string, json), {}),
+					in: optionalMember(object, "in", string),
+					name: optionalMember(object, "name", string),
+					scheme: optionalMember(object, "scheme", string),
 					type: member(object, "type", string)
 				},
 				false
 			),
-			(read) => ({
-				...read.deprecated,
-				...read.flows,
-				...read.in,
-				...read.name,
-				...read.scheme,
+			(read): SchemeFields => ({
+				deprecated: read.deprecated,
+				flows: read.flows,
+				texts: new Map(
+					Arr.flatMap(addedTexts, (text) =>
+						Option.match(read[text], {
+							onNone: () => [],
+							onSome: (stated) => [[text, stated] as const]
+						})
+					)
+				),
 				type: read.type
 			})
 		)
@@ -498,19 +587,25 @@ const addedScheme: Reader<AddedScheme> = (value) =>
 
 const addedSecurity: Reader<AddedSecurity> = (value) =>
 	Result.flatMap(members(value), (object) =>
-		struct(
-			object,
-			{
-				requirement: member(object, "requirement", array(record(string, array(string)))),
-				schemes: member(
-					object,
-					"schemes",
-					record(keyWhere(Str.isNonEmpty, "unknown-key"), addedScheme)
-				)
-			},
-			false
+		Result.map(
+			struct(
+				object,
+				{
+					requirement: member(object, "requirement", array(record(string, array(string)))),
+					schemes: member(
+						object,
+						"schemes",
+						record(keyWhere(Str.isNonEmpty, "unknown-key"), addedScheme)
+					)
+				},
+				false
+			),
+			(read): AddedSecurity => ({ _tag: "Supplied", ...read })
 		)
 	)
+
+/** The document's own security, unchanged: what an absent `security` or `security.add` means. */
+const unsupplied: AddedSecurity = { _tag: "Unsupplied" }
 
 const credentialVariable: Reader<CredentialVariable> = (value) =>
 	Result.flatMap(members(value), (object) =>
@@ -522,49 +617,52 @@ const credentialVariable: Reader<CredentialVariable> = (value) =>
  */
 const security: Reader<AuthorSecurity> = (value) =>
 	Result.flatMap(members(value), (object) =>
-		Result.map(
-			all({
-				add: stated(object, "add", addedSecurity),
-				credentials: record(
-					keyWhere(Str.isNonEmpty, "unknown-key"),
-					credentialVariable
-				)(Record.remove(object, "add"))
-			}),
-			(read) => ({ ...read.add, credentials: read.credentials })
-		)
+		all({
+			add: defaulted(object, "add", addedSecurity, unsupplied),
+			credentials: record(
+				keyWhere(Str.isNonEmpty, "unknown-key"),
+				credentialVariable
+			)(Record.remove(object, "add"))
+		})
 	)
 
-const commands: Reader<NonNullable<AuthorConfig["commands"]>> = (value) =>
-	Result.flatMap(members(value), (object) =>
-		struct(
-			object,
-			{
-				module: member(
-					object,
-					"module",
-					refine(anything, isCommandsModule, because("unsafe-commands-module"))
-				),
-				names: member(object, "names", array(nonEmptyText))
-			},
-			false
-		)
-	)
-
-const nonStandard: Reader<NonNullable<AuthorConfig["nonStandard"]>> = (value) =>
+const commands: Reader<AuthorCommands> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		Result.map(
 			struct(
 				object,
 				{
-					deepObjectBrackets: stated(object, "deepObjectBrackets", boolean),
-					deepObjectScalars: stated(object, "deepObjectScalars", boolean)
+					module: member(
+						object,
+						"module",
+						refine(anything, isCommandsModule, because("unsafe-commands-module"))
+					),
+					names: member(object, "names", array(nonEmptyText))
 				},
 				false
 			),
-			(read) => ({
-				...read.deepObjectBrackets,
-				...read.deepObjectScalars
-			})
+			(read): AuthorCommands => ({ _tag: "Declared", ...read })
+		)
+	)
+
+/** `retrievalUri`, the base a relative server URL is read against. */
+const retrieval: Reader<RetrievalBase> = (value) =>
+	Result.map(documentUri(value), (uri): RetrievalBase => ({ _tag: "Retrieval", uri }))
+
+const nonStandard: Reader<AuthorConfig["nonStandard"]> = (value) =>
+	Result.flatMap(members(value), (object) =>
+		struct(
+			object,
+			{
+				deepObjectBrackets: defaulted(
+					object,
+					"deepObjectBrackets",
+					boolean,
+					strict.deepObjectBrackets
+				),
+				deepObjectScalars: defaulted(object, "deepObjectScalars", boolean, strict.deepObjectScalars)
+			},
+			false
 		)
 	)
 
@@ -588,7 +686,7 @@ const authorPackage: Reader<AuthorConfig["package"]> = (value) =>
 		)
 	)
 
-const servers: Reader<NonNullable<AuthorConfig["servers"]>> = (value) =>
+const servers: Reader<AuthorConfig["servers"]> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		struct(object, { accepted: member(object, "accepted", array(nonEmptyText)) }, false)
 	)
@@ -599,9 +697,45 @@ const tsconfig: Reader<AuthorConfig["tsconfig"]> = (value) =>
 	)
 
 /**
- * A key the design names but this release does not consume: refused, not ignored.
+ * An `acceptedOrigins` entry (design 6.4): an absolute `https` URL, or `http` under `allowInsecure`, naming a host and
+ * at most a port, written as its origin; userinfo, a path other than `/`, a query or a fragment is refused.
  */
-const unsupported: Reader<never> = () => refusedFor("unsupported-key")
+const origin =
+	(allowInsecure: boolean): Reader<AcceptedOrigin> =>
+	(value) =>
+		Result.flatMap(string(value), (text) => {
+			const url = Url.fromString(text)
+			if (Result.isFailure(url)) {
+				return refusedFor("invalid-origin")
+			}
+
+			const parsed = url.success
+			const bare =
+				parsed.username === "" &&
+				parsed.password === "" &&
+				parsed.pathname === "/" &&
+				parsed.search === "" &&
+				parsed.hash === "" &&
+				!Str.includes("?")(text) &&
+				!Str.includes("#")(text)
+			if (!bare || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+				return refusedFor("invalid-origin")
+			}
+
+			if (parsed.protocol === "http:" && !allowInsecure) {
+				return refusedFor("insecure-origin")
+			}
+
+			return isDocumentUri(parsed.origin)
+				? Result.succeed(acceptedOriginOf(parsed.origin))
+				: refusedFor("invalid-origin")
+		})
+
+/**
+ * `binName` in SCREAMING_SNAKE: the environment prefix where the config states none (design D-AD11).
+ */
+const foldedPrefix = (binName: BinName): string =>
+	Str.replaceAll("-", "_")(Str.toUpperCase(binName))
 
 /**
  * `binName`, whose absence is a rule of its own.
@@ -618,44 +752,50 @@ const binNameOf = (object: Readonly<Record<string, unknown>>): Result.Result<Bin
 		})
 	)
 
+/**
+ * The author config, each key's absence decoded to what it means. `acceptedOrigins` is judged under `allowInsecure`
+ * as the config states it: an unreadable `allowInsecure` is refused itself and admits no `http` origin.
+ */
 const authorConfig: Reader<AuthorConfig> = (value) =>
-	Result.flatMap(members(value), (object) =>
-		Result.map(
+	Result.flatMap(members(value), (object) => {
+		const allowInsecure = defaulted(object, "allowInsecure", boolean, false)
+		const insecure = Result.isSuccess(allowInsecure) && allowInsecure.success
+
+		return Result.map(
 			struct(
 				object,
 				{
-					acceptedOrigins: stated(object, "acceptedOrigins", array(documentUri)),
-					allowInsecure: stated(object, "allowInsecure", boolean),
-					assertPatterns: optionalMember(object, "assertPatterns", unsupported),
+					acceptedOrigins: defaulted(object, "acceptedOrigins", array(origin(insecure)), []),
+					allowInsecure,
 					binName: binNameOf(object),
-					commands: stated(object, "commands", commands),
-					envPrefix: stated(object, "envPrefix", environmentName),
-					naming: stated(object, "naming", naming),
-					nonStandard: stated(object, "nonStandard", nonStandard),
+					commands: defaulted(object, "commands", commands, { _tag: "GeneratedOnly" }),
+					envPrefix: optionalMember(object, "envPrefix", environmentName),
+					naming: defaulted(object, "naming", naming, noNaming),
+					nonStandard: defaulted(object, "nonStandard", nonStandard, strict),
 					package: member(object, "package", authorPackage),
-					retrievalUri: stated(object, "retrievalUri", documentUri),
-					security: stated(object, "security", security),
-					servers: stated(object, "servers", servers),
+					retrievalUri: defaulted(object, "retrievalUri", retrieval, { _tag: "Alone" }),
+					security: defaulted(object, "security", security, { add: unsupplied, credentials: {} }),
+					servers: defaulted(object, "servers", servers, { accepted: [] }),
 					tsconfig: member(object, "tsconfig", tsconfig)
 				},
 				false
 			),
 			(read) => ({
-				...read.acceptedOrigins,
-				...read.allowInsecure,
+				acceptedOrigins: read.acceptedOrigins,
+				allowInsecure: read.allowInsecure,
 				binName: read.binName,
-				...read.commands,
-				...read.envPrefix,
-				...read.naming,
-				...read.nonStandard,
+				commands: read.commands,
+				envPrefix: Option.getOrElse(read.envPrefix, () => foldedPrefix(read.binName)),
+				naming: read.naming,
+				nonStandard: read.nonStandard,
 				package: read.package,
-				...read.retrievalUri,
-				...read.security,
-				...read.servers,
+				retrievalUri: read.retrievalUri,
+				security: read.security,
+				servers: read.servers,
 				tsconfig: read.tsconfig
 			})
 		)
-	)
+	})
 
 const messages: Readonly<Record<Rule, string>> = {
 	"invalid-bin-name": `binName must match ${binNamePattern.source}.`,
@@ -663,6 +803,10 @@ const messages: Readonly<Record<Rule, string>> = {
 		"A body field flag must be a kebab name such as foo-bar, with dots between nested segments.",
 	"invalid-field-pointer":
 		"A fields key must be the body field's RFC 6901 pointer from the body root, such as /meta/name.",
+	"insecure-origin":
+		"An acceptedOrigins entry must use https; set allowInsecure for an http origin such as a local fixture's.",
+	"invalid-origin":
+		"An acceptedOrigins entry must be an origin: https://, a host and at most a port, such as https://api.example.com.",
 	"invalid-package-name": `package.name must be an npm package name of at most ${String(packageNameLimit)} characters, such as weather-cli or @forecast/weather-cli: lowercase letters, digits, -, . and _.`,
 	"invalid-value": "An author config value is not valid.",
 	"invalid-version": "package.version must be a semver 2.0.0 version such as 1.2.3.",
@@ -670,16 +814,8 @@ const messages: Readonly<Record<Rule, string>> = {
 	"missing-key": "A required author config key is missing.",
 	"unknown-key": "The author config has a key this generator does not define.",
 	"unsafe-commands-module":
-		"commands.module must be ./ followed by plain path segments inside the package.",
-	"unsupported-key": "The author config key assertPatterns is not supported in this release."
+		"commands.module must be ./ followed by plain path segments inside the package."
 }
-
-const adviceOf = (rule: Rule, context: AuthorConfigContext): Advice =>
-	rule === "missing-bin-name" && context.foldedTitle !== undefined
-		? advised(
-				`The folded info.title is "${context.foldedTitle}"; add "binName": "${context.foldedTitle}" if that is the name you want.`
-			)
-		: plainAdvice
 
 /**
  * The rule a refusal breaks: a keyword's reason, which every reader here words as its rule; a
@@ -716,7 +852,7 @@ const ruleOf = (refusal: Refusal): Effect.Effect<Rule> => {
 const diagnose = (issue: ReadIssue, context: AuthorConfigContext): Effect.Effect<Diagnostic> =>
 	Effect.flatMap(ruleOf(issue.refusal), (rule) =>
 		makeDiagnostic({
-			advice: adviceOf(rule, context),
+			advice: plainAdvice,
 			code: `${rowId}/${rule}`,
 			document: context.document,
 			element: "Author config",

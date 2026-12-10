@@ -31,6 +31,8 @@ type Rule =
 	| "invalid-bin-name"
 	| "invalid-field-flag"
 	| "invalid-field-pointer"
+	| "insecure-origin"
+	| "invalid-origin"
 	| "invalid-package-name"
 	| "invalid-version"
 	| "invalid-value"
@@ -38,7 +40,6 @@ type Rule =
 	| "missing-key"
 	| "unknown-key"
 	| "unsafe-commands-module"
-	| "unsupported-key"
 
 /** A fault planted in a config: where its refusal points, the rule it names, and a value its message must not echo. */
 type Planted = Readonly<{ at: ReadonlyArray<string>; rule: Rule; secret: Option.Option<string> }>
@@ -50,12 +51,11 @@ type Member = Readonly<{
 	planted: ReadonlyArray<Planted>
 }>
 
-/** A config as drawn: its members, or a value that is no object at all; and the folded title its context offers. */
+/** A config as drawn: its members, or a value that is no object at all. */
 type ConfigCase = Readonly<{
 	root:
 		| Readonly<{ kind: "object"; members: ReadonlyArray<Member> }>
 		| Readonly<{ kind: "other"; value: Json }>
-	foldedTitle: Option.Option<string>
 }>
 
 export type Feature =
@@ -63,7 +63,8 @@ export type Feature =
 	| "a missing bin name"
 	| "an invalid bin name"
 	| "an unsafe commands module"
-	| "an unsupported key"
+	| "an invalid origin"
+	| "an insecure origin"
 	| "an unknown key"
 	| "a missing key"
 	| "an invalid package name"
@@ -76,20 +77,20 @@ export type Feature =
 	| "a key escaped in its pointer"
 	| "a value at the root that is no object"
 	| "several refusals in pointer order"
-	| "a hint naming the folded title"
 
 const ruleFeature: Readonly<Record<Rule, Feature>> = {
 	"invalid-bin-name": "an invalid bin name",
 	"invalid-field-flag": "an invalid field flag",
 	"invalid-field-pointer": "an invalid field pointer",
+	"insecure-origin": "an insecure origin",
+	"invalid-origin": "an invalid origin",
 	"invalid-package-name": "an invalid package name",
 	"invalid-version": "an invalid version",
 	"invalid-value": "an invalid value",
 	"missing-bin-name": "a missing bin name",
 	"missing-key": "a missing key",
 	"unknown-key": "an unknown key",
-	"unsafe-commands-module": "an unsafe commands module",
-	"unsupported-key": "an unsupported key"
+	"unsafe-commands-module": "an unsafe commands module"
 }
 
 const plant = (at: ReadonlyArray<string>, rule: Rule): Planted => ({
@@ -225,7 +226,9 @@ const overrideGen: Gen<Json> = (s) =>
 			entryOf(
 				"parameters",
 				Option.map(
-					s.draw(option(element(["header:If-Match", "query:page", "path:id"]))),
+					s.draw(
+						option(element(["header:If-Match", "query:page", "path:id", "querystring:filter"]))
+					),
 					(key) => ({
 						[key]: { flag: "renamed" }
 					})
@@ -333,7 +336,7 @@ type Faults = Readonly<{
 	binName: Option.Option<"missing" | "invalid" | "not a string">
 	pkg: Option.Option<"unknown key" | "missing version" | "invalid version" | "invalid name">
 	commands: boolean
-	assertPatterns: boolean
+	origin: Option.Option<"invalid" | "insecure">
 	extra: boolean
 	typed: Option.Option<TypedFault>
 	naming: Option.Option<NamingFault>
@@ -345,7 +348,7 @@ const noFaults: Faults = {
 	binName: Option.none(),
 	pkg: Option.none(),
 	commands: false,
-	assertPatterns: false,
+	origin: Option.none(),
 	extra: false,
 	typed: Option.none(),
 	naming: Option.none(),
@@ -369,7 +372,7 @@ const faultsGen: Gen<Faults> = (s) => ({
 		rarely(element(["unknown key", "missing version", "invalid version", "invalid name"]))
 	),
 	commands: s.draw(sometimes),
-	assertPatterns: s.draw(sometimes),
+	origin: s.draw(rarely(element(["invalid", "insecure"]))),
 	extra: s.draw(sometimes),
 	typed: s.draw(rarely(element(["allowInsecure", "envPrefix"]))),
 	naming: s.draw(rarely(element(["field pointer", "field flag", "alias"]))),
@@ -494,12 +497,47 @@ const commandsMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
 			})
 	)
 
-const assertPatternsMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
-	planted
-		? map(boolean, (on) => [
-				faulty("assertPatterns", on, plant(["assertPatterns"], "unsupported-key"))
-			])
-		: constant([])
+/**
+ * `acceptedOrigins`, an origin, or one with a path, userinfo, a query or another scheme, or an `http` one, which the
+ * case leaves `allowInsecure` unset or unreadable for (`allowInsecureMember`); absent or valid with no fault.
+ */
+const originsMember = (fault: Faults["origin"]): Gen<ReadonlyArray<Member>> =>
+	Option.match(fault, {
+		onNone: () =>
+			optionalMember(
+				false,
+				constant(valid("acceptedOrigins", [])),
+				map(
+					array(element(["https://eu.example.com", "https://us.example.com/"]), { min: 0, max: 2 }),
+					(origins) => valid("acceptedOrigins", origins)
+				)
+			),
+		onSome: (kind) =>
+			kind === "invalid"
+				? map(
+						element([
+							"https://a.example.com/v1",
+							"https://u:p@a.example.com",
+							"https://a.example.com?x=1",
+							"ftp://a.example.com",
+							"a.example.com"
+						]),
+						(entry) => [
+							faulty(
+								"acceptedOrigins",
+								["https://eu.example.com", entry],
+								plant(["acceptedOrigins", "1"], "invalid-origin")
+							)
+						]
+					)
+				: constant([
+						faulty(
+							"acceptedOrigins",
+							["http://a.example.com"],
+							plant(["acceptedOrigins", "0"], "insecure-origin")
+						)
+					])
+	})
 
 const extraMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
 	planted
@@ -508,11 +546,15 @@ const extraMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
 			])
 		: constant([])
 
-const allowInsecureMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
+/** `allowInsecure`, unreadable when planted; absent, or false, beside an insecure origin, which it must not admit. */
+const allowInsecureMember = (
+	planted: boolean,
+	insecureOrigin: boolean
+): Gen<ReadonlyArray<Member>> =>
 	optionalMember(
 		planted,
 		constant(faulty("allowInsecure", "yes", plant(["allowInsecure"], "invalid-value"))),
-		map(boolean, (on) => valid("allowInsecure", on))
+		map(insecureOrigin ? constant(false) : boolean, (on) => valid("allowInsecure", on))
 	)
 
 const envPrefixMember = (planted: boolean): Gen<ReadonlyArray<Member>> =>
@@ -578,16 +620,6 @@ const plainMembers: Gen<ReadonlyArray<Member>> = (s) =>
 		s.draw(
 			optionalMember(
 				false,
-				constant(valid("acceptedOrigins", [])),
-				map(
-					array(element(["https://eu.example.com", "https://us.example.com"]), { min: 0, max: 2 }),
-					(origins) => valid("acceptedOrigins", origins)
-				)
-			)
-		),
-		s.draw(
-			optionalMember(
-				false,
 				constant(valid("retrievalUri", "")),
 				constant(valid("retrievalUri", "https://example.com/openapi.json"))
 			)
@@ -628,9 +660,9 @@ const plainMembers: Gen<ReadonlyArray<Member>> = (s) =>
 		)
 	])
 
-/** A config with `faults` planted member by member, under a context whose folded title is drawn by `title`. */
+/** A config with `faults` planted member by member. */
 const caseOf =
-	(faults: Gen<Faults>, title: Gen<Option.Option<string>>): Gen<ConfigCase> =>
+	(faults: Gen<Faults>): Gen<ConfigCase> =>
 	(s) => {
 		const drawnFaults = s.draw(faults)
 		const members = Arr.flatten([
@@ -640,36 +672,34 @@ const caseOf =
 				s.draw(tsconfigMember(drawnFaults.tsconfig))
 			],
 			s.draw(commandsMember(drawnFaults.commands)),
-			s.draw(assertPatternsMember(drawnFaults.assertPatterns)),
+			s.draw(originsMember(drawnFaults.origin)),
 			s.draw(extraMember(drawnFaults.extra)),
 			s.draw(
-				drawnFaults.typed.pipe(Option.contains<TypedFault>("allowInsecure"), allowInsecureMember)
+				allowInsecureMember(
+					Option.contains(drawnFaults.typed, "allowInsecure"),
+					Option.contains(drawnFaults.origin, "insecure")
+				)
 			),
 			s.draw(drawnFaults.typed.pipe(Option.contains<TypedFault>("envPrefix"), envPrefixMember)),
 			s.draw(namingMember(drawnFaults.naming)),
 			s.draw(nonStandardMember(drawnFaults.nonStandard)),
 			s.draw(plainMembers)
 		])
-		return { root: { kind: "object", members }, foldedTitle: s.draw(title) }
+		return { root: { kind: "object", members } }
 	}
 
-const titleGen: Gen<Option.Option<string>> = option(element(["example-api", "pets"]))
-
-const titled: Gen<Option.Option<string>> = map(element(["example-api", "pets"]), Option.some)
-
 const nonObject: Gen<ConfigCase> = (s) => ({
-	root: { kind: "other", value: s.draw(element<Json>([[], null, "config", 3])) },
-	foldedTitle: s.draw(titleGen)
+	root: { kind: "other", value: s.draw(element<Json>([[], null, "config", 3])) }
 })
 
 const only = (faults: Partial<Faults>): Gen<Faults> => constant({ ...noFaults, ...faults })
 
-const aimedAt = (faults: Partial<Faults>): Gen<ConfigCase> => caseOf(only(faults), titleGen)
+const aimedAt = (faults: Partial<Faults>): Gen<ConfigCase> => caseOf(only(faults))
 
 /** Configs, most with no fault or one, aimed at each refusal while it is pending. */
 export const configSpace: Steered<ConfigCase, Feature> = steeredAt(
 	weighted([
-		[3, caseOf(faultsGen, titleGen)],
+		[3, caseOf(faultsGen)],
 		[1, nonObject]
 	]),
 	{
@@ -677,7 +707,8 @@ export const configSpace: Steered<ConfigCase, Feature> = steeredAt(
 		"a missing bin name": aimedAt({ binName: Option.some("missing") }),
 		"an invalid bin name": aimedAt({ binName: Option.some("invalid") }),
 		"an unsafe commands module": aimedAt({ commands: true }),
-		"an unsupported key": aimedAt({ assertPatterns: true }),
+		"an invalid origin": aimedAt({ origin: Option.some("invalid") }),
+		"an insecure origin": aimedAt({ origin: Option.some("insecure") }),
 		"an unknown key": aimedAt({ extra: true }),
 		"a missing key": oneOf([
 			aimedAt({ pkg: Option.some("missing version") }),
@@ -696,8 +727,7 @@ export const configSpace: Steered<ConfigCase, Feature> = steeredAt(
 			binName: Option.some("missing"),
 			extra: true,
 			nonStandard: Option.some("unknown key")
-		}),
-		"a hint naming the folded title": caseOf(only({ binName: Option.some("missing") }), titled)
+		})
 	}
 )
 
@@ -742,11 +772,7 @@ const plantedOrder: Order.Order<Planted> = Order.combine(
 
 const document = fixedDocumentUri("file:///work/author.json")
 
-const contextOf = (c: ConfigCase): AuthorConfigContext =>
-	Option.match(c.foldedTitle, {
-		onNone: () => ({ document }),
-		onSome: (foldedTitle) => ({ document, foldedTitle })
-	})
+const context: AuthorConfigContext = { document }
 
 /** A refusal as the property compares it: where and what, and what it carries of its context. */
 type Refusal = Readonly<{
@@ -756,7 +782,7 @@ type Refusal = Readonly<{
 	severity: string
 	document: string
 	row: string
-	hint: "no hint" | "a hint naming the folded title" | "another hint"
+	hint: "no hint" | "a hint"
 	echoes: ReadonlyArray<string>
 }>
 
@@ -772,33 +798,182 @@ const secretsOf = (c: ConfigCase): ReadonlyArray<string> =>
 		(secret) => Str.trim(secret).length >= 4
 	)
 
-/** `security` as the config reads it (AuthorSecurity): its `add` apart from its credentials, every other key. */
-const securityRead = (security: unknown): unknown =>
-	Predicate.isObject(security)
-		? {
-				...Option.match(Record.get(security, "add"), {
-					onNone: () => ({}),
-					onSome: (add) => ({ add })
-				}),
-				credentials: Record.remove(security, "add")
-			}
-		: security
+/** An object's members, or none where it is no object. */
+const objectOf = (value: unknown): Readonly<Record<string, unknown>> =>
+	Predicate.isObject(value) ? value : {}
 
-/** A config object with its `security`, when it has one, as the config reads it. */
-const withSecurityRead = (config: Readonly<Record<string, unknown>>): unknown =>
-	Option.match(Record.get(config, "security"), {
-		onNone: () => config,
-		onSome: (security) => ({ ...config, security: securityRead(security) })
+/** An added scheme as the config reads it: the Security Scheme Object members normalize reads (SchemeFields). */
+const schemeRead = (scheme: unknown): unknown => {
+	const object = objectOf(scheme)
+
+	return {
+		deprecated: statedOr(object, "deprecated", false),
+		flows: statedOr(object, "flows", {}),
+		texts: new Map(
+			Arr.flatMap(["in", "name", "scheme"] as const, (text) =>
+				Option.match(Record.get(object, text), {
+					onNone: () => [],
+					onSome: (value) => [[text, value] as const]
+				})
+			)
+		),
+		type: Record.get(object, "type").pipe(Option.getOrUndefined)
+	}
+}
+
+/** `security` as the config reads it (AuthorSecurity): its `add`, supplied or not, apart from its credentials, every other key. */
+const securityRead = (security: Readonly<Record<string, unknown>>): unknown => ({
+	add: Option.match(Record.get(security, "add"), {
+		onNone: () => ({ _tag: "Unsupplied" }),
+		onSome: (add) => ({
+			_tag: "Supplied",
+			requirement: statedOr(objectOf(add), "requirement", []),
+			schemes: Record.map(objectOf(statedOr(objectOf(add), "schemes", {})), schemeRead)
+		})
+	}),
+	credentials: Record.remove(security, "add")
+})
+
+/** A name the config gives under `key`, or the derived one. */
+const nameRead = (object: Readonly<Record<string, unknown>>, key: string): unknown =>
+	Option.match(Record.get(object, key), {
+		onNone: () => ({ _tag: "Derived" }),
+		onSome: (name) => ({ _tag: "Named", name })
 	})
 
-/** The config a case with no fault reads to: its JSON, but its `security` as the config reads it. */
-const readOf = (input: Json): unknown =>
-	Predicate.isObject(input) ? withSecurityRead(input) : input
+/** An alias as the config reads it: in a group of its segments, its method named or derived, or a method alone. */
+const aliasRead = (alias: unknown): unknown => {
+	const object = objectOf(alias)
+
+	return Option.match(Record.get(object, "group"), {
+		onNone: () => ({
+			_tag: "Method",
+			method: Record.get(object, "method").pipe(Option.getOrUndefined)
+		}),
+		onSome: (group) => ({
+			_tag: "Grouped",
+			method: nameRead(object, "method"),
+			segments: Predicate.isString(group) ? Str.split(".")(group) : group
+		})
+	})
+}
+
+/** A parameter override as the config reads it: the location and name its key names, and its flag renamed or not. */
+const parameterRead = ([key, value]: readonly [string, unknown]): unknown => {
+	const [location, ...name] = Str.split(":")(key)
+
+	return {
+		flag: Option.match(Record.get(objectOf(value), "flag"), {
+			onNone: () => ({ _tag: "Wire" }),
+			onSome: (flag) => ({ _tag: "Renamed", flag })
+		}),
+		location,
+		name: Arr.join(name, ":")
+	}
+}
+
+/** An operation override as the config reads it, each member it leaves out what its absence means. */
+const overrideRead = (override: unknown): unknown => {
+	const object = objectOf(override)
+
+	return {
+		aliases: Option.match(Record.get(object, "aliases"), {
+			onNone: () => ({ _tag: "Kept" }),
+			onSome: (aliases) => ({
+				_tag: "Replaced",
+				aliases: Arr.isArray(aliases) ? Arr.map(aliases, aliasRead) : aliases
+			})
+		}),
+		command: nameRead(object, "command"),
+		fields: statedOr(object, "fields", {}),
+		group: nameRead(object, "group"),
+		parameters: Arr.map(
+			Record.toEntries(objectOf(statedOr(object, "parameters", {}))),
+			parameterRead
+		),
+		skip: statedOr(object, "skip", false)
+	}
+}
+
+/** A member the config states, or what its absence means. */
+const statedOr = (
+	config: Readonly<Record<string, unknown>>,
+	key: string,
+	absent: unknown
+): unknown => Option.getOrElse(Record.get(config, key), () => absent)
+
+/** An object member's members, or none. */
+const membersAt = (
+	config: Readonly<Record<string, unknown>>,
+	key: string
+): Readonly<Record<string, unknown>> =>
+	Record.get(config, key).pipe(
+		Option.filter(Predicate.isObject),
+		Option.getOrElse(() => ({}))
+	)
+
+/** An origin as the config decodes it: a trailing `/` path dropped. */
+const originRead = (origin: unknown): unknown =>
+	Predicate.isString(origin) && Str.endsWith("/")(origin) ? Str.slice(0, -1)(origin) : origin
 
 /**
- * What the decoder must answer: the config itself, its `security` read apart from `add`; or each planted refusal once,
- * in design 3.7's order, a document refusal of row CFG-1 in the config's document, hinting the folded title exactly
- * for a missing bin name under a context that knows one, echoing no planted value.
+ * The config a case with no fault reads to: its JSON, each key's absence decoded to what it means (no origins, no
+ * insecure origin, no naming, strict serialization, the document's own security, no accepted server, the environment
+ * prefix folded from binName), its `security` as the config reads it.
+ */
+const readOf = (input: Json): unknown => {
+	if (!Predicate.isObject(input)) {
+		return input
+	}
+
+	const binName = Record.get(input, "binName").pipe(
+		Option.filter(Predicate.isString),
+		Option.getOrElse(() => "")
+	)
+
+	return {
+		...input,
+		acceptedOrigins: Arr.map(
+			Record.get(input, "acceptedOrigins").pipe(
+				Option.filter((value): value is ReadonlyArray<Json> => Arr.isArray(value)),
+				Option.getOrElse((): ReadonlyArray<Json> => [])
+			),
+			originRead
+		),
+		allowInsecure: statedOr(input, "allowInsecure", false),
+		envPrefix: statedOr(input, "envPrefix", Str.replaceAll("-", "_")(Str.toUpperCase(binName))),
+		commands: Option.match(Record.get(input, "commands"), {
+			onNone: () => ({ _tag: "GeneratedOnly" }),
+			onSome: (commands) => ({ _tag: "Declared", ...objectOf(commands) })
+		}),
+		naming: {
+			byPointer: Record.map(
+				objectOf(statedOr(membersAt(input, "naming"), "byPointer", {})),
+				overrideRead
+			),
+			operations: Record.map(
+				objectOf(statedOr(membersAt(input, "naming"), "operations", {})),
+				overrideRead
+			)
+		},
+		retrievalUri: Option.match(Record.get(input, "retrievalUri"), {
+			onNone: () => ({ _tag: "Alone" }),
+			onSome: (uri) => ({ _tag: "Retrieval", uri })
+		}),
+		nonStandard: {
+			deepObjectBrackets: false,
+			deepObjectScalars: false,
+			...membersAt(input, "nonStandard")
+		},
+		security: securityRead(membersAt(input, "security")),
+		servers: statedOr(input, "servers", { accepted: [] })
+	}
+}
+
+/**
+ * What the decoder must answer: the config itself, each absent key decoded and its `security` read apart from `add`;
+ * or each planted refusal once, in design 3.7's order, a document refusal of row CFG-1 in the config's document, with no
+ * hint, echoing no planted value.
  */
 export const expectedOf = (c: ConfigCase): Answer => {
 	const planted = plantedOf(c)
@@ -812,24 +987,19 @@ export const expectedOf = (c: ConfigCase): Answer => {
 					severity: "refusal",
 					document,
 					row: "CFG-1",
-					hint:
-						p.rule === "missing-bin-name" && Option.isSome(c.foldedTitle)
-							? "a hint naming the folded title"
-							: "no hint",
+					hint: "no hint",
 					echoes: []
 				}))
 			}
 		: { kind: "decoded", config: readOf(inputOf(c)) }
 }
 
-const hintOf = (c: ConfigCase, advice: Advice): Refusal["hint"] => {
+const hintOf = (advice: Advice): Refusal["hint"] => {
 	switch (advice.kind) {
 		case "plain":
 			return "no hint"
 		case "advised":
-			return Option.exists(c.foldedTitle, (title) => Str.includes(title)(advice.hint))
-				? "a hint naming the folded title"
-				: "another hint"
+			return "a hint"
 	}
 }
 
@@ -843,7 +1013,7 @@ const refusalOf =
 		severity: d.severity,
 		document: d.document,
 		row: d.row,
-		hint: hintOf(c, d.advice),
+		hint: hintOf(d.advice),
 		echoes: Arr.filter(
 			secretsOf(c),
 			(secret) => Str.includes(secret)(d.message) || Str.includes(secret)(hintText(d.advice))
@@ -853,7 +1023,7 @@ const refusalOf =
 /** What the decoder answered for a case, read as the model states it. */
 export const actualOf = (c: ConfigCase): Effect.Effect<Answer> =>
 	Effect.gen(function* () {
-		const exit = yield* Effect.exit(decodeAuthorConfig(inputOf(c), contextOf(c)))
+		const exit = yield* Effect.exit(decodeAuthorConfig(inputOf(c), context))
 		if (Exit.isSuccess(exit)) {
 			return { kind: "decoded", config: exit.value }
 		}
@@ -871,8 +1041,6 @@ export const featuresOf = (c: ConfigCase): ReadonlyArray<Feature> => {
 	const escapedKey = Arr.some(planted, (p) =>
 		Arr.some(p.at, (token) => Str.includes("/")(token) || Str.includes("~")(token))
 	)
-	const hinted =
-		Option.isSome(c.foldedTitle) && Arr.some(planted, (p) => p.rule === "missing-bin-name")
 	const when = (holds: boolean, feature: Feature): ReadonlyArray<Feature> =>
 		holds ? [feature] : []
 	return [
@@ -884,7 +1052,6 @@ export const featuresOf = (c: ConfigCase): ReadonlyArray<Feature> => {
 			Arr.some(planted, (p) => Arr.contains(p.at, "aliases")),
 			"an alias refused"
 		),
-		...when(hinted, "a hint naming the folded title"),
 		...when(
 			Arr.some(planted, (p) => Arr.contains(p.at, "tsconfig") && Arr.contains(p.at, "extends")),
 			"an empty base"

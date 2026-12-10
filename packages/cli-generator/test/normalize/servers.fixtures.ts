@@ -77,13 +77,13 @@ type Level =
 	| Readonly<{ kind: "notList" }>
 	| Readonly<{ kind: "list"; entries: ReadonlyArray<Entry> }>
 
-/** An `acceptedOrigins` entry, an origin or not. */
+/**
+ * An `acceptedOrigins` entry the author config admits (its refusals are the author config's, model/author-config.ts),
+ * `http` only beside `allowInsecure`.
+ */
 type AcceptedOrigin =
 	| "https://a.example.com"
 	| "http://a.example.com"
-	| "https://u:p@a.example.com"
-	| "https://a.example.com/v1"
-	| "https://a.example.com?x=1"
 	| "https://a.example.com/"
 	| "https://zz.example.com"
 
@@ -130,7 +130,6 @@ export type ServersFeature =
 	| "two variables expanded"
 	| "path variable value refused"
 	| "value leaves the authority"
-	| "accepted origin refused"
 	| "accepted origins bound"
 
 const label: Gen<Label> = oneOf([
@@ -238,34 +237,49 @@ const level: Gen<Level> = weighted([
 	[2, (source): Level => ({ kind: "list", entries: array(entry, { min: 1, max: 2 })(source) })]
 ])
 
-const acceptedOrigin: Gen<AcceptedOrigin> = oneOf([
-	constant<AcceptedOrigin>("https://a.example.com"),
-	constant<AcceptedOrigin>("http://a.example.com"),
-	constant<AcceptedOrigin>("https://u:p@a.example.com"),
-	constant<AcceptedOrigin>("https://a.example.com/v1"),
-	constant<AcceptedOrigin>("https://a.example.com?x=1"),
-	constant<AcceptedOrigin>("https://a.example.com/"),
-	constant<AcceptedOrigin>("https://zz.example.com")
-])
+/**
+ * An admitted `acceptedOrigins` entry, drawn among seven as before the config judged them, so kept tokens replay: an
+ * entry the config would refuse is drawn as another origin, and an http one as an https one unless `allowInsecure`.
+ */
+const acceptedOrigin = (allowInsecure: boolean): Gen<AcceptedOrigin> =>
+	weighted<AcceptedOrigin>([
+		[2, constant("https://a.example.com")],
+		...(allowInsecure ? [[1, constant<AcceptedOrigin>("http://a.example.com")] as const] : []),
+		[allowInsecure ? 3 : 4, constant("https://zz.example.com")],
+		[1, constant("https://a.example.com/")]
+	])
 
-/** An operation's levels and an author config over them. */
-const serversDrawn: Gen<ServersSketch> = (source) => ({
-	line: oneOf([constant<"3.1">("3.1"), constant<"3.2">("3.2")])(source),
-	root: option(level)(source),
-	pathItem: boolean(source) ? option(level)(source) : Option.none(),
-	operation: boolean(source) ? option(level)(source) : Option.none(),
-	acceptImplicit: boolean(source),
-	allowInsecure: boolean(source),
-	retrievalUri: option(
+/** An operation's levels and an author config over them, drawn in the order its kept tokens record. */
+const serversDrawn: Gen<ServersSketch> = (source) => {
+	const line = oneOf([constant<"3.1">("3.1"), constant<"3.2">("3.2")])(source)
+	const root = option(level)(source)
+	const pathItem = boolean(source) ? option(level)(source) : Option.none()
+	const operation = boolean(source) ? option(level)(source) : Option.none()
+	const acceptImplicit = boolean(source)
+	const allowInsecure = boolean(source)
+	const retrievalUri = option(
 		oneOf([
 			constant<"https://docs.example.com/specs/openapi.json">(
 				"https://docs.example.com/specs/openapi.json"
 			),
 			constant<"http://docs.example.com/openapi.json">("http://docs.example.com/openapi.json")
 		])
-	)(source),
-	acceptedOrigins: subarray([acceptedOrigin(source), acceptedOrigin(source)])(source)
-})
+	)(source)
+
+	return {
+		line,
+		root,
+		pathItem,
+		operation,
+		acceptImplicit,
+		allowInsecure,
+		retrievalUri,
+		acceptedOrigins: subarray([
+			acceptedOrigin(allowInsecure)(source),
+			acceptedOrigin(allowInsecure)(source)
+		])(source)
+	}
+}
 
 /** A host label that is a variable over `members`, its enum, defaulting to the first. */
 const enumeratedLabel = (members: Arr.NonEmptyReadonlyArray<Label>): Part<Label> => ({
@@ -298,9 +312,20 @@ const hostOf = (labels: Arr.NonEmptyReadonlyArray<Part<Label>>): Form => ({
 	tail: ""
 })
 
+/** The host `api.example.com` under `scheme`, with userinfo or not, no path, and `tail`. */
+const apiHost = (scheme: Scheme, userinfo: boolean, tail: "" | "?key=1" | "#top"): Form => ({
+	kind: "absolute",
+	scheme: { kind: "literal", value: scheme },
+	userinfo,
+	labels: [{ kind: "literal", value: "api" }],
+	path: { kind: "none" },
+	tail
+})
+
 /**
  * An operation's levels and an author config over them, aimed at a host variable's enum expanded, at two variables
- * expanded together, at a relative template's path value that opens a second authority and at an accepted `ftp`
+ * expanded together, at a relative template's path value that opens a second authority, at an accepted server's path
+ * value carrying a query, at an accepted server with userinfo, on plain http or with a query, and at an accepted `ftp`
  * server, which plain draws reach rarely.
  */
 export const serversSpace = steeredAt(serversDrawn, {
@@ -322,6 +347,20 @@ export const serversSpace = steeredAt(serversDrawn, {
 			path: { kind: "variable", members: ["v1", "/evil.com"], fallback: "v1" }
 		})(source),
 		retrievalUri: Option.some("https://docs.example.com/specs/openapi.json")
+	}),
+	"userinfo refused": serverOf(apiHost("https", true, "")),
+	"insecure scheme refused": (source) => ({
+		...serverOf(apiHost("http", false, ""))(source),
+		allowInsecure: false
+	}),
+	"query or fragment refused": serverOf(apiHost("https", false, "?key=1")),
+	"path variable value refused": serverOf({
+		kind: "absolute",
+		scheme: { kind: "literal", value: "https" },
+		userinfo: false,
+		labels: [{ kind: "literal", value: "api" }],
+		path: { kind: "variable", members: ["v1?canary-secret=1"], fallback: "v1" },
+		tail: ""
 	})
 } satisfies { readonly [S in ServersFeature]?: Space<ServersSketch> })
 
@@ -538,7 +577,6 @@ type ServersModel = Readonly<{
 	servers: ReadonlyArray<ModelServer>
 	diagnostics: ReadonlyArray<Located>
 	bound: ReadonlyArray<string>
-	boundDiagnostics: ReadonlyArray<Located>
 	assembled: Option.Option<ReadonlyArray<string>>
 }>
 
@@ -767,24 +805,16 @@ const implicitServer = (
 		true
 	)
 
-/** An `acceptedOrigins` entry judged: its origin, or the code that refuses it. */
-const acceptedOriginVerdict = (value: AcceptedOrigin, allowInsecure: boolean): Verdict => {
+/** An `acceptedOrigins` entry's origin, as the author config decodes it. */
+const acceptedOriginOf = (value: AcceptedOrigin): string => {
 	switch (value) {
 		case "https://a.example.com":
 		case "https://a.example.com/":
-			return { kind: "origin", origin: "https://a.example.com" }
+			return "https://a.example.com"
 		case "https://zz.example.com":
-			return { kind: "origin", origin: "https://zz.example.com" }
+			return "https://zz.example.com"
 		case "http://a.example.com":
-			return allowInsecure
-				? { kind: "origin", origin: "http://a.example.com" }
-				: { kind: "refused", code: "SRV-02/insecure-scheme" }
-		case "https://u:p@a.example.com":
-			return { kind: "refused", code: "SRV-02/userinfo" }
-		case "https://a.example.com/v1":
-			return { kind: "refused", code: "SRV-02/not-an-origin" }
-		case "https://a.example.com?x=1":
-			return { kind: "refused", code: "SRV-18/query-or-fragment" }
+			return "http://a.example.com"
 	}
 }
 
@@ -829,9 +859,6 @@ export const expectedOf = (sketch: ServersSketch): ServersModel => {
 			]
 		}
 	})
-	const listed = Arr.map(sketch.acceptedOrigins, (each) =>
-		acceptedOriginVerdict(each, sketch.allowInsecure)
-	)
 	const refused = Arr.some(diagnostics, ([, , scope]) => scope === "operation")
 	const usable = refused ? [] : servers
 	return {
@@ -841,14 +868,9 @@ export const expectedOf = (sketch: ServersSketch): ServersModel => {
 		bound: Arr.sort(
 			Arr.dedupe([
 				...Arr.flatMap(usable, (server) => (server.accepted ? server.origins : [])),
-				...Arr.flatMap(listed, (verdict) => (verdict.kind === "origin" ? [verdict.origin] : []))
+				...Arr.map(sketch.acceptedOrigins, acceptedOriginOf)
 			]),
 			Order.String
-		),
-		boundDiagnostics: Arr.flatMap(listed, (verdict, index): ReadonlyArray<Located> =>
-			verdict.kind === "refused"
-				? [[configText, verdict.code, "document", `/acceptedOrigins/${index}`]]
-				: []
 		)
 	}
 }
@@ -902,7 +924,7 @@ export const actualOf = (sketch: ServersSketch) =>
 		const outcome = effectiveServers(declaredOf(sketch), context, routedOperation("GET", "/a"))
 		const result =
 			outcome._tag === "Usable" ? outcome : { diagnostics: outcome.diagnostics, servers: [] }
-		const bound = boundOrigins(result.servers, context)
+		const bound = boundOrigins(result.servers, config)
 		const { api } = yield* normalizedAt(sketch.line, documentOf(sketch), configMembers(sketch))
 		const located = (diagnostic: (typeof result.diagnostics)[number]): Located => [
 			diagnostic.document,
@@ -926,8 +948,7 @@ export const actualOf = (sketch: ServersSketch) =>
 				}))
 			})),
 			diagnostics: Arr.map(result.diagnostics, located),
-			bound: Arr.map(bound.origins, String),
-			boundDiagnostics: Arr.map(bound.diagnostics, located),
+			bound: Arr.map(bound, String),
 			assembled: Option.map(Arr.head(api.operations), (operation) =>
 				Arr.map(operation.servers, (server) => String(server.origin.pointer))
 			)
@@ -939,9 +960,7 @@ export const serversFeatures = (
 	sketch: ServersSketch,
 	model: ServersModel
 ): ReadonlyArray<ServersFeature> => {
-	const codes = new Set(
-		Arr.map([...model.diagnostics, ...model.boundDiagnostics], ([, code]) => code)
-	)
+	const codes = new Set(Arr.map(model.diagnostics, ([, code]) => code))
 	const pointers = new Set(Arr.map(model.diagnostics, ([, , , pointer]) => pointer))
 	const [at] = chosenLevel(sketch)
 	const accepted = acceptedEntries(sketch)
@@ -1040,7 +1059,6 @@ export const serversFeatures = (
 			"path variable value refused"
 		],
 		[codes.has("SRV-02/value-leaves-authority"), "value leaves the authority"],
-		[Arr.isReadonlyArrayNonEmpty(model.boundDiagnostics), "accepted origin refused"],
 		[
 			Arr.some(
 				model.bound,
@@ -1057,7 +1075,7 @@ export const serversFeatures = (
 
 /** No diagnostic repeats the secrets a server URL or a variable value carries. */
 export const echoesNoSecret = (model: ServersModel): boolean =>
-	!Arr.some([...model.diagnostics, ...model.boundDiagnostics], (located) =>
+	!Arr.some(model.diagnostics, (located) =>
 		Arr.some(
 			located,
 			(field) => Str.includes("canary-secret")(field) || Str.includes("evil.com")(field)

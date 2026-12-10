@@ -1,14 +1,5 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import {
-	Array as Arr,
-	Effect,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, Option, Order, Record, Result } from "effect"
 import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { advised, makeDiagnostic, plainAdvice, sortDiagnostics } from "#model/diagnostic.ts"
@@ -32,7 +23,6 @@ import {
 	draftFlags,
 	apiNameList,
 	apiNamesOf,
-	envPrefixOf,
 	isWholeBodyFlag,
 	makeCollector,
 	overrideSite,
@@ -70,7 +60,12 @@ import type {
 	PlannedPositional,
 	Row
 } from "#names/plan.ts"
-import { reservedCommandNames, reservedEnvSuffixes, reservedFlagNames } from "#names/reserved.ts"
+import {
+	reservedCommandNames,
+	reservedEnvSuffixes,
+	reservedFlagNames,
+	runtimeFlagKeys
+} from "#names/reserved.ts"
 
 export type {
 	ApiNames,
@@ -170,21 +165,6 @@ const containerOf = (parent: GroupParent): string => (parent.kind === "top" ? ro
  */
 const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
 
-/**
- * The keys a command's config gives the runtime's own flags beside its planned flags and
- * positionals: `--body` and `--body-file`, planned under these identifiers when the command takes
- * a body, and the negotiation flags the emitter adds by the operation, `--content-type` when the
- * operator chooses the body's media type, `--accept` when the responses offer several and
- * `--follow` when a stream may be followed past its ready event. The emitter writes each under its
- * key here, and no other flag or positional of a command takes one.
- */
-const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType", "follow"] as const
-
-/** A config key the runtime's own flags hold (`runtimeFlagKeys`). */
-export type RuntimeFlagKey = (typeof runtimeFlagKeys)[number]
-
-const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)
-
 /** Every input here is a non-empty kebab name, so the fold cannot be empty. */
 const identifierOf = (name: string, casing: "camel" | "pascal") =>
 	Result.getOrThrow(foldIdentifier(name, casing))
@@ -222,11 +202,11 @@ const matchOverrides = (
 	)
 	const used = new Set(Arr.map([...sites.values()], (site) => site.configPointer))
 	const entries = [
-		...Arr.map(Record.keys(config.naming?.operations ?? {}), (id) => ({
+		...Arr.map(Record.keys(config.naming.operations), (id) => ({
 			message: "No operation has this operationId.",
 			pointer: `/naming/operations/${escapeToken(id)}`
 		})),
-		...Arr.map(Record.keys(config.naming?.byPointer ?? {}), (key) => ({
+		...Arr.map(Record.keys(config.naming.byPointer), (key) => ({
 			message: "No operation without an operationId is at this pointer.",
 			pointer: `/naming/byPointer/${escapeToken(key)}`
 		}))
@@ -238,7 +218,7 @@ const matchOverrides = (
 	}
 
 	const schemes = new Set(Arr.map(api.securitySchemes, (scheme) => scheme.name))
-	for (const name of Record.keys(config.security?.credentials ?? {})) {
+	for (const name of Record.keys(config.security.credentials)) {
 		if (!schemes.has(name)) {
 			collector.unmatched(`/security/${escapeToken(name)}`, "No security scheme has this name.")
 		}
@@ -405,7 +385,7 @@ const tagKeys = (
 		...api.tags,
 		...Arr.flatMap(api.operations, (operation) => Arr.take(operation.tags, 1)),
 		...Arr.flatMap([...sites], (site) =>
-			site.override.group === undefined ? [] : [site.override.group]
+			site.override.group._tag === "Named" ? [site.override.group.name] : []
 		)
 	]
 	const keys = new Map<string, GroupNode>()
@@ -465,8 +445,12 @@ const extensionGroup = (
  */
 const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains): GroupChoice => {
 	const configured = site.override.group
-	if (configured !== undefined) {
-		return { chain: chains.tag(configured), pointer: operation.origin.pointer, source: "config" }
+	if (configured._tag === "Named") {
+		return {
+			chain: chains.tag(configured.name),
+			pointer: operation.origin.pointer,
+			source: "config"
+		}
 	}
 
 	return extensionGroup(operation.naming.keys, chains, () => {
@@ -505,20 +489,18 @@ const aliasesOf = (
 	chains: Chains
 ): readonly AliasEntry[] => {
 	const configured = site.override.aliases
-	if (configured !== undefined) {
+	if (configured._tag === "Replaced") {
 		const { pointer } = operation.origin
 
-		return Arr.map(configured, (alias, index) => {
+		return Arr.map(configured.aliases, (alias, index) => {
 			const advice = advised(`${site.configKey}.aliases[${index}]`)
-			const { group } = alias
-			const segments = Predicate.isString(group) ? Str.split(".")(group) : group
 
 			return {
 				alias: { index, kind: "alias" },
 				choice:
-					segments === undefined
+					alias._tag === "Method"
 						? rootChoice(pointer)
-						: { chain: chains.extension(segments), pointer, source: "config" },
+						: { chain: chains.extension(alias.segments), pointer, source: "config" },
 				commandAdvice: advice,
 				groupAdvice: advice,
 				namePointer: pointer,
@@ -563,7 +545,7 @@ const groupOperations = (
 	for (const operation of api.operations) {
 		const site = sites.get(operation) ?? overrideSite(options.config, operation)
 		const { override } = site
-		if (override.skip === true) {
+		if (override.skip) {
 			collector.report(
 				operation,
 				code("OPR-06", "skipped"),
@@ -931,7 +913,7 @@ const planCredentials = (
 	collector: Collector
 ): CredentialPlan => {
 	const usesOf = usesOfApi(api)
-	const envPrefix = envPrefixOf(config)
+	const envPrefix = config.envPrefix
 	const reservedEnv = reservedEnvNames(envPrefix, reservedEnvSuffixes, api.securitySchemes)
 	const names = new Map<string, CredentialNames>()
 	const operations = [...new Set(Arr.map(named, (entry) => entry.operation))]
@@ -1048,7 +1030,7 @@ const planFlags = (
 	const { draft } = entry
 	const assigned = new Set<string>()
 	const blocked = (candidate: string): boolean =>
-		fixedFlagIdentifiers.has(candidate) || assigned.has(candidate)
+		runtimeFlagKeys.has(candidate) || assigned.has(candidate)
 	const take = (name: string, pointer: string, row: Row, element: string): SafeIdentifier => {
 		const base = identifierOf(name, "camel")
 		collector.folded(entry.operation, row, element, pointer, base.notes)
@@ -1400,7 +1382,9 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 	Effect.gen(function* plan() {
 		const { config, configDocument } = options
 		const collector = makeCollector(configDocument, options.strict)
-		const authorCommands = new Set(config.commands?.names)
+		const authorCommands = new Set<string>(
+			config.commands._tag === "Declared" ? config.commands.names : []
+		)
 		const sites = matchOverrides(api, config, collector)
 		const { candidates, skipped } = groupOperations(api, options, sites, collector)
 		checkGroups(candidates, authorCommands, collector)

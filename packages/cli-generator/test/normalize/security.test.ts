@@ -120,9 +120,8 @@ export const securityRules = property.explore(securitySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/model/author-config.ts",
-			original: 'keyWhere(Str.isNonEmpty, "unknown-key"),\n\t\t\t\t\tcredentialVariable',
-			replacement:
-				'keyWhere((name) => name === "add", "unknown-key"),\n\t\t\t\t\tcredentialVariable',
+			original: 'keyWhere(Str.isNonEmpty, "unknown-key"),\n\t\t\t\tcredentialVariable',
+			replacement: 'keyWhere((name) => name === "add", "unknown-key"),\n\t\t\t\tcredentialVariable',
 			why: "The author config's `security` refuses every scheme's environment name and admits only `add`, so a config naming a scheme's variable is refused; the property fails (CATCH's evidence, mutant 7195dc3ec1)."
 		},
 		{

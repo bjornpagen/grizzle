@@ -1,12 +1,13 @@
 /**
- * The author config's reader (design 4.8, D-AD11): a config of every documented key, each optional one present or
- * not, reads to itself, its `security`'s credentials apart from `add`; a config with faults planted in its members (a
- * bin name missing, off its pattern or no string; a package name npm refuses; a package version off semver 2.0.0 or
- * missing; the tsconfig missing, with a key it does not define or an empty `extends`; an unknown or unsupported key
- * at any depth; a commands module outside the package; a wrongly typed value; a naming override's field pointer,
- * field flag or alias entry; a non-standard switch; a root that is no object) is refused with exactly
- * one CFG-1 document refusal per fault, at the fault's own pointer, in pointer order, each echoing no value it refuses
- * and hinting the folded title only for a missing bin name.
+ * The author config's reader (design 4.8, D-AD11): a config of every documented key, each one a config may leave out
+ * present or not, reads to itself, each absent key decoded to what its absence means, its `security`'s credentials
+ * apart from `add`; a config with faults planted in its members (a bin name missing, off its pattern or no string; a
+ * package name npm refuses; a package version off semver 2.0.0 or missing; the tsconfig missing, with a key it does
+ * not define or an empty `extends`; an unknown key at any depth; an accepted origin that is no origin, or an http one
+ * the config does not allow; a commands module outside the package; a wrongly typed value; a naming override's field
+ * pointer, field flag or alias entry; a non-standard switch; a root that is no object) is refused with exactly one
+ * CFG-1 document refusal per fault, at the fault's own pointer, in pointer order, each echoing no value it refuses and
+ * hinting nothing.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -22,7 +23,7 @@ import {
 /**
  * A drawn config reads to itself, or is refused exactly as its planted faults say. Its budget replaces 31 example
  * cases (author-config 21, author-config-aliases 5, author-config-non-standard 5): 31 independent cases, and up to 32
- * steered while one of its 18 situations is unreached, each reached by its own aimed arm.
+ * steered while one of its 19 situations is unreached, each reached by its own aimed arm.
  */
 export const authorConfig = property.explore(configSpace, {
 	needs: {},
@@ -31,7 +32,8 @@ export const authorConfig = property.explore(configSpace, {
 		"a missing bin name",
 		"an invalid bin name",
 		"an unsafe commands module",
-		"an unsupported key",
+		"an invalid origin",
+		"an insecure origin",
 		"an unknown key",
 		"a missing key",
 		"an invalid package name",
@@ -43,8 +45,7 @@ export const authorConfig = property.explore(configSpace, {
 		"an alias refused",
 		"a key escaped in its pointer",
 		"a value at the root that is no object",
-		"several refusals in pointer order",
-		"a hint naming the folded title"
+		"several refusals in pointer order"
 	],
 	check: (_, k: Case<Feature>) => (c) =>
 		Effect.gen(function* () {
@@ -86,9 +87,8 @@ export const authorConfig = property.explore(configSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/model/author-config.ts",
-			original: 'keyWhere(Str.isNonEmpty, "unknown-key"),\n\t\t\t\t\tcredentialVariable',
-			replacement:
-				'keyWhere((name) => name === "add", "unknown-key"),\n\t\t\t\t\tcredentialVariable',
+			original: 'keyWhere(Str.isNonEmpty, "unknown-key"),\n\t\t\t\tcredentialVariable',
+			replacement: 'keyWhere((name) => name === "add", "unknown-key"),\n\t\t\t\tcredentialVariable',
 			why: "A security scheme's name is admitted only when it is `add`, so a config naming a scheme's environment variable is refused; the property fails (CATCH's evidence, mutant 7195dc3ec1)."
 		},
 		{
@@ -111,9 +111,15 @@ export const authorConfig = property.explore(configSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/model/author-config.ts",
-			original: 'assertPatterns: optionalMember(object, "assertPatterns", unsupported),',
+			original: 'if (parsed.protocol === "http:" && !allowInsecure) {',
+			replacement: "if (false) {",
+			why: "An http origin is admitted though the config does not allow insecure origins, so a credential may be sent in the clear to it; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/author-config.ts",
+			original: 'parsed.pathname === "/" &&',
 			replacement: "",
-			why: "assertPatterns is read as a key the config does not define, so it is refused as unknown where the design names it as unsupported; the property fails."
+			why: "An accepted origin with a path is admitted as its origin, so the config binds more than it names; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/model/author-config.ts",
