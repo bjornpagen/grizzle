@@ -187,7 +187,7 @@ export const Work = schema(
 		fold(chips, Monoid.count, on(Chip, "owner"), on(Bin, "id", "size")),
 		books,
 		pages,
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] }),
+		tree(Node, "parent", "at", "children"),
 		unit("Entity", { id: Id }),
 		unit("Task", { task: Id }),
 		unit("Numbered", { id: int8 }),

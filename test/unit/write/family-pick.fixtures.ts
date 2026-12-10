@@ -53,7 +53,7 @@ const Picked = schema(
 		mutable(Doc),
 		mutable(Shelf),
 		counted(on(Node, "shelf"), fin(Shelf, "nodes")),
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["root"] }),
+		tree(Node, "parent", "at", "children"),
 		counted(on(Node, "doc"), fin(Doc, "nodes"))
 	]
 )

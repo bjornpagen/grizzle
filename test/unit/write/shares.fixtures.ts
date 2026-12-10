@@ -202,7 +202,7 @@ const Families = schema(
 	[Owner, Child, Node, Mark, Area, Member],
 	[
 		ordered(on(Child, "parent", "at"), fin(Owner, "children")),
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["root"] }),
+		tree(Node, "parent", "at", "children"),
 		nodeMarks,
 		fold(
 			nodeMarks,

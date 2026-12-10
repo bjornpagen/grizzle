@@ -102,7 +102,7 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 		case "tree":
 			return derived(
 				`tree ${law.member.relation}(${[...law.root, ...law.member.terms.map(termText)].join(", ")}) in ${slotsSource(law.slots)}`,
-				`tree(${sideSource(law.member)}, ${slotsSource(law.slots)}, { root: ${fieldList(law.root)} })`
+				`tree(${law.member.relation}, ${law.member.terms.map((t) => quoted(termText(t))).join(", ")}, ${quoted(law.slots.count)})`
 			)
 		case "fold":
 			return derived(

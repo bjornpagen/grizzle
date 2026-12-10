@@ -128,7 +128,7 @@ const build = (name: string) =>
 			ordered(on(StandardChild, "parent", "at"), fin(Standard, "children")),
 			key(on(StandardChild, "parent", "child")),
 			contained(on(StandardChild, "child"), on(items, "id")),
-			tree(on(Outline, "parent", "at"), fin(Outline, "children"), { root: ["framework"] }),
+			tree(Outline, "parent", "at", "children"),
 			contained(on(Outline, "framework"), on(frameworks, "id")),
 			check("OutlineRoot", Outline, (o) =>
 				o.or([o.gt(o.start, 0n), o.eq(o.standard, o.framework)])

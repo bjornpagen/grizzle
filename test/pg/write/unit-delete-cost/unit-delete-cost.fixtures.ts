@@ -17,16 +17,7 @@ import {
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	fin,
-	mutable,
-	on,
-	relation,
-	schema,
-	tree,
-	unit,
-	wholeWritesOf
-} from "#compiler/public/schema.ts"
+import { mutable, relation, schema, tree, unit, wholeWritesOf } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
@@ -64,11 +55,7 @@ const build = (name: string) =>
 	schema(
 		name,
 		[Node],
-		[
-			tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["pkg", "path"] }),
-			mutable(Node),
-			unit("Package", { pkg: int8 })
-		]
+		[tree(Node, "parent", "at", "children"), mutable(Node), unit("Package", { pkg: int8 })]
 	)
 
 type Schema = ReturnType<typeof build>

@@ -155,6 +155,11 @@ export interface Showing<out N, out C> {
 	readonly heading: C | Refusal<"a generic source's relations share one heading">
 }
 
+/** A source of kind K a builder takes as one that shows N and C (fin's owner): its kind read by key, a generic one's too. */
+export interface ShowingKind<out N, out C, out K> extends Showing<N, C> {
+	readonly kind: K
+}
+
 /** A relation a builder takes as one that shows N and C, whose primary key is K. */
 export interface ShowingKeyed<out N, out C, out K> extends Showing<N, C> {
 	readonly primaryKey: K
@@ -186,9 +191,9 @@ export interface OwnerShowing<out N, out C, out K> extends Showing<N, C> {
 	readonly primaryKey?: K
 }
 
-/** Slots over an owner of kind Kind that shows N and C, whose primary key, where it has one, is K. */
-export interface FinShows<out N, out C, out K, out Kind> {
-	readonly owner: OwnerShowing<N, C, K> & { readonly kind: Kind }
+/** Slots over an owner that shows N and C, whose primary key is K. */
+export interface FinShows<out N, out C, out K> {
+	readonly owner: OwnerShowing<N, C, K>
 }
 
 /**
@@ -215,9 +220,8 @@ export interface Mirrors<L = Side<unknown>, R = Side<unknown>> {
 }
 
 /**
- * fin(O, n): the slots of O's count n, the facts (key(o), i) for 0 ≤ i < o.n: over an ordinary O, whose drawn count a
- * family draws, a family's second argument; over a closed O, whose natural field counts them, the slots a closed
- * relation's key field holds (Slot). Never a law side and never a schema member.
+ * fin(O, n): a family's slots, the facts (key(o), i) for 0 ≤ i < o.n, O an ordinary relation and n its drawn count,
+ * which the family draws: a family's second argument. Never a law side and never a schema member.
  */
 export interface Fin<O, N extends string> {
 	readonly kind: "fin"
@@ -227,7 +231,17 @@ export interface Fin<O, N extends string> {
 export type AnyFin = Fin<unknown, string>
 
 /**
- * slot(type, fin(O, n)): a closed relation's key field of `type`, a closed id, holding one of fin(O, n)'s slots, O a
+ * slots(C, n): a closed relation's slots, the facts (key(c), i) for 0 ≤ i < c.n, C a closed relation and n a natural
+ * field of it, its declaration's: what a closed relation's slot field holds (SlotField). Never a family's slots.
+ */
+export interface ClosedSlots<C, N extends string> {
+	readonly kind: "slots"
+	readonly owner: C
+	readonly count: N
+}
+
+/**
+ * slot(type, slots(C, n)): a closed relation's key field of `type`, a closed id, holding one of slots(C, n)'s slots, C a
  * closed relation whose key pairs with the key's first fields. It is the field `type` is, read as `type` reads, and its
  * codes are slots, each owner's from 0 below its count.
  */
@@ -248,22 +262,30 @@ export interface Counted<F, Fi> {
 }
 
 /**
- * tree(on(T, "parent", "at"), fin(T, "children"), { root: [r…] }): the ordered family of T over itself, keyed by its
- * root fields r… then its drawn `start`, every row but each root a member, its drawn `parent` its parent's start, with
- * T's drawn `start` and `end` its pre-order interval and r… the caller's fields each tree's rows share.
+ * tree(T, parent, at, children): the ordered family of T over itself, its family on(T, parent, at) and its slots
+ * fin(T, children), keyed by its root fields r… then its drawn `start`, every row but each root a member, its drawn
+ * `parent` its parent's start, with T's drawn `start` and `end` its pre-order interval and r… the caller's fields each
+ * tree's rows share: read off T's primary key (TreeRootIn), so no value holds the key's fields twice.
  */
-export interface Tree<F, Fi, Root extends ReadonlyArray<string>> {
+export interface Tree<F, Fi> {
 	readonly kind: "tree"
 	readonly family: F
 	readonly slots: Fi
-	readonly root: Root
 }
+
+/** The root fields of the tree Fa: its relation's primary key's fields before `start` (TreeRootOf). */
+export type TreeRootIn<Fa> =
+	Fa extends Tree<Side<infer T>, unknown>
+		? T extends { readonly primaryKey: infer K }
+			? TreeRootOf<K>
+			: never
+		: never
 
 /** Any family: each is covariant in what it names. */
 export type AnyFamily =
 	| OrderedFamily<unknown, unknown>
 	| Counted<unknown, unknown>
-	| Tree<unknown, unknown, ReadonlyArray<string>>
+	| Tree<unknown, unknown>
 
 /** A closed monoid a fold combines by: twos keeps two planes (ones and twos), the others one. */
 export interface Monoid<M extends MonoidName> {
@@ -321,15 +343,8 @@ type DrawnNaturalIn<C> = {
 /** The fields of R its family or tree draws: its drawn fields, read off its heading. */
 export type DrawnFieldOf<R> = DrawnIn<HeadingOf<R>>
 
-/**
- * The fields of a source of kind K over the heading C that may count fin's slots: an ordinary relation's drawn
- * naturals, which a family draws, and a closed relation's naturals, which its declaration states.
- */
-export type CountFieldIn<K, C> = [K] extends ["closedRelation"]
-	? NaturalIn<C>
-	: [K] extends ["relation"]
-		? DrawnIn<C>
-		: never
+/** The fields of the heading C that may count a family's slots: its drawn fields, which the family draws. */
+export type CountFieldIn<C> = DrawnIn<C>
 
 /** The fields of the heading C its caller writes: those whose descriptor states no writing of its own. */
 type CallerIn<C> = {
@@ -402,47 +417,37 @@ export type CountedMember<C, T, OC, K> =
 		? unknown
 		: Refusal<"a counted family's side is its owner's key">
 
-/**
- * A family's slots, over an owner of kind Kind (FinShows): fin(O, n) over an ordinary relation, whose drawn count the
- * family draws. A closed relation's count numbers the slots of its key, and slots with no owner are no fin.
- */
-export type FamilySlots<Kind> = [Kind] extends ["relation"]
+/** `Then`, the check of a family's member side, read where its slots Fi are fin(O, n): other slots are refused at the slots. */
+export type OverFin<Fi, Then> = [Fi] extends [{ readonly kind: "fin" }] ? Then : unknown
+
+/** A family's slots are fin(O, n), a value of kind fin: any other value, one with no kind among them, is refused by name. */
+export type FamilySlots<Fi> = [Fi] extends [{ readonly kind: "fin" }]
 	? unknown
-	: [Kind] extends ["closedRelation"]
-		? Refusal<"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key">
-		: Refusal<"a family's slots are fin(owner, count), the owner's count">
+	: Refusal<"a family's slots are fin(owner, count), the owner's count">
 
 /**
- * `Then`, the check of a family's member side, read where its slots are over an ordinary relation, of kind Kind: other
- * slots are refused at the slots.
+ * A tree is a family of T over itself, tree(T, parent, at, children): over T's heading C and primary key K, K its root
+ * fields then `start` (TreeRootOf, the root fields read off it), the terms T its parent and at, and parent, at, the
+ * count N, start and end drawn naturals, the root fields its caller's (TreeRootFields).
  */
-export type OverSlots<Kind, Then> = [Kind] extends ["relation"] ? Then : unknown
-
-/**
- * A tree is a family of T over itself, on(T, parent, at) with fin(T, n): over T's heading C and primary key K, K its
- * root fields Root then `start`, and parent, at, n, start and end drawn. That the slots are T's own a tree's builder
- * checks.
- */
-export type SelfFamily<C, K, T, N, Root> = T extends readonly [
-	infer P extends AnyTerm,
-	infer I extends AnyTerm
+export type SelfFamily<C, K, T, N> = T extends readonly [
+	infer P extends string,
+	infer I extends string
 ]
-	? RootThenStart<K, Root> extends true
-		? [P | I | N | "start" | "end"] extends [DrawnNaturalIn<C>]
-			? unknown
-			: Refusal<"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end">
-		: Refusal<"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end">
-	: Refusal<"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end">
+	? [TreeRootOf<K>] extends [never]
+		? Refusal<"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end">
+		: [P | I | N | "start" | "end"] extends [DrawnNaturalIn<C>]
+			? TreeRootFields<C, TreeRootOf<K>>
+			: Refusal<"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end">
+	: Refusal<"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end">
 
-/** Whether the primary key K is the root fields Root, in order, then `start`. */
-type RootThenStart<K, Root> =
-	Root extends ReadonlyArray<string>
-		? [K] extends [readonly [...Root, "start"]]
-			? [readonly [...Root, "start"]] extends [K]
-				? true
-				: false
-			: false
-		: false
+/** A tree's root fields, read off its primary key K: every field before its last, `start`, at least one; none else. */
+export type TreeRootOf<K> = K extends readonly [
+	...infer Root extends readonly [string, ...ReadonlyArray<string>],
+	"start"
+]
+	? Root
+	: never
 
 /** The generated fields of the heading C, a key generation among them where the primary key holds one. */
 type GeneratedIn<C> = {
@@ -453,9 +458,9 @@ type GeneratedIn<C> = {
 /**
  * A tree's root fields are caller's fields of its relation, whose heading is C, or key generations (ir/law.ts
  * FieldWriting keyGenerated), generated over the reads its caller states and checked so on every node: the primary key the root
- * fields lead (RootThenStart) holds them, so a generated one is a key generation.
+ * fields lead (TreeRootOf) holds them, so a generated one is a key generation.
  */
-export type TreeRootOf<C, Root> = Root extends readonly [string, ...ReadonlyArray<string>]
+export type TreeRootFields<C, Root> = Root extends readonly [string, ...ReadonlyArray<string>]
 	? Root[number] extends CallerIn<C> | GeneratedIn<C>
 		? unknown
 		: Refusal<"a tree's root fields are distinct caller fields of its relation">
@@ -470,12 +475,8 @@ type MemberOf<Fa> =
 		? { readonly group: G; readonly hidden: false }
 		: Fa extends Counted<Side<unknown, infer G extends ReadonlyArray<AnyTerm>>, unknown>
 			? { readonly group: G; readonly hidden: true }
-			: Fa extends Tree<
-						Side<unknown, readonly [infer P extends AnyTerm, AnyTerm]>,
-						unknown,
-						infer Root extends ReadonlyArray<string>
-				  >
-				? { readonly group: readonly [...Root, P]; readonly hidden: false }
+			: Fa extends Tree<Side<unknown, readonly [infer P extends AnyTerm, AnyTerm]>, unknown>
+				? { readonly group: readonly [...TreeRootIn<Fa>, P]; readonly hidden: false }
 				: never
 
 /** The relation a family's members are rows of, which a fold's step reads. */
@@ -808,8 +809,3 @@ type KeyHeadFields<H, F> = F extends string
 			? Reads
 			: F
 	: never
-
-/** A source of kind K a builder takes as one that shows N and C (fin's owner). */
-export interface ShowingKind<out N, out C, out K> extends Showing<N, C> {
-	readonly kind: K
-}

@@ -9,7 +9,7 @@ import { Array as Arr, Option, Order, Predicate, Record as Rec, String as Str } 
 import type { Constant, Entry, LiteralFault } from "#compiler/ir/cells.ts"
 import type { ExprDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { closedId, natural, slot } from "#compiler/public/fields.ts"
-import { closed, fin, schema } from "#compiler/public/schema.ts"
+import { closed, schema, slots } from "#compiler/public/schema.ts"
 import { admitClosedRelation, closedBuilder, relationDescOf } from "#compiler/schema/relation.ts"
 import type { PackLayout } from "#compiler/sql/ast.ts"
 import type { Token } from "#compiler/sql/lexer.ts"
@@ -745,7 +745,7 @@ export const installedSchemaOf = (d: InstalledDraw) => {
 			return positions === 0 ? [] : [{ version, parent, positions: BigInt(positions) }]
 		})
 	)
-	const position = slot(closedId(Position), fin(Model, "positions"))
+	const position = slot(closedId(Position), slots(Model, "positions"))
 	/** The relation `name` over the shape's key, holding the points the draw holds. */
 	const keyedOf = <N extends string>(name: RelationName<N>) => {
 		switch (d.shape) {

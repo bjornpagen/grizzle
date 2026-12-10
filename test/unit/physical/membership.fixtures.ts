@@ -10,7 +10,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, natural, slot, int4 } from "#compiler/public/fields.ts"
-import { check, closed, fin, relation, schema } from "#compiler/public/schema.ts"
+import { check, closed, relation, schema, slots } from "#compiler/public/schema.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -76,7 +76,7 @@ const Model = closed.relation(
 /** Which positions of its kind's count each kind holds: a dependent key whose last field is a slot. */
 const Slotted = closed.relation(
 	"Slotted",
-	{ kind: closedId(Kind), at: slot(closedId(Position), fin(Model, "positions")) },
+	{ kind: closedId(Kind), at: slot(closedId(Position), slots(Model, "positions")) },
 	["kind", "at"],
 	[
 		{ kind: "k0", at: "p1" },

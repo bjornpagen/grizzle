@@ -594,11 +594,7 @@ const Node = relation.generated(
 )
 
 /** The schema of the tree of Nodes. */
-const Trees = schema(
-	"Trees",
-	[Node],
-	[tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["k", "d"] })]
-)
+const Trees = schema("Trees", [Node], [tree(Node, "parent", "at", "children")])
 
 /** A node as its tree's fact states it: its p and its label, its children leaves. */
 interface StatedNode {

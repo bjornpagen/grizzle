@@ -661,9 +661,7 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 	const statements = Arr.flatMap(groups, (g): ReadonlyArray<Statement> => {
 		const family =
 			kind === "tree"
-				? treeBuilder(onBuilder(g.member, ["parent", "at"]), finBuilder(g.member, "children"), {
-						root: ["doc"]
-					})
+				? treeBuilder(g.member, "parent", "at", "children")
 				: kind === "ordered"
 					? orderedBuilder(onBuilder(g.member, ["o", "at"]), finBuilder(owner, g.count))
 					: countedBuilder(onBuilder(g.member, ["o"]), finBuilder(owner, g.count))

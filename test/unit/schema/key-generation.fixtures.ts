@@ -198,9 +198,7 @@ const tree: Template = {
 			["doc", slot, "start"],
 			generation
 		)
-		const nodes = treeBuilder(onBuilder(Node, ["parent", "at"]), finBuilder(Node, "children"), {
-			root: ["doc", slot]
-		})
+		const nodes = treeBuilder(Node, "parent", "at", "children")
 		return {
 			relations: [Node],
 			statements: [

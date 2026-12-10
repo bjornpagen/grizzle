@@ -85,7 +85,7 @@ const build = (name: string) =>
 		name,
 		[Doc, Node, Line, Tag, Asm, Place],
 		[
-			tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] }),
+			tree(Node, "parent", "at", "children"),
 			counted(on(Node, "doc"), fin(Doc, "nodes")),
 			ordered(on(Line, "doc", "at"), fin(Doc, "lines")),
 			counted(on(Tag, "doc"), fin(Doc, "tags")),

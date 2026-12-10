@@ -1667,7 +1667,7 @@ export interface ContainmentFacts {
 	 */
 	readonly outOf: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
 	/**
-	 * Each relation a tree statement states the tree of, `tree(on(T, parent, at), fin(T, n), { root: [r…] })`, with its
+	 * Each relation a tree statement states the tree of, `tree(T, parent, at, n)`, with its
 	 * root fields r…, which its primary key (r…, start) leads with (analysis/theory/families.ts treeShape): its rows at
 	 * one value of r… are one tree, its every row but its root a member of its parent at one slot below its count.
 	 */

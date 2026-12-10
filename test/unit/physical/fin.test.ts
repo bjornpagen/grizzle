@@ -42,7 +42,7 @@ import {
 	payloadMaxCodes
 } from "#compiler/physical/ddl/constants.ts"
 import { closedId, natural, slot } from "#compiler/public/fields.ts"
-import { closed, fin, schema } from "#compiler/public/schema.ts"
+import { closed, schema, slots } from "#compiler/public/schema.ts"
 import { closedRelation } from "#compiler/schema/relation.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
@@ -307,7 +307,7 @@ export const aClosedRelationsKeyIsPlannedExactlyWhenItsCellsAreWithinABigintInde
 						/** The owner, its slot, then the closed ids: a record of fields by name, which the key names. */
 						const dependentFields: Readonly<Record<string, FieldBase>> = {
 							owner: closedId(Owner),
-							seat: slot(closedId(Seat), fin(Counts, "seats")),
+							seat: slot(closedId(Seat), slots(Counts, "seats")),
 							...bigFields
 						}
 						const Wide =

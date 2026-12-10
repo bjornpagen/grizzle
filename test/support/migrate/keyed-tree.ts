@@ -126,9 +126,7 @@ export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 		["doc", "start"],
 		[]
 	)
-	const nodes = treeBuilder(onBuilder(Node, ["parent", "at"]), finBuilder(Node, "children"), {
-		root: ["doc"]
-	})
+	const nodes = treeBuilder(Node, "parent", "at", "children")
 	return schema(
 		forest,
 		[Node, ...beside],
@@ -288,9 +286,7 @@ export const keyedTreeOf = () => {
 		["package", "path", "start"],
 		[]
 	)
-	const nodes = treeBuilder(onBuilder(Node, ["parent", "at"]), finBuilder(Node, "children"), {
-		root: ["package", "path"]
-	})
+	const nodes = treeBuilder(Node, "parent", "at", "children")
 	return schema(
 		forest,
 		[Node],

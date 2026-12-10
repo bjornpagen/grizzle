@@ -35,16 +35,16 @@ import {
 	ownValue,
 	queryHeadingOf,
 	builderRefusal,
-	requireName,
-	requireNames
+	requireName
 } from "#compiler/schema/protocol.ts"
 
 import { type CanonicalStatement, canonicalStatementOf } from "#compiler/schema/own.ts"
 import {
 	type DeclaredMeaning,
 	declaredMeaningOf,
+	closedSlotsOf,
+	familySlotsOf,
 	fieldRoster,
-	finOf,
 	type NamedRelation,
 	namedRelation,
 	valueTypeOf
@@ -53,6 +53,7 @@ import { checkPredicate, derivedRowScalars, rowScalars } from "#compiler/schema/
 import type {
 	AnyTerm,
 	Check,
+	ClosedSlots,
 	Containment,
 	Counted,
 	Fin,
@@ -597,29 +598,25 @@ export const mirrorsBuilder = <L, R>(left: L, right: R): Mirrors<L, R> =>
 	ownExpansion({ kind: "mirrors", left, right }, admitMirrors(left, right))
 
 /**
- * fin(O, n): the slots of O's count n, data a family's former or a closed relation's key reads: O an ordinary or a
- * closed relation, and n one of its fields (finOf). Whether n is a count of the right kind is for what reads it to
- * judge: a family's theory, which reads the whole schema, or a closed relation's ownership.
+ * fin(O, n): a family's slots, those of O's count n, O an ordinary relation and n one of its fields (familySlotsOf).
+ * Whether n is a drawn count of the right kind is the family's theory's to judge, which reads the whole schema.
  */
 export const finBuilder = <O, const N extends string>(owner: O, count: N): Fin<O, N> => {
-	finOf({ kind: "fin", owner, count }, "fin")
+	familySlotsOf({ kind: "fin", owner, count }, "fin")
 	return Object.freeze({ kind: "fin", owner, count })
 }
 
 /**
- * A family's slots: a fin value whose owner is an ordinary relation, whose drawn count the family draws. A closed
- * relation's count numbers the slots of a closed relation's key instead.
+ * slots(C, n): a closed relation's slots, those of C's count n, C a closed relation and n one of its fields
+ * (closedSlotsOf), which its ownership judges a natural.
  */
-const slotsOf = (value: unknown, label: string): SlotsDesc => {
-	const fin = finOf(value, label)
-	if (fin.owner.kind !== "relation") {
-		throw builderRefusal(
-			label,
-			"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key"
-		)
-	}
-	return Object.freeze(fin.slots)
+export const slotsBuilder = <C, const N extends string>(owner: C, count: N): ClosedSlots<C, N> => {
+	closedSlotsOf({ kind: "slots", owner, count }, "slots")
+	return Object.freeze({ kind: "slots", owner, count })
 }
+
+/** A family's slots, fin(O, n) over an ordinary relation (familySlotsOf). */
+const slotsOf = (value: unknown, label: string): SlotsDesc => familySlotsOf(value, label).slots
 
 /**
  * A family's or a tree's member side: a side of an ordinary relation, over every fact. A selection breaks `rule`: a
@@ -661,35 +658,40 @@ export const orderedBuilder = <F, Fi>(family: F, slots: Fi): OrderedFamily<F, Fi
 export const countedBuilder = <F, Fi>(family: F, slots: Fi): Counted<F, Fi> =>
 	ownedStatement({ kind: "counted", family, slots }, admitFamily("counted", family, slots))
 
-/** tree(on(T, "parent", "at"), fin(T, n), { root }): the value holds its inputs, `root` the root fields' names. */
-export const treeBuilder = <F, Fi, const Root extends ReadonlyArray<string>>(
-	family: F,
-	slots: Fi,
-	root: { readonly root: Root }
-): Tree<F, Fi, Root> => {
-	const member = memberSide(
-		family,
-		"tree",
-		"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end"
-	)
-	const slotsDesc = slotsOf(slots, "tree slots")
-	if (!isPlainRecord(root)) {
-		throw malformed("tree", "{ root }: the root fields each tree's rows share")
+/**
+ * tree(T, parent, at, children): the value holds the family and the slots it states, on(T, parent, at) and
+ * fin(T, children), and its root fields, read off T's primary key: every field before its last, which is `start`, at
+ * least one. Whether each is drawn of the right kind is the tree's theory's to judge (analysis/theory/families.ts
+ * treeShape).
+ */
+export const treeBuilder = <T, P extends string, A extends string, Ch extends string>(
+	relation: T,
+	parent: P,
+	at: A,
+	children: Ch
+): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> => {
+	const rule: Refused =
+		"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end"
+	const family = onBuilder(relation, [parent, at])
+	const member = memberSide(family, "tree", rule)
+	const slots = finBuilder(relation, children)
+	const named = namedRelation(relation, "tree relation")
+	if (named.kind === "derived") {
+		throw builderRefusal(`tree ${member.relation}`, rule)
 	}
-	const rootFields = requireNames(
-		root.root,
-		"tree",
-		"the root fields each tree's rows share",
-		"a tree's root fields are distinct caller fields of its relation"
-	)
+	const key = named.primaryKey
+	const root = key.slice(0, -1)
+	if (key.at(-1) !== "start" || !isNonEmpty(root)) {
+		throw builderRefusal(`tree ${member.relation}`, rule)
+	}
 	const desc = admitted({
 		kind: "tree",
 		member,
-		slots: slotsDesc,
-		root: rootFields,
+		slots: slotsOf(slots, "tree slots"),
+		root,
 		loc: builderLoc(`tree ${member.relation}`, [member.relation, "tree"])
 	})
-	return ownedStatement({ kind: "tree", family, slots, root: root.root }, desc)
+	return ownedStatement({ kind: "tree", family, slots }, desc)
 }
 
 /** The closed set of monoids, each a frozen value its fold names. */

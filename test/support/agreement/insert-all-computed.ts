@@ -77,7 +77,7 @@ export const Packages = schema(
 	[Doc, Token, Cell, Ref, Loose],
 	[
 		ordered(on(Token, "package", "id", "at"), fin(Doc, "tokens")),
-		tree(on(Cell, "parent", "at"), fin(Cell, "children"), { root: ["package", "root"] })
+		tree(Cell, "parent", "at", "children")
 	]
 )
 

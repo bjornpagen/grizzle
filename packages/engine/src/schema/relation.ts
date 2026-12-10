@@ -390,7 +390,7 @@ export const accumulatedField = <F extends FieldBase>(
 }
 
 /**
- * slot(type, fin(O, n)): a closed relation's key field of `type`, a closed id, whose codes are fin(O, n)'s slots, O a
+ * slot(type, slots(C, n)): a closed relation's key field of `type`, a closed id, whose codes are slots(C, n)'s slots, C a
  * closed relation whose key pairs with the key's first fields and n a natural field of it. The value carries the closed
  * id's column, SQL type and roster, so it is read as `type` is; its fin is `slots`.
  */
@@ -400,7 +400,7 @@ export const slotField = <F extends ClosedIdField<AnyRoster>, Fi>(
 	extra: ReadonlyArray<unknown>
 ): SlotField<F, Fi> => {
 	if (extra.length > 0) {
-		throw malformed("slot", "slot(type, fin(owner, count)): two arguments")
+		throw malformed("slot", "slot(type, slots(owner, count)): two arguments")
 	}
 	const slotType = "a closed id, closedId(roster), whose codes number the slots"
 	if (
@@ -409,15 +409,9 @@ export const slotField = <F extends ClosedIdField<AnyRoster>, Fi>(
 	) {
 		throw malformed("slot", slotType)
 	}
-	const fin = finOf(slots, "slot")
-	if (fin.desc.kind !== "closedRelation") {
-		throw malformed(
-			"slot",
-			`a closed relation's count; ${fin.owner.name} is an ordinary relation, whose count a family draws`
-		)
-	}
+	const closed = closedSlotsOf(slots, "slot")
 	const value: SlotField<F, Fi> = Object.freeze({ ...type, slots })
-	fieldEntries.set(value, { kind: "slot", type, slots: fin.slots, owner: fin.desc })
+	fieldEntries.set(value, { kind: "slot", type, slots: closed.slots, owner: closed.desc })
 	return value
 }
 
@@ -1429,37 +1423,73 @@ const rosterOrderRead = (order: unknown, label: string): RosterOrder => {
 }
 
 /**
- * What a fin value names: its owner, an ordinary or a closed relation, and its count, a field of the owner. An
- * ordinary owner's count is a drawn natural, which a family draws; a closed owner's is a natural field, which numbers
- * the slots of a closed relation's key; each reader judges its own.
+ * What a family's slots, fin(O, n), name: O an ordinary relation and n a field of it, which the family's theory judges
+ * a drawn count of the right kind (analysis/theory/families.ts). A closed relation's count is no family's: its slots are
+ * slots(C, n) (closedSlotsOf).
  */
-export const finOf = (
+export const familySlotsOf = (
 	value: unknown,
 	label: string
 ): {
-	readonly owner: Extract<NamedRelation, { readonly kind: "relation" | "closedRelation" }>
-	readonly desc: OrdinaryRelationDesc | AdmittedClosedRelation
+	readonly owner: Extract<NamedRelation, { readonly kind: "relation" }>
 	readonly slots: SlotsDesc
 } => {
 	if (!hasProperties(value) || value["kind"] !== "fin") {
 		throw builderRefusal(label, "a family's slots are fin(owner, count), the owner's count")
 	}
 	const owner = namedRelation(value["owner"], `${label} owner`)
-	if (owner.kind !== "relation" && owner.kind !== "closedRelation") {
-		throw malformed(label, `an ordinary or a closed relation's count; ${owner.name} is neither`)
-	}
-	const count = requireName(value["count"], label, "a count field of the owner")
-	if (!Object.hasOwn(owner.fields, count)) {
-		throw malformed(
+	if (owner.kind === "closedRelation") {
+		throw builderRefusal(
 			label,
-			`fields of ${owner.name}; ${JSON.stringify(count)} is not one of its fields`
+			"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key"
 		)
 	}
-	const desc = relationDescOf(value["owner"], `${label} owner`)
-	if (desc.kind === "closed") {
-		throw malformed(label, `an ordinary or a closed relation's count; ${owner.name} is neither`)
+	if (owner.kind !== "relation") {
+		throw malformed(label, `an ordinary relation's count; ${owner.name} is none`)
 	}
-	return { owner, desc, slots: { owner: owner.name, count } }
+	return { owner, slots: countOf(owner, value["count"], label) }
+}
+
+/**
+ * What a closed relation's slots, slots(C, n), name: C a closed relation and n a field of it, which the closed
+ * relation's ownership judges a natural.
+ */
+export const closedSlotsOf = (
+	value: unknown,
+	label: string
+): {
+	readonly owner: Extract<NamedRelation, { readonly kind: "closedRelation" }>
+	readonly desc: AdmittedClosedRelation
+	readonly slots: SlotsDesc
+} => {
+	if (!hasProperties(value) || value["kind"] !== "slots") {
+		throw malformed(label, "a closed relation's slots, slots(owner, count)")
+	}
+	const owner = namedRelation(value["owner"], `${label} owner`)
+	const desc = relationDescOf(value["owner"], `${label} owner`)
+	if (owner.kind !== "closedRelation" || desc.kind !== "closedRelation") {
+		throw malformed(
+			label,
+			`a closed relation's count; ${owner.name} is an ordinary relation, whose count a family draws`
+		)
+	}
+	return { owner, desc, slots: countOf(owner, value["count"], label) }
+}
+
+/** The slots of `owner`'s count `count`, a field of it. */
+const countOf = (
+	owner: Exclude<NamedRelation, { readonly kind: "derived" }>,
+	count: unknown,
+	label: string
+): SlotsDesc => {
+	const name = requireName(count, label, "a count field of the owner")
+	if (!Object.hasOwn(owner.fields, name)) {
+		throw malformed(
+			label,
+			`fields of ${owner.name}; ${JSON.stringify(name)} is not one of its fields`
+		)
+	}
+	return Object.freeze({ owner: owner.name, count: name })
 }
 
 export const derivedDraftOf = (value: unknown): DerivedDraft | undefined =>
@@ -1565,7 +1595,7 @@ export const rosterHandlesOf = (value: unknown): ReadonlyArray<string> | undefin
 	rosterOfField(value)?.handles
 
 /**
- * The closed relation whose count numbers a slot's codes, as slot(type, fin(owner, count)) recorded it; undefined for a
+ * The closed relation whose count numbers a slot's codes, as slot(type, slots(owner, count)) recorded it; undefined for a
  * field value that is no slot.
  */
 export const slotOwnerOf = (value: unknown): AdmittedClosedRelation | undefined => {

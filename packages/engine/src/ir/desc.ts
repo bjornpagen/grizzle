@@ -1660,7 +1660,7 @@ export interface KeySlotDesc {
  * - A family, ordered(on(F, g…, i), fin(O, n)) or counted(on(F, g…), fin(O, n)), indexes each owner's members by
  *   exactly 0 … n − 1: `member` reads every fact of F, its terms the group g… paired with O's primary key, then an
  *   ordered family's drawn index.
- * - A tree, tree(on(T, "parent", "at"), fin(T, n), { root }), is the ordered family of T over itself, T keyed by its
+ * - A tree, tree(T, "parent", "at", n), is the ordered family of T over itself, T keyed by its
  *   root fields `root`, the caller's fields each tree's rows share, then its drawn `start`, whose every row but each
  *   root, the one self-parented row of its tree, is a member, its drawn `parent` its parent's start, with T's drawn
  *   `start` and `end` its pre-order interval.

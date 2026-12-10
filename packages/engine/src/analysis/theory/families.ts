@@ -262,7 +262,7 @@ const everyMember = (side: SideDesc, loc: SourceLoc, rule: Refused): void => {
 export const familySides: { readonly [K in MemberShape["kind"]]: Refused } = {
 	ordered: "an ordered family's side is its owner's key, then its drawn index",
 	counted: "a counted family's side is its owner's key",
-	tree: "a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end"
+	tree: "a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end"
 }
 
 /** The shape of `ordered(on(F, g…, i), fin(O, n))` or `counted(on(F, g…), fin(O, n))`. */
@@ -327,7 +327,7 @@ export const familyShape = (
 }
 
 /**
- * The shape of `tree(on(T, "parent", "at"), fin(T, n), { root: [r…] })`: the ordered family of T over itself whose
+ * The shape of `tree(T, "parent", "at", n)`: the ordered family of T over itself whose
  * group is its root fields r…, then its drawn `parent`, paired with T's primary key, r… then its drawn `start`, so each
  * member names its parent in its own tree; whose members are every row but each root, with T's drawn `start` and `end`.
  */

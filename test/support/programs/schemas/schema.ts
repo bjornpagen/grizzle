@@ -22,6 +22,7 @@ export {
 	role,
 	schema,
 	select,
+	slots,
 	tree,
 	unit
 } from "#compiler/public/schema.ts"

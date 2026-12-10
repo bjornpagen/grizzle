@@ -47,7 +47,7 @@ import type {
 	WritingTag
 } from "#compiler/types/fields/field.ts"
 import type { AnyClosedRelation, AnyRoster, HandleOf } from "#compiler/types/schema/relation.ts"
-import type { Fin, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
+import type { ClosedSlots, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
 import type { VectorField } from "#compiler/types/vector/vector.ts"
 
 /**
@@ -270,8 +270,8 @@ export type Accumulable<F> = F extends
 		: unknown
 
 /**
- * slot(type, fin(O, n)): a closed relation's key field of `type`, a closed id, whose codes are fin(O, n)'s slots, O a
- * closed relation whose key pairs with the key's first fields and n a natural field of it (schema/relation.ts
+ * slot(type, slots(C, n)): a closed relation's key field of `type`, a closed id, whose codes are slots(C, n)'s slots, C
+ * a closed relation whose key pairs with the key's first fields and n a natural field of it (schema/relation.ts
  * slotField).
  */
 export type SlotConstructor = <
@@ -280,8 +280,8 @@ export type SlotConstructor = <
 	const N extends NaturalFieldOf<O>
 >(
 	type: F,
-	slots: Fin<O, N>
-) => SlotField<F, Fin<O, N>>
+	slots: ClosedSlots<O, N>
+) => SlotField<F, ClosedSlots<O, N>>
 
 /**
  * accumulated(type, start): a field of `type` grizzle fills on the host and PostgreSQL proves, a fold's accumulator or

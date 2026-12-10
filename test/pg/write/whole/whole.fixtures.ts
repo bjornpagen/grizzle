@@ -134,7 +134,7 @@ const Book = relation(
 
 export const Tag = relation("Tag", { shelf: int8, label: int8 }, ["shelf", "label"])
 
-export const nodes = tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] })
+export const nodes = tree(Node, "parent", "at", "children")
 
 export const attrs = counted(on(Attr, "doc", "start"), fin(Node, "attrs"))
 
@@ -179,7 +179,7 @@ export const Asm = relation("Asm", { a: int8, note: int8, places: drawnField(nat
 
 export const Place = relation("Place", { t: int8, start: natural, a: int8 }, ["t", "start", "a"])
 
-const instances = tree(on(Inst, "parent", "at"), fin(Inst, "children"), { root: ["t"] })
+const instances = tree(Inst, "parent", "at", "children")
 
 const testInsts = counted(on(Inst, "t"), fin(Test, "insts"))
 

@@ -17,7 +17,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { closedId, natural, slot, int4 } from "#compiler/public/fields.ts"
-import { closed, contained, fin, on, relation, schema } from "#compiler/public/schema.ts"
+import { closed, contained, on, relation, schema, slots } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
 import { sameIdentity, type ValueIdentity } from "#test/support/kernel/identity.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -182,7 +182,7 @@ const schemaAt = (name: string, stage: Stage) => {
 	}))
 	const Last = closed.relation(
 		"Last",
-		{ ...owner, at: slot(closedId(Position), fin(Model, "positions")) },
+		{ ...owner, at: slot(closedId(Position), slots(Model, "positions")) },
 		["version", "parent", "at"],
 		rows
 	)

@@ -101,7 +101,7 @@ const Node = relation.generated(
 
 const lines = ordered(on(Line, "doc", "at"), fin(Doc, "n"))
 
-const nodes = tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] })
+const nodes = tree(Node, "parent", "at", "children")
 
 /** The two concat folds, each naming its running texts by their digests: the axes carry the digests. */
 export const Digests = schema(

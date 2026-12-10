@@ -121,10 +121,7 @@ const Node = relation(
 export const Decoded = schema(
 	"Decoded",
 	[Tone, Flat, Owner, Item, Node],
-	[
-		ordered(on(Item, "owner", "at"), fin(Owner, "items")),
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["root"] })
-	]
+	[ordered(on(Item, "owner", "at"), fin(Owner, "items")), tree(Node, "parent", "at", "children")]
 )
 
 /** The relations insertAll takes at its top level, each decoded, and every stored relation a preview gives rows of. */

@@ -168,11 +168,7 @@ export const treeBefore = (name: string) => {
 		},
 		["doc", "page", "start"]
 	)
-	return schema(
-		name,
-		[Node_],
-		[tree(on(Node_, "parent", "at"), fin(Node_, "children"), { root: ["doc", "page"] })]
-	)
+	return schema(name, [Node_], [tree(Node_, "parent", "at", "children")])
 }
 
 export const treeAfter = (name: string) => {
@@ -194,7 +190,7 @@ export const treeAfter = (name: string) => {
 		},
 		["doc", "page", "start"]
 	)
-	const t = tree(on(Node_, "parent", "at"), fin(Node_, "children"), { root: ["doc", "page"] })
+	const t = tree(Node_, "parent", "at", "children")
 	return schema(
 		name,
 		[Node_],

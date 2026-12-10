@@ -1,8 +1,4 @@
-import {
-	recordsBuilder,
-	recordsFactsOver,
-	recordsQueryOver
-} from "#compiler/program/records.ts"
+import { recordsBuilder, recordsFactsOver, recordsQueryOver } from "#compiler/program/records.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import type {
 	CheckedDefinition,
@@ -60,6 +56,7 @@ export {
 	schema,
 	select,
 	series,
+	slots,
 	tree,
 	unit
 } from "#compiler/schema/api.ts"

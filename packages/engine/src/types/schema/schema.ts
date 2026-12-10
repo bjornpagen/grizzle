@@ -256,13 +256,10 @@ type FamilySpelledAs<Fa, Kind, Rs, To extends Spelling> = Kind extends "ordered"
 				FinSpelled<Stated<Fa, "slots">, Rs, To>
 			>
 		: Kind extends "tree"
-			? Stated<Fa, "root"> extends infer Root extends ReadonlyArray<string>
-				? TreeBuilt<
-						SideSpelled<Stated<Fa, "family">, Rs, To>,
-						FinSpelled<Stated<Fa, "slots">, Rs, To>,
-						Root
-					>
-				: Fa
+			? TreeBuilt<
+					SideSpelled<Stated<Fa, "family">, Rs, To>,
+					FinSpelled<Stated<Fa, "slots">, Rs, To>
+				>
 			: Fa
 
 /**
@@ -373,7 +370,7 @@ type MirrorsBuilt<L, R> = Constructed<Mirrors<L, R>>
 type FoldBuilt<Fa, M, S, E> = Constructed<Fold<Fa, M, S, E>>
 type OrderedFamilyBuilt<F, Fi> = Constructed<OrderedFamily<F, Fi>>
 type CountedBuilt<F, Fi> = Constructed<Counted<F, Fi>>
-type TreeBuilt<F, Fi, Root extends ReadonlyArray<string>> = Constructed<Tree<F, Fi, Root>>
+type TreeBuilt<F, Fi> = Constructed<Tree<F, Fi>>
 
 /** Statements by name: each relation of the record a statement names spelled as its name. */
 export type StatementsByName<Statements, Relations> = {

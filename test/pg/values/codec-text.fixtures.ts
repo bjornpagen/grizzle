@@ -37,7 +37,7 @@ import {
 	numeric,
 	vector
 } from "#compiler/public/fields.ts"
-import { closed, fin, relation } from "#compiler/public/schema.ts"
+import { closed, relation, slots } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { describeFieldOrThrow, type SqlTag } from "#compiler/scalar/registry.ts"
 import { closedBuilder } from "#compiler/schema/relation.ts"
@@ -264,7 +264,7 @@ const fieldCases: ReadonlyArray<TextCase> = [
 		() =>
 			closed.relation(
 				"Texted",
-				{ owner: closedId(Owner), x: slot(closedId(Kind), fin(Slots, "n")) },
+				{ owner: closedId(Owner), x: slot(closedId(Kind), slots(Slots, "n")) },
 				["owner", "x"],
 				[]
 			).fields.x

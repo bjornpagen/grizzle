@@ -114,7 +114,7 @@ import type {
 	AnyRoster,
 	DistinctMembers
 } from "#compiler/types/schema/relation.ts"
-import type { Fin, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
+import type { ClosedSlots, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
 import type {
 	SearchDocumentConstructor,
 	SearchDocumentField,
@@ -517,8 +517,8 @@ export const drawn: DrawnConstructor = <const F extends FieldBase>(
 export const place: PlaceDescriptor = placeDescriptor
 
 /**
- * slot(type, fin(O, n)): a closed relation's key field of `type`, a closed id, whose codes are fin(O, n)'s slots, O a
- * closed relation whose key pairs with the key's first fields: each owner's slots are the codes 0 to its count n - 1,
+ * slot(type, slots(C, n)): a closed relation's key field of `type`, a closed id, whose codes are slots(C, n)'s slots, C
+ * a closed relation whose key pairs with the key's first fields: each owner's slots are the codes 0 to its count n - 1,
  * so the relation's constant holds each owner's block after the blocks before it instead of the key's full product
  * (schema/relation.ts slotField).
  */
@@ -528,9 +528,9 @@ export const slot: SlotConstructor = <
 	const N extends NaturalFieldOf<O>
 >(
 	type: F,
-	slots: Fin<O, N>,
+	slots: ClosedSlots<O, N>,
 	...extra: ReadonlyArray<never>
-): SlotField<F, Fin<O, N>> => slotField(type, slots, extra)
+): SlotField<F, ClosedSlots<O, N>> => slotField(type, slots, extra)
 
 /**
  * accumulated(type, start): a field grizzle fills on the host, `start` at its axis's base (schema/relation.ts

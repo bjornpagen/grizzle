@@ -156,7 +156,7 @@ const nestingSchema = `export const Node = relation(
 )
 export const Line = relation("Line", { doc: Id, node: natural, at: drawn(natural), qty: int4, m: drawn(natural) }, ["doc", "node", "at"])
 export const Part = relation("Part", { doc: Id, node: natural, line: natural, at: drawn(natural), y: int4 }, ["doc", "node", "line", "at"])
-export const nodes = tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] })
+export const nodes = tree(Node, "parent", "at", "children")
 export const lines = ordered(on(Line, "doc", "node", "at"), fin(Node, "n"))
 export const parts = ordered(on(Part, "doc", "node", "line", "at"), fin(Line, "m"))
 export const Nesting = schema("Nesting", [Node, Line, Part], [nodes, lines, parts])

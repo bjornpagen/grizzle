@@ -70,7 +70,7 @@ const Drawn = schema(
 	[Zone, Ask, Node, Shelf, Verse, Desk, Cite, Aisle, Tag, Bin, Item, Hall, Seat, Pass],
 	[
 		contained(on(Ask, "doc", "label"), on(Zone, "doc", "label")),
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["root"] }),
+		tree(Node, "parent", "at", "children"),
 		counted(on(Verse, "shelf"), fin(Shelf, "verses")),
 		counted(on(Cite, "desk"), fin(Desk, "cites")),
 		contained(on(Cite, "shelf", "verse"), on(Verse, "shelf", "verse")),

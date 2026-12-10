@@ -57,7 +57,7 @@ export const Nested = schema(
 		mutable(Doc),
 		lines,
 		fold(lines, Monoid.sum, on(Line, "doc", "qty"), on(Doc, "id", "total")),
-		tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["root"] })
+		tree(Node, "parent", "at", "children")
 	]
 )
 

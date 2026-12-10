@@ -92,7 +92,8 @@ import type {
 	Mutable,
 	OrderedFamily,
 	Side,
-	Tree
+	Tree,
+	TreeRootIn
 } from "#compiler/types/schema/statements.ts"
 import type {
 	AnyRole,
@@ -364,7 +365,7 @@ export type InsertionOf<R> = [InstantFieldsOf<R>] extends [never]
 type SequenceOf<S> = Extract<StatementsOf<S>[number], OrderedFamily<unknown, unknown> | AnyTree>
 
 /** Any tree: Tree is covariant in what it names. */
-type AnyTree = Tree<unknown, unknown, ReadonlyArray<string>>
+type AnyTree = Tree<unknown, unknown>
 
 /**
  * S's sequences by owner, each under the name of the relation its slots count over and none under any other name:
@@ -391,8 +392,8 @@ type NestedOf<Fa> =
 		unknown
 	>
 		? G[number]
-		: Fa extends Tree<unknown, unknown, infer Root extends ReadonlyArray<string>>
-			? Root[number]
+		: Fa extends AnyTree
+			? TreeRootIn<Fa>[number]
 			: never
 
 /**
@@ -677,8 +678,8 @@ type DeletedRow<S, R> =
 /** The root fields of R's tree in S: a tree is a family of its relation over itself, so it is among R's sequences. */
 type TreeRootOf<S, R> =
 	SequencesOwnedBy<S, R> extends infer T
-		? T extends Tree<unknown, unknown, infer Root extends ReadonlyArray<string>>
-			? Root[number]
+		? T extends AnyTree
+			? TreeRootIn<T>[number]
 			: never
 		: never
 

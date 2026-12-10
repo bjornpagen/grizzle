@@ -110,7 +110,7 @@ const build = (name: string) =>
 		[
 			key(on(Wide, "seq")),
 			counted(on(Member, "area"), fin(Area, "members")),
-			tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] }),
+			tree(Node, "parent", "at", "children"),
 			nodeMarks,
 			fold(
 				nodeMarks,

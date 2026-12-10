@@ -15,9 +15,9 @@ import {
 	type AnyClosed,
 	type AnyRelation,
 	closed,
-	fin,
 	relation,
-	schema
+	schema,
+	slots
 } from "#compiler/public/schema.ts"
 import {
 	bool,
@@ -40,6 +40,7 @@ import {
 import {
 	countedBuilder,
 	finBuilder,
+	slotsBuilder,
 	onBuilder,
 	orderedBuilder
 } from "#compiler/schema/statements.ts"
@@ -177,7 +178,7 @@ const slottedOf = (
 	past: PastRow | undefined,
 	payload: boolean
 ) => {
-	const positionSlot = slot(closedId(Position), fin(Model, "positions"))
+	const positionSlot = slot(closedId(Position), slots(Model, "positions"))
 	const prefix = { version: closedId(Version), parent: closedId(Kind) }
 	const points = Arr.map(heldPoints(d), ownerOf)
 	const code = (block: ReadonlyArray<number>, i: number): number => defined(block[i])
@@ -498,7 +499,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 	const counts = countsOf(d.held)
 	const Model = modelOf(counts)
 	const prefix = { version: closedId(Version), parent: closedId(Kind) }
-	const positionSlot = slot(closedId(Position), fin(Model, "positions"))
+	const positionSlot = slot(closedId(Position), slots(Model, "positions"))
 	/** The schema of `relations` beside the rosters, as the compiler takes it. */
 	const declaring = (relations: Readonly<Record<string, AnyRelation | AnyClosed>>) => {
 		const declared: Record<string, AnyRelation | AnyClosed> = {
@@ -561,7 +562,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 						"Slotted",
 						{
 							...prefix,
-							at: slotField(closedId(Position), finBuilder(Counts, "positions"), [])
+							at: slotField(closedId(Position), slotsBuilder(Counts, "positions"), [])
 						},
 						["version", "parent", "at"],
 						[],
@@ -604,7 +605,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 							"Slotted",
 							{
 								version: closedId(Version),
-								at: slot(closedId(Kind), fin(Model, "positions")),
+								at: slot(closedId(Kind), slots(Model, "positions")),
 								parent: closedId(Kind)
 							},
 							["version", "at", "parent"],
@@ -631,7 +632,7 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 							{
 								...prefix,
 								at: positionSlot,
-								other: slot(closedId(Position), fin(PerVersion, "positions"))
+								other: slot(closedId(Position), slots(PerVersion, "positions"))
 							},
 							["version", "parent", "at", "other"],
 							[]
@@ -671,12 +672,15 @@ export const plant = ({ declaration: d, fault }: Faulted): Planted => {
 				"at"
 			])
 			const side = onBuilder(Member, ["version", "parent", "at"])
-			const slots = finBuilder(Model, "positions")
 			return {
 				stage: "builder",
-				attempt: () =>
-					fault.family === "ordered" ? orderedBuilder(side, slots) : countedBuilder(side, slots),
-				at: { path: [], label: `${fault.family} slots` }
+				attempt: () => {
+					const slots = finBuilder(Model, "positions")
+					return fault.family === "ordered"
+						? orderedBuilder(side, slots)
+						: countedBuilder(side, slots)
+				},
+				at: { path: [], label: "fin" }
 			}
 		}
 		case "a count relation the schema does not declare":

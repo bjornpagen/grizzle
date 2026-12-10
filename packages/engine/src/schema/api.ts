@@ -32,6 +32,7 @@ import {
 	raceBuilder,
 	selectBuilder,
 	seriesBuilder,
+	slotsBuilder,
 	treeBuilder,
 	unitBuilder
 } from "#compiler/schema/statements.ts"
@@ -127,15 +128,16 @@ import {
 } from "#compiler/ir/desc.ts"
 import type {
 	AnyFamily,
-	AnyFin,
 	AnyMonoid,
 	AnySide,
 	Check,
 	Containment,
 	Counted,
 	CountedMember,
+	ClosedSlots,
 	CountFieldIn,
 	FamilySlots,
+	OverFin,
 	DistinctTerms,
 	Fin,
 	FinShows,
@@ -145,6 +147,7 @@ import type {
 	Key,
 	MemberRelationOf,
 	Mirrors,
+	NaturalFieldOf,
 	Monoid as MonoidOf,
 	Mutable,
 	NoSetKey,
@@ -152,7 +155,6 @@ import type {
 	IndexOfCount,
 	CountedCount,
 	OrderedMember,
-	OverSlots,
 	OwnerRelationOf,
 	Pred,
 	Race,
@@ -161,6 +163,7 @@ import type {
 	SelfFamily,
 	Series,
 	Showing,
+	ShowingKeyed,
 	ShowingKind,
 	Shows,
 	Side,
@@ -172,7 +175,6 @@ import type {
 	Statement,
 	SideTermOf,
 	Tree,
-	TreeRootOf,
 	Unit
 } from "#compiler/types/schema/statements.ts"
 
@@ -825,19 +827,32 @@ export const mirrors = <
 ): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right)
 
 /**
- * fin(O, n): the slots of O's count n: over an ordinary O, its drawn count, a family's second argument; over a closed O,
- * its natural field, which a closed relation's slot field reads (slot). Never a side, never a schema member.
+ * fin(O, n): a family's slots, those of O's drawn count n, O an ordinary relation: a family's second argument. A closed
+ * relation's count numbers the slots of its key, slots(C, n), and no family's.
  */
 export const fin = <
 	O extends AnyRelation | AnyClosedRelation,
 	ON extends string,
 	OC,
 	K,
-	const N extends CountFieldIn<K, OC>
+	const N extends ([K] extends ["closedRelation"] ? string : CountFieldIn<OC>)
 >(
-	owner: O & ShowingKind<ON, OC, K>,
+	owner: O &
+		ShowingKind<ON, OC, K> &
+		([K] extends ["closedRelation"]
+			? Refusal<"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key">
+			: unknown),
 	count: N
 ): Fin<O, N> => finBuilder<O, N>(owner, count)
+
+/**
+ * slots(C, n): a closed relation's slots, those of C's natural field n, which a closed relation's slot field reads
+ * (slot). Never a family's.
+ */
+export const slots = <C extends AnyClosedRelation, const N extends NaturalFieldOf<C>>(
+	owner: C,
+	count: N
+): ClosedSlots<C, N> => slotsBuilder<C, N>(owner, count)
 
 /**
  * ordered(on(F, g…, i), fin(O, n)): each owner's members, its group g… paired with O's primary key, indexed by their
@@ -850,8 +865,7 @@ export const ordered = <
 	C,
 	ON extends string,
 	OC,
-	OK extends ReadonlyArray<string>,
-	Kind
+	OK extends ReadonlyArray<string>
 >(
 	family: F &
 		SideShows<N, C> &
@@ -859,9 +873,9 @@ export const ordered = <
 			| Side<AnyRelation>
 			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
 		) &
-		OverSlots<Kind, OrderedMember<C, F["terms"], OC, OK> & IndexOfCount<C, F["terms"], OC, Fi>>,
-	slots: Fi & FinShows<ON, OC, OK, Kind> & FamilySlots<Kind>
-): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, slots)
+		OverFin<Fi, OrderedMember<C, F["terms"], OC, OK> & IndexOfCount<C, F["terms"], OC, Fi>>,
+	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>
+): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, ownerCount)
 
 /** counted(on(F, g…), fin(O, n)): each owner's n members, their index hidden. */
 export const counted = <
@@ -871,8 +885,7 @@ export const counted = <
 	C,
 	ON extends string,
 	OC,
-	OK extends ReadonlyArray<string>,
-	Kind
+	OK extends ReadonlyArray<string>
 >(
 	family: F &
 		SideShows<N, C> &
@@ -880,33 +893,31 @@ export const counted = <
 			| Side<AnyRelation>
 			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
 		) &
-		OverSlots<Kind, CountedMember<C, F["terms"], OC, OK> & CountedCount<OC, Fi>>,
-	slots: Fi & FinShows<ON, OC, OK, Kind> & FamilySlots<Kind>
-): Counted<F, Fi> => countedBuilder<F, Fi>(family, slots)
+		OverFin<Fi, CountedMember<C, F["terms"], OC, OK> & CountedCount<OC, Fi>>,
+	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>
+): Counted<F, Fi> => countedBuilder<F, Fi>(family, ownerCount)
 
 /**
- * tree(on(T, "parent", "at"), fin(T, "children"), { root: [r…] }): the ordered family of T over itself, T keyed by its
- * root fields r… then its drawn `start`, every row but each root a member, its drawn `parent` its parent's start in its
- * own tree, with T's drawn `start` and `end` its pre-order interval and r… the caller's fields each tree's rows share.
+ * tree(T, parent, at, children): the ordered family of T over itself, T keyed by its root fields r… then its drawn
+ * `start`, r… read off T's primary key, every row but each root a member, its drawn `parent` its parent's start in its
+ * own tree, `at` its place among its siblings and `children` its count of them, with T's drawn `start` and `end` its
+ * pre-order interval and r… the caller's fields each tree's rows share.
  */
 export const tree = <
-	F extends Side<AnyRelation | Selection<AnyRelation>>,
-	Fi extends AnyFin,
-	const Root extends readonly [string, ...ReadonlyArray<string>],
+	T extends AnyRelation,
 	N extends string,
 	C,
-	K
+	K,
+	const P extends string,
+	const A extends string,
+	const Ch extends string
 >(
-	family: F &
-		SideShowsKeyed<N, C, K> &
-		(
-			| Side<Fi["owner"]>
-			| Refusal<"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end">
-		) &
-		SelfFamily<C, K, F["terms"], Fi["count"], Root>,
-	slots: Fi,
-	root: { readonly root: Root & TreeRootOf<C, Root> }
-): Tree<F, Fi, Root> => treeBuilder<F, Fi, Root>(family, slots, root)
+	self: T & ShowingKeyed<N, C, K> & SelfFamily<C, K, readonly [P, A], Ch>,
+	parent: P,
+	at: A,
+	children: Ch
+): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> =>
+	treeBuilder<T, P, A, Ch>(self, parent, at, children)
 
 /**
  * fold(family, Monoid.m, step, end): the family's members' step values combined by the monoid in slot order, each

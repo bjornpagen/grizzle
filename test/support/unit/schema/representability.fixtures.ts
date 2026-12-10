@@ -1249,9 +1249,7 @@ const treeAxis = (bytes: number, spelling: Spelling) => {
 		["doc", "start"],
 		[]
 	)
-	const nodes = treeBuilder(onBuilder(Node, ["parent", "at"]), finBuilder(Node, "children"), {
-		root: ["doc"]
-	})
+	const nodes = treeBuilder(Node, "parent", "at", "children")
 	const statements: ReadonlyArray<Statement> = [
 		nodes,
 		foldBuilder(

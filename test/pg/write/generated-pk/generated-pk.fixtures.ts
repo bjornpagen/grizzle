@@ -142,9 +142,7 @@ const noteTitle = contained(
 	on(Note, "package", "pathDigest", "docTitle"),
 	on(Doc, "package", "pathDigest", "title")
 )
-const nodes = tree(on(TreeNode, "parent", "at"), fin(TreeNode, "children"), {
-	root: ["package", "pathDigest"]
-})
+const nodes = tree(TreeNode, "parent", "at", "children")
 
 export const GeneratedKeys = schema(
 	"GeneratedKeys",

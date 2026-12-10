@@ -584,9 +584,10 @@ A rule over closed relations alone is checked once, by PostgreSQL, in the migrat
 row refuses the migration and leaves nothing behind. A containment from a closed relation into an open one is
 refused; those rows belong in a closed relation of their own.
 
-**Slots.** A key field may hold slots instead of every code of its roster. `slot(closedId(Position), fin(Model,
-"positions"))` is a closed id of `Position` whose codes run, for each owner, from 0 to below its count: `fin(O, "n")`
-over a closed relation `O` is its natural field `n` per row. `O`'s key pairs with the key's first fields, roster for
+**Slots.** A key field may hold slots instead of every code of its roster. `slot(closedId(Position), slots(Model,
+"positions"))` is a closed id of `Position` whose codes run, for each owner, from 0 to below its count: `slots(C, "n")`
+over a closed relation `C` is its natural field `n` per row, as `fin(O, "n")` is a family's drawn count, and neither
+is the other's. `O`'s key pairs with the key's first fields, roster for
 roster and in order, and every slot follows them. So
 `closed.relation("Follow", { version: closedId(Version), parent: closedId(Kind), from: slotOf, to: slotOf },
 ["version", "parent", "from", "to"], rows)`, with `slotOf` that slot, holds each model's positions squared, not the
@@ -662,7 +663,7 @@ key, so two runs on one stage never share a night.
 | Row check      | `check("SomeSeats", Show, (s) => s.ge(s.seats, 1n))`                         | the condition holds on every row                                              |
 | Counted family | `counted(on(Ticket, "show"), fin(Show, "tickets"))`                       | each show's `tickets` is the number of tickets that name it                   |
 | Ordered family | `ordered(on(Line, "order", "at"), fin(Order, "n"))`                       | each order's lines hold `at` exactly 0 … n − 1                                |
-| Tree           | `tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] })` | Node keyed (doc, start): each `doc`'s rows one tree, `[start, end)` each row's pre-order interval |
+| Tree           | `tree(Node, "parent", "at", "children")`                                  | Node keyed (doc, start): each `doc`'s rows one tree, `[start, end)` each row's pre-order interval |
 | Fold           | `fold(family, Monoid.sum, step, end)`                                     | each owner's end is its members' step values combined by the monoid           |
 | Selected side  | `on(select(Ticket, (t) => φ), "show")`, in any rule                       | the rule reads only the rows where φ holds                                    |
 | Predecessor    | `on(Place, "show", pred("at"))`, in any rule                              | the rule reads `at` − 1, and nothing of a row whose `at` is 0                 |
@@ -1092,9 +1093,9 @@ ever wrapped. pred reads a natural alone.
 - **`counted(on(F, g…), fin(O, "n"))`**: each owner's `n` members, their group `g…` naming the owner by O's primary
   key: an unordered set, one row per member key. Its index is hidden from every field, fact and query: a coordinate,
   never a multiplicity.
-- **`tree(on(T, "parent", "at"), fin(T, "children"), { root: ["doc"] })`**: T over itself, keyed by its root fields
-  then its drawn `start` (here `["doc", "start"]`; `{ root: ["package", "path"] }` keys T `["package", "path",
-  "start"]`), with drawn `parent`, `at`, `children`, `start` and `end`. Each value of the root fields is one tree: its
+- **`tree(T, "parent", "at", "children")`**: T over itself, keyed by its root fields then its drawn `start`, the root
+  fields read off T's primary key, every field before `start` (`["doc", "start"]` roots each tree at a `doc`;
+  `["package", "path", "start"]` at a package's path), with drawn `parent`, `at`, `children`, `start` and `end`. Each value of the root fields is one tree: its
   root is its row at start 0, its own parent, every other row is a member of its parent's ordered family, `parent` is
   its parent's start in its own tree, and `[start, end)` is each row's pre-order interval. PostgreSQL's own constraints
   keep each tree one tree, every row reachable and none on a cycle, each constraint led by the root fields. The primary

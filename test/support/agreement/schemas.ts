@@ -95,6 +95,7 @@ import {
 	containedBuilder,
 	countedBuilder,
 	finBuilder,
+	slotsBuilder,
 	foldBuilder,
 	keyBuilder,
 	mirrorsBuilder,
@@ -400,7 +401,7 @@ const schemaFaults = [
 	"generatedWrongType",
 	"generatedDomain",
 	"generatedTwiceNamed",
-	"finOverClosedNotNatural",
+	"slotsNotNatural",
 	"slotOverOrdinary",
 	"slotNotClosed",
 	"familyOverClosed",
@@ -438,9 +439,9 @@ type DeclaredClass = (typeof declaredClasses)[number]
 
 /**
  * The kept faults, each a probe of a kept case every run states (keptFaultCase) and never drawn: a side over a
- * selection, by counted, ordered and tree.
+ * selection, by counted and ordered; a tree takes its relation whole, so no selection can be written.
  */
-const keptFaults = ["selectedCounted", "selectedOrdered", "selectedTree"] as const
+const keptFaults = ["selectedCounted", "selectedOrdered"] as const
 type KeptFault = (typeof keptFaults)[number]
 
 /** What a probe plants: a fault the types refuse, a kept one, or a declared class they accept. */
@@ -589,7 +590,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	),
 	endPlanes: named("a fold's end names one accumulated field of the owner per plane"),
 	treeSideWritten: named(
-		"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end"
+		"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end"
 	),
 	drawnUndrawable: named(
 		"drawn(type): natural or a domain over an integer, the types a family's index and count are of"
@@ -707,13 +708,13 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		"a domain is a type of its own, so a bigint term fills no Tally field"
 	),
 	generatedTwiceNamed: named("a generated field is named apart from the relation's written fields"),
-	finOverClosedNotNatural: structural(
+	slotsNotNatural: structural(
 		{ tag: "MalformedDescription" },
-		"fin over a closed relation names a natural field, and label is a closed id"
+		"slots over a closed relation name a natural field, and label is a closed id"
 	),
 	slotOverOrdinary: structural(
 		{ tag: "MalformedDescription" },
-		"a slot reads a closed relation's fin, and Owner is an ordinary relation"
+		"a slot reads a closed relation's slots, and Owner is an ordinary relation"
 	),
 	slotNotClosed: structural(
 		{ tag: "MalformedDescription" },
@@ -800,10 +801,7 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		identity: "several"
 	}),
 	selectedCounted: named(wholeMember),
-	selectedOrdered: named(wholeMember),
-	selectedTree: named(
-		"a tree is a family of T over itself, on(T, parent, at), keyed by its root fields then start, with drawn parent, start and end"
-	)
+	selectedOrdered: named(wholeMember)
 }
 
 /**
@@ -2631,9 +2629,13 @@ const familyValues = (
 	switch (f.kind) {
 		case "tree": {
 			const node = got(relations, f.relation)
-			return [
-				treeBuilder(sideValue(f.member, relations), finBuilder(node, f.count), { root: f.root })
-			]
+			const [parent, at] = f.member.terms
+			if (at === undefined) {
+				throw new Error(
+					`a tree's side, its parent and its place: ${Arr.join(f.member.terms, ", ")}`
+				)
+			}
+			return [treeBuilder(node, parent, at, f.count)]
 		}
 		case "ordered":
 		case "counted": {
@@ -5165,8 +5167,7 @@ const countedSideProbe = (): Probe => {
 
 /**
  * A family whose member side is a selection of its member relation, a kept fault: counted and ordered of M's members in
- * fin(O, n), refused as a family's member side, every fact of its relation, before the side's terms are read; or the
- * tree of T over itself, whose side over a selection breaks the tree's own shape, on(T, parent, at).
+ * fin(O, n), refused as a family's member side, every fact of its relation, before the side's terms are read.
  */
 const selectedMemberProbe = (fault: KeptFault): Probe => {
 	const drawnNatural = (name: string): FieldSpec => ({
@@ -5194,19 +5195,6 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 		],
 		key: ["g", "k"]
 	}
-	const node: RelationSpec = {
-		name: "T",
-		fields: [
-			{ name: "doc", type: { kind: "uuid" }, writing: callerWriting },
-			drawnNatural("parent"),
-			drawnNatural("at"),
-			drawnNatural("children"),
-			drawnNatural("start"),
-			drawnNatural("end"),
-			flag
-		],
-		key: ["doc", "start"]
-	}
 	const selected = (r: string): string => `Sc.select(${r}, (t) => t.flag)`
 	return {
 		construct: "familyProbe",
@@ -5214,18 +5202,15 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 		text: (ids, own) => {
 			const mine = (name: string) =>
 				name === "O" || name === "M" || name === "T" ? `${own}_${name}` : ids(name)
-			const relations = fault === "selectedTree" ? [node] : [owner, member]
 			return {
 				head: Arr.map(
-					relations,
+					[owner, member],
 					(r) => `export const ${own}_${r.name} = ${relationSource(r, mine, quoted(r.key))}`
 				),
 				line:
 					fault === "selectedCounted"
 						? `export const ${own} = Sc.counted(Sc.on(${selected(`${own}_M`)}, "g"), Sc.fin(${own}_O, "n"))`
-						: fault === "selectedOrdered"
-							? `export const ${own} = Sc.ordered(Sc.on(${selected(`${own}_M`)}, "g", "i"), Sc.fin(${own}_O, "n"))`
-							: `export const ${own} = Sc.tree(Sc.on(${selected(`${own}_T`)}, "parent", "at"), Sc.fin(${own}_T, "children"), { root: ["doc"] })`,
+						: `export const ${own} = Sc.ordered(Sc.on(${selected(`${own}_M`)}, "g", "i"), Sc.fin(${own}_O, "n"))`,
 				tail: []
 			}
 		},
@@ -5235,18 +5220,11 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
 					selectBuilder(r, (row: Readonly<Record<string, unknown>>) => row["flag"])
 				const o = relationValue(owner, env.rosters, env.domains)
 				const m = relationValue(member, env.rosters, env.domains)
-				const t = relationValue(node, env.rosters, env.domains)
 				switch (fault) {
 					case "selectedCounted":
 						return countedBuilder(onBuilder(selection(m), ["g"]), finBuilder(o, "n"))
 					case "selectedOrdered":
 						return orderedBuilder(onBuilder(selection(m), ["g", "i"]), finBuilder(o, "n"))
-					case "selectedTree":
-						return treeBuilder(
-							onBuilder(selection(t), ["parent", "at"]),
-							finBuilder(t, "children"),
-							{ root: ["doc"] }
-						)
 				}
 			})
 	}
@@ -5293,23 +5271,14 @@ const treeProbe = (d: Drawing): Probe => {
 			const mine = (name: string) => (name === "T" ? `${own}_T` : ids(name))
 			return {
 				head: [`export const ${own}_T = ${relationSource(node, mine, quoted(node.key))}`],
-				line: `export const ${own} = Sc.tree(Sc.on(${own}_T, "parent", "at"), Sc.fin(${own}_T, "children"), { root: ["doc"] })`,
+				line: `export const ${own} = Sc.tree(${own}_T, "parent", "at", "children")`,
 				tail: []
 			}
 		},
 		judge: (env) =>
 			compiling(() => {
 				const t = relationValue(node, env.rosters, env.domains)
-				return schema(
-					"F",
-					[t],
-					[
-						treeBuilder(onBuilder(t, ["parent", "at"]), finBuilder(t, "children"), {
-							root: ["doc"]
-						})
-					],
-					[]
-				)
+				return schema("F", [t], [treeBuilder(t, "parent", "at", "children")], [])
 			})
 	}
 }
@@ -5686,7 +5655,7 @@ const familySources = (f: FamilySpec, ids: Ids): ReadonlyArray<readonly [string,
 			return [
 				[
 					"family",
-					`Sc.tree(${sideSource(f.member, ids)}, ${ids("slots")}, { root: ${jsonText(f.root)} })`
+					`Sc.tree(${ids(f.relation)}, ${Arr.join(Arr.map(f.member.terms, jsonText), ", ")}, ${jsonText(f.count)})`
 				]
 			]
 		case "ordered":
@@ -5859,7 +5828,7 @@ const statementType = (desc: StatementDesc, base: Base, ids: Ids): string => {
 			return `St.${desc.order === "ordered" ? "OrderedFamily" : "Counted"}<${sideType(desc.member, ids)}, ${fin}>`
 		}
 		case "tree":
-			return `St.Tree<${sideType(desc.member, ids)}, St.Fin<typeof ${ids(desc.slots.owner)}, ${jsonText(desc.slots.count)}>, readonly [${Arr.join(Arr.map(desc.root, jsonText), ", ")}]>`
+			return `St.Tree<${sideType(desc.member, ids)}, St.Fin<typeof ${ids(desc.slots.owner)}, ${jsonText(desc.slots.count)}>>`
 		case "fold":
 			return `St.Fold<typeof ${ids("family")}, typeof Sc.Monoid.${desc.monoid}, ${sideType(desc.step, ids)}, ${sideType(desc.end, ids)}>`
 		case "unit":
@@ -7111,21 +7080,21 @@ const generatedProbe = (d: Drawing, base: Base): Probe => {
 /** How a slot key probe states its laws: a closed relation keyed by slots, or with one planted fault. */
 type SlotKeyForm =
 	| "slotted"
-	| "finOverClosedNotNatural"
+	| "slotsNotNatural"
 	| "slotOverOrdinary"
 	| "slotNotClosed"
 	| "familyOverClosed"
 
 /**
  * A closed relation Model over a roster of versions, each version's count of positions drawn, and Follow, a closed
- * relation keyed by a version and two slots of its count, slot(closedId(Position), fin(Model, "positions")), a row at
- * the first and last position of every version; Step reads Follow's row of a version and a from slot, a set over
- * Position. Or a planted fault: fin over Model's closed id label, a slot over an ordinary relation's count, a slot of no
+ * relation keyed by a version and two slots of its count, slot(closedId(Position), slots(Model, "positions")), a row
+ * at the first and last position of every version; Step reads Follow's row of a version and a from slot, a set over
+ * Position. Or a planted fault: slots over Model's closed id label, a slot over an ordinary relation's count, a slot of no
  * closed id, an ordered family counted by Model's fin. The engine's builders and compilation are the oracle.
  */
 const slotKeyProbe = (d: Drawing): Probe => {
 	const form = d.toward<SlotKeyForm>(
-		["slotted", "finOverClosedNotNatural", "slotOverOrdinary", "slotNotClosed", "familyOverClosed"],
+		["slotted", "slotsNotNatural", "slotOverOrdinary", "slotNotClosed", "familyOverClosed"],
 		(f) => (f === "slotted" ? ["slotKeyProbe"] : [f])
 	)
 	const positions = ["p0", "p1", "p2"] as const
@@ -7153,7 +7122,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 					", "
 				)}])`
 			]
-			const slot = `Fi.slot(Fi.closedId(${own}_Position), Sc.fin(${own}_Model, "positions"))`
+			const slot = `Fi.slot(Fi.closedId(${own}_Position), Sc.slots(${own}_Model, "positions"))`
 			switch (form) {
 				case "slotted":
 					return {
@@ -7172,21 +7141,21 @@ const slotKeyProbe = (d: Drawing): Probe => {
 							`export type ${own}_next = Expect<Equals<Sc.Fact<typeof ${own}_Step>["next"], Ff.Bits<typeof ${own}_Position>>>`
 						]
 					}
-				case "finOverClosedNotNatural":
-					return { head, line: `export const ${own} = Sc.fin(${own}_Model, "label")`, tail: [] }
+				case "slotsNotNatural":
+					return { head, line: `export const ${own} = Sc.slots(${own}_Model, "label")`, tail: [] }
 				case "slotOverOrdinary":
 					return {
 						head: [
 							...head,
 							`export const ${own}_Owner = Sc.relation("Owner", { id: Fi.int4, n: Fi.drawn(Fi.natural) }, ["id"])`
 						],
-						line: `export const ${own} = Fi.slot(Fi.closedId(${own}_Position), Sc.fin(${own}_Owner, "n"))`,
+						line: `export const ${own} = Fi.slot(Fi.closedId(${own}_Position), Sc.slots(${own}_Owner, "n"))`,
 						tail: []
 					}
 				case "slotNotClosed":
 					return {
 						head,
-						line: `export const ${own} = Fi.slot(Fi.int4, Sc.fin(${own}_Model, "positions"))`,
+						line: `export const ${own} = Fi.slot(Fi.int4, Sc.slots(${own}_Model, "positions"))`,
 						tail: []
 					}
 				case "familyOverClosed":
@@ -7217,7 +7186,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 			/** Follow keyed by two slots of Model's count `count`, and Step reading its rows, compiled. */
 			const slotted = (count: "positions" | "label") =>
 				compiling(() => {
-					const slot = () => slotField(closedId(position), finBuilder(model, count), [])
+					const slot = () => slotField(closedId(position), slotsBuilder(model, count), [])
 					const follow = closedRelation(
 						"Follow",
 						{ version: closedId(version), from: slot(), to: slot() },
@@ -7243,7 +7212,7 @@ const slotKeyProbe = (d: Drawing): Probe => {
 			switch (form) {
 				case "slotted":
 					return slotted("positions")
-				case "finOverClosedNotNatural":
+				case "slotsNotNatural":
 					return slotted("label")
 				case "slotOverOrdinary":
 					return building(() => {
@@ -7253,13 +7222,13 @@ const slotKeyProbe = (d: Drawing): Probe => {
 							["id"],
 							[]
 						)
-						return slotField(closedId(position), finBuilder(owner, "n"), [])
+						return slotField(closedId(position), slotsBuilder(owner, "n"), [])
 					})
 				case "slotNotClosed":
 					return building(() => {
 						const made: unknown = Reflect.apply(slotField, undefined, [
 							int4,
-							finBuilder(model, "positions"),
+							slotsBuilder(model, "positions"),
 							[]
 						])
 						return made

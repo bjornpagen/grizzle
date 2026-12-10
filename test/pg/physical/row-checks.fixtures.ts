@@ -7,7 +7,7 @@ import { Array as Arr, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, int4, natural, slot } from "#compiler/public/fields.ts"
-import { check, closed, contained, fin, on, relation, schema } from "#compiler/public/schema.ts"
+import { check, closed, contained, on, relation, schema, slots } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { param, types } from "#compiler/sql/build.ts"
 import { closedRead } from "#compiler/sql/constants.ts"
@@ -59,7 +59,7 @@ export const rowChecksSchema = (name: string): Version => {
 	)
 	const Slotted = closed.relation(
 		"Slotted",
-		{ kind: closedId(Kind), at: slot(closedId(Position), fin(Model, "positions")) },
+		{ kind: closedId(Kind), at: slot(closedId(Position), slots(Model, "positions")) },
 		["kind", "at"],
 		slotted
 	)

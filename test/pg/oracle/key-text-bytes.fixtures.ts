@@ -24,7 +24,7 @@ import {
 	int2,
 	int4
 } from "#compiler/public/fields.ts"
-import { closed as closedRelations, fin, relation } from "#compiler/public/schema.ts"
+import { closed as closedRelations, relation, slots } from "#compiler/public/schema.ts"
 import {
 	accumulatedField,
 	admittedClosedId,
@@ -158,7 +158,7 @@ export const fieldOf = (c: Companion): FieldBase | GeneratedField<FieldBase> => 
 		case "drawn":
 			return drawn(natural)
 		case "slot":
-			return slot(closedId(Kind), fin(Slots, "n"))
+			return slot(closedId(Kind), slots(Slots, "n"))
 	}
 }
 

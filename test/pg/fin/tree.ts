@@ -7,7 +7,7 @@
  */
 import { Array as Arr, Option } from "effect"
 import { drawn, natural, int4 } from "#compiler/public/fields.ts"
-import { fin, on, relation, schema, tree } from "#compiler/public/schema.ts"
+import { relation, schema, tree } from "#compiler/public/schema.ts"
 import type { TreeNative } from "#test/support/families/tree.ts"
 import type { Catalogued, Seat } from "#test/support/pg/fin/installed.ts"
 import { sameRoles } from "#test/support/pg/fin/installed.ts"
@@ -27,11 +27,7 @@ const Node = relation(
 	["doc", "start"]
 )
 
-export const Trees = schema(
-	"fin_tree",
-	[Node],
-	[tree(on(Node, "parent", "at"), fin(Node, "children"), { root: ["doc"] })]
-)
+export const Trees = schema("fin_tree", [Node], [tree(Node, "parent", "at", "children")])
 
 export const RELATIONS = ["Node"] as const
 

@@ -107,7 +107,7 @@ export const Publish = schema(
 		ordered(on(Token, "package", "id", "at"), fin(Doc, "tokens")),
 		counted(on(Attr, "package", "id"), fin(Doc, "attrs")),
 		contained(on(Attr, "package", "id", "title"), on(Doc, "package", "id", "title")),
-		tree(on(Cell, "parent", "at"), fin(Cell, "children"), { root: ["package", "root"] }),
+		tree(Cell, "parent", "at", "children"),
 		cellMarks,
 		fold(
 			cellMarks,

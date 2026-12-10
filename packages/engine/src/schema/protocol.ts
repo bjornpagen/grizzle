@@ -35,7 +35,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
-import { hasProperties, isList } from "#compiler/core/record.ts"
+import { hasProperties } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { isValidText } from "#compiler/core/text.ts"
 import {
@@ -136,37 +136,6 @@ export const requireDerivedName = (value: unknown, label: string, kind: string):
 	return orThrow(
 		admitDerivedName(name, `${kind} name ${JSON.stringify(name)}`, builderLoc(label, []))
 	)
-}
-
-/**
- * A nonempty list of distinct declared names, in the order written, which is meaningful: a name written twice is
- * `repeated`, a rule the types name too.
- */
-export const requireNames = (
-	value: unknown,
-	label: string,
-	what: string,
-	repeated: Refused
-): readonly [string, ...Array<string>] => {
-	if (!isList(value) || value.length === 0) {
-		throw malformed(label, `${what}: a nonempty list of field names`)
-	}
-	const seen = new Set<string>()
-	for (const item of value) {
-		if (!isName(item)) {
-			throw malformed(label, `${what}: field names that are nonempty storable strings`)
-		}
-		if (seen.has(item)) {
-			throw builderRefusal(label, repeated)
-		}
-		seen.add(item)
-	}
-	const [first, ...rest] = seen
-	if (first === undefined) {
-		throw malformed(label, `${what}: a nonempty list of field names`)
-	}
-	const names: readonly [string, ...Array<string>] = [first, ...rest]
-	return Object.freeze(names)
 }
 
 /**

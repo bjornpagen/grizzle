@@ -1261,9 +1261,7 @@ const familyStatement = (
 ): AnyFamily => {
 	switch (familyAt(spec, f).kind) {
 		case "tree":
-			return treeBuilder(onBuilder(member, [groupName(f), indexName(f)]), slots, {
-				root: treeRootOf(f)
-			})
+			return treeBuilder(member, groupName(f), indexName(f), countName(f))
 		case "ordered":
 			return orderedBuilder(onBuilder(member, [...groupFieldsOf(spec, f), indexName(f)]), slots)
 		case "counted":
