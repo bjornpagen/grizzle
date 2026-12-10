@@ -81,9 +81,9 @@ export const reservedNamespaces = property.explore(nameSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original:
-				'const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType", "follow"] as const',
-			replacement: 'const runtimeFlagKeys = ["accept", "body", "bodyFile", "contentType"] as const',
+			original: "const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)",
+			replacement:
+				'const fixedFlagIdentifiers: ReadonlySet<string> = new Set(Arr.filter(runtimeFlagKeys, (key) => key !== "follow"))',
 			why: "A path parameter named follow keeps the identifier follow, the config key of --follow, so a command that may follow its stream holds the key twice and the printer refuses the package (duplicate-key), as before cligen.2 #8; the property fails."
 		}
 	]
