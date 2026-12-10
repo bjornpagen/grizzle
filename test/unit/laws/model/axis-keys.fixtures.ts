@@ -407,3 +407,14 @@ export const sumsSchema = (folds: number): SchemaDesc => {
 		bases: []
 	}
 }
+
+/** An ordered family of Line over Doc, the owner and the members each keyed by a text of no byte bound. */
+export const unboundedFamilySchema: SchemaDesc = {
+	name: "Unbounded",
+	relations: [
+		relation("Doc", { id: f.wildcard, n: f.drawn }, ["id"]),
+		relation("Line", { doc: f.wildcard, at: f.drawn }, ["doc", "at"])
+	],
+	statements: [ordered(on("Line", ["doc", "at"]), fin("Doc", "n"))],
+	bases: []
+}

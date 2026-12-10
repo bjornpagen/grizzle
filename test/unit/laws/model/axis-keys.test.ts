@@ -62,6 +62,7 @@ import {
 	textGen,
 	twoFoldsSchema,
 	type Unbounded,
+	unboundedFamilySchema,
 	unboundeds,
 	type TextType,
 	verdictOf
@@ -388,3 +389,49 @@ export const aFamilyAxissUniquePastIndexMaxKeysColumnsIsRefusedAsUnrepresentable
 			]
 		}
 	)
+
+/**
+ * A family's law column is named by what it is wherever a refusal names it: an ordered family whose owner and members
+ * are keyed by a text of no byte bound has its axes' UNIQUEs refused, each key naming the member's drawn successor of
+ * the family's count as itself, `next Doc.n`. Its budget is its one case.
+ */
+export const aRefusedAxisUniqueNamesItsDrawnSuccessorAsItself = property.exhaust(
+	finite((source) => source.draw(element(["a text of no byte bound" as const]))),
+	{
+		box: "an ordered family over Doc and Line, each keyed by a text of no byte bound",
+		needs: {},
+		situations: ["a text of no byte bound"] satisfies ReadonlyArray<
+			Reached<"a text of no byte bound">
+		>,
+		check: (_, c: Case<"a text of no byte bound">) => (cell) =>
+			Effect.sync(() => {
+				c.note(cell)
+				const desc = unboundedFamilySchema
+				const owned = succeeded(ownedInput(desc))
+				const keys = refused(
+					compileInstallation(owned, installOptions(owned)),
+					"UnrepresentableKey"
+				).reason.keys
+				const axes = Arr.flatMap(keys, (k) =>
+					k.kind === "lawIndex" && k.index.kind === "axisUnique" ? [k.key] : []
+				)
+				assert.ok(Arr.isReadonlyArrayNonEmpty(axes), "an axis's UNIQUE refused")
+				for (const key of axes) {
+					assert.deepEqual(key, ["doc", "at", "next Doc.n"], "the drawn successor named as itself")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "laws/model/plan.ts lawColumnText, each law column by what it holds"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: `return \`\${c.draws.kind} \${c.draws.family.owner}.\${c.draws.family.count}\${\n\t\t\t\tc.draws.kind === "before" || c.draws.kind === "after"\n\t\t\t\t\t? \` \${c.draws.fold} \${c.draws.plane}\`\n\t\t\t\t\t: ""\n\t\t\t}\`\n\t\tcase "indexPred":\n\t\t\treturn \`indexPred \${c.named.owner}.\${c.named.count}\``,
+				replacement: `return \`indexPred \${c.draws.family.owner}.\${c.draws.family.count}\`\n\t\tcase "indexPred":\n\t\t\treturn \`\${c.named.kind} \${c.named.owner}.\${c.named.count}\``,
+				why: "lawColumnText's drawn and counted-predecessor arms swap their words (the census's operator mutant 8ff921a20b, restated to a mutant that types): a drawn column is named by its family's predecessor's words and the refusal of an axis's UNIQUE names its drawn successor as a predecessor."
+			}
+		]
+	}
+)
