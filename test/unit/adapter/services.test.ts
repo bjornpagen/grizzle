@@ -71,7 +71,10 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
 								sink.current = opened
 							})
 					}
-					const registry = yield* makeSubscriptions(source).pipe(asCaller(built))
+					const registry = yield* Effect.flatMap(
+						makeSubscriptions(source),
+						(live) => live.layer
+					).pipe(asCaller(built))
 					const watches: Array<string> = []
 					for (const [round, count] of rounds.entries()) {
 						for (let at = 0; at < count; at++) {
@@ -139,8 +142,8 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
 			{
 				file: "packages/grizzle/src/adapter/live/subscriptions.ts",
 				original:
-					"\t\t\t\tEffect.updateContext((_: Context.Context<never>): Context.Context<never> => services),\n\t\t\t\tEffect.forkIn(layer),",
-				replacement: "\t\t\t\tEffect.forkIn(layer),",
+					"\t\t\t\tEffect.updateContext((_: Context.Context<never>): Context.Context<never> => services),\n\t\t\t\tEffect.forkIn(scope),",
+				replacement: "\t\t\t\tEffect.forkIn(scope),",
 				why: "The source is forked under the context of the watch whose registering opened it, as subscriptions.ts did: it opens under that watch's Caller and trace, and every later watch's source is traced under the first watch's request."
 			},
 			{

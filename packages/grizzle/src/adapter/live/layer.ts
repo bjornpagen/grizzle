@@ -1,7 +1,7 @@
 import { Context, Effect } from "effect"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { LiveSourceMissing } from "#adapter/errors/failures.ts"
-import type { Subscriptions } from "#adapter/live/subscriptions.ts"
+import type { LiveRegistry } from "#adapter/live/subscriptions.ts"
 
 const keyPrefix = "@bjornpagen/grizzle/LiveSource/"
 
@@ -12,15 +12,15 @@ const keyPrefix = "@bjornpagen/grizzle/LiveSource/"
  * live read of the process's layers of the installation registers on, which holds its fan-out's listening session and
  * its candidacy for the installation's leader (live/listen.ts).
  */
-export const liveSourceKey = <I>(base: string): Context.Service<I, Subscriptions> =>
-	Context.Service<I, Subscriptions>(`${keyPrefix}${base}`)
+export const liveSourceKey = <I>(base: string): Context.Service<I, LiveRegistry> =>
+	Context.Service<I, LiveRegistry>(`${keyPrefix}${base}`)
 
 /**
  * The live source of the installation over `base` among the services the context holds: a DbLayer of a login that
  * serves a read requires it (types/layer.ts LiveOf), so only a JavaScript caller that leaves it out meets
  * LiveSourceMissing, at stage config.
  */
-export const liveSourceOf = <I>(base: string): Effect.Effect<Subscriptions, OpenError, I> =>
+export const liveSourceOf = <I>(base: string): Effect.Effect<LiveRegistry, OpenError, I> =>
 	Effect.flatMap(Effect.context<I>(), (context) =>
 		context.pipe(
 			Context.getOption(liveSourceKey<I>(base)),

@@ -19,13 +19,16 @@ import type { AnswerFailure, FailureOf, KeyedList, ReadState } from "#compiler/l
 import { defect, type RouteKey } from "#compiler/plan/runtime.ts"
 
 /**
- * A layer's live reads: one registry per DbLayer, explicit state its scope owns and closes (pool/served.ts
- * ServedSessions), which holds the layer's one change source (live/source.ts) and the routing index of every
- * subscription registered on it (live/router.ts).
+ * An installation's live reads in one process: one registry (LiveRegistry), built in LiveSource.layer's scope (pool/live.ts
+ * makeLiveSource), explicit state that scope owns and closes, which holds the installation's one change source
+ * (live/source.ts) and the routing index of every subscription registered on it (live/router.ts). Each DbLayer of the
+ * installation takes its own registrations from it in its own scope (LiveRegistry `layer`, pool/served.ts
+ * ServedSessions), so a DbLayer's release ends every live read registered through it, `unavailable`, `layerReleased`,
+ * and the LiveSource layer's release ends every one; a read registered after either release ends at once, as it would.
  *
- * The source is opened when the first read registers, in a scope of the layer's own, so it outlives every subscription
- * and closes with the layer; once it is lost, every subscription on it ends, and the next read to register opens
- * another. A source that does not open ends the read that waited for it, and the next opens another.
+ * The source is opened when the first read registers, in a scope of the registry's own, so it outlives every
+ * subscription and closes with the registry; once it is lost, every subscription on it ends, and the next read to
+ * register opens another. A source that does not open ends the read that waited for it, and the next opens another.
  *
  * A subscription is registered before its first read begins, so every change its first read's snapshot misses is
  * routed to it: its state is `clean`, `waiting` once its consumer waits for it to leave `clean`, `marked` once a change
@@ -130,21 +133,27 @@ const settled = (
 	})
 
 /**
- * One opening of the layer's change source and what it routes to: `opening` until its source succeeds, `open` while
- * keys reach its index, and `lost` with the error that ended it, after which it routes nothing again. Its subscriptions
- * are its members, each under its keys in its index; `opened` is done once it leaves `opening`, and `ended` once it is
- * lost, which closes the scope its source runs in.
+ * One opening of the installation's change source and what it routes to: opening until `opened` is done, open while
+ * `opened` succeeded and `ended` is not done, keys reaching its index, and lost once `ended` is done, with the error that
+ * lost it, after which it routes nothing again; `opened` fails with that error where it is lost while opening. Its
+ * lifecycle is these two Deferreds alone, so no other field restates it. Its subscriptions are its members, each under
+ * its keys in its index; `ended` closes the scope its source runs in.
  */
 interface Generation {
-	state:
-		| { readonly kind: "opening" }
-		| { readonly kind: "open" }
-		| { readonly kind: "lost"; readonly error: FailureOf<"watch"> }
 	readonly members: Set<Subscription>
 	readonly index: RouteIndex<Subscription>
 	readonly opened: Deferred.Deferred<void, FailureOf<"watch">>
-	readonly ended: Deferred.Deferred<void>
+	readonly ended: Deferred.Deferred<FailureOf<"watch">>
 }
+
+/**
+ * Where the registry stands: no generation yet or since the last was lost (`idle`), one generation it routes to
+ * (`active`), or its scope closed, LiveSource.layer released (`closed`), after which no read registers.
+ */
+type RegistryState =
+	| { readonly kind: "idle" }
+	| { readonly kind: "active"; readonly generation: Generation }
+	| { readonly kind: "closed" }
 
 /** A server's report as a read's error states it: its message, and its hint where it gives one. */
 const reported = (error: ServerError): string =>
@@ -168,20 +177,24 @@ const sourceMessage = (reason: SourceRefusal | SourceLoss): string =>
 const sourceError = (reason: SourceRefusal | SourceLoss): FailureOf<"watch"> =>
 	sourceCallError(reason, sourceMessage(reason))
 
-/** The error a source's scope closing ends its reads with: the layer was released. */
+/** The error the registry's scope closing ends its reads with: the LiveSource layer was released. */
 const sourceClosed = (): FailureOf<"watch"> =>
-	watchEnded("SourceClosed", "the DbLayer the live read was registered on has been released")
+	watchEnded(
+		"SourceClosed",
+		"the LiveSource layer the live read was registered on has been released"
+	)
+
+/** The error a DbLayer's release ends the live reads registered through it with. */
+const layerReleased = (): FailureOf<"watch"> =>
+	watchEnded("LayerReleased", "the DbLayer the live read's Db was opened under has been released")
 
 /** The error a read's token's expiry ends it with. */
 const tokenExpired = (): FailureOf<"watch"> =>
 	watchEnded("TokenExpired", "the token the Db was opened with expired")
 
-/** The generation open: a subscription waiting for it registers. */
+/** The generation open, unless it was lost while it opened: a subscription waiting for it registers. */
 const openGeneration = (generation: Generation): void => {
-	if (generation.state.kind === "opening") {
-		generation.state = { kind: "open" }
-		Deferred.doneUnsafe(generation.opened, Effect.void)
-	}
+	Deferred.doneUnsafe(generation.opened, Effect.void)
 }
 
 /**
@@ -189,15 +202,14 @@ const openGeneration = (generation: Generation): void => {
  * and its source's scope closes.
  */
 const loseGeneration = (generation: Generation, error: FailureOf<"watch">): void => {
-	if (generation.state.kind === "lost") {
+	if (Deferred.isDoneUnsafe(generation.ended)) {
 		return
 	}
-	generation.state = { kind: "lost", error }
+	Deferred.doneUnsafe(generation.ended, Effect.succeed(error))
 	Deferred.doneUnsafe(generation.opened, Effect.fail(error))
 	for (const member of generation.members) {
 		endSubscription(member, error)
 	}
-	Deferred.doneUnsafe(generation.ended, Effect.void)
 }
 
 /**
@@ -244,11 +256,20 @@ export interface Live<E> {
 	readonly state: Effect.Effect<Standing>
 }
 
-/** The layer's registry: what a live read registers on, for as long as the scope it registers in. */
+/** A DbLayer's registrations: what a live read registers on, for as long as the scope it registers in. */
 export interface Subscriptions {
 	readonly register: <Row extends object, E>(
 		request: LiveRequest<Row, E>
 	) => Effect.Effect<Live<E>, never, Scope.Scope>
+}
+
+/**
+ * The installation's live source as a process holds it (pool/live.ts LiveSource.layer): each DbLayer of the
+ * installation takes its registrations from it in its own scope (`layer`), whose close ends every live read
+ * registered through them.
+ */
+export interface LiveRegistry {
+	readonly layer: Effect.Effect<Subscriptions, never, Scope.Scope>
 }
 
 /**
@@ -504,17 +525,29 @@ const endedLive = <Row extends object, E>(
 	return liveOf(Stream.make(answer.error(error)), engine, subscription)
 }
 
+/** The registry of no installation's live source: every DbLayer's registrations are unsourced. */
+export const unsourcedRegistry: LiveRegistry = { layer: Effect.succeed(unsourced) }
+
 /**
- * The registry of a layer whose change source is `source`, built in the layer's scope, under the layer's own services
- * (services.ts ownServices), which each generation's source runs under.
+ * The registry of an installation whose change source is `source`, built in LiveSource.layer's scope, under that
+ * layer's own services (services.ts ownServices), which each generation's source runs under.
  */
 export const makeSubscriptions = (
 	source: ChangeSource
-): Effect.Effect<Subscriptions, never, Scope.Scope> =>
+): Effect.Effect<LiveRegistry, never, Scope.Scope> =>
 	Effect.gen(function* () {
-		const layer = yield* Effect.scope
+		const scope = yield* Effect.scope
 		const services = yield* ownServices()
-		const registry: { current: Generation | undefined } = { current: undefined }
+		const registry: { state: RegistryState } = { state: { kind: "idle" } }
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => {
+				const standing = registry.state
+				registry.state = { kind: "closed" }
+				if (standing.kind === "active") {
+					loseGeneration(standing.generation, sourceClosed())
+				}
+			})
+		)
 
 		const sinkOf = (generation: Generation): ChangeSink => ({
 			touched: (key) => {
@@ -527,8 +560,8 @@ export const makeSubscriptions = (
 
 		/**
 		 * The generation's source opened in a scope of its own, which closes once the generation is lost, its source's
-		 * refusal or a loss while it opens losing it; the scope of the fiber that runs it is the layer's, whose end
-		 * interrupts it and loses it. It runs under the layer's own services, in place of the context of the read whose
+		 * refusal or a loss while it opens losing it; the scope of the fiber that runs it is the registry's, whose end
+		 * interrupts it and loses it. It runs under the registry's own services, in place of the context of the read whose
 		 * registering started it, so the source every later read shares is traced under no read's trace and holds none of
 		 * its services.
 		 */
@@ -544,63 +577,87 @@ export const makeSubscriptions = (
 							Effect.sync(() => {
 								openGeneration(generation)
 							}),
-							() => Deferred.await(generation.ended)
+							() => generation.ended.pipe(Deferred.await, Effect.asVoid)
 						)
 				}),
-				Effect.raceFirst(Deferred.await(generation.ended)),
+				Effect.raceFirst(generation.ended.pipe(Deferred.await, Effect.asVoid)),
 				Effect.scoped,
 				Effect.ensuring(
 					Effect.sync(() => {
 						loseGeneration(generation, sourceClosed())
-						if (registry.current === generation) {
-							registry.current = undefined
+						const standing = registry.state
+						if (standing.kind === "active" && standing.generation === generation) {
+							registry.state = { kind: "idle" }
 						}
 					})
 				)
 			)
 
-		/** The generation subscriptions register on: the current one, or a new one, its source opening. */
-		const generationNow: Effect.Effect<Generation> = Effect.suspend(() => {
-			const current = registry.current
-			if (current !== undefined && current.state.kind !== "lost") {
-				return Effect.succeed(current)
+		/**
+		 * The generation subscriptions register on: the active one while it is not lost, or a new one, its source
+		 * opening; once the registry is closed, its release's error (sourceClosed).
+		 */
+		const generationNow: Effect.Effect<Generation, FailureOf<"watch">> = Effect.suspend(() => {
+			const standing = registry.state
+			switch (standing.kind) {
+				case "closed":
+					return Effect.fail(sourceClosed())
+				case "active":
+					if (!Deferred.isDoneUnsafe(standing.generation.ended)) {
+						return Effect.succeed(standing.generation)
+					}
+					break
+				case "idle":
+					break
 			}
 			const generation: Generation = {
-				state: { kind: "opening" },
 				members: new Set(),
 				index: new Map(),
 				opened: Deferred.makeUnsafe(),
 				ended: Deferred.makeUnsafe()
 			}
-			registry.current = generation
+			registry.state = { kind: "active", generation }
 			return run(generation).pipe(
 				Effect.updateContext((_: Context.Context<never>): Context.Context<never> => services),
-				Effect.forkIn(layer),
+				Effect.forkIn(scope),
 				Effect.as(generation)
 			)
 		})
 
+		/**
+		 * A read registered through a DbLayer's registrations, which hold it among the layer's own (`held`) until it
+		 * retires, so the layer's release (`released`) ends it: on the generation it waits for, ended at once where that
+		 * generation was lost or the registry or the layer was released.
+		 */
 		const register = <Row extends object, E>(
+			held: Set<Subscription>,
+			released: Deferred.Deferred<void>,
 			request: LiveRequest<Row, E>
 		): Effect.Effect<Live<E>, never, Scope.Scope> =>
 			Effect.gen(function* () {
 				const { answer } = request
-				const generation = yield* generationNow
-				const opened = yield* generation.opened.pipe(Deferred.await, Effect.result)
-				const standing = generation.state
-				if (Result.isFailure(opened) || standing.kind !== "open") {
-					const error = Result.isFailure(opened)
-						? opened.failure
-						: standing.kind === "lost"
-							? standing.error
-							: sourceClosed()
-					return endedLive(answer, error)
+				const opened = yield* generationNow.pipe(
+					Effect.tap((generation) => Deferred.await(generation.opened)),
+					Effect.result
+				)
+				if (Result.isFailure(opened)) {
+					return endedLive(answer, opened.failure)
+				}
+				const generation = opened.success
+				if (Deferred.isDoneUnsafe(generation.ended)) {
+					const lost = yield* Deferred.await(generation.ended)
+					return endedLive(answer, lost)
+				}
+				if (Deferred.isDoneUnsafe(released)) {
+					return endedLive(answer, layerReleased())
 				}
 				const subscription: Subscription = { state: cleanState }
 				const retire = (): void => {
+					held.delete(subscription)
 					generation.members.delete(subscription)
 					removeRoutes(generation.index, subscription, request.keys)
 				}
+				held.add(subscription)
 				generation.members.add(subscription)
 				addRoutes(generation.index, subscription, request.keys)
 				yield* Effect.addFinalizer(() => Effect.sync(retire))
@@ -640,5 +697,20 @@ export const makeSubscriptions = (
 				return liveOf(initial, engine, subscription)
 			})
 
-		return { register }
+		return {
+			layer: Effect.gen(function* () {
+				const held = new Set<Subscription>()
+				const released = Deferred.makeUnsafe<void>()
+				yield* Effect.addFinalizer(() =>
+					Effect.sync(() => {
+						Deferred.doneUnsafe(released, Effect.void)
+						const error = layerReleased()
+						for (const subscription of held) {
+							endSubscription(subscription, error)
+						}
+					})
+				)
+				return { register: (request) => register(held, released, request) }
+			})
+		}
 	})

@@ -11,7 +11,11 @@ import { OpenError } from "#adapter/errors/execution.ts"
 import type { SettingFault } from "#adapter/errors/failures.ts"
 import { liveSourceKey } from "#adapter/live/layer.ts"
 import { fanoutSource } from "#adapter/live/listen.ts"
-import { makeSubscriptions, type Subscriptions, unsourced } from "#adapter/live/subscriptions.ts"
+import {
+	type LiveRegistry,
+	makeSubscriptions,
+	unsourcedRegistry
+} from "#adapter/live/subscriptions.ts"
 import {
 	configLayer,
 	loginConnection,
@@ -76,16 +80,16 @@ const parseLiveConfig = <L extends AnyLogin>(
  * live source's stem under the config's role space and its slot the stem's in the config's database (core/identity.ts
  * liveSlotOf), the fan-out's source over it with the candidacy each
  * process runs, and the registry over the source; over a login that serves none, the registry that holds no source
- * (live/subscriptions.ts unsourced), which connects nothing and never reads the credential, so a generic program may
+ * (live/subscriptions.ts unsourcedRegistry), which connects nothing and never reads the credential, so a generic program may
  * provide it where no layer needs it.
  */
 const makeLiveSource = (
 	parsed: ParsedLive
-): Effect.Effect<Subscriptions, OpenError, Scope.Scope> => {
+): Effect.Effect<LiveRegistry, OpenError, Scope.Scope> => {
 	const source = parsed.source
 	switch (source.kind) {
 		case "none":
-			return Effect.succeed(unsourced)
+			return Effect.succeed(unsourcedRegistry)
 		case "source":
 			return Effect.gen(function* () {
 				const decoder = yield* connectionRole(parsed, liveConfig, source.stem).pipe(

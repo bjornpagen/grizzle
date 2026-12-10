@@ -99,7 +99,7 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 								return leading(leadership, candidacy, forking.scope)
 							})
 					}
-					const registry = yield* makeSubscriptions(source)
+					const registry = yield* Effect.flatMap(makeSubscriptions(source), (live) => live.layer)
 					for (const [round, end] of ends.entries()) {
 						/**
 						 * The round's scope: closed once its candidacy has met its end, which awaits the fiber the
@@ -195,7 +195,7 @@ export const theLiveLeadershipAReleasedLayerEndsEveryReadRegisteredOnItLayerRele
 							})
 					}
 					const registry = yield* Effect.provideService(
-						makeSubscriptions(source),
+						makeSubscriptions(source).pipe(Effect.flatMap((live) => live.layer)),
 						Scope.Scope,
 						layer
 					)

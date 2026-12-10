@@ -137,7 +137,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					notes.note(c.member)
 					notes.note(c.fault.kind)
 					const prologue = prologueOf(loaded.prologue, loadedApp.installed, "", loaded.fingerprint)
-					const registry = yield* makeSubscriptions(silent)
+					const registry = yield* Effect.flatMap(makeSubscriptions(silent), (live) => live.layer)
 					const registrations: Array<number> = []
 					const subscriptions: Subscriptions = {
 						register: (request) =>

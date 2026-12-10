@@ -68,7 +68,7 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 									opened.sink = sink
 								})
 						}
-						const registry = yield* makeSubscriptions(source)
+						const registry = yield* Effect.flatMap(makeSubscriptions(source), (live) => live.layer)
 						const stored = yield* Ref.make<Row>({ id: 1, v: 0 })
 						const read = stored.pipe(
 							Ref.get,

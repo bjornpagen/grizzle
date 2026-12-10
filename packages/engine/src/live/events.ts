@@ -84,7 +84,8 @@ export type StaleCause = (typeof staleCauses)[number]
  * - `tooManyConnections`: every connection slot the server or the role allows is taken, 53300 too_many_connections;
  * - `providerUnavailable`: the connection's credential Effect could not have its credential now, its provider
  *   unavailable (CredentialUnavailable): nothing was sent, and the same call may pass once the provider answers;
- * - `layerReleased`: the DbLayer the Db was opened under, or the live read registered on, was released;
+ * - `layerReleased`: the DbLayer the Db was opened under, a live read's among them, or the LiveSource layer a live
+ *   read registered on, was released;
  * - `verifierUnavailable`: the layer's verify could not judge the call's token now (VerifierUnavailable), its
  *   verifier's service down or unreachable: no token was refused, and the same call may pass once it answers;
  * - `sessionLost`: a session the installation's live source holds was lost with no report of the server's: its

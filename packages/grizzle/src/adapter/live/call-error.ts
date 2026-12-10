@@ -282,7 +282,7 @@ type LeaderTag = Exclude<
  * What ends a live read's subscription besides its source (live/subscriptions.ts): its layer's release, a layer whose
  * login's served file holds no live source, and its token's expiry.
  */
-export type WatchEnd = "SourceClosed" | "Unsourced" | "TokenExpired"
+export type WatchEnd = "SourceClosed" | "LayerReleased" | "Unsourced" | "TokenExpired"
 
 /**
  * The causes a live source meets at its listener and at its leader alike, each read once, here, by both, since the
@@ -335,6 +335,7 @@ const leaderReading = {
  */
 const watchEndReading = {
 	SourceClosed: { kind: "unavailable", cause: "layerReleased" },
+	LayerReleased: { kind: "unavailable", cause: "layerReleased" },
 	Unsourced: "failed",
 	TokenExpired: "tokenExpired"
 } as const satisfies Reading<WatchEnd, "watch">

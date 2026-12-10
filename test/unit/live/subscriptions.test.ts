@@ -33,7 +33,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Clock, Duration, Effect, Fiber, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Exit, Fiber, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import type { ChangeSink, ChangeSource } from "#adapter/live/source.ts"
 import { makeSubscriptions } from "#adapter/live/subscriptions.ts"
@@ -53,6 +53,8 @@ import {
 	matches,
 	reachGen,
 	readOf,
+	type Releasing,
+	releases,
 	type Row,
 	rowGen,
 	rowsOf,
@@ -118,7 +120,10 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 										opened.sink = sink
 									})
 							}
-							const registry = yield* makeSubscriptions(source)
+							const registry = yield* Effect.flatMap(
+								makeSubscriptions(source),
+								(live) => live.layer
+							)
 							const subscriptions = yield* Effect.forEach(reaches, (reach) =>
 								Effect.gen(function* () {
 									const read = Stream.suspend(() =>
@@ -299,7 +304,10 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 												opened.sink = sink
 											})
 									}
-									const registry = yield* makeSubscriptions(source)
+									const registry = yield* Effect.flatMap(
+										makeSubscriptions(source),
+										(live) => live.layer
+									)
 									yield* clock.setTime(0)
 									const live = yield* registry.register({
 										read: Stream.suspend(() =>
@@ -357,9 +365,9 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
-					original: '\t\t\t\tif (Result.isFailure(opened) || standing.kind !== "open") {',
-					replacement: '\t\t\t\tif (Result.isFailure(opened) || standing.kind === "open") {',
-					why: "Operator mutant (comparison) at packages/grizzle/src/adapter/live/subscriptions.ts:340 in register: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					original: "\t\t\t\tif (Result.isFailure(opened)) {\n",
+					replacement: "\t\t\t\tif (!Result.isFailure(opened)) {\n",
+					why: "A registration whose generation opened ends at once with the error of no failure, and one whose generation failed registers on it; the property fails."
 				}
 			]
 		}
@@ -397,7 +405,10 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 												opened.sink = sink
 											})
 									}
-									const registry = yield* makeSubscriptions(source)
+									const registry = yield* Effect.flatMap(
+										makeSubscriptions(source),
+										(live) => live.layer
+									)
 									yield* clock.setTime(0)
 									const runs = { count: 0, failing: false }
 									const reach = { kind: "whole" } as const
@@ -503,3 +514,110 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 			]
 		}
 	)
+
+/**
+ * A DbLayer's release ends every live read registered through it, its clean ones among them, with `unavailable`,
+ * `layerReleased`, and leaves another DbLayer's read of the same registry registered; the LiveSource layer's release
+ * ends both; a read registered through a released DbLayer, or once the registry is released, ends at once with it,
+ * never waiting.
+ */
+export const theLiveRegistryALayersReleaseEndsTheLiveReadsRegisteredThroughIt = property.exhaust(
+	finite((s) => ({ released: s.draw(element(releases)), after: s.draw(boolean) })),
+	{
+		box: "a DbLayer's release or the LiveSource layer's, with a read registered after it or none",
+		needs: {},
+		situations: [
+			"a DbLayer released",
+			"the LiveSource layer released",
+			"a read registered after the release"
+		] satisfies ReadonlyArray<Reached<Releasing>>,
+		check:
+			(_, c: Case<Releasing>) =>
+			({ released, after }) =>
+				Effect.gen(function* () {
+					const opened: { sink: ChangeSink | undefined } = { sink: undefined }
+					const source: ChangeSource = {
+						open: (sink) =>
+							Effect.sync(() => {
+								opened.sink = sink
+							})
+					}
+					const reach = { kind: "whole" } as const
+					const request = {
+						read: Stream.fromIterable<ListEvent<Row>>([
+							{ _tag: "reset", key: ["id"] },
+							{ _tag: "ready" }
+						]),
+						answer,
+						keys: keysOf(reach),
+						expiry: { kind: "never" }
+					} as const
+					const registryScope = yield* Scope.make()
+					const layerA = yield* Scope.make()
+					const layerB = yield* Scope.make()
+					const registry = yield* Scope.provide(registryScope)(makeSubscriptions(source))
+					const throughA = yield* Scope.provide(layerA)(registry.layer)
+					const throughB = yield* Scope.provide(layerB)(registry.layer)
+					const readA = yield* throughA.register(request)
+					const readB = yield* throughB.register(request)
+					yield* Stream.runCollect(readA.initial)
+					yield* Stream.runCollect(readB.initial)
+					const endsA = yield* readA.changes.pipe(Stream.runCollect, Effect.forkChild)
+					if (released === "a DbLayer") {
+						c.note("a DbLayer released")
+						yield* Scope.close(layerA, Exit.void)
+					} else {
+						c.note("the LiveSource layer released")
+						yield* Scope.close(registryScope, Exit.void)
+					}
+					const endedA = yield* Fiber.join(endsA)
+					const toldA = Arr.map(Arr.fromIterable(endedA), tagOf)
+					assert.deepEqual(
+						toldA,
+						["error unavailable", "end"],
+						"the released read ends, then nothing"
+					)
+					const standingA = yield* readA.state
+					assert.equal(standingA, "ended", "the released read stands ended")
+					const standingB = yield* readB.state
+					assert.equal(
+						standingB,
+						released === "a DbLayer" ? "clean" : "ended",
+						"another DbLayer's read stands until the registry itself is released"
+					)
+					if (after) {
+						c.note("a read registered after the release")
+						const late = yield* throughA.register(request)
+						const lateEvents = yield* Stream.runCollect(late.initial)
+						const told = Arr.map(Arr.fromIterable(lateEvents), tagOf)
+						assert.deepEqual(
+							told,
+							["error unavailable"],
+							"a read registered after the release ends at once"
+						)
+					}
+					yield* Scope.close(layerB, Exit.void)
+					yield* Scope.close(registryScope, Exit.void)
+				}).pipe(Effect.scoped),
+		oracle: {
+			kind: "specification",
+			name: "a released layer's reads end layerReleased, no read waits on it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/live/subscriptions.ts",
+				original:
+					"\t\t\t\t\t\tfor (const subscription of held) {\n\t\t\t\t\t\t\tendSubscription(subscription, error)\n\t\t\t\t\t\t}\n",
+				replacement: "",
+				why: "A DbLayer's release ends none of its clean live reads, which stay registered on the LiveSource layer's registry, as before; the release property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/subscriptions.ts",
+				original: '\t\t\t\tcase "closed":\n\t\t\t\t\treturn Effect.fail(sourceClosed())\n',
+				replacement: '\t\t\t\tcase "closed":\n',
+				why: "A read registered once the registry is released is read as one on an active generation, which a closed registry holds none of; the release property fails."
+			}
+		]
+	}
+)

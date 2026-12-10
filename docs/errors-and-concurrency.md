@@ -403,7 +403,8 @@ fails with its `CallError`, by its `_tag`:
   - `tooManyConnections`: 53300, the server's or the role's connection limit;
   - `providerUnavailable`: your `password` or `bearer` Effect's provider could not answer now (`CredentialUnavailable`),
     so nothing was sent;
-  - `layerReleased`: the `DbLayer` the Db was opened under, or a live read registered on, was released;
+  - `layerReleased`: the `DbLayer` the Db was opened under, a live read's among them, or the `LiveSource` layer a live
+    read registered on, was released: releasing a `DbLayer` ends every live read of its Dbs;
   - `verifierUnavailable`: the layer's `verify` could not judge the call's token now (`VerifierUnavailable`), its
     verifier's service down or unreachable: no token was refused, and the same call may pass once it answers;
   - `sessionLost`: a session of a live read's source, its listener's or its leader's, was lost with no report of the

@@ -383,20 +383,21 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 })
 
 /**
- * The registry the layer's routed reads' watches register on: its installation's live source's, which the layer
- * requires where its login serves a read (types/layer.ts LiveOf) and finds by its base (live/layer.ts
- * liveSourceOf). A login whose served file holds no live source has no watched read (served/forms.ts ServedLive
+ * The registrations the layer's routed reads' watches register through: the layer's own, taken in its scope from its
+ * installation's live source (live/subscriptions.ts LiveRegistry `layer`), so the layer's release ends every live read
+ * registered through it, which the layer requires where its login serves a read (types/layer.ts LiveOf) and finds by
+ * its base (live/layer.ts liveSourceOf). A login whose served file holds no live source has no watched read (served/forms.ts ServedLive
  * `none`: no read, or reads called once alone), so its layer holds the registry of no source (live/subscriptions.ts
  * unsourced), which none of its calls reaches.
  */
 const liveSubscriptions = <L>(
 	login: LoadedLogin
-): Effect.Effect<Subscriptions, OpenError, LiveOf<L>> => {
+): Effect.Effect<Subscriptions, OpenError, LiveOf<L> | Scope.Scope> => {
 	switch (login.live.kind) {
 		case "none":
 			return Effect.succeed(unsourced)
 		case "source":
-			return liveSourceOf<LiveOf<L>>(login.base)
+			return Effect.flatMap(liveSourceOf<LiveOf<L>>(login.base), (registry) => registry.layer)
 	}
 }
 

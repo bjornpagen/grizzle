@@ -146,6 +146,15 @@ export type Ending =
 	| "an end through the stream"
 	| "an end through a turn"
 
+/** What the release property releases: a DbLayer of the two that registered, or the LiveSource layer of both. */
+export const releases = ["a DbLayer", "the LiveSource layer"] as const
+
+/** The features a release case shows: what it released, and whether a read registered after the release. */
+export type Releasing =
+	| "a DbLayer released"
+	| "the LiveSource layer released"
+	| "a read registered after the release"
+
 /** The instant the ending property's token expires, in the test clock's milliseconds. */
 export const expiresAt = 10
 
