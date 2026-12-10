@@ -99,6 +99,7 @@ import { ownerSession, Substrate, type SubstrateShape } from "#test/support/subs
 import { regex } from "arkregex"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import type { Uuid } from "#compiler/public/fields.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
 /** The migration identity's connection to the substrate's database.
  *
@@ -299,7 +300,7 @@ export const migrationRefusedLaws = (failure: MigrateError): ReadonlyArray<strin
 		? reason.laws
 		: reason.failure._tag === "ServerError" &&
 			  reason.failure.sqlstate === sqlstates.integrityConstraintViolation
-			? Option.toArray(Option.fromUndefinedOr(reason.failure.constraint))
+			? Option.toArray(Option.fromUndefinedOr(fieldText(reason.failure.constraint)))
 			: []
 }
 

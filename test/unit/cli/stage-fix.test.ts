@@ -32,7 +32,7 @@ import {
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { stackDepthRequired } from "#adapter/admission/expectation.ts"
-import { ConnectionLost, ServerError } from "#adapter/errors/failures.ts"
+import { ConnectionLost, ServerError, unsaid } from "#adapter/errors/failures.ts"
 import {
 	BlockSizeMismatched,
 	DecoderUnreplicated,
@@ -252,13 +252,13 @@ type SharedRefusal = { readonly found: Shared; readonly names: string } & (
 const refused = new ServerError({
 	sqlstate: sqlstates.insufficientPrivilege,
 	message: "permission denied",
-	constraint: undefined,
-	schema: undefined,
-	table: undefined,
-	column: undefined,
-	dataType: undefined,
-	detail: undefined,
-	hint: undefined
+	constraint: unsaid,
+	schema: unsaid,
+	table: unsaid,
+	column: unsaid,
+	dataType: unsaid,
+	detail: unsaid,
+	hint: unsaid
 })
 
 /** The server's refusal of a statement with `sqlstate` and `detail`. */
@@ -266,13 +266,13 @@ const serverError = (sqlstate: Sqlstate, detail: string | undefined) =>
 	new ServerError({
 		sqlstate,
 		message: "refused",
-		constraint: undefined,
-		schema: undefined,
-		table: undefined,
-		column: undefined,
-		dataType: undefined,
-		detail,
-		hint: undefined
+		constraint: unsaid,
+		schema: unsaid,
+		table: unsaid,
+		column: unsaid,
+		dataType: unsaid,
+		detail: detail === undefined ? unsaid : { _tag: "Said", text: detail },
+		hint: unsaid
 	})
 
 /** A connection the transport lost under a query. */

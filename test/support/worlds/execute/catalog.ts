@@ -57,6 +57,7 @@ import {
 	wireSession
 } from "#test/support/pg.ts"
 import { ownedInput } from "#test/support/policy.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
 import { type Built, buildInstall, domainOf } from "#test/support/worlds/execute/build.ts"
@@ -156,7 +157,7 @@ const refusedIdentities = (
 	const laws = reason._tag === "StatementFailed" ? reason.laws : []
 	return Arr.isReadonlyArrayNonEmpty(laws)
 		? laws
-		: Option.toArray(Option.fromUndefinedOr(server.constraint))
+		: Option.toArray(Option.fromUndefinedOr(fieldText(server.constraint)))
 }
 
 /** The folder a run stopped in when one of its files failed: a statement, its ledger record or its COMMIT. */

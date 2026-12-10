@@ -54,8 +54,8 @@ export const aMigrationThatChangesADomainAnotherClientsTemporaryTableHoldsIsRefu
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: '\tArr.some(Str.split("\\n")(failure.detail), namesTemporary)\n',
-				replacement: '\tArr.some(Str.split("\\n")(failure.detail), () => false)\n',
+				original: '\tArr.some(Str.split("\\n")(failure.detail.text), namesTemporary)\n',
+				replacement: '\tArr.some(Str.split("\\n")(failure.detail.text), () => false)\n',
 				why: "A drop another client's temporary table refuses is reported as drift, pointing the operator at grizzle drift, which finds nothing, where the cause is a live session."
 			}
 		]

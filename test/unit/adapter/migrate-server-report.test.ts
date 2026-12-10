@@ -16,7 +16,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { ConnectionLost, ServerError, StartupRefused } from "#adapter/errors/failures.ts"
+import { ConnectionLost, ServerError, StartupRefused, unsaid } from "#adapter/errors/failures.ts"
 import {
 	ConnectRefused,
 	DriftUnchecked,
@@ -48,13 +48,13 @@ type Holder =
 const report = new ServerError({
 	sqlstate: sqlstates.insufficientPrivilege,
 	message: "permission denied for table __grizzle_ledger",
-	constraint: undefined,
-	schema: undefined,
-	table: undefined,
-	column: undefined,
-	dataType: undefined,
-	detail: "the role holds no SELECT on the ledger",
-	hint: "grant it, or connect as the schema's owner"
+	constraint: unsaid,
+	schema: unsaid,
+	table: unsaid,
+	column: unsaid,
+	dataType: unsaid,
+	detail: { _tag: "Said", text: "the role holds no SELECT on the ledger" },
+	hint: { _tag: "Said", text: "grant it, or connect as the schema's owner" }
 })
 
 /** The server ended the session with the report: a FATAL it closes the connection after. */

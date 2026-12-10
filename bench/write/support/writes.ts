@@ -75,6 +75,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { ConnectionLost, type ServerError, type TransientReason } from "#adapter/errors/failures.ts"
 import type { RoleWrites } from "#compiler/types/schema/world.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
 import { type fullWorld, writingWorld } from "#test/support/worlds.ts"
 
@@ -672,9 +673,9 @@ const observedSession = <S extends Session>(
 						failure: {
 							statement: attributed.label,
 							sqlstate: answer.error.sqlstate,
-							constraint: constraintOf(answer.error.constraint),
+							constraint: constraintOf(fieldText(answer.error.constraint)),
 							message: answer.error.message,
-							detail: Option.fromUndefinedOr(answer.error.detail)
+							detail: Option.fromUndefinedOr(fieldText(answer.error.detail))
 						}
 					}
 				: {

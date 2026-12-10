@@ -1,6 +1,6 @@
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import * as Arr from "effect/Array"
-import type { ServerError } from "#adapter/errors/failures.ts"
+import type { ReportedName, ReportedText, ServerError } from "#adapter/errors/failures.ts"
 import {
 	type DomainLaws,
 	type KeyLaws,
@@ -49,8 +49,8 @@ import type { DescribedLaw, ServedParamDomain } from "#compiler/plan/serve.ts"
 
 /**
  * The ErrorResponse fields a violation is classified by: the identity fields PostgreSQL reports and grizzle controls
- * (errors/failures.ts ServerError, whose message the classifier never reads), each undefined when the server did not
- * report it. `detail` is read only from a write statement's refusal.
+ * (errors/failures.ts ServerError, whose message the classifier never reads), each unnamed or unsaid when the server
+ * did not report it. `detail` is read only from a write statement's refusal.
  */
 type ViolationFields = Pick<
 	ServerError,
@@ -157,15 +157,15 @@ export type Violation =
 /**
  * What a violation that only a defect of grizzle's raises broke: a roster domain's CHECK, by the domain and its roster,
  * which refuses a value grizzle wrote, since grizzle writes only live handles; or a column's NOT NULL (23502), by the
- * table and column the server reports, each undefined where it reports none, since grizzle writes no NULL and every
+ * table and column the server reports, each unnamed where it reports none, since grizzle writes no NULL and every
  * generated field's term has a value at every row, its typing proving every node of it holds one.
  */
 export type GrizzleBreak =
 	| { readonly kind: "roster"; readonly domain: DomainName; readonly roster: RosterDomain }
 	| {
 			readonly kind: "notNull"
-			readonly table: string | undefined
-			readonly column: string | undefined
+			readonly table: ReportedName<string>
+			readonly column: ReportedName<string>
 	  }
 
 /**
@@ -222,9 +222,13 @@ export const grizzleBreakText = (broken: GrizzleBreak, at: string): string => {
 			return `grizzle writes only live handles, and ${carrier === "code" ? "the code" : "the bits"} domain ${broken.domain} of roster ${codec.roster} admits ${admits}, yet ${at} raised 23514 on it`
 		}
 		case "notNull":
-			return `grizzle writes no NULL and every generated field's term has a value at every row, yet ${at} raised 23502 on column ${broken.column ?? "(none reported)"} of table ${broken.table ?? "(none reported)"}`
+			return `grizzle writes no NULL and every generated field's term has a value at every row, yet ${at} raised 23502 on column ${reportedText(broken.column)} of table ${reportedText(broken.table)}`
 	}
 }
+
+/** A name a violation reports, as a sentence states it: the name, or that the server reported none. */
+const reportedText = (name: ReportedName<string>): string =>
+	name._tag === "Named" ? name.name : "(none reported)"
 
 /** The write statement that raised a law it refused under its identity (write/refusal.ts). */
 const byStatement: RefusingObject = Object.freeze({ kind: "statement" })
@@ -257,10 +261,10 @@ const refusalRejection = (
  * DETAIL that names no reason a write statement raises, or a relation no write of the role raises it at, or none.
  */
 const concurrentChange = (
-	detail: string | undefined,
+	detail: ReportedText,
 	names: Pick<ReportedNames, "stored" | "guarded">
 ): Violation | undefined => {
-	const read = detail === undefined ? undefined : readChangeDetail(detail)
+	const read = detail._tag === "Said" ? readChangeDetail(detail.text) : undefined
 	if (read === undefined) {
 		return undefined
 	}
@@ -474,9 +478,12 @@ export const domainRefusal =
 		if (cast !== undefined) {
 			return cast
 		}
-		const constraint = failure.constraint
-		const native = constraint === undefined ? undefined : laws.domainLaws(constraint, owner.name)
-		if (constraint === undefined || native === undefined) {
+		if (failure.constraint._tag === "Unnamed") {
+			return undefined
+		}
+		const constraint = failure.constraint.name
+		const native = laws.domainLaws(constraint, owner.name)
+		if (native === undefined) {
 			return undefined
 		}
 		const by = nativeObject(constraint, owner)
@@ -515,7 +522,7 @@ export const violationClassifier =
 		}
 		if (failure.sqlstate === sqlstates.grizzleOutsideWorld) {
 			const entry =
-				failure.constraint === undefined ? undefined : names.entries.get(failure.constraint)
+				failure.constraint._tag === "Named" ? names.entries.get(failure.constraint.name) : undefined
 			return entry === undefined ? undefined : { kind: "outside", relation: entry }
 		}
 		if (sqlstateClass(failure.sqlstate) !== sqlstateClass(sqlstates.integrityConstraintViolation)) {
@@ -538,21 +545,21 @@ export const violationClassifier =
 				return cast
 			}
 		}
-		const constraint = failure.constraint
-		if (constraint === undefined) {
+		if (failure.constraint._tag === "Unnamed") {
 			return undefined
 		}
-		if (failure.schema !== undefined && !laws.schemas.has(failure.schema)) {
+		const constraint = failure.constraint.name
+		if (failure.schema._tag === "Named" && !laws.schemas.has(failure.schema.name)) {
 			return undefined
 		}
 		if (failure.sqlstate === sqlstates.integrityConstraintViolation) {
 			const law = laws.raised.get(constraint)
 			const detail = failure.detail
-			if (law === undefined || detail === undefined) {
+			if (law === undefined || detail._tag === "Unsaid") {
 				return undefined
 			}
 			/** A write statement's refusal, by its DETAIL's tag: no other DETAIL is grizzle's. */
-			const refusal = readLawDetail(detail)
+			const refusal = readLawDetail(detail.text)
 			return refusal.kind === "law" ? refusalRejection(law, refusal, decoder) : undefined
 		}
 		if (owner === undefined) {

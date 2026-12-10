@@ -155,14 +155,14 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 					const reportsLaw =
 						(id: LawId) =>
 						(server: ServerReport): boolean => {
-							if (server.by !== "server" || server.error.constraint === undefined) {
+							if (server.by !== "server" || server.error.constraint._tag === "Unnamed") {
 								return false
 							}
 							const owner = reportedOwner(server.error, new Set([names.schema]))
 							return (
 								owner !== undefined &&
 								Arr.contains(
-									lawsOfConstraint(tightenedLaws, owner, server.error.constraint) ?? [],
+									lawsOfConstraint(tightenedLaws, owner, server.error.constraint.name) ?? [],
 									id
 								)
 							)

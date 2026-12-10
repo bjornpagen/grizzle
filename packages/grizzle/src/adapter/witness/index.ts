@@ -116,14 +116,14 @@ export const servedWitness = (
 	const unmatched = (failure: ServerError): Unmatched | undefined => {
 		if (
 			failure.sqlstate !== sqlstates.foreignKeyViolation ||
-			failure.schema === undefined ||
-			!laws.schemas.has(failure.schema) ||
-			failure.table === undefined ||
-			failure.constraint === undefined
+			failure.schema._tag === "Unnamed" ||
+			!laws.schemas.has(failure.schema.name) ||
+			failure.table._tag === "Unnamed" ||
+			failure.constraint._tag === "Unnamed"
 		) {
 			return undefined
 		}
-		const query = queries.get(`${failure.table}\u0000${failure.constraint}`)
+		const query = queries.get(`${failure.table.name}\u0000${failure.constraint.name}`)
 		if (query === undefined) {
 			return undefined
 		}

@@ -999,7 +999,7 @@ export default defineGate({
 									} else {
 										const f = plan.failure
 										footprint.plans.push(
-											`-- statement ${statement.number}: EXPLAIN failed: ${f._tag === "ServerError" ? `${f.sqlstate}${f.detail === undefined ? "" : ` ${f.detail}`}` : f._tag}`
+											`-- statement ${statement.number}: EXPLAIN failed: ${f._tag === "ServerError" ? `${f.sqlstate}${f.detail._tag === "Said" ? ` ${f.detail.text}` : ""}` : f._tag}`
 										)
 										yield* session.rows("ROLLBACK TO SAVEPOINT grizzle_bench_probe", [])
 									}

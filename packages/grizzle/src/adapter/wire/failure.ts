@@ -1,5 +1,5 @@
 import * as Predicate from "effect/Predicate"
-import { ServerError } from "#adapter/errors/failures.ts"
+import { type ReportedText, ServerError, unsaid } from "#adapter/errors/failures.ts"
 import type { PgDatabaseError } from "#adapter/types/driver.ts"
 import { Sqlstate } from "#compiler/plan/runtime.ts"
 
@@ -11,6 +11,10 @@ export type ServerAnswer =
 	| { readonly _tag: "refused"; readonly error: ServerError }
 	| { readonly _tag: "terminated"; readonly error: ServerError }
 
+/** A field of pg's DatabaseError as the ErrorResponse said it: its text, or unsaid where pg holds none. */
+const saidOf = (field: unknown): ReportedText =>
+	Predicate.isString(field) ? { _tag: "Said", text: field } : unsaid
+
 /** The severities after which the server closes the session. */
 const fatalSeverities: ReadonlySet<string> = new Set(["FATAL", "PANIC"])
 
@@ -21,20 +25,20 @@ const fatalSeverities: ReadonlySet<string> = new Set(["FATAL", "PANIC"])
  * to the operation that ran the statement.
  */
 export const serverFailure = (error: PgDatabaseError): ServerAnswer | undefined => {
-	const code = error.code === undefined ? undefined : Sqlstate.parse(error.code)
+	const code = Predicate.isString(error.code) ? Sqlstate.parse(error.code) : undefined
 	if (code === undefined) {
 		return undefined
 	}
 	const kept = new ServerError({
 		sqlstate: code,
 		message: error.message,
-		constraint: error.constraint,
-		schema: error.schema,
-		table: error.table,
-		column: error.column,
-		dataType: error.dataType,
-		detail: error.detail,
-		hint: error.hint
+		constraint: saidOf(error.constraint),
+		schema: saidOf(error.schema),
+		table: saidOf(error.table),
+		column: saidOf(error.column),
+		dataType: saidOf(error.dataType),
+		detail: saidOf(error.detail),
+		hint: saidOf(error.hint)
 	})
 	return Predicate.isString(error.severity) && fatalSeverities.has(error.severity)
 		? { _tag: "terminated", error: kept }

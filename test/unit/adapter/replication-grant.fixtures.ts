@@ -1,6 +1,6 @@
 /** What replication-grant.test.ts reads: its cases and the failures each answers. */
 
-import { ConnectionLost, DriverFailure, ServerError } from "#adapter/errors/failures.ts"
+import { ConnectionLost, DriverFailure, ServerError, unsaid } from "#adapter/errors/failures.ts"
 import type { ServerReport } from "#adapter/migrate/errors.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 
@@ -11,13 +11,13 @@ const serverError = (sqlstate: Sqlstate): ServerError =>
 	new ServerError({
 		sqlstate,
 		message: `refused with ${sqlstate}`,
-		constraint: undefined,
-		schema: undefined,
-		table: undefined,
-		column: undefined,
-		dataType: undefined,
-		detail: undefined,
-		hint: undefined
+		constraint: unsaid,
+		schema: unsaid,
+		table: unsaid,
+		column: unsaid,
+		dataType: unsaid,
+		detail: unsaid,
+		hint: unsaid
 	})
 
 /** What a case's step answers: the block's refusal, its answer; or a flight's failure, the session's. */

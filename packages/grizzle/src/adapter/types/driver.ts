@@ -236,17 +236,20 @@ export interface PgPool extends AttachedPool {
 	): unknown
 }
 
-/** pg's report of an ErrorResponse: the server's fields grizzle keeps (wire/failure.ts serverFailure). */
+/**
+ * pg's report of an ErrorResponse: the server's fields grizzle keeps (wire/failure.ts serverFailure), each a string
+ * where the server gave it and none where it did not, read as the foreign values they are by that one reader.
+ */
 export interface PgDatabaseError extends Error {
-	readonly code: string | undefined
-	readonly severity: string | undefined
-	readonly detail: string | undefined
-	readonly hint: string | undefined
-	readonly schema: string | undefined
-	readonly table: string | undefined
-	readonly column: string | undefined
-	readonly dataType: string | undefined
-	readonly constraint: string | undefined
+	readonly code: unknown
+	readonly severity: unknown
+	readonly detail: unknown
+	readonly hint: unknown
+	readonly schema: unknown
+	readonly table: unknown
+	readonly column: unknown
+	readonly dataType: unknown
+	readonly constraint: unknown
 }
 
 /** What pg reports at a query's end: its command tag. */

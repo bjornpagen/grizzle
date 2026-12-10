@@ -245,14 +245,17 @@ const refusedLaws = (installation: Installation, e: MigrateError): ReadonlyArray
 		return [slotRewritten]
 	}
 	const server = serverOf(e)
-	const constraint = defined(server.constraint, `the refusal names a constraint: ${e.message}`)
+	if (server.constraint._tag === "Unnamed") {
+		return assert.fail(`the refusal names a constraint: ${e.message}`)
+	}
+	const constraint = server.constraint.name
 	const table = server.table
-	return table === undefined
+	return table._tag === "Unnamed"
 		? [constraint]
 		: Arr.map(
 				lawsOfConstraint(
 					installation.constraintToLaw,
-					{ kind: "table", name: table },
+					{ kind: "table", name: table.name },
 					constraint
 				) ?? [],
 				String

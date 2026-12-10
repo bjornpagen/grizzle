@@ -873,7 +873,7 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 	return (failure) => {
 		if (
 			failure._tag !== "ServerError" ||
-			failure.constraint === undefined ||
+			failure.constraint._tag === "Unnamed" ||
 			sqlstateClass(failure.sqlstate) !== sqlstateClass(sqlstates.integrityConstraintViolation)
 		) {
 			return []
@@ -881,7 +881,7 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 		const owner = reportedOwner(failure, schemas)
 		return owner === undefined
 			? []
-			: (lawsOfConstraint(laws.constraintToLaw, owner, failure.constraint) ?? [])
+			: (lawsOfConstraint(laws.constraintToLaw, owner, failure.constraint.name) ?? [])
 	}
 }
 
@@ -1219,9 +1219,9 @@ const aloneFailed = (
 	const table =
 		failure._tag === "ServerError" &&
 		failure.sqlstate === sqlstates.insufficientPrivilege &&
-		failure.schema !== undefined &&
-		failure.table !== undefined
-			? `${failure.schema}.${failure.table}`
+		failure.schema._tag === "Named" &&
+		failure.table._tag === "Named"
+			? `${failure.schema.name}.${failure.table.name}`
 			: undefined
 	return table !== undefined && guarded.has(table)
 		? stopped(

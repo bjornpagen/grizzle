@@ -12,6 +12,7 @@ import { closed, contained, on, schema, select } from "#compiler/public/schema.t
 import { migrated } from "#test/support/installed.ts"
 import { statementLawId } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** The roster every closed relation is keyed by. */
@@ -212,7 +213,7 @@ export const constantChecksCase = (h: History, c: Case<Feature>) =>
 		})
 		const refused = versionOf(declared, last)
 		assert.deepEqual(
-			{ sqlstate: failure.sqlstate, constraint: failure.constraint },
+			{ sqlstate: failure.sqlstate, constraint: fieldText(failure.constraint) },
 			{
 				sqlstate: sqlstates.integrityConstraintViolation,
 				constraint: statementLawId(refused.schema, refused.law)

@@ -150,12 +150,12 @@ const renderMigrateError = (command: ConnectingCommand, e: MigrateError): Readon
 		...placeParts(e.place),
 		...Arr.flatMap(server, (s) => [
 			`SQLSTATE ${s.sqlstate}`,
-			...(s.constraint === undefined ? [] : [`constraint ${s.constraint}`])
+			...(s.constraint._tag === "Named" ? [`constraint ${s.constraint.name}`] : [])
 		])
 	]
 	const said = Arr.flatMap(server, (s) => [
-		...(s.detail === undefined ? [] : [`  DETAIL: ${s.detail}`]),
-		...(s.hint === undefined ? [] : [`  HINT: ${s.hint}`])
+		...(s.detail._tag === "Said" ? [`  DETAIL: ${s.detail.text}`] : []),
+		...(s.hint._tag === "Said" ? [`  HINT: ${s.hint.text}`] : [])
 	])
 	return [
 		`grizzle ${command}: refused at stage ${e.stage}${where.length === 0 ? "" : ` (${Arr.join(where, ", ")})`}: ${e.reason.message}`,

@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
 import { asReadFailure } from "#adapter/wire/batch.ts"
 import { serverFailure } from "#adapter/wire/failure.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import {
 	allFeatures,
 	asNamed,
@@ -55,10 +56,10 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 				const sqlstate: string = error.sqlstate
 				assert.equal(sqlstate, r.code)
 				assert.equal(error.message, r.message)
-				assert.equal(error.detail, r.detail === "" ? undefined : r.detail)
-				assert.equal(error.hint, r.hint === "" ? undefined : r.hint)
+				assert.equal(fieldText(error.detail), r.detail === "" ? undefined : r.detail)
+				assert.equal(fieldText(error.hint), r.hint === "" ? undefined : r.hint)
 				for (const field of nameFields) {
-					assert.equal<string | undefined>(error[field], asNamed(r.names[field]), field)
+					assert.equal<string | undefined>(fieldText(error[field]), asNamed(r.names[field]), field)
 				}
 				assert.equal(
 					answer._tag,
@@ -84,8 +85,8 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 			{
 				file: "packages/grizzle/src/adapter/errors/failures.ts",
 				original:
-					'const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)',
-				replacement: "const said = (text: string | undefined): string | undefined => text",
+					'const said = (field: ReportedText): ReportedText =>\n\tfield._tag === "Said" && field.text === "" ? unsaid : field\n',
+				replacement: "const said = (field: ReportedText): ReportedText => field\n",
 				why: "An empty DETAIL or HINT is kept as one that says something."
 			}
 		]

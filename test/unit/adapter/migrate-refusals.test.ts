@@ -16,7 +16,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec, String as Str } from "effect"
-import { ServerError } from "#adapter/errors/failures.ts"
+import { ServerError, unsaid } from "#adapter/errors/failures.ts"
 import { MigrateError, StatementFailed } from "#adapter/migrate/errors.ts"
 import { migrateFix } from "#cli/refusals.ts"
 import { catalogDeparted, type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
@@ -42,13 +42,13 @@ const refusedWith = (sqlstate: Sqlstate): StatementFailed =>
 		failure: new ServerError({
 			sqlstate,
 			message: `refused with ${sqlstate}`,
-			constraint: undefined,
-			schema: undefined,
-			table: undefined,
-			column: undefined,
-			dataType: undefined,
-			detail: undefined,
-			hint: undefined
+			constraint: unsaid,
+			schema: unsaid,
+			table: unsaid,
+			column: unsaid,
+			dataType: unsaid,
+			detail: unsaid,
+			hint: unsaid
 		}),
 		laws: []
 	})

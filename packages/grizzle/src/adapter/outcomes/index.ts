@@ -309,10 +309,10 @@ const unseenOccupantRefusal = (
 	failure: ServerError,
 	origin: FailureOrigin
 ): TransientFailure | undefined => {
-	const constraint = failure.constraint
-	if (constraint === undefined || !nativeKeyViolations.has(failure.sqlstate)) {
+	if (failure.constraint._tag === "Unnamed" || !nativeKeyViolations.has(failure.sqlstate)) {
 		return undefined
 	}
+	const constraint = failure.constraint.name
 	const insert = Arr.findFirst(
 		resultsAt(origin),
 		(r) => (r.kind === "insert" || r.kind === "upsert") && r.unseen.includes(constraint)

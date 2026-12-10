@@ -91,6 +91,7 @@ import {
 	type Reviewer
 } from "#test/support/pg/migrate/support.ts"
 import { writesOf } from "#test/support/role-writes.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -880,8 +881,8 @@ const removal = (
 				const server = serverOf(failure)
 				assert.equal(server.sqlstate, sqlstates.checkViolation, failure.message)
 				const at = {
-					table: defined(server.table, "VALIDATE names the table"),
-					column: defined(server.column, "VALIDATE names the column")
+					table: defined(fieldText(server.table), "VALIDATE names the table"),
+					column: defined(fieldText(server.column), "VALIDATE names the column")
 				}
 				note(
 					at.column === sys.names.column("Held", "tier")
@@ -958,7 +959,7 @@ const closedRowsStep = (sys: System, p: ClosedRows, before: Model, note: (f: Fea
 		const failure = defined(attempted, "closed rows that break the law fail the migration")
 		const server = serverOf(failure)
 		assert.deepEqual(
-			{ sqlstate: server.sqlstate, constraint: server.constraint },
+			{ sqlstate: server.sqlstate, constraint: fieldText(server.constraint) },
 			{
 				sqlstate: sqlstates.integrityConstraintViolation,
 				constraint: statementLawId(built.version.schema, built.law)

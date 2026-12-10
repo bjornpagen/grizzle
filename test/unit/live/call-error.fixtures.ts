@@ -39,6 +39,7 @@ import {
 	StartupRefused,
 	TlsRefused,
 	UnreadableAnswer,
+	unsaid,
 	WebSocketFailed
 } from "#adapter/errors/failures.ts"
 import { applyCallError, readCallError, sourceCallError } from "#adapter/live/call-error.ts"
@@ -126,13 +127,13 @@ export const refusalMet = (
 	const report = new ServerError({
 		sqlstate: refusal.sqlstate,
 		message: `refused with ${refusal.sqlstate}`,
-		constraint: undefined,
-		schema: undefined,
-		table: undefined,
-		column: undefined,
-		dataType: undefined,
-		detail: undefined,
-		hint: undefined
+		constraint: unsaid,
+		schema: unsaid,
+		table: unsaid,
+		column: unsaid,
+		dataType: unsaid,
+		detail: unsaid,
+		hint: unsaid
 	})
 	return {
 		read: new ReadFailure({ reason: report }),

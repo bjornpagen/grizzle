@@ -173,8 +173,8 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 			{
 				file: "packages/grizzle/src/adapter/errors/failures.ts",
 				original:
-					'const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)',
-				replacement: "const said = (text: string | undefined): string | undefined => text",
+					'const said = (field: ReportedText): ReportedText =>\n\tfield._tag === "Said" && field.text === "" ? unsaid : field\n',
+				replacement: "const said = (field: ReportedText): ReportedText => field\n",
 				why: "An empty report field is kept as one that says something."
 			},
 			{

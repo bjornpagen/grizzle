@@ -249,7 +249,7 @@ export type ReadFailure = RowFailure | FlightFailure
 export type StatementFailure = ReadFailure | LockTableExhausted | CommitLost
 
 const serverSaid = (e: ServerError): string =>
-	`SQLSTATE ${e.sqlstate}${e.constraint === undefined ? "" : ` (constraint ${e.constraint})`}: ${e.message}`
+	`SQLSTATE ${e.sqlstate}${e.constraint._tag === "Named" ? ` (constraint ${e.constraint.name})` : ""}: ${e.message}`
 
 /**
  * The server's lock table as its settings size it (adapter/migrate/locks.ts), read in the migration's session once the
@@ -1183,8 +1183,8 @@ const namesTemporary = (line: string): boolean =>
  */
 const sessionHeld = (failure: ServerError): boolean =>
 	failure.sqlstate === sqlstates.dependentObjectsStillExist &&
-	failure.detail !== undefined &&
-	Arr.some(Str.split("\n")(failure.detail), namesTemporary)
+	failure.detail._tag === "Said" &&
+	Arr.some(Str.split("\n")(failure.detail.text), namesTemporary)
 
 /** What a drop another session's temporary object refused found (StatementDiagnosis sessionHeld). */
 const sessionHeldText =
@@ -1229,8 +1229,8 @@ const diagnosisOf = (failure: StatementFailure): StatementDiagnosis => {
 	}
 	if (
 		failure.sqlstate === sqlstates.checkViolation &&
-		failure.column !== undefined &&
-		failure.constraint === undefined
+		failure.column._tag === "Named" &&
+		failure.constraint._tag === "Unnamed"
 	) {
 		return "rows"
 	}

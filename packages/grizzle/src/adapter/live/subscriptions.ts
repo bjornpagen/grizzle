@@ -157,7 +157,7 @@ type RegistryState =
 
 /** A server's report as a read's error states it: its message, and its hint where it gives one. */
 const reported = (error: ServerError): string =>
-	error.hint === undefined ? error.message : `${error.message} (${error.hint})`
+	error.hint._tag === "Said" ? `${error.message} (${error.hint.text})` : error.message
 
 /**
  * The words a source's refusal or loss ends a read with: the server's own report keeps its hint, which names the

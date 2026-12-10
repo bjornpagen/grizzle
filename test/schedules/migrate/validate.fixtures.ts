@@ -61,6 +61,7 @@ import {
 } from "#test/support/schedules/match.ts"
 import type { Expectation, ScheduleOutcome, StepOutcome } from "#test/support/schedules/types.ts"
 import { keyGen } from "#test/support/schedules/write/support.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -202,13 +203,16 @@ const refusedBy =
 			return misses(shown, `expected the apply refused by ${fk.refusing}`)
 		}
 		const server = actual.failure.server
-		if (server.by !== "server" || server.error.constraint === undefined) {
+		if (server.by !== "server" || server.error.constraint._tag === "Unnamed") {
 			return misses(shown, `expected the apply refused by ${fk.refusing}, by the server`)
 		}
 		const owner = reportedOwner(server.error, new Set([fk.schema]))
 		return server.error.sqlstate === sqlstates.foreignKeyViolation &&
 			owner !== undefined &&
-			Arr.contains(lawsOfConstraint(fk.laws, owner, server.error.constraint) ?? [], fk.refusing)
+			Arr.contains(
+				lawsOfConstraint(fk.laws, owner, server.error.constraint.name) ?? [],
+				fk.refusing
+			)
 			? meets(shown)
 			: misses(shown, `expected the apply refused by ${fk.refusing} with SQLSTATE 23503`)
 	}
@@ -387,8 +391,8 @@ export const validatedDomainCheck =
 	(server: ServerReport): boolean =>
 		server.by === "server" &&
 		server.error.sqlstate === "23514" &&
-		server.error.dataType === domain.domain &&
-		server.error.constraint === domain.constraint
+		fieldText(server.error.dataType) === domain.domain &&
+		fieldText(server.error.constraint) === domain.constraint
 
 /** A file's text with Ground's payload written out of the narrowed pattern, as the reviewer edits the validation of the
  * closed facts. */

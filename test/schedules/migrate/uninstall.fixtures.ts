@@ -3,7 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Effect, Exit, Fiber, Option, Queue, type Scope } from "effect"
-import { ConnectionLost, ServerError } from "#adapter/errors/failures.ts"
+import { ConnectionLost, ServerError, unsaid } from "#adapter/errors/failures.ts"
 import { applyOnSession, checkDriftOf } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
@@ -308,13 +308,13 @@ const lossOf = (way: LostFeature): ConnectionLost =>
 						error: new ServerError({
 							sqlstate: sqlstates.adminShutdown,
 							message: "terminating connection due to administrator command",
-							constraint: undefined,
-							schema: undefined,
-							table: undefined,
-							column: undefined,
-							dataType: undefined,
-							detail: undefined,
-							hint: undefined
+							constraint: unsaid,
+							schema: unsaid,
+							table: unsaid,
+							column: unsaid,
+							dataType: unsaid,
+							detail: unsaid,
+							hint: unsaid
 						})
 					}
 	})

@@ -1181,12 +1181,12 @@ const realOf = (
 				const { sqlstate, constraint } = server.error
 				assert.ok(sqlstate === "23503", "the COMMIT's SQLSTATE")
 				const named =
-					constraint === undefined
+					constraint._tag === "Unnamed"
 						? []
 						: (lawsOfConstraint(
 								snapshot.constraintToLaw,
 								{ kind: "table", name: task.ident },
-								constraint
+								constraint.name
 							) ?? [])
 				/** How the snapshot holds each law the refusal names, held at COMMIT: by a deferred native, or by the judge, a
 				 * containment the rule judge holds among them (laws/model/plan.ts containmentDischarge). */

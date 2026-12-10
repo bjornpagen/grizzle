@@ -1,4 +1,5 @@
 import * as Arr from "effect/Array"
+import type { ReportedName } from "#adapter/errors/failures.ts"
 import type { AboveLaw, RecordedLaw, RefusedLaw } from "#compiler/plan/change.ts"
 import type {
 	Codebook,
@@ -17,9 +18,9 @@ import type { DescribedLaw, ServedKeyLaws, ServedSnapshot } from "#compiler/plan
 
 /** The names a violation reports, as the wire admitted them (wire/failure.ts serverFailure). */
 interface ReportedNames {
-	readonly schema: string | undefined
-	readonly table: RelationIdent | undefined
-	readonly dataType: DomainName | undefined
+	readonly schema: ReportedName<string>
+	readonly table: ReportedName<RelationIdent>
+	readonly dataType: ReportedName<DomainName>
 }
 
 /**
@@ -32,13 +33,15 @@ export const reportedOwner = (
 	failure: ReportedNames,
 	schemas: ReadonlySet<string>
 ): ConstraintOwner | undefined => {
-	if (failure.schema === undefined || !schemas.has(failure.schema)) {
+	if (failure.schema._tag === "Unnamed" || !schemas.has(failure.schema.name)) {
 		return undefined
 	}
-	if (failure.table !== undefined) {
-		return { kind: "table", name: failure.table }
+	if (failure.table._tag === "Named") {
+		return { kind: "table", name: failure.table.name }
 	}
-	return failure.dataType === undefined ? undefined : { kind: "domain", name: failure.dataType }
+	return failure.dataType._tag === "Named"
+		? { kind: "domain", name: failure.dataType.name }
+		: undefined
 }
 
 /**

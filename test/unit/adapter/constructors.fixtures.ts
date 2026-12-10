@@ -31,6 +31,7 @@ import { CompileError, EncodingFailure, Sqlstate } from "#compiler/public/errors
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
 import * as Public from "#index.ts"
 import { wild } from "#test/support/kernel/naming.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 
 /**
  * The failure values an application's test builds: every failure Db.open or DbLayer.make can fail with has a
@@ -188,6 +189,10 @@ const lockNotAvailable = "55P03"
 const migrating = "55Z02"
 
 const migrated = "55Z01"
+
+/** A field of the report as the constructor takes it: given, even empty, or unsaid where it is absent. */
+const saidOf = (text: string | undefined): Failures.ReportedText =>
+	text === undefined ? Failures.unsaid : { _tag: "Said", text }
 
 /** A field as the server gave it: an empty one says nothing, as an absent one does. */
 const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)
@@ -484,19 +489,19 @@ export const publicServerError = (r: Report): Failures.ServerError => {
 	const built = new Failures.ServerError({
 		sqlstate: defined(Sqlstate.parse(r.code), `${r.code} is a SQLSTATE`),
 		message: r.message,
-		constraint: r.constraint,
-		schema: r.schema,
-		table: r.table,
-		column: r.column,
-		dataType: r.dataType,
-		detail: r.detail,
-		hint: r.hint
+		constraint: saidOf(r.constraint),
+		schema: saidOf(r.schema),
+		table: saidOf(r.table),
+		column: saidOf(r.column),
+		dataType: saidOf(r.dataType),
+		detail: saidOf(r.detail),
+		hint: saidOf(r.hint)
 	})
 	const sqlstate: string = built.sqlstate
 	assert.equal(sqlstate, r.code)
 	assert.equal(built.message, r.message)
 	for (const field of reportFields) {
-		assert.equal<string | undefined>(built[field], said(r[field]), field)
+		assert.equal<string | undefined>(fieldText(built[field]), said(r[field]), field)
 	}
 	assert.deepEqual(
 		serverFailure(databaseError(r))?.error,

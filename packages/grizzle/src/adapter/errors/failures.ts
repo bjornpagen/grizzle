@@ -46,36 +46,56 @@ import {
  */
 
 /**
+ * A text field of an ErrorResponse, DETAIL or HINT: what the server said, or nothing, where it gave none or gave it
+ * empty, which says nothing as an absent one does.
+ */
+export type ReportedText =
+	| { readonly _tag: "Said"; readonly text: string }
+	| { readonly _tag: "Unsaid" }
+
+/** The text field of an ErrorResponse the server did not give. */
+export const unsaid: ReportedText = { _tag: "Unsaid" }
+
+/** An identity field of an ErrorResponse: the installed name it names, or none, where the server named none. */
+export type ReportedName<N> =
+	| { readonly _tag: "Named"; readonly name: N }
+	| { readonly _tag: "Unnamed" }
+
+/** The identity field of an ErrorResponse the server did not name. */
+const unnamed: ReportedName<never> = { _tag: "Unnamed" }
+
+/**
  * An ErrorResponse as the server wrote it: its SQLSTATE (Sqlstate.parse), its message, and each field it named or
- * gave, the constraint, the schema, the table, the column, the data type, DETAIL and HINT, undefined where it gave none.
- * Every field is stated.
+ * gave, the constraint, the schema, the table, the column, the data type, DETAIL and HINT, each ReportedText, unsaid where it
+ * gave none. Every field is stated.
  */
 export interface ErrorResponse {
 	readonly sqlstate: Sqlstate
 	readonly message: string
-	readonly constraint: string | undefined
-	readonly schema: string | undefined
-	readonly table: string | undefined
-	readonly column: string | undefined
-	readonly dataType: string | undefined
-	readonly detail: string | undefined
-	readonly hint: string | undefined
+	readonly constraint: ReportedText
+	readonly schema: ReportedText
+	readonly table: ReportedText
+	readonly column: ReportedText
+	readonly dataType: ReportedText
+	readonly detail: ReportedText
+	readonly hint: ReportedText
 }
 
 /** A field as the server gave it: an empty one says nothing, as an absent one does. */
-const said = (text: string | undefined): string | undefined => (text === "" ? undefined : text)
+const said = (field: ReportedText): ReportedText =>
+	field._tag === "Said" && field.text === "" ? unsaid : field
 
-/** A name the server gave, as the installed name it is, or undefined where it named none. */
-const named = <K extends IdentityKind>(text: string | undefined): Identifier<K> | undefined => {
-	const name = said(text)
-	return name === undefined ? undefined : admittedIdentifier(name)
+/** A name the server gave, as the installed name it is, or none where it named none. */
+const named = <K extends IdentityKind>(field: ReportedText): ReportedName<Identifier<K>> => {
+	const name = said(field)
+	return name._tag === "Said" ? { _tag: "Named", name: admittedIdentifier(name.text) } : unnamed
 }
 
 /**
  * An ErrorResponse: PostgreSQL refused a statement with one. It keeps the SQLSTATE, the message (its `message`), DETAIL
  * and HINT as the server gave them, and the identity fields, each the installed name it is, admitted here: the
  * constraint, the schema, the table, the column, and the data type, which a domain constraint's violation reports as its
- * domain; each undefined when the server did not report it or reported it empty. Its constructor reads the
+ * domain; each unnamed or unsaid when the server did not report it or reported it empty. Its constructor reads the
  * ErrorResponse, the wire's of pg's DatabaseError (adapter/wire/failure.ts serverFailure) as an application's test's,
  * and every failure the server raised carries it as it is, so no layer re-states, re-admits or drops what the server
  * said; the application decides what to log.
@@ -83,13 +103,13 @@ const named = <K extends IdentityKind>(text: string | undefined): Identifier<K> 
 export class ServerError extends Data.TaggedError("ServerError")<{
 	readonly sqlstate: Sqlstate
 	readonly message: string
-	readonly constraint: ConstraintName | undefined
-	readonly schema: Identifier<"schema" | "roleSchema" | "wholeSchema"> | undefined
-	readonly table: RelationIdent | undefined
-	readonly column: ColumnIdent | undefined
-	readonly dataType: DomainName | undefined
-	readonly detail: string | undefined
-	readonly hint: string | undefined
+	readonly constraint: ReportedName<ConstraintName>
+	readonly schema: ReportedName<Identifier<"schema" | "roleSchema" | "wholeSchema">>
+	readonly table: ReportedName<RelationIdent>
+	readonly column: ReportedName<ColumnIdent>
+	readonly dataType: ReportedName<DomainName>
+	readonly detail: ReportedText
+	readonly hint: ReportedText
 }> {
 	constructor(report: ErrorResponse) {
 		super({

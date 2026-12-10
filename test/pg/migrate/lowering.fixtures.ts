@@ -29,6 +29,7 @@ import {
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, checkedAdmission, openMigrator } from "#test/support/pg/migrate/support.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { attemptChecked } from "#test/support/substrate.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -278,7 +279,7 @@ const namedLaws = (failure: MigrateError): ReadonlyArray<Named> => {
 	return Arr.isReadonlyArrayNonEmpty(reason.laws)
 		? named(reason.laws, "folder")
 		: reason.failure._tag === "ServerError" && reason.failure.sqlstate === "23000"
-			? named(Option.toArray(Option.fromUndefinedOr(reason.failure.constraint)), "check")
+			? named(Option.toArray(Option.fromUndefinedOr(fieldText(reason.failure.constraint))), "check")
 			: []
 }
 

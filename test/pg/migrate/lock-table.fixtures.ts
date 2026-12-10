@@ -4,7 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
-import { BatchRefused, ServerError } from "#adapter/errors/failures.ts"
+import { BatchRefused, ServerError, unsaid } from "#adapter/errors/failures.ts"
 import { LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
 import {
 	type LockTableSettings,
@@ -90,13 +90,13 @@ export const outOfLocks = Object.freeze(
 	new ServerError({
 		sqlstate: sqlstates.outOfMemory,
 		message: "out of shared memory",
-		constraint: undefined,
-		schema: undefined,
-		table: undefined,
-		column: undefined,
-		dataType: undefined,
-		detail: undefined,
-		hint: 'You might need to increase "max_locks_per_transaction".'
+		constraint: unsaid,
+		schema: unsaid,
+		table: unsaid,
+		column: unsaid,
+		dataType: unsaid,
+		detail: unsaid,
+		hint: { _tag: "Said", text: 'You might need to increase "max_locks_per_transaction".' }
 	})
 )
 

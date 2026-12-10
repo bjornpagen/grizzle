@@ -47,6 +47,7 @@ import {
 	subsetsOf,
 	wireText
 } from "#test/support/pg/closed/codes.fixtures.ts"
+import { fieldText } from "#test/support/server-fields.ts"
 import { expectConstraint, inTransaction } from "#test/support/substrate/expect.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { outputText } from "#test/support/wire.ts"
@@ -159,7 +160,11 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 							const failure = yield* Effect.flip(applyNext(m, drafted))
 							const server = serverOf(failure)
 							assert.deepEqual(
-								{ sqlstate: server.sqlstate, table: server.table, column: server.column },
+								{
+									sqlstate: server.sqlstate,
+									table: fieldText(server.table),
+									column: fieldText(server.column)
+								},
 								{
 									sqlstate: sqlstates.checkViolation,
 									table: m.names.relation("Sets").name,
@@ -266,8 +271,8 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: "\t\tfailure.constraint === undefined\n",
-				replacement: "\t\tfailure.constraint !== undefined\n",
+				original: '\t\tfailure.constraint._tag === "Unnamed"\n',
+				replacement: '\t\tfailure.constraint._tag === "Named"\n',
 				why: "A domain CHECK's VALIDATE refused by a column's rows, which names no constraint, is diagnosed as no data step's: diagnosisOf reads the refusal as one of a named constraint's, and the refusal names no data step."
 			}
 		]
