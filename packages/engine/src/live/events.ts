@@ -16,7 +16,7 @@
  * alone: no `reset` opened an answer it never gave.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { TransientTag } from "#compiler/core/errors.ts"
+import type { TransientReason } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { KeyFields, RowKey } from "#compiler/live/key.ts"
 import type { WriteOutcome } from "#compiler/live/program.ts"
@@ -38,7 +38,7 @@ import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts
  *   server proof does not verify, a mechanism it does not support, or a server asking a password of a role given none,
  *   a connection over a Unix socket among them, which carries none.
  */
-export const credentialReasons = [
+export const credentialCauses = [
 	"providerRefused",
 	"passwordRefused",
 	"loginRefused",
@@ -46,8 +46,27 @@ export const credentialReasons = [
 	"driverRefused"
 ] as const
 
-/** Why a session's connection was not authenticated (credentialReasons). */
-export type CredentialReason = (typeof credentialReasons)[number]
+/** A cause a session's connection was not authenticated by (credentialCauses). */
+export type CredentialCause = (typeof credentialCauses)[number]
+
+/** Why a session's connection was not authenticated (`credentialRefused`): its cause (credentialCauses). */
+export type CredentialReason = { readonly _tag: CredentialCause }
+
+/**
+ * Why a call ran nothing against a database that holds another snapshot than the one its server was deployed with
+ * (`stale`), each the caller's own move:
+ *
+ * - `migrating`: a migration is running or stopped part-way (the fence's Migrating): the same call may pass once it
+ *   completes and the server is deployed with its snapshot;
+ * - `migrated`: a migration to another snapshot completed (the fence's Migrated, or a live read's source that saw it):
+ *   deploy the server with the files generate wrote for it;
+ * - `wireOther`: the call's wire header names another form of its member than the one served (wireRefusals): build
+ *   the client against the served document again.
+ */
+export const staleCauses = ["migrating", "migrated", "wireOther"] as const
+
+/** A cause a call ran nothing against another snapshot by (staleCauses). */
+export type StaleCause = (typeof staleCauses)[number]
 
 /**
  * The causes no session could be had for now (`unavailable`), each one that may pass:
@@ -104,6 +123,22 @@ export type UnavailableCause = (typeof unavailableCauses)[number]
 export type UnavailableReason = { readonly _tag: UnavailableCause }
 
 /**
+ * The texts each arm of a transient refusal names beside its tag (core/errors.ts TransientReason): a deadlock nothing;
+ * a lookup moved and a put's target in conflict, the relation; an unseen occupant, the relation and its unique or
+ * exclusion constraint. What the wire carries and the document states of a transient CallError's reason.
+ */
+export const transientMembers = {
+	Deadlock: [],
+	LookupMoved: ["relation"],
+	PutTargetConflict: ["relation"],
+	UnseenOccupant: ["relation", "constraint"]
+} as const satisfies {
+	readonly [T in TransientReason["_tag"]]: ReadonlyArray<
+		Exclude<keyof Extract<TransientReason, { readonly _tag: T }>, "_tag">
+	>
+}
+
+/**
  * What one member of an event's payload holds, by the slot that types it: reset's key fields; a row; a key; the key a
  * row follows, null for the first; a write's outcome; and a CallError, of the kinds its answer may end with (Failure).
  */
@@ -124,17 +159,20 @@ export type EventPayload = { readonly [member: string]: EventSlot }
 
 /**
  * What one member of a CallError's payload holds, by the slot that types it: a text; a refusal's laws and witness;
- * which concurrent refusal a transient error met (core/errors.ts TransientTag); why a connection was not authenticated
- * (CredentialReason); why no session could be had for now (UnavailableReason); and the parameter a pattern refused a
- * value at (core/identity.ts ParamPlace). No CallError holds an event's slot, a row, a key or another CallError.
+ * which concurrent refusal a transient error met, with what it names (core/errors.ts TransientReason); why a
+ * connection was not authenticated (CredentialReason); why no session could be had for now (UnavailableReason); why a
+ * call ran nothing against another snapshot, its cause (staleCauses); and the parameter a pattern refused a value at
+ * (core/identity.ts ParamPlace). Every reason is a `{ _tag }` record, its arm's members beside its tag. No CallError
+ * holds an event's slot, a row, a key or another CallError.
  */
 export interface ErrorSlotValues<N extends string = string> {
 	readonly text: string
 	readonly refused: BrokenLaws<N>
 	readonly witness: Witness
-	readonly transientReason: TransientTag
+	readonly transientReason: TransientReason
 	readonly credentialReason: CredentialReason
 	readonly unavailableReason: UnavailableReason
+	readonly staleReason: { readonly _tag: StaleCause }
 	readonly paramPlace: ParamPlace
 }
 
@@ -166,7 +204,8 @@ export type Retry = "safe" | "never"
  * - `refused`: the schema's laws refused the write: which laws and how grizzle decided them, and the witness.
  * - `outsideWorld`: a fact the write adds lies outside the written world relation.
  * - `transient`: a deadlock refused the attempt (40P01) or a concurrent writer's change met it, and it changed
- *   nothing (TransientFailure); `reason` names which.
+ *   nothing (TransientFailure); `reason` names which, with the relation, and the constraint, its arm names
+ *   (TransientReason).
  * - `credentialRefused`: no session could be had because its connection was not authenticated, either way: the
  *   credential could not be had or the server refused it, or the server's certificate did not verify; nothing was
  *   sent, and the same call meets the same refusal until the connection's configuration changes; `reason` names which
@@ -175,7 +214,8 @@ export type Retry = "safe" | "never"
  *   a cause that may pass; `reason` names which (UnavailableReason).
  * - `transport`: a connection broke before the terminal event, the client's exchange or the server's session, of a
  *   read, which commits nothing, or of a write before its COMMIT was sent.
- * - `stale`: the database does not hold the snapshot the server was deployed with, so the call ran nothing.
+ * - `stale`: the database does not hold the snapshot the server was deployed with, or the call's wire names another
+ *   form, so the call ran nothing; `reason` names which (staleCauses).
  * - `commitUnknown`: a write's COMMIT was sent and no answer came: it may have committed.
  * - `failed`: the server or the database failed the call otherwise, the same call meeting it again: a statement it
  *   refused, a refusal or a socket's failure with a code that names no cause that passes, a lost connection, an answer
@@ -196,7 +236,7 @@ export const callErrors = {
 	credentialRefused: { retry: "never", payload: { message: "text", reason: "credentialReason" } },
 	unavailable: { retry: "safe", payload: { message: "text", reason: "unavailableReason" } },
 	transport: { retry: "safe", payload: { message: "text" } },
-	stale: { retry: "never", payload: { message: "text" } },
+	stale: { retry: "never", payload: { message: "text", reason: "staleReason" } },
 	commitUnknown: { retry: "never", payload: { message: "text" } },
 	failed: { retry: "never", payload: { message: "text" } }
 } as const satisfies {

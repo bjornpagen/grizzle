@@ -349,11 +349,11 @@ export const runRace = (
 									const answer = yield* claim.pipe(
 										Effect.catchIf(isTransient, (transient) =>
 											Effect.suspend(() => {
-												refused.push(transient.reason)
+												refused.push(transient.reason._tag)
 												return Effect.catchIf(claim, isTransient, (again) =>
 													Effect.sync(() =>
 														defect(
-															`a claim refused by ${transient.reason} was refused again by ${again.reason} when run alone`
+															`a claim refused by ${transient.reason._tag} was refused again by ${again.reason._tag} when run alone`
 														)
 													)
 												)

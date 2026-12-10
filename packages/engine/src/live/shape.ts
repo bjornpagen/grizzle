@@ -13,19 +13,20 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { naturals } from "@bjornpagen/grizzle-text/regex/words"
 import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
-import { transientTags } from "#compiler/core/errors.ts"
 import { int8Max } from "#compiler/core/integers.ts"
 import {
 	type AnswerKind,
 	answers,
 	callErrors,
-	credentialReasons,
+	credentialCauses,
 	failures,
 	servedSources,
 	type Shape,
 	type ShapeAnswers,
 	type ErrorSlot,
 	type EventSlot,
+	staleCauses,
+	transientMembers,
 	unavailableCauses,
 	wireTag
 } from "#compiler/live/events.ts"
@@ -669,10 +670,25 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: ErrorSchemas): WireSch
 		)
 })
 
-/** The JSON Schema of an unavailable CallError's reason (live/events.ts UnavailableReason): its named cause. */
-const unavailableReasonSchema: WireSchema = closedObject([
-	[wireTag, { type: "string", enum: [...unavailableCauses] }]
-])
+/**
+ * The JSON Schema of a reason that names its cause alone, `{ _tag }`, its tag one of `causes` (live/events.ts
+ * CredentialReason, UnavailableReason, a stale one's).
+ */
+const causeSchema = (causes: ReadonlyArray<string>): WireSchema =>
+	closedObject([[wireTag, { type: "string", enum: [...causes] }]])
+
+/**
+ * The JSON Schema of a transient CallError's reason (core/errors.ts TransientReason): one object per arm, its tag and
+ * each text it names (live/events.ts transientMembers).
+ */
+const transientReasonSchema: WireSchema = {
+	oneOf: Object.entries(transientMembers).map(([tag, members]) =>
+		closedObject([
+			[wireTag, { const: tag }],
+			...members.map((member): readonly [string, WireSchema] => [member, { type: "string" }])
+		])
+	)
+}
 
 /**
  * The JSON Schema of a paramRejected CallError's place (core/identity.ts ParamPlace): a scalar parameter's name, or a
@@ -711,9 +727,10 @@ export const slotSchemas = <L>(
 		text: { type: "string" },
 		refused: refusedSchema,
 		witness,
-		transientReason: { type: "string", enum: [...transientTags] },
-		credentialReason: { type: "string", enum: [...credentialReasons] },
-		unavailableReason: unavailableReasonSchema,
+		transientReason: transientReasonSchema,
+		credentialReason: causeSchema(credentialCauses),
+		unavailableReason: causeSchema(unavailableCauses),
+		staleReason: causeSchema(staleCauses),
 		paramPlace: paramPlaceSchema
 	})
 	if (member.shape === "write") {

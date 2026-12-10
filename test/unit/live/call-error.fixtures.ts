@@ -48,7 +48,7 @@ import type { ParamPlace } from "#compiler/core/identity.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { slotDecoders, slotEncoders } from "#compiler/live/codec.ts"
-import type { CallError, CredentialReason, UnavailableCause } from "#compiler/live/events.ts"
+import type { CallError, CredentialCause, UnavailableCause } from "#compiler/live/events.ts"
 import type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
 import type { WireJson, WireScalar } from "#compiler/live/wire.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
@@ -183,11 +183,11 @@ export const joinedPlaces = (name: string): ReadonlyArray<ParamPlace> =>
 
 /** What a session never had reads as, by the oracle: its kind and its reason, or `failed`, which holds none. */
 type Expected =
-	| { readonly kind: "credentialRefused"; readonly reason: CredentialReason }
+	| { readonly kind: "credentialRefused"; readonly reason: CredentialCause }
 	| { readonly kind: "unavailable"; readonly reason: { readonly _tag: UnavailableCause } }
 	| { readonly kind: "failed" }
 
-const credential = (reason: CredentialReason): Expected => ({ kind: "credentialRefused", reason })
+const credential = (reason: CredentialCause): Expected => ({ kind: "credentialRefused", reason })
 const unavailable = (cause: UnavailableCause): Expected => ({
 	kind: "unavailable",
 	reason: { _tag: cause }
@@ -659,7 +659,7 @@ export const calledWith = (
 /** What a call error states, as the oracle states it: its kind and its reason, none for `failed`. */
 export const statedOf = (error: CallError): Expected | string =>
 	error._tag === "credentialRefused"
-		? { kind: error._tag, reason: error.reason }
+		? { kind: error._tag, reason: error.reason._tag }
 		: error._tag === "unavailable"
 			? { kind: error._tag, reason: error.reason }
 			: error._tag === "failed"
@@ -684,7 +684,7 @@ export const decodedOff = (error: CallError): CallError =>
 
 /** The features of a case: the reason its error reads as, `failed`, a driver's refusal, and its path. */
 export type ConnectFeature =
-	| CredentialReason
+	| CredentialCause
 	| UnavailableCause
 	| "failed"
 	| "a driver's refusal"

@@ -16,6 +16,8 @@ import type {
 	OpenReason,
 	ReadError,
 	ReadReason,
+	StaleSnapshot,
+	TransientFailure,
 	TransportReason
 } from "#adapter/errors/execution.ts"
 import type {
@@ -33,11 +35,12 @@ import type {
 	CallErrorIn,
 	CallErrorKind,
 	CallErrorOf,
-	CredentialReason,
+	CredentialCause,
 	callErrors,
 	FailureKind,
 	FailureOf,
 	FailureSource,
+	StaleCause,
 	UnavailableCause
 } from "#compiler/live/index.ts"
 import {
@@ -64,7 +67,6 @@ const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErr
 	tokenRefused: (message) => callError("tokenRefused", { message }),
 	tokenExpired: (message) => callError("tokenExpired", { message }),
 	transport: (message) => callError("transport", { message }),
-	stale: (message) => callError("stale", { message }),
 	commitUnknown: (message) => callError("commitUnknown", { message }),
 	failed: (message) => callError("failed", { message })
 }
@@ -88,11 +90,12 @@ const isServerReport = (reason: { readonly _tag: string }): reason is ServerRepo
 /** The causes of each kind whose reason names its cause alone, which a table entry names where it reads. */
 interface CauseOf {
 	readonly unavailable: UnavailableCause
+	readonly stale: StaleCause
 }
 
 /**
  * How a failure reads as a kind whose reason names its cause (CauseOf), by that cause: so a table entry that reads as
- * `unavailable` names its cause where it reads, never the function that builds the error.
+ * `unavailable` or `stale` names its cause where it reads, never the function that builds the error.
  */
 type Caused<P extends keyof CauseOf = keyof CauseOf> = {
 	readonly [Q in P]: { readonly kind: Q; readonly cause: CauseOf[Q] }
@@ -102,7 +105,8 @@ type Caused<P extends keyof CauseOf = keyof CauseOf> = {
 const causedErrors: {
 	readonly [Q in keyof CauseOf]: (cause: CauseOf[Q], message: string) => CallErrorIn<Q>
 } = {
-	unavailable: (cause, message) => callError("unavailable", { message, reason: { _tag: cause } })
+	unavailable: (cause, message) => callError("unavailable", { message, reason: { _tag: cause } }),
+	stale: (cause, message) => callError("stale", { message, reason: { _tag: cause } })
 }
 
 /** The error a caused entry (Caused) reads as, carrying a failure's own message. */
@@ -112,7 +116,7 @@ const causedError = <P extends keyof CauseOf>(caused: Caused<P>, message: string
 /**
  * How a failure reads among the kinds K: a kind, or a kind whose reason names its cause by that cause (Caused); an
  * `unavailable` failure always names its cause where it reads. A kind whose payload is no message alone, `refused`,
- * `paramRejected` or `transient`, is built where its failure is read.
+ * `paramRejected`, `transient` or a `stale` whose cause is its failure's, is built where its failure is read.
  */
 type ReadsAs<K extends CallErrorKind> =
 	| Exclude<K, "unavailable">
@@ -154,7 +158,7 @@ const readAs = <K extends MessageKind, P extends keyof CauseOf>(
 const doorReading = {
 	RouteUnserved: "route",
 	WireAbsent: wireRefusals.absent,
-	WireOther: wireRefusals.other,
+	WireOther: { kind: wireRefusals.other, cause: "wireOther" },
 	TokenUnreadable: "tokenRefused",
 	BodyUnreadable: "input",
 	BodyNoJson: "input",
@@ -301,7 +305,7 @@ const sourceFailures = {
  */
 const listenerReading = {
 	...sourceFailures,
-	SourceMigrated: "stale",
+	SourceMigrated: { kind: "stale", cause: "migrated" },
 	ListenerLost: { kind: "unavailable", cause: "sessionLost" },
 	SourceInvalidated: { kind: "unavailable", cause: "slotInvalidated" }
 } as const satisfies Reading<ListenerTag, "watch">
@@ -384,13 +388,14 @@ export const readings: { readonly [S in FailureSource]: ReadonlyArray<CallErrorK
 
 /** The error `unavailable` for the named cause `cause`, carrying a failure's own message. */
 const unavailable = (cause: UnavailableCause, message: string): CallErrorOf<"unavailable"> =>
-	callError("unavailable", { message, reason: { _tag: cause } })
+	causedErrors.unavailable(cause, message)
 
-/** The error `credentialRefused` for `reason`, carrying a failure's own message. */
+/** The error `credentialRefused` for `cause`, carrying a failure's own message. */
 const credentialRefused = (
-	reason: CredentialReason,
+	cause: CredentialCause,
 	message: string
-): CallErrorOf<"credentialRefused"> => callError("credentialRefused", { message, reason })
+): CallErrorOf<"credentialRefused"> =>
+	callError("credentialRefused", { message, reason: { _tag: cause } })
 
 /**
  * The SQLSTATEs a server's refusal of a connection names a cause by, each with it: shut down by its administrator,
@@ -528,10 +533,19 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 }
 
 /** The HTTP door's refusal `refusal` (doorReading), carrying its own message. */
-export const doorRefusal = <T extends keyof typeof doorReading>(
+export const doorRefusal = <T extends MessageDoor>(
 	refusal: T,
 	message: string
-): CallErrorOf<(typeof doorReading)[T]> => messageErrors[doorReading[refusal]](message)
+): CallErrorIn<(typeof doorReading)[T]> => messageErrors[doorReading[refusal]](message)
+
+/** The door's refusals whose error is a message alone (doorReading): every one but the other wire's (wireOther). */
+type MessageDoor = {
+	readonly [T in keyof typeof doorReading]: (typeof doorReading)[T] extends MessageKind ? T : never
+}[keyof typeof doorReading]
+
+/** The door's refusal of a call whose wire header names another form of its member, `stale`, `wireOther`. */
+export const wireOther = (message: string): CallErrorIn<"stale"> =>
+	causedError(doorReading.WireOther, message)
 
 /**
  * What ends a live read's subscription by its change source's refusal or loss, carrying `message`: a refused
@@ -603,8 +617,32 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 			return messageErrors[readReading[reason._tag]](error.message)
 		}
 		case "StaleSnapshot":
+			return staleCallError(error)
 		case "AdviceUnloaded":
 			return messageErrors[readReading[error._tag]](error.message)
+	}
+}
+
+/**
+ * The fence's refusal of a read's or a write's transaction (StaleSnapshot), by its reason: a migration running or
+ * stopped part-way, `migrating`; one to another snapshot completed, `migrated`.
+ */
+const staleCallError = (error: StaleSnapshot): CallErrorOf<"stale"> =>
+	causedErrors.stale(error.reason._tag === "Migrating" ? "migrating" : "migrated", error.message)
+
+/**
+ * A transient refusal's reason as the wire carries it (engine core/errors.ts TransientReason): its tag and what its arm
+ * names, the relation and the constraint, as data.
+ */
+const transientOf = (reason: TransientFailure["reason"]): CallErrorOf<"transient">["reason"] => {
+	switch (reason._tag) {
+		case "Deadlock":
+			return { _tag: reason._tag }
+		case "LookupMoved":
+		case "PutTargetConflict":
+			return { _tag: reason._tag, relation: reason.relation }
+		case "UnseenOccupant":
+			return { _tag: reason._tag, relation: reason.relation, constraint: reason.constraint }
 	}
 }
 
@@ -630,9 +668,10 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 		case "TransientFailure":
 			return callError(applyReading.TransientFailure, {
 				message: error.message,
-				reason: error.reason._tag
+				reason: transientOf(error.reason)
 			})
 		case "StaleSnapshot":
+			return staleCallError(error)
 		case "AdviceUnloaded":
 		case "CommitUnknown":
 			return messageErrors[applyReading[error._tag]](error.message)

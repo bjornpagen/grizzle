@@ -42,7 +42,7 @@ export const untilAnswered = <A, R>(
 			if (error._tag !== "transient") {
 				return yield* Effect.fail(error)
 			}
-			refused.push(error.reason)
+			refused.push(error.reason._tag)
 		}
 	})
 

@@ -13,7 +13,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals, type Path } from "#compiler/core/canonical.ts"
-import { type TransientTag, transientTags } from "#compiler/core/errors.ts"
+import type { TransientReason, TransientTag } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { frozenRecordOf, isIterable, isList, isPlainRecord } from "#compiler/core/record.ts"
@@ -22,10 +22,9 @@ import {
 	type CallError,
 	type CallErrorKind,
 	type CallErrorOf,
-	type CredentialReason,
 	callError,
 	callErrors,
-	credentialReasons,
+	credentialCauses,
 	type ErrorSlot,
 	type EventDescriptor,
 	type EventOfShape,
@@ -33,8 +32,8 @@ import {
 	type EventSlot,
 	type EventSlotValues,
 	type Shape,
-	type UnavailableCause,
-	type UnavailableReason,
+	staleCauses,
+	transientMembers,
 	unavailableCauses,
 	wireTag
 } from "#compiler/live/events.ts"
@@ -887,43 +886,56 @@ const encodeErrorMember = (
 		case "witness":
 			return encodeWitness(witness, value)
 		case "transientReason":
-			if (!isTransientTag(value)) {
-				defect("a transient CallError's reason, one of transientTags")
-			}
-			return value
+			return encodeTransientReason(value)
 		case "credentialReason":
-			if (!isCredentialReason(value)) {
-				defect("a credentialRefused CallError's reason, one of credentialReasons")
-			}
-			return value
+			return encodeCause(value, credentialCauses, "a credentialRefused CallError's reason")
 		case "unavailableReason":
-			return encodeUnavailableReason(value)
+			return encodeCause(value, unavailableCauses, "an unavailable CallError's reason")
+		case "staleReason":
+			return encodeCause(value, staleCauses, "a stale CallError's reason")
 		case "paramPlace":
 			return encodeParamPlace(value)
 	}
 }
 
-/** Whether a value is a transient refusal's tag (core/errors.ts transientTags). */
-const isTransientTag = (value: unknown): value is TransientTag =>
-	transientTags.some((tag) => tag === value)
-
-/** Whether a value is a reason a connection was not authenticated (live/events.ts credentialReasons). */
-const isCredentialReason = (value: unknown): value is CredentialReason =>
-	credentialReasons.some((reason) => reason === value)
-
-/** Whether a value is a named cause no session could be had for now (live/events.ts unavailableCauses). */
-const isUnavailableCause = (value: unknown): value is UnavailableCause =>
-	unavailableCauses.some((cause) => cause === value)
-
-/** The JSON of an unavailable CallError's reason (live/events.ts UnavailableReason): its named cause. */
-const encodeUnavailableReason = (value: unknown): WireJson => {
+/**
+ * The JSON of a reason that names its cause alone, `{ _tag }` (live/events.ts CredentialReason, UnavailableReason,
+ * a stale one's), its tag one of `causes`.
+ */
+const encodeCause = (value: unknown, causes: ReadonlyArray<string>, what: string): WireJson => {
 	if (isPlainRecord(value)) {
 		const tag = value[wireTag]
-		if (isUnavailableCause(tag)) {
+		if (typeof tag === "string" && causes.includes(tag)) {
 			return { [wireTag]: tag }
 		}
 	}
-	defect("an unavailable CallError's reason, a named cause")
+	defect(`${what}, \`{ _tag }\` of one of its causes`)
+}
+
+/** Whether a value is a transient refusal's tag (live/events.ts transientMembers). */
+const isTransientTag = (value: unknown): value is TransientTag =>
+	typeof value === "string" && Object.hasOwn(transientMembers, value)
+
+/**
+ * The JSON of a transient CallError's reason (core/errors.ts TransientReason): its tag and each text its arm names
+ * (live/events.ts transientMembers), exactly as the reason holds them.
+ */
+const encodeTransientReason = (value: unknown): WireJson => {
+	if (isPlainRecord(value)) {
+		const tag = value[wireTag]
+		if (isTransientTag(tag)) {
+			const out: Record<string, WireJson> = { [wireTag]: tag }
+			for (const member of transientMembers[tag]) {
+				const text = value[member]
+				if (typeof text !== "string") {
+					defect(`a transient CallError's reason ${tag}'s ${member}, a text`)
+				}
+				out[member] = text
+			}
+			return out
+		}
+	}
+	defect("a transient CallError's reason, one of core/errors.ts TransientReason")
 }
 
 /**
@@ -954,10 +966,31 @@ const decodeParamPlace = (json: WireJson): ParamPlace => {
 		: { kind: "scalar", name }
 }
 
-/** An unavailable CallError's reason from the server's own JSON. */
-const decodeUnavailableReason = (json: WireJson): UnavailableReason => ({
-	[wireTag]: trusted<UnavailableCause>(trustedString(trustedMember(trustedRecord(json), wireTag)))
-})
+/** A reason that names its cause alone, `{ _tag }`, from the server's own JSON. */
+const decodeCause = <C extends string>(
+	json: WireJson,
+	causes: ReadonlyArray<C>
+): { readonly _tag: C } => {
+	const tag = trustedString(trustedMember(trustedRecord(json), wireTag))
+	const cause = causes.find((c) => c === tag)
+	return cause === undefined ? defect("a reason's tag, one of its causes") : { [wireTag]: cause }
+}
+
+/** A transient CallError's reason from the server's own JSON (core/errors.ts TransientReason). */
+const decodeTransientReason = (json: WireJson): TransientReason => {
+	const record = trustedRecord(json)
+	const text = (member: string): string => trustedString(trustedMember(record, member))
+	const tag = trusted<TransientTag>(text(wireTag))
+	switch (tag) {
+		case "Deadlock":
+			return { [wireTag]: tag }
+		case "LookupMoved":
+		case "PutTargetConflict":
+			return { [wireTag]: tag, relation: text("relation") }
+		case "UnseenOccupant":
+			return { [wireTag]: tag, relation: text("relation"), constraint: text("constraint") }
+	}
+}
 
 /** The JSON of a CallError: its kind as its `_tag`, its retry and its payload's members by their slots. */
 const encodeError = (witness: RoleWitness<WireScalar>, error: CallError): WireJson => {
@@ -1074,20 +1107,24 @@ const errorDecoders = (
 	transient: (r) =>
 		callError("transient", {
 			message: messageOf(r),
-			reason: trusted<TransientTag>(trustedString(trustedMember(r, "reason")))
+			reason: decodeTransientReason(trustedMember(r, "reason"))
 		}),
 	credentialRefused: (r) =>
 		callError("credentialRefused", {
 			message: messageOf(r),
-			reason: trusted<CredentialReason>(trustedString(trustedMember(r, "reason")))
+			reason: decodeCause(trustedMember(r, "reason"), credentialCauses)
 		}),
 	transport: (r) => callError("transport", { message: messageOf(r) }),
 	unavailable: (r) =>
 		callError("unavailable", {
 			message: messageOf(r),
-			reason: decodeUnavailableReason(trustedMember(r, "reason"))
+			reason: decodeCause(trustedMember(r, "reason"), unavailableCauses)
 		}),
-	stale: (r) => callError("stale", { message: messageOf(r) }),
+	stale: (r) =>
+		callError("stale", {
+			message: messageOf(r),
+			reason: decodeCause(trustedMember(r, "reason"), staleCauses)
+		}),
 	commitUnknown: (r) => callError("commitUnknown", { message: messageOf(r) }),
 	failed: (r) => callError("failed", { message: messageOf(r) })
 })

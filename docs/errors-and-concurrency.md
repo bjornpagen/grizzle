@@ -337,7 +337,7 @@ fails with its `CallError`, by its `_tag`:
 | `credentialRefused` | `never` | no session could be had: its connection was not authenticated, either way (`reason`)                       |
 | `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier (`reason`)     |
 | `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's before COMMIT was sent |
-| `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), so the call ran nothing                     |
+| `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), or the call's wire names another form, so the call ran nothing (`reason`) |
 | `commitUnknown` | `never` | a write's COMMIT was sent and no answer came: it may have committed                                             |
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
@@ -351,23 +351,29 @@ fails with its `CallError`, by its `_tag`:
   verifier's service down or unreachable): `OpenError`'s `retry` is `safe` for that one reason and `never` for every
   other, and over HTTP the call's error is `unavailable`, reason `verifierUnavailable`, retried safely, so an outage of
   your verifier never reads as a refused token.
-- **`transient`**: its `reason` is `Deadlock` (40P01), this transaction and a concurrent one each waiting for a lock
+- **`transient`**: its `reason` is a `{ _tag }` record, as every `CallError`'s reason is: `{ _tag: "Deadlock" }` (40P01), this transaction and a concurrent one each waiting for a lock
   the other held; `LookupMoved`, a concurrent transaction's commit that moved a row the call read to key its locks,
   before it held the lock that row is held under ([READ COMMITTED writes](#read-committed-writes)), carrying the
-  relation; `PutTargetConflict`, a concurrent transaction's commit at a key a put had deleted; or `UnseenOccupant`, a
+  `relation`; `PutTargetConflict`, a concurrent transaction's commit at a key a put had deleted, carrying the
+  `relation`; or `UnseenOccupant`, a
   concurrent transaction's commit at a key after an insert's snapshot. An insert probes every key
   it writes in the same statement, so an occupant its snapshot holds is a typed refusal by that key's law; only a fact
   committed after the snapshot reaches PostgreSQL's own check of the key, its 23505 or, at a range key, 23P01, which
-  is `UnseenOccupant`, carrying the relation and the unique or exclusion object. The call run again reads that
+  is `UnseenOccupant`, carrying the `relation` and the unique or exclusion object, `constraint`. The call run again reads that
   occupant: it answers `unchanged` where the occupant is the fact it inserts, and otherwise is refused by the key's law,
   witnessed by the key it submitted, the outcome of the two writes run one after the other. grizzle never runs a call
   again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing, and a call
   run again starts past the work it met. A deadline is yours to put on the call, `Effect.timeout`.
+- **`stale`**: the call ran nothing. Its `reason` is `{ _tag }`, one of: `migrating`, a migration is running or
+  stopped part-way, so the same call may pass once it completes and the server runs its snapshot; `migrated`, a
+  migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the
+  files generate wrote for it; `wireOther`, the call's wire header names another form of its member than the one
+  served, so build the client against the served document again.
 - **`commitUnknown`**: COMMIT was sent whole and no answer came, so the change may have committed. Read back before
   running it again. A write the socket failed before COMMIT's last byte left the process is `transport` instead: COMMIT
   never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
-  configuration changes, so it is never to retry. Its `reason`, a string:
+  configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:
   - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
     was offered;
   - `passwordRefused`: the server refused the password, SQLSTATE 28P01;

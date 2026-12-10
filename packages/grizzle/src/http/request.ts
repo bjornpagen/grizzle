@@ -1,7 +1,7 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
-import { doorRefusal } from "#adapter/live/call-error.ts"
+import { doorRefusal, wireOther } from "#adapter/live/call-error.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
 import { trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
 
@@ -65,8 +65,7 @@ export const wireNamed = (
 			named === digest
 				? Result.void
 				: Result.fail(
-						doorRefusal(
-							"WireOther",
+						wireOther(
 							`the call's ${wireHeader} digest names a form of its program the server no longer serves`
 						)
 					)

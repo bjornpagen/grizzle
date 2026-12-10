@@ -21,6 +21,7 @@ export {
 export {
 	type CallError,
 	type CallErrorKind,
+	type CredentialCause,
 	type CredentialReason,
 	callError,
 	type EventDescriptor,
@@ -29,6 +30,7 @@ export {
 	type Retry,
 	type Shape,
 	type ShapeFailure,
+	type StaleCause,
 	type UnavailableCause,
 	type UnavailableReason,
 	type ValueRole,

@@ -1300,7 +1300,7 @@ const runGrizzle = (form: GrizzleWrite, db: RacesDb): Effect.Effect<GrizzleRan> 
 					Effect.map(call.call(db), (answer) => ({ made: call, answer }))
 				),
 				(t) => {
-					transients.push(t.reason)
+					transients.push(t.reason._tag)
 				}
 			)
 		)

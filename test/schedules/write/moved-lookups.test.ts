@@ -239,7 +239,7 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 							assert.equal(
 								Result.isFailure(first) &&
 									first.failure._tag === "transient" &&
-									first.failure.reason === "LookupMoved",
+									first.failure.reason._tag === "LookupMoved",
 								moved,
 								`A's first call is refused as its lookup moved exactly where W moves A's clerk: ${Formatter.format(first)}`
 							)
