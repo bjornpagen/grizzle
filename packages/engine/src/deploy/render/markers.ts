@@ -207,7 +207,7 @@ export const splitStatements = (text: TextView): ReadonlyArray<string> => {
 
 /** A token of a statement as PostgreSQL's scanner reads it, in the form two statements are compared in: an unquoted
  * word by its ASCII uppercase form, since PostgreSQL folds an unquoted word's case, keyword or name; a quoted
- * identifier and a string constant by their content, the string with its prefix, so a doubled quote and its escape
+ * identifier and a string constant by their content, the string with its prefix's letters (none for an unprefixed one), so a doubled quote and its escape
  * compare alike; a dollar-quoted string by its body, since its tag only quotes it; every other token by its text; and
  * what the scanner could not read, from where it stopped, as one unread rest. Whitespace and comments are no tokens. A
  * quoted identifier is never an unquoted word: `"current_user"` names a column where `current_user` calls a function. */
@@ -217,7 +217,7 @@ export type StatementToken =
 			readonly kind: "quotedIdent" | "number" | "operator" | "punct" | "unread"
 			readonly text: string
 	  }
-	| { readonly kind: "string"; readonly prefix: string | undefined; readonly text: string }
+	| { readonly kind: "string"; readonly prefix: string; readonly text: string }
 	| { readonly kind: "dollar"; readonly body: string }
 	| { readonly kind: "param"; readonly index: number }
 
@@ -232,7 +232,7 @@ const statementToken = (t: Token): StatementToken => {
 		case "punct":
 			return { kind: t.kind, text: t.text }
 		case "string":
-			return { kind: "string", prefix: t.prefix, text: t.text }
+			return { kind: "string", prefix: t.prefix ?? "", text: t.text }
 		case "dollar":
 			return { kind: "dollar", body: t.body }
 		case "param":

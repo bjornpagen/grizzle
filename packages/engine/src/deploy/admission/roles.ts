@@ -8,6 +8,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { DecoderLogin } from "#compiler/deploy/snapshot/objects.ts"
 import type { ManifestStatement } from "#compiler/sql/ast.ts"
 import type {
 	AlterDefaultPrivileges,
@@ -311,13 +312,13 @@ const privilegesOf = (
  * policy naming it one of its policies, and a stored default of the role one of its settings. The manifest grants
  * PUBLIC nothing, so no grant to PUBLIC adds to a role's. `role` is the manifest's CREATE ROLE of it, which says whether
  * it is a login or a theory role (manifestRoles). The replication right is the decoder login's, `decoder`, the name the
- * snapshot's decoder object gives it (deploy/snapshot/objects.ts decoderLoginOf), none where it installs no live
+ * snapshot's decoder object gives it (deploy/snapshot/objects.ts decoderLoginOf), "none" where it installs no live
  * source. */
 export const roleExpectation = (
 	statements: ReadonlyArray<ManifestStatement>,
 	schema: string,
 	role: CreateRole,
-	decoder: string | undefined
+	decoder: DecoderLogin
 ): RoleExpectation<string> => {
 	const name = role.name
 	const schemas = judgedSchemas(statements, schema)
@@ -340,7 +341,7 @@ export const roleExpectation = (
 			kind: "login",
 			...judged,
 			privileges: [...judged.privileges, connects],
-			replication: name === decoder,
+			replication: decoder.kind === "decoder" && name === decoder.login,
 			settings: new Map(
 				statements.flatMap((s) =>
 					s.kind === "alterRole" && s.name === name

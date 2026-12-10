@@ -174,12 +174,12 @@ const writeFill = (
 	out: Lines,
 	table: ObjectName,
 	fields: NonEmptyReadonlyArray<SetAside>,
-	anchor: GenerationAnchor | undefined
+	anchor: GenerationAnchor | "unanchored"
 ): void => {
 	out.line(`UPDATE ${printObjectName(table)} AS ${quoteIdent("t")}`)
 	out.line("SET")
 	const assignments = out.nested()
-	if (anchor !== undefined) {
+	if (anchor !== "unanchored") {
 		assignments.line(
 			`${quoteIdent(anchor.column)} = ${quoteIdent("t")}.${quoteIdent(anchor.column)},`
 		)

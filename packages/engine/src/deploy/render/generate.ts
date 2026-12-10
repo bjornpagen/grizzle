@@ -18,6 +18,7 @@ import {
 	type MigrationPlan,
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
+import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import {
@@ -377,7 +378,8 @@ const renderFolder = (
 		const draftedRecord = fileLockSets({
 			schema: rendering.schema,
 			catalog: migrationCatalog(previous),
-			files: drafted
+			files: drafted,
+			rows: runnerRows
 		}).map((f) => {
 			const [file, advice] = spelledOf(f.file)
 			return unwrap(recordFile(file, f.locks.size, advice))

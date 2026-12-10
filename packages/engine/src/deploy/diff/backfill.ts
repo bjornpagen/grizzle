@@ -722,7 +722,7 @@ const memberDerivation = (
 	table: ObjectName,
 	added: ReadonlySet<string>,
 	copies: ReadonlySet<string>
-): Derivation | undefined => {
+): Derivation | "none" => {
 	const { installation } = input
 	const member = relationOf(installation, family.member.name)
 	const index = columnOf(family.shape.index)
@@ -739,7 +739,7 @@ const memberDerivation = (
 	)
 	const assigned = drawn.filter((c) => holds(added, c.column))
 	if (!isNonEmpty(assigned)) {
-		return undefined
+		return "none"
 	}
 	const key = memberKey(input, family, member, added)
 	const group = mapNonEmpty(family.group, (g) => g.member.column)
@@ -964,7 +964,7 @@ const ownerDerivation = (
 	table: ObjectName,
 	memberTable: ObjectName,
 	added: ReadonlySet<string>
-): Derivation | undefined => {
+): Derivation | "none" => {
 	const index = columnOf(family.shape.index)
 	const set: Array<{ readonly column: string; readonly value: Expr }> = []
 	const afters: Array<string> = []
@@ -983,7 +983,7 @@ const ownerDerivation = (
 		}
 	}
 	if (!isNonEmpty(set) || !input.mayHoldRows(memberTable)) {
-		return undefined
+		return "none"
 	}
 	const carried = carriedOf(set)
 	return {
@@ -1042,7 +1042,7 @@ const treeDerivation = (
 	table: ObjectName,
 	added: ReadonlySet<string>,
 	copies: ReadonlySet<string>
-): Derivation | undefined => {
+): Derivation | "none" => {
 	const { installation } = input
 	const member = relationOf(installation, family.member.name)
 	const owner = mapNonEmpty(family.group, (g) => g.owner.column)
@@ -1057,7 +1057,7 @@ const treeDerivation = (
 	const assigned = members.filter((c) => holds(added, c.column))
 	const counted = added.has(family.count.column)
 	if (!isNonEmpty(assigned) && !counted) {
-		return undefined
+		return "none"
 	}
 	const reads = scanReads([...members, ...roots])
 	const isRoot = and(
@@ -1422,7 +1422,7 @@ const treeEndDerivation = (
 	family: Family,
 	table: ObjectName,
 	added: ReadonlySet<string>
-): Derivation | undefined => {
+): Derivation | "none" => {
 	const planes = family.folds.flatMap((fold) =>
 		fold.planes.filter((plane) => added.has(plane.end.column))
 	)
@@ -1431,7 +1431,7 @@ const treeEndDerivation = (
 		value: col("s", columnOf(plane.after))
 	}))
 	if (!isNonEmpty(set)) {
-		return undefined
+		return "none"
 	}
 	const carried = carriedOf(set)
 	return {
@@ -2306,12 +2306,12 @@ const passes = (
 	const before = (cell: Cell): Expr =>
 		redrawn.has(cellKey(cell)) ? columnAtCell(cell).placeholder : col("k", cell.column)
 	/**
-	 * `cell` as `reader` reads it (Presented), a derivation or none, the UPDATE of its table, in an UPDATE that runs after
+	 * `cell` as `reader` reads it (Presented), a derivation or "update", the UPDATE of its table, in an UPDATE that runs after
 	 * the UPDATEs of the `ran` tables: as stored where an earlier UPDATE wrote it, which left it holding what its
 	 * derivation presents, at every row; otherwise as it stands, its own drawing's, or as the derivation drawing it draws.
 	 */
 	const presentedTo =
-		(ran: ReadonlySet<NameKey>, reader: Named | undefined) =>
+		(ran: ReadonlySet<NameKey>, reader: Named | "update") =>
 		(cell: Cell): Presented => {
 			const by = drawer.get(cellKey(cell))
 			if (by === undefined || ran.has(nameKey(by.derivation.table))) {
@@ -2350,7 +2350,7 @@ const passes = (
 		if (!isNonEmpty(ctes)) {
 			defect("a table's UPDATE reads its own derivations")
 		}
-		const presented = presentedTo(ran, undefined)
+		const presented = presentedTo(ran, "update")
 		return {
 			kind: "update",
 			with: { kind: "ctes", recursive: false, ctes },
@@ -2486,8 +2486,8 @@ const keyChecks = (
 export const backfillOf = (input: BackfillInput): Backfill => {
 	const { installation } = input
 	const planned: Array<Planned> = []
-	const plan = (family: Family, derivation: Derivation | undefined): void => {
-		if (derivation !== undefined) {
+	const plan = (family: Family, derivation: Derivation | "none"): void => {
+		if (derivation !== "none") {
 			planned.push({ drawer: { kind: "family", family }, derivation })
 		}
 	}

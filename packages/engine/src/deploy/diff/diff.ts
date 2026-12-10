@@ -115,6 +115,7 @@ import {
 	type SnapshotLaw,
 	type SnapshotTheory,
 	type SnapshotWriting,
+	type WritingClass,
 	writingClass
 } from "#compiler/deploy/snapshot/types.ts"
 import type { LawChecks, MigrationCheck, RuleCheck } from "#compiler/deploy/snapshot/violation.ts"
@@ -160,7 +161,6 @@ import {
 	addedColumn,
 	type AlterRole,
 	type AlterTableAction,
-	type Collation,
 	type ColumnDef,
 	constraintValidation,
 	type CreateDomain,
@@ -299,18 +299,16 @@ type ColumnFate =
  * `reexpressed`): a field re-expressed (FieldChange reexpressed) or a law column whose STORED generation alone changes
  * (reexpressedLawColumn) that no replacement takes. PostgreSQL computes it again on every row in that statement and
  * rebuilds every constraint and index over it there, checking each CHECK, key and foreign key over the rows as the
- * statement leaves them, before the backfill draws the columns it revalues (Differ.takenByReplacement). None for a
- * column its table does not hold.
+ * statement leaves them, before the backfill draws the columns it revalues (Differ.takenByReplacement).
  */
-const reexpresses = (fate: ColumnFate | undefined): boolean => {
-	switch (fate?.kind) {
+const reexpresses = (fate: ColumnFate): boolean => {
+	switch (fate.kind) {
 		case "kept":
 		case "revalued":
 			return fate.reexpressed
 		case "converted":
 		case "redefined":
 		case "dropped":
-		case undefined:
 			return false
 	}
 }
@@ -403,10 +401,11 @@ const checkedAtOnce: SqlStatement = { kind: "setConstraintsImmediate", constrain
  * new ones. A law it did not state, or checked once by its migration, it did not hold.
  */
 const heldBefore = (
-	was: SnapshotLaw | undefined,
+	laws: Readonly<Record<string, SnapshotLaw>>,
 	check: RuleCheck,
 	rewritten: ReadonlySet<StoredColumnKey>
 ): boolean => {
+	const was = laws[check.law]
 	if (was === undefined || [...check.reads].some((column) => rewritten.has(column))) {
 		return false
 	}
@@ -583,6 +582,10 @@ type Arrival =
 			readonly unbinding: ReadonlyArray<UnboundKey>
 	  }
 	| { readonly kind: "replaced"; readonly how: Replacement }
+
+/** The previous installation's record of an object of the target, where it follows one (Arrival `follows`), or "anew"
+ * where the migration creates it, new or replaced. */
+type Prior = RecordedObject | "anew"
 
 /** A removed foreign key over a key the target swaps (Fate `unbound`). */
 type UnboundKey = Installed<RecordedObject> & { readonly kind: "foreignKey" }
@@ -906,10 +909,11 @@ const fillSteps = (
 				fields,
 				/** Each generated column over a set-aside field reads its set-aside column, which the fill sets
 				 * (asideSubcommand). */
-				anchor: anchorFor(
-					generation,
-					fields.map((f) => f.column.name)
-				)
+				anchor:
+					anchorFor(
+						generation,
+						fields.map((f) => f.column.name)
+					) ?? "unanchored"
 			}
 		},
 		settled(
@@ -1765,7 +1769,7 @@ class Differ {
 		for (const c of checks) {
 			if (
 				!rechecked.has(c.law) &&
-				!heldBefore(this.input.previous.theory.laws[c.law], c, this.rewritten) &&
+				!heldBefore(this.input.previous.theory.laws, c, this.rewritten) &&
 				!(c.check.starts.kind === "tables" && c.check.starts.tables.every(created))
 			) {
 				this.push("validate", { kind: "violation", law: c.law, query: c.check.query() })
@@ -2036,7 +2040,13 @@ class Differ {
 		/** Whether Structure's alteration of `table` re-expresses one of `columns` in place (ColumnFate reexpressed). */
 		const reexpressedAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean => {
 			const kept = this.keptTables.get(tableIdent(table))
-			return kept !== undefined && columns.some((c) => reexpresses(kept.fates.get(c)))
+			return (
+				kept !== undefined &&
+				columns.some((c) => {
+					const fate = kept.fates.get(c)
+					return fate !== undefined && reexpresses(fate)
+				})
+			)
 		}
 		/** Whether a re-expression of a column `over` is built over takes `o` away, `o` reading `sides`: its own table's
 		 * columns and a foreign key's referenced ones. SET EXPRESSION rebuilds every constraint and index over the column
@@ -2190,7 +2200,7 @@ class Differ {
 	 *
 	 * validations() handles them once every domain is visited. */
 	visit({ object: o, arrival }: Target): void {
-		const before = arrival.kind === "follows" ? arrival.before : undefined
+		const before: Prior = arrival.kind === "follows" ? arrival.before : "anew"
 		const v = installed(o)
 		switch (v.kind) {
 			case "schema":
@@ -2200,13 +2210,13 @@ class Differ {
 			case "borrowFunction":
 			case "snapshotGuard":
 			case "sessionFunction":
-				if (before === undefined || !sameRecord(before, o)) {
+				if (before === "anew" || !sameRecord(before, o)) {
 					this.sql("setup", o.ddl)
 				}
 				return
 			case "ledger":
 			case "extension":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					refuseUnsupported({
@@ -2243,7 +2253,7 @@ class Differ {
 				this.index(v, before)
 				return
 			case "head":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("structure.heads", [...o.ddl, ...this.headFillOf(v.create.table)])
 				} else if (!sameRecord(before, o) || this.headJoined(before, o, v.create.table)) {
 					this.head(before, v.create.table, o.ddl)
@@ -2253,7 +2263,7 @@ class Differ {
 				this.headStamp(o, v.stamp, before)
 				return
 			case "sessions":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("structure", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql("structure", [
@@ -2263,7 +2273,7 @@ class Differ {
 				}
 				return
 			case "founding":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("structure.foundings", [...o.ddl, ...this.foundingFillOf(v.create.table)])
 				} else if (!sameRecord(before, o)) {
 					this.sql("structure.foundings", [
@@ -2275,7 +2285,7 @@ class Differ {
 				return
 			case "ruleLog":
 			case "ruleRows":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql("validate", [
@@ -2285,7 +2295,7 @@ class Differ {
 				}
 				return
 			case "functionOwner":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql(
@@ -2295,21 +2305,21 @@ class Differ {
 				}
 				return
 			case "rowType":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.rowTypeGrown(v, before)
 				}
 				return
 			case "declaredFunction":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("setup", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.declaredFunction(before, v.create, o.ddl)
 				}
 				return
 			case "role":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.roleObject(v)
 				} else if (!sameRecord(before, o)) {
 					refuseUnsupported({
@@ -2321,7 +2331,7 @@ class Differ {
 			case "view":
 			case "worldFunction":
 			case "policy":
-				if (before !== undefined) {
+				if (before !== "anew") {
 					return
 				}
 				if (this.worldWithin(v)) {
@@ -2333,12 +2343,12 @@ class Differ {
 				return
 			case "viewSchema":
 			case "rowSecurity":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("publish.worlds", o.ddl)
 				}
 				return
 			case "membership":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("publish.grants", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					const was = installed(before)
@@ -2350,12 +2360,12 @@ class Differ {
 				return
 			case "ruleJudge":
 			case "lawFunction":
-				if (before === undefined || !sameRecord(before, o)) {
+				if (before === "anew" || !sameRecord(before, o)) {
 					this.sql("validate", o.ddl)
 				}
 				return
 			case "immutableGuard":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql(
@@ -2366,7 +2376,7 @@ class Differ {
 				return
 			case "immutableTrigger":
 			case "lawTrigger":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql("validate", [
@@ -2384,25 +2394,25 @@ class Differ {
 				}
 				return
 			case "liveSecret":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("structure", o.ddl)
 				}
 				return
 			case "replicaIdentity":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql(this.storedNext(v.table) ? "structure.views" : "structure", o.ddl)
 				}
 				return
 			case "publication":
-				if (before !== undefined && !sameRecord(before, o)) {
+				if (before !== "anew" && !sameRecord(before, o)) {
 					this.sql("structure.drop", [{ kind: "dropPublication", name: v.create.name }])
 				}
-				if (before === undefined || !sameRecord(before, o)) {
+				if (before === "anew" || !sameRecord(before, o)) {
 					this.sql("publish", o.ddl)
 				}
 				return
 			case "decoder":
-				if (before === undefined) {
+				if (before === "anew") {
 					this.sql("publish.roles", o.ddl)
 				}
 				return
@@ -2513,8 +2523,8 @@ class Differ {
 	 * or its head's change dropped it (`head`), dropped and created again where its definition changes, its grants
 	 * granted again (recreatedFunctions); left as it stands otherwise.
 	 */
-	headStamp(o: ManifestObject, stamp: FunctionHeader, before: RecordedObject | undefined): void {
-		if (before === undefined) {
+	headStamp(o: ManifestObject, stamp: FunctionHeader, before: Prior): void {
+		if (before === "anew") {
 			this.sql("structure.heads", o.ddl)
 			return
 		}
@@ -2641,8 +2651,8 @@ class Differ {
 
 	/** The installed schema: created by the first migration, under the loss of the abandoned schemas' rows when the
 	 * migrations directory holds any, and never changed. */
-	schemaObject(o: ManifestObject, before: RecordedObject | undefined): void {
-		if (before !== undefined) {
+	schemaObject(o: ManifestObject, before: Prior): void {
+		if (before !== "anew") {
 			if (!sameRecord(before, o)) {
 				refuseUnsupported({
 					loc: SourceLoc(`object ${o.ident}`, []),
@@ -2676,11 +2686,8 @@ class Differ {
 	 * because a domain's planned check keeps the constant it folded. A constant of one name whose statement is another's,
 	 * its hex literal or its comment's count and digest, is a snapshot whose name does not digest its content: every
 	 * constant has one statement, so equal content prints alike. */
-	constantObject(
-		v: Installed & { readonly kind: "constant" },
-		before: RecordedObject | undefined
-	): void {
-		if (before === undefined) {
+	constantObject(v: Installed & { readonly kind: "constant" }, before: Prior): void {
+		if (before === "anew") {
 			this.sql("setup", v.object.ddl)
 			return
 		}
@@ -2724,13 +2731,10 @@ class Differ {
 		)
 	}
 
-	domainObject(
-		v: Installed & { readonly kind: "domain" },
-		before: RecordedObject | undefined
-	): void {
+	domainObject(v: Installed & { readonly kind: "domain" }, before: Prior): void {
 		const { object: o } = v
 		const create = v.create
-		if (before === undefined) {
+		if (before === "anew") {
 			this.sql("setup", o.ddl)
 			return
 		}
@@ -2756,8 +2760,8 @@ class Differ {
 		 * stands, so its stored values are judged again by that domain's constraint (a variant's, physical/ddl/variants.ts);
 		 * a domain over one is judged again with it, by PostgreSQL's validation of its base. Each domain is visited after
 		 * every domain it names (physical/obligations/graph.ts namedEdges), so `rejudged` holds each it reads. */
-		const a = was.constraint
-		const b = v.constraint
+		const [a] = was.constraints
+		const [b] = v.constraints
 		if (
 			a !== undefined &&
 			b !== undefined &&
@@ -3398,8 +3402,8 @@ class Differ {
 			return {
 				kind: "placeholderRetype",
 				reason:
-					rosterOf(was.type, this.prevDomains) === undefined &&
-					rosterOf(column.type, this.nextDomains) === undefined
+					rosterOf(was.type, this.prevDomains) === "rosterless" &&
+					rosterOf(column.type, this.nextDomains) === "rosterless"
 						? "values"
 						: "roster"
 			}
@@ -3416,12 +3420,9 @@ class Differ {
 	/** A column a law adds: added with its table's other objects, kept while its definition is the previous one's,
 	 * re-expressed in place where its STORED generation alone changes (reexpressedLawColumn), in its table's one ALTER
 	 * TABLE of Structure, and dropped and added again when anything else of it changes. */
-	lawColumn(
-		v: Installed & { readonly kind: "lawColumn" },
-		before: RecordedObject | undefined
-	): void {
+	lawColumn(v: Installed & { readonly kind: "lawColumn" }, before: Prior): void {
 		const { object: o, table: t, column } = v
-		if (before !== undefined) {
+		if (before !== "anew") {
 			if (sameRecord(before, o)) {
 				return
 			}
@@ -3696,11 +3697,11 @@ class Differ {
 	 * is its own statement, after the key's, where it is drafted. */
 	foreignKey(
 		v: Installed & { readonly kind: "foreignKey" },
-		before: RecordedObject | undefined,
+		before: Prior,
 		arrival: Arrival
 	): void {
 		const { table: t, constraint: c } = v
-		if (before !== undefined) {
+		if (before !== "anew") {
 			const old = this.redefinedConstraint(before, c)
 			if (old === undefined) {
 				return
@@ -3772,20 +3773,17 @@ class Differ {
 	 * under its name, as the fill leaves it, never the column the fill drops, and filled in structure.stored, after
 	 * the backfill writes the last row it reads and after every view below it, which install order visits first, so the
 	 * migration that creates a view leaves it populated. */
-	view(v: Installed & { readonly kind: "storedTable" }, before: RecordedObject | undefined): void {
-		if (before === undefined) {
+	view(v: Installed & { readonly kind: "storedTable" }, before: Prior): void {
+		if (before === "anew") {
 			this.sql("structure.views", v.object.ddl)
 			this.sql("structure.stored", [fillStatement(v.create)])
 		}
 	}
 
-	index(
-		v: Installed & { readonly kind: "index" | "uniqueIndex" },
-		before: RecordedObject | undefined
-	): void {
+	index(v: Installed & { readonly kind: "index" | "uniqueIndex" }, before: Prior): void {
 		const { object: o, create } = v
 		const t = create.table
-		if (before !== undefined && sameRecord(before, o)) {
+		if (before !== "anew" && sameRecord(before, o)) {
 			return
 		}
 		if (!this.mayHoldRows(t)) {
@@ -3799,7 +3797,7 @@ class Differ {
 			)
 			return
 		}
-		if (before === undefined) {
+		if (before === "anew") {
 			this.buildConcurrently(create)
 			return
 		}
@@ -4467,15 +4465,16 @@ const rosterDomainOf = (
 	}
 }
 
-/** The roster a column of `type` holds handles of (rosterDomainOf). */
-const rosterOf = (
-	type: TypeRef,
-	domains: ReadonlyMap<NameKey, DomainReading>
-): RosterFate | undefined => rosterDomainOf(type, domains)?.roster
+/** The roster a column of `type` holds handles of (rosterDomainOf), or "rosterless" where it holds no roster's values. */
+const rosterOf = (type: TypeRef, domains: ReadonlyMap<NameKey, DomainReading>): HeldRoster =>
+	rosterDomainOf(type, domains)?.roster ?? "rosterless"
+
+/** The roster a column holds handles of (rosterOf), or "rosterless". */
+type HeldRoster = RosterFate | "rosterless"
 
 /** Whether a previous column's roster and a target column's are one, or neither holds a roster's values. */
-const sameRoster = (before: RosterFate | undefined, after: RosterFate | undefined): boolean =>
-	before === undefined || after === undefined ? before === after : continuesAs(before, after)
+const sameRoster = (before: HeldRoster, after: HeldRoster): boolean =>
+	before === "rosterless" || after === "rosterless" ? before === after : continuesAs(before, after)
 
 /** What a column of `type` holds, as canonical text: the type read through each domain of `domains` to its base type,
  * under the collation that applies (the column's own, else its domain's), each roster's domain on the way with its
@@ -4485,7 +4484,7 @@ const sameRoster = (before: RosterFate | undefined, after: RosterFate | undefine
  * continues as the target's (continuesAs), so a code is never cast to another roster's, nor to or from an integer. */
 const representationOf = (
 	type: TypeRef,
-	collation: Collation | undefined,
+	collation: ColumnDef["collation"],
 	domains: ReadonlyMap<NameKey, DomainReading>
 ): string => {
 	const domain = domainOf(type, domains)
@@ -4687,9 +4686,15 @@ const writingsByTable = (
 /** The writings of a table no stored relation of it is installed as: none. */
 const noWritings: ReadonlyMap<string, SnapshotWriting> = new Map()
 
-/** Whether a field is a key generation (ir/law.ts FieldWriting keyGenerated), by its record. */
-const isKeyGeneration = (w: SnapshotWriting | undefined): boolean =>
-	w !== undefined && writingClass[w.kind] === "keyGenerated"
+/** The class of the writing `writings` records of `column` (writingClass): a key generation (ir/law.ts FieldWriting
+ * keyGenerated) or a field grizzle draws or accumulates among them; "unrecorded" where they record none of it. */
+const classAt = (
+	writings: ReadonlyMap<string, SnapshotWriting>,
+	column: string
+): WritingClass | "unrecorded" => {
+	const w = writings.get(column)
+	return w === undefined ? "unrecorded" : writingClass[w.kind]
+}
 
 /**
  * A table that stands keeps each key generation it holds as it was, refused (UnsupportedOperation) otherwise: a key
@@ -4707,7 +4712,10 @@ const keyGenerationsKept = (
 	for (const column of [...named].toSorted(compareStrings)) {
 		const was = before.get(column)
 		const now = after.get(column)
-		if ((isKeyGeneration(was) || isKeyGeneration(now)) && !canonicalEquals(was, now)) {
+		if (
+			(classAt(before, column) === "keyGenerated" || classAt(after, column) === "keyGenerated") &&
+			!canonicalEquals(was, now)
+		) {
 			refuseUnsupported({
 				loc: SourceLoc(`object ${table}`, ["columns", column]),
 				migration: { kind: "keyGeneration", column }
@@ -4715,10 +4723,6 @@ const keyGenerationsKept = (
 		}
 	}
 }
-
-/** Whether a field is grizzle's to write: drawn from the nested arrays, or accumulated on the host. */
-const isDrawn = (w: SnapshotWriting | undefined): boolean =>
-	w !== undefined && writingClass[w.kind] === "filled"
 
 /**
  * The field changes of a table with each field the target draws or accumulates otherwise than the previous snapshot
@@ -4736,7 +4740,7 @@ const redrawn = (
 ): ReadonlyMap<string, FieldChange> =>
 	new Map(
 		[...changes].map(([column, change]): readonly [string, FieldChange] =>
-			isDrawn(after.get(column)) && !canonicalEquals(before.get(column), after.get(column))
+			classAt(after, column) === "filled" && !canonicalEquals(before.get(column), after.get(column))
 				? [column, drawnAnew(change)]
 				: [column, change]
 		)
@@ -4800,7 +4804,7 @@ const generatedOver = (
 		if (now?.kind !== "revalued" && c.reads.some(revalued)) {
 			return now?.kind === "dropped"
 				? { kind: "redefined" }
-				: { kind: "revalued", reexpressed: reexpresses(now) }
+				: { kind: "revalued", reexpressed: now !== undefined && reexpresses(now) }
 		}
 		return undefined
 	}
@@ -5177,19 +5181,16 @@ const sameRead = (was: RecordedObject, now: ManifestObject): boolean => {
 	}
 	const [before] = was.ddl
 	const [after] = now.ddl
-	const columns = (s: RecordedStatement | SqlStatement | undefined) =>
-		s?.kind === "createTable"
-			? s.columns.map((c) => ({ name: c.name, type: c.type, collation: c.collation }))
-			: undefined
-	const read = columns(before)
+	const columns = (
+		s: Extract<RecordedStatement | SqlStatement, { readonly kind: "createTable" }>
+	) => s.columns.map((c) => ({ name: c.name, type: c.type, collation: c.collation }))
 	return (
-		read !== undefined &&
 		was.ddl.length === 1 &&
 		now.ddl.length === 1 &&
 		before?.kind === "createTable" &&
 		after?.kind === "createTable" &&
 		canonicalEquals(before.table, after.table) &&
-		canonicalEquals(read, columns(after))
+		canonicalEquals(columns(before), columns(after))
 	)
 }
 

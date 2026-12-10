@@ -4,6 +4,7 @@
 import { Array as Arr } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
+import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
@@ -299,7 +300,8 @@ const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<s
 	const [counted] = fileLockSets({
 		schema,
 		catalog: migrationCatalog(previous),
-		files: [file]
+		files: [file],
+		rows: runnerRows
 	})
 	return counted === undefined ? [] : Arr.map([...counted.locks], lockTargetText)
 }

@@ -5,7 +5,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
 import { alterationStatements, type Draft, draftedStatements } from "#compiler/deploy/diff/plan.ts"
-import { type RunnerRow, runnerRows, runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
+import { type RunnerRow, runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
@@ -1497,6 +1497,9 @@ const lockCatalog = (installed: Iterable<SqlStatement | RecordedStatement>): Loc
 	return catalogOf
 }
 
+/** A table constraint's kind as the catalog knows it (Locks `constraintKind`), or "uncatalogued" where it knows none. */
+type CataloguedKind = TableConstraint["kind"] | "uncatalogued"
+
 /**
  * The locks of one transaction, counted as its statements run: each statement's targets added (lockStatement), its
  * facts learned so the next statement reads them, and the functions already counted for their bodies remembered, so a
@@ -2047,12 +2050,15 @@ class Locks {
 	 */
 	extensionTypes(table: ObjectName, columns: ReadonlyArray<string>): ReadonlyArray<ObjectName> {
 		const types = this.#catalog.columnTypes.get(named(table))
-		return columns.flatMap((column) => this.baseType(types?.get(column)))
+		return columns.flatMap((column) => {
+			const type = types?.get(column)
+			return type === undefined ? [] : this.baseType(type)
+		})
 	}
 
 	/** The named type a type is of, through its domains, where it is no builtin: an extension's; a builtin's none. */
-	baseType(type: TypeRef | undefined): ReadonlyArray<ObjectName> {
-		if (type?.kind !== "named") {
+	baseType(type: TypeRef): ReadonlyArray<ObjectName> {
+		if (type.kind !== "named") {
 			return []
 		}
 		const name = { schema: type.schema, name: type.name }
@@ -2100,15 +2106,15 @@ class Locks {
 		}
 	}
 
-	/** The kind of `table`'s constraint `name`, as the catalog knows it. */
-	constraintKind(table: ObjectName, name: string): TableConstraint["kind"] | undefined {
-		return this.#catalog.constraints.get(named(table))?.get(name)
+	/** The kind of `table`'s constraint `name`, as the catalog knows it, or "uncatalogued" where it knows none. */
+	constraintKind(table: ObjectName, name: string): CataloguedKind {
+		return this.#catalog.constraints.get(named(table))?.get(name) ?? "uncatalogued"
 	}
 
 	/** A constraint dropped, or kept and redefined in place, with what it holds: its index, or a foreign key's target. */
 	ownedBy(table: ObjectName, name: string, fate: "drops" | "keeps"): void {
 		const kind = this.constraintKind(table, name)
-		const index = kind !== undefined && ownsIndex[kind] ? [indexOf(table, name)] : []
+		const index = kind !== "uncatalogued" && ownsIndex[kind] ? [indexOf(table, name)] : []
 		if (fate === "drops") {
 			this.droppedConstraint(table, name, kind)
 			this.dropped(index)
@@ -2159,7 +2165,7 @@ class Locks {
 			}
 			this.dropped([indexOf(table, index)])
 			const kind = this.constraintKind(table, index)
-			if (kind !== undefined && ownsIndex[kind]) {
+			if (kind !== "uncatalogued" && ownsIndex[kind]) {
 				this.droppedConstraint(table, index, kind)
 			}
 		}
@@ -2173,11 +2179,7 @@ class Locks {
 	 * ALTER TABLE ... DROP CONSTRAINT of a foreign key held its four triggers past the count before (test/pg/migrate
 	 * lock-demand: a publish that drops R1's foreign key to R0's key to swap R0's key held 17 locks against 16).
 	 */
-	droppedConstraint(
-		table: ObjectName,
-		name: string,
-		kind: TableConstraint["kind"] | undefined
-	): void {
+	droppedConstraint(table: ObjectName, name: string, kind: CataloguedKind): void {
 		this.dropped([
 			target("constraint", named(table), name),
 			...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : []),
@@ -2565,7 +2567,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([relation(s.table)])
 			const kind = locks.constraintKind(s.table, s.from)
 			const key = named(s.table)
-			if (kind !== undefined && ownsIndex[kind]) {
+			if (kind !== "uncatalogued" && ownsIndex[kind]) {
 				locks.add([indexOf(s.table, s.from)])
 				locks.rename(indexOf(s.table, s.from), indexOf(s.table, s.to))
 			}
@@ -3080,19 +3082,19 @@ const largest = (sets: ReadonlyArray<ReadonlySet<LockTarget>>): ReadonlySet<Lock
  * The locks of the transaction of each file of a migration of `schema` that holds the most of them, in file order, its
  * drafts counted as drafted: a transactional file's one transaction, the ledger's lock first and its rows last, as the
  * apply runner sends it (adapter/migrate/apply.ts runFile); of a no-transaction file's statements each alone and its
- * rows' transaction, the largest. Its rows are `rows`, the rows one run's transaction recorded, where it names them,
- * and every row the runner may record (runnerRows), as a stated count holds them, where it names none. The files are
+ * rows' transaction, the largest. Its rows are `rows`: the rows one run's transaction recorded, or every row the runner
+ * may record (runnerRows), as a stated count holds them. The files are
  * counted in their order over `catalogOf`, so a file reads what the files before it create.
  */
 export const fileLockSets = (input: {
 	readonly schema: string
 	readonly catalog: LockCatalog
 	readonly files: ReadonlyArray<DraftFile>
-	readonly rows?: ReadonlyArray<RunnerRow>
+	readonly rows: ReadonlyArray<RunnerRow>
 }): ReadonlyArray<{ readonly file: DraftFile; readonly locks: ReadonlySet<LockTarget> }> => {
 	const runner = runnerStatements(input.schema)
 	const exclusive = statementStep(runner.exclusive)
-	const rows = (input.rows ?? runnerRows).map((r) => statementStep(runner.rows[r]))
+	const rows = input.rows.map((r) => statementStep(runner.rows[r]))
 	return input.files.map((file) => {
 		const steps = file.drafts.flatMap(draftSteps)
 		const locks = file.transaction

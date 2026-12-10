@@ -33,9 +33,9 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  */
 export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): LiveDecoder => {
 	const decoder = decoderLoginOf(snapshot.manifest.objects)
-	return decoder === undefined
+	return decoder.kind === "none"
 		? noDecoder
-		: { kind: "decoder", role: hashedRoleInSpace(roles, decoder) }
+		: { kind: "decoder", role: hashedRoleInSpace(roles, decoder.login) }
 }
 
 /** An installation's live source's decoder login: the role it logs in as, or none where it installs no live source. */

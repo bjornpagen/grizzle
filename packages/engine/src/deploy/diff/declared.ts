@@ -704,7 +704,9 @@ const previousNames = (
 	/** Each previous roster's live handles no rename took away, by the roster's name. */
 	const kept = new Map(
 		Object.entries(before).flatMap(([p, r]) =>
-			r.kind === "closed" ? [[p, handlesKept(r.codes, handlesAway.get(p))] as const] : []
+			r.kind === "closed"
+				? [[p, handlesKept(r.codes, handlesAway.get(p) ?? noHandles)] as const]
+				: []
 		)
 	)
 	const relation = (t: string): string | undefined =>
@@ -745,14 +747,15 @@ const previousNames = (
 const fieldsFrom = (renames: ReadonlyMap<string, string>): ReadonlyMap<string, string> =>
 	new Map([...renames].map(([from, to]) => [to, from] as const))
 
-/** The live handles of a previous roster's codes that no rename took away (`away`). */
+/** No handle: a roster no rename took a handle of. */
+const noHandles: ReadonlySet<string> = new Set()
+
+/** The live handles of a previous roster's codes that no rename took away (`away`, none where no rename took one). */
 const handlesKept = (
 	codes: Extract<SnapshotRelation, { readonly kind: "closed" }>["codes"],
-	away: ReadonlySet<string> | undefined
+	away: ReadonlySet<string>
 ): ReadonlySet<string> =>
-	new Set(
-		codes.flatMap((c) => (c.kind === "live" && away?.has(c.handle) !== true ? [c.handle] : []))
-	)
+	new Set(codes.flatMap((c) => (c.kind === "live" && !away.has(c.handle) ? [c.handle] : [])))
 
 /** Whether a field is grizzle's to write, drawn or accumulated, by its filler (snapshot/types.ts SnapshotWriting). */
 const drawnBy = (w: SnapshotWriting): boolean => writingClass[w.kind] === "filled"
@@ -984,7 +987,7 @@ const restatedLaws = (
 			: [
 					{
 						was: identifierOf(was),
-						records: recordedCheck(law.id, record, checked.get(law.id), names)
+						records: recordedCheck(law.id, record, checked, names)
 					}
 				]
 	})
@@ -997,8 +1000,8 @@ const restatedLaws = (
 }
 
 /**
- * The record of the target's law `law` that its previous record reads as, read against the target's `check` of it: a
- * native record, or one of a law the target checks none of, as recorded; a check's record whose digest is the target's
+ * The record of the target's law `law` that its previous record reads as, read against the target's check of it in
+ * `checks`: a native record, or one of a law the target checks none of, as recorded; a check's record whose digest is the target's
  * check's digest under the previous snapshot's names (violation.ts MigrationCheck digestUnder), the check the previous
  * installation ran, under the target's digest of it, since a declaration only renamed what it reads; and none for any
  * other check's record, of a check the target's is not, which the diff runs again. Its digest names the previous
@@ -1008,14 +1011,16 @@ const restatedLaws = (
 const recordedCheck = (
 	law: LawId,
 	record: SnapshotLaw,
-	check: Pick<MigrationCheck, "digest" | "digestUnder"> | undefined,
+	checks: ReadonlyMap<string, Pick<MigrationCheck, "digest" | "digestUnder">>,
 	names: PreviousNames
-): ReadonlyArray<readonly [LawId, SnapshotLaw]> =>
-	record.kind === "native" || check === undefined
+): ReadonlyArray<readonly [LawId, SnapshotLaw]> => {
+	const check = checks.get(law)
+	return record.kind === "native" || check === undefined
 		? [[law, record]]
 		: check.digestUnder(names) === record.digest
 			? [[law, { ...record, digest: check.digest }]]
 			: []
+}
 
 /** Each table's law columns in `objects`, a manifest's, by name, with their definitions. */
 const lawColumnDefinitions = (
@@ -1271,10 +1276,10 @@ interface PlannedLawColumn {
 	readonly plan: LawColumnPlan
 }
 
-/** A law column of a target table, and its previous name (restatedLawColumn), none where it is new. */
+/** A law column of a target table, and its previous name (restatedLawColumn), or "new" where it is new. */
 interface TargetLawColumn {
 	readonly column: string
-	readonly was: string | undefined
+	readonly was: { readonly kind: "found"; readonly column: string } | { readonly kind: "new" }
 }
 
 /**
@@ -1371,10 +1376,13 @@ const lawColumnRenames = (
 				key,
 				{
 					table,
-					columns: natives.map((n): TargetLawColumn => ({
-						column: n.column,
-						was: was.get(n.column)
-					}))
+					columns: natives.map((n): TargetLawColumn => {
+						const found = was.get(n.column)
+						return {
+							column: n.column,
+							was: found === undefined ? { kind: "new" } : { kind: "found", column: found }
+						}
+					})
 				}
 			] as const
 		})
@@ -1383,13 +1391,15 @@ const lawColumnRenames = (
 	const tableColumns = new Map<NameKey, ReadonlyMap<string, string>>()
 	for (const [key, { table, columns }] of columnsOf) {
 		const holds = held.get(key) ?? new Map<string, ColumnDef>()
-		const moves = columns.flatMap((c) =>
-			c.was !== undefined && c.was !== c.column && holds.has(c.was)
-				? [{ from: c.was, to: c.column, aside: asideName(temporaries, c.was) }]
+		const moves = columns.flatMap(({ column, was }) =>
+			was.kind === "found" && was.column !== column && holds.has(was.column)
+				? [{ from: was.column, to: column, aside: asideName(temporaries, was.column) }]
 				: []
 		)
 		const standing = new Set([
-			...columns.flatMap((c) => (c.was === c.column ? [c.column] : [])),
+			...columns.flatMap(({ column, was }) =>
+				was.kind === "found" && was.column === column ? [column] : []
+			),
 			...moves.map((m) => m.from)
 		])
 		const taken = new Set(columns.map((c) => c.column))
@@ -1869,6 +1879,9 @@ const columnRenames = (
 	return { statements, previous: snapshot }
 }
 
+/** The renames of a table's columns, previous name to target name (withColumns), or "unrenamed". */
+type Renames = ReadonlyMap<string, string> | "unrenamed"
+
 /**
  * `s` with each column of a table `renamed` maps under its new name, wherever PostgreSQL's RENAME COLUMN carries the
  * rename, which it does by the column's attribute number into everything built over it: a table's columns and what its
@@ -1884,26 +1897,25 @@ const withColumns = (
 	s: RecordedStatement,
 	renamed: (table: ObjectName) => ReadonlyMap<string, string> | undefined
 ): RecordedStatement => {
+	/** The renames of `table`'s columns, or "unrenamed" where no declaration renames one. */
+	const renamesOf = (table: ObjectName): Renames => renamed(table) ?? "unrenamed"
 	const nameIn =
-		(into: ReadonlyMap<string, string> | undefined) =>
+		(into: Renames) =>
 		(column: string): string =>
-			into?.get(column) ?? column
-	const exprIn = (into: ReadonlyMap<string, string> | undefined, e: Expr): Expr =>
-		into === undefined ? e : transformExpr(e, ownColumnHooks(nameIn(into)))
+			into === "unrenamed" ? column : (into.get(column) ?? column)
+	const exprIn = (into: Renames, e: Expr): Expr =>
+		into === "unrenamed" ? e : transformExpr(e, ownColumnHooks(nameIn(into)))
 	const keyIn =
-		(into: ReadonlyMap<string, string> | undefined) =>
+		(into: Renames) =>
 		(k: KeyColumn): KeyColumn => ({ ...k, column: nameIn(into)(k.column) })
 	const referenceIn =
-		(into: ReadonlyMap<string, string> | undefined) =>
+		(into: Renames) =>
 		(k: ForeignKeyColumn): ForeignKeyColumn => ({ ...k, column: nameIn(into)(k.column) })
-	const columnIn = (into: ReadonlyMap<string, string> | undefined, c: ColumnDef): ColumnDef =>
-		into === undefined
+	const columnIn = (into: Renames, c: ColumnDef): ColumnDef =>
+		into === "unrenamed"
 			? c
 			: { ...new Transform(ownColumnHooks(nameIn(into))).columnDef(c), name: nameIn(into)(c.name) }
-	const inlineIn = (
-		into: ReadonlyMap<string, string> | undefined,
-		c: InlineConstraint
-	): InlineConstraint => {
+	const inlineIn = (into: Renames, c: InlineConstraint): InlineConstraint => {
 		switch (c.kind) {
 			case "unique":
 				return { ...c, columns: mapNonEmpty(c.columns, keyIn(into)) }
@@ -1917,7 +1929,7 @@ const withColumns = (
 		}
 	}
 	const constraintIn = (table: ObjectName, c: TableConstraint): TableConstraint => {
-		const into = renamed(table)
+		const into = renamesOf(table)
 		switch (c.kind) {
 			case "primaryKey":
 				return { ...c, columns: mapNonEmpty(c.columns, keyIn(into)) }
@@ -1925,7 +1937,7 @@ const withColumns = (
 				return {
 					...c,
 					columns: mapNonEmpty(c.columns, referenceIn(into)),
-					referencedColumns: mapNonEmpty(c.referencedColumns, referenceIn(renamed(c.references)))
+					referencedColumns: mapNonEmpty(c.referencedColumns, referenceIn(renamesOf(c.references)))
 				}
 			case "unique":
 			case "exclude":
@@ -1934,7 +1946,7 @@ const withColumns = (
 		}
 	}
 	const actionIn = (table: ObjectName, a: ManifestAlterTableAction): ManifestAlterTableAction => {
-		const into = renamed(table)
+		const into = renamesOf(table)
 		switch (a.kind) {
 			case "addConstraint":
 				return { ...a, constraint: constraintIn(table, a.constraint) }
@@ -1949,8 +1961,8 @@ const withColumns = (
 	}
 	switch (s.kind) {
 		case "createTable": {
-			const into = renamed(s.table)
-			return into === undefined
+			const into = renamesOf(s.table)
+			return into === "unrenamed"
 				? s
 				: {
 						...s,
@@ -1965,8 +1977,8 @@ const withColumns = (
 		case "alterTable":
 			return { ...s, actions: mapNonEmpty(s.actions, (a) => actionIn(s.table, a)) }
 		case "createIndex": {
-			const into = renamed(s.table)
-			return into === undefined
+			const into = renamesOf(s.table)
+			return into === "unrenamed"
 				? s
 				: {
 						...s,
@@ -1982,15 +1994,15 @@ const withColumns = (
 					}
 		}
 		case "grantColumns": {
-			const into = renamed(s.table)
-			return into === undefined ? s : { ...s, columns: mapNonEmpty(s.columns, nameIn(into)) }
+			const into = renamesOf(s.table)
+			return into === "unrenamed" ? s : { ...s, columns: mapNonEmpty(s.columns, nameIn(into)) }
 		}
 		case "createPublication":
 			return {
 				...s,
 				tables: s.tables.map((p) => {
-					const into = renamed(p.table)
-					return into === undefined || p.columns.kind === "whole"
+					const into = renamesOf(p.table)
+					return into === "unrenamed" || p.columns.kind === "whole"
 						? p
 						: {
 								...p,
@@ -2027,7 +2039,7 @@ const withColumns = (
 		case "createExtension":
 			return s
 		case "createConstraintTrigger": {
-			const into = renamed(s.table)
+			const into = renamesOf(s.table)
 			return {
 				...s,
 				events: mapNonEmpty(s.events, (e) =>

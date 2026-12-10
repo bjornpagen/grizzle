@@ -101,7 +101,8 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly kind: "domain"
 			readonly object: O
 			readonly create: CreateDomain
-			readonly constraint: DomainConstraint | undefined
+			/** Its CREATE DOMAIN's constraint, none or one. */
+			readonly constraints: readonly [] | readonly [DomainConstraint]
 	  }
 	| {
 			/** A stored derived relation's table, one object (physical/derived/objects.ts): its CREATE TABLE AS, its primary
@@ -279,11 +280,9 @@ const addedConstraint = (
  * The decoder login `objects` create, by the name their decoder's CREATE ROLE gives it: the installation's live
  * source's (core/identity.ts identity.liveSource) as the grizzle that drafted the snapshot named it, which every reader
  * of an installed decoder login takes from its snapshot, never from what the naming door mints now; none where they
- * install no live source. Objects holding two are a malformed snapshot: an installation has one live source.
+ * install no live source ("none"). Objects holding two are a malformed snapshot: an installation has one live source.
  */
-export const decoderLoginOf = (
-	objects: ReadonlyArray<AnyObject>
-): Identifier<"liveSource"> | undefined => {
+export const decoderLoginOf = (objects: ReadonlyArray<AnyObject>): DecoderLogin => {
 	const [decoder, second] = objects.filter((o) => o.kind === "decoder")
 	if (second !== undefined) {
 		return refuseObject(
@@ -292,41 +291,51 @@ export const decoderLoginOf = (
 		)
 	}
 	const v = decoder === undefined ? undefined : installed(decoder)
-	return v?.kind === "decoder" ? admittedIdentifier<"liveSource">(v.create.name) : undefined
+	return v?.kind === "decoder"
+		? { kind: "decoder", login: admittedIdentifier<"liveSource">(v.create.name) }
+		: { kind: "none" }
 }
 
-/** A constant's statement's header, the compile's CREATE FUNCTION or literal pack's or the record's own; none for any
- * other statement. */
-const constantHeaderOf = (
-	s: SqlStatement | RecordedStatement | undefined
-): ConstantHeader | undefined =>
-	s?.kind === "createConstant" || s?.kind === "packConstant"
+/** The decoder login an installation's objects create (decoderLoginOf): the live source's, by the name the snapshot
+ * gives it, or "none" where they install no live source. */
+export type DecoderLogin =
+	| { readonly kind: "decoder"; readonly login: Identifier<"liveSource"> }
+	| { readonly kind: "none" }
+
+/** The header of the constant statement `ddl` leads with, the compile's CREATE FUNCTION or literal pack's or the record's
+ * own; none for any other statement, or none. */
+const constantHeaderOf = (ddl: ObjectDdl): ConstantHeader | undefined => {
+	const [s] = ddl
+	return s?.kind === "createConstant" || s?.kind === "packConstant"
 		? constantHeader(s)
 		: s?.kind === "recordedConstant"
 			? s.header
 			: undefined
+}
 
-/** A PL/pgSQL function's statement's header, the compile's CREATE FUNCTION's or the record's own; none for any other
- * statement. */
-const functionHeaderOf = (
-	s: SqlStatement | RecordedStatement | undefined
-): FunctionHeader | undefined =>
-	s?.kind === "createFunction" && s.language === "plpgsql"
+/** The header of the PL/pgSQL function statement `ddl` leads with, the compile's CREATE FUNCTION's or the record's
+ * own; none for any other statement, or none. */
+const functionHeaderOf = (ddl: ObjectDdl): FunctionHeader | undefined => {
+	const [s] = ddl
+	return s?.kind === "createFunction" && s.language === "plpgsql"
 		? functionHeader(s)
 		: s?.kind === "recordedFunction"
 			? s.header
 			: undefined
+}
 
-/** A declared function's statement's header, the compile's CREATE FUNCTION's but its body, or the record's own; none for
- * any other statement. */
-const declaredHeaderOf = (
-	s: SqlStatement | RecordedStatement | undefined
-): DeclaredHeader | undefined => {
+/** The header of the declared function statement `ddl` leads with, the compile's CREATE FUNCTION's but its body, or the
+ * record's own; none for any other statement, or none. */
+const declaredHeaderOf = (ddl: ObjectDdl): DeclaredHeader | undefined => {
+	const [s] = ddl
 	if (s?.kind === "createDeclaredFunction") {
 		return declaredHeader(s)
 	}
 	return s?.kind === "recordedDeclaredFunction" ? s.header : undefined
 }
+
+/** An object's DDL, the compile's statements or the record's. */
+type ObjectDdl = ReadonlyArray<SqlStatement | RecordedStatement>
 
 /** The CREATE ROLE an object's DDL leads with, where the migration identity's adoption of the role follows it
  * (sql/ast.ts AdoptRole): what every role an installation creates is; none for any other DDL. */
@@ -349,7 +358,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE TABLE")
 		case "constant": {
-			const header = constantHeaderOf(s)
+			const header = constantHeaderOf(o.ddl)
 			return header !== undefined && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: header }
 				: malformed("a constant's CREATE FUNCTION or hex literal, then its revokes")
@@ -359,9 +368,11 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				return malformed("exactly one CREATE DOMAIN")
 			}
 			const [constraint, ...more] = s.constraints
-			return more.length === 0
-				? { kind: o.kind, object: o, create: s, constraint }
-				: malformed("a CREATE DOMAIN with at most one constraint")
+			return constraint === undefined
+				? { kind: o.kind, object: o, create: s, constraints: [] }
+				: more.length === 0
+					? { kind: o.kind, object: o, create: s, constraints: [constraint] }
+					: malformed("a CREATE DOMAIN with at most one constraint")
 		}
 		case "storedTable": {
 			const [, keyed, ...revokes] = o.ddl
@@ -399,7 +410,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 		case "ruleJudge":
 		case "lawFunction":
 		case "immutableGuard": {
-			const header = functionHeaderOf(s)
+			const header = functionHeaderOf(o.ddl)
 			return header === undefined
 				? malformed("a CREATE FUNCTION ... LANGUAGE plpgsql")
 				: { kind: o.kind, object: o, create: header }
@@ -470,7 +481,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE TYPE ... AS, then its revokes")
 		case "declaredFunction": {
-			const header = declaredHeaderOf(s)
+			const header = declaredHeaderOf(o.ddl)
 			return header !== undefined &&
 				o.ddl.slice(1).every((r) => r.kind === "revoke" || r.kind === "handOverFunction")
 				? { kind: o.kind, object: o, create: header }
@@ -566,7 +577,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a keyed table's CREATE TABLE and its revoke")
 		case "headStamp": {
-			const stamp = functionHeaderOf(s)
+			const stamp = functionHeaderOf(o.ddl)
 			return o.ddl.length === 2 && stamp !== undefined && o.ddl[1]?.kind === "revoke"
 				? { kind: o.kind, object: o, stamp }
 				: malformed("a head's stamp function's CREATE FUNCTION and its revoke")

@@ -390,7 +390,7 @@ export const alterationStatements = (
  *   UPDATE setting each set-aside column to the reviewer's value at its placeholder, under a marker each, the row aliased
  *   "t" and each old column still under its field's name, the last value free to be followed by the FROM and WHERE the
  *   values join; where no set-aside field feeds a stored generated column, the table's anchor assigned its own value
- *   comes first, so PostgreSQL builds the table's generation expressions once, not for every row (sql/generation.ts).
+ *   comes first ("unanchored" where it has none or one feeds its anchor), so PostgreSQL builds the table's generation expressions once, not for every row (sql/generation.ts).
  *   Its settling, in structure.settle after every table's fill, is statements (diff.ts fillSteps): the
  *   fields' old columns dropped, each set-aside column renamed into its field's name, one ALTER TABLE setting each
  *   field's NOT NULL and the NOT NULL of every generated column over one;
@@ -413,7 +413,7 @@ export type Action =
 			readonly kind: "fill"
 			readonly table: ObjectName
 			readonly fields: NonEmptyReadonlyArray<SetAside>
-			readonly anchor: GenerationAnchor | undefined
+			readonly anchor: GenerationAnchor | "unanchored"
 	  }
 	| { readonly kind: "violation"; readonly law: LawId; readonly query: OperandSelect }
 	| { readonly kind: "reviewerRecheck"; readonly recheck: DataStepRecheck }

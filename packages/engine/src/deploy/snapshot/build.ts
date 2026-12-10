@@ -189,16 +189,10 @@ export interface FillerForm {
 }
 
 /** What fills a field as `spell` spells its laws (FillerForm): a copy's by its family's law and its pair's carriers. */
-const fillerForm = (
-	field: LawField,
-	filler: Filler | undefined,
-	spell: FillSpelling
-): FillerForm => {
-	if (filler === undefined) {
-		defect(`the theory names what fills the field ${field.name}`)
-	}
-	return { role: filler.role, laws: fillerLaws(filler, spell) }
-}
+const fillerForm = (filler: Filler, spell: FillSpelling): FillerForm => ({
+	role: filler.role,
+	laws: fillerLaws(filler, spell)
+})
 
 /** The record of a field drawn as `form` says (SnapshotWriting): a drawn field's, and a previous snapshot's record of a
  * family's index or count, read by the identity the snapshot records its law with (deploy/diff/declared.ts). */
@@ -209,10 +203,11 @@ export const drawnWriting = (form: FillerForm): SnapshotWriting => ({
 
 /** How a field is written, as the snapshot records it (SnapshotWriting): a generated field by the digest of the
  * description it is written by (ir/law.ts FieldWriting), a drawn one by the digest of what draws it, an accumulated one
- * by the digest of its start value, typed as the theory types it, and of what fills it, each spelled by `spell`. */
+ * by the digest of its start value, typed as the theory types it, and of what fills it (`filler`, which only a drawn or
+ * an accumulated field reads), each spelled by `spell`. */
 const recordedWriting = (
 	field: LawField,
-	filler: Filler | undefined,
+	filler: () => Filler,
 	spell: FillSpelling
 ): SnapshotWriting => {
 	const w = field.writing
@@ -225,13 +220,13 @@ const recordedWriting = (
 		case "keyGenerated":
 			return { kind: w.kind, digest: recordedDigest("generation", w.desc, withoutSourceLocs) }
 		case "drawn":
-			return drawnWriting(fillerForm(field, filler, spell))
+			return drawnWriting(fillerForm(filler(), spell))
 		case "accumulated":
 			return {
 				kind: "accumulated",
 				digest: recordedDigest(
 					"accumulated",
-					{ start: spell.literal(w.start, field), filler: fillerForm(field, filler, spell) },
+					{ start: spell.literal(w.start, field), filler: fillerForm(filler(), spell) },
 					everyProperty
 				)
 			}
@@ -244,7 +239,14 @@ export const fieldWriting = (
 	relation: string,
 	field: LawField,
 	spell: FillSpelling
-): SnapshotWriting => recordedWriting(field, fillers.get(relation)?.get(field.name), spell)
+): SnapshotWriting =>
+	recordedWriting(
+		field,
+		() =>
+			fillers.get(relation)?.get(field.name) ??
+			defect(`the theory names what fills the field ${field.name}`),
+		spell
+	)
 
 /**
  * Every property of a value but its rosters and what no semantic identity holds (core/canonical.ts omitSourceLocs): a

@@ -487,7 +487,8 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 							fileLockSets({
 								schema: levelsRoot(step.generated.snapshot.levels).schema,
 								catalog: migrationCatalog(previous),
-								files: of
+								files: of,
+								rows: runnerRows
 							})
 						const without = counted(uncommented)
 						for (const [j, f] of counted(files).entries()) {
