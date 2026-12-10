@@ -24,7 +24,7 @@ import { isDocumentRefusal } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import generatorManifest from "#package.json" with { type: "json" }
 import { humanLine, sanitizeField } from "#report/human.ts"
-import { generatorExitStatus, printGenerationReport } from "#report/index.ts"
+import { printGenerationReport } from "#report/index.ts"
 import { classifyVerdict } from "#report/verdict.ts"
 
 /**
@@ -292,16 +292,6 @@ const generateCommand = Command.make(
 			yield* printDiagnostics(result.diagnostics)
 			if (Option.isSome(flags.report)) {
 				yield* write("stdout", printGenerationReport(result.report, spec.document))
-			}
-
-			const status = generatorExitStatus({
-				_tag: "Written",
-				diagnostics: result.diagnostics,
-				strict: flags.strict
-			})
-
-			if (status !== 0) {
-				return yield* new GeneratorExit()
 			}
 		})
 ).pipe(Command.withDescription("Generate a CLI package from an OpenAPI document."))

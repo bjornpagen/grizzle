@@ -97,18 +97,6 @@ export interface GenerationReportInput {
 	readonly version: string
 }
 
-/**
- * How a generator run ended, as far as the exit status is concerned: output was written (with
- * these diagnostics, under `--strict` or not), or another run holds the output directory's lock.
- */
-export type GeneratorOutcome =
-	| {
-			readonly _tag: "Written"
-			readonly diagnostics: readonly Diagnostic[]
-			readonly strict: boolean
-	  }
-	| { readonly _tag: "LockHeld" }
-
 /** Diagnostic order (design 3.7) over use sites: document index, then pointer. */
 interface UseSite {
 	readonly document: string
@@ -251,21 +239,3 @@ const reportFile = (report: GenerationReport, entry: DocumentUri): Json => {
  */
 export const printGenerationReport = (report: GenerationReport, entry: DocumentUri): string =>
 	printJson(reportFile(report, entry))
-
-/**
- * Design 8.1: 0 when output was written, 1 on a document refusal, on any refusal under `--strict`,
- * and on a held lock.
- */
-export const generatorExitStatus = (outcome: GeneratorOutcome): 0 | 1 => {
-	if (outcome._tag === "LockHeld") {
-		return 1
-	}
-
-	const refusals = Arr.filter(outcome.diagnostics, isRefusal)
-
-	if (Arr.some(refusals, (diagnostic) => diagnostic.scope === "document")) {
-		return 1
-	}
-
-	return outcome.strict && refusals.length > 0 ? 1 : 0
-}

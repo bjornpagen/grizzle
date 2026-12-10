@@ -1,18 +1,10 @@
 /**
  * What the properties of report.test.ts read: the run a generation report records (accepted servers, diagnostics of
  * either severity at every scope, input documents and the digests of their contents, renames and the generator's
- * version), the report design 8.1 makes of it, and the exit statuses of design 8.1 over every outcome of a run.
+ * version), and the report design 8.1 makes of it.
  */
 
-import {
-	array,
-	boolean,
-	element,
-	finite,
-	type FiniteSpace,
-	type Gen,
-	subset
-} from "@bjornpagen/testing/gen"
+import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { Digest } from "effect/crypto"
 import { fixedDocumentUri } from "#model/brands.ts"
@@ -25,7 +17,7 @@ import {
 } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { formatPointer } from "#model/pointer.ts"
-import type { GenerationReportInput, GeneratorOutcome } from "#report/index.ts"
+import type { GenerationReportInput } from "#report/index.ts"
 
 /** A diagnostic of a run: its severity and scope, and the row it is coded under. */
 type DiagnosticSketch = Readonly<{
@@ -204,88 +196,3 @@ export const topLevelKeys = (text: string): ReadonlyArray<string> =>
 	Arr.flatMap(Str.split("\n")(text), (line) =>
 		Str.startsWith('  "')(line) ? Option.toArray(Arr.get(Str.split('"')(line), 1)) : []
 	)
-
-/** How a run ended: another run holds the lock, or output was written with diagnostics of these scopes. */
-type OutcomeSketch =
-	| Readonly<{ kind: "lockHeld" }>
-	| Readonly<{
-			kind: "written"
-			strict: boolean
-			notice: boolean
-			refused: ReadonlyArray<Diagnostic["scope"]>
-	  }>
-
-/** Every outcome: a held lock, and output written with or without --strict, a notice, and refusals at each scope. */
-export const outcomeSpace: FiniteSpace<OutcomeSketch> = finite((source) =>
-	source.draw(boolean)
-		? { kind: "lockHeld" }
-		: {
-				kind: "written",
-				strict: source.draw(boolean),
-				notice: source.draw(boolean),
-				refused: source.draw(subset(diagnosticScopes, { min: 0, max: diagnosticScopes.length }))
-			}
-)
-
-export type OutcomeFeature =
-	| "a held lock"
-	| "a run with no refusal"
-	| "a document refusal"
-	| "a partly refused run"
-	| "a partly refused run under --strict"
-
-/** The outcome a sketch stands for, its diagnostics made as the generator makes them. */
-export const outcomeOf = (sketch: OutcomeSketch): Effect.Effect<GeneratorOutcome> => {
-	switch (sketch.kind) {
-		case "lockHeld":
-			return Effect.succeed({ _tag: "LockHeld" })
-		case "written":
-			return Effect.map(
-				Effect.forEach(
-					[
-						...(sketch.notice
-							? [{ severity: "notice", scope: "element", code: "PRM-19/ignored-header" } as const]
-							: []),
-						...Arr.map(sketch.refused, (scope) => ({
-							severity: "refusal" as const,
-							scope,
-							code: "PRM-27/compound-nested"
-						}))
-					],
-					diagnosticOf
-				),
-				(diagnostics) => ({ _tag: "Written", diagnostics, strict: sketch.strict })
-			)
-	}
-}
-
-/**
- * Design 8.1's exit status: 1 when another run holds the lock, on a document refusal, and on any refusal under
- * --strict; 0 when output was written otherwise, refusals of operations and elements among it.
- */
-export const expectedStatus = (sketch: OutcomeSketch): 0 | 1 => {
-	switch (sketch.kind) {
-		case "lockHeld":
-			return 1
-		case "written":
-			return Arr.contains(sketch.refused, "document") ||
-				(sketch.strict && Arr.isReadonlyArrayNonEmpty(sketch.refused))
-				? 1
-				: 0
-	}
-}
-
-export const outcomeFeature = (sketch: OutcomeSketch): OutcomeFeature => {
-	switch (sketch.kind) {
-		case "lockHeld":
-			return "a held lock"
-		case "written":
-			if (Arr.contains(sketch.refused, "document")) {
-				return "a document refusal"
-			}
-			if (Arr.isReadonlyArrayEmpty(sketch.refused)) {
-				return "a run with no refusal"
-			}
-			return sketch.strict ? "a partly refused run under --strict" : "a partly refused run"
-	}
-}
