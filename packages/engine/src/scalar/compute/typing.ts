@@ -3799,8 +3799,9 @@ class Typing<R extends Refs> {
 	/**
 	 * C.at(field, t…): payload field `field` of the closed relation at the key its terms are, one per key field in key
 	 * order, of that field's type, with its bounds and facts as any value of that type has them: every row's payload is
-	 * admitted by it, and a key the relation holds no tuple at reads NULL, which its reader refuses. The rows are not
-	 * read: the TypeScript types type the read by its field alone, and a row's change is data, never a new type.
+	 * admitted by it. It stands only at a key the relation is proved to hold (heldKey), in a filter, a value a query
+	 * delivers or binds and a generated field alike, and is refused as PartialOperation at any other. The rows are read
+	 * for that proof alone: the TypeScript types type the read by its field, and a row's change is data, never a new type.
 	 */
 	closedAt(
 		desc: Extract<ExprDesc<Located, R>, { readonly kind: "closedAt" }>,

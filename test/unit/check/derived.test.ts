@@ -12,9 +12,9 @@
  *    reads in code units, itself included;
  * 2. only then the typing, least field first: `type {declared, expression}` where the expression's type is not the
  *    declared one (OPEN-U4 (a)).
- * A closed read of a closed relation declared above the field's level is MalformedDescription at the field; a closed
- * read in a query's head, a binding, an aggregate or a producer is UnsupportedOperation, and in a rule's filter it is
- * admitted. Every assertion reads the refusal's structured fields and its location's path, never its text.
+ * A closed read of a closed relation declared above the field's level is MalformedDescription at the field. A query's
+ * closed read is total wherever it stands: at a key its relation may lack it is PartialOperation, and at a held key it
+ * is a value of its type in a rule's filter, a head, a binding, an aggregate and a producer alike. Every assertion reads the refusal's structured fields and its location's path, never its text.
  *
  * The boxes, each exhausted (rule 9):
  * - **Read graphs:** a caller-written key and up to three fields, each written by its caller (a boolean) or generated
@@ -27,7 +27,8 @@
  *   variable; the nested parameter before a shallow input tells pre-order from breadth-first.
  * - **Levels:** the reading relation and the closed relations each at the root level or its extension, read by C.at or
  *   C.row, bare or under an operation: 16 cases.
- * - **Query positions:** C.at and C.row in a filter, a head, a binding, an aggregate and a producer: 10 cases.
+ * - **Query positions:** C.at and C.row in a filter, a head, a binding, an aggregate and a producer, K holding a row
+ *   at every handle of Q or at x alone: 20 cases.
  *
  * The fields are declared in the order b, Z, a, whose code-unit order is Z, a, b and whose locale order is a, b, Z,
  * and a field's reads are stated in declaration order, so declaration order, locale order and "the first read stated"
@@ -37,6 +38,7 @@
  * breadth-first; each level of a closed read; each place a query states a term.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -60,6 +62,7 @@ import {
 	levelSchema,
 	type Position,
 	positionGen,
+	expectedOfPosition,
 	positionQuery,
 	positions,
 	positionsSchema
@@ -164,8 +167,11 @@ export const aGeneratedFieldsRuleAndWhereAClosedReadStandsRefusesAGeneratedField
 		]
 	})
 
-/** A generated field's rule and where a closed read stands admits a closed read in a rule's filter and refuses one in a head, a binding, an aggregate or a producer. */
-export const aGeneratedFieldsRuleAndWhereAClosedReadStandsAdmitsAClosedReadInARulesFilterAndRefusesOneInAHeadABindingAnAggregateOrAProducer =
+/**
+ * A generated field's rule and where a closed read stands admits a closed read at a held key wherever a query states a
+ * term, as a value of its type, and refuses one at a key its relation may lack wherever it stands.
+ */
+export const aGeneratedFieldsRuleAndWhereAClosedReadStandsAdmitsAClosedReadAtAHeldKeyWhereverAQueryStatesATermAsAValueOfItsTypeAndRefusesOneAtAKeyItsRelationMayLackWhereverItStands =
 	property.exhaust(finite(positionGen), {
 		needs: {},
 		situations: positions satisfies ReadonlyArray<Reached<Position>>,
@@ -173,19 +179,43 @@ export const aGeneratedFieldsRuleAndWhereAClosedReadStandsAdmitsAClosedReadInARu
 			Effect.sync(() => {
 				const why = Formatter.format(c)
 				const result = checkAuthored(
-					checking(positionsSchema),
+					checking(positionsSchema(c)),
 					positionQuery(c),
 					checkOptions("query")
 				)
-				if (c.position === "filter") {
-					succeeded(result, why)
-				} else {
-					refused(result, "UnsupportedOperation", why)
+				const expected = expectedOfPosition(c)
+				switch (expected.kind) {
+					case "admitted":
+						succeeded(result, why)
+						break
+					case "unheld": {
+						const reason = refused(result, "PartialOperation", why).reason
+						assert.equal(reason.precondition, "held", why)
+						assert.deepEqual(reason.guard, { kind: "has", relation: "K" }, why)
+						break
+					}
+					case "noSum":
+						assert.deepEqual(
+							refused(result, "UnsupportedOperation", why).reason.capability,
+							{ kind: "term", gap: { kind: "nativeAggregate", fn: "sum", type: expected.type } },
+							why
+						)
+						break
+					case "notRange":
+						assert.deepEqual(
+							refused(result, "MalformedDescription", why).reason.what,
+							{ kind: "check", fault: { kind: "rangeArgument", fn: "pack", type: expected.type } },
+							why
+						)
+						break
 				}
 				k.note(c.position)
 			}),
-		oracle: { kind: "specification", name: "a closed read stands in a filter only" },
-		box: "C.at and C.row at each of the five places a query states a term",
+		oracle: {
+			kind: "specification",
+			name: "a closed read is total wherever a query states it, a value of its type at a held key (expectedOfPosition)"
+		},
+		box: "C.at and C.row at each of the five places a query states a term, K holding every handle of Q or x alone",
 		kept: [],
 		kills: [
 			{
@@ -193,6 +223,12 @@ export const aGeneratedFieldsRuleAndWhereAClosedReadStandsAdmitsAClosedReadInARu
 				original: ',\n\t"Cs"',
 				replacement: "",
 				why: 'Operator mutant 9ce7149535 at packages/text/src/regex/categories.generated.ts:36 in <module>: `,  "Cs"` becomes ``; the property fails (the census, lane TESTPOLICY2).'
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\tif (!this.heldKey(desc.relation, key, heading)) {\n",
+				replacement: "\t\tif (false && !this.heldKey(desc.relation, key, heading)) {\n",
+				why: "C.at admitted at any key: K.at(w, q) where K holds x alone compiles in a filter, a head, a binding and an aggregate."
 			}
 		]
 	})

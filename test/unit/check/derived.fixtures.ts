@@ -485,15 +485,25 @@ const closedReadOf = (read: LevelCase["read"], q: AuthoredExprDesc): AuthoredExp
 /** Q, a roster; K, keyed by a Q with an integer payload w; K2, keyed by two Qs. */
 const rosterQ = closed.ordered("Q", ["x", "y"])
 
-const closedK = closedRelation(
-	"K",
-	{ q: f.closedId("Q"), w: f.integer },
-	["q"],
-	[
-		{ q: "x", w: 1 },
-		{ q: "y", w: 2 }
-	]
-)
+/** What K holds: a row at every handle of Q, or at x alone, so a read of K at a Q may lack its key. */
+type Holds = "every handle" | "x alone"
+
+const holdings = ["every handle", "x alone"] as const satisfies ReadonlyArray<Holds>
+
+const closedKHolding = (holds: Holds) =>
+	closedRelation(
+		"K",
+		{ q: f.closedId("Q"), w: f.integer },
+		["q"],
+		holds === "every handle"
+			? [
+					{ q: "x", w: 1 },
+					{ q: "y", w: 2 }
+				]
+			: [{ q: "x", w: 1 }]
+	)
+
+const closedK = closedKHolding("every handle")
 
 const closedK2 = closedRelation(
 	"K2",
@@ -543,20 +553,54 @@ export type Position = (typeof positions)[number]
 interface PositionCase {
 	readonly position: Position
 	readonly read: "at" | "row"
+	readonly holds: Holds
 }
 
 export const positionGen: Gen<PositionCase> = (source) => ({
 	position: source.draw(element(positions)),
-	read: source.draw(element(reads))
+	read: source.draw(element(reads)),
+	holds: source.draw(element(holdings))
 })
 
-/** Q, K and K2, and R: its key, a Q, an integer and a set over Q, every field its caller's. */
-export const positionsSchema = rootSchema([
-	rosterQ,
-	closedK,
-	closedK2,
-	relation(relationName, { id: f.id, q: f.closedId("Q"), n: f.integer, s: setOfQ }, ["id"])
-])
+/** Q, K holding what the case draws, K2, and R: its key, a Q, an integer and a set over Q, every field its caller's. */
+export const positionsSchema = (c: PositionCase): SchemaDesc =>
+	rootSchema([
+		rosterQ,
+		closedKHolding(c.holds),
+		closedK2,
+		relation(relationName, { id: f.id, q: f.closedId("Q"), n: f.integer, s: setOfQ }, ["id"])
+	])
+
+/**
+ * What the query at a position compiles to (the specification): C.at is total, so a read of K at R's q, a Q, stands
+ * only where K holds every handle of Q, and is refused as PartialOperation (precondition held, guard K.has) wherever it
+ * stands when K holds x alone; C.row(K2, q) is total at any key. A read that stands is a value of its type at each of
+ * the five places, as R's own field of that type is: a filter, a head and a binding admit it; an aggregate sums the
+ * integer and refuses the set over Q, whose type sums nothing (UnsupportedOperation, gap nativeAggregate); a producer
+ * packs a range alone, refusing either (MalformedDescription, fault rangeArgument).
+ */
+type PositionExpected =
+	| { readonly kind: "admitted" }
+	| { readonly kind: "unheld" }
+	| { readonly kind: "noSum"; readonly type: string }
+	| { readonly kind: "notRange"; readonly type: string }
+
+export const expectedOfPosition = (c: PositionCase): PositionExpected => {
+	const type = c.read === "at" ? "integer" : "bits Q"
+	if (c.read === "at" && c.holds === "x alone") {
+		return { kind: "unheld" }
+	}
+	switch (c.position) {
+		case "filter":
+		case "head":
+		case "binding":
+			return { kind: "admitted" }
+		case "aggregate":
+			return c.read === "at" ? { kind: "admitted" } : { kind: "noSum", type }
+		case "producer":
+			return { kind: "notRange", type }
+	}
+}
 
 /**
  * A query over R stating the closed read at `position`: compared in the filter with R's field of its type, delivered
