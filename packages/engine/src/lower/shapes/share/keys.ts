@@ -1969,7 +1969,8 @@ export type WalkReach = "once" | "held"
  * fencedRead, a subquery with an OFFSET), a take's input, below its ORDER BY and LIMIT, which PostgreSQL moves no
  * restriction of the take's rows past (metis's results page read each session's latest credit as a take over the credit
  * of every attempt of the database), and a union or a fold a region reads, each arm
- * at the values or the keys below its aggregate (lower/shapes/union keyedUnion, lower/shapes/aggregate keyedGroup),
+ * at the values or the keys below its aggregate (lower/shapes/union keyedUnion, lower/shapes/aggregate keyedGroup, a
+ * total fold's keys at its outer values alone, as its attachment correlates it),
  * which a restriction over either would reach no arm and no group of; every other node on the way passes the values
  * on, PostgreSQL moving a restriction of a derived table into it. A root that is a union or a fold restricts its arms or
  * its groups itself (KeyedLowering atKeys). Under a row site's root (`reach` held) a node is reached where every read

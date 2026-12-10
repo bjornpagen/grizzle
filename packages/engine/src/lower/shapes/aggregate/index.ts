@@ -157,6 +157,13 @@ const certifyConditional = (facts: ShapeFacts, node: NodeOf<"Group">, agg: Aggre
  * key reads it. One over the grouped rows stands above it, and PostgreSQL pushes it down only as a restriction of the
  * fold's own derived table, never as a join condition (lower/shapes/attach pipelinedAttachment). Every restricted
  * column is a key of the fold; a plain fold restricts none (`aggregateLowerer`).
+ * A total fold (ir/rel.ts FoldOverOf `total`) is one row at every evaluation, its keys its outer values, so the equation
+ * holds of it only at v the outer value of k, where X[k = v] is X: below the aggregate such a restriction restates the
+ * fold's correlation. That is every restriction that reaches one: its only reader is its attachment, whose
+ * restriction of its child is its correlation at the parent row's values (share/keys.ts restrictionWalk), the very
+ * values the fold's region correlates its keys to (check/checker.ts #foldOver). A restriction at any other value would be
+ * a condition over the fold's one row (a HAVING), never one of its input, which over no input row would deliver the
+ * identities' row the restricted fold has not; none is stated.
  */
 export const keyedGroup = (
 	facts: ShapeFacts,
