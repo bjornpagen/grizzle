@@ -2,8 +2,9 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { ValueFault } from "#compiler/core/errors.ts"
 
 /**
- * A SHA-256 digest's length and its one text, browser-safe: core/sha256.ts computes digests with node:crypto, and every
- * module that only holds, spells or checks one (the served wire, the decoder, a literal) reads them here.
+ * A SHA-256 digest's length, its one text and the equality of two byte strings, browser-safe: core/sha256.ts computes
+ * digests with node:crypto, and every module that only holds, spells, checks or compares one (the served wire, the
+ * decoder, a literal, a host Sha256) reads them here.
  */
 
 /**
@@ -73,3 +74,16 @@ export const toSha256 = (value: unknown): Result.Result<Uint8Array, ValueFault> 
 	value instanceof Uint8Array && value.length === sha256Octets
 		? Result.ok(value)
 		: Result.err("sha256Value")
+
+/** Whether two bytes values hold the same bytes, as bytea's equality says. */
+export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+	if (a.length !== b.length) {
+		return false
+	}
+	for (let i = 0; i < a.length; i += 1) {
+		if (a[i] !== b[i]) {
+			return false
+		}
+	}
+	return true
+}

@@ -25,13 +25,13 @@ import {
 	observedChange,
 	openFull
 } from "#bench/write/support/writes.ts"
+import { sameBytes } from "#compiler/core/digest.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { sameBytes } from "#compiler/scalar/values/bytes.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import type { Generated } from "#test/support/install-migrate.ts"

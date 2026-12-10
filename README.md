@@ -1069,7 +1069,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 | `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors, `CredentialRefused` and `CredentialUnavailable` among them. Loads no compiler or schema. |
 | `@bjornpagen/grizzle/domain` | `gDomain` | `schemaOf` (Effect Schema boundary decoders derived from fields) and `digestOf` (host variant digests). |
 | `@bjornpagen/grizzle/http` | `gHttp` | Serve logins over HTTP/SSE: `httpHandler`, `nodeListener`, `httpRoutes`. |
-| `@bjornpagen/grizzle/client` | `gClient` | Browser-safe typed HTTP client over a login's OpenAPI document: `clientOf`, `clientCalls`, `handlerClient`. |
+| `@bjornpagen/grizzle/client` | `gClient` | Browser-safe typed HTTP client over a login's OpenAPI document: `clientOf`, `clientCalls`, `handlerClient`, and the value constructors an input holds (`Numeric`, `Money`, `Vector`, `Sha256`, `Uuid`, `Inet`, `Cidr`). |
 | `@bjornpagen/grizzle/compile` | `gCompile` | In-process compiler tools for tests: `compileServed`, `compileServedMoved`, `insertPreview`, `rowEvaluator`, `lawsOf`, `indexesOf`, `plannedQueriesOf`. |
 | `@bjornpagen/grizzle/dynamic` | `gDynamic` | Builders for relations, rosters, and `records` whose names are determined at runtime. |
 | `@bjornpagen/grizzle/locks` | `gLocks` | `migrationLocks`: peak lock demand of a migrations directory; `maxLocksPerTransactionFor`, `maxConnectionsFor`, `lockTableCapacity`: PostgreSQL's lock-table law, to size a cluster by that demand. |

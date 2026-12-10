@@ -1,7 +1,8 @@
 /**
  * @bjornpagen/grizzle/client, read as gClient: a login's served programs over HTTP, for a browser or any runtime with
  * fetch. It loads no Node module, no compiler and no served layer: the login's type alone (`import type`), its OpenAPI
- * document as data, Effect, and the exact values its answers decode into (Numeric, Money, Vector, keyed values).
+ * document as data, Effect, the exact values its answers decode into (Numeric, Money, Vector, keyed values), and the
+ * constructors of every value an input holds (Numeric, Money, Vector, Sha256, Uuid, Inet, Cidr).
  *
  * `clientOf<typeof Web>(document, "web", { url, token })` is a Result: the client, which holds each role's programs,
  * `client.<role>.<program>`, each with `watch` and `once`, or ClientDocumentRefused where the document is another
@@ -31,21 +32,25 @@ export {
 	type Anchor,
 	type CallError,
 	type CallErrorKind,
+	Cidr,
 	type CredentialCause,
 	type CredentialReason,
 	type Ends,
 	type Entry,
 	type EntryAt,
+	Inet,
 	Numeric,
 	KeyedList,
 	Money,
 	type RelationCounts,
 	type Retry,
 	RowKey,
+	Sha256,
 	type StaleCause,
 	type UnavailableCause,
 	type UnavailableReason,
 	type Unheld,
+	Uuid,
 	type ValueEventOf,
 	Vector,
 	type Window,

@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { sameBytes } from "#compiler/core/digest.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
@@ -85,19 +86,6 @@ export const digestOf = (value: unknown): string => {
 		defect("a bytea column's value, its digest")
 	}
 	return value.digest
-}
-
-/** Whether two bytes values hold the same bytes, as bytea's equality says. */
-export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
-	if (a.length !== b.length) {
-		return false
-	}
-	for (let i = 0; i < a.length; i += 1) {
-		if (a[i] !== b[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 /**

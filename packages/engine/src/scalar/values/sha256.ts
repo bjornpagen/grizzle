@@ -1,10 +1,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isWellFormedText } from "@bjornpagen/grizzle-text/decode"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
+import { utf8 } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import { digestHex, isDigestHex } from "#compiler/core/digest.ts"
+import { digestHex, isDigestHex, sameBytes } from "#compiler/core/digest.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
-import { sha256Digest } from "#compiler/core/sha256.ts"
-import { sameBytes } from "#compiler/scalar/values/bytes.ts"
 
 declare const sha256Brand: unique symbol
 
@@ -31,14 +31,14 @@ export type Sha256 = Uint8Array<ArrayBuffer> & { readonly [sha256Brand]: true }
 const mintSha256 = nominal<Uint8Array<ArrayBuffer>, Sha256>()
 
 /** The digest of `bytes`: their SHA-256, as PostgreSQL's `sha256(bytes)` and Crypto.sha256 of bytes compute it. */
-const ofBytes = (bytes: Uint8Array): Sha256 => mintSha256(sha256Digest(bytes))
+const ofBytes = (bytes: Uint8Array): Sha256 => mintSha256(sha256(bytes))
 
 /**
  * The digest of a text: the SHA-256 of its UTF-8, as Crypto.sha256 of a text computes it in PostgreSQL; or textSurrogate
  * for a text with an unpaired surrogate, which no PostgreSQL text holds, so no column's digest is its digest.
  */
 const ofText = (text: string): Result.Result<Sha256, ValueFault> =>
-	isWellFormedText(text) ? Result.ok(mintSha256(sha256Digest(text))) : Result.err("textSurrogate")
+	isWellFormedText(text) ? Result.ok(mintSha256(sha256(utf8(text)))) : Result.err("textSurrogate")
 
 /**
  * A digest's hex: two lowercase hex digits a byte, 64 in all, as PostgreSQL's `encode(<digest>, 'hex')` spells it

@@ -357,7 +357,7 @@
 				]
 			},
 			{
-				// The value core: the exact values a browser decodes into and builds (Numeric, Money, Vector, Range, uuid, a calendar date, an inet or cidr, a search document's text in its one form) and their carrier limits, over browser-core alone.
+				// The value core: the exact values a browser decodes into and builds (Numeric, Money, Vector, Range, uuid, a calendar date, an inet or cidr, a SHA-256 digest, a search document's text in its one form) and their carrier limits, over browser-core alone.
 				"name": "values",
 				"patterns": [
 					"packages/engine/src/ir/carriers.ts",
@@ -369,6 +369,7 @@
 					"packages/engine/src/scalar/values/money.ts",
 					"packages/engine/src/scalar/values/net.ts",
 					"packages/engine/src/scalar/values/range.ts",
+					"packages/engine/src/scalar/values/sha256.ts",
 					"packages/engine/src/scalar/values/tsvector.ts",
 					"packages/engine/src/scalar/values/uuid.ts",
 					"packages/engine/src/scalar/values/vector.ts"
@@ -873,7 +874,7 @@
 			},
 			{
 				"from": "plan-decode",
-				"allow": ["codec", "dsl-scalar", "reader", "values"]
+				"allow": ["browser-core", "codec", "reader"]
 			},
 			{
 				"from": "committed-install",
@@ -2194,14 +2195,14 @@
 			{
 				"from": "adapter-domain",
 				"allow": ["adapter-runtime", "domain", "grizzle-text", "plan-domain"],
-				"allowTypeOnly": ["browser-core", "dsl-scalar", "types"]
+				"allowTypeOnly": ["browser-core", "dsl-scalar", "types", "values"]
 			},
 			{
 				// The domain facade re-exports the types its parse's and digest's signatures name: a codec fault
 				// (core/errors.ts) and a SHA-256 digest (scalar/values/sha256.ts).
 				"from": "plan-domain",
 				"allow": ["domain"],
-				"allowTypeOnly": ["browser-core", "dsl-scalar", "types"]
+				"allowTypeOnly": ["browser-core", "dsl-scalar", "types", "values"]
 			},
 			{
 				"from": "domain",

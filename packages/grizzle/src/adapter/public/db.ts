@@ -30,7 +30,7 @@ export const Db: DbConstructor = { open: openDb, openMoved }
  * RequestedWith) changes that fingerprint with every repin that changes the format, with no file regenerated.
  */
 export { artifactFormat } from "#compiler/plan/runtime.ts"
-export { Cidr, Inet, Sha256, Vector } from "#compiler/plan/runtime.ts"
+export { Cidr, Inet, Sha256, Uuid, Vector } from "#compiler/plan/runtime.ts"
 export type Db<R, P> = DbOf<R, P>
 
 export type {

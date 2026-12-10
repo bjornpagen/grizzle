@@ -2,7 +2,8 @@
  * The client plan: every engine name @bjornpagen/grizzle/client loads, each re-exported from the one module that holds
  * it, and those of the reader of a login's OpenAPI document it loads (@bjornpagen/grizzle-openapi/document). Every
  * module it re-exports is browser-safe: it loads no Node module, no Effect, no compiler and no runtime of a served
- * layer, only the live event model, the wire codecs and the exact values they decode into. .fallowrc.json's
+ * layer, only the live event model, the wire codecs, the exact values they decode into and the constructors of every
+ * value an input holds (Numeric, Money, Vector, Sha256, Uuid, Inet, Cidr). .fallowrc.json's
  * plan-client zone holds the facade to that.
  */
 export { defect } from "@bjornpagen/grizzle-text/base/invariant"
@@ -70,4 +71,7 @@ export type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
 export { trustedMember, type WireJson, type WireScalar } from "#compiler/live/wire.ts"
 export { Numeric } from "#compiler/scalar/values/decimal.ts"
 export { Money } from "#compiler/scalar/values/money.ts"
+export { Cidr, Inet } from "#compiler/scalar/values/net.ts"
+export { Sha256 } from "#compiler/scalar/values/sha256.ts"
+export { Uuid } from "#compiler/scalar/values/uuid.ts"
 export { Vector } from "#compiler/scalar/values/vector.ts"
