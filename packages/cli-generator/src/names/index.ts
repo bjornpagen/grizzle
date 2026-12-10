@@ -11,16 +11,8 @@ import {
 } from "effect"
 import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import {
-	advised,
-	documentScope,
-	elementScope,
-	makeDiagnostic,
-	operationOf,
-	plainAdvice,
-	sortDiagnostics
-} from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
+import { advised, makeDiagnostic, plainAdvice, sortDiagnostics } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic } from "#model/diagnostic.ts"
 import { firstGroup } from "#model/entities.ts"
 import type { Api, NamingKey, Operation, SecurityScheme } from "#model/entities.ts"
 import { escapeToken } from "#model/pointer.ts"
@@ -76,7 +68,6 @@ import type {
 	PlannedGroup,
 	PlannedParameter,
 	PlannedPositional,
-	ReportOptions,
 	Row
 } from "#names/plan.ts"
 import { reservedCommandNames, reservedEnvSuffixes, reservedFlagNames } from "#names/reserved.ts"
@@ -144,9 +135,9 @@ const primaryStanding: Standing = { kind: "primary" }
 interface Candidate {
 	readonly alias: Standing
 	readonly chain: readonly GroupNode[]
-	readonly commandHint: string | undefined
+	readonly commandAdvice: Advice
 	readonly container: string
-	readonly groupHint: string | undefined
+	readonly groupAdvice: Advice
 	readonly groupSource: GroupNameSource
 	readonly namePointer: string
 	readonly namer: Namer
@@ -173,9 +164,6 @@ const root = ""
 /** The container a group's parent is: the root's, or its parent group's, keyed by its tag. */
 const containerOf = (parent: GroupParent): string => (parent.kind === "top" ? root : parent.tag)
 
-const withHint = (hint: string | undefined, options: ReportOptions): ReportOptions =>
-	hint === undefined ? options : { ...options, hint }
-
 /**
  * File segments the package always owns: `api/root.ts` and `cli/root.ts` for untagged commands,
  * `api/servers.ts` and `api/security.ts`. The one roster: a group the plan holds never takes one.
@@ -201,48 +189,23 @@ const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)
 const identifierOf = (name: string, casing: "camel" | "pascal") =>
 	Result.getOrThrow(foldIdentifier(name, casing))
 
-/**
- * A finding's scope, at its operation where it names one. Every operation-scope finding names its operation
- * (Collector report), so one that names none is a defect.
- */
-const scopeOf = (finding: Finding): Effect.Effect<DiagnosticScope> => {
-	const { operation } = finding
-
-	switch (finding.scope) {
-		case "document":
-			return Effect.succeed(documentScope)
-		case "operation":
-			return operation === undefined
-				? Effect.die("an operation-scope finding names no operation")
-				: Effect.succeed({ _tag: "operation", operation: operationOf(operation) })
-		case "element":
-			return Effect.succeed(
-				operation === undefined
-					? elementScope
-					: { _tag: "operationElement", operation: operationOf(operation) }
-			)
-	}
-}
-
 const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => {
 	const { citation } = finding
 
-	return Effect.flatMap(scopeOf(finding), (scope) =>
-		makeDiagnostic({
-			advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
-			code: finding.code,
-			document: finding.document,
-			element: finding.element,
-			message: finding.message,
-			openapi: citation.kind === "config" ? "" : api.openapi,
-			pointer: finding.pointer,
-			related: finding.related ?? [],
-			scope,
-			severity: finding.severity,
-			specSection:
-				citation.kind === "config" ? finding.document : specSectionUrl(api.line, citation.anchor)
-		})
-	)
+	return makeDiagnostic({
+		advice: finding.advice,
+		code: finding.code,
+		document: finding.document,
+		element: finding.element,
+		message: finding.message,
+		openapi: citation.kind === "config" ? "" : api.openapi,
+		pointer: finding.pointer,
+		related: finding.related,
+		scope: finding.scope,
+		severity: finding.severity,
+		specSection:
+			citation.kind === "config" ? finding.document : specSectionUrl(api.line, citation.anchor)
+	})
 }
 
 /**
@@ -513,8 +476,8 @@ const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains):
 interface AliasEntry {
 	readonly alias: Extract<Standing, { readonly kind: "alias" }>
 	readonly choice: GroupChoice
-	readonly commandHint: string | undefined
-	readonly groupHint: string | undefined
+	readonly commandAdvice: Advice
+	readonly groupAdvice: Advice
 	readonly namePointer: string
 	readonly namer: Namer
 }
@@ -540,7 +503,7 @@ const aliasesOf = (
 		const { pointer } = operation.origin
 
 		return Arr.map(configured, (alias, index) => {
-			const hint = `${site.configKey}.aliases[${index}]`
+			const advice = advised(`${site.configKey}.aliases[${index}]`)
 			const { group } = alias
 			const segments = Predicate.isString(group) ? Str.split(".")(group) : group
 
@@ -550,8 +513,8 @@ const aliasesOf = (
 					segments === undefined
 						? rootChoice(pointer)
 						: { chain: chains.extension(segments), pointer, source: "config" },
-				commandHint: hint,
-				groupHint: hint,
+				commandAdvice: advice,
+				groupAdvice: advice,
 				namePointer: pointer,
 				namer: { _tag: "ConfigAlias", alias }
 			}
@@ -564,8 +527,8 @@ const aliasesOf = (
 		return {
 			alias: { index: alias.index, kind: "alias" },
 			choice: extensionGroup(alias.keys, chains) ?? rootChoice(namePointer),
-			commandHint: undefined,
-			groupHint: undefined,
+			commandAdvice: plainAdvice,
+			groupAdvice: plainAdvice,
 			namePointer,
 			namer: { _tag: "Alias", alias }
 		}
@@ -601,6 +564,9 @@ const groupOperations = (
 				"Operation",
 				"The author config skips it.",
 				{
+					advice: plainAdvice,
+					pointer: operation.origin.pointer,
+					related: [],
 					scope: "element",
 					severity: "notice"
 				}
@@ -612,8 +578,8 @@ const groupOperations = (
 		const primary = {
 			alias: primaryStanding,
 			choice: primaryGroup(operation, site, chains),
-			commandHint: `${site.configKey}.command`,
-			groupHint: `${site.configKey}.group`,
+			commandAdvice: advised(`${site.configKey}.command`),
+			groupAdvice: advised(`${site.configKey}.group`),
 			namePointer: operation.origin.pointer,
 			namer: { _tag: "Primary", override } satisfies Namer
 		}
@@ -624,7 +590,13 @@ const groupOperations = (
 					choice.chain.failure,
 					"Tag",
 					"The operation's group cannot be named.",
-					withHint(entry.groupHint, { pointer: choice.pointer })
+					{
+						advice: entry.groupAdvice,
+						pointer: choice.pointer,
+						related: [],
+						scope: "operation",
+						severity: "refusal"
+					}
 				)
 				continue
 			}
@@ -722,7 +694,7 @@ const checkGroups = (
 		reservedCommandNames.has(node.name) ||
 		(node.parent.kind === "top" && authorCommands.has(node.name))
 	for (const candidate of candidates) {
-		const { groupHint: hint, operation, tagPointer } = candidate
+		const { groupAdvice: advice, operation, tagPointer } = candidate
 		for (const node of candidate.chain) {
 			if ((bySegment.get(node.segment)?.length ?? 0) > 1) {
 				collector.report(
@@ -730,7 +702,13 @@ const checkGroups = (
 					code("TAG-02", "segment-collision"),
 					"Tag",
 					"Two groups fold to one name.",
-					withHint(hint, { pointer: tagPointer, related: collidingWith(node) })
+					{
+						advice,
+						pointer: tagPointer,
+						related: collidingWith(node),
+						scope: "operation",
+						severity: "refusal"
+					}
 				)
 			}
 
@@ -740,7 +718,7 @@ const checkGroups = (
 					code("TAG-02", "reserved-name"),
 					"Tag",
 					"The group name is reserved.",
-					withHint(hint, { pointer: tagPointer })
+					{ advice, pointer: tagPointer, related: [], scope: "operation", severity: "refusal" }
 				)
 			}
 
@@ -750,7 +728,7 @@ const checkGroups = (
 					code("TAG-02", "reserved-segment"),
 					"Tag",
 					`The group ${jsonText(node.tag)} folds to the file segment ${jsonText(node.segment)}, which api/${node.segment}.ts reserves.`,
-					withHint(hint, { pointer: tagPointer })
+					{ advice, pointer: tagPointer, related: [], scope: "operation", severity: "refusal" }
 				)
 			}
 		}
@@ -762,7 +740,7 @@ const nameCommand = (
 	authorCommands: ReadonlySet<string>,
 	collector: Collector
 ): Named | undefined => {
-	const { commandHint: hint, namePointer: pointer, operation } = candidate
+	const { commandAdvice: advice, namePointer: pointer, operation } = candidate
 	const name = commandName(
 		operation,
 		candidate.namer,
@@ -774,7 +752,7 @@ const nameCommand = (
 			code("OPR-06", "empty-name"),
 			"Operation",
 			"The name folds to nothing.",
-			withHint(hint, { pointer })
+			{ advice, pointer, related: [], scope: "operation", severity: "refusal" }
 		)
 
 		return undefined
@@ -788,7 +766,7 @@ const nameCommand = (
 			code("OPR-06", "reserved-name"),
 			"Operation",
 			"The name is reserved.",
-			withHint(hint, { pointer })
+			{ advice, pointer, related: [], scope: "operation", severity: "refusal" }
 		)
 	}
 
@@ -823,7 +801,7 @@ const nameCommands = (
 	}
 
 	for (const entry of named) {
-		const { commandHint: hint, namePointer: pointer } = entry
+		const { commandAdvice: advice, namePointer: pointer } = entry
 		const twins = Arr.filter(
 			byName.get(entry.container)?.get(entry.name) ?? [],
 			(other) => other !== entry
@@ -834,10 +812,13 @@ const nameCommands = (
 				code("OPR-06", "command-collision"),
 				"Operation",
 				"Two commands in one group fold to one name.",
-				withHint(hint, {
+				{
+					advice,
 					pointer,
-					related: Arr.map(twins, (twin) => siteOf(twin.operation, twin.namePointer))
-				})
+					related: Arr.map(twins, (twin) => siteOf(twin.operation, twin.namePointer)),
+					scope: "operation",
+					severity: "refusal"
+				}
 			)
 		}
 
@@ -848,7 +829,13 @@ const nameCommands = (
 				code("OPR-06", "group-collision"),
 				"Operation",
 				"The command name equals a sibling group's name.",
-				withHint(hint, { pointer, related: firstSite(sibling.tag) })
+				{
+					advice,
+					pointer,
+					related: firstSite(sibling.tag),
+					scope: "operation",
+					severity: "refusal"
+				}
 			)
 		}
 	}
@@ -1001,7 +988,11 @@ const planCredentials = (
 				"Security scheme",
 				"A scheme name folds to nothing.",
 				{
-					related: Arr.map(empty, schemeSite)
+					advice: plainAdvice,
+					pointer: operation.origin.pointer,
+					related: Arr.map(empty, schemeSite),
+					scope: "operation",
+					severity: "refusal"
 				}
 			)
 		}
@@ -1019,8 +1010,11 @@ const planCredentials = (
 				"Security scheme",
 				"Two credential names collide.",
 				{
-					hint: collisionHint(first.name, operation),
-					related: Arr.map(clashing, schemeSite)
+					advice: advised(collisionHint(first.name, operation)),
+					pointer: operation.origin.pointer,
+					related: Arr.map(clashing, schemeSite),
+					scope: "operation",
+					severity: "refusal"
 				}
 			)
 		}
@@ -1060,11 +1054,7 @@ const planFlags = (
 				code(row, "renamed"),
 				element,
 				"An identifier was renamed.",
-				{
-					pointer,
-					scope: "element",
-					severity: "notice"
-				}
+				{ advice: plainAdvice, pointer, related: [], scope: "element", severity: "notice" }
 			)
 		}
 
@@ -1189,6 +1179,9 @@ const planModule = (
 				"Operation",
 				"The command identifier was renamed.",
 				{
+					advice: plainAdvice,
+					pointer: operation.origin.pointer,
+					related: [],
 					scope: "element",
 					severity: "notice"
 				}
@@ -1353,7 +1346,9 @@ const planGroup = (
 			"Tag",
 			"The api namespace alias was renamed.",
 			{
+				advice: plainAdvice,
 				pointer: first.tagPointer,
+				related: [],
 				scope: "element",
 				severity: "notice"
 			}

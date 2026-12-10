@@ -3,6 +3,8 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { expression, expressionsOf } from "#check/path-items.ts"
 import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
+import { advised, documentScope, operationOf, plainAdvice } from "#model/diagnostic.ts"
+import type { Advice, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
 	EncodingRule,
 	MediaAlternative,
@@ -754,8 +756,6 @@ export const suffixedAdmitted = <Admitted>(
 
 const byName = Order.mapInput(Order.String, (flag: { readonly name: string }) => flag.name)
 
-type Scope = "document" | "element" | "operation"
-
 type Severity = "notice" | "refusal"
 
 /**
@@ -806,25 +806,29 @@ export const code = (row: Row, rule: string): Code => ({ row, rule })
  * A diagnostic before decoding; `citation` is what its row cites.
  */
 export interface Finding {
-	code: string
-	document: string
-	element: string
-	hint?: string
-	message: string
-	operation?: Operation
-	pointer: string
-	related?: readonly Site[]
-	scope: Scope
-	citation: Citation
-	severity: Severity
+	readonly advice: Advice
+	readonly citation: Citation
+	readonly code: string
+	readonly document: string
+	readonly element: string
+	readonly message: string
+	readonly pointer: string
+	readonly related: readonly Site[]
+	readonly scope: DiagnosticScope
+	readonly severity: Severity
 }
 
-export interface ReportOptions {
-	readonly hint?: string
-	readonly pointer?: string
-	readonly related?: readonly Site[]
-	readonly scope?: Scope
-	readonly severity?: Severity
+/**
+ * How an operation's finding is reported: its advice, its pointer, the other places it concerns (none for most), the
+ * reach of its scope, the whole operation or one element of it, and its severity. A refusal of the whole operation
+ * refuses it.
+ */
+interface ReportOptions {
+	readonly advice: Advice
+	readonly pointer: string
+	readonly related: readonly Site[]
+	readonly scope: "element" | "operation"
+	readonly severity: Severity
 }
 
 /**
@@ -863,33 +867,26 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 	const findings: Finding[] = []
 	const refused = new Set<Operation>()
 	const report: Collector["report"] = (operation, cited, element, message, options) => {
-		const severity = options.severity ?? "refusal"
-		const scope = options.scope ?? "operation"
+		const { scope, severity } = options
 		if (severity === "refusal" && scope === "operation") {
 			refused.add(operation)
 		}
 
-		const finding: Finding = {
+		findings.push({
+			advice: options.advice,
+			citation: rowSections[cited.row],
 			code: `${cited.row}/${cited.rule}`,
 			document: operation.origin.document,
 			element,
 			message,
-			operation,
-			pointer: options.pointer ?? operation.origin.pointer,
-			scope,
-			citation: rowSections[cited.row],
+			pointer: options.pointer,
+			related: options.related,
+			scope:
+				scope === "operation"
+					? { _tag: "operation", operation: operationOf(operation) }
+					: { _tag: "operationElement", operation: operationOf(operation) },
 			severity
-		}
-
-		if (options.hint !== undefined) {
-			finding.hint = options.hint
-		}
-
-		if (options.related !== undefined && options.related.length > 0) {
-			finding.related = options.related
-		}
-
-		findings.push(finding)
+		})
 	}
 
 	return {
@@ -901,11 +898,7 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 					code(row, "folded"),
 					element,
 					"The fold added a fixed prefix or suffix.",
-					{
-						pointer,
-						scope: "element",
-						severity: "notice"
-					}
+					{ advice: plainAdvice, pointer, related: [], scope: "element", severity: "notice" }
 				)
 			}
 		},
@@ -913,13 +906,15 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 		report,
 		unmatched: (pointer, message) => {
 			findings.push({
+				advice: plainAdvice,
+				citation: rowSections["CFG-1"],
 				code: "CFG-1/unmatched-override",
 				document: configDocument,
 				element: "Author config",
 				message,
 				pointer,
-				scope: "document",
-				citation: rowSections["CFG-1"],
+				related: [],
+				scope: documentScope,
 				severity: strict ? "refusal" : "notice"
 			})
 		}
@@ -1055,7 +1050,7 @@ const draftParameter = (
 			code("CFG-1", "ambiguous-override"),
 			"Parameter",
 			"Several overrides name this header.",
-			{ hint, pointer }
+			{ advice: advised(hint), pointer, related: [], scope: "operation", severity: "refusal" }
 		)
 
 		return Option.none()
@@ -1068,7 +1063,7 @@ const draftParameter = (
 			code("PRM-02", "empty-name"),
 			"Parameter",
 			"The parameter name folds to nothing.",
-			{ hint, pointer }
+			{ advice: advised(hint), pointer, related: [], scope: "operation", severity: "refusal" }
 		)
 
 		return Option.none()
@@ -1115,7 +1110,13 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 				code("PRM-01", "constant"),
 				"Parameter",
 				"The parameter admits one value, so the request sends it and no flag reads one.",
-				{ pointer: parameter.origin.pointer, scope: "element", severity: "notice" }
+				{
+					advice: plainAdvice,
+					pointer: parameter.origin.pointer,
+					related: [],
+					scope: "element",
+					severity: "notice"
+				}
 			)
 			continue
 		}
@@ -1378,7 +1379,13 @@ const draftPartHeaders = (
 						code("RQB-03", "empty-name"),
 						"Request body",
 						`The multipart part header ${header.name} folds to no flag name.`,
-						{ hint, pointer: at }
+						{
+							advice: advised(hint),
+							pointer: at,
+							related: [],
+							scope: "operation",
+							severity: "refusal"
+						}
 					)
 					continue
 				}
@@ -1477,7 +1484,7 @@ const draftBody = (
 					code("RQB-03", "unnamed-property"),
 					"Request body",
 					skippedNotice(skipped, alternative.codec === "multipart"),
-					{ pointer, scope: "element", severity: "notice" }
+					{ advice: plainAdvice, pointer, related: [], scope: "element", severity: "notice" }
 				)
 			}
 
@@ -1490,9 +1497,13 @@ const draftBody = (
 						"Request body",
 						`The property at ${found.pointer} is an array of password strings and has no flag.`,
 						{
-							hint: "Send it in a --body-file document, which keeps the values out of argv.",
+							advice: advised(
+								"Send it in a --body-file document, which keeps the values out of argv."
+							),
 							pointer: found.schemaPointer,
-							scope: "element"
+							related: [],
+							scope: "element",
+							severity: "refusal"
 						}
 					)
 				}
@@ -1627,9 +1638,14 @@ const checkFlags = (subject: Subject, context: DraftContext, owners: Owners): vo
 			isParameter ? "Parameter" : "Request body",
 			`${summary}${named}${Option.match(split, { onNone: () => "", onSome: ({ reason }) => reason })}`,
 			{
-				hint: Option.match(split, { onNone: () => primary.hint, onSome: ({ hint }) => hint }),
+				advice: split.pipe(
+					Option.match({ onNone: () => primary.hint, onSome: ({ hint }) => hint }),
+					advised
+				),
 				pointer: primary.pointer,
-				related
+				related,
+				scope: "operation",
+				severity: "refusal"
 			}
 		)
 	}
@@ -1662,9 +1678,11 @@ const orderPositionals = (
 			"Parameter",
 			`The positional ${positional.name} collides.`,
 			{
-				hint: parameterHint(site, `path:${positional.parameter.wireName}`),
+				advice: advised(parameterHint(site, `path:${positional.parameter.wireName}`)),
 				pointer: positional.pointer,
-				related: [siteOf(operation, first.pointer)]
+				related: [siteOf(operation, first.pointer)],
+				scope: "operation",
+				severity: "refusal"
 			}
 		)
 	}
