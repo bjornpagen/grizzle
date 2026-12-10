@@ -729,6 +729,57 @@ const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): Read
 	return order
 }
 
+/** A step of structure.stored (Differ `stored`): a stored table's fill, a refill the steps grizzle drafts owe, or the
+ * reviewer re-check, with the tables whose rows it writes: the fill's or refill's table, the re-check's every refill's. */
+interface StoredStep {
+	readonly draft: Action
+	readonly writes: ReadonlyArray<ObjectName>
+}
+
+/**
+ * structure.stored's steps in run order: each after every other step that writes rows of a table it reads (namedBy),
+ * so every fill and refill reads each table it reads as the whole pass leaves it, and the reviewer re-check refills and
+ * checks over the rows the pass leaves of every table it reads; a step reading a table it writes itself waits for no
+ * other writer of it, which writes it alike (a refill the drafted steps owe, and the re-check's of the same table). Each
+ * step placed once, every writer it waits for first, in the order drafted, the rest in the order drafted: one order, by
+ * construction. A step that waits, through writers, for itself, a fill reading what the re-check refills read by the
+ * re-check's own checks, is an internal compiler error.
+ */
+const storedOrder = (steps: ReadonlyArray<StoredStep>): ReadonlyArray<Action> => {
+	const writers = new Map<string, Array<StoredStep>>()
+	for (const step of steps) {
+		for (const name of step.writes.flatMap((t) => nameKeysOf(tableIdent(t)))) {
+			writers.set(name, [...(writers.get(name) ?? []), step])
+		}
+	}
+	const placed = new Set<StoredStep>()
+	const placing = new Set<StoredStep>()
+	const order: Array<Action> = []
+	const place = (step: StoredStep): void => {
+		if (placed.has(step)) {
+			return
+		}
+		if (placing.has(step)) {
+			defect("structure.stored's fills wait for one another in a cycle")
+		}
+		placing.add(step)
+		const own = new Set(step.writes.flatMap((t) => nameKeysOf(tableIdent(t))))
+		for (const name of namedBy(step.draft)) {
+			if (!own.has(name)) {
+				for (const writer of writers.get(name) ?? []) {
+					place(writer)
+				}
+			}
+		}
+		placed.add(step)
+		order.push(step.draft)
+	}
+	for (const step of steps) {
+		place(step)
+	}
+	return order
+}
+
 /** A table's one alteration in a slot that alters each table once (TableSlot), as the visits draft it: its first
  * subcommand, which places it, and the rest in the order the visits draft them. */
 interface TableAlteration {
@@ -1006,6 +1057,9 @@ class Differ {
 	/** Each table's fill of its set-aside fields, by table key, in the order the visits set their first fields aside
 	 * (setAside), the order drafted() places them in. */
 	readonly fills = new Map<NameKey, TableFill>()
+	/** structure.stored's steps as drafted (StoredStep): each stored table's fill (`view`), then the refills and the
+	 * reviewer re-check of Structure's data steps (`recheck`), which storedOrder places in run order. */
+	readonly stored: Array<StoredStep> = []
 	/** Each target table's generation as a fill's UPDATE meets it (laws/model/generation.ts). */
 	readonly generationOf: (table: ObjectName) => TableGeneration
 	readonly prev: ReadonlyMap<string, RecordedObject>
@@ -1681,6 +1735,9 @@ class Differ {
 			for (const law of this.recheck(checks.rules, this.stepWrites(backfilled.columns))) {
 				rechecked.add(law)
 			}
+		}
+		for (const d of storedOrder(this.stored)) {
+			this.push("structure.stored", d)
 		}
 		this.ruleChecks(checks.rules, rechecked, written)
 		this.validations()
@@ -3232,15 +3289,19 @@ class Differ {
 	}
 
 	/**
-	 * The re-check Structure's data steps owe the judge (physical/ddl/recheck.ts), where it holds one, in
-	 * structure.recheck: after every data step, every stored table filled and every head and founding table made, and
-	 * before the guards stand again (`unguard`), its laws by their identities (`ruleChecks` checks none of them again).
+	 * The re-check Structure's data steps owe the judge (physical/ddl/recheck.ts), where it holds one, after every data
+	 * step and before the guards stand again (`unguard`): its refills and the reviewer re-check among structure.stored's
+	 * fills (`stored`, storedOrder), each after every fill and refill of a table it reads and before every fill that reads
+	 * a table it refills, a new stored table's upkeep standing only from Validate; its laws' checks in structure.recheck,
+	 * after every stored table is filled and every head and founding table made, by their identities (`ruleChecks` checks
+	 * none of them again).
 	 * The bracket lets a data step delete or rewrite a closed relation's rows, which the judge compiles as no served
 	 * write does, so the re-check runs exactly where a step can break a law the judge so reads:
 	 *
 	 * - the steps grizzle drafts, whose writes are columns it knows (`stepWrites`): each rule whose check reads one of
 	 *   them (RuleCheck `reads`), and each stored table whose definition reads one (Refill `reads`) that this migration
-	 *   does not create or create again, whose fill reads the rows the steps leave; none where they meet no law's reads;
+	 *   does not create or create again, whose fill reads the rows the steps and the refills it waits for leave; none
+	 *   where they meet no law's reads;
 	 * - a step a reviewer writes at the data steps' place (`structure.immediate`), whose writes no reading of the draft
 	 *   decides: the reviewer re-check after them (Action `reviewerRecheck`), each stored table over a closed relation
 	 *   made its definition's rows by one MERGE and each rule over a closed relation checked over every row, the re-check
@@ -3250,8 +3311,8 @@ class Differ {
 	 *
 	 * Each check raises under its law, so a step that breaks one is refused in Structure's own transaction, before it
 	 * commits. SET CONSTRAINTS ALL IMMEDIATE (checkedAtOnce) holds since before the first data step, so the judge has
-	 * kept every other stored table at the end of each statement, and keeps each refilled one's readers at the end of
-	 * its MERGE. Nothing where the target holds no rule and no stored relation over a closed relation.
+	 * kept every other stored table at the end of each statement, and keeps each refilled one's standing readers at the
+	 * end of its MERGE. Nothing where the target holds no rule and no stored relation over a closed relation.
 	 */
 	recheck(
 		checks: ReadonlyArray<RuleCheck>,
@@ -3271,14 +3332,16 @@ class Differ {
 				!this.recreatedViews.has(nameKey(f.statement.table))
 		)
 		const laws = r.checks.filter((c) => meets(reads.get(c.law) ?? []))
-		this.sql(
-			"structure.recheck",
-			refills.map((f) => f.statement)
-		)
+		for (const f of refills) {
+			this.stored.push({ draft: actionOf(f.statement), writes: [f.statement.table] })
+		}
+		this.stored.push({
+			draft: { kind: "reviewerRecheck", recheck: r },
+			writes: r.refills.map((f) => f.statement.table)
+		})
 		for (const c of laws) {
 			this.push("structure.recheck", { kind: "violation", law: c.law, query: c.query })
 		}
-		this.push("structure.recheck", { kind: "reviewerRecheck", recheck: r })
 		return laws.map((c) => c.law)
 	}
 
@@ -3792,12 +3855,12 @@ class Differ {
 	 * of Structure (viewDropsOf). One that stands means what the target's definition means, since one whose meaning
 	 * changed is dropped. It is created in structure.views, after every table's fill, so it reads each set-aside field
 	 * under its name, as the fill leaves it, never the column the fill drops, and filled in structure.stored, after
-	 * the backfill writes the last row it reads and after every view below it, which install order visits first, so the
-	 * migration that creates a view leaves it populated. */
+	 * the backfill writes the last row it reads and after every fill and refill of a table it reads (`stored`,
+	 * storedOrder), so the migration that creates a view leaves it its definition's rows. */
 	view(v: Installed & { readonly kind: "storedTable" }, before: Prior): void {
 		if (before === "anew") {
 			this.sql("structure.views", v.object.ddl)
-			this.sql("structure.stored", [fillStatement(v.create)])
+			this.stored.push({ draft: actionOf(fillStatement(v.create)), writes: [v.create.name] })
 		}
 	}
 

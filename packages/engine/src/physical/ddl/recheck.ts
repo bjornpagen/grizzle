@@ -7,7 +7,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  * them where a sibling pins a key of it (query.ts Cover `fresh`). A data step's hand-written statements, a reviewer's at
  * a draft's placeholder or a custom migration's file, may delete or rewrite such rows, so the data step pays for the
  * premise once, in its own transaction, after its statements and before the guards stand again
- * (immutable.ts dataStepBracket, deploy/diff/diff.ts structure.recheck):
+ * (immutable.ts dataStepBracket, deploy/diff/diff.ts recheck):
  *
  * - each stored derived relation whose definition reads a closed relation, as a holder or by reference (ir/unit.ts
  *   StoredUnit `references`), every relation under a sealed unit being closed, is made its definition's rows again, by one

@@ -122,14 +122,17 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   set-aside fields settled (structure.settle: the old columns dropped, the set-aside ones renamed, their NOT NULL
  *   set); then new or recreated stored tables WITH NO DATA with their unique indexes, which
  *   read the fields as the fills leave them; then the backfill of the families new to stored rows (backfill.ts) and the
- *   DROP DEFAULT of each column it drew; then each of those stored relations filled (structure.stored), bottom-up in install
- *   order, once every row it reads is written, so no committed state holds a view the target declares unpopulated;
+ *   DROP DEFAULT of each column it drew; then each of those stored relations filled (structure.stored), and, when
+ *   Structure holds a data step, the refills it owes the judge (below), in one order: each fill and refill after every
+ *   fill and refill of a table it reads (diff.ts storedOrder), so no committed state holds a view the target declares
+ *   unpopulated or one filled from rows a refill rewrites;
  *   then each head this migration creates or changes (structure.heads; physical/ddl/stamps.ts), a changed one dropped
  *   first, its table created and filled from its relation as every data step leaves it, and its stamp function; then
  *   each sealed unit's founding table it creates or changes (structure.foundings; physical/ddl/seal.ts), a changed one
  *   dropped first, created and filled from its members as every data step leaves them;
- *   then, when Structure holds a data step, the re-check it owes the judge (structure.recheck,
- *   physical/ddl/recheck.ts, diff.ts recheck): after a step a reviewer writes, each stored table over a closed
+ *   then, when Structure holds a data step, the re-check it owes the judge (physical/ddl/recheck.ts, diff.ts recheck),
+ *   its refills and the reviewer re-check among structure.stored's fills, the checks of the rules the drafted steps
+ *   meet in structure.recheck: after a step a reviewer writes, the reviewer re-check, each stored table over a closed
  *   relation made its definition's rows by one MERGE and each rule over a closed relation checked over every row;
  *   after the steps grizzle drafts alone, only the rules and stored tables that read a column they write; so a data
  *   step that deletes or rewrites a closed relation's rows against a rule is refused in its own transaction, naming

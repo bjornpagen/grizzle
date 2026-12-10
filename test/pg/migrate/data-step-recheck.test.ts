@@ -15,7 +15,9 @@
  * - a step that deletes a parent's last child, or lowers a parent's cap under a child, a custom migration's or written
  *   at a draft's data step, is refused in its own transaction, naming the law it breaks;
  * - a step that deletes a family, or raises a cap, applies, and Toys holds exactly its definition's rows after it: the
- *   family's toys gone, the raised cap on its toy's row;
+ *   family's toys gone, the raised cap on its toy's row; and where the draft creates Stacked, a stored relation over
+ *   Toys alone, Stacked holds exactly its definition's rows too, its fill reading Toys as the re-check's refill leaves it
+ *   (deploy/diff/diff.ts storedOrder);
  * - the steps a draft's Structure drafts re-check exactly the rules over a column they write, each checked in Validate
  *   no more, and refill exactly the stored relations over one: Mark's v filled with the reviewer's 0 breaks Marked's
  *   rule, refused in Structure;
@@ -65,7 +67,10 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 					const broken = brokenBy[step]
 					if (broken === undefined) {
 						assert.ok(outcome.applied, `the step applies: ${Arr.join(outcome.refused, ", ")}`)
-						assert.ok(outcome.equal, "Toys holds exactly its definition's rows after the step")
+						assert.ok(
+							outcome.equal,
+							"Toys, and Stacked where the draft creates it, hold exactly their definitions' rows after the step"
+						)
 						return
 					}
 					assert.ok(!outcome.applied, "the step is refused")
@@ -90,9 +95,16 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\tthis.push("structure.recheck", { kind: "reviewerRecheck", recheck: r })\n',
+				original:
+					'\t\tthis.stored.push({\n\t\t\tdraft: { kind: "reviewerRecheck", recheck: r },\n\t\t\twrites: r.refills.map((f) => f.statement.table)\n\t\t})\n',
 				replacement: "",
 				why: "A draft holds no reviewer re-check: a reviewer's step deleting parent 1's last child at a fill's or a placeholder's data step applies, Childless holding parent 1."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\t\t\tplace(writer)\n",
+				replacement: "\t\t\t\t\tvoid writer\n",
+				why: "structure.stored's steps run as drafted: Stacked, created over Toys, is filled before the reviewer re-check refills Toys under the raised cap, so it keeps Toys' stale cap."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",

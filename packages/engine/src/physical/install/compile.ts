@@ -218,7 +218,7 @@ export interface Installation extends InstallPlan {
 	/**
 	 * The re-check a data step runs after its statements (physical/ddl/recheck.ts), "none" where no rule and no stored
 	 * relation reads a closed relation: what a draft's Structure runs after the reviewer's data step
-	 * (deploy/diff/diff.ts structure.recheck), and the body of the function a custom migration's data step calls.
+	 * (deploy/diff/diff.ts recheck), and the body of the function a custom migration's data step calls.
 	 */
 	readonly recheck: InstalledRecheck
 }

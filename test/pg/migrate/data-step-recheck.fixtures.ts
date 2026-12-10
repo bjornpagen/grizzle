@@ -44,7 +44,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 export type Step = (typeof steps)[number]
 
 /** A version's change from the first (`versionOf`). */
-type Change = "first" | "grown" | "noted" | "memo" | "widened"
+type Change = "first" | "grown" | "stacked" | "noted" | "memo" | "widened"
 
 /**
  * A family's rows, every relation closed: Parent, keyed by its family g and p beside a cap, in the unit of g; Toy, a
@@ -107,7 +107,7 @@ const familyOf = (name: string) => {
 			check("Capped_within", Capped, (d) => d.le(d.c, d.cap))
 		]
 	)
-	return { Parent, Top }
+	return { Parent, Toys, Top }
 }
 
 /**
@@ -116,7 +116,8 @@ const familyOf = (name: string) => {
  * at m, read across two units, so its rule, every mark at least 1, is the judge's. A later version gives Note a field
  * tier, whose value a placeholder asks (`grown`), opens Note, `mutable(Note)`, which writes no row (`noted`), widens
  * Note's memo to bigint, a fill no rule reads (`memo`), or widens Mark's v to bigint, a fill Marked's rule reads
- * (`widened`, `markedOf`).
+ * (`widened`, `markedOf`); or, beside the tier, adds Stacked, each toy of Toys at a cap of at least 1, a stored relation
+ * over Toys alone, which the migration creates and fills (`stacked`).
  */
 const notedOf = (
 	name: string,
@@ -132,8 +133,15 @@ const notedOf = (
 			return r.match(Mark, { m, g, v: mark }).match(family.Parent, { g, p: m }).find({ m, mark })
 		})
 	)
+	const Stacked = derived(
+		"Stacked",
+		query(Marking).rule((r) => {
+			const { g, p, t, cap } = v(family.Toys, "toy")
+			return r.match(family.Toys, { g, p, t, cap }).where(r.ge(cap, 1)).find({ g, p, t, cap })
+		})
+	)
 	const Note: AnyRelation =
-		change === "grown"
+		change === "grown" || change === "stacked"
 			? relation("Note", { n: int4, memo: int4, tier: int4 }, ["n"])
 			: change === "memo"
 				? relation("Note", { n: int4, memo: int8 }, ["n"])
@@ -141,7 +149,7 @@ const notedOf = (
 	const Marks = schema.extend(
 		[Marking],
 		`${name}_marks`,
-		[Marked],
+		change === "stacked" ? [Marked, Stacked] : [Marked],
 		[check("Marked_low", Marked, (d) => d.ge(d.mark, 1))]
 	)
 	return {
@@ -234,6 +242,7 @@ const draftedOf: Readonly<
 	>
 > = {
 	grown: { slot: true, refills: false, checks: [] },
+	stacked: { slot: true, refills: false, checks: [] },
 	noted: { slot: false, refills: false, checks: [] },
 	memo: { slot: true, refills: false, checks: [] },
 	widened: { slot: true, refills: false, checks: ["Marked_low"] }
@@ -292,7 +301,8 @@ const familyRows = (
 /**
  * One case: the family installed, its rows inserted by the owner (`familyRows`), then `step` migrated through the runner
  * as the installation's owner. Answers the laws a refusal names, by display, none where the migration applied; and
- * whether every stored row of Toys is a row of its definition and the other way round, read after it.
+ * whether every stored row of Toys, and of Stacked where the draft creates it, is a row of its definition and the other
+ * way round, read after it.
  */
 export const recheckCase = (step: Step) =>
 	Effect.gen(function* () {
@@ -341,6 +351,12 @@ export const recheckCase = (step: Step) =>
 						{ kind: "values", value: () => "'0'" }
 					)
 				)
+				if (change === "stacked") {
+					assert.ok(
+						next.plan.installation.checked.holding("Stacked")?.kind === "stored",
+						"Stacked is stored: its definition reads Toys alone"
+					)
+				}
 				const expected = draftedOf[change]
 				const steps = next.generated.plan.steps
 				/** The steps of the draft in `phase`'s file, each with the statements it runs. */
@@ -417,34 +433,40 @@ export const recheckCase = (step: Step) =>
 						"the runner runs every statement of the file as drafted but its reviewer re-check"
 					)
 				}
-				return { snapshot: next.snapshot, folder }
+				return { snapshot: next.snapshot, folder, names: next.plan.installation.names }
 			})
 		const migrated = (() => {
 			switch (step) {
 				case "a custom step deletes a parent's last child":
 					return Effect.succeed({
 						snapshot: m.snapshot,
-						folder: customDataStep(m.snapshot, m.folders.length, [lonely])
+						folder: customDataStep(m.snapshot, m.folders.length, [lonely]),
+						names: m.names
 					})
 				case "a custom step deletes a family":
 					return Effect.succeed({
 						snapshot: m.snapshot,
-						folder: customDataStep(m.snapshot, m.folders.length, family)
+						folder: customDataStep(m.snapshot, m.folders.length, family),
+						names: m.names
 					})
 				case "a custom step lowers a cap under a child":
 					return Effect.succeed({
 						snapshot: m.snapshot,
-						folder: customDataStep(m.snapshot, m.folders.length, [capped(0)])
+						folder: customDataStep(m.snapshot, m.folders.length, [capped(0)]),
+						names: m.names
 					})
 				case "a custom step raises a cap":
 					return Effect.succeed({
 						snapshot: m.snapshot,
-						folder: customDataStep(m.snapshot, m.folders.length, [capped(9)])
+						folder: customDataStep(m.snapshot, m.folders.length, [capped(9)]),
+						names: m.names
 					})
 				case "a draft's step deletes a parent's last child":
 					return draftWith("grown", { kind: "written", statements: [lonely] })
 				case "a draft's step raises a cap":
 					return draftWith("grown", { kind: "written", statements: [capped(9)] })
+				case "a draft's step raises a cap beneath a stored relation it creates":
+					return draftWith("stacked", { kind: "written", statements: [capped(9)] })
 				case "a fill's draft's step deletes a parent's last child":
 					return draftWith("memo", { kind: "written", statements: [lonely] })
 				case "a fill's draft's step raises a cap":
@@ -459,7 +481,7 @@ export const recheckCase = (step: Step) =>
 					return draftWith("memo", { kind: "recheckDeleted" })
 			}
 		})()
-		const { snapshot, folder } = yield* migrated
+		const { snapshot, folder, names } = yield* migrated
 		const substrate = yield* Substrate
 		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
 		const outcome = yield* Effect.result(
@@ -481,7 +503,25 @@ export const recheckCase = (step: Step) =>
 			[]
 		)
 		const apart = defined(counted[0], "one count")[0]
-		return { refused, equal: Number(apart) === 0, applied: outcome._tag === "Success" }
+		/** The count of Stacked's rows apart from its definition's over Toys' definition, read where the migration created
+		 * it, whose names only its own installation holds. */
+		const stackedApartQuery = () => {
+			const own = (f: string) => quoteIdent(names.column("Stacked", f))
+			const stacked = `SELECT ${own("g")}, ${own("p")}, ${own("t")}, ${own("cap")} FROM ${printObjectName(names.relation("Stacked"))}`
+			const stackedDefinition = `SELECT * FROM (${definition}) AS d WHERE d.${column("Parent", "cap")} >= 1`
+			return `SELECT count(*) FROM ((${stacked} EXCEPT ${stackedDefinition}) UNION ALL (${stackedDefinition} EXCEPT ${stacked})) AS d`
+		}
+		const stackedCounted =
+			step === "a draft's step raises a cap beneath a stored relation it creates" &&
+			outcome._tag === "Success"
+				? yield* m.owner.values(stackedApartQuery(), [])
+				: [[0]]
+		const stackedApart = Number(defined(stackedCounted[0], "one count")[0])
+		return {
+			refused,
+			equal: Number(apart) === 0 && stackedApart === 0,
+			applied: outcome._tag === "Success"
+		}
 	})
 
 /** What a refusal names of a drafted file whose data steps' place lost a drafted statement, which no law names: the
@@ -496,6 +536,7 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a custom step raises a cap": undefined,
 	"a draft's step deletes a parent's last child": "Childless_none",
 	"a draft's step raises a cap": undefined,
+	"a draft's step raises a cap beneath a stored relation it creates": undefined,
 	"a fill's draft's step deletes a parent's last child": "Childless_none",
 	"a fill's draft's step raises a cap": undefined,
 	"a draft with no data step": undefined,
