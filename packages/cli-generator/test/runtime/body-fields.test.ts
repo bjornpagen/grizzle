@@ -114,7 +114,7 @@ export const bodyMerge = property.explore(
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
 				original:
 					'mergeSources(options).pipe(\n\t\tEffect.map(({ merged }) => {\n\t\t\tif (merged._tag === "Empty") {\n\t\t\t\treturn HttpBody.empty\n\t\t\t}\n\n\t\t\treturn HttpBody.uint8Array(\n\t\t\t\tmerged._tag === "Verbatim" ? merged.bytes : encoder.encode(merged.text)\n\t\t\t)\n\t\t})\n\t)',
-				replacement: "mergeSources(options)",
+				replacement: "mergeSources(options).pipe(Effect.map(() => HttpBody.empty))",
 				why: "mergeBody hands on the merge's own record, not an HTTP body, so nothing is sent; the property fails (CATCH's evidence, mutant 452a583f98)."
 			},
 			{
