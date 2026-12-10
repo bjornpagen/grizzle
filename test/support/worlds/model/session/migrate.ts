@@ -609,6 +609,24 @@ const fileAt = (files: ReadonlyArray<FolderFile>, file: DepartedFile): number =>
 const departedStanding = (from: InstallSpec, to: InstallSpec, at: number): LedgerStanding =>
 	standingAfter(folderFiles(from, to), at)
 
+/**
+ * The survey the runner opens every run with, before any file runs (adapter/migrate/apply.ts sessionReads): a migration's
+ * and `grizzle drift`'s resuming pending folders alike, each signing in the logins of the run's target, the last of
+ * `folders`. A login of the target standing in the installation that a perturbation made a superuser
+ * (catalog.ts unalterableLogin) is refused at stage `credentials`, nothing run and the state as it was, as the
+ * migration identity may not alter it (sign-in.ts SignInUnalterable); else the run goes on as `run` says.
+ */
+const surveyed = (
+	state: ModelState,
+	folders: Arr.NonEmptyReadonlyArray<InstallSpec>,
+	run: () => Arr.NonEmptyReadonlyArray<Allowed>
+): Arr.NonEmptyReadonlyArray<Allowed> =>
+	Arr.some(state.tampered, (t) =>
+		unalterableLogin(state.install, Arr.lastNonEmpty(folders), t.perturbation)
+	)
+		? [{ observation: { kind: "migration-refused", stage: "credentials" }, next: state }]
+		: run()
+
 /** The pending folders run oldest first, from `reached`: each whose catalog and data hold lands, and the first that
  * departs or breaks stops. */
 const resume = (reached: Reached, folders: ReadonlyArray<InstallSpec>): Resumed => {
@@ -712,9 +730,15 @@ export const migrateBranches = (
 	if (how === "hand-edited") {
 		return [stay({ kind: "migration-refused", stage: "edited" })]
 	}
-	if (Arr.some(state.tampered, (t) => unalterableLogin(state.install, to, t.perturbation))) {
-		return [stay({ kind: "migration-refused", stage: "credentials" })]
-	}
+	return surveyed(state, Arr.append(pendingFolders(state), to), () => runToNew(state, to, how))
+}
+
+/** A migration's run past its survey (migrateBranches): the pending folders resumed, then the new folder `to`. */
+const runToNew = (
+	state: ModelState,
+	to: InstallSpec,
+	how: Exclude<MigrationHow, "hand-edited">
+): Arr.NonEmptyReadonlyArray<Allowed> => {
 	const run = resume({ kind: "named", state }, pendingFolders(state))
 	if (run.kind === "stopped") {
 		return stopped(run.refusals, run.reached, pendingOn([...run.pending, to], run.ledger))
@@ -777,11 +801,19 @@ export const migrateBranches = (
 
 /**
  * `grizzle drift` (docs/operations.md "Migrations"): with every folder applied, the catalog's departures from the snapshot. With
- * folders pending it resumes them first, oldest first: stopped at a law a folder's data breaks, it is refused with that
- * SQLSTATE, the folders before it landed and the rest pending; every one applied, the last one's installation is
+ * folders pending it runs the runner's survey first (surveyed), refused at stage `credentials` where a login of the last
+ * pending folder was made a superuser by hand, then resumes them, oldest first: stopped at a law a folder's data breaks,
+ * it is refused with that SQLSTATE, the folders before it landed and the rest pending; every one applied, the last one's installation is
  * current (landedOn) and its drift is checked.
  */
-export const driftBranches = (state: ModelState): Arr.NonEmptyReadonlyArray<Allowed> => {
+export const driftBranches = (state: ModelState): Arr.NonEmptyReadonlyArray<Allowed> =>
+	Arr.match(pendingFolders(state), {
+		onEmpty: () => resumedDrift(state),
+		onNonEmpty: (folders) => surveyed(state, folders, () => resumedDrift(state))
+	})
+
+/** `grizzle drift` past the runner's survey (driftBranches): its pending folders resumed, then its drift checked. */
+const resumedDrift = (state: ModelState): Arr.NonEmptyReadonlyArray<Allowed> => {
 	const run = resume({ kind: "named", state }, pendingFolders(state))
 	switch (run.kind) {
 		case "stopped":

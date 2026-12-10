@@ -1733,6 +1733,18 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 }, Effect.scoped)
 
 /**
+ * Checks every committed target's drift on a session as `grizzle drift` does (driftChecked): binds every target
+ * (checkTargets) to the session's installation first, then runs no file and signs no login in.
+ */
+export const driftOnSession = Effect.fn("driftOnSession")(function* (
+	session: MigrationSession,
+	targets: ReadonlyArray<CommittedTarget>
+): Effect.fn.Return<void, MigrateError<DriftReason>> {
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	return yield* driftChecked(session, checked)
+})
+
+/**
  * Applies every checked target on a session: plans every schema and resolves every login's sign-in (sign-in.ts), then
  * drops the orphaned roles of the targets the database holds no ledger of (orphans.ts), which their files create, then
  * runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then

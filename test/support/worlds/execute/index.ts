@@ -21,6 +21,7 @@ import type { ServedDbContext } from "#adapter/db/context.ts"
 import { openServed } from "#adapter/db/served.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
+import { applyOnSession } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { served } from "#adapter/served/served.ts"
@@ -1613,7 +1614,14 @@ const worldOver = (
 					onNone: () => state.current.snapshot,
 					onSome: (p) => p.next.snapshot
 				})
-				const outcome = yield* runFolders(substrate, installed.ambientOwner, target, folders, end)
+				const outcome = yield* runFolders(
+					substrate,
+					installed.ambientOwner,
+					target,
+					folders,
+					end,
+					applyOnSession
+				)
 				const failedIn =
 					outcome.kind === "refused" ? failedFolder(outcome.error) : Option.none<string>()
 				const stoppedAt =

@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
 import { mismatchFact } from "#adapter/admission/drift.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { applyOnSession } from "#adapter/migrate/apply.ts"
+import { applyOnSession, driftOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import {
@@ -295,12 +295,12 @@ const backendEnded = (admin: PgConnection, pid: number): Effect.Effect<void, Sql
 	)
 
 /**
- * Runs the migration runner in the substrate's database with `folders` (applied or pending) on a migration session of
- * `owner`, the installation's owner login, under the ambient session it was installed under: what `grizzle migrate`
- * sends, its drift check after it, ended as `end` says. Nothing pending runs the drift check alone, as `grizzle drift`
- * does. A killed deploy's run ends once the server has ended its backend, as a process's death ends its connection:
- * until then the backend still holds the deploy's apply lock, and the next migrate of the schema would be refused as
- * busy, an apply the dead deploy no longer runs. The session's backend is read by a statement that names no type: the
+ * Runs `command` in the substrate's database with `folders` (applied or pending) on a migration session of `owner`, the
+ * installation's owner login, under the ambient session it was installed under: the migration runner (applyOnSession),
+ * what `grizzle migrate` sends, its survey, its files and its drift check after them, or the drift check alone
+ * (driftOnSession), what `grizzle drift` sends; ended as `end` says. A killed deploy's run ends once the server has
+ * ended its backend, as a process's death ends its connection: until then the backend still holds the deploy's apply
+ * lock, and the next migrate of the schema would be refused as busy, an apply the dead deploy no longer runs. The session's backend is read by a statement that names no type: the
  * ambient session's grizzle-first path puts the installation's schemas, whose tables are types (a relation named Text
  * is one), ahead of pg_catalog, and the answer's cells arrive as text whatever their type.
  */
@@ -309,7 +309,8 @@ export const runFolders = (
 	owner: AmbientOwner,
 	snapshot: DeploySnapshot,
 	folders: ReadonlyArray<FolderTexts>,
-	end: RunEnd
+	end: RunEnd,
+	command: typeof applyOnSession | typeof driftOnSession
 ): Effect.Effect<RunOutcome> =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -337,7 +338,7 @@ export const runFolders = (
 					const target = yield* Effect.fromResult(
 						committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
 					)
-					return yield* applyOnSession(session, [target])
+					return yield* command(session, [target])
 				})
 			)
 			if (Result.isSuccess(ran)) {
@@ -351,27 +352,33 @@ export const runFolders = (
 		})
 	)
 
-/** `grizzle drift`: the applied folders run again, nothing pending, so only the drift check runs. */
+/**
+ * `grizzle drift` over the applied folders, nothing pending (driftOnSession): the catalog checked against the snapshot,
+ * no file run and no login signed in.
+ */
 export const drift = (
 	substrate: SubstrateShape,
 	owner: AmbientOwner,
 	snapshot: DeploySnapshot,
 	folders: ReadonlyArray<FolderTexts>
 ): Effect.Effect<Seen> =>
-	Effect.flatMap(runFolders(substrate, owner, snapshot, folders, { kind: "runner" }), (outcome) => {
-		switch (outcome.kind) {
-			case "applied":
-				return Effect.succeed(seen({ kind: "drift", objects: [] }))
-			case "refused":
-				return migrationRefused(
-					outcome.error,
-					(objects) => ({ kind: "drift", objects }),
-					() => Effect.succeedNone
-				)
-			case "killed":
-				return Effect.die(new Error("a drift run no one killed was killed"))
+	Effect.flatMap(
+		runFolders(substrate, owner, snapshot, folders, { kind: "runner" }, driftOnSession),
+		(outcome) => {
+			switch (outcome.kind) {
+				case "applied":
+					return Effect.succeed(seen({ kind: "drift", objects: [] }))
+				case "refused":
+					return migrationRefused(
+						outcome.error,
+						(objects) => ({ kind: "drift", objects }),
+						() => Effect.succeedNone
+					)
+				case "killed":
+					return Effect.die(new Error("a drift run no one killed was killed"))
+			}
 		}
-	})
+	)
 
 /**
  * What a perturbation is made with: the current installation's names and compiled statements, the database it is in,

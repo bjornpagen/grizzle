@@ -78,9 +78,25 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"two migrations that grow roster Tier by grown2, then grown3, then a Db opened over the stale snapshot, the one before the second: the login's programs, whose Tier holds grown3, compiled under that snapshot's codes, which hold no code for it, and the compile died at the defect \"grown3\" is a live handle of roster Tier (ir/codes.ts codeOf), where the model refuses the open at schema (R2-SCHEMA-A's red on 5caba2e4; adapter/served/compile.ts servedFor)",
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.3.0.x5j4jv.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b5772s.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1bl97u.0.0.1.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.19mjvka"
+			),
+			reason:
+				"the login web made SUPERUSER by hand, then grizzle drift with nothing pending: the executor ran it as grizzle migrate's runner (applyOnSession), whose survey refuses a login its identity may not alter at stage credentials, where grizzle drift (driftChecked) runs no file, signs no login in and reports the role attribute as drift, as the model wants (PRIV-TAMPER, R3-UTF8-2's red at 77873a8d; first bad 715632a7; execute/catalog.ts drift)",
+			since: "2026-12-10"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/worlds/execute/catalog.ts",
+			original:
+				'\t\trunFolders(substrate, owner, snapshot, folders, { kind: "runner" }, driftOnSession),\n',
+			replacement:
+				'\t\trunFolders(substrate, owner, snapshot, folders, { kind: "runner" }, applyOnSession),\n',
+			why: "The world's grizzle drift with nothing pending runs grizzle migrate's runner instead (execute/catalog.ts drift), whose survey refuses a login made a superuser by hand at stage credentials, where grizzle drift reports the role attribute as drift; the property fails."
+		},
 		{
 			file: "packages/grizzle/src/adapter/served/compile.ts",
 			original:
