@@ -35,7 +35,7 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
-import { type KeyLedger, refuse } from "#compiler/core/canonical.ts"
+import { type KeyLedger, refuse, refuseWith } from "#compiler/core/canonical.ts"
 import type { FamilyName, KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
 import type {
@@ -1243,36 +1243,33 @@ const declaredFields = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<
 const scalarKeys = (r: TheoryRelation): ReadonlyArray<NonEmptyReadonlyArray<LawField>> =>
 	declaredFields(r).filter((k) => !k.some(isRangeField))
 
-/** A side's fields, or the refusal of `what` over a side with a pred term, which `what` reads as fields alone. */
-const fieldsOf = (
-	side: ResolvedSide,
-	loc: SourceLoc,
-	what: string
-): NonEmptyReadonlyArray<LawField> => {
+/** A side of a containment into a closed relation's fields, or its refusal over a side with a pred term, which it reads
+ * as fields alone. */
+const fieldsOf = (side: ResolvedSide, loc: SourceLoc): NonEmptyReadonlyArray<LawField> => {
 	const fields = fieldTermsOf(side.terms)
 	return fields === undefined
-		? refuse(
-				"UnsupportedLawFamily",
-				loc,
-				`${what} over fields; ${side.relation}(${side.terms.map(termText).join(", ")}) has a pred term`
-			)
+		? refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: {
+					kind: "predTerm",
+					side: { relation: side.relation, terms: side.terms.map(termText) }
+				}
+			})
 		: mapNonEmpty(fields, (t) => t.column)
 }
 
-/** A side's selectors, or the refusal of `what` over a side with a conjunct that fixes no field. */
-const literalsOf = (
-	side: ResolvedSide,
-	loc: SourceLoc,
-	what: string
-): ReadonlyArray<ResolvedSelector> =>
+/** A side of a containment into a closed relation's selectors, or its refusal over a side with a conjunct that fixes
+ * no field. */
+const literalsOf = (side: ResolvedSide, loc: SourceLoc): ReadonlyArray<ResolvedSelector> =>
 	side.selection.conjuncts.map((c) =>
 		c.kind === "fixed"
 			? c.selector
-			: refuse(
-					"UnsupportedLawFamily",
-					loc,
-					`${what} whose sides select by conjunctions of field = literal; select(${side.relation}, ...) selects by another predicate`
-				)
+			: refuseWith({
+					_tag: "UnsupportedLawFamily",
+					at: loc,
+					capability: { kind: "selection", relation: side.relation }
+				})
 	)
 
 /**
@@ -2155,10 +2152,6 @@ const rangeTermOf = (
 	return ranges[0]
 }
 
-/** The coverage refusal of an unkeyed target: a temporal reference needs the target's ranges disjoint within a key. */
-const coverageKeySentence =
-	"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
-
 /** A literal expression of a small natural, which every comparison of a family's drawn naturals reads. */
 const naturalLiteral = (value: 0n | 1n): ExprDesc => ({ kind: "literal", value })
 
@@ -2756,22 +2749,22 @@ export class Recognizer {
 		}
 		if (fromRel.kind === "closed") {
 			if (toRel.kind !== "closed") {
-				return refuse(
-					"UnsupportedLawFamily",
-					loc,
-					`a containment into a closed relation, or between closed ones; ${d.from.relation}'s rows into the open ${d.to.relation} would require rows of an open relation: state those rows as a closed relation`
-				)
+				return refuseWith({
+					_tag: "UnsupportedLawFamily",
+					at: loc,
+					capability: { kind: "openTarget", from: d.from.relation, to: d.to.relation }
+				})
 			}
 			return migrationPlan(law)
 		}
 		if (toRel.kind === "closed") {
 			switch (d.pairing.kind) {
 				case "range":
-					return refuse(
-						"UnsupportedLawFamily",
-						loc,
-						`a coverage law into a range-keyed stored relation; ${d.to.relation} is closed`
-					)
+					return refuseWith({
+						_tag: "UnsupportedLawFamily",
+						at: loc,
+						capability: { kind: "coverageIntoClosed", to: d.to.relation }
+					})
 				case "scalar":
 					return this.#intoClosed(law, d, fromRel, toRel, loc, done)
 			}
@@ -2846,9 +2839,9 @@ export class Recognizer {
 		done: (natives: ReadonlyArray<NativePlan>) => LawPlan
 	): LawPlan {
 		const what = "a containment into a closed relation"
-		const fromFields = fieldsOf(d.from, loc, what)
-		const toFields = fieldsOf(d.to, loc, what)
-		const toSelection = literalsOf(d.to, loc, what)
+		const fromFields = fieldsOf(d.from, loc)
+		const toFields = fieldsOf(d.to, loc)
+		const toSelection = literalsOf(d.to, loc)
 		if (rosterDischarges(d, toRel, toSelection)) {
 			return rosterPlan(law)
 		}
@@ -2868,18 +2861,28 @@ export class Recognizer {
 			const source = sourceOf(target)
 			const targetRoster = rosterOf(baseOf(target.type))
 			if (targetRoster === undefined) {
-				return refuse(
-					"UnsupportedLawFamily",
-					loc,
-					`${what} whose side is keyed by closed ids, each a code its column's roster domain keeps in range; ${d.to.relation}(${toFields.map((f) => f.name).join(", ")}) is keyed by ${name}, which is open-typed`
-				)
+				return refuseWith({
+					_tag: "UnsupportedLawFamily",
+					at: loc,
+					capability: {
+						kind: "openKeyed",
+						to: d.to.relation,
+						fields: toFields.map((f) => f.name),
+						field: name
+					}
+				})
 			}
 			if (rosterOf(baseOf(source.type))?.closed !== targetRoster.closed) {
-				return refuse(
-					"UnsupportedLawFamily",
-					loc,
-					`${what} whose key fields each meet a field of their roster's type; ${d.from.relation}.${source.name} is no closed id of ${targetRoster.closed}`
-				)
+				return refuseWith({
+					_tag: "UnsupportedLawFamily",
+					at: loc,
+					capability: {
+						kind: "rosterApart",
+						from: d.from.relation,
+						field: source.name,
+						roster: targetRoster.closed
+					}
+				})
 			}
 			return { source: fieldColumn(source), target }
 		})
@@ -3004,11 +3007,15 @@ export class Recognizer {
 		part: PartRef
 	): Reference {
 		if (!keyHolds(this.#projectedKeys, to)) {
-			return refuse(
-				"UnsupportedLawFamily",
-				loc,
-				`a containment into a side that contains a key of ${toRel.name}, or one the rule judge holds: unit-local, over immutable relations, its sides of field terms selected by comparisons; ${to.relation}(${to.terms.map(termText).join(", ")}) contains no key among its terms and the fields its selection fixes, over a selection within its own, and the containment is not unit-local`
-			)
+			return refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: {
+					kind: "unkeyedTarget",
+					target: toRel.name,
+					side: { relation: to.relation, terms: to.terms.map(termText) }
+				}
+			})
 		}
 		const fixed = fixedTargetOf(this.#projectedKeys, to, source, fromRel, toRel)
 		return fixed !== undefined && takesShared(this.references, part)
@@ -3052,11 +3059,11 @@ export class Recognizer {
 			p === pairing.pair ? [] : [{ source: sourceColumn(p.from), target: targetColumn(p.to) }]
 		)
 		if (!isNonEmpty(scalars)) {
-			return refuse(
-				"UnsupportedLawFamily",
-				loc,
-				`coverage grouped by at least one scalar field; ${from.relation} into ${to.relation} pairs only ranges, an ungrouped range law`
-			)
+			return refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: { kind: "ungroupedCoverage", from: from.relation, to: to.relation }
+			})
 		}
 		const toKey = rangeKeySet(
 			toRel.name,
@@ -3069,7 +3076,11 @@ export class Recognizer {
 			declaredKeyOf(toRel, toKey) !== undefined
 		const projected = (this.#projectedKeys.get(to.relation) ?? []).some((k) => sameSide(k, to))
 		if (!declared && !projected) {
-			return refuse("UnsupportedLawFamily", loc, coverageKeySentence)
+			return refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: { kind: "unkeyedCoverage" }
+			})
 		}
 		return [
 			...lawColumns(sideColumns(from)),
@@ -3326,11 +3337,17 @@ class FamilyPlanner {
 		 * owner's key would prove nothing it does not. */
 		const [copied] = carried.owner
 		if (copied !== undefined && tree === undefined && owner.mutable && !member.mutable) {
-			refuse(
-				"UnsupportedLawFamily",
-				this.#loc,
-				`a closed member's copies of a closed owner's columns alone; ${member.name}, closed, copies ${owner.name}.${plannedText(copied.to)} along the owner axis of ${familyText(this.#shape())}, and ${owner.name} is mutable, so the copy would change on a closed row: declare ${member.name} mutable in ${owner.name}'s unit`
-			)
+			refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: this.#loc,
+				capability: {
+					kind: "closedCopies",
+					member: member.name,
+					owner: owner.name,
+					column: plannedText(copied.to),
+					family: familyText(this.#shape())
+				}
+			})
 		}
 		const copies = isNonEmpty(carried.owner)
 			? this.#ownerCopies(
@@ -3726,11 +3743,11 @@ class FamilyPlanner {
 		}
 		const column = this.#drawn.get(c.column)
 		if (column === undefined) {
-			return refuse(
-				"UnsupportedLawFamily",
-				this.#loc,
-				`a family axis carrying fields and its family's drawn columns; ${familyText(this.#shape())} carries the law column ${c.column}, which is neither`
-			)
+			return refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: this.#loc,
+				capability: { kind: "familyColumn", family: familyText(this.#shape()), column: c.column }
+			})
 		}
 		return lawColumn(column)
 	}
@@ -3861,11 +3878,16 @@ class FamilyPlanner {
 				continue
 			}
 			if (at !== -1 || out.some((q) => q.toKey === toKey)) {
-				return refuse(
-					"UnsupportedLawFamily",
-					this.#loc,
-					`a family axis whose foreign key references each column once; the ${axis} axis of ${familyText(this.#shape())} carries ${textOf(to)} twice`
-				)
+				return refuseWith({
+					_tag: "UnsupportedLawFamily",
+					at: this.#loc,
+					capability: {
+						kind: "axisTwice",
+						axis,
+						family: familyText(this.#shape()),
+						column: textOf(to)
+					}
+				})
 			}
 			out.push({ from, to, fromKey, toKey, laws: p.laws, pinned: this.#planned(p.from) })
 		}

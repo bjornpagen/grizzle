@@ -76,7 +76,7 @@ export const aCoverageLawLowersToAPERIODReferenceIntoAWITHOUTOVERLAPSKeyEveryCov
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					'\t\tif (!declared && !projected) {\n\t\t\treturn refuse("UnsupportedLawFamily", loc, coverageKeySentence)\n\t\t}',
+					'\t\tif (!declared && !projected) {\n\t\t\treturn refuseWith({\n\t\t\t\t_tag: "UnsupportedLawFamily",\n\t\t\t\tat: loc,\n\t\t\t\tcapability: { kind: "unkeyedCoverage" }\n\t\t\t})\n\t\t}',
 				replacement: "",
 				why: "A coverage into a target keyed WITHOUT OVERLAPS over none of its terms lowers instead of being refused (laws/model/plan.ts coverage)."
 			}

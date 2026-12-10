@@ -43,7 +43,7 @@ import {
 	typingEnv
 } from "#compiler/analysis/theory/theory.ts"
 import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
-import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, KeyLedger, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import {
@@ -1642,7 +1642,7 @@ class Specializer {
 			]
 			const refused = wideRow(r.name, columns, heapTupleMaxBytes)
 			if (refused !== undefined) {
-				refuse("UnsupportedLawFamily", r.loc, refused)
+				refuseWith({ _tag: "UnsupportedLawFamily", at: r.loc, capability: refused })
 			}
 		}
 	}

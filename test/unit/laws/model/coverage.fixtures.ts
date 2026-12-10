@@ -118,11 +118,7 @@ export const checkShape = (s: Shape): void => {
 		const reason = refused(result, "UnsupportedLawFamily").reason
 		assert.deepEqual(
 			reason.capability,
-			{
-				kind: "prose",
-				sentence:
-					"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
-			},
+			{ kind: "unkeyedCoverage" },
 			"fin.md §7's refusal of a target whose ranges may overlap within a key"
 		)
 		return

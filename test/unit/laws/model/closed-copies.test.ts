@@ -17,7 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Effect } from "effect"
 import { refused } from "#test/support/assert.ts"
 import {
 	contained,
@@ -74,8 +74,7 @@ export const aClosedMembersCopyOfAMutableOwnersColumnIsRefusedWhenTheSchemaCompi
 						c.note("a closed member of a mutable owner refused")
 						const reason = refused(compiledModel(desc), "UnsupportedLawFamily").reason
 						assert.ok(
-							reason.capability.kind === "prose" &&
-								Str.includes("declare Item mutable")(reason.capability.sentence),
+							reason.capability.kind === "closedCopies" && reason.capability.member === "Item",
 							"the refusal names the closed member to open"
 						)
 						return

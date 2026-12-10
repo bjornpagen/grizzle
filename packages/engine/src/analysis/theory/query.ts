@@ -31,7 +31,13 @@ import {
 	refuseWith,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
-import type { UnitRemedy } from "#compiler/core/causes.ts"
+import type {
+	DefinitionObstacle,
+	ForeignRead,
+	UnderivedBy,
+	UnreadSource,
+	UnitRemedy
+} from "#compiler/core/causes.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -340,12 +346,12 @@ export interface LiveEnv {
  * scalar expression, where it is no filter of the rule (check/scan.ts splitWhere), a parameter, a parent's column or a
  * VALUE; any other kind reads nothing beyond the row but through its children.
  */
-const foreignReads: { readonly [K in InferredExpr["kind"]]: string | undefined } = {
-	absent: "negates a relation below a disjunction, a negation or a scalar expression",
-	exists: "reads a relation's existence below a disjunction, a negation or a scalar expression",
-	param: "reads a parameter",
-	parent: "reads a parent's column",
-	value: "reads a domain's VALUE",
+const foreignReads: { readonly [K in InferredExpr["kind"]]: ForeignRead | undefined } = {
+	absent: "absent",
+	exists: "exists",
+	param: "param",
+	parent: "parent",
+	value: "value",
 	var: undefined,
 	field: undefined,
 	literal: undefined,
@@ -372,9 +378,12 @@ const foreignReads: { readonly [K in InferredExpr["kind"]]: string | undefined }
 }
 
 /** What an expression reads beyond a definition's own row (foreignReads), the first in description order, if any. */
-const foreignLeaf = (e: InferredExpr): string | undefined =>
+const foreignLeaf = (e: InferredExpr): ForeignRead | undefined =>
 	foreignReads[e.kind] ??
-	exprChildren(e).reduce<string | undefined>((found, c) => found ?? foreignLeaf(c.term), undefined)
+	exprChildren(e).reduce<ForeignRead | undefined>(
+		(found, c) => found ?? foreignLeaf(c.term),
+		undefined
+	)
 
 /** Whether a filter holds a negation as a filter of its rule: it is one, or a conjunction one of whose conjuncts does. */
 const holdsNegation = (e: InferredExpr): boolean =>
@@ -516,12 +525,22 @@ class Flattener {
 		this.env = env
 	}
 
-	#refuse(relation: string, what: string): never {
-		return refuse(
-			"UnsupportedLawFamily",
-			this.env.loc,
-			`a rule over a derived relation whose definition joins, selects and projects stored relations; ${relation}'s definition ${what}`
-		)
+	#refuse(relation: string, definition: DefinitionObstacle): never {
+		return refuseWith({
+			_tag: "UnsupportedLawFamily",
+			at: this.env.loc,
+			capability: { kind: "derivedRule", relation, definition }
+		})
+	}
+
+	/** Refuses a read beyond the definition's own row. */
+	#foreign(relation: string, read: ForeignRead): never {
+		return this.#refuse(relation, { kind: "foreign", read })
+	}
+
+	/** Refuses a source the definition matches or negates (`verb`) that no live reading holds. */
+	#unread(relation: string, verb: "matches" | "negates", source: UnreadSource): never {
+		return this.#refuse(relation, { kind: "source", verb, source })
 	}
 
 	/** Refuses a definition of a kind the types name too: one that aggregates, orders, recurses, searches or nests. */
@@ -541,7 +560,7 @@ class Flattener {
 		}
 		const arms = this.#stage(relation, query.stage, columns)
 		if (!isNonEmpty(arms)) {
-			return this.#refuse(relation, "derives no fact")
+			return this.#refuse(relation, { kind: "noFact" })
 		}
 		return arms
 	}
@@ -583,7 +602,7 @@ class Flattener {
 	 */
 	#rule(relation: string, rule: InferredRule, columns: ColumnTypes): ReadonlyArray<LiveArm> {
 		if (rule.interiors.length > 0) {
-			return this.#refuse(relation, "nests a stage")
+			return this.#refuse(relation, { kind: "nests" })
 		}
 		if (rule.attach.length > 0) {
 			return this.#refuseKind(
@@ -610,7 +629,7 @@ class Flattener {
 	): LiveArm {
 		const [first, ...rest] = this.#conjunctive(relation, { ...rule, head: plain }, columns)
 		if (first === undefined) {
-			return this.#refuse(relation, "derives no fact")
+			return this.#refuse(relation, { kind: "noFact" })
 		}
 		const prefix = `q${this.#next++}.`
 		const bound = Object.fromEntries(
@@ -665,7 +684,7 @@ class Flattener {
 			}
 			const foreign = foreignLeaf(w)
 			if (foreign !== undefined) {
-				return this.#refuse(relation, foreign)
+				return this.#foreign(relation, foreign)
 			}
 			where.push(mapLeaves(w, leaves))
 		}
@@ -683,7 +702,7 @@ class Flattener {
 			for (const e of Object.values(match.bindings)) {
 				const foreign = foreignLeaf(e)
 				if (foreign !== undefined) {
-					return this.#refuse(relation, foreign)
+					return this.#foreign(relation, foreign)
 				}
 			}
 			const matched = this.#source(relation, match.source, "matches")
@@ -718,7 +737,7 @@ class Flattener {
 			const p = definedArm(partial)
 			const [first, ...rest] = p.matches
 			if (first === undefined) {
-				return this.#refuse(relation, "matches no stored relation")
+				return this.#refuse(relation, { kind: "unmatched" })
 			}
 			return { ...p, matches: [first, ...rest] }
 		})
@@ -731,7 +750,7 @@ class Flattener {
 	 */
 	#merged(relation: string, p: PartialArm, arm: LiveArm, bindings: InferredBindings): PartialArm {
 		const j = joined(arm, bindings, (field) =>
-			this.#refuse(relation, `binds ${field}, which the definition it matches derives none of`)
+			this.#refuse(relation, { kind: "underived", field, by: { kind: "matched" } })
 		)
 		return {
 			vars: [...p.vars, ...j.vars],
@@ -752,26 +771,21 @@ class Flattener {
 		bindings: InferredBindings,
 		loc: SourceLoc
 	): DefinedMatch {
-		this.#derived(
-			relation,
-			inlined.arms,
-			bindings,
-			(field) => `binds ${field}, which the definition it matches derives none of`
-		)
+		this.#derived(relation, inlined.arms, bindings, { kind: "matched" })
 		return { kind: "defined", source: inlined.source, arms: inlined.arms, bindings, loc }
 	}
 
-	/** Refuses, by `refusal`, a field of `bindings` some arm of `arms` derives none of. */
+	/** Refuses a field of `bindings` some arm of `arms`, the definition `by` names, derives none of. */
 	#derived(
 		relation: string,
 		arms: NonEmptyReadonlyArray<LiveArm>,
 		bindings: InferredBindings,
-		refusal: (field: string) => string
+		by: UnderivedBy
 	): void {
 		for (const arm of arms) {
 			for (const field of Object.keys(bindings)) {
 				if (arm.head[field] === undefined) {
-					this.#refuse(relation, refusal(field))
+					this.#refuse(relation, { kind: "underived", field, by })
 				}
 			}
 		}
@@ -793,7 +807,7 @@ class Flattener {
 		for (const e of Object.values(w.bindings)) {
 			const foreign = foreignLeaf(e)
 			if (foreign !== undefined) {
-				return this.#refuse(relation, foreign)
+				return this.#foreign(relation, foreign)
 			}
 		}
 		const bindings = mapBindings(w.bindings, leaves)
@@ -821,14 +835,13 @@ class Flattener {
 					]
 				}
 			case "inlined": {
-				const negated =
-					w.source.kind === "relation" ? `the derived relation ${w.source.name}` : "a query"
-				this.#derived(
-					relation,
-					source.arms,
-					bindings,
-					(field) => `binds ${field}, which ${negated} it negates derives none of`
-				)
+				this.#derived(relation, source.arms, bindings, {
+					kind: "negated",
+					of:
+						w.source.kind === "relation"
+							? { kind: "relation", relation: w.source.name }
+							: { kind: "query" }
+				})
 				return { negated: [{ source: source.source, bindings, arms: source.arms }], where: [] }
 			}
 		}
@@ -858,7 +871,7 @@ class Flattener {
 			)
 		}
 		const foreign = foreignLeaf(term)
-		return foreign === undefined ? term : this.#refuse(relation, foreign)
+		return foreign === undefined ? term : this.#foreign(relation, foreign)
 	}
 
 	/**
@@ -881,33 +894,33 @@ class Flattener {
 			}
 			case "query":
 				if (Object.keys(source.bind).length > 0) {
-					return this.#refuse(relation, `${verb} an imported query that binds parameters`)
+					return this.#unread(relation, verb, { kind: "boundQuery" })
 				}
 				return this.#inlined(relation, inPlace(source, this.env.live.stored).query)
 			case "step":
-				return this.#refuse(relation, `${verb} a navigation step`)
+				return this.#unread(relation, verb, { kind: "step" })
 			case "param":
 			case "paramOf":
-				return this.#refuse(relation, `${verb} a relation parameter`)
+				return this.#unread(relation, verb, { kind: "param" })
 			case "context":
-				return this.#refuse(relation, `${verb} a context`)
+				return this.#unread(relation, verb, { kind: "context" })
 			case "call":
 			case "callField":
-				return this.#refuse(relation, `${verb} a declared function's rows`)
+				return this.#unread(relation, verb, { kind: "call" })
 			case "split":
-				return this.#refuse(relation, `${verb} a text's split, which only a unit-local rule reads`)
+				return this.#unread(relation, verb, { kind: "split" })
 			case "series":
-				return this.#refuse(relation, `${verb} a series, which only a unit-local rule reads`)
+				return this.#unread(relation, verb, { kind: "series" })
 			case "interior":
 			case "self":
 			case "delta":
 			case "row":
-				return this.#refuse(relation, `${verb} a ${source.kind} source`)
+				return this.#unread(relation, verb, { kind: "other", source: source.kind })
 			case "arm": {
 				const foreign = foreignLeaf(source.value)
 				return foreign === undefined
 					? { kind: "arm", value: source.value, handle: source.handle }
-					: this.#refuse(relation, foreign)
+					: this.#foreign(relation, foreign)
 			}
 		}
 	}

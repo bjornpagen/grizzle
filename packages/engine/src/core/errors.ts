@@ -1089,9 +1089,9 @@ const readBackCrossingText = (
 
 /**
  * The reasons whose sentence is one kind of their fact, `prose`, beside the kinds that name their facts (Malformation,
- * UnsupportedCapability, LawCapability). Built by prose (a check's or builder's refusal helper).
+ * UnsupportedCapability). Built by prose (a check's or builder's refusal helper).
  */
-export type ProseTag = "MalformedDescription" | "UnsupportedOperation" | "UnsupportedLawFamily"
+export type ProseTag = "MalformedDescription" | "UnsupportedOperation"
 
 /**
  * A name a draft's declarations speak of, as `--rename` and `--drop` spell it (namedSpelling): a relation
@@ -1268,7 +1268,6 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 		case "MalformedDescription":
 			return { _tag: tag, at, what: { kind: "prose", sentence: text } }
 		case "UnsupportedOperation":
-		case "UnsupportedLawFamily":
 			return { _tag: tag, at, capability: { kind: "prose", sentence: text } }
 	}
 }

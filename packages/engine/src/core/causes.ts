@@ -1750,15 +1750,151 @@ export type UnitRemedy =
 	| { readonly kind: "groupWithinUnit" }
 	| { readonly kind: "bindUnit"; readonly terms: Names }
 
+/** A law's side as a refusal names it: its relation and its terms, each as its author wrote it. */
+export interface SideLabel {
+	readonly relation: string
+	readonly terms: ReadonlyArray<string>
+}
+
+/** A side as a refusal spells it: `R(t1, t2)`. */
+const sideLabelText = (side: SideLabel): string => `${side.relation}(${side.terms.join(", ")})`
+
+/**
+ * A read beyond a definition's own row (DefinitionObstacle `foreign`): a negation below a disjunction, a negation or a
+ * scalar expression (`absent`), an existence there (`exists`), a parameter (`param`), a parent's column (`parent`), or
+ * a domain's VALUE (`value`).
+ */
+export type ForeignRead = "absent" | "exists" | "param" | "parent" | "value"
+
+/** What each read beyond a definition's own row reads, in a refusal's words. */
+const foreignReadWords: { readonly [F in ForeignRead]: string } = {
+	absent: "negates a relation below a disjunction, a negation or a scalar expression",
+	exists: "reads a relation's existence below a disjunction, a negation or a scalar expression",
+	param: "reads a parameter",
+	parent: "reads a parent's column",
+	value: "reads a domain's VALUE"
+}
+
+/**
+ * A source a definition matches or negates that no live reading of one stored relation's rows holds (DefinitionObstacle
+ * `source`): an imported query that binds parameters (`boundQuery`), a navigation step, a relation parameter, a
+ * context, a declared function's rows, a text's split or a series, which only a unit-local rule reads, or an interior,
+ * self, delta or row source (`other`).
+ */
+export type UnreadSource =
+	| { readonly kind: "boundQuery" }
+	| { readonly kind: "step" }
+	| { readonly kind: "param" }
+	| { readonly kind: "context" }
+	| { readonly kind: "call" }
+	| { readonly kind: "split" }
+	| { readonly kind: "series" }
+	| { readonly kind: "other"; readonly source: "interior" | "self" | "delta" | "row" }
+
+/** A source a definition `verb`s, in a refusal's words. */
+const definitionSourceText = (verb: "matches" | "negates", source: UnreadSource): string => {
+	switch (source.kind) {
+		case "boundQuery":
+			return `${verb} an imported query that binds parameters`
+		case "step":
+			return `${verb} a navigation step`
+		case "param":
+			return `${verb} a relation parameter`
+		case "context":
+			return `${verb} a context`
+		case "call":
+			return `${verb} a declared function's rows`
+		case "split":
+			return `${verb} a text's split, which only a unit-local rule reads`
+		case "series":
+			return `${verb} a series, which only a unit-local rule reads`
+		case "other":
+			return `${verb} a ${source.source} source`
+	}
+}
+
+/**
+ * Whose definition derives none of a field a definition binds (DefinitionObstacle `underived`): the one it matches
+ * (`matched`), or the one it negates, the derived relation `relation` or a query (`negated`).
+ */
+export type UnderivedBy =
+	| { readonly kind: "matched" }
+	| {
+			readonly kind: "negated"
+			readonly of:
+				| { readonly kind: "relation"; readonly relation: string }
+				| { readonly kind: "query" }
+	  }
+
+/**
+ * What keeps a derived relation's definition from joining, selecting and projecting stored relations
+ * (LawCapability `derivedRule`, analysis/theory/query.ts Flattener): it derives no fact (`noFact`); it nests a stage
+ * (`nests`); an arm matches no stored relation (`unmatched`); it binds `field`, which the definition it matches or
+ * negates derives none of (`underived`, UnderivedBy); it reads beyond its own row (`foreign`, ForeignRead); or it matches or negates (`verb`) a
+ * source no live reading holds (`source`, UnreadSource).
+ */
+export type DefinitionObstacle =
+	| { readonly kind: "noFact" }
+	| { readonly kind: "nests" }
+	| { readonly kind: "unmatched" }
+	| { readonly kind: "underived"; readonly field: string; readonly by: UnderivedBy }
+	| { readonly kind: "foreign"; readonly read: ForeignRead }
+	| {
+			readonly kind: "source"
+			readonly verb: "matches" | "negates"
+			readonly source: UnreadSource
+	  }
+
+/** What a definition does that keeps it from joining, selecting and projecting stored relations. */
+const definitionObstacleText = (o: DefinitionObstacle): string => {
+	switch (o.kind) {
+		case "noFact":
+			return "derives no fact"
+		case "nests":
+			return "nests a stage"
+		case "unmatched":
+			return "matches no stored relation"
+		case "underived":
+			return o.by.kind === "matched"
+				? `binds ${o.field}, which the definition it matches derives none of`
+				: `binds ${o.field}, which ${o.by.of.kind === "relation" ? `the derived relation ${o.by.of.relation}` : "a query"} it negates derives none of`
+		case "foreign":
+			return foreignReadWords[o.read]
+		case "source":
+			return definitionSourceText(o.verb, o.source)
+	}
+}
+
 /**
  * A law family a compile does not support (UnsupportedLawFamily), each with the facts its sentence names:
- * - `prose`: a law in its own words, `sentence`, whose facts no field holds yet;
  * - `aggregateAcrossUnits`: a rule over `relation`, which reads an aggregate grouped by `grouping` whose probes would
  *   fold again every row across the units of `unit.relation`, keyed by `unit.fields`, and its repair (UnitRemedy)
- *   (analysis/theory/query.ts refuseAggregatesAcrossUnits).
+ *   (analysis/theory/query.ts refuseAggregatesAcrossUnits);
+ * - `storedKey`: a key over the stored derived relation `relation` whose `side`, over every row or `selected`, holds a
+ *   term or a range: a key over one holds its scalar fields over every row;
+ * - `coverageRanges`: a coverage law that pairs `ranges` range fields, where one pairs one;
+ * - `derivedRule`: a rule over the derived relation `relation`, whose definition does not join, select and project
+ *   stored relations (DefinitionObstacle);
+ * - `wideRow`: a row of `relation`, its fields and law columns, that can take `bytes` bytes, past one heap tuple's
+ *   `limit` (MaxHeapTupleSize);
+ * - `predTerm`: a containment into a closed relation whose `side` has a pred term, where it reads fields alone;
+ * - `selection`: a containment into a closed relation whose side `select(relation, ...)` selects by another predicate
+ *   than conjunctions of field = literal;
+ * - `openTarget`: a containment from the closed relation `from` into the open `to`;
+ * - `coverageIntoClosed`: a coverage law into `to`, a closed relation, where it goes into a range-keyed stored one;
+ * - `openKeyed`: a containment into the closed relation `to`, whose side (`fields`) is keyed by `field`, which is
+ *   open-typed, where a closed id keys it;
+ * - `rosterApart`: a containment into a closed relation whose key field meets `from`.`field`, no closed id of `roster`;
+ * - `unkeyedTarget`: a containment into `side`, which contains no key of `target` and is no side the rule judge holds;
+ * - `ungroupedCoverage`: a coverage law from `from` into `to` that pairs only ranges;
+ * - `unkeyedCoverage`: a coverage target with no `WITHOUT OVERLAPS` key over its range;
+ * - `closedCopies`: the closed member `member`'s copy of `owner`.`column` along the owner axis of `family`, `owner`
+ *   mutable, so the copy would change on a closed row;
+ * - `familyColumn`: the family `family`'s axis carrying the law column `column`, neither a field nor its family's drawn
+ *   column;
+ * - `axisTwice`: the `axis` axis of the family `family`, whose foreign key references `column` twice.
  */
 export type LawCapability =
-	| { readonly kind: "prose"; readonly sentence: string }
 	| {
 			readonly kind: "aggregateAcrossUnits"
 			readonly relation: string
@@ -1766,12 +1902,94 @@ export type LawCapability =
 			readonly unit: { readonly relation: string; readonly fields: Names }
 			readonly remedy: UnitRemedy
 	  }
+	| {
+			readonly kind: "storedKey"
+			readonly relation: string
+			readonly side: SideLabel
+			readonly selected: "whole" | "selected"
+	  }
+	| { readonly kind: "coverageRanges"; readonly ranges: number }
+	| {
+			readonly kind: "derivedRule"
+			readonly relation: string
+			readonly definition: DefinitionObstacle
+	  }
+	| {
+			readonly kind: "wideRow"
+			readonly relation: string
+			readonly limit: number
+			readonly bytes: number
+	  }
+	| { readonly kind: "predTerm"; readonly side: SideLabel }
+	| { readonly kind: "selection"; readonly relation: string }
+	| { readonly kind: "openTarget"; readonly from: string; readonly to: string }
+	| { readonly kind: "coverageIntoClosed"; readonly to: string }
+	| {
+			readonly kind: "openKeyed"
+			readonly to: string
+			readonly fields: ReadonlyArray<string>
+			readonly field: string
+	  }
+	| {
+			readonly kind: "rosterApart"
+			readonly from: string
+			readonly field: string
+			readonly roster: string
+	  }
+	| { readonly kind: "unkeyedTarget"; readonly target: string; readonly side: SideLabel }
+	| { readonly kind: "ungroupedCoverage"; readonly from: string; readonly to: string }
+	| { readonly kind: "unkeyedCoverage" }
+	| {
+			readonly kind: "closedCopies"
+			readonly member: string
+			readonly owner: string
+			readonly column: string
+			readonly family: string
+	  }
+	| { readonly kind: "familyColumn"; readonly family: string; readonly column: string }
+	| {
+			readonly kind: "axisTwice"
+			readonly axis: string
+			readonly family: string
+			readonly column: string
+	  }
 
 /** A law family a compile does not support, as its sentence. */
 export const lawCapabilityText = (c: LawCapability): string => {
+	const intoClosed = "a containment into a closed relation"
 	switch (c.kind) {
-		case "prose":
-			return c.sentence
+		case "storedKey":
+			return `a key over the stored derived relation ${c.relation} over its scalar fields, over every row: ${c.selected === "selected" ? "selected " : ""}${sideLabelText(c.side)} is not`
+		case "coverageRanges":
+			return `a coverage law pairs one range field; this one pairs ${c.ranges}`
+		case "derivedRule":
+			return `a rule over a derived relation whose definition joins, selects and projects stored relations; ${c.relation}'s definition ${definitionObstacleText(c.definition)}`
+		case "wideRow":
+			return `a relation whose fields and law columns fit one heap tuple of ${c.limit} bytes (MaxHeapTupleSize), every fixed-width column held inline; a row of ${c.relation} can take ${c.bytes}: carry fewer copies or selections on it, or move fields to a relation of their own`
+		case "predTerm":
+			return `${intoClosed} over fields; ${sideLabelText(c.side)} has a pred term`
+		case "selection":
+			return `${intoClosed} whose sides select by conjunctions of field = literal; select(${c.relation}, ...) selects by another predicate`
+		case "openTarget":
+			return `a containment into a closed relation, or between closed ones; ${c.from}'s rows into the open ${c.to} would require rows of an open relation: state those rows as a closed relation`
+		case "coverageIntoClosed":
+			return `a coverage law into a range-keyed stored relation; ${c.to} is closed`
+		case "openKeyed":
+			return `${intoClosed} whose side is keyed by closed ids, each a code its column's roster domain keeps in range; ${c.to}(${c.fields.join(", ")}) is keyed by ${c.field}, which is open-typed`
+		case "rosterApart":
+			return `${intoClosed} whose key fields each meet a field of their roster's type; ${c.from}.${c.field} is no closed id of ${c.roster}`
+		case "unkeyedTarget":
+			return `a containment into a side that contains a key of ${c.target}, or one the rule judge holds: unit-local, over immutable relations, its sides of field terms selected by comparisons; ${sideLabelText(c.side)} contains no key among its terms and the fields its selection fixes, over a selection within its own, and the containment is not unit-local`
+		case "ungroupedCoverage":
+			return `coverage grouped by at least one scalar field; ${c.from} into ${c.to} pairs only ranges, an ungrouped range law`
+		case "unkeyedCoverage":
+			return "a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
+		case "closedCopies":
+			return `a closed member's copies of a closed owner's columns alone; ${c.member}, closed, copies ${c.owner}.${c.column} along the owner axis of ${c.family}, and ${c.owner} is mutable, so the copy would change on a closed row: declare ${c.member} mutable in ${c.owner}'s unit`
+		case "familyColumn":
+			return `a family axis carrying fields and its family's drawn columns; ${c.family} carries the law column ${c.column}, which is neither`
+		case "axisTwice":
+			return `a family axis whose foreign key references each column once; the ${c.axis} axis of ${c.family} carries ${c.column} twice`
 		case "aggregateAcrossUnits": {
 			const grouping = c.grouping.join(", ")
 			const fields = c.unit.fields.join(", ")

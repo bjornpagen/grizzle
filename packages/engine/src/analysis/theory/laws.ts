@@ -432,11 +432,16 @@ const projectedKeyDetail = (
 	const whole = side.selection.conjuncts.length === 0
 	const fields = whole ? fieldTermsOf(side.terms) : undefined
 	if (fields === undefined || fields.some((t) => isRangeField(t.column))) {
-		return refuse(
-			"UnsupportedLawFamily",
-			loc,
-			`a key over the stored derived relation ${rel.name} over its scalar fields, over every row: ${whole ? "" : "selected "}${side.relation}(${side.terms.map(termText).join(", ")}) is not`
-		)
+		return refuseWith({
+			_tag: "UnsupportedLawFamily",
+			at: loc,
+			capability: {
+				kind: "storedKey",
+				relation: rel.name,
+				side: { relation: side.relation, terms: side.terms.map(termText) },
+				selected: whole ? "whole" : "selected"
+			}
+		})
 	}
 	return { kind: "storedKey", side, rel, fields: mapNonEmpty(fields, (t) => t.column) }
 }
@@ -1972,11 +1977,11 @@ export class Normalizer {
 		 */
 		const [first, ...more] = resolved.filter((p) => isRangeField(p.from.column))
 		if (more.length > 0) {
-			return refuse(
-				"UnsupportedLawFamily",
-				loc,
-				`a coverage law pairs one range field; this one pairs ${more.length + 1}`
-			)
+			return refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: { kind: "coverageRanges", ranges: more.length + 1 }
+			})
 		}
 		/** A source range paired with a target field of another identity is no coverage: the field classes refuse it. */
 		const range =

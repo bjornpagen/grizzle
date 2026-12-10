@@ -11,8 +11,11 @@ export const locatedReasons = {
 		prose("MalformedDescription", at, word),
 	UnsupportedOperation: (at: SourceLoc, word: string): CompileReason =>
 		prose("UnsupportedOperation", at, word),
-	UnsupportedLawFamily: (at: SourceLoc, word: string): CompileReason =>
-		prose("UnsupportedLawFamily", at, word),
+	UnsupportedLawFamily: (at: SourceLoc, word: string): CompileReason => ({
+		_tag: "UnsupportedLawFamily",
+		at,
+		capability: { kind: "selection", relation: word }
+	}),
 	MissingDiscriminant: (at: SourceLoc, word: string): CompileReason => ({
 		_tag: "MissingDiscriminant",
 		at,

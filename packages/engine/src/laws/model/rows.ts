@@ -1,3 +1,4 @@
+import type { LawCapability } from "#compiler/core/causes.ts"
 import {
 	blockSize,
 	heapTupleHeaderBytes,
@@ -112,9 +113,7 @@ export const wideRow = (
 	relation: string,
 	columns: ReadonlyArray<RowColumn>,
 	limit: number
-): string | undefined => {
+): LawCapability | undefined => {
 	const bytes = rowBytes(columns)
-	return bytes > limit
-		? `a relation whose fields and law columns fit one heap tuple of ${limit} bytes (MaxHeapTupleSize), every fixed-width column held inline; a row of ${relation} can take ${bytes}: carry fewer copies or selections on it, or move fields to a relation of their own`
-		: undefined
+	return bytes > limit ? { kind: "wideRow", relation, limit, bytes } : undefined
 }
