@@ -68,5 +68,5 @@ Return to me (N-NEON-R2) only a compact summary per slice: status, USD, counts o
 PROVED finding one line: `<slice>#<n> <title> — files: <paths> — fix: <one sentence>`. Do not fix anything yourself:
 I route each PROVED finding to the lane that owns its files or to a fix agent. No edits outside your slices' folders,
 no commits, no jj operations in ~/.cache/grizzle/N-NEON-R2. Scratch under `~/.cache/grizzle/N-NEON-R2-tmp/<your
-batch>/` only; never /tmp; never rm -rf (move aside to ~/.cache/grizzle/aside/). Stop every unit you started before
+batch>/` only; never /tmp; never rm -rf; delete your own folders with `rm -r <exact path>`, never move them to aside/. Stop every unit you started before
 you return. No AskUserQuestion.

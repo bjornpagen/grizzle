@@ -22,7 +22,7 @@ push origin and hub, fast-forward only, never force). Never edit ~/Documents/gri
 another lane's workspace, never edit `research/agent-raw/neon-r2/` (N-NEON-R2 records landings).
 
 Report to N-NEON-R2 (SendMessage to the id in your prompt) one line per finding: `<slice>#<n> fixed <sha> — what` or
-`<slice>#<n> wrong — why`. When all are done: `jj workspace forget`, move your folder to ~/.cache/grizzle/aside/, stop
+`<slice>#<n> wrong — why`. When all are done: `jj workspace forget`, delete your own folders with `rm -r <exact path>` (never move to aside/), stop
 your units, and end with the same list.
 
 ## Parked (2026-12-09, main: grizzle.slice at 67 of 64 cores)
