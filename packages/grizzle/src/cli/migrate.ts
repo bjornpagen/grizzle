@@ -126,35 +126,59 @@ const opened = Effect.fn("opened")(function* (
 	return { connection, installations }
 })
 
+/** An installation `grizzle migrate` applies, every check of its committed files passed (checkedMigration). */
+interface CheckedMigration {
+	readonly connection: MigrationConnection
+	readonly installations: ReadonlyArray<CommittedInstallation>
+}
+
 /**
- * `grizzle migrate` over `deployment`'s installation `schema`, by its declared name or its PostgreSQL schema: every check of the
- * committed files `grizzle check` runs (files-check.ts checkFiles), compiling nothing, since migrate applies the files
- * as they are, a finding refusing the apply before anything connects (CommittedFilesRefused), its paths relative to the
- * migrations directory's parent; then the apply runner (adapter/migrate/apply.ts applyMigrations), which connects as
- * the migration identity and, for every installation in the directory's order, checks before any statement of any
- * folder runs that the role owns the schema, that the apply lock is free, that the ledger's chain continues into the
- * folders, that every applied file is still the text that ran, and that no file holds a marker; runs each pending file
- * in its transaction or statement by statement, recording each as it completes, so a rerun resumes at a failed file;
- * sets every login's sign-in; and admits the catalog against the snapshot afterwards, refusing drift. The runner applies
- * exactly the texts read here.
+ * `deployment`'s installation `schema`, by its declared name or its PostgreSQL schema, as `grizzle migrate` applies it:
+ * every check of the committed files `grizzle check` runs (files-check.ts checkFiles), compiling nothing, since migrate
+ * applies the files as they are, a finding refusing it before anything connects (CommittedFilesRefused), its paths
+ * relative to the migrations directory's parent.
  */
-export const migrate = Effect.fn("migrate")(function* (
+const checkedMigration = Effect.fn("checkedMigration")(function* (
 	deployment: Deployment,
 	schema: string
-): Effect.fn.Return<
-	ReadonlyArray<SchemaApplyReport>,
-	DeploymentError,
-	FileSystem.FileSystem | Path.Path
-> {
+): Effect.fn.Return<CheckedMigration, CliError, FileSystem.FileSystem | Path.Path> {
 	const path = yield* Path.Path
-	const { connection, installations } = yield* opened(deployment, "migrate", schema)
-	const checks = yield* checkFiles(installations, path.dirname(deployment.migrations))
+	const opening = yield* opened(deployment, "migrate", schema)
+	const checks = yield* checkFiles(opening.installations, path.dirname(deployment.migrations))
 	const findings = Arr.flatMap(checks, (c) => c.findings)
 	if (Arr.isReadonlyArrayNonEmpty(findings)) {
 		return yield* cliError(new CommittedFilesRefused({ findings }))
 	}
-	return yield* applyMigrations({ connection, targets: Arr.map(installations, targetOf) })
+	return opening
 })
+
+/**
+ * The apply runner over a checked installation (adapter/migrate/apply.ts applyMigrations), which connects as the
+ * migration identity and, for every installation in the directory's order, checks before any statement of any folder
+ * runs that the role owns the schema, that the apply lock is free, that the ledger's chain continues into the folders,
+ * that every applied file is still the text that ran, and that no file holds a marker; runs each pending file in its
+ * transaction or statement by statement, recording each as it completes, so a rerun resumes at a failed file; sets
+ * every login's sign-in; and admits the catalog against the snapshot afterwards, refusing drift. The runner applies
+ * exactly the texts checkedMigration read.
+ */
+const appliedMigration = (checked: CheckedMigration) =>
+	applyMigrations({
+		connection: checked.connection,
+		targets: Arr.map(checked.installations, targetOf)
+	})
+
+/**
+ * `grizzle migrate` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then
+ * applied (appliedMigration).
+ */
+export const migrate = (
+	deployment: Deployment,
+	schema: string
+): Effect.Effect<
+	ReadonlyArray<SchemaApplyReport>,
+	DeploymentError,
+	FileSystem.FileSystem | Path.Path
+> => Effect.flatMap(checkedMigration(deployment, schema), appliedMigration)
 
 /** A schema whose catalog matched its snapshot. */
 export interface DriftReport {
@@ -260,7 +284,9 @@ export const dropDatabase = Effect.fn("dropDatabase")(function* (
  * A command over the committed files alone, `config`'s: it never imports the configuration's installations, so it
  * loads no schema and no compiler (run.ts imports this module for it). `grizzle names` lists the installations it
  * takes (chosenInstallations); each command that connects runs its deployment Effect over the configuration's
- * deployment once for each of them, in the directory's order, by its PostgreSQL schema, and renders what they return.
+ * deployment once for each of them, in the directory's order, by its PostgreSQL schema, and renders what they return;
+ * `grizzle migrate` checks every one's committed files before any of them connects (checkedMigration), so a finding in
+ * any is refused before anything connects, whatever the directory's order.
  */
 export const deployCommand = Effect.fn("deployCommand")(function* (
 	command: DeployCommand,
@@ -272,8 +298,9 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 		case "names":
 			return ran(exitCodes.ok, names(chosen), [])
 		case "migrate": {
-			const applied = yield* Effect.forEach(schemas, (schema) =>
-				Effect.mapError(migrate(config, schema), refusedBy("migrate"))
+			const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))
+			const applied = yield* Effect.forEach(checked, (c) =>
+				Effect.mapError(appliedMigration(c), refusedBy("migrate"))
 			)
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])
 		}

@@ -202,8 +202,25 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 			name: "every reader decodes meta.json through its seal: the refusal and the finding a meta.json that does not decode gives each reader"
 		},
 		budget: { floor: 1, steered: 0 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/cli/tamper.test.ts#aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEachNamingTheFolder:3.0:0.0.0"
+				),
+				reason:
+					"full-suite red at 88338e2a: a digest of an installation's meta.json changed, and migrate connected for the installation before it in the directory's order, refused at connect (ECONNREFUSED), where every installation's committed files are checked before any connects",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/grizzle/src/cli/migrate.ts",
+				original:
+					'\t\t\tconst checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))\n\t\t\tconst applied = yield* Effect.forEach(checked, (c) =>\n\t\t\t\tEffect.mapError(appliedMigration(c), refusedBy("migrate"))\n',
+				replacement:
+					'\t\t\tconst applied = yield* Effect.forEach(schemas, (schema) =>\n\t\t\t\tEffect.mapError(migrate(config, schema), refusedBy("migrate"))\n',
+				why: "Each installation's files checked only as its turn comes: an installation before the tampered one connects first, and migrate is refused at connect, never naming the tampered folder."
+			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
 				original: '\treturn computed.ok && computed.value === file["seal"]',
