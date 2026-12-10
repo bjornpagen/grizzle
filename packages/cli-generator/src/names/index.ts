@@ -120,12 +120,17 @@ interface GroupNode {
 	readonly tag: string
 }
 
+/** Which of an operation's commands a candidate is: its primary, or its alias at `index`. */
+type Standing = { readonly kind: "primary" } | { readonly index: number; readonly kind: "alias" }
+
+const primaryStanding: Standing = { kind: "primary" }
+
 /**
- * One command to plan: an operation's primary, or one of its aliases (`alias` is the index).
+ * One command to plan: an operation's primary, or one of its aliases (`alias` names which).
  * `namePointer` is where the command's name is declared; config hints name the primary only.
  */
 interface Candidate {
-	readonly alias: number | undefined
+	readonly alias: Standing
 	readonly chain: readonly GroupNode[]
 	readonly commandHint: string | undefined
 	readonly container: string
@@ -481,7 +486,7 @@ const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains):
 }
 
 interface AliasEntry {
-	readonly alias: number
+	readonly alias: Extract<Standing, { readonly kind: "alias" }>
 	readonly choice: GroupChoice
 	readonly commandHint: string | undefined
 	readonly groupHint: string | undefined
@@ -515,7 +520,7 @@ const aliasesOf = (
 			const segments = Predicate.isString(group) ? Str.split(".")(group) : group
 
 			return {
-				alias: index,
+				alias: { index, kind: "alias" },
 				choice:
 					segments === undefined
 						? rootChoice(pointer)
@@ -532,7 +537,7 @@ const aliasesOf = (
 		const namePointer = `${operation.origin.pointer}/x-forge-aliases/${alias.index}`
 
 		return {
-			alias: alias.index,
+			alias: { index: alias.index, kind: "alias" },
 			choice:
 				extensionGroup(alias.forge, "x-forge", chains) ??
 				extensionGroup(alias.fern, "x-fern", chains) ??
@@ -583,7 +588,7 @@ const groupOperations = (
 		}
 
 		const primary = {
-			alias: undefined,
+			alias: primaryStanding,
 			choice: primaryGroup(operation, site, chains),
 			commandHint: `${site.configKey}.command`,
 			groupHint: `${site.configKey}.group`,
@@ -1132,12 +1137,12 @@ const planModule = (
 
 		const flags = flagPlans.of(entry)
 		const claim = (identifier: SafeIdentifier): Option.Option<Claim> =>
-			(entry.alias === undefined
+			(entry.alias.kind === "primary"
 				? Option.map(apiNamesOf(identifier, operation, flags.partKeys), (api): CommandRole => ({
 						_tag: "Primary",
 						api
 					}))
-				: Option.some<CommandRole>({ _tag: "Alias", index: entry.alias })
+				: Option.some<CommandRole>({ _tag: "Alias", index: entry.alias.index })
 			).pipe(
 				Option.map((role): Claim => ({
 					identifier,
@@ -1291,7 +1296,7 @@ const planNamespaces = (nodes: readonly GroupNode[]): ReadonlyMap<GroupNode, Gro
 const aliasTargets = (entries: readonly Named[]): ReadonlyMap<string, ReadonlySet<string>> => {
 	const primaries = new Map<Operation, string>()
 	for (const entry of entries) {
-		if (entry.alias === undefined) {
+		if (entry.alias.kind === "primary") {
 			primaries.set(entry.operation, entry.container)
 		}
 	}
@@ -1299,7 +1304,7 @@ const aliasTargets = (entries: readonly Named[]): ReadonlyMap<string, ReadonlySe
 	const targets = new Map<string, Set<string>>()
 	for (const entry of entries) {
 		const primary = primaries.get(entry.operation)
-		if (entry.alias !== undefined && primary !== undefined && primary !== entry.container) {
+		if (entry.alias.kind === "alias" && primary !== undefined && primary !== entry.container) {
 			targets.getOrInsertComputed(entry.container, () => new Set<string>()).add(primary)
 		}
 	}
@@ -1310,27 +1315,25 @@ const aliasTargets = (entries: readonly Named[]): ReadonlyMap<string, ReadonlySe
 const planGroup = (
 	node: GroupNode,
 	entries: readonly Drafted[],
-	first: Named | undefined,
+	first: Named,
 	{ base, namespace }: GroupNamespace,
 	foreign: ReadonlySet<string>,
 	flagPlans: FlagPlans,
 	collector: Collector
 ): PlannedGroup => {
-	if (first !== undefined) {
-		collector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)
-		if (namespace !== base) {
-			collector.report(
-				first.operation,
-				code("TAG-02", "renamed"),
-				"Tag",
-				"The api namespace alias was renamed.",
-				{
-					pointer: first.tagPointer,
-					scope: "element",
-					severity: "notice"
-				}
-			)
-		}
+	collector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)
+	if (namespace !== base) {
+		collector.report(
+			first.operation,
+			code("TAG-02", "renamed"),
+			"Tag",
+			"The api namespace alias was renamed.",
+			{
+				pointer: first.tagPointer,
+				scope: "element",
+				severity: "notice"
+			}
+		)
 	}
 
 	const group: Mutable<PlannedGroup> = {

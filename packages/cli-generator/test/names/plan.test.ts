@@ -127,11 +127,9 @@ export const namePlan = property.explore(planSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original:
-				'\tif (first !== undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
-			replacement:
-				'\tif (first === undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
-			why: "A group's TAG-02 notices are reported only when it has no first operation, so a renamed namespace goes unnoticed; the property fails (CATCH's evidence, mutant 72955079dd)."
+			original: "\tif (namespace !== base) {",
+			replacement: "\tif (namespace === base) {",
+			why: "A group's TAG-02 rename notice is reported only when its namespace was not renamed, so a renamed namespace goes unnoticed; the property fails (CATCH's evidence, mutant 72955079dd, restated once a group's first operation became required)."
 		}
 	]
 })
