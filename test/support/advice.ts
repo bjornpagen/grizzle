@@ -119,6 +119,7 @@ import { paramTexts } from "#test/support/compile.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { lawPlanOf } from "#test/support/planner.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
 import { beginReadCommitted } from "#test/support/substrate/session.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
@@ -2070,26 +2071,11 @@ export const lawsOver = (scope: LawScope, planned: PlannedScope): ReadonlyArray<
 	...scopeLaw(scope, planned)
 ]
 
-/**
- * The function every law plans a statement through, made in the session's own pg_temp: EXPLAIN (GENERIC_PLAN, COSTS
- * OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) of the statement's text, run as dynamic SQL, so its typed
- * placeholders are the generic plan's own parameters. Sent over the extended protocol, the one every test session
- * speaks, a text with `$n` in it asks the call for those values, and EXPLAIN (GENERIC_PLAN) plans at them. A
- * transaction a test opens its own way (a Db's frame) defines it with `lawPlanner` and plans each statement by
- * `lawPlanOf`, its text the one parameter.
- */
-export const lawPlanner =
-	"CREATE OR REPLACE FUNCTION pg_temp.gz_laws_plan(statement text) RETURNS json LANGUAGE plpgsql AS $$ " +
-	"DECLARE plan json; BEGIN EXECUTE 'EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) ' || statement INTO plan; RETURN plan; END $$"
-
-/** The query that plans the statement its one parameter's text holds, through `lawPlanner`: one cell, the plan. */
-export const lawPlanOf = "SELECT pg_temp.gz_laws_plan($1::text)::text"
-
 /** The query that answers the advice in force where it runs: one cell, the empty text where none is. */
 export const adviceInForce =
 	"SELECT COALESCE(pg_catalog.current_setting('pg_plan_advice.advice', true), '')"
 
-/** A statement's plan for the laws, through the session's planner function (`lawPlanner`). */
+/** A statement's plan for the laws, through the substrate database's planner function (test/support/planner.ts). */
 const lawPlan = (session: BenchSession, sql: string) =>
 	Effect.flatMap(session.values(lawPlanOf, [sql]), (rows) =>
 		Effect.fromResult(advisedPlanOf(rows[0]?.[0]))
@@ -2129,11 +2115,8 @@ export const plannedScope = (
 		const statements =
 			vehicle.kind === "routine" && vehicle.fires.kind === "capture"
 				? yield* capturedPlans(session, vehicle.fires.table, scope.statements)
-				: yield* Effect.andThen(
-						session.values(lawPlanner, []),
-						Effect.forEach(scope.statements, (statement) =>
-							Effect.map(lawPlan(session, statement.sql), (plan) => ({ statement, plan }))
-						)
+				: yield* Effect.forEach(scope.statements, (statement) =>
+						Effect.map(lawPlan(session, statement.sql), (plan) => ({ statement, plan }))
 					)
 		return { inForce, statements }
 	})

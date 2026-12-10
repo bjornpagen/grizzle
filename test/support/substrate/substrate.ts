@@ -64,6 +64,7 @@ import {
 	SqlError,
 	type PgStatement
 } from "#test/support/pg.ts"
+import { plannerMade } from "#test/support/planner.ts"
 import { memberBudget, sqlNeedFailed, WorkerBudgets } from "#test/support/runner.ts"
 import { awaitBlockedBy, awaitLockWait, type LockWait } from "#test/support/substrate/barrier.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
@@ -872,6 +873,13 @@ const build = Effect.fnUntraced(function* (
 		psqlWriter(cluster, database, admin, options).pipe(
 			Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
 		)
+
+	yield* connect(cluster, { database, credentials: owner, label: "planner" }).pipe(
+		Effect.flatMap((made) =>
+			Effect.forEach(plannerMade, (sql) => made.query(sql, []), { discard: true })
+		),
+		Effect.scoped
+	)
 
 	const roleExists = (name: string) =>
 		Effect.map(

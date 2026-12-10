@@ -55,8 +55,6 @@ import {
 	adviceInForce,
 	advisedPlanOf,
 	type LawScope,
-	lawPlanner,
-	lawPlanOf,
 	type MalformedAdvice,
 	type PlannedScope,
 	type ScopeStatement,
@@ -68,6 +66,7 @@ import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { defaultPool, poolFor } from "#test/support/pg/adapter/support.ts"
+import { lawPlanOf } from "#test/support/planner.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import type { RoleSetupError } from "#test/support/served-role.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -319,8 +318,8 @@ const observed = (
 		 * Each judged call's statements planned in a transaction its Db's own frame opens and rolls back, its prologue
 		 * setting the call's advice: the settings a statement of the flight writes for a later one to read, as its program
 		 * records them (Judged `settings`), set to their value over nothing, each statement planned where none of its
-		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then the planner function made and
-		 * each statement of the call's scope planned through it, fresh, each answering one plan.
+		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then each statement of the
+		 * call's scope planned through the substrate's planner function (test/support/planner.ts), fresh, each answering one plan.
 		 */
 		const framed = () =>
 			pool.lease.pipe(
@@ -341,14 +340,13 @@ const observed = (
 									[
 										...emptied,
 										oneShotStatement(testSql(adviceInForce), []),
-										oneShotStatement(testSql(lawPlanner), []),
 										...Arr.map(j.scope.statements, (statement) =>
 											oneShotStatement(testSql(lawPlanOf), [paramText(statement.sql)])
 										)
 									]
 								)
 							)
-							const [held, , ...plans] = Arr.drop(outcomes, emptied.length)
+							const [held, ...plans] = Arr.drop(outcomes, emptied.length)
 							const statements = yield* Effect.forEach(j.scope.statements, (statement, at) =>
 								Effect.map(planIn(plans[at]), (plan) => ({ statement, plan }))
 							)
