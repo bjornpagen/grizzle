@@ -21,7 +21,7 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { ClosedTable, HeadingColumn } from "#compiler/ir/rel.ts"
-import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type RangeCarrier, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ActionAt, StratumAt } from "#compiler/ir/stratum.ts"
 import type { ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
 import { namedLaw } from "#compiler/runtime/law-entry.ts"
@@ -165,7 +165,12 @@ export type CheckTest =
 				  }
 				| { readonly kind: "law" }
 	  }
-	| { readonly kind: "endpoint"; readonly field: string; readonly level: ScalarType }
+	| {
+			readonly kind: "endpoint"
+			readonly field: string
+			readonly range: RangeCarrier
+			readonly level: ScalarType
+	  }
 
 /** A CHECK of a table that states laws, as data: its installed name, the laws it states, and how it judges a row. */
 export interface LawCheckData {
@@ -1007,11 +1012,11 @@ const closedContainment = (
 	return "breaks"
 }
 
-/** A range's endpoints as the host holds them, each an endpoint value. */
-const endpointsOf = (value: unknown): ReadonlyArray<unknown> =>
-	typeof value === "object" && value !== null && "start" in value && "end" in value
-		? [value.start, value.end]
-		: []
+/** The endpoints of a range field's value, read as its range carrier's host value. */
+const endpointsOf = (range: RangeCarrier, value: HostValue): readonly [HostValue, HostValue] => {
+	const { start, end } = hostOf(range, value)
+	return [start, end]
+}
 
 /** The verdict of the first of `verdicts` that decides: a break, else a hold, else unjudged. */
 const firstBreak = (verdicts: ReadonlyArray<Verdict>): Verdict =>
@@ -1055,8 +1060,8 @@ const verdictOf = (judge: Judge, test: CheckTest): ((reading: RowReading) => Ver
 				const value = reading.field(test.field)
 				return value.kind === "value"
 					? firstBreak(
-							endpointsOf(value.value).map((endpoint) =>
-								breaksLevel(judge, hostOf(test.level.carrier, endpoint), test.level)
+							endpointsOf(test.range, value.value).map((endpoint) =>
+								breaksLevel(judge, endpoint, test.level)
 							)
 						)
 					: "unjudged"

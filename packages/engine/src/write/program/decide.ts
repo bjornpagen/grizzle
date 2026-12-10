@@ -1064,11 +1064,11 @@ const lawChecksOf = (
 		return test === undefined ? [] : [{ name: c.name, laws: c.laws, test }]
 	})
 	const endpoints = relation.fields.flatMap((field): ReadonlyArray<LawCheckData> => {
-		const range = rangeOf(field.type)?.range
+		const range = rangeOf(field.type)
 		if (range === undefined) {
 			return []
 		}
-		return levels(range.endpoint).flatMap((level): ReadonlyArray<LawCheckData> => {
+		return levels(range.range.endpoint).flatMap((level): ReadonlyArray<LawCheckData> => {
 			const { domain } = level
 			const law = domain === undefined ? undefined : laws.domains.get(domain.name)?.law
 			return domain === undefined || law === undefined
@@ -1090,7 +1090,7 @@ const lawChecksOf = (
 									)
 								}
 							],
-							test: { kind: "endpoint", field: field.name, level }
+							test: { kind: "endpoint", field: field.name, range: range.carrier, level }
 						}
 					]
 		})
