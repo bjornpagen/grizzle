@@ -8,6 +8,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 /** The identities of the value checks (ValueCheck), one kind each. */
 export type ValueCheckIdentity = Identity<
 	| "normCheck"
+	| "nfcCheck"
 	| "dateCheck"
 	| "integerCheck"
 	| "exactCheck"

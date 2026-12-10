@@ -31,6 +31,7 @@ import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { hasProperties } from "#compiler/core/record.ts"
+import type { NfcProof } from "#compiler/core/text.ts"
 import type { ExprDesc, FieldDesc, LiteralDesc, PgScalarName } from "#compiler/ir/desc.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
 import {
@@ -49,6 +50,8 @@ import {
 	rangeOf,
 	type TextInfo,
 	type TextLanguage,
+	refinedLanguage,
+	regexReference,
 	textOf,
 	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
@@ -351,13 +354,14 @@ const languageGen: Gen<TextLanguage> = weighted<TextLanguage>([
 					{ length: 8, bytes: 8 }
 				])
 			)
+			const nfc = source.draw(element<NfcProof>(["proved", "unproved"]))
 			return source.draw(boolean)
-				? { kind: "refined", key, check: { kind: "regex", ares: ["^x$"], bounds } }
-				: {
-						kind: "refined",
+				? refinedLanguage(key, { kind: "regex", ares: ["^x$"], bounds }, nfc)
+				: refinedLanguage(
 						key,
-						check: { kind: "finite", members: ["x", "yy"], bounds: { length: 2, bytes: 2 } }
-					}
+						{ kind: "finite", members: ["x", "yy"], bounds: { length: 2, bytes: 2 } },
+						nfc
+					)
 		}
 	]
 ])
@@ -367,7 +371,7 @@ const languageGen: Gen<TextLanguage> = weighted<TextLanguage>([
  * value, else the patterns as declared with the language's key and enforcement.
  */
 const carriedText = (patterns: Patterns, language: TextLanguage): TextInfo =>
-	language.kind === "every" ? "wildcard" : { patterns, key: language.key, check: language.check }
+	language.kind === "every" ? "wildcard" : regexReference(patterns, language)
 
 /** What each pg type is: a plain carrier, or numeric of no typmod at numeric's own limits, PostgreSQL's published ones. */
 const pgCarrier = {

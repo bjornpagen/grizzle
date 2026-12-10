@@ -7,7 +7,7 @@
 export { wellFormed } from "#compiler/core/text.ts"
 export { clockInstantName } from "#compiler/ir/clock.ts"
 export { statedInstant } from "#compiler/core/clock.ts"
-export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
+export { encodeFailure, factPlace, fieldPlace, slotPlace } from "#compiler/codec/fault.ts"
 export {
 	normalArray,
 	parameterNormalizer,

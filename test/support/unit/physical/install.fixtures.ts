@@ -61,8 +61,21 @@ export const installed = (desc: SchemaDesc): Installation => {
 const valueDesc = (desc: FieldDesc): FieldDesc =>
 	desc.kind === "domain" ? valueDesc(desc.base) : desc
 
+/** Whether a stored value of a descriptor holds a text whose language is proved in no NFC: a text's own, every text's
+ * or an unproved language's, a closed relation's pattern text, or a variant arm field's, through every domain. */
+const holdsUnprovedText = (desc: FieldDesc): boolean => {
+	const value = valueDesc(desc)
+	return value.kind === "pattern"
+		? true
+		: value.kind === "text"
+			? value.language.kind === "every" || value.language.nfc === "unproved"
+			: value.kind === "variant" &&
+				Arr.some(value.arms, (arm) => Arr.some(arm.fields, (f) => holdsUnprovedText(f.desc)))
+}
+
 /** The CHECKs that enforce a column's own type declaration, as manifest idents named through the door: a range column's
- * shape and, with a fixed width, its width; a vector column's cosine domain. */
+ * shape and, with a fixed width, its width; a vector column's cosine domain; a column's NFC, where it holds a text of a
+ * language proved in none (holdsUnprovedText). */
 export const typeChecks = (i: Installation): ReadonlySet<string> => {
 	const N = installationNamesOf(i)
 	const checks = new Set<string>()
@@ -81,6 +94,9 @@ export const typeChecks = (i: Installation): ReadonlySet<string> => {
 			}
 			if (value.kind === "vector") {
 				checks.add(ident(N.normCheck(r.desc, field)))
+			}
+			if (holdsUnprovedText(value)) {
+				checks.add(ident(N.nfcCheck(r.desc, field)))
 			}
 		}
 	}

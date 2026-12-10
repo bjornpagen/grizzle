@@ -63,6 +63,8 @@ import {
 	type Filler,
 	filledEach,
 	fillRefusal,
+	nfcRefusal,
+	storedComputed,
 	type HostNode
 } from "#compiler/runtime/write/fill.ts"
 import {
@@ -110,8 +112,7 @@ import {
 	compareValues,
 	evaluatedValue,
 	heldRead,
-	type HostValue,
-	heldValue
+	type HostValue
 } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
@@ -336,7 +337,10 @@ const computedValues = (
 	computed: ReadonlyArray<ComputedFields>,
 	evaluate: CallEvaluator,
 	params: (id: ParamId) => SqlValue | undefined
-): ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, CallFields>> => {
+): Result.Result<
+	ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, CallFields>>,
+	EncodingFailure
+> => {
 	const out = new Map<StratumAt, Map<StoredRelationName, CallFields>>()
 	for (const { stratum, relation, fields } of computed) {
 		const values = new Map<string, HostValue>()
@@ -348,12 +352,16 @@ const computedValues = (
 			} else if (value.value === sqlNull) {
 				defect(`a value of the computed field ${field.name}'s term over its call`)
 			} else {
-				values.set(field.name, heldValue(field.type, value.value))
+				const stored = storedComputed({ relation, field: field.name }, field.type, value.value)
+				if (!stored.ok) {
+					return Result.err(nfcRefusal(stored.error))
+				}
+				values.set(field.name, stored.value)
 			}
 		}
 		out.getOrInsertComputed(stratum, () => new Map()).set(relation, { values, drawn })
 	}
-	return out
+	return Result.ok(out)
 }
 
 /**
@@ -409,7 +417,11 @@ const hostRows = (
 		}
 		return evaluatedValue(param.decl.type, heldRead(param.spec.carrier, read.value))
 	}
-	const computed = computedValues(binding.computed, prepared.evaluateCall, admittedParam)
+	const computedFields = computedValues(binding.computed, prepared.evaluateCall, admittedParam)
+	if (!computedFields.ok) {
+		return computedFields
+	}
+	const computed = computedFields.value
 	const normalization = normalizeChangeSet(
 		prepared.groups,
 		{ fill: prepared.fill, codes, columns: prepared.columns },

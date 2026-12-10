@@ -24,7 +24,13 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { matchFlags } from "#compiler/ir/pattern.ts"
-import { regexCheck, RegexKey, type RegexRef } from "#compiler/ir/scalar.ts"
+import {
+	regexCheck,
+	RegexKey,
+	type RegexRef,
+	regexReference,
+	refinedLanguage
+} from "#compiler/ir/scalar.ts"
 import { MatcherTable, type ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import { patternMatchers } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -71,11 +77,10 @@ export const servedMatchersReadBackFromTheServedFormAsBuildNfaMakesThemAndJudgeE
 						buildNfa(parsed),
 						`${label}: its served automaton`
 					)
-					const regex: RegexRef = {
-						patterns: [pattern],
-						key: RegexKey(label),
-						check: regexCheck([label], undefined)
-					}
+					const regex: RegexRef = regexReference(
+						[pattern],
+						refinedLanguage(RegexKey(label), regexCheck([label], undefined), "unproved")
+					)
 					for (const t of drawnCase.texts) {
 						const expected = compiled.member(regex, t)
 						c.note(expected ? "a text matched" : "a text refused")

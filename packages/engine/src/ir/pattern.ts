@@ -23,6 +23,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { type Presenting, presentationTag } from "#compiler/core/canonical.ts"
 import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { NfcProof } from "#compiler/core/text.ts"
 import { pastCompileSpace } from "#compiler/ir/pattern-space.ts"
 import { languageKey, type PatternCheck, type RegexKey } from "#compiler/ir/scalar.ts"
 
@@ -73,6 +74,8 @@ export interface TextRefinement {
 	readonly digest: RegexKey
 	/** The members that test anything, in the order of their keys, which its check reads (text/refinement.ts testingOf). */
 	readonly testing: ReadonlyArray<Testing>
+	/** Whether every member of the conjunction's language is in NFC, as its check proves it (text/refinement.ts nfcOf). */
+	readonly nfc: NfcProof
 }
 
 /** A member of a conjunction that tests something, with its own key (ownKey). */

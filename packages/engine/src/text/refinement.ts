@@ -28,6 +28,7 @@ import type { EmptyTextCut } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { alphabetNfc, dfaNfc, type NfcProof } from "#compiler/core/text.ts"
 import {
 	type Known,
 	knownOf,
@@ -45,6 +46,7 @@ import {
 	type PatternLanguage,
 	patternsText,
 	regexCheck,
+	refinedLanguage,
 	type TextBytes,
 	type TextLanguage
 } from "#compiler/ir/scalar.ts"
@@ -109,10 +111,18 @@ const tighter = (a: TextBounds, b: TextBounds): TextBounds =>
  * The regex is measured first, and the members are listed only while they could still print within its bytes: each
  * member's literal prints in at least memberBytes and the member's own UTF-8 bytes, so the IN list of members that
  * weigh more (membersWithin) is longer than the regex, and a large language with short patterns is never listed.
+ *
+ * Beside it, what the language proves of its members' normal form (core/text.ts NfcProof): its canonical automaton's
+ * alphabet's (dfaNfc) within the automaton's bounds, its `analyzed` members' structure's (alphabetNfc) past them, whichever
+ * form enforces it; none for a tautology, whose column is plain text.
  */
-const choose = (testing: ReadonlyArray<Testing>, known: Known): TextCheck => {
+const choose = (
+	testing: ReadonlyArray<Testing>,
+	known: Known,
+	analyzed: NonEmptyReadonlyArray<PatternAnalysis>
+): { readonly check: TextCheck; readonly nfc: NfcProof } => {
 	if (!isNonEmpty(testing)) {
-		return tautology
+		return { check: tautology, nfc: "unproved" }
 	}
 	const ares = mapNonEmpty(testing, (t) => t.pattern.are)
 	switch (known.kind) {
@@ -121,17 +131,20 @@ const choose = (testing: ReadonlyArray<Testing>, known: Known): TextCheck => {
 			const regex = measured(regexCheck(ares, longest(dfa)))
 			const members = membersWithin(dfa, memberBytes, regex.bytes)
 			if (members === undefined || !isNonEmpty(members)) {
-				return regex.check
+				return { check: regex.check, nfc: dfaNfc(dfa) }
 			}
 			const inList = measured(finiteCheck(members, boundsOfMembers(members)))
-			return shorter(inList, regex).check
+			return { check: shorter(inList, regex).check, nfc: dfaNfc(dfa) }
 		}
 		case "structure": {
 			const [first, ...rest] = testing.flatMap((t) => {
 				const bounds = ownBounds(t.pattern)
 				return bounds === undefined ? [] : [bounds]
 			})
-			return regexCheck(ares, first === undefined ? undefined : rest.reduce(tighter, first))
+			return {
+				check: regexCheck(ares, first === undefined ? undefined : rest.reduce(tighter, first)),
+				nfc: alphabetNfc(mapNonEmpty(analyzed, (m) => m.ir))
+			}
 		}
 	}
 }
@@ -318,14 +331,16 @@ const refinementOf = (
 	}
 	const testing = testingOf(members, known)
 	const key = keyOf(testing, known)
+	const { check, nfc } = choose(testing, known, members)
 	return Result.ok(
 		Object.freeze({
 			members,
 			known,
-			check: choose(testing, known),
+			check,
 			key,
 			digest: languageKey(key),
-			testing
+			testing,
+			nfc
 		})
 	)
 }
@@ -355,7 +370,7 @@ export const textLanguage = (refinement: TextRefinement): PatternLanguage => {
 	const check = refinement.check
 	return check.kind === "tautology"
 		? Object.freeze({ kind: "every" })
-		: Object.freeze({ kind: "refined", key: refinement.digest, check })
+		: refinedLanguage(refinement.digest, check, refinement.nfc)
 }
 
 /**
@@ -397,21 +412,17 @@ export const withinBytes = (
 	const { octets } = bytes
 	if (own.kind === "every") {
 		return Result.ok(
-			Object.freeze({
-				kind: "refined",
-				key: languageKey(`octets<=${octets}`),
-				check: octetsCheck(octets, undefined)
-			})
+			refinedLanguage(languageKey(`octets<=${octets}`), octetsCheck(octets, undefined), "unproved")
 		)
 	}
 	if (own.check.bounds !== undefined && own.check.bounds.bytes <= octets) {
 		return Result.ok(own)
 	}
-	const pastBounds: TextLanguage = Object.freeze({
-		kind: "refined",
-		key: languageKey(`${own.key}&octets<=${octets}`),
-		check: octetsCheck(octets, own.check)
-	})
+	const pastBounds: TextLanguage = refinedLanguage(
+		languageKey(`${own.key}&octets<=${octets}`),
+		octetsCheck(octets, own.check),
+		own.nfc
+	)
 	const { known } = refinement
 	if (known.kind === "structure") {
 		return Result.ok(pastBounds)
@@ -438,16 +449,11 @@ export const withinBytes = (
 		members !== undefined && isNonEmpty(members)
 			? measured(finiteCheck(members, boundsOfMembers(members)))
 			: undefined
-	return Result.ok(
-		Object.freeze({
-			kind: "refined",
-			key: languageKey(`dfa:${dfaKey(cut.dfa)}`),
-			check:
-				inList !== undefined && inList.bytes <= regex.bytes
-					? inList.check
-					: octetsCheck(octets, regex.check)
-		})
-	)
+	const check =
+		inList !== undefined && inList.bytes <= regex.bytes
+			? inList.check
+			: octetsCheck(octets, regex.check)
+	return Result.ok(refinedLanguage(languageKey(`dfa:${dfaKey(cut.dfa)}`), check, dfaNfc(cut.dfa)))
 }
 
 /** The testing members of a refinement whose language some admitted text is no member of, which tests at least one. */

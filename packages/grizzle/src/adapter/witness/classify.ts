@@ -30,6 +30,7 @@ import type {
 	ConstraintOwner,
 	EntryName,
 	LawId,
+	NfcCheck,
 	OutputText,
 	RelationIdent,
 	StoredRelationName
@@ -153,6 +154,7 @@ export type Violation =
 	| { readonly kind: "aborted"; readonly reason: ConcurrentChange }
 	| { readonly kind: "defect"; readonly broken: GrizzleBreak }
 	| ({ readonly kind: "param" } & ServedParamDomain)
+	| { readonly kind: "textNotNfc"; readonly at: NfcCheck }
 
 /**
  * What a violation that only a defect of grizzle's raises broke: a roster domain's CHECK, by the domain and its roster,
@@ -572,6 +574,12 @@ export const violationClassifier =
 		}
 		if (owner === undefined) {
 			return undefined
+		}
+		if (failure.sqlstate === sqlstates.checkViolation && owner.kind === "table") {
+			const nfc = laws.nfcCheck(constraint, owner.name)
+			if (nfc !== undefined) {
+				return { kind: "textNotNfc", at: nfc }
+			}
 		}
 		const by = nativeObject(constraint, owner)
 		const tables = new Set(Arr.map(written.relations, (relation) => laws.tableOf(relation)))

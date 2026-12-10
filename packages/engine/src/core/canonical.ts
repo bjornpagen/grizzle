@@ -154,7 +154,8 @@ export type OmitRule = (key: string, value: unknown, holder: object) => boolean
 
 /**
  * The key under which a record names its members that present it, no part of its semantic identity: a pattern value's
- * spelling (ir/pattern.ts PatternValue). A unique symbol of this module's own, never a registered one, so only the door
+ * spelling (ir/pattern.ts PatternValue), and a refined language's and a regex reference's NFC proof, a function of the
+ * language its key names (ir/scalar.ts refinedLanguage, regexReference). A unique symbol of this module's own, never a registered one, so only the door
  * that mints such a record marks one, and no member a caller names, a closed fact's field named spelling among them,
  * is ever left out by its name. A record holding it is a plain record whose members are its string keys' (recordOf).
  */
@@ -188,9 +189,10 @@ export interface EncodeOptions {
 /**
  * What no semantic identity holds: a SourceLoc under the property "loc", and a member its record names as presenting it
  * (presentationTag), a pattern value's spelling, one of the spellings of the language its key names (ir/pattern.ts
- * PatternValue). Nothing is left out by its name alone, so no member a caller names, a closed fact's field named
- * spelling or language among them, is. A text descriptor's analyzed language, a function of the patterns beside it
- * (ir/scalar.ts TextLanguage), is part of its text, which it tells apart from no other.
+ * PatternValue), and a language's NFC proof, a function of its key (ir/scalar.ts refinedLanguage). Nothing is left out
+ * by its name alone, so no member a caller names, a closed fact's field named spelling or language among them, is. A
+ * text descriptor's analyzed language, a function of the patterns beside it (ir/scalar.ts TextLanguage), is part of its
+ * text, which it tells apart from no other, but its NFC proof.
  */
 export const omitSourceLocs = (key: string, value: unknown, holder: object): boolean =>
 	(key === "loc" && isSourceLoc(value)) || presents(holder, key)

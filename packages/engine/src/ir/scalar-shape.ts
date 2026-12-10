@@ -16,6 +16,7 @@ import {
 	parseDerivedName
 } from "#compiler/core/identity.ts"
 import { ExprId, NodeId, ParamId } from "#compiler/core/ids.ts"
+import type { NfcProof } from "#compiler/core/text.ts"
 import {
 	MoneyText,
 	type MoneyValue,
@@ -76,6 +77,8 @@ import {
 	type RegexCheck,
 	RegexKey,
 	type RegexRef,
+	refinedLanguage,
+	regexReference,
 	inRosterOrder,
 	isRosterSubset,
 	Roster,
@@ -243,16 +246,26 @@ export const patternsShape: S.Shape<Patterns> = S.nonEmptyArray(
 	S.struct({ source: S.string, flags: S.literalsShape(["u", "su"]) })
 )
 
-const regexRefShape: S.Shape<RegexRef> = S.struct({
-	patterns: patternsShape,
-	key: regexKeyShape,
-	check: regexCheckShape
-})
+/** What the text analysis proved of a language's normal form (core/text.ts NfcProof). */
+const nfcProofShape: S.Shape<NfcProof> = S.literalsShape(["proved", "unproved"])
+
+const regexRefShape: S.Shape<RegexRef> = S.normalized(
+	S.struct({
+		patterns: patternsShape,
+		key: regexKeyShape,
+		check: regexCheckShape,
+		nfc: nfcProofShape
+	}),
+	(r) => regexReference(r.patterns, refinedLanguage(r.key, r.check, r.nfc))
+)
 
 /** A text descriptor's analyzed language (ir/scalar.ts TextLanguage), as the text analysis minted it. */
 export const textLanguageShape: S.Shape<TextLanguage> = S.tagged<TextLanguage>()("kind", {
 	every: S.struct({}),
-	refined: S.struct({ key: regexKeyShape, check: regexCheckShape })
+	refined: S.normalized(
+		S.struct({ key: regexKeyShape, check: regexCheckShape, nfc: nfcProofShape }),
+		(l) => refinedLanguage(l.key, l.check, l.nfc)
+	)
 })
 
 /** A text type's refinement (ir/scalar.ts TextInfo): the wildcard, or its regex reference. */

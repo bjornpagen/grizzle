@@ -1972,6 +1972,15 @@ export const identity = Object.freeze({
 			`cosine norm check of ${relation}.${field}`,
 			hashed
 		),
+	/** A text column's NFC CHECK: every value in Unicode Normalization Form C (physical/text/storage.ts nfcText). */
+	nfcCheck: (relation: string, field: string): Identity<"nfcCheck"> =>
+		mint(
+			"nfcCheck",
+			[relation, field],
+			[...nameSegments(relation), "nfc", ...nameSegments(field)],
+			`NFC check of ${relation}.${field}`,
+			hashed
+		),
 	/** A date column's range CHECK: the days a CalendarDate spells. */
 	dateCheck: (relation: string, field: string): Identity<"dateCheck"> =>
 		mint(

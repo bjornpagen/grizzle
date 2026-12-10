@@ -18,6 +18,7 @@ import type {
 import { boundedNumeric, exactNumeric, integerNumeric } from "#compiler/physical/numeric/storage.ts"
 import { enforcement, lawReasons } from "#compiler/physical/obligations/graph.ts"
 import { rangeEndpoints, rangeShape, rangeWidth } from "#compiler/physical/range/storage.ts"
+import { nfcText } from "#compiler/physical/text/storage.ts"
 import { vectorNorm } from "#compiler/physical/vector/storage.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
@@ -43,9 +44,17 @@ const forms: ReadonlyArray<StorageForm> = [
 ]
 
 /**
- * Every check the storage forms state of a value of `type`, form by form: the one roster a stored column's CHECKs
- * (`columnChecks`) and a variant's arm field's (physical/ddl/variants.ts armCheck) are both read from, so a value of a
- * type is held to the same checks wherever it is stored.
+ * The storage forms of a stored column: every form a value of its type is held to (`forms`), and a text's NFC
+ * (physical/text/storage.ts nfcText), which a column alone states, a variant arm's text among it, never a variant's
+ * domain, which a read's parameter is cast to.
+ */
+const columnForms: ReadonlyArray<StorageForm> = [...forms, nfcText]
+
+/**
+ * Every check the storage forms state of a value of `type`, form by form: what a variant's arm field is held to by its
+ * variant's domain (physical/ddl/variants.ts armCheck), as a stored column of its type is (`storedChecks`), so a value
+ * of a type is held to the same checks wherever it is stored, but a text's NFC, which the variant's own column states
+ * (`columnForms`).
  */
 export const valueChecks = (type: ScalarType, cx: ValueCheckContext): ReadonlyArray<ValueCheck> =>
 	forms.flatMap((form) => form(type, cx))
@@ -75,7 +84,7 @@ const storedChecks = (cx: ValueCheckContext): ReadonlyArray<StoredCheck> => {
 	const relations = Object.values(cx.model.theory.relations)
 		.flatMap((r) => (r.kind === "relation" ? [r] : []))
 		.toSorted((x, y) => compareStrings(x.name, y.name))
-	return forms.flatMap((form) =>
+	return columnForms.flatMap((form) =>
 		relations.flatMap((relation) =>
 			relation.fields.flatMap((c) =>
 				form(c.type, cx)

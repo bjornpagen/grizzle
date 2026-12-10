@@ -36,12 +36,13 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { encodeFailure } from "#compiler/codec/fault.ts"
+import { encodeFailure, fieldPlace } from "#compiler/codec/fault.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
+import { isNfc } from "#compiler/core/text.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ExprTable, tableReads, type TypedLiteral } from "#compiler/ir/expr.ts"
@@ -50,7 +51,7 @@ import { familyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type { ClosedRows, ClosedTable, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
-import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, checksNfc, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { Cells, ColumnIndex, Columns, Texts } from "#compiler/runtime/write/cells.ts"
 import {
 	type EvalLeaves,
@@ -160,6 +161,37 @@ export type HostEvaluator = (
 export type FillStop =
 	| { readonly kind: "evaluation"; readonly stop: EvalStop }
 	| { readonly kind: "range" }
+	| NotNfc
+
+/** A stored field a write computes: its relation and its name, where a refusal of its value places it. */
+export interface StoredField {
+	readonly relation: string
+	readonly field: string
+}
+
+/** A computed text stored field `at` holds in no NFC, which its column's NFC CHECK would refuse (`storedComputed`). */
+export interface NotNfc {
+	readonly kind: "notNfc"
+	readonly at: StoredField
+}
+
+/**
+ * A value the host computed of the stored field `at` of `type`, as the field holds it (values/identity.ts heldValue); refused
+ * where the field's type is checked for NFC (ir/scalar.ts checksNfc) and the value is a text in none (core/text.ts
+ * isNfc), as the column's NFC CHECK (physical/text/storage.ts nfcText) refuses it, before any statement is sent. NFC
+ * is not closed under concatenation, so a computed text of NFC operands may be in none. The one store point of a
+ * computed text: a generated field's (`generation`) and a call's computed field's (bind.ts computedValues).
+ */
+export const storedComputed = (
+	at: StoredField,
+	type: ScalarType,
+	value: unknown
+): Result.Result<HostValue, NotNfc> => {
+	const held = heldValue(type, value)
+	return checksNfc(type) && typeof held === "string" && !isNfc(held)
+		? Result.err({ kind: "notNfc", at })
+		: Result.ok(held)
+}
 
 /** What refuses a fill's row: its encoding failure, or a bound its row passes. */
 type FillFailure = EncodingFailure | MessageBound | LiteralBound
@@ -185,8 +217,9 @@ export const filledEach = <A, B, E extends FillFailure>(
 }
 
 /**
- * What a fill's stop refuses its write with: an encoding failure at `place` before any statement is sent, factShape for
- * a value the host cannot evaluate and integerRange for one outside its column's carrier.
+ * What a fill's stop refuses its write with: an encoding failure before any statement is sent, factShape at `place` for
+ * a value the host cannot evaluate, integerRange there for one outside its column's carrier, and textNotNfc at the
+ * stored field of a computed text in no NFC.
  */
 export const fillRefusal = (stop: FillStop, place: EncodingPlace): EncodingFailure => {
 	switch (stop.kind) {
@@ -194,8 +227,14 @@ export const fillRefusal = (stop: FillStop, place: EncodingPlace): EncodingFailu
 			return encodeFailure("factShape", place)
 		case "range":
 			return encodeFailure("integerRange", place)
+		case "notNfc":
+			return nfcRefusal(stop)
 	}
 }
+
+/** What a computed text in no NFC refuses its write with: textNotNfc at the stored field that holds it. */
+export const nfcRefusal = (stop: NotNfc): EncodingFailure =>
+	encodeFailure("textNotNfc", fieldPlace(stop.at.relation, stop.at.field))
 
 /**
  * Whether a fold steps over a row of `relation`: each conjunct of its selection in order, up to the first that is not
@@ -1054,7 +1093,11 @@ const ruleValue = (
 			return generation(
 				evaluate,
 				row.layout.evaluated,
-				{ expr: rule.expr, type: rule.type },
+				{
+					at: { relation: row.layout.relation.name, field: column.name },
+					expr: rule.expr,
+					type: rule.type
+				},
 				(field) => read.value.get(field)
 			)
 		}
@@ -1062,10 +1105,11 @@ const ruleValue = (
 }
 
 /**
- * A generated field as the host computes it: the expression PostgreSQL generates it by (`expr`), of the field's type
- * `type`.
+ * A generated field as the host computes it: the stored field it is (`at`), the expression PostgreSQL generates it by
+ * (`expr`), of the field's type `type`.
  */
 export interface Generation {
+	readonly at: StoredField
 	readonly expr: ExprTable
 	readonly type: ScalarType
 }
@@ -1083,7 +1127,7 @@ export const generation = (
 	relation: EvaluatedRelation,
 	generated: Generation,
 	read: (field: string) => unknown
-): Result.Result<HostValue, Extract<FillStop, { readonly kind: "evaluation" }>> => {
+): Result.Result<HostValue, Exclude<FillStop, { readonly kind: "range" }>> => {
 	const v = evaluate(relation, generated.expr, read)
 	if (!v.ok) {
 		return Result.err({ kind: "evaluation", stop: v.error })
@@ -1091,7 +1135,7 @@ export const generation = (
 	if (v.value === sqlNull) {
 		return defect("a value of a generated field's term over its row")
 	}
-	return Result.ok(heldValue(generated.type, v.value))
+	return storedComputed(generated.at, generated.type, v.value)
 }
 
 /** A row's field, filled on demand: its value, none where the row has no such column, or why it has none. */

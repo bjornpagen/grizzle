@@ -597,8 +597,14 @@ holds this section to, member by member:
 - **Text is NFC: refused otherwise, never normalized (2026-11-28).** Every text grizzle stores is well-formed UTF-8 in
   Unicode Normalization Form C, as it holds no NUL and no lone surrogate. A text in any other form is refused at every
   input boundary (core/text.ts validateText, the fault `textNotNfc`; the storable-text brand `StorableText` is minted
-  there alone). grizzle never normalizes a text, at a boundary or anywhere else: a caller that holds text in another form
-  normalizes it itself, in plain sight, and bytes that must stay exactly as written are a bytea. Bjorn, verbatim,
+  there alone), and checked in the database where it is stored: each stored text column carries the CHECK
+  `is_normalized(c, 'NFC')` (physical/text/storage.ts nfcText), but one whose language the text analysis proves in NFC,
+  its alphabet below U+0300, which carries none; a domain's CHECK holds no NFC term, since a read casts its parameters
+  to their domain and a read stores nothing. A text a write computes in no NFC
+  (NFC is not closed under concatenation) is refused as `textNotNfc` at its field, by the host where it computes the
+  value and by the column's CHECK where PostgreSQL does. grizzle never normalizes a text, at a boundary or anywhere
+  else: a caller that holds text in another form normalizes it itself, in plain sight, and bytes that must stay
+  exactly as written are a bytea. Bjorn, verbatim,
   2026-11-28: "all utf8 text strings should be normalized, the rule here is 'what would rob pike do'. if he thinks
   different, then do that." Why:
   - **One canonical form.** Two canonically equivalent texts in two forms would be two keys, two UNIQUE entries and two

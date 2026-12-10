@@ -1,6 +1,17 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isWellFormedText, type WellFormedText } from "@bjornpagen/grizzle-text/decode"
+import {
+	type CharSet,
+	charSet,
+	domain,
+	intersection,
+	within
+} from "@bjornpagen/grizzle-text/regex/charset"
+import type { CanonicalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
+import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
+import { alphabetOf } from "@bjornpagen/grizzle-text/regex/source"
 import { compareCodePoints, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { jsonEscape } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
@@ -37,11 +48,48 @@ export type StorableText = WellFormedText & { readonly [storableBrand]: true }
  */
 const firstNfcSensitiveUnit = 0x300
 
+/** The code points every text over which is in NFC, read without normalizing it: those below U+0300 (firstNfcSensitiveUnit). */
+const nfcAlphabet: CharSet = charSet([[0, firstNfcSensitiveUnit - 1]])
+
+/**
+ * What the text analysis proved of a language's normal form: `proved`, every member is in Unicode Normalization Form
+ * C, as the code points its members draw on are all below U+0300 (dfaNfc over its canonical automaton, alphabetNfc over
+ * its members' structure past the automaton's bounds); `unproved`, a member may be in none, which a stored column of it
+ * is checked for (physical/text/storage.ts nfcText). A function of the language its key names: the canonical
+ * automaton's alphabet, or its members' own keys' IRs, never how its patterns are spelled or its check printed.
+ */
+export type NfcProof = "proved" | "unproved"
+
+/**
+ * What the alphabet of a conjunction of patterns, each its IR (`members`), proves of its language's normal form: NFC
+ * where the code points its texts may hold, each member's as its anchors read it (grizzle-text source.ts alphabetOf),
+ * the language's within their intersection, are all below U+0300 (nfcAlphabet); a member of no language holds none.
+ */
+export const alphabetNfc = (members: NonEmptyReadonlyArray<RegexNode>): NfcProof =>
+	within(
+		members.reduce<CharSet>(
+			(a, m) => intersection(a, m.kind === "never" ? [] : alphabetOf(m)),
+			domain
+		),
+		nfcAlphabet
+	)
+		? "proved"
+		: "unproved"
+
+/**
+ * What a language's canonical automaton proves of its normal form: NFC where every code point an edge of it reads, the
+ * language's exact alphabet, since every state of a canonical automaton is live, lies below U+0300 (nfcAlphabet).
+ */
+export const dfaNfc = (dfa: CanonicalDfa): NfcProof =>
+	dfa.states.every((state) => state.edges.every((edge) => within(edge.set, nfcAlphabet)))
+		? "proved"
+		: "unproved"
+
 /**
  * Whether a well-formed text is in NFC: at once where every code unit is below U+0300 (firstNfcSensitiveUnit), else by
  * its NFC being itself (String.prototype.normalize, never written back).
  */
-const isNfc = (text: string): boolean => {
+export const isNfc = (text: string): boolean => {
 	for (let i = 0; i < text.length; i++) {
 		if (text.charCodeAt(i) >= firstNfcSensitiveUnit) {
 			return text.normalize("NFC") === text

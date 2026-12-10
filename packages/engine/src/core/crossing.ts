@@ -1,7 +1,10 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
+import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
+import { alphabetNfc, type NfcProof } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
 /**
@@ -95,6 +98,85 @@ const rolesAttributed = everyNode((node) => {
 			login === true ? { kind: "login", connections: { kind: "unbounded" } } : { kind: "nologin" }
 	}
 })
+
+/**
+ * The normal form a recorded language proves (core/text.ts NfcProof), from its patterns, each parsed again as the text
+ * analysis parsed it (grizzle-text parse.ts parsePattern): its patterns' alphabet's proof (alphabetNfc), which states
+ * no more than the analysis's own over the language's automaton (dfaNfc). Undefined where a pattern is no
+ * recorded pattern grizzle admitted.
+ */
+const recordedNfc = (patterns: unknown): NfcProof | undefined => {
+	if (!isList(patterns)) {
+		return undefined
+	}
+	const nodes: Array<RegexNode> = []
+	for (const p of patterns) {
+		const source = isPlainRecord(p) ? p["source"] : undefined
+		const flags = isPlainRecord(p) ? p["flags"] : undefined
+		if (typeof source !== "string" || (flags !== "u" && flags !== "su")) {
+			return undefined
+		}
+		const parsed = parsePattern(source, flags)
+		if (!parsed.ok) {
+			return undefined
+		}
+		nodes.push(parsed.value)
+	}
+	if (!isNonEmpty(nodes)) {
+		return undefined
+	}
+	return alphabetNfc(nodes)
+}
+
+/**
+ * Each refined language a record holds states the normal form the text analysis proves of it (core/text.ts NfcProof),
+ * which it was recorded before stating: a text descriptor's (ir/desc.ts FieldDesc `text`), from the patterns beside
+ * it, and a regex reference's (ir/scalar.ts RegexRef), from its own (recordedNfc), each node stating one already kept.
+ * The migration generate drafts from the crossed record adds the NFC CHECK of each stored column of a language proved
+ * in none (physical/text/storage.ts nfcText).
+ */
+const languagesNfc = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	/** The patterns of each refined language the walk met that are no patterns grizzle admitted. */
+	const unread: Array<unknown> = []
+	const nfcOf = (patterns: unknown): NfcProof => {
+		const nfc = recordedNfc(patterns)
+		if (nfc === undefined) {
+			unread.push(patterns)
+			return "unproved"
+		}
+		return nfc
+	}
+	const step = everyNode((node) => {
+		const language = node["language"]
+		if (
+			node["kind"] === "text" &&
+			isPlainRecord(language) &&
+			language["kind"] === "refined" &&
+			!Object.hasOwn(language, "nfc")
+		) {
+			return { ...node, language: { ...language, nfc: nfcOf(node["patterns"]) } }
+		}
+		if (
+			Object.hasOwn(node, "patterns") &&
+			Object.hasOwn(node, "key") &&
+			Object.hasOwn(node, "check") &&
+			!Object.hasOwn(node, "nfc")
+		) {
+			return { ...node, nfc: nfcOf(node["patterns"]) }
+		}
+		return node
+	})
+	const stepped = step(record)
+	return unread.length > 0
+		? Result.err(
+				malformedArtifact(
+					"snapshot",
+					[],
+					"a refined language's patterns as grizzle admitted them, each its source and flags"
+				)
+			)
+		: stepped
+}
 
 /** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
  * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
@@ -964,6 +1046,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL-NAMES named each state of a name a statement may leave unstated (sql/ast.ts): a target's, its alias or derived (TargetName), and a CTE read's, its alias or its CTE's own name (CteAlias), where an absent alias stood for the second: each recorded target and CTE read states it",
 		step: aliasesNamed
+	},
+	{
+		pin: "389691ae94e4ce9b8061b40bbb6fe3d5731cab69",
+		from: "14:c3b4c98c2ade5f80a9cfcad21a5368dfdfef07f1fd1678c951855ab2781ac05d",
+		to: "14:d5681b8716915f480ea6257d3711756ba56b03913de0756891bb281a473a52f7",
+		change:
+			"lane R3-UTF8-3 (neon-r3 pub-text-fields#10, the database half) stated on each refined language whether the text analysis proves every member in NFC (core/text.ts NfcProof), which a stored column of a language proved in none is checked for (physical/text/storage.ts nfcText): each recorded refined language states it, from its patterns and its check as the analysis proves it",
+		step: languagesNfc
 	}
 ]
 

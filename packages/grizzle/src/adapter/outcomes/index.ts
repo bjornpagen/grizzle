@@ -27,7 +27,7 @@ import type {
 	Witness,
 	WriteStep
 } from "#compiler/plan/change.ts"
-import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
+import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
 
 /**
  * Mapping what a write transaction's statements and its COMMIT reported onto grizzle's outcomes and errors.
@@ -357,6 +357,13 @@ export const classifyServerError = (failure: ServerError, context: ClassifyConte
 				kind: "failed",
 				error: new ExecutionFailure({
 					reason: new ParamRejected({ param: violation.param, patterns: violation.patterns })
+				})
+			}
+		case "textNotNfc":
+			return {
+				kind: "failed",
+				error: new ExecutionFailure({
+					reason: encodeFailure("textNotNfc", fieldPlace(violation.at.relation, violation.at.field))
 				})
 			}
 	}

@@ -14,6 +14,7 @@ import type {
 	StoredRelationName,
 	TableConstraintKind
 } from "#compiler/plan/common.ts"
+import type { NfcCheck } from "#compiler/plan/common.ts"
 import { defect, lawsOfConstraint, namedLaw, tableConstraintOf } from "#compiler/plan/runtime.ts"
 import type { DescribedLaw, ServedKeyLaws, ServedSnapshot } from "#compiler/plan/serve.ts"
 
@@ -90,6 +91,9 @@ export interface KeyLaws {
 	readonly rosterDomainOf: (domain: DomainName) => RosterDomain | undefined
 	/** A refusal the host decides, named as PostgreSQL's refusal of the same write would name it (HostRefusal). */
 	readonly hostRefused: (refusal: HostRefusal) => RefusedLaw
+	/** The stored text column a reported table constraint is the NFC CHECK of, under the table it reports; undefined for
+	 * any other constraint. */
+	readonly nfcCheck: (constraint: ConstraintName, table: RelationIdent) => NfcCheck | undefined
 }
 
 /**
@@ -300,7 +304,12 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		}
 		return refused
 	}
+	const nfcChecks = new Map<RelationIdent, Map<ConstraintName, NfcCheck>>()
+	for (const c of data.nfcChecks) {
+		ownedBy(nfcChecks, c.owner).set(c.name, c)
+	}
 	return {
+		nfcCheck: (constraint, table) => nfcChecks.get(table)?.get(constraint),
 		schemas: new Set([...data.schemas, ...above.schemas]),
 		tableLaws: (constraint, table) =>
 			tables.get(table)?.get(constraint) ?? aboveTableLaws(table, constraint),

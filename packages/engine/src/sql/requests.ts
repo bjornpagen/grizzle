@@ -348,6 +348,7 @@ const callResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType 
 	scale: "int4",
 	min_scale: "int4",
 	starts_with: "bool",
+	is_normalized: "bool",
 	isempty: "bool",
 	lower_inc: "bool",
 	upper_inc: "bool",

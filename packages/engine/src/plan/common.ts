@@ -168,6 +168,7 @@ export type {
 	TableConstraintKind
 } from "#compiler/ir/products.ts"
 export { type Carrier, patternsText, type Roster, type ScalarType } from "#compiler/ir/scalar.ts"
+export { type NfcCheck, nfcChecksOf } from "#compiler/physical/text/storage.ts"
 export type { DomainUse } from "#compiler/laws/model/model.ts"
 export {
 	type NamedLogin,

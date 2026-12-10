@@ -704,7 +704,12 @@ const inputReasonSchema: WireSchema = {
 							[wireTag, { const: "Slot" }],
 							["name", { type: "string" }]
 						]),
-						closedObject([[wireTag, { const: "Fact" }]])
+						closedObject([[wireTag, { const: "Fact" }]]),
+						closedObject([
+							[wireTag, { const: "Field" }],
+							["relation", { type: "string" }],
+							["field", { type: "string" }]
+						])
 					]
 				}
 			],

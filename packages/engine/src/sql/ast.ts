@@ -258,6 +258,7 @@ export const builtinFunctions = {
 	split_part: { reach: "row", volatility: "IMMUTABLE" },
 	string_to_table: { reach: "set", volatility: "IMMUTABLE" },
 	reverse: { reach: "row", volatility: "IMMUTABLE" },
+	is_normalized: { reach: "row", volatility: "IMMUTABLE" },
 	replace: { reach: "row", volatility: "IMMUTABLE" },
 	left: { reach: "row", volatility: "IMMUTABLE" },
 	lower: { reach: "row", volatility: "IMMUTABLE" },

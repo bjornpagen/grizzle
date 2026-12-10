@@ -5,6 +5,7 @@ import { type InstallNames, paramDomainsOf } from "#compiler/plan/catalog.ts"
 import { claimsKeyOf, entryKeyOf, headingColumns, type TheoryTable } from "#compiler/plan/change.ts"
 import {
 	identifierOf,
+	nfcChecksOf,
 	type ParamDecl,
 	type Raisable,
 	type SchemaArtifacts,
@@ -35,7 +36,8 @@ interface KeyLawInput {
 
 /**
  * The key-law tables of an installation (served/forms.ts ServedKeyLaws, which witness/keylaw.ts keyLawsOf reads), drawn
- * from its compile: each of `rosters` with its two domains, in the codebook's order.
+ * from its compile: each of `rosters` with its two domains, in the codebook's order, and each relation's NFC CHECKs on
+ * its table.
  */
 export const keyLawsData = (input: KeyLawInput): ServedKeyLaws => ({
 	schemas: Arr.map(input.names.levels, identifierOf),
@@ -54,7 +56,11 @@ export const keyLawsData = (input: KeyLawInput): ServedKeyLaws => ({
 					}
 				]
 			: []
-	)
+	),
+	nfcChecks: Arr.map(nfcChecksOf(input.relations), (c) => ({
+		...c,
+		owner: input.names.relation(c.relation).name
+	}))
 })
 
 /**

@@ -2039,11 +2039,26 @@ export interface CodecReason {
 
 /**
  * Where a value an encoder refused sits: the parameter or member slot `name` (`parameter.field` for a member's field),
- * or a whole fact, whose shape belongs to no slot.
+ * a whole fact, whose shape belongs to no slot, or a stored relation's field a write computes, which neither the
+ * caller's slots nor its facts state (a generated or computed text in no NFC, runtime/write/fill.ts storedComputed, or
+ * its column's NFC CHECK's refusal).
  */
 export type EncodingPlace =
 	| { readonly _tag: "Slot"; readonly name: string }
 	| { readonly _tag: "Fact" }
+	| { readonly _tag: "Field"; readonly relation: string; readonly field: string }
+
+/** How a refusal's message names where its value sits: a slot's value, a stored field's, or a value of a fact. */
+const placeText = (place: EncodingPlace): string => {
+	switch (place._tag) {
+		case "Slot":
+			return `the value of ${place.name}`
+		case "Field":
+			return `the value of ${place.relation}.${place.field}`
+		case "Fact":
+			return "a value"
+	}
+}
 
 /**
  * A fact or parameter that fails its codec. `reason` is the codec's fault (CodecReason), never the value, and `place`
@@ -2055,9 +2070,7 @@ export class EncodingFailure extends Error {
 	readonly place: EncodingPlace
 
 	constructor(fields: { readonly reason: CodecReason; readonly place: EncodingPlace }) {
-		super(
-			`${fields.place._tag === "Slot" ? `the value of ${fields.place.name}` : "a value"} was refused: ${fields.reason._tag}`
-		)
+		super(`${placeText(fields.place)} was refused: ${fields.reason._tag}`)
 		this.reason = fields.reason
 		this.place = fields.place
 	}

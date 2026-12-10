@@ -19,5 +19,12 @@ export const encodeFailure = (fault: CodecFault, place: EncodingPlace): Encoding
 /** The place of the parameter, member or field slot `name`. */
 export const slotPlace = (name: string): EncodingPlace => ({ _tag: "Slot", name })
 
+/** The place of the stored field `relation.field` a write computes. */
+export const fieldPlace = (relation: string, field: string): EncodingPlace => ({
+	_tag: "Field",
+	relation,
+	field
+})
+
 /** The place of a whole fact, which no slot frames. */
 export const factPlace: EncodingPlace = { _tag: "Fact" }

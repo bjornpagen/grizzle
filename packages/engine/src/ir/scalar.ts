@@ -12,12 +12,15 @@ import {
 	type Canonicalizable,
 	canonicalTag,
 	everyProperty,
+	type Presenting,
+	presentationTag,
 	type TaggedValue
 } from "#compiler/core/canonical.ts"
 import { ownedDigest, type RosterDigest, rosterDigest } from "#compiler/core/fingerprint.ts"
 import type { DeclaredName, HeldName } from "#compiler/core/identity.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import type { NfcProof } from "#compiler/core/text.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
@@ -328,10 +331,35 @@ export const patternsText = (patterns: Patterns): string =>
  * computes where it builds the reference. The text package owns the pattern IR; the scalar type carries what every
  * later pass reads of it, so none analyzes the patterns again.
  */
-export interface RegexRef {
+export interface RegexRef extends Presenting<"nfc"> {
 	readonly patterns: Patterns
 	readonly key: RegexKey
 	readonly check: RegexCheck
+	readonly nfc: NfcProof
+}
+
+/**
+ * The member of a refined language and of a regex reference that is no part of its semantic identity (core/canonical.ts
+ * presentationTag): its NFC proof, a function of the language its key names, so a language's proof moves no digest of a
+ * type, a descriptor or anything that holds one.
+ */
+const nfcPresentation = Object.freeze(["nfc"] as const)
+
+/** A language some admitted text is no member of, by its key, its enforcement `check` and its NFC proof: the one
+ * constructor of a refined TextLanguage or PatternLanguage, frozen, its proof marked as no part of its identity. */
+export const refinedLanguage = <C extends RegexCheck>(
+	key: RegexKey,
+	check: C,
+	nfc: NfcProof
+): Refined<C> =>
+	Object.freeze({ kind: "refined", key, check, nfc, [presentationTag]: nfcPresentation })
+
+/** A refined language enforced by a check of `C` (refinedLanguage). */
+export interface Refined<C extends RegexCheck> extends Presenting<"nfc"> {
+	readonly kind: "refined"
+	readonly key: RegexKey
+	readonly check: C
+	readonly nfc: NfcProof
 }
 
 /**
@@ -340,9 +368,7 @@ export interface RegexRef {
  * of, by its key and its enforcement. It is a function of the patterns and the byte bound beside it, so its part of the
  * descriptor's semantic identity tells it apart from no other descriptor.
  */
-export type TextLanguage =
-	| { readonly kind: "every" }
-	| { readonly kind: "refined"; readonly key: RegexKey; readonly check: RegexCheck }
+export type TextLanguage = { readonly kind: "every" } | Refined<RegexCheck>
 
 /** A frozen copy of `patterns`, each member frozen: what a regex reference holds. */
 const frozenPatterns = (patterns: Patterns): Patterns =>
@@ -350,13 +376,18 @@ const frozenPatterns = (patterns: Patterns): Patterns =>
 
 /** The refinement a text type carries for patterns of `language`: the wildcard, or its regex reference. */
 export const textInfoOf = (patterns: Patterns, language: TextLanguage): TextInfo =>
-	language.kind === "every"
-		? "wildcard"
-		: Object.freeze({
-				patterns: frozenPatterns(patterns),
-				key: language.key,
-				check: language.check
-			})
+	language.kind === "every" ? "wildcard" : regexReference(patterns, language)
+
+/** The regex reference of patterns of a refined `language`: the one constructor of a RegexRef, frozen, its NFC proof
+ * marked as no part of its identity. */
+export const regexReference = (patterns: Patterns, language: Refined<RegexCheck>): RegexRef =>
+	Object.freeze({
+		patterns: frozenPatterns(patterns),
+		key: language.key,
+		check: language.check,
+		nfc: language.nfc,
+		[presentationTag]: nfcPresentation
+	})
 
 /**
  * A text refinement's regex reference: a specific pattern's, none for the wildcard or a text of patterns, whose values
@@ -365,12 +396,24 @@ export const textInfoOf = (patterns: Patterns, language: TextLanguage): TextInfo
 export const regexOf = (text: TextInfo): RegexRef | undefined =>
 	text === "wildcard" || text === "pattern" ? undefined : text
 
+/**
+ * Whether a stored value of `t` is checked for NFC: a text, a domain's over one among them, whose language the text
+ * analysis did not prove in NFC (NfcProof), the wildcard's and a closed relation's pattern text's among them. The one
+ * decision a stored column's NFC CHECK (physical/text/storage.ts nfcText) and the host's refusal of a computed text it
+ * stores (runtime/write/fill.ts storedComputed) both read, so the two refuse the same texts; a language proved in NFC
+ * emits neither.
+ */
+export const checksNfc = (t: ScalarType): boolean => {
+	const base = baseOf(t)
+	return base.carrier === "text" && regexOf(base.text)?.nfc !== "proved"
+}
+
 /** The language a text type's refinement states: what a descriptor of that type carries. */
 export const languageOfText = (text: TextInfo): TextLanguage => {
 	const regex = regexOf(text)
 	return regex === undefined
 		? Object.freeze({ kind: "every" })
-		: Object.freeze({ kind: "refined", key: regex.key, check: regex.check })
+		: refinedLanguage(regex.key, regex.check, regex.nfc)
 }
 
 /**
@@ -401,9 +444,7 @@ export const textPatterns = (text: TextInfo): Patterns =>
  * The own language of a text's patterns, before a byte bound cuts it: every text, or the language their check
  * enforces, by its key. The text analysis proves one of a conjunction of patterns (text/refinement.ts textLookup).
  */
-export type PatternLanguage =
-	| { readonly kind: "every" }
-	| { readonly kind: "refined"; readonly key: RegexKey; readonly check: PatternCheck }
+export type PatternLanguage = { readonly kind: "every" } | Refined<PatternCheck>
 
 /**
  * The key of a language whose canonical text is `text`: its SHA-256 under the regex-language domain. A pattern's text
