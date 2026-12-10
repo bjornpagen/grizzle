@@ -290,13 +290,13 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 							if (other.handle === arm.handle) {
 								const value = `(${defined(given.get(f.field.name), `the field ${f.field.name} of a value of the arm ${arm.handle}`)})::${alone(held)}`
 								items.push(value)
-								if (f.zero !== undefined) {
+								if (f.kind === "float") {
 									const test = negativeZeroTest(f.field.type)
 									items.push(`(${test.send}(${value}) = decode('${test.hex}', 'hex'))`)
 								}
 							} else {
 								items.push(`NULL::${alone(held)}`)
-								if (f.zero !== undefined) {
+								if (f.kind === "float") {
 									items.push("NULL::boolean")
 								}
 							}

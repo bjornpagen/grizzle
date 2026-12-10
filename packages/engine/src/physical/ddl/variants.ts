@@ -98,7 +98,7 @@ const armCheck = (cx: ValueCheckContext, variant: VariantInfo): Expr => {
 	const { names } = cx
 	const layout = variantAttributes(variant, names.codes)
 	const attributesOf = (f: (typeof layout)[number]["fields"][number]): ReadonlyArray<string> =>
-		f.zero === undefined ? [f.attribute] : [f.attribute, f.zero]
+		f.kind === "float" ? [f.attribute, f.zero] : [f.attribute]
 	const all = layout.flatMap((arm) => arm.fields.flatMap(attributesOf))
 	const whens = mapNonEmpty(
 		nonEmptyArms(layout),
@@ -109,18 +109,18 @@ const armCheck = (cx: ValueCheckContext, variant: VariantInfo): Expr => {
 					"num_nulls",
 					arm.fields.flatMap((f) => [
 						judged(names, f.field, f.attribute),
-						...(f.zero === undefined ? [] : [valueAttribute(f.zero)])
+						...(f.kind === "float" ? [valueAttribute(f.zero)] : [])
 					])
 				),
 				...arm.fields.flatMap((f) =>
-					f.zero === undefined
-						? []
-						: [
+					f.kind === "float"
+						? [
 								eq(
 									valueAttribute(f.zero),
 									isNegativeZero(valueAttribute(f.attribute), f.field.type)
 								)
 							]
+						: []
 				),
 				...arm.fields.flatMap((f) =>
 					valueChecks(f.field.type, cx).map((c) => c.predicate(valueAttribute(f.attribute)))
@@ -199,9 +199,9 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 					arm.fields.flatMap((f): ReadonlyArray<ColumnDefinition> => {
 						const held = variantAttributeType(b.names, f.field.type)
 						const value = { name: f.attribute, type: held.type, collation: held.collation }
-						return f.zero === undefined
-							? [value]
-							: [value, { name: f.zero, type: types.boolean, collation: undefined }]
+						return f.kind === "float"
+							? [value, { name: f.zero, type: types.boolean, collation: undefined }]
+							: [value]
 					})
 				)
 			]

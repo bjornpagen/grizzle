@@ -280,6 +280,19 @@ export const rowTypeOf = (
 export const variantTagAttribute = "tag"
 
 /**
+ * The attributes a field of an arm is held in, named (variantAttributes), by its place (ir/codes.ts FieldPlace): a
+ * value's own attribute, and a float's beside it, `zero`, of whether it is -0.
+ */
+export type VariantAttribute =
+	| { readonly kind: "value"; readonly field: ArmField; readonly attribute: string }
+	| {
+			readonly kind: "float"
+			readonly field: ArmField
+			readonly attribute: string
+			readonly zero: string
+	  }
+
+/**
  * The attributes of a variant's composite past its tag, in its layout's order (ir/codes.ts variantLayout): the arms in
  * their tag's codes' order under the installation's codes, each arm's fields in declared order, each named by its arm's
  * code and its field's name (core/identity.ts identity.variantAttribute), so a handle's rename renames no attribute.
@@ -290,25 +303,23 @@ export const variantAttributes = (
 ): ReadonlyArray<{
 	readonly handle: string
 	readonly code: number
-	readonly fields: ReadonlyArray<{
-		readonly field: ArmField
-		readonly attribute: string
-		/** A float's attribute of whether it is -0 (ir/codes.ts FieldLayout `zero`); none for another field. */
-		readonly zero: string | undefined
-	}>
+	readonly fields: ReadonlyArray<VariantAttribute>
 }> =>
 	variantLayout(variant.arms, codecOf(codes, variant.roster).names, (f) => isFloatType(f.type)).map(
 		(arm) => ({
 			handle: arm.handle,
 			code: arm.code,
-			fields: arm.fields.map(({ field, zero }) => ({
-				field,
-				attribute: identifierOf(identity.variantAttribute(arm.code, field.name, "value")),
-				zero:
-					zero === undefined
-						? undefined
-						: identifierOf(identity.variantAttribute(arm.code, field.name, "zero"))
-			}))
+			fields: arm.fields.map((f): VariantAttribute => {
+				const attribute = identifierOf(identity.variantAttribute(arm.code, f.field.name, "value"))
+				return f.kind === "float"
+					? {
+							kind: "float",
+							field: f.field,
+							attribute,
+							zero: identifierOf(identity.variantAttribute(arm.code, f.field.name, "zero"))
+						}
+					: { kind: "value", field: f.field, attribute }
+			})
 		})
 	)
 

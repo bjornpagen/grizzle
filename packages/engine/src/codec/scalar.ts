@@ -11,6 +11,7 @@ import {
 	emptyCodebook,
 	firstCodebook,
 	codecOf as rosterCodecOf,
+	placeWidth,
 	variantLayout
 } from "#compiler/ir/codes.ts"
 import type { Encoder } from "#compiler/ir/products.ts"
@@ -170,8 +171,8 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
 			arm.handle,
 			Object.freeze({
 				fields: Object.freeze(
-					arm.fields.map(({ field, at, zero }) =>
-						Object.freeze({ name: field.name, spec: carrierSpecOf(field.type, codes), at, zero })
+					arm.fields.map(({ field, ...place }) =>
+						Object.freeze({ ...place, name: field.name, spec: carrierSpecOf(field.type, codes) })
 					)
 				)
 			})
@@ -182,11 +183,7 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
 		roster,
 		arms,
 		attributes:
-			1 +
-			layout.reduce(
-				(n, arm) => n + arm.fields.reduce((k, f) => k + (f.zero === undefined ? 1 : 2), 0),
-				0
-			)
+			1 + layout.reduce((n, arm) => n + arm.fields.reduce((k, f) => k + placeWidth[f.kind], 0), 0)
 	}
 }
 

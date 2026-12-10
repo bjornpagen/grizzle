@@ -531,7 +531,7 @@ const readVariant =
 			return Result.fail("variantType")
 		}
 		const own = new Set(
-			Arr.flatMap(arm.fields, (f) => (f.zero === undefined ? [f.at] : [f.at, f.zero]))
+			Arr.flatMap(arm.fields, (f) => (f.kind === "float" ? [f.at, f.zero] : [f.at]))
 		)
 		if (Arr.some(attributes, (a, i) => i > 0 && !own.has(i) && a !== undefined)) {
 			return Result.fail("variantType")
@@ -542,8 +542,10 @@ const readVariant =
 			if (!Result.isSuccess(read)) {
 				return Result.fail(read.failure)
 			}
-			const zero = field.zero === undefined ? undefined : attributes[field.zero]
-			if (field.zero !== undefined && zero !== (Object.is(read.success, -0) ? "t" : "f")) {
+			if (
+				field.kind === "float" &&
+				attributes[field.zero] !== (Object.is(read.success, -0) ? "t" : "f")
+			) {
 				return Result.fail("variantType")
 			}
 			value[field.name] = read.success

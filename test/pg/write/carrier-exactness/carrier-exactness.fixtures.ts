@@ -291,9 +291,9 @@ export const createComposite = (db: CaseSession, names: PhysicalNames, type: Sca
 			Arr.flatMap(arm.fields, (f): ReadonlyArray<ColumnDefinition> => {
 				const held = variantAttributeType(names, f.field.type)
 				const value = { name: f.attribute, type: held.type, collation: held.collation }
-				return f.zero === undefined
-					? [value]
-					: [value, { name: f.zero, type: types.boolean, collation: undefined }]
+				return f.kind === "float"
+					? [value, { name: f.zero, type: types.boolean, collation: undefined }]
+					: [value]
 			})
 		)
 	]

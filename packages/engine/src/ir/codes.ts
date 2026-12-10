@@ -339,16 +339,21 @@ export const rosterCodebook = (rosters: Iterable<readonly [HeldName, RosterCodes
 }
 
 /**
- * One field of an arm in a variant's layout (variantLayout): the field, `at`, the attribute its value is, and, for a
- * float, `zero`, the attribute after it that holds whether the value is -0, which the variant's domain's CHECK holds
- * equal to its sign (physical/ddl/variants.ts): so the composite's record equality, hash and order tell -0 from 0, as
- * the variant's one equality, its identity, does (scalar/variant-digest.ts), where float8's own equality holds them one.
+ * Where a field of an arm stands in a variant's composite (variantLayout), by what the field is: a value, `at`, the
+ * attribute it is; or a float, `at` and `zero`, the attribute after it that holds whether the value is -0, which the
+ * variant's domain's CHECK holds equal to its sign (physical/ddl/variants.ts): so the composite's record equality, hash
+ * and order tell -0 from 0, as the variant's one equality, its identity, does (scalar/variant-digest.ts), where
+ * float8's own equality holds them one.
  */
-export interface FieldLayout<F> {
-	readonly field: F
-	readonly at: number
-	readonly zero: number | undefined
-}
+export type FieldPlace =
+	| { readonly kind: "value"; readonly at: number }
+	| { readonly kind: "float"; readonly at: number; readonly zero: number }
+
+/** The attributes a field of each place takes in the composite: a value its own, a float its sign's beside it. */
+export const placeWidth: Readonly<Record<FieldPlace["kind"], number>> = { value: 1, float: 2 }
+
+/** One field of an arm in a variant's layout (variantLayout): the field, and its place in the composite. */
+export type FieldLayout<F> = FieldPlace & { readonly field: F }
 
 /** One arm of a variant's layout (variantLayout): its handle, its code, and each of its fields' attributes. */
 export interface ArmLayout<F> {
@@ -379,10 +384,11 @@ export const variantLayout = <F>(
 		const arm = byHandle.get(handle)
 		if (arm !== undefined) {
 			const fields = arm.fields.map((field): FieldLayout<F> => {
-				const value = at
-				const zero = float(field) ? value + 1 : undefined
-				at = (zero ?? value) + 1
-				return { field, at: value, zero }
+				const place: FieldPlace = float(field)
+					? { kind: "float", at, zero: at + 1 }
+					: { kind: "value", at }
+				at += placeWidth[place.kind]
+				return { ...place, field }
 			})
 			layout.push({ handle, code, fields })
 		}

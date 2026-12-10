@@ -637,8 +637,8 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 		},
 		{
 			file: "packages/engine/src/ir/codes.ts",
-			original: "\t\t\t\tconst zero = float(field) ? value + 1 : undefined\n",
-			replacement: "\t\t\t\tconst zero = undefined\n",
+			original: "\t\t\t\tconst place: FieldPlace = float(field)\n",
+			replacement: "\t\t\t\tconst place: FieldPlace = false\n",
 			why: "A float field is its value alone in the composite, so record equality decides a variant's equality: GROUP BY and the join hold -0 and 0 one, where the variant's identity and its digest hold them apart."
 		},
 		{

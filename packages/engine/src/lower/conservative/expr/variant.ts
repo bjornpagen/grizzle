@@ -249,7 +249,7 @@ export const variantRecord = (
 			if (arm.handle === handle) {
 				const value = defined(fields[at], `the field ${f.field.name} of the arm ${handle}`)
 				items.push(value)
-				if (f.zero !== undefined) {
+				if (f.kind === "float") {
 					items.push(isNegativeZero(value, f.field.type))
 				}
 				at++
@@ -259,7 +259,7 @@ export const variantRecord = (
 					value: { kind: "null" },
 					type: variantAttributeType(names, f.field.type).type
 				})
-				if (f.zero !== undefined) {
+				if (f.kind === "float") {
 					items.push({ kind: "literal", value: { kind: "null" }, type: types.boolean })
 				}
 			}

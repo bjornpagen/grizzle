@@ -24,7 +24,7 @@ import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { codecOf, firstCodebook, variantLayout } from "#compiler/ir/codes.ts"
+import { codecOf, firstCodebook, placeWidth, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
 import { type Carrier, Roster } from "#compiler/ir/scalar.ts"
 import {
@@ -546,11 +546,10 @@ export const carrierSpecOf = (spec: WireScalar): CarrierSpec => {
 					Arr.map(layout, (arm) => [
 						arm.handle,
 						{
-							fields: Arr.map(arm.fields, ({ field, at, zero }) => ({
+							fields: Arr.map(arm.fields, ({ field, ...place }) => ({
+								...place,
 								name: field.name,
-								spec: carrierSpecOf(field.spec),
-								at,
-								zero
+								spec: carrierSpecOf(field.spec)
 							}))
 						}
 					])
@@ -558,7 +557,7 @@ export const carrierSpecOf = (spec: WireScalar): CarrierSpec => {
 				attributes:
 					1 +
 					Arr.reduce(layout, 0, (n, arm) =>
-						Arr.reduce(arm.fields, n, (k, f) => k + (f.zero === undefined ? 1 : 2))
+						Arr.reduce(arm.fields, n, (k, f) => k + placeWidth[f.kind])
 					)
 			}
 		}

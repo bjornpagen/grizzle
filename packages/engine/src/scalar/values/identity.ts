@@ -8,7 +8,13 @@ import { hostRead } from "#compiler/core/host.ts"
 import { int8Max, int8Min } from "#compiler/core/integers.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import { type TextsId, textsId, validateText } from "#compiler/core/text.ts"
-import { codeOf, type HandleOrder, handlesText, type RosterCodec } from "#compiler/ir/codes.ts"
+import {
+	codeOf,
+	type FieldPlace,
+	type HandleOrder,
+	handlesText,
+	type RosterCodec
+} from "#compiler/ir/codes.ts"
 import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import {
 	baseOf,
@@ -93,9 +99,7 @@ export interface VariantFieldSpec {
  * composite it is, in the variant's layout under the installation's codes (ir/codes.ts variantLayout).
  */
 export interface VariantArmSpec {
-	readonly fields: ReadonlyArray<
-		VariantFieldSpec & { readonly at: number; readonly zero: number | undefined }
-	>
+	readonly fields: ReadonlyArray<VariantFieldSpec & FieldPlace>
 }
 
 /**
@@ -645,7 +649,7 @@ const variantText = (value: VariantValue, spec: SpecExtras["variant"]): string =
 	for (const field of arm.fields) {
 		const held = value[field.name]
 		attributes[field.at] = canonicalText(field.spec, hostOf(field.spec.carrier, held))
-		if (field.zero !== undefined) {
+		if (field.kind === "float") {
 			attributes[field.zero] = Object.is(held, -0) ? "t" : "f"
 		}
 	}
