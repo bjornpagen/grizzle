@@ -37,6 +37,7 @@ import { type CompileError, within } from "#compiler/core/errors.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DigestDomain, writeFrame } from "#compiler/core/fingerprint.ts"
 import { ExprId, NodeId, OccurrenceId, ScopeId, VarId } from "#compiler/core/ids.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import {
@@ -73,7 +74,7 @@ export class Names<A extends string> {
 	readonly #make: (s: string) => A
 	readonly #indices = new Map<string, number>()
 	/** Each index's name, made where it is first read. */
-	readonly #names: Array<A | undefined> = []
+	readonly #names = new Map<number, A>()
 
 	constructor(ns: string, make: (s: string) => A) {
 		this.#ns = ns
@@ -106,13 +107,7 @@ export class Names<A extends string> {
 
 	/** The name of an index: "<ns>#<i>". */
 	nameOf(index: number): A {
-		const known = this.#names[index]
-		if (known !== undefined) {
-			return known
-		}
-		const name = this.#make(`${this.#ns}#${index}`)
-		this.#names[index] = name
-		return name
+		return this.#names.getOrInsertComputed(index, () => this.#make(`${this.#ns}#${index}`))
 	}
 
 	/** The name of `id`, numbered now when it has none. */
@@ -160,15 +155,17 @@ export class ReachNumbering {
 	readonly met: Array<Reached> = []
 	/** The context's labels, read only where a name the walk has not met needs its node. */
 	readonly #labels: () => ReadonlyMap<NodeId, RelNode>
-	/** What the roots reach by their inputs, where a name of a node outside it is not followed (OuterNames). */
-	readonly #reached: ReadonlySet<NodeId> | undefined
+	/**
+	 * Whether a name is of a node outside what the roots reach by their inputs, which is not followed (OuterNames): none
+	 * is where outer names are followed.
+	 */
+	readonly #outside: (id: NodeId) => boolean
 	readonly #outer: OuterNames
 
 	constructor(labels: () => ReadonlyMap<NodeId, RelNode>, roots: Roots, outer: OuterNames) {
 		this.#labels = labels
 		this.#outer = outer
-		this.#reached =
-			outer === "followed" ? undefined : new Set(postorder(roots, inputsOf).map((node) => node.id))
+		this.#outside = outer === "followed" ? () => false : outsideOf(roots)
 	}
 
 	/** A data edge's node, numbered and queued where it is new. */
@@ -181,7 +178,7 @@ export class ReachNumbering {
 
 	/** Whether a name a node holds is of a node outside what the roots reach, which the form names by its label. */
 	outside(id: NodeId): boolean {
-		return this.#reached !== undefined && !this.#reached.has(id)
+		return this.#outside(id)
 	}
 
 	/**
@@ -719,19 +716,23 @@ export class DagTemplates {
 	}
 }
 
+/** Whether a name is of a node outside what `roots` reach by their inputs, their reach computed once. */
+const outsideOf = (roots: Roots): ((id: NodeId) => boolean) => {
+	const reached = new Set(postorder(roots, inputsOf).map((node) => node.id))
+	return (id) => !reached.has(id)
+}
+
 /** A DAG's labels, read once, where a name first needs its node (`of`). */
 class LabelIndex {
 	readonly #labels: () => ReadonlyMap<NodeId, RelNode>
-	#index: ReadonlyMap<NodeId, RelNode> | undefined
+	readonly #index = new Lazy<ReadonlyMap<NodeId, RelNode>>()
 
 	constructor(labels: () => ReadonlyMap<NodeId, RelNode>) {
 		this.#labels = labels
 	}
 
 	of(): ReadonlyMap<NodeId, RelNode> {
-		const index = this.#index ?? this.#labels()
-		this.#index = index
-		return index
+		return this.#index.read(this.#labels)
 	}
 }
 
@@ -1192,7 +1193,7 @@ export class ShareKeys {
 	/** The longest path from each node to a leaf, folded from its inputs'. */
 	readonly #heights = new Map<RelNode, number>()
 	/** The scans and regions that declare each occurrence, indexed on the first occurrence a place is asked for. */
-	#declarers: ReadonlyMap<OccurrenceId, ReadonlyArray<RelNode>> | undefined
+	readonly #declarers = new Lazy<ReadonlyMap<OccurrenceId, ReadonlyArray<RelNode>>>()
 	#digested = 0
 	#units = 0
 
@@ -1364,22 +1365,19 @@ export class ShareKeys {
 
 	/** The scans and regions of the DAG that declare an occurrence: a scan's own, and each of a region's. */
 	#declarersOf(id: OccurrenceId): ReadonlyArray<RelNode> {
-		const index =
-			this.#declarers ??
-			(() => {
-				const made = new Map<OccurrenceId, Array<RelNode>>()
-				for (const node of this.#labels.of().values()) {
-					if (node.kind === "Base") {
-						made.getOrInsertComputed(node.occurrence, () => []).push(node)
-					} else if (node.kind === "MatchRegion") {
-						for (const o of node.occurrences) {
-							made.getOrInsertComputed(o.id, () => []).push(node)
-						}
+		const index = this.#declarers.read(() => {
+			const made = new Map<OccurrenceId, Array<RelNode>>()
+			for (const node of this.#labels.of().values()) {
+				if (node.kind === "Base") {
+					made.getOrInsertComputed(node.occurrence, () => []).push(node)
+				} else if (node.kind === "MatchRegion") {
+					for (const o of node.occurrences) {
+						made.getOrInsertComputed(o.id, () => []).push(node)
 					}
 				}
-				return made
-			})()
-		this.#declarers = index
+			}
+			return made
+		})
 		return index.get(id) ?? []
 	}
 
