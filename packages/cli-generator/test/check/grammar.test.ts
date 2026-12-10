@@ -114,7 +114,8 @@ export const serverRules = property.explore(serversSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: 'Option.orElse(() => ownServers(itemMember(operation.item, "servers"))),',
+			original:
+				'Option.orElse(() => Option.flatMap(itemMember(operation.item, "servers"), ownServers)),',
 			replacement: "",
 			why: "An operation under a path item with servers reads the root's, so the path item's defects go unreported and the root's are reported in their place; the property fails."
 		},
@@ -256,8 +257,7 @@ export const contentKeys = property.explore(contentSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original:
-				'...each("requestBodies", (node, pointer) =>\n\t\t\t\trequestBodyFindings(resolution, search, node, pointer)\n\t\t\t),',
+			original: '...each("requestBodies", requestBodyFindings),',
 			replacement: "",
 			why: "The components' request bodies go unread, so their content keys pass; the property fails (TESTPOLICY2's census of the module, mutant c7ab4cbd34)."
 		},
@@ -309,7 +309,7 @@ export const headerNames = property.explore(namesSpace, {
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
 			original:
-				'stringMember(parameter, "in") === "header" && name !== undefined && !isHeaderName(name)',
+				'stringMember(node, "in") === "header" && name !== undefined && !isHeaderName(name)',
 			replacement: "name !== undefined && !isHeaderName(name)",
 			why: "A query parameter's name is held to the header token grammar; the property fails."
 		},
@@ -321,8 +321,9 @@ export const headerNames = property.explore(namesSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: '"HDR-01/invalid-header-name"\n\t\t\t)',
-			replacement: '"RSP-09/invalid-header-name"\n\t\t\t)',
+			original: 'media.headers(resolution, search, headers, pointer, "HDR-01/invalid-header-name")',
+			replacement:
+				'media.headers(resolution, search, headers, pointer, "RSP-09/invalid-header-name")',
 			why: "An encoding header's name is refused as a response header's; the property fails."
 		}
 	]
@@ -547,8 +548,8 @@ export const headerFields = property.explore(fieldsSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: 'resolution.line === "3.0"\n\t\t? whenSome(ownObject(node), (header) =>',
-			replacement: 'resolution.line !== "3.0"\n\t\t? whenSome(ownObject(node), (header) =>',
+			original: 'resolution.line === "3.0" && isOwnObject(node)',
+			replacement: 'resolution.line !== "3.0" && isOwnObject(node)',
 			why: "The parameter-only fields are refused after 3.0 and allowed in it; the property fails."
 		},
 		{
@@ -618,8 +619,8 @@ export const schemaKeywords = property.explore(schemasSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: 'resolution.line === "3.0" && isReference(schema)',
-			replacement: "isReference(schema)",
+			original: 'resolution.line === "3.0" && isReference(node)',
+			replacement: "isReference(node)",
 			why: "A 3.1 or 3.2 Reference Object's siblings, keywords on those lines, go unread; the property fails."
 		},
 		{

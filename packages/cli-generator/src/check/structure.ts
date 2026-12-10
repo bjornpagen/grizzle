@@ -1,16 +1,15 @@
 import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import {
-	entriesOf,
+	componentEntries,
+	entriesAt,
 	expression,
 	expressionsOf,
 	listOf,
 	itemMember,
 	locate,
-	memberOf,
 	operationsOf,
 	ownMember,
 	pathItems,
-	rootMember,
 	site,
 	toDiagnostic
 } from "#check/path-items.ts"
@@ -157,22 +156,37 @@ const componentSections = {
 } as const
 
 /** The identified parameters of a `parameters` member, each at its pointer under its owner. */
-const parametersOf = (resolution: Resolution, list: Option.Option<Member>): readonly Parameter[] =>
-	Arr.flatMap(Option.toArray(list), ({ owner, value }) =>
-		Arr.flatMap(listOf(Option.some(value)), (entry, index) => {
-			const pointer = formatPointer([...owner, "parameters", `${index}`])
+const parametersOf = (resolution: Resolution, { owner, value }: Member): readonly Parameter[] =>
+	Arr.flatMap(listOf(value), (entry, index) => {
+		const pointer = formatPointer([...owner, "parameters", `${index}`])
 
-			return Option.match(locate(resolution, site(resolution, pointer), entry), {
-				onNone: (): readonly Parameter[] => [],
-				onSome: (located) => {
-					const name = stringMember(located.node, "name")
-					const location = stringMember(located.node, "in")
+		return Option.match(locate(resolution, site(resolution, pointer), entry), {
+			onNone: (): readonly Parameter[] => [],
+			onSome: (located) => {
+				const name = stringMember(located.node, "name")
+				const location = stringMember(located.node, "in")
 
-					return name === undefined || location === undefined
-						? []
-						: [{ in: location, name, pointer }]
-				}
-			})
+				return name === undefined || location === undefined ? [] : [{ in: location, name, pointer }]
+			}
+		})
+	})
+
+/**
+ * The identified parameters of the path item's `parameters` list, then the operation's own, each empty where its owner
+ * has no such member.
+ */
+const parameterLists = (
+	resolution: Resolution,
+	operation: ItemOperation
+): readonly (readonly Parameter[])[] =>
+	Arr.map(
+		[
+			itemMember(operation.item, "parameters"),
+			ownMember(operation.node, operation.tokens, "parameters")
+		],
+		Option.match({
+			onNone: (): readonly Parameter[] => [],
+			onSome: (member) => parametersOf(resolution, member)
 		})
 	)
 
@@ -187,11 +201,7 @@ const effectiveParameters = (
 	operation: ItemOperation
 ): readonly Parameter[] => {
 	const merged = new Map<string, Parameter>()
-	const lists = [
-		...parametersOf(resolution, itemMember(operation.item, "parameters")),
-		...parametersOf(resolution, ownMember(operation.node, operation.tokens, "parameters"))
-	]
-	for (const parameter of lists) {
+	for (const parameter of Arr.flatten(parameterLists(resolution, operation))) {
 		merged.set(keyOfParameter(parameter), parameter)
 	}
 
@@ -222,7 +232,7 @@ const normalizedTemplate = (key: string): string => Str.replaceAll(expression, "
  * DOC-16). The target may sit in any document of the set.
  */
 const refSiblingFindings = (resolution: Resolution): readonly Finding[] =>
-	Arr.flatMap(entriesOf(rootMember(resolution, "paths")), ([key, value]) => {
+	Arr.flatMap(entriesAt(resolution.value, "paths"), ([key, value]) => {
 		const use = childPointer("/paths", key)
 		const target = resolution.references.has(keyOf(site(resolution, use)))
 			? locate(resolution, site(resolution, use), value)
@@ -247,20 +257,16 @@ const refSiblingFindings = (resolution: Resolution): readonly Finding[] =>
 			: []
 	})
 
-const componentFindings = (resolution: Resolution): readonly Finding[] => {
-	const components = rootMember(resolution, "components")
-
-	return Arr.flatMap(componentSections[resolution.line], (section) =>
-		memberOf(components, section).pipe(
-			entriesOf,
-			Arr.filter(([name]) => !isComponentName(name)),
-			Arr.map(([name]): Finding => ({
+const componentFindings = (resolution: Resolution): readonly Finding[] =>
+	Arr.flatMap(componentSections[resolution.line], (section) =>
+		Arr.map(
+			Arr.filter(componentEntries(resolution, section), ([name]) => !isComponentName(name)),
+			([name]): Finding => ({
 				code: "CMP-13/invalid-key",
 				pointer: childPointer(childPointer("/components", section), name)
-			}))
+			})
 		)
 	)
-}
 
 /**
  * Not `Arr.groupBy`: a set-once first-seen map. A grouped form emits per id group (ids x, y, y, x
@@ -342,13 +348,8 @@ const templateFindings = (
 	]
 }
 
-const listFindings = (resolution: Resolution, operation: ItemOperation): readonly Finding[] => {
-	const lists = [
-		parametersOf(resolution, itemMember(operation.item, "parameters")),
-		parametersOf(resolution, ownMember(operation.node, operation.tokens, "parameters"))
-	]
-
-	return Arr.flatMap(lists, (list) =>
+const listFindings = (resolution: Resolution, operation: ItemOperation): readonly Finding[] =>
+	Arr.flatMap(parameterLists(resolution, operation), (list) =>
 		Arr.map(duplicates(list), ([first, second]): Finding => ({
 			code: "PTH-28/duplicate-parameter",
 			operation,
@@ -356,7 +357,6 @@ const listFindings = (resolution: Resolution, operation: ItemOperation): readonl
 			related: [first.pointer]
 		}))
 	)
-}
 
 const querystringFindings = (
 	operation: ItemOperation,

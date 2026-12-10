@@ -9,7 +9,7 @@ import {
 	String as Str,
 	UndefinedOr
 } from "effect"
-import { listOf, operationsOf, pathItems, rootMember } from "#check/path-items.ts"
+import { listAt, operationsOf, pathItems } from "#check/path-items.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { DocumentUri, SafeText } from "#model/brands.ts"
@@ -596,13 +596,13 @@ const requirementNames = (
 	resolution: Resolution,
 	author: AuthorConfigSource | undefined
 ): readonly string[] => {
-	const namesOf = (list: Option.Option<Json>): readonly string[] =>
-		Arr.flatMap(list.pipe(listOf, Arr.filter(isObject)), Record.keys)
+	const namesOf = (owner: Json): readonly string[] =>
+		Arr.flatMap(Arr.filter(listAt(owner, "security"), isObject), Record.keys)
 	const operations = Arr.flatMap(pathItems(resolution), (item) => operationsOf(resolution, item))
 
 	return [
-		...namesOf(rootMember(resolution, "security")),
-		...Arr.flatMap(operations, (operation) => namesOf(Record.get(operation.node, "security"))),
+		...namesOf(resolution.value),
+		...Arr.flatMap(operations, (operation) => namesOf(operation.node)),
 		...Arr.flatMap(author?.config.security?.add?.requirement ?? [], Record.keys)
 	]
 }

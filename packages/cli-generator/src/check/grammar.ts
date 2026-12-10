@@ -2,8 +2,11 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, Record, Result, String as Str } from "effect"
 import {
+	componentEntries,
+	entriesAt,
 	entriesOf,
 	expressionsOf,
+	listAt,
 	listOf,
 	itemMember,
 	locate,
@@ -257,21 +260,36 @@ const isReference = (node: JsonObject): boolean =>
 	Option.exists(Record.get(node, "$ref"), Predicate.isString)
 
 /**
- * The value when it is an object other than a Reference Object.
+ * Whether the value is an object other than a Reference Object.
  */
-const ownObject = (value: Option.Option<Json>): Option.Option<JsonObject> =>
-	value.pipe(
-		Option.filter(isObject),
-		Option.filter((object) => !isReference(object))
-	)
+const isOwnObject = (value: Json): value is JsonObject => isObject(value) && !isReference(value)
 
 /**
- * The findings `walk` reports for a value that is there, none for nothing.
+ * A walk of one node of a document at its pointer: the findings of it and of what it holds.
  */
-const whenSome = <A>(
-	value: Option.Option<A>,
-	walk: (present: A) => readonly Finding[]
-): readonly Finding[] => Option.match(value, { onNone: () => [], onSome: walk })
+type Walk = (
+	resolution: Resolution,
+	search: Search,
+	node: Json,
+	pointer: string
+) => readonly Finding[]
+
+/**
+ * The findings `walk` reports for the member `name` of `object`, at its pointer under `pointer`; none where the
+ * object has no such member.
+ */
+const inMember = (
+	resolution: Resolution,
+	search: Search,
+	object: JsonObject,
+	name: string,
+	pointer: string,
+	walk: Walk
+): readonly Finding[] =>
+	Option.match(Record.get(object, name), {
+		onNone: () => [],
+		onSome: (node) => walk(resolution, search, node, childPointer(pointer, name))
+	})
 
 /**
  * Whether the member `name` of an object is `true`.
@@ -353,7 +371,7 @@ const requiresAt = (
 	search.active.set(key, depth)
 
 	const members = (keyword: string): readonly Place[] =>
-		Arr.flatMap(listOf(Record.get(place.node, keyword)), (member, index) =>
+		Arr.flatMap(listAt(place.node, keyword), (member, index) =>
 			Option.toArray(
 				locate(
 					resolution,
@@ -377,7 +395,7 @@ const requiresAt = (
 		Option.toArray
 	)
 	const answer = ((): Answer => {
-		if (Record.get(place.node, "required").pipe(listOf, Arr.contains<Json>(name))) {
+		if (Arr.contains<Json>(listAt(place.node, "required"), name)) {
 			return settled(true)
 		}
 
@@ -425,9 +443,7 @@ const requires = (resolution: Resolution, search: Search, place: Place, name: st
 	requiresAt(resolution, search, place, name, 0).found
 
 const composes = (node: JsonObject): boolean =>
-	Arr.some(compositions, (keyword) =>
-		Record.get(node, keyword).pipe(listOf, Arr.isReadonlyArrayNonEmpty)
-	)
+	Arr.some(compositions, (keyword) => Arr.isReadonlyArrayNonEmpty(listAt(node, keyword)))
 
 /**
  * The discriminator findings of the schema at `place`. An allOf base is legal too: the
@@ -456,7 +472,7 @@ const discriminatorFindings = (
 		name === undefined || required || resolution.line !== "3.2" || defaultMapping !== undefined
 			? []
 			: [at("DSC-10/missing-default-mapping", base)]
-	const mapped = Arr.flatMap(entriesOf(Record.get(discriminator, "mapping")), ([key, value]) =>
+	const mapped = Arr.flatMap(entriesAt(discriminator, "mapping"), ([key, value]) =>
 		Predicate.isString(value) && !mappingResolves(resolution, place.document, value)
 			? [at("DSC-03/unresolved-target", childPointer(childPointer(base, "mapping"), key))]
 			: []
@@ -491,8 +507,12 @@ const ownSchemaFindings = (
 		...(legacy && isTrue(node, "readOnly") && isTrue(node, "writeOnly")
 			? [at("S30-30/read-and-write-only", pointer)]
 			: []),
-		...whenSome(Option.filter(Record.get(node, "discriminator"), isObject), (discriminator) =>
-			discriminatorFindings(resolution, search, place, discriminator)
+		...Record.get(node, "discriminator").pipe(
+			Option.filter(isObject),
+			Option.match({
+				onNone: () => [],
+				onSome: (discriminator) => discriminatorFindings(resolution, search, place, discriminator)
+			})
 		)
 	]
 }
@@ -501,51 +521,38 @@ const ownSchemaFindings = (
  * The findings of a Schema Object and the schemas inside it. A 3.0 Reference Object ignores its
  * siblings (design 3.3); later lines keep them as keywords.
  */
-const schemaFindings = (
-	resolution: Resolution,
-	search: Search,
-	node: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] =>
-	whenSome(Option.filter(node, isObject), (schema) =>
-		resolution.line === "3.0" && isReference(schema)
-			? []
-			: [
-					...ownSchemaFindings(resolution, search, {
-						document: resolution.document,
-						node: schema,
-						pointer
-					}),
-					...Arr.flatMap(schemaMembers, (keyword) =>
-						schemaFindings(
-							resolution,
-							search,
-							Record.get(schema, keyword),
-							childPointer(pointer, keyword)
-						)
-					),
-					...Arr.flatMap(schemaLists, (keyword) =>
-						Arr.flatMap(listOf(Record.get(schema, keyword)), (member, index) =>
-							schemaFindings(
-								resolution,
-								search,
-								Option.some(member),
-								childPointer(childPointer(pointer, keyword), `${index}`)
-							)
-						)
-					),
-					...Arr.flatMap(schemaMaps, (keyword) =>
-						Arr.flatMap(entriesOf(Record.get(schema, keyword)), ([name, member]) =>
-							schemaFindings(
-								resolution,
-								search,
-								Option.some(member),
-								childPointer(childPointer(pointer, keyword), name)
-							)
-						)
-					)
-				]
-	)
+const schemaFindings: Walk = (resolution, search, node, pointer) => {
+	if (!isObject(node) || (resolution.line === "3.0" && isReference(node))) {
+		return []
+	}
+
+	return [
+		...ownSchemaFindings(resolution, search, { document: resolution.document, node, pointer }),
+		...Arr.flatMap(schemaMembers, (keyword) =>
+			inMember(resolution, search, node, keyword, pointer, schemaFindings)
+		),
+		...Arr.flatMap(schemaLists, (keyword) =>
+			Arr.flatMap(listAt(node, keyword), (member, index) =>
+				schemaFindings(
+					resolution,
+					search,
+					member,
+					childPointer(childPointer(pointer, keyword), `${index}`)
+				)
+			)
+		),
+		...Arr.flatMap(schemaMaps, (keyword) =>
+			Arr.flatMap(entriesAt(node, keyword), ([name, member]) =>
+				schemaFindings(
+					resolution,
+					search,
+					member,
+					childPointer(childPointer(pointer, keyword), name)
+				)
+			)
+		)
+	]
+}
 
 /**
  * The discriminator findings of the schemas outside the entry that the resolver walked
@@ -553,18 +560,25 @@ const schemaFindings = (
  */
 const memberDiscriminatorFindings = (resolution: Resolution, search: Search): readonly Finding[] =>
 	Arr.flatMap(resolution.discriminators, (key) =>
-		whenSome(Option.filter(nodeOfKey(resolution, key), isObject), (node) =>
-			whenSome(Option.filter(Record.get(node, "discriminator"), isObject), (discriminator) =>
-				Arr.map(
-					discriminatorFindings(
-						resolution,
-						search,
-						{ document: key.document, node, pointer: key.pointer },
-						discriminator
-					),
-					(finding) => ({ ...finding, document: key.document })
+		nodeOfKey(resolution, key).pipe(
+			Option.filter(isObject),
+			Option.flatMap((node) =>
+				Record.get(node, "discriminator").pipe(
+					Option.filter(isObject),
+					Option.map((discriminator) =>
+						Arr.map(
+							discriminatorFindings(
+								resolution,
+								search,
+								{ document: key.document, node, pointer: key.pointer },
+								discriminator
+							),
+							(finding) => ({ ...finding, document: key.document })
+						)
+					)
 				)
-			)
+			),
+			Option.getOrElse((): readonly Finding[] => [])
 		)
 	)
 
@@ -575,15 +589,13 @@ type HeaderCode = "HDR-01/invalid-header-name" | "RSP-09/invalid-header-name"
  */
 const headerFieldFindings = (
 	resolution: Resolution,
-	node: Option.Option<Json>,
+	node: Json,
 	pointer: string
 ): readonly Finding[] =>
-	resolution.line === "3.0"
-		? whenSome(ownObject(node), (header) =>
-				Arr.map(
-					Arr.filter(parameterOnlyFields, (field) => Record.has(header, field)),
-					(field) => at("HDR-13/parameter-only-field", childPointer(pointer, field))
-				)
+	resolution.line === "3.0" && isOwnObject(node)
+		? Arr.map(
+				Arr.filter(parameterOnlyFields, (field) => Record.has(node, field)),
+				(field) => at("HDR-13/parameter-only-field", childPointer(pointer, field))
 			)
 		: []
 
@@ -591,172 +603,115 @@ const headerFieldFindings = (
  * Header, Content, Media Type and Encoding objects refer to each other, so they share one record.
  */
 interface Media {
-	readonly encoding: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
-	readonly content: (
-		resolution: Resolution,
-		search: Search,
-		content: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
-	readonly header: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
+	readonly encoding: Walk
+	readonly content: Walk
+	readonly header: Walk
 	readonly headers: (
 		resolution: Resolution,
 		search: Search,
-		headers: Option.Option<Json>,
+		headers: Json,
 		pointer: string,
 		code: HeaderCode
 	) => readonly Finding[]
-	readonly mediaType: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
+	readonly mediaType: Walk
 }
+
+/** An Encoding Object's `headers`, whose names are refused as HDR-01. */
+const encodingHeaders: Walk = (resolution, search, headers, pointer) =>
+	media.headers(resolution, search, headers, pointer, "HDR-01/invalid-header-name")
+
+/** A Response Object's `headers`, whose names are refused as RSP-09. */
+const responseHeaders: Walk = (resolution, search, headers, pointer) =>
+	media.headers(resolution, search, headers, pointer, "RSP-09/invalid-header-name")
+
+/** A Header Object of the components: its parameter-only fields, then what it holds. */
+const componentHeaderFindings: Walk = (resolution, search, node, pointer) => [
+	...headerFieldFindings(resolution, node, pointer),
+	...media.header(resolution, search, node, pointer)
+]
 
 const media: Media = {
 	content: (resolution, search, content, pointer) =>
 		Arr.flatMap(entriesOf(content), ([name, mediaType]) => [
 			...(isMediaRange(name) ? [] : [at("MED-24/invalid-media-type", childPointer(pointer, name))]),
-			...media.mediaType(resolution, search, Option.some(mediaType), childPointer(pointer, name))
+			...media.mediaType(resolution, search, mediaType, childPointer(pointer, name))
 		]),
 	encoding: (resolution, search, node, pointer) =>
-		whenSome(ownObject(node), (encoding) =>
-			media.headers(
-				resolution,
-				search,
-				Record.get(encoding, "headers"),
-				childPointer(pointer, "headers"),
-				"HDR-01/invalid-header-name"
-			)
-		),
+		isOwnObject(node)
+			? inMember(resolution, search, node, "headers", pointer, encodingHeaders)
+			: [],
 	header: (resolution, search, node, pointer) =>
-		whenSome(ownObject(node), (header) => [
-			...schemaFindings(
-				resolution,
-				search,
-				Record.get(header, "schema"),
-				childPointer(pointer, "schema")
-			),
-			...media.content(
-				resolution,
-				search,
-				Record.get(header, "content"),
-				childPointer(pointer, "content")
-			)
-		]),
+		isOwnObject(node)
+			? [
+					...inMember(resolution, search, node, "schema", pointer, schemaFindings),
+					...inMember(resolution, search, node, "content", pointer, media.content)
+				]
+			: [],
 	headers: (resolution, search, headers, pointer, code) =>
 		Arr.flatMap(entriesOf(headers), ([name, header]) => [
 			...(isHeaderName(name) ? [] : [at(code, childPointer(pointer, name))]),
-			...headerFieldFindings(resolution, Option.some(header), childPointer(pointer, name)),
-			...media.header(resolution, search, Option.some(header), childPointer(pointer, name))
+			...headerFieldFindings(resolution, header, childPointer(pointer, name)),
+			...media.header(resolution, search, header, childPointer(pointer, name))
 		]),
 	mediaType: (resolution, search, node, pointer) =>
-		whenSome(ownObject(node), (mediaType) => [
-			...schemaFindings(
-				resolution,
-				search,
-				Record.get(mediaType, "schema"),
-				childPointer(pointer, "schema")
-			),
-			...schemaFindings(
-				resolution,
-				search,
-				Record.get(mediaType, "itemSchema"),
-				childPointer(pointer, "itemSchema")
-			),
-			...Arr.flatMap(entriesOf(Record.get(mediaType, "encoding")), ([name, encoding]) =>
-				media.encoding(
-					resolution,
-					search,
-					Option.some(encoding),
-					childPointer(childPointer(pointer, "encoding"), name)
-				)
-			),
-			...media.encoding(
-				resolution,
-				search,
-				Record.get(mediaType, "itemEncoding"),
-				childPointer(pointer, "itemEncoding")
-			),
-			...Arr.flatMap(listOf(Record.get(mediaType, "prefixEncoding")), (encoding, index) =>
-				media.encoding(
-					resolution,
-					search,
-					Option.some(encoding),
-					childPointer(childPointer(pointer, "prefixEncoding"), `${index}`)
-				)
-			)
-		])
+		isOwnObject(node)
+			? [
+					...inMember(resolution, search, node, "schema", pointer, schemaFindings),
+					...inMember(resolution, search, node, "itemSchema", pointer, schemaFindings),
+					...Arr.flatMap(entriesAt(node, "encoding"), ([name, encoding]) =>
+						media.encoding(
+							resolution,
+							search,
+							encoding,
+							childPointer(childPointer(pointer, "encoding"), name)
+						)
+					),
+					...inMember(resolution, search, node, "itemEncoding", pointer, media.encoding),
+					...Arr.flatMap(listAt(node, "prefixEncoding"), (encoding, index) =>
+						media.encoding(
+							resolution,
+							search,
+							encoding,
+							childPointer(childPointer(pointer, "prefixEncoding"), `${index}`)
+						)
+					)
+				]
+			: []
 }
 
-const parameterFindings = (
-	resolution: Resolution,
-	search: Search,
-	node: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] =>
-	whenSome(ownObject(node), (parameter) => {
-		const name = stringMember(parameter, "name")
-		const badName =
-			stringMember(parameter, "in") === "header" && name !== undefined && !isHeaderName(name)
-				? [at("PRM-20/invalid-header-name", childPointer(pointer, "name"))]
-				: []
+const parameterFindings: Walk = (resolution, search, node, pointer) => {
+	if (!isOwnObject(node)) {
+		return []
+	}
 
-		return [...badName, ...media.header(resolution, search, Option.some(parameter), pointer)]
-	})
+	const name = stringMember(node, "name")
+	const badName =
+		stringMember(node, "in") === "header" && name !== undefined && !isHeaderName(name)
+			? [at("PRM-20/invalid-header-name", childPointer(pointer, "name"))]
+			: []
 
-const parameterListFindings = (
-	resolution: Resolution,
-	search: Search,
-	list: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] =>
+	return [...badName, ...media.header(resolution, search, node, pointer)]
+}
+
+const parameterListFindings: Walk = (resolution, search, list, pointer) =>
 	Arr.flatMap(listOf(list), (parameter, index) =>
-		parameterFindings(resolution, search, Option.some(parameter), childPointer(pointer, `${index}`))
+		parameterFindings(resolution, search, parameter, childPointer(pointer, `${index}`))
 	)
 
-const responseFindings = (
-	resolution: Resolution,
-	search: Search,
-	node: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] =>
-	whenSome(ownObject(node), (response) => [
-		...media.headers(
-			resolution,
-			search,
-			Record.get(response, "headers"),
-			childPointer(pointer, "headers"),
-			"RSP-09/invalid-header-name"
-		),
-		...media.content(
-			resolution,
-			search,
-			Record.get(response, "content"),
-			childPointer(pointer, "content")
-		)
-	])
+const responseFindings: Walk = (resolution, search, node, pointer) =>
+	isOwnObject(node)
+		? [
+				...inMember(resolution, search, node, "headers", pointer, responseHeaders),
+				...inMember(resolution, search, node, "content", pointer, media.content)
+			]
+		: []
 
 /**
  * The 3.1 and 3.2 schemas refuse a Responses Object of `x-` keys alone; the 3.0 schema counts an
  * `x-` key toward its one required member (D-OC3).
  */
-const extensionsOnly = (resolution: Resolution, responses: Option.Option<Json>): boolean => {
-	const keys = responses.pipe(
-		entriesOf,
-		Arr.map(([code]) => code)
-	)
+const extensionsOnly = (resolution: Resolution, responses: Json): boolean => {
+	const keys = Arr.map(entriesOf(responses), ([code]) => code)
 
 	return (
 		resolution.line === "3.0" &&
@@ -765,12 +720,7 @@ const extensionsOnly = (resolution: Resolution, responses: Option.Option<Json>):
 	)
 }
 
-const responsesFindings = (
-	resolution: Resolution,
-	search: Search,
-	responses: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] => [
+const responsesFindings: Walk = (resolution, search, responses, pointer) => [
 	...(extensionsOnly(resolution, responses) ? [at("RSS-04/no-response-code", pointer)] : []),
 	...Arr.flatMap(entriesOf(responses), ([code, response]) =>
 		Str.startsWith("x-")(code)
@@ -779,165 +729,112 @@ const responsesFindings = (
 					...(statusKey.test(code)
 						? []
 						: [at("RSS-10/invalid-status", childPointer(pointer, code))]),
-					...responseFindings(
-						resolution,
-						search,
-						Option.some(response),
-						childPointer(pointer, code)
-					)
+					...responseFindings(resolution, search, response, childPointer(pointer, code))
 				]
 	)
 ]
 
-const requestBodyFindings = (
-	resolution: Resolution,
-	search: Search,
-	node: Option.Option<Json>,
-	pointer: string
-): readonly Finding[] =>
-	whenSome(ownObject(node), (body) =>
-		media.content(resolution, search, Record.get(body, "content"), childPointer(pointer, "content"))
-	)
+const requestBodyFindings: Walk = (resolution, search, node, pointer) =>
+	isOwnObject(node) ? inMember(resolution, search, node, "content", pointer, media.content) : []
 
 /**
  * Path Item, Operation and Callback objects refer to each other through callbacks.
  */
 interface Items {
-	readonly callback: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
-	readonly operation: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
-	readonly pathItem: (
-		resolution: Resolution,
-		search: Search,
-		node: Option.Option<Json>,
-		pointer: string
-	) => readonly Finding[]
+	readonly callback: Walk
+	readonly operation: Walk
+	readonly pathItem: Walk
 }
 
 /**
- * An operation member of a path item: its pointer and its value, if any.
+ * An operation member a path item holds: its pointer and its value.
  */
 interface OperationMember {
-	readonly node: Option.Option<Json>
+	readonly node: Json
 	readonly pointer: string
 }
 
 const items: Items = {
 	callback: (resolution, search, node, pointer) =>
-		whenSome(ownObject(node), (callback) =>
-			Arr.flatMap(Record.toEntries(callback), ([key, item]) =>
-				Str.startsWith("x-")(key)
-					? []
-					: items.pathItem(resolution, search, Option.some(item), childPointer(pointer, key))
-			)
-		),
+		isOwnObject(node)
+			? Arr.flatMap(Record.toEntries(node), ([key, item]) =>
+					Str.startsWith("x-")(key)
+						? []
+						: items.pathItem(resolution, search, item, childPointer(pointer, key))
+				)
+			: [],
 	operation: (resolution, search, node, pointer) =>
-		whenSome(Option.filter(node, isObject), (operation) => [
-			...parameterListFindings(
-				resolution,
-				search,
-				Record.get(operation, "parameters"),
-				childPointer(pointer, "parameters")
-			),
-			...requestBodyFindings(
-				resolution,
-				search,
-				Record.get(operation, "requestBody"),
-				childPointer(pointer, "requestBody")
-			),
-			...responsesFindings(
-				resolution,
-				search,
-				Record.get(operation, "responses"),
-				childPointer(pointer, "responses")
-			),
-			...Arr.flatMap(entriesOf(Record.get(operation, "callbacks")), ([name, callback]) =>
-				items.callback(
-					resolution,
-					search,
-					Option.some(callback),
-					childPointer(childPointer(pointer, "callbacks"), name)
-				)
-			)
-		]),
-	pathItem: (resolution, search, node, pointer) =>
-		whenSome(ownObject(node), (item) => {
-			const fixed = Arr.map(methodMembers(resolution.line), (method): OperationMember => ({
-				node: Record.get(item, method),
-				pointer: childPointer(pointer, method)
-			}))
-			const extra =
-				resolution.line === "3.2"
-					? Record.get(item, "additionalOperations").pipe(
-							entriesOf,
-							Arr.map(([name, operation]): OperationMember => ({
-								node: Option.some(operation),
-								pointer: childPointer(childPointer(pointer, "additionalOperations"), name)
-							}))
+		isObject(node)
+			? [
+					...inMember(resolution, search, node, "parameters", pointer, parameterListFindings),
+					...inMember(resolution, search, node, "requestBody", pointer, requestBodyFindings),
+					...inMember(resolution, search, node, "responses", pointer, responsesFindings),
+					...Arr.flatMap(entriesAt(node, "callbacks"), ([name, callback]) =>
+						items.callback(
+							resolution,
+							search,
+							callback,
+							childPointer(childPointer(pointer, "callbacks"), name)
 						)
-					: []
+					)
+				]
+			: [],
+	pathItem: (resolution, search, node, pointer) => {
+		if (!isOwnObject(node)) {
+			return []
+		}
 
-			return [
-				...parameterListFindings(
-					resolution,
-					search,
-					Record.get(item, "parameters"),
-					childPointer(pointer, "parameters")
-				),
-				...Arr.flatMap([...fixed, ...extra], (member) =>
-					items.operation(resolution, search, member.node, member.pointer)
-				)
-			]
-		})
-}
-
-const componentFindings = (resolution: Resolution, search: Search): readonly Finding[] =>
-	whenSome(Option.filter(rootMember(resolution, "components"), isObject), (components) => {
-		const each = (
-			section: string,
-			visit: (node: Option.Option<Json>, pointer: string) => readonly Finding[]
-		): readonly Finding[] =>
-			Arr.flatMap(entriesOf(Record.get(components, section)), ([name, node]) =>
-				visit(Option.some(node), childPointer(childPointer("/components", section), name))
+		const fixed = Arr.flatMap(methodMembers(resolution.line), (method) =>
+			Record.get(node, method).pipe(
+				Option.map((operation): OperationMember => ({
+					node: operation,
+					pointer: childPointer(pointer, method)
+				})),
+				Option.toArray
 			)
+		)
+		const extra =
+			resolution.line === "3.2"
+				? Arr.map(
+						entriesAt(node, "additionalOperations"),
+						([name, operation]): OperationMember => ({
+							node: operation,
+							pointer: childPointer(childPointer(pointer, "additionalOperations"), name)
+						})
+					)
+				: []
 
 		return [
-			...each("schemas", (node, pointer) => schemaFindings(resolution, search, node, pointer)),
-			...each("responses", (node, pointer) => responseFindings(resolution, search, node, pointer)),
-			...each("parameters", (node, pointer) =>
-				parameterFindings(resolution, search, node, pointer)
-			),
-			...each("requestBodies", (node, pointer) =>
-				requestBodyFindings(resolution, search, node, pointer)
-			),
-			...each("headers", (node, pointer) => [
-				...headerFieldFindings(resolution, node, pointer),
-				...media.header(resolution, search, node, pointer)
-			]),
-			...each("pathItems", (node, pointer) => items.pathItem(resolution, search, node, pointer)),
-			...each("callbacks", (node, pointer) => items.callback(resolution, search, node, pointer)),
-			...each("mediaTypes", (node, pointer) => media.mediaType(resolution, search, node, pointer))
+			...inMember(resolution, search, node, "parameters", pointer, parameterListFindings),
+			...Arr.flatMap([...fixed, ...extra], (member) =>
+				items.operation(resolution, search, member.node, member.pointer)
+			)
 		]
-	})
+	}
+}
+
+const componentFindings = (resolution: Resolution, search: Search): readonly Finding[] => {
+	const each = (section: string, walk: Walk): readonly Finding[] =>
+		Arr.flatMap(componentEntries(resolution, section), ([name, member]) =>
+			walk(resolution, search, member, childPointer(childPointer("/components", section), name))
+		)
+
+	return [
+		...each("schemas", schemaFindings),
+		...each("responses", responseFindings),
+		...each("parameters", parameterFindings),
+		...each("requestBodies", requestBodyFindings),
+		...each("headers", componentHeaderFindings),
+		...each("pathItems", items.pathItem),
+		...each("callbacks", items.callback),
+		...each("mediaTypes", media.mediaType)
+	]
+}
 
 const elementFindings = (resolution: Resolution, search: Search): readonly Finding[] => {
 	const under = (member: string): readonly Finding[] =>
-		Arr.flatMap(entriesOf(rootMember(resolution, member)), ([key, item]) =>
-			items.pathItem(
-				resolution,
-				search,
-				Option.some(item),
-				childPointer(childPointer("", member), key)
-			)
+		Arr.flatMap(entriesAt(resolution.value, member), ([key, item]) =>
+			items.pathItem(resolution, search, item, childPointer(childPointer("", member), key))
 		)
 
 	return [
@@ -961,13 +858,9 @@ const serverFindings = (
 	const names = url === undefined ? [] : expressionsOf(url)
 	const repeated = Arr.dedupe(names).length !== names.length
 	const defaultSeverity: CheckRule["severity"] = resolution.line === "3.0" ? "notice" : "refusal"
-	const variables = Arr.flatMap(entriesOf(Record.get(server, "variables")), ([name, variable]) => {
+	const variables = Arr.flatMap(entriesAt(server, "variables"), ([name, variable]) => {
 		const fallback = isObject(variable) ? stringMember(variable, "default") : undefined
-		const members = Option.some(variable).pipe(
-			Option.filter(isObject),
-			Option.flatMap((object) => Record.get(object, "enum")),
-			listOf
-		)
+		const members = listAt(variable, "enum")
 
 		return fallback !== undefined &&
 			Arr.isReadonlyArrayNonEmpty(members) &&
@@ -1001,18 +894,16 @@ interface ServerList {
 	readonly servers: readonly Json[]
 }
 
-const ownServers = (member: Option.Option<Member>): Option.Option<ServerList> =>
-	Option.flatMap(member, ({ owner, value }) =>
-		isArray(value) ? Option.some({ owner: formatPointer(owner), servers: value }) : Option.none()
-	)
+const ownServers = ({ owner, value }: Member): Option.Option<ServerList> =>
+	isArray(value) ? Option.some({ owner: formatPointer(owner), servers: value }) : Option.none()
 
 /**
  * Operation servers replace the path item's, which replace the root's (SRV-15).
  */
 const serversOf = (resolution: Resolution, operation: ItemOperation): ServerList =>
-	ownServers(ownMember(operation.node, operation.tokens, "servers")).pipe(
-		Option.orElse(() => ownServers(itemMember(operation.item, "servers"))),
-		Option.getOrElse(() => ({ owner: "", servers: listOf(rootMember(resolution, "servers")) }))
+	Option.flatMap(ownMember(operation.node, operation.tokens, "servers"), ownServers).pipe(
+		Option.orElse(() => Option.flatMap(itemMember(operation.item, "servers"), ownServers)),
+		Option.getOrElse(() => ({ owner: "", servers: listAt(resolution.value, "servers") }))
 	)
 
 /**
@@ -1103,9 +994,7 @@ const scopesFinding = (
 	const kind = stringMember(scheme, "type")
 	const takesScopes = kind === "oauth2" || kind === "openIdConnect"
 
-	return resolution.line === "3.0" &&
-		!takesScopes &&
-		Option.some(scopes).pipe(listOf, Arr.isReadonlyArrayNonEmpty)
+	return resolution.line === "3.0" && !takesScopes && Arr.isReadonlyArrayNonEmpty(listOf(scopes))
 		? [at("SEC-12/non-empty-scopes", pointer)]
 		: []
 }
@@ -1116,19 +1005,16 @@ const requirementFindings = (
 	pointer: string
 ): Requirement => {
 	const code = resolution.line === "3.2" ? "SEC-10/unresolved-scheme" : "SEC-09/unresolved-scheme"
-	const names = Option.some(alternative).pipe(
-		entriesOf,
-		Arr.map(([name, scopes]): Requirement => {
-			const place = childPointer(pointer, name)
-			return Option.match(schemeNode(resolution, name), {
-				onNone: () => ({ scopes: [], unresolved: [at(code, place)] }),
-				onSome: (scheme) => ({
-					scopes: scopesFinding(resolution, scheme, scopes, place),
-					unresolved: []
-				})
+	const names = Arr.map(entriesOf(alternative), ([name, scopes]): Requirement => {
+		const place = childPointer(pointer, name)
+		return Option.match(schemeNode(resolution, name), {
+			onNone: () => ({ scopes: [], unresolved: [at(code, place)] }),
+			onSome: (scheme) => ({
+				scopes: scopesFinding(resolution, scheme, scopes, place),
+				unresolved: []
 			})
 		})
-	)
+	})
 
 	return {
 		scopes: Arr.flatMap(names, (entry) => entry.scopes),
@@ -1174,13 +1060,16 @@ const securityOf = (node: JsonObject): Option.Option<readonly Json[]> =>
 	Option.filter(Record.get(node, "security"), isArray)
 
 const ownSecurity = (resolution: Resolution, operation: ItemOperation): readonly Finding[] =>
-	whenSome(securityOf(operation.node), (list) => {
-		const found = securityList(resolution, list, childPointer(operation.pointer, "security"))
+	Option.match(securityOf(operation.node), {
+		onNone: () => [],
+		onSome: (list) => {
+			const found = securityList(resolution, list, childPointer(operation.pointer, "security"))
 
-		return [
-			...(found.exhausted ? operationScoped(found.unresolved, operation) : found.unresolved),
-			...found.scopes
-		]
+			return [
+				...(found.exhausted ? operationScoped(found.unresolved, operation) : found.unresolved),
+				...found.scopes
+			]
+		}
 	})
 
 /**
@@ -1190,18 +1079,24 @@ const rootSecurity = (
 	resolution: Resolution,
 	operations: readonly ItemOperation[]
 ): readonly Finding[] =>
-	whenSome(Option.filter(rootMember(resolution, "security"), isArray), (list) => {
-		const found = securityList(resolution, list, "/security")
-		const inheriting = Arr.filter(operations, (operation) =>
-			Option.isNone(securityOf(operation.node))
-		)
-		const unresolved =
-			found.exhausted && Arr.isReadonlyArrayNonEmpty(inheriting)
-				? Arr.flatMap(inheriting, (operation) => operationScoped(found.unresolved, operation))
-				: found.unresolved
+	rootMember(resolution, "security").pipe(
+		Option.filter(isArray),
+		Option.match({
+			onNone: () => [],
+			onSome: (list) => {
+				const found = securityList(resolution, list, "/security")
+				const inheriting = Arr.filter(operations, (operation) =>
+					Option.isNone(securityOf(operation.node))
+				)
+				const unresolved =
+					found.exhausted && Arr.isReadonlyArrayNonEmpty(inheriting)
+						? Arr.flatMap(inheriting, (operation) => operationScoped(found.unresolved, operation))
+						: found.unresolved
 
-		return [...unresolved, ...found.scopes]
-	})
+				return [...unresolved, ...found.scopes]
+			}
+		})
+	)
 
 const securityFindings = (
 	resolution: Resolution,

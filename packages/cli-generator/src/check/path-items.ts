@@ -78,31 +78,48 @@ export const expressionsOf = (template: string): readonly string[] =>
  * The member `name` of the entry document's root object, `None` when it has none.
  */
 export const rootMember = (resolution: Resolution, name: string): Option.Option<Json> =>
-	isObject(resolution.value) ? Record.get(resolution.value, name) : Option.none()
+	memberOf(resolution.value, name)
 
 /**
- * The entries of a value that is an object, none for anything else or nothing.
+ * The entries of a value that is an object, none for anything else.
  */
-export const entriesOf = (value: Option.Option<Json>): readonly (readonly [string, Json])[] =>
-	value.pipe(Option.filter(isObject), Option.match({ onNone: () => [], onSome: Record.toEntries }))
+export const entriesOf = (value: Json): readonly (readonly [string, Json])[] =>
+	isObject(value) ? Record.toEntries(value) : []
 
 /**
- * The items of a value that is an array, none for anything else or nothing.
+ * The items of a value that is an array, none for anything else.
  */
-export const listOf = (value: Option.Option<Json>): readonly Json[] =>
-	value.pipe(
-		Option.filter(isArray),
-		Option.getOrElse((): readonly Json[] => [])
-	)
+export const listOf = (value: Json): readonly Json[] => (isArray(value) ? value : [])
 
 /**
- * The member `name` of a value that is an object, `None` for anything else or nothing.
+ * The member `name` of a value that is an object, `None` for anything else or an object without it.
  */
-export const memberOf = (value: Option.Option<Json>, name: string): Option.Option<Json> =>
-	value.pipe(
-		Option.filter(isObject),
-		Option.flatMap((object) => Record.get(object, name))
-	)
+const memberOf = (value: Json, name: string): Option.Option<Json> =>
+	isObject(value) ? Record.get(value, name) : Option.none()
+
+/**
+ * The entries of the member `name` of `value`, none when it holds no object there.
+ */
+export const entriesAt = (value: Json, name: string): readonly (readonly [string, Json])[] =>
+	Option.match(memberOf(value, name), { onNone: () => [], onSome: entriesOf })
+
+/**
+ * The items of the member `name` of `value`, none when it holds no array there.
+ */
+export const listAt = (value: Json, name: string): readonly Json[] =>
+	Option.match(memberOf(value, name), { onNone: () => [], onSome: listOf })
+
+/**
+ * The entries of `/components/<section>` of the entry document, none where it holds no object there.
+ */
+export const componentEntries = (
+	resolution: Resolution,
+	section: string
+): readonly (readonly [string, Json])[] =>
+	Option.match(rootMember(resolution, "components"), {
+		onNone: () => [],
+		onSome: (components) => entriesAt(components, section)
+	})
 
 /**
  * Construct the canonical key of `pointer` in the entry document.
@@ -199,7 +216,7 @@ const pathItemAt = (resolution: Resolution, key: string, value: Json): Option.Op
  * Return the entry document's path items in `paths` order.
  */
 export const pathItems = (resolution: Resolution): readonly PathItem[] =>
-	Arr.flatMap(entriesOf(rootMember(resolution, "paths")), ([key, value]) =>
+	Arr.flatMap(entriesAt(resolution.value, "paths"), ([key, value]) =>
 		Option.toArray(pathItemAt(resolution, key, value))
 	)
 
@@ -226,15 +243,12 @@ export const operationsOf = (resolution: Resolution, item: PathItem): readonly I
 			? Option.match(member("additionalOperations"), {
 					onNone: () => [],
 					onSome: (held) =>
-						Option.some(held.value).pipe(
-							entriesOf,
-							Arr.map(([name, value]) => ({
-								additional: true,
-								method: name,
-								tokens: [...held.owner, "additionalOperations", name],
-								value
-							}))
-						)
+						Arr.map(entriesOf(held.value), ([name, value]) => ({
+							additional: true,
+							method: name,
+							tokens: [...held.owner, "additionalOperations", name],
+							value
+						}))
 				})
 			: []
 

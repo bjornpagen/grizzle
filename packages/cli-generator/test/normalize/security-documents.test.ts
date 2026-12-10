@@ -68,14 +68,13 @@ export const securityDocuments = property.exhaust(finite(schemeSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original:
-				'...Arr.flatMap(operations, (operation) => namesOf(Record.get(operation.node, "security"))),',
+			original: "...Arr.flatMap(operations, (operation) => namesOf(operation.node)),",
 			replacement: "",
 			why: "An operation's requirement names are never read, so a scheme of another document only it names is not modelled; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original: '...namesOf(rootMember(resolution, "security")),',
+			original: "...namesOf(resolution.value),",
 			replacement: "",
 			why: "The root's requirement names are never read, so a scheme of another document only it names is not modelled; the property fails."
 		},
