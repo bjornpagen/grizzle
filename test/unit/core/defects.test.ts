@@ -76,6 +76,14 @@ export const aCompileReportsEveryDefectOfItsItemsAsOneDieEachAtItsPlaces = prope
 		kept: [],
 		kills: [
 			{
+				file: "packages/text/src/base/nonempty.ts",
+				original:
+					"export const isNonEmpty = <A>(xs: ReadonlyArray<A>): xs is NonEmptyReadonlyArray<A> => xs.length > 0",
+				replacement:
+					"export const isNonEmpty = <A>(xs: ReadonlyArray<A>): xs is NonEmptyReadonlyArray<A> => xs.length > 1",
+				why: "Census mutant 6d7f81bf34 (base/nonempty.ts isNonEmpty, `<=`: an empty list read as nonempty, which leaves every property that settles a defect log at load unloaded), restated as a one-item list read as empty: a compile that met one defect settles as if it met none (base/invariant.ts DefectLog settle) and answers, where it dies of its one defect."
+			},
+			{
 				file: "packages/text/src/base/invariant.ts",
 				original: "\t\t\t\t\tthis.#met.push(placed)\n",
 				replacement: "\t\t\t\t\tvoid placed\n",

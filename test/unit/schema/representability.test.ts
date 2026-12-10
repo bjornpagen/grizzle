@@ -198,16 +198,7 @@ export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8By
 			name: "the pattern's longest match in UTF-8 bytes, computed from the pattern as drawn"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/base/nonempty.ts",
-				original:
-					"export const isNonEmpty = <A>(xs: ReadonlyArray<A>): xs is NonEmptyReadonlyArray<A> => xs.length > 0",
-				replacement:
-					"export const isNonEmpty = <A>(xs: ReadonlyArray<A>): xs is NonEmptyReadonlyArray<A> => xs.length <= 0",
-				why: "Operator mutant 6d7f81bf34 at packages/text/src/base/nonempty.ts:4 in isNonEmpty: `>` becomes `<=`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
 
 /** Length bounds reads a charLength bound, four bytes a code point, and an octetLength bound, exact bytes, from a domain predicate. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
@@ -293,14 +284,7 @@ export const lengthBoundsReadsACharLengthBoundFourBytesACodePointAndAnOctetLengt
 				name: "charLength at four bytes a code point, octetLength exact"
 			},
 			kept: [],
-			kills: [
-				{
-					file: "packages/text/src/regex/are.ts",
-					original: "\t\t\tout.push([lo, hi])",
-					replacement: "\t\t\tout.push([hi])",
-					why: "Operator mutant 9acfeb612b at packages/text/src/regex/are.ts:21 in printableIntervals: `[lo, ` becomes `[`; the property fails (the census, lane TESTPOLICY2)."
-				}
-			]
+			kills: []
 		}
 	)
 
@@ -728,15 +712,7 @@ export const giSTEntriesForRangeKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTw
 				since: "2026-10-29"
 			}
 		],
-		kills: [
-			{
-				file: "packages/text/src/regex/nfa.ts",
-				original:
-					'\t\t\t\tthis.edge(from, op("enter"), noCounts, (t, counts) => ({ kind: "eps", to: t, counts }))\n',
-				replacement: "",
-				why: "Census mutant a7546f2f39 (packages/text/src/regex/nfa.ts, a repetition's copies never built, so no path crossed one), restated on the counting automaton: no edge enters a repetition, so no path crosses one; the property fails (the census, lane TESTPOLICY2; restated by lane TEXTSPEC)."
-			}
-		]
+		kills: []
 	})
 
 /** A vector field is a key field like any other: every vector has one form, so its equality is identity admits a key holding a vector where its B-tree entry fits, and refuses one beside a range, which btree_gist cannot index. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
@@ -817,14 +793,7 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 			name: "the B-tree entry of a vector key, restated, and btree_gist's refusal of a vector beside a range"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/charset.ts",
-				original: "\t\t\thi = mid - 1",
-				replacement: "\t\t\thi = mid - 0",
-				why: "Operator mutant cd0910928b at packages/text/src/regex/charset.ts:108 in has: `1` becomes `0`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
 
 /**

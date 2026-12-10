@@ -128,6 +128,13 @@ export const aCountedRepetitionCostsTheAutomatonNoStateForItsCountsAndAMatcherNo
 			kept: [],
 			kills: [
 				{
+					file: "packages/text/src/regex/nfa.ts",
+					original:
+						'\t\t\t\tthis.edge(from, op("enter"), noCounts, (t, counts) => ({ kind: "eps", to: t, counts }))\n',
+					replacement: "",
+					why: "Census mutant a7546f2f39 (packages/text/src/regex/nfa.ts, a repetition's copies never built, so no path crossed one), restated on the counting automaton: no edge enters a repetition, so no path crosses one; the property fails (the census, lane TESTPOLICY2; restated by lane TEXTSPEC)."
+				},
+				{
 					file: "packages/text/src/regex/match.ts",
 					original: "\treturn copies <= regexSpaceStates ? copies : nfa.edges.length\n",
 					replacement: "\treturn copies\n",

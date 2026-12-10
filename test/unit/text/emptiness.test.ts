@@ -122,6 +122,13 @@ export const aPatternNoTextMatchesIsNeverInTheIRRefusedByAnalyzeTextAndMatchedBy
 			kept: [],
 			kills: [
 				{
+					file: "packages/text/src/regex/subset.ts",
+					original:
+						'subset.kind === "done" ||\n\t\t\tthis.#configs\n\t\t\t\t.closure(subset.configs, { atStart: subset.initial, atEnd: true })\n\t\t\t\t.some((c) => this.#configs.state(c) === this.nfa.accept)',
+					replacement: 'subset.kind === "done"',
+					why: "Census mutant 5e0a3b3402 (packages/text/src/regex/subset.ts, SearchSubsets acceptsAtEnd), restated on the counting automaton's configurations: a text accepts only once a match was found before its end, never at its end; the property fails (the census, lane TESTPOLICY2; restated by lane TEXTSPEC)."
+				},
+				{
 					file: "packages/engine/src/ir/pattern.ts",
 					original: "\tResult.map(admitIr(spelling, matchFlags), (ir) =>\n",
 					replacement:

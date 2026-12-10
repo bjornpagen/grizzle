@@ -383,15 +383,7 @@ export const typmodValidationAdmitsAPositiveRangeWidthOfTheEndpointsBaseTypeAndR
 		},
 		budget: { floor: 250, steered: 0 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/subset.ts",
-				original:
-					'subset.kind === "done" ||\n\t\t\tthis.#configs\n\t\t\t\t.closure(subset.configs, { atStart: subset.initial, atEnd: true })\n\t\t\t\t.some((c) => this.#configs.state(c) === this.nfa.accept)',
-				replacement: 'subset.kind === "done"',
-				why: "Census mutant 5e0a3b3402 (packages/text/src/regex/subset.ts, SearchSubsets acceptsAtEnd), restated on the counting automaton's configurations: a text accepts only once a match was found before its end, never at its end; the property fails (the census, lane TESTPOLICY2; restated by lane TEXTSPEC)."
-			}
-		]
+		kills: []
 	})
 
 /**
@@ -434,14 +426,7 @@ export const rangeEndpointEligibilityAdmitsIntegerBigintAndDomainsOverThemAsInt4
 		},
 		budget: { floor: 250, steered: 0 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/ir.ts",
-				original: "!table.has(node)",
-				replacement: "table.has(node)",
-				why: "Operator mutant a7c2d982a7 at packages/text/src/regex/ir.ts:304 in folded: `!table.has(node)` becomes `table.has(node)`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
 
 /**

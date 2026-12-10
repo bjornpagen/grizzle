@@ -95,6 +95,12 @@ export const printSourcesTextOfANodeParsesBackAsItsLanguageTheEmptyLanguagesIncl
 		kept: [],
 		kills: [
 			{
+				file: "packages/text/src/regex/ir.ts",
+				original: "flat.push(item)",
+				replacement: "{}",
+				why: "Operator mutant 0ff7887c3d at packages/text/src/regex/ir.ts:238 in push: `flat.push(item)` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
+			},
+			{
 				file: "packages/text/src/regex/print.ts",
 				original:
 					'\tnode.kind === "never" ? emptyLanguageSource : printIn(sourceDialect(setOf), node)',

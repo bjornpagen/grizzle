@@ -172,6 +172,12 @@ export const theCharSetAlgebrasWalksGiveCanonicalSetsHoldingExactlyTheCodePoints
 		kills: [
 			{
 				file: "packages/text/src/regex/charset.ts",
+				original: "\t\t\thi = mid - 1",
+				replacement: "\t\t\thi = mid - 2",
+				why: "Census mutant cd0910928b (regex/charset.ts has, `hi = mid - 0`, a search that never ends once the code point lies below an interval, so its trial hangs and is never judged), restated as the search stepping past the interval below: a code point in an interval just before the one the search tried is read as outside the set."
+			},
+			{
+				file: "packages/text/src/regex/charset.ts",
 				original: "\t\tconst hi = Math.min(ahi, bhi)",
 				replacement: "\t\tconst hi = Math.max(ahi, bhi)",
 				why: "the intersection keeps the longer of two overlapping intervals: a code point in one set alone is in it."
