@@ -44,6 +44,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ADAPTED** (S-MODEL, small, P4). The positional pairing in claimedRows (analysis/schema.ts:335-370) cannot truncate: owner.fields is the unit heading (schema/scope.ts:33-39) and member and declared fields share its arity. Still pair by field name so the invariant is structural; the scope-by-holdings scan cost is negligible. At `packages/engine/src/analysis/schema.ts:335`.
 
+> **Status:** fixed ef145f5b — the owner's head is its unit's heading by name: UnitOwner's `fields` copy is deleted, claimedRows pairs each member's and stored relation's key field with the unit heading field of its position and the owner head field of that name (unitPairs), another arity a defect rather than a dropped or thrown field, and claimsFilter binds each key field to the owner head field it names (`owner`), no positional zip. The holdings scan stays (negligible, per the verdict). Generated SQL byte-identical (own config; qti-pie pantry and ledger).
+
 2. **Split `CheckedSchema` / `CheckedWorld` into `RealitySchema` and `RoleSchema` (make role-over-role and level-within-role unrepresentable; delete `noClaimed`)**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `CheckedWorld`, `RealityWorld`, `RoleWorld`, `RealityReading`, `SchemaRelation`, `noClaimed`.
      - `RoleWorld.base` and `RealityReading`'s `within.installation` are both typed as the conflated `CheckedSchema`, even though `RoleEntry`'s `whole` arm holds `relation: BaseRelation` (excluding `WorldRelation`), `claimedRows` reads `base.holdings`, and `ordinaryOf` reads `base.relations`—all of which prove a role's base and an installation are strictly reality schemas, never roles.
@@ -68,6 +70,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **What this deletes and prevents:** Deletes `CheckedWorld`, `RealityWorld`, `SchemaRelation`, `noClaimed`, and every `world.kind === "role" ? ... : ...` branch on `CheckedSchema`. Makes constructing a role over a role, reading a reality level within a role, accessing holdings/closed tables on a role, reading `claims`/`writes` on reality, and encountering `WorldRelation` in reality code compile-time errors.
 
 > **Verdict: ADAPTED** (S-MODEL, small, P4). CheckedSchema is already generic over its world (analysis/schema.ts:635), so a class split is unnecessary. Type RoleWorld.base (schema.ts:288-293) and RealityReading.installation (schema.ts:317-319) as CheckedSchema<RealityWorld> to rule out role over role and level within role, move claims onto RoleWorld and delete noClaimed (schema.ts:378, 1003, 1070). At `packages/engine/src/analysis/schema.ts:288`.
+
+> **Status:** fixed ef145f5b — RoleWorld `base` and RealityReading `installation` are CheckedSchema<RealityWorld>, so a role over a role and a level within a role do not type-check; roleOver takes a reality receiver; RoleWorld holds `claims`, and noClaimed, claimsMembership and #claimed are deleted (write/frontend/compile.ts claimsOf reads the role's world). Generated SQL byte-identical.
 
 3. **Delete `ordinaryOf` and stop turning trusted `OwnedRole` invariant failures into user `MalformedDescription` refusals (fixes wrong error message in `claimsMemberships`)**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `ordinaryOf`, `checkedEntryOf`, `claimsMemberships`, `roleWrites`.
