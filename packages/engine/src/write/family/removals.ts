@@ -138,7 +138,7 @@ import {
 	keysetAmong,
 	keysetOf,
 	type MergedCell,
-	type MergedReplaced,
+	type MergedReplacing,
 	type MergedSource,
 	mergedSources,
 	one,
@@ -617,15 +617,21 @@ const memberWrites = (
 				...node,
 				prep: mergedPrep(w, ctes, {
 					relation: node.relation,
-					read,
-					own: read === undefined ? [] : drawn.redrawn.filter((x) => x.member === read.member),
+					edited:
+						read === undefined
+							? { kind: "unedited" }
+							: {
+									kind: "edited",
+									read,
+									own: drawn.redrawn.filter((x) => x.member === read.member)
+								},
 					seams: [...(drawn.seams.get(name) ?? []), ...(merged.other.seams.get(name) ?? [])],
 					recounted: drawn.redrawn.filter(
 						(x) => x.family.owner.name === name && x.family.owner.mutable && !isTree(x.family)
 					),
 					lasts: merged.other.lasts.get(name) ?? [],
 					redraws: merged.other.redraws.get(name) ?? [],
-					put: merged.other.puts.get(name)
+					put: merged.other.puts.get(name) ?? { kind: "none" }
 				})
 			}
 		})
@@ -646,9 +652,9 @@ const memberWrites = (
 		 * relation's name: read again only where more copies reach it after. */
 		const rows = new Map<
 			string,
-			{ readonly copies: number; readonly rows: MergedRows | undefined }
+			{ readonly copies: number; readonly rows: MergedRows | { readonly kind: "noRow" } }
 		>()
-		const rowsOf = (node: (typeof nodes)[number]): MergedRows | undefined => {
+		const rowsOf = (node: (typeof nodes)[number]): MergedRows | { readonly kind: "noRow" } => {
 			const into = copies.get(node.relation.name) ?? []
 			const known = rows.get(node.relation.name)
 			if (known?.copies === into.length) {
@@ -668,7 +674,7 @@ const memberWrites = (
 			left.set(node.relation.name, fired)
 			/** None where its write reaches no row yet, which changes no owner its copies read. */
 			const read = rowsOf(node)
-			if (read === undefined) {
+			if (read.kind === "noRow") {
 				continue
 			}
 			const leaves = mergedLeft(w, ctes, node.relation, fired, read)
@@ -683,7 +689,7 @@ const memberWrites = (
 		}
 		for (const node of nodes) {
 			const read = rowsOf(node)
-			if (read !== undefined) {
+			if (read.kind === "rows") {
 				appendAll(returnings, mergedWrite(w, ctes, node.prep, read, barrier))
 			}
 		}
@@ -1043,7 +1049,7 @@ const refilled = (
 		sources,
 		edit.removed.map((r) => keyedSource(w, relation, r, new Map())),
 		[...cells.values()],
-		undefined
+		{ kind: "none" }
 	)
 	const out = shapedCte(
 		w,
@@ -2089,13 +2095,17 @@ const barrierOf = (w: WriteContext, ctes: Array<Cte>, deletions: ReadonlyArray<s
 
 /**
  * A member relation's written rows (`writtenOf`): every redrawn member and every put-updated one, each key once, at each
- * column's final value, a CTE; and, where the statement re-places some of them (`Replacing`), the CTE's column of
- * whether it re-places the row.
+ * column's final value, a CTE: updated in place, or, where the statement re-places some of them (`Replacing`), with
+ * the CTE's column of whether it re-places the row and the layout the re-insert writes it at.
  */
-interface WrittenRows {
-	readonly written: Shaped
-	readonly replaced: string | undefined
-}
+type WrittenRows =
+	| { readonly kind: "inPlace"; readonly written: Shaped }
+	| {
+			readonly kind: "replacing"
+			readonly written: Shaped
+			readonly replaced: string
+			readonly layout: RowLayout
+	  }
 
 /**
  * The rows a member's edit writes, its own redraws `own` and its put-updated rows (`WrittenRows`): one GROUP BY of every
@@ -2191,7 +2201,9 @@ const writtenOf = (
 			)
 		)
 	)
-	return { written: written_, replaced }
+	return replaced === undefined
+		? { kind: "inPlace", written: written_ }
+		: { kind: "replacing", written: written_, replaced, layout: member.layout }
 }
 
 /**
@@ -2218,7 +2230,7 @@ const writesOf = (
 	const finalOf = (a: string, key: ColumnKey): Expr => col(a, columnAt(written_, key))
 	/** Whether the statement re-places the written row `a`, where it re-places some. */
 	const replacedAt = (a: string): Expr =>
-		col(a, defined(rows.replaced, "a written row's re-placing"))
+		col(a, rows.kind === "replacing" ? rows.replaced : defect("a written row's re-placing"))
 	const out: Array<FamilyReturning> = []
 	if (replacing.kind !== "none") {
 		const a = w.cx.supply.relation(internal("re-inserted row"))
@@ -2536,7 +2548,7 @@ const recountOf = (
 			)
 		)
 	)
-	const keyset = mergedSources(w, ctes, owner, sources, [], [...cells.values()], undefined)
+	const keyset = mergedSources(w, ctes, owner, sources, [], [...cells.values()], { kind: "none" })
 	return recountUpdate(w, ctes, owner, lasts, (o) => {
 		const b = w.cx.supply.relation(internal("recount after deletions"))
 		const k = w.cx.supply.relation(internal("recounted key"))
@@ -2606,8 +2618,22 @@ interface OtherWrites {
  * put's facts, keyed by the owner's primary key, and the payload's fields, which the write sets from them at the stored
  * row at each fact's key. */
 interface FoldedFacts {
+	readonly kind: "folded"
 	readonly facts: Shaped
 	readonly fields: NonEmptyReadonlyArray<LawField>
+}
+
+/** A relation's folded put (`FoldedFacts`) as its merged write reads it, or none where no put of it is folded into the statement. */
+type MergedPut = FoldedFacts | { readonly kind: "none" }
+
+/** The payload fields a merged write sets of its relation's folded put (`MergedPut`): the put's, none where none is. */
+const putFields = (put: MergedPut): ReadonlyArray<LawField> => {
+	switch (put.kind) {
+		case "folded":
+			return put.fields
+		case "none":
+			return []
+	}
 }
 
 /**
@@ -2889,13 +2915,14 @@ const redrawArm = (w: WriteContext, relation: RelationInfo, r: WholeRedraw): Key
  */
 interface MergedSources {
 	readonly relation: RelationInfo
-	readonly read: Read | undefined
-	readonly own: ReadonlyArray<Redrawn>
+	readonly edited:
+		| { readonly kind: "edited"; readonly read: Read; readonly own: ReadonlyArray<Redrawn> }
+		| { readonly kind: "unedited" }
 	readonly seams: ReadonlyArray<Seam>
 	readonly recounted: ReadonlyArray<Redrawn>
 	readonly lasts: ReadonlyArray<Last>
 	readonly redraws: ReadonlyArray<WholeRedraw>
-	readonly put: FoldedFacts | undefined
+	readonly put: MergedPut
 }
 
 /** A column a merged write sets: its installed name and its type. */
@@ -2914,25 +2941,25 @@ interface MergedColumn {
 interface MergedPrep {
 	readonly relation: RelationInfo
 	readonly settable: ReadonlyArray<RowColumn>
-	readonly own: WrittenRows | undefined
-	readonly reinserted: RowLayout | undefined
+	readonly own: WrittenRows | { readonly kind: "none" }
 	readonly seams: ReadonlyArray<SeamRows>
 	readonly lasts: ReadonlyArray<Last>
 	readonly redraws: ReadonlyArray<WholeRedraw>
-	readonly put: FoldedFacts | undefined
+	readonly put: MergedPut
 }
 
 /** The parts of a relation's merged write its statement builds once (`MergedPrep`), each a CTE pushed onto `ctes`. */
 const mergedPrep = (w: WriteContext, ctes: Array<Cte>, x: MergedSources): MergedPrep => {
 	const relation = x.relation
 	const name = relation.name
-	const read = x.read
-	const replacing: Replacing = read === undefined ? { kind: "none" } : replacingOf(read, x.own)
-	const settable = read === undefined ? [] : ownSettable(read.member)
+	const edited = x.edited
+	const replacing: Replacing =
+		edited.kind === "unedited" ? { kind: "none" } : replacingOf(edited.read, edited.own)
+	const settable = edited.kind === "unedited" ? [] : ownSettable(edited.read.member)
 	const own =
-		read !== undefined && (isNonEmpty(settable) || replacing.kind !== "none")
-			? writtenOf(w, ctes, read, x.own, replacing)
-			: undefined
+		edited.kind === "edited" && (isNonEmpty(settable) || replacing.kind !== "none")
+			? writtenOf(w, ctes, edited.read, edited.own, replacing)
+			: ({ kind: "none" } as const)
 	/** Each family's seams whose successor changes, a CTE each at the member's key and successor. */
 	const seams = isNonEmpty(x.seams)
 		? seamParts(w, x.seams).map((p) => seamRows(w, ctes, relation, p))
@@ -2948,7 +2975,6 @@ const mergedPrep = (w: WriteContext, ctes: Array<Cte>, x: MergedSources): Merged
 		relation,
 		settable,
 		own,
-		reinserted: read !== undefined && replacing.kind !== "none" ? read.member.layout : undefined,
 		seams,
 		lasts,
 		redraws: x.redraws,
@@ -2964,13 +2990,22 @@ const mergedPrep = (w: WriteContext, ctes: Array<Cte>, x: MergedSources): Merged
  * where the write sets a folded put's payload, whether the write updates it (`updates`).
  */
 interface MergedRows {
+	readonly kind: "rows"
 	readonly rows: Shaped
 	readonly set: ReadonlyMap<ColumnKey, MergedColumn>
-	readonly replaced: string | undefined
-	readonly factsChange: string | undefined
-	readonly countChange: string | undefined
-	readonly updates: string | undefined
+	readonly replaced: RowFlag
+	readonly factsChange: RowFlag
+	readonly countChange: RowFlag
+	readonly updates: RowFlag
 }
+
+/** A flag of a merged write's rows (`MergedRows`): its column, where the write reads it, or none. */
+type RowFlag =
+	| { readonly kind: "flagged"; readonly column: string }
+	| { readonly kind: "unflagged" }
+
+/** A flag the write does not read (`RowFlag`). */
+const unflagged: RowFlag = { kind: "unflagged" }
 
 /**
  * The rows of a relation the parts of its merged write (`MergedPrep`) and the copies into it `copies` reach, as the write
@@ -2987,12 +3022,12 @@ const mergedRows = (
 	ctes: Array<Cte>,
 	prep: MergedPrep,
 	copies: ReadonlyArray<CopyInto>
-): MergedRows | undefined => {
-	const { relation, settable, own, reinserted, seams, lasts, put } = prep
+): MergedRows | { readonly kind: "noRow" } => {
+	const { relation, settable, own, seams, lasts, put } = prep
 	const name = relation.name
 	const pkKeys = mapNonEmpty(relation.primary.fields, (f) => fieldColumnKey(f))
 	const ownSources =
-		own === undefined ? [] : [keyedSource(w, relation, own.written, own.written.columns)]
+		own.kind === "none" ? [] : [keyedSource(w, relation, own.written, own.written.columns)]
 	const seamSources = seams.map((s) => seamSource(w, relation, s))
 	const lastSources = lasts.map((l) => lastSource(w, relation, l))
 	const copySources = copies.map((c) => copySource(w, relation, c))
@@ -3006,7 +3041,7 @@ const mergedRows = (
 	const redrawSources = redraws.map((r) => r.source)
 	/** The folded put's facts at the stored rows at their keys, drawing its payload (`FoldedFacts`). */
 	const putSources =
-		put === undefined
+		put.kind === "none"
 			? []
 			: [
 					keyedSource(
@@ -3029,7 +3064,7 @@ const mergedRows = (
 		...putSources
 	]
 	if (!isNonEmpty(sources)) {
-		return undefined
+		return { kind: "noRow" }
 	}
 	/** The columns the write may set, each once, by key. */
 	const set = new Map<ColumnKey, MergedColumn>()
@@ -3065,7 +3100,7 @@ const mergedRows = (
 			setAt(c.key, installed(w, name, c.column), c.type)
 		}
 	}
-	for (const f of put?.fields ?? []) {
+	for (const f of putFields(put)) {
 		setAt(fieldColumnKey(f), w.names.column(name, f.name), f.type)
 	}
 	if (pkKeys.some((key) => set.has(key))) {
@@ -3127,7 +3162,7 @@ const mergedRows = (
 	const storedAt = (field: LawField): Expr => col(t, w.names.column(name, field.name))
 	const keys: Array<ColumnKey> = []
 	for (const key of [
-		...(reinserted === undefined ? pkKeys : layoutKeys(reinserted)),
+		...(own.kind === "replacing" ? layoutKeys(own.layout) : pkKeys),
 		...set.keys()
 	]) {
 		if (!keys.includes(key)) {
@@ -3136,7 +3171,7 @@ const mergedRows = (
 	}
 	const rows = shapedCte(w, "merged row", keys)
 	const layoutAt = new Map(
-		(reinserted === undefined ? [] : layoutColumns(reinserted)).map((c) => [c.key, c] as const)
+		(own.kind === "replacing" ? layoutColumns(own.layout) : []).map((c) => [c.key, c] as const)
 	)
 	/**
 	 * A column's value in the merged row: a field of the key the stored row's own, which binds whatever the read of that
@@ -3156,17 +3191,18 @@ const mergedRows = (
 		return ownOf(key, installed(w, name, c.column), c.type)
 	}
 	/** Whether the row is one the statement re-places, false for every other. */
-	const replaced: MergedReplaced | undefined =
-		own?.replaced === undefined
-			? undefined
+	const replaced: MergedReplacing =
+		own.kind !== "replacing"
+			? { kind: "none" }
 			: {
+					kind: "replacing",
 					source: defined(ownSources[0], `the written rows of ${name}`),
 					held: own.replaced,
 					value: w.cx.supply.column(internal("merged source re-placed")),
 					column: w.cx.supply.column(internal("merged re-placed"))
 				}
 	const replacedFlag =
-		replaced === undefined
+		replaced.kind === "none"
 			? undefined
 			: {
 					alias: w.cx.supply.column(internal("merged re-placed row")),
@@ -3187,7 +3223,7 @@ const mergedRows = (
 			...redraws.flatMap((r) =>
 				r.columns.map((c) => changes(c, (column) => sourced(c.key, column, c.type, [r.source])))
 			),
-			...(put?.fields ?? []).map((field) => {
+			...putFields(put).map((field) => {
 				const column = w.names.column(name, field.name)
 				return not(
 					factFieldEq(
@@ -3224,7 +3260,7 @@ const mergedRows = (
 	/** Where the write sets a folded put's payload, whether it updates the row: a column it sets changes from the stored
 	 * row's, as its UPDATE tests; the guard of the put's targets reads it (`mergedWrite`). */
 	const updates =
-		put === undefined
+		put.kind === "none"
 			? undefined
 			: {
 					alias: w.cx.supply.column(internal("merged row updated")),
@@ -3274,12 +3310,16 @@ const mergedRows = (
 		)
 	)
 	return {
+		kind: "rows",
 		rows,
 		set,
-		replaced: replacedFlag?.alias,
-		factsChange: factsChange?.alias,
-		countChange: countChange?.alias,
-		updates: updates?.alias
+		replaced:
+			replacedFlag === undefined ? unflagged : { kind: "flagged", column: replacedFlag.alias },
+		factsChange:
+			factsChange === undefined ? unflagged : { kind: "flagged", column: factsChange.alias },
+		countChange:
+			countChange === undefined ? unflagged : { kind: "flagged", column: countChange.alias },
+		updates: updates === undefined ? unflagged : { kind: "flagged", column: updates.alias }
 	}
 }
 
@@ -3309,7 +3349,7 @@ const mergedLeft = (
 						{ name: merged.rows.name, at: r },
 						shapedHeld(relation, merged.rows)
 					),
-					...(merged.replaced === undefined ? [] : [not(col(r, merged.replaced))])
+					...(merged.replaced.kind === "unflagged" ? [] : [not(col(r, merged.replaced.column))])
 				]
 			})
 		}
@@ -3329,13 +3369,16 @@ const mergedWrite = (
 	merged: MergedRows,
 	barrier: string
 ): ReadonlyArray<FamilyReturning> => {
-	const { relation, reinserted, lasts, put } = prep
+	const { relation, own, lasts, put } = prep
 	const name = relation.name
 	const rows = merged.rows
 	const returnings: Array<FamilyReturning> = []
-	if (reinserted !== undefined) {
-		const flag = defined(merged.replaced, `the re-placed rows of ${name}`)
-		const columns = layoutColumns(reinserted)
+	if (own.kind === "replacing") {
+		const flag =
+			merged.replaced.kind === "flagged"
+				? merged.replaced.column
+				: defect(`the re-placed rows of ${name}`)
+		const columns = layoutColumns(own.layout)
 		const a = w.cx.supply.relation(internal("re-inserted row"))
 		const returned = keyFirst(relation).map((field) => ({
 			field,
@@ -3393,14 +3436,14 @@ const mergedWrite = (
 	const a2 = w.cx.supply.relation(internal("updated row"))
 	const update = w.cx.supply.relation(internal("family update"))
 	const parts = [
-		...(merged.factsChange === undefined
+		...(merged.factsChange.kind === "unflagged"
 			? []
-			: [{ flag: merged.factsChange, fields: keyFirst(relation), rows: "facts" as const }]),
-		...(merged.countChange === undefined
+			: [{ flag: merged.factsChange.column, fields: keyFirst(relation), rows: "facts" as const }]),
+		...(merged.countChange.kind === "unflagged"
 			? []
 			: [
 					{
-						flag: merged.countChange,
+						flag: merged.countChange.column,
 						fields: recountFields(
 							relation,
 							lasts.map((l) => l.family)
@@ -3519,7 +3562,7 @@ const mergedWrite = (
 					)
 				),
 				...keyedAmong(w, name, t2, rows.name, shapedHeld(relation, rows)),
-				...(merged.replaced === undefined ? [] : [not(col(a2, merged.replaced))]),
+				...(merged.replaced.kind === "unflagged" ? [] : [not(col(a2, merged.replaced.column))]),
 				or(
 					mapNonEmpty(setList, (s) =>
 						not(factFieldEq(s.type, col(t2, s.column), col(a2, columnAt(rows, s.key)), w.names))
@@ -3535,11 +3578,11 @@ const mergedWrite = (
 	)
 	const factsPart = parts.find((p) => p.rows === "facts")
 	const guarded =
-		put === undefined || merged.updates === undefined
+		put.kind === "none" || merged.updates.kind === "unflagged"
 			? undefined
 			: targetGuard(
 					put,
-					merged.updates,
+					merged.updates.column,
 					defined(factsPart, `the facts part of ${name}'s merged write, which sets a put's payload`)
 						.returned.returning
 				)

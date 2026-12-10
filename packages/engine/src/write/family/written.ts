@@ -643,7 +643,7 @@ export const seamUpdate = (
 					mapNonEmpty(sources, (s) => s.source),
 					[],
 					cells,
-					undefined
+					{ kind: "none" }
 				)
 				return {
 					name: keyset.name,

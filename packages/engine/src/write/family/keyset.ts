@@ -659,8 +659,13 @@ export interface MergedCell {
 }
 
 /** Whether a merged write re-places a row: the column of the source of the member's written rows (write/family/removals.ts
- * WrittenRows) that says it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
-export interface MergedReplaced {
+ * WrittenRows) that says it, and the columns the sources' rows and their CTE hold it under (`mergedSources`); or none,
+ * a write that re-places no row. */
+export type MergedReplacing = MergedReplaced | { readonly kind: "none" }
+
+/** A merged write's re-placing (`MergedReplacing`) where it re-places some rows. */
+interface MergedReplaced {
+	readonly kind: "replacing"
 	readonly source: MergedSource
 	readonly held: string
 	readonly value: string
@@ -717,7 +722,7 @@ export const mergedSources = (
 	sources: NonEmptyReadonlyArray<MergedSource>,
 	absent: ReadonlyArray<MergedSource>,
 	cells: ReadonlyArray<MergedCell>,
-	replaced: MergedReplaced | undefined
+	replaced: MergedReplacing
 ): Keyset => {
 	const name = w.cx.supply.relation(internal("merged sources"))
 	const columns = mapNonEmpty(relation.primary.fields, () =>
@@ -750,7 +755,7 @@ export const mergedSources = (
 						)
 					)
 				}),
-				...(replaced === undefined
+				...(replaced.kind === "none"
 					? []
 					: [
 							target(s === replaced.source ? col(s.arm.held.alias, replaced.held) : lit.bool(false))
@@ -774,7 +779,7 @@ export const mergedSources = (
 										firstByTag(w, col(d, c.value), col(d, tag), mapNonEmpty(c.by, tagOf), c.type)
 									)
 								),
-								...(replaced === undefined
+								...(replaced.kind === "none"
 									? []
 									: [target(call("bool_or", [col(d, replaced.value)]))])
 							],
@@ -793,7 +798,7 @@ export const mergedSources = (
 											...key,
 											tag,
 											...cells.map((c) => c.value),
-											...(replaced === undefined ? [] : [replaced.value])
+											...(replaced.kind === "none" ? [] : [replaced.value])
 										]
 									),
 									d,
@@ -811,7 +816,7 @@ export const mergedSources = (
 				[
 					...columns,
 					...cells.map((c) => c.column),
-					...(replaced === undefined ? [] : [replaced.column])
+					...(replaced.kind === "none" ? [] : [replaced.column])
 				]
 			)
 		)

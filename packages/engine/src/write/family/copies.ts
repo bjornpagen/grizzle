@@ -636,7 +636,7 @@ const sourcesHeld = (
 		mapNonEmpty(reaches, (r) => r.source),
 		[],
 		sets,
-		undefined
+		{ kind: "none" }
 	)
 	return {
 		name: keyset.name,

@@ -793,7 +793,10 @@ export const additionsSql = (
 						lasts: otherLasts,
 						redraws: otherRedraws,
 						puts: new Map(
-							folded.map(({ relation, facts, fields }) => [relation.name, { facts, fields }])
+							folded.map(({ relation, facts, fields }) => [
+								relation.name,
+								{ kind: "folded", facts, fields }
+							])
 						)
 					}
 				})
