@@ -390,21 +390,23 @@ const groupRows = (
 	recordRowsOf(group.record, sent, runOf(group.record, sent), group.group)
 
 /**
- * The Rows of the heading groups of `order` merged on it, each with its group, the first `limit` of them when it is a
- * number. Each group's Rows arrive in its order, its statement's ORDER BY (lower/conservative/deliver.ts groupOrder),
+ * The Rows of the heading groups of `order` merged on it, each with its group: every one, or the first `limit.rows`
+ * of them. Each group's Rows arrive in its order, its statement's ORDER BY (lower/conservative/deliver.ts groupOrder),
  * PostgreSQL's B-tree order of every column, so the merge compares only the heads of two groups, which differ by the
  * run's first keys.
  */
 const mergedOn = <G>(
 	order: GroupOrder<G>,
 	rowsOfGroup: (group: G) => ReadonlyArray<Row>,
-	limit: number | undefined
+	limit: { readonly kind: "every" } | { readonly kind: "first"; readonly rows: number }
 ): ReadonlyArray<Keyed<G>> => {
 	const compare = (a: Keyed<G>, b: Keyed<G>) => order.compare(a.key, b.key)
 	const ordered = order.groups.map(({ group, key }) =>
 		rowsOfGroup(group).map((row): Keyed<G> => ({ row, group, key: key(row.cells) }))
 	)
-	return mergeHeadingGroups(ordered, compare, limit).map((one) => one.row)
+	return mergeHeadingGroups(ordered, compare, limit.kind === "first" ? limit.rows : undefined).map(
+		(one) => one.row
+	)
 }
 
 /** Each kept Row emitted with its group, `emit` reading the HeadingGroup off a take's reordered group. */
@@ -460,11 +462,17 @@ const mergedRows = <T>(
 			return out
 		}
 		case "order":
-			return emitKeyed(mergedOn(merge.order, rowsOfGroup, undefined), emit)
+			return emitKeyed(mergedOn(merge.order, rowsOfGroup, { kind: "every" }), emit)
 		case "take":
-			return emitKeyed(mergedOn(merge.take, rowsOfGroup, boundOf(merge.bound, params)), emit)
+			return emitKeyed(
+				mergedOn(merge.take, rowsOfGroup, { kind: "first", rows: boundOf(merge.bound, params) }),
+				emit
+			)
 		case "takeThenOrder": {
-			const taken = mergedOn(merge.take, (r) => rowsOfGroup(r.group), boundOf(merge.bound, params))
+			const taken = mergedOn(merge.take, (r) => rowsOfGroup(r.group), {
+				kind: "first",
+				rows: boundOf(merge.bound, params)
+			})
 			const rekeyed = taken.map((one): Keyed<Reordered> => ({
 				row: one.row,
 				group: one.group,

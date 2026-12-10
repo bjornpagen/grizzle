@@ -73,15 +73,17 @@ export interface Unmatched {
 
 /**
  * The witness of a key of the stored relation `relation`, in the words its role states its facts in: the relation's
- * own, or `entry`'s, the query entry the role writes the relation through.
+ * own, or that of the query entry of `entries` the role writes the relation through.
  */
 const statedWitness = (
 	relation: StoredRelationName,
-	entry: EntryKey | undefined
-): ((values: Readonly<Record<string, KeyHost>>) => KeyWitness) =>
-	entry === undefined
+	entries: ReadonlyMap<string, EntryKey>
+): ((values: Readonly<Record<string, KeyHost>>) => KeyWitness) => {
+	const entry = entries.get(relation)
+	return entry === undefined
 		? (values) => keyWitness(relation, values)
 		: (values) => keyWitness(entry.entry, entryKey(entry, values))
+}
 
 /**
  * The witness decoding of an installation from its refusals as data `refusals` (see the header), the laws of the levels
@@ -103,7 +105,7 @@ export const servedWitness = (
 		relations: new Map(
 			Array.from(refusals.relations, ([name, heading]) => [
 				name,
-				{ heading, witness: statedWitness(name, refusals.entries.get(name)) }
+				{ heading, witness: statedWitness(name, refusals.entries) }
 			])
 		),
 		codes

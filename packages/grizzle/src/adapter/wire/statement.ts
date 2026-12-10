@@ -54,6 +54,11 @@ export const catalogRow = <Row>(
 export const outcomeRows = (outcomes: ReadonlyArray<BatchOutcome>, index: number): OutputRows =>
 	sentAnswer(outcomes, index).rows
 
-/** A Boolean cell of a catalog read as PostgreSQL's text output spells it, `true` or `false`; none for any other text. */
-export const booleanCell = (text: string | undefined): boolean | undefined =>
-	text === "true" ? true : text === "false" ? false : undefined
+/**
+ * The Boolean cell at `at` of a catalog read's row as PostgreSQL's text output spells it, `true` or `false`; none for
+ * any other text, or a row that holds no cell there.
+ */
+export const booleanCell = (cells: ReadonlyArray<string>, at: number): boolean | undefined => {
+	const text = cells[at]
+	return text === "true" ? true : text === "false" ? false : undefined
+}

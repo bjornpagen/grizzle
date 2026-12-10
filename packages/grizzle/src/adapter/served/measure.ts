@@ -88,9 +88,12 @@ type Counted = ReadonlyMap<string, CountedRelation>
 /** A relation's key in a Counted: its schema and its name, joined by a NUL, which no PostgreSQL name holds. */
 const countedKey = (schema: string, relation: string): string => `${schema}\u0000${relation}`
 
-/** The counters measuredCounters' one cell answers, or why it answered none. */
-const countedOf = (outcome: BatchOutcome | undefined): Result.Result<Counted, string> => {
-	const cell = outcome?.rows[0]?.[0]
+/** The counters measuredCounters' one cell answers, the outcome at `index` of a flight's `outcomes`, or why it answered none. */
+const countedOf = (
+	outcomes: ReadonlyArray<BatchOutcome>,
+	index: number
+): Result.Result<Counted, string> => {
+	const cell = outcomes[index]?.rows[0]?.[0]
 	if (cell === undefined) {
 		return Result.fail("a measure's read of its counters that answered no row")
 	}
@@ -254,7 +257,7 @@ const measured = Effect.fn("measured")(function* (
 	)
 	const read = (index: number) =>
 		Result.mapError(
-			countedOf(outcomes[index]),
+			countedOf(outcomes, index),
 			(what) =>
 				new ReadFailure({ reason: new UnreadableAnswer({ index, what, fate: "rolledBack" }) })
 		)

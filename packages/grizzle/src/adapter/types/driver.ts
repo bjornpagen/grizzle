@@ -123,7 +123,13 @@ export type PgWireMode =
  * (this._connectionTimeoutMillis > 0)`): a connection attempt waits for its server's own answer or failure, never a
  * number of grizzle's or its caller's (types/layer.ts DbConnection).
  */
-export type PgClientConfig = PgWireMode & {
+export type PgClientConfig = PgClientSettings | (PgClientSettings & { readonly options: string })
+
+/**
+ * A client's settings but its startup packet's `options`, which a config states only where it sends one: pg sends no
+ * `options` for a config without (pg 8.23 lib/client.js getStartupConf `if (params.options)`).
+ */
+export type PgClientSettings = PgWireMode & {
 	readonly host: string
 	readonly port: number
 	readonly database: string
@@ -131,7 +137,6 @@ export type PgClientConfig = PgWireMode & {
 	readonly password: () => Promise<string>
 	readonly client_encoding: string
 	readonly sslnegotiation: "postgres" | "direct"
-	readonly options?: string
 	readonly types: { readonly getTypeParser: () => (text: string) => string }
 	readonly connectionTimeoutMillis: 0
 	readonly ssl: ConnectionOptions | false
@@ -203,12 +208,12 @@ export interface PgPoolConfig {
 /**
  * pg's Pool as a closing pool hands it to its platform's hook (types/layer.ts ClosingPool `attach`): its idle timeout,
  * its server's reap window once a lease has read it (wire/pool.ts), and its `release` event, which pg emits at each release of a client with the error
- * it was released with, if any, and the client. Vercel's attachDatabasePool reads exactly these of a pg Pool, and wraps
+ * it was released with, if any, and the client (pg-pool 3.14.0 index.js `this.emit('release', err, client)`). Vercel's attachDatabasePool reads exactly these of a pg Pool, and wraps
  * the pool's `connect` to learn which request leased each client, which grizzle's leases then call through.
  */
 export interface AttachedPool {
 	readonly options: { readonly idleTimeoutMillis: number | null }
-	on(event: "release", listener: (error: unknown, client: object | undefined) => void): unknown
+	on(event: "release", listener: (error: unknown, client: object) => void): unknown
 }
 
 /**
@@ -228,13 +233,18 @@ export interface PgPool extends AttachedPool {
 	readonly totalCount: number
 	readonly idleCount: number
 	readonly waitingCount: number
-	connect(callback: (error: unknown, client: PgPoolClient | undefined) => void): void
+	/**
+	 * Asks for a client: pg answers the error alone where it made none (pg-pool 3.14.0 index.js `cb(err, undefined,
+	 * NOOP)`), else no error and the client.
+	 */
+	connect(callback: (...answer: PoolAnswer) => void): void
 	end(callback: () => void): void
-	on(
-		event: "error" | "release",
-		listener: (error: unknown, client: PgPoolClient | undefined) => void
-	): unknown
+	/** pg's events of a client: an idle client's error, and each release, each with the client it is of. */
+	on(event: "error" | "release", listener: (error: unknown, client: PgPoolClient) => void): unknown
 }
+
+/** What pg's Pool answers an ask for a client with (PgPool.connect): the error alone, or no error and the client. */
+export type PoolAnswer = readonly [error: unknown] | readonly [error: unknown, client: PgPoolClient]
 
 /**
  * pg's report of an ErrorResponse: the server's fields grizzle keeps (wire/failure.ts serverFailure), each a string

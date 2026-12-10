@@ -105,8 +105,8 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			},
 			{
 				file: "packages/grizzle/src/adapter/boundary/files.ts",
-				original: "\t\t\t\t? Effect.fail(new NotUtf8({ path }))\n",
-				replacement: '\t\t\t\t? Effect.sync(() => out.append("\\uFFFD"))\n',
+				original: "\t\t\tEffect.mapError(piece, () => new NotUtf8({ path }))\n",
+				replacement: '\t\t\tEffect.orElseSucceed(piece, () => "\\uFFFD")\n',
 				why: "A byte that is no UTF-8 is replaced, as a non-fatal decoder does, so a migration file holding one is read and nothing is refused."
 			},
 			{

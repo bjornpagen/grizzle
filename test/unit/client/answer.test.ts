@@ -236,8 +236,7 @@ export const aClientReadsAnAnswerAtItsBoundaryAndEveryLossIsACallErrorNeverADefe
 		kills: [
 			{
 				file: "packages/grizzle/src/client/call.ts",
-				original:
-					'\t\t\tresponse.status === 200 && isEventStream(response.headers["content-type"])',
+				original: "\t\t\tresponse.status === 200 && isEventStream(response.headers)",
 				replacement: "\t\t\tresponse.status === 200",
 				why: "Any 200 is read as an event stream, a proxy's page of another media type among them."
 			},

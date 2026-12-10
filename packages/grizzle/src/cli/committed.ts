@@ -355,19 +355,24 @@ export const committedChain = <F extends FileText>(
 	const judged = Arr.map(read, (f) => ({ ...f, judged: ownMeta(f.meta, owner) }))
 	/** The placed folders are in folder order, which is their timestamps' order, the timestamp leading the name. */
 	const placed = Arr.filter(judged, (f) => f.place.kind === "placed")
-	/** The walk from the placed folder at `at`, which the fingerprint `reached` must link: where it stops, and what it reached. */
+	/**
+	 * The walk from the placed folder at `at`, which the fingerprint `reached` must link: the place among the placed
+	 * folders where it stops, past the last where every one links, and what it reached.
+	 */
 	const walk = (
 		at: number,
 		reached: string
-	): { readonly stop: (typeof judged)[number] | undefined; readonly reached: string } => {
+	): { readonly stop: number; readonly reached: string } => {
 		const folder = placed[at]
 		const meta =
 			folder === undefined || Result.isFailure(folder.judged) ? undefined : folder.judged.success
 		return meta === undefined || metaSource(meta) !== reached
-			? { stop: folder, reached }
+			? { stop: at, reached }
 			: walk(at + 1, metaTarget(meta))
 	}
-	const { stop, reached } = walk(0, emptyFingerprint(schema.ident))
+	const walked = walk(0, emptyFingerprint(schema.ident))
+	const stop = placed[walked.stop]
+	const reached = walked.reached
 	return {
 		folders: Arr.map(judged, (f) => ({
 			name: f.name,

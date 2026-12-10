@@ -78,8 +78,12 @@ export const lockTableColumns: Arr.NonEmptyReadonlyArray<C.CatalogExpr> = Arr.ma
 		)
 )
 
-/** A setting's integer as pg_settings reports it, none for a text that is no non-negative integer: digits alone. */
-const count = (text: string | undefined): Option.Option<number> => {
+/**
+ * The integer of the setting at `at` of a row of pg_settings' cells, none for a cell that is not there or a text that
+ * is no non-negative integer: digits alone.
+ */
+const count = (cells: ReadonlyArray<string>, at: number): Option.Option<number> => {
+	const text = cells[at]
 	if (text === undefined || text.length === 0) {
 		return Option.none()
 	}
@@ -95,12 +99,12 @@ const count = (text: string | undefined): Option.Option<number> => {
 /** The six settings of a row read by lockTableColumns, from its first cell on; none where one is no integer. */
 export const lockTableOf = (cells: ReadonlyArray<string>): Option.Option<LockTableSettings> =>
 	Option.all({
-		maxLocksPerTransaction: count(cells[0]),
-		maxConnections: count(cells[1]),
-		autovacuumWorkerSlots: count(cells[2]),
-		maxWorkerProcesses: count(cells[3]),
-		maxWalSenders: count(cells[4]),
-		maxPreparedTransactions: count(cells[5])
+		maxLocksPerTransaction: count(cells, 0),
+		maxConnections: count(cells, 1),
+		autovacuumWorkerSlots: count(cells, 2),
+		maxWorkerProcesses: count(cells, 3),
+		maxWalSenders: count(cells, 4),
+		maxPreparedTransactions: count(cells, 5)
 	})
 
 /** The lock entries each slot of max_locks_per_transaction buys: MaxBackends plus max_prepared_transactions. */

@@ -635,8 +635,8 @@ const applyChange = (
 			drawnCall(change.entry, host, change.reads),
 			inputApplyError
 		)
-		const shared = drawn.shared
-		if (shared !== undefined) {
+		if (drawn.kind === "shared") {
+			const { shared } = drawn
 			return yield* lease.pipe(
 				Effect.flatMap((session) =>
 					runWriteShares(session, frame, change.entry, shared, change.reads)

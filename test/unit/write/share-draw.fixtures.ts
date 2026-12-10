@@ -265,7 +265,7 @@ export const drawnShares = (
 	if (Result.isFailure(read)) {
 		return assert.fail(`${shape}: a call of lawful facts reads: ${Formatter.format(read.failure)}`)
 	}
-	const drawnShares = read.success.shares ?? [read.success.whole]
+	const drawnShares = read.success.kind === "shared" ? read.success.shares : [read.success.whole]
 	/** Each key a share or one before it sent, by its relation and key fields. */
 	const sent = new Set<string>()
 	const unkept: Array<string> = []

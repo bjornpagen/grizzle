@@ -52,7 +52,7 @@ export const aFailedGrantOfTheDecodersReplicationRightCarriesItsFailure = proper
 					}
 				}
 				const error = yield* Effect.flip(
-					grantReplicationRight(session, "s", "decoder", "attribute")
+					grantReplicationRight(session, "s", { kind: "decoder", role: "decoder" }, "attribute")
 				)
 				const reason = error.reason
 				assert.ok(

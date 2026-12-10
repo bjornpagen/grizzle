@@ -194,29 +194,42 @@ const topLevel = (payload: unknown): Result.Result<ReadonlyMap<string, unknown>,
  */
 interface PayloadRead {
 	readonly top: ReadonlyMap<string, unknown>
-	readonly claims: Map<string, ReadonlyMap<string, unknown> | undefined>
+	readonly claims: Map<string, ClaimObject>
 }
 
+/** A claim object as the payload holds it: present, its own enumerable members, or absent, which is no fact. */
+type ClaimObject =
+	| { readonly kind: "present"; readonly members: ReadonlyMap<string, unknown> }
+	| { readonly kind: "absent" }
+
+const absentClaim: ClaimObject = { kind: "absent" }
+
+/** Where a token context reads its facts: the payload's top level, or the claim object of that name. */
+type ClaimAt = { readonly kind: "top" } | { readonly kind: "claim"; readonly claim: string }
+
+const topClaims: ClaimAt = { kind: "top" }
+
 /**
- * The members a context reads, from the payload as read (PayloadRead): its top level, or the claim object its `claim`
- * names, read once into its own enumerable members; undefined when the claim object is absent, which is no fact. A
- * claim object that is no object, a list among them, or whose reading throws, refuses the context.
+ * The members a context reads, from the payload as read (PayloadRead): its top level, or the claim object its `at`
+ * names, read once into its own enumerable members, or absent where the payload holds none. A claim object that is no
+ * object, a list among them, or whose reading throws, refuses the context.
  */
 const claimObject = (
-	context: { readonly name: string; readonly claim: string | undefined },
+	context: { readonly name: string; readonly at: ClaimAt },
 	payload: PayloadRead
-): Result.Result<ReadonlyMap<string, unknown> | undefined, ClaimRefused> => {
-	const claim = context.claim
-	if (claim === undefined) {
-		return Result.succeed(payload.top)
+): Result.Result<ClaimObject, ClaimRefused> => {
+	if (context.at.kind === "top") {
+		return Result.succeed({ kind: "present", members: payload.top })
 	}
-	if (payload.claims.has(claim)) {
-		return Result.succeed(payload.claims.get(claim))
+	const claim = context.at.claim
+	const known = payload.claims.get(claim)
+	if (known !== undefined) {
+		return Result.succeed(known)
 	}
 	const found = payload.top.get(claim)
 	if (found === undefined) {
-		payload.claims.set(claim, undefined)
-		return Result.succeed(undefined)
+		payload.claims.set(claim, absentClaim)
+		return Result.succeed(absentClaim)
 	}
 	if (!Predicate.isObject(found)) {
 		return Result.fail(notAnObject(context.name))
@@ -224,8 +237,9 @@ const claimObject = (
 	return Result.map(
 		readHost(notAnObject(context.name), () => Result.succeed(ownMembers(found))),
 		(members) => {
-			payload.claims.set(claim, members)
-			return members
+			const read: ClaimObject = { kind: "present", members }
+			payload.claims.set(claim, read)
+			return read
 		}
 	)
 }
@@ -242,13 +256,14 @@ type Fact = ReadonlyArray<{
 
 const contextFact = (
 	context: TypedContext,
-	claim: string | undefined,
+	at: ClaimAt,
 	payload: PayloadRead
 ): Result.Result<Fact | undefined, ClaimRefused> =>
-	Result.flatMap(claimObject({ name: context.name, claim }, payload), (object) => {
-		if (object === undefined) {
+	Result.flatMap(claimObject({ name: context.name, at }, payload), (read) => {
+		if (read.kind === "absent") {
 			return Result.succeed(undefined)
 		}
+		const object = read.members
 		const fact: Array<{
 			readonly field: string
 			readonly type: ScalarType
@@ -313,10 +328,14 @@ export const noFacts: SourceFacts = Object.freeze({ members: [] })
 /** The token contexts among a role's, each with the claim object its facts are read from. */
 const tokenContexts = (
 	contexts: ReadonlyArray<TypedContext>
-): ReadonlyArray<{ readonly context: TypedContext; readonly claim: string | undefined }> =>
-	Arr.flatMap(contexts, (context) =>
-		context.source.kind === "token" ? [{ context, claim: context.source.claim }] : []
-	)
+): ReadonlyArray<{ readonly context: TypedContext; readonly at: ClaimAt }> =>
+	Arr.flatMap(contexts, (context) => {
+		if (context.source.kind !== "token") {
+			return []
+		}
+		const { claim } = context.source
+		return [{ context, at: claim === undefined ? topClaims : { kind: "claim", claim } }]
+	})
 
 /**
  * The facts `payload` holds of the token contexts among `contexts`, and its expiry (see the header). Its top level is
@@ -337,8 +356,8 @@ export const tokenFacts = (
 		const top = yield* topLevel(payload)
 		const read: PayloadRead = { top, claims: new Map() }
 		const members: Array<readonly [string, ReadonlyArray<ClaimValue>]> = []
-		for (const { context, claim } of sorted) {
-			const fact = yield* contextFact(context, claim, read)
+		for (const { context, at } of sorted) {
+			const fact = yield* contextFact(context, at, read)
 			if (fact !== undefined) {
 				members.push([
 					context.name,

@@ -126,14 +126,13 @@ const positions = (n: number): Array<number> => Array.from({ length: n }, (_, at
 type ShareAts = Map<string, Array<number>>
 
 /**
- * A call as its write binds it (`drawShares`): `whole`, the call bound whole, its facts the read's where the call was
- * read (its bind takes the reads), else the caller's, which a write no share is drawn of binds as it reads any; and
- * `shares`, its shares, none where it is bound whole.
+ * A call as its write binds it (`drawShares`): bound `whole`, the call itself, its facts the read's where the call was
+ * read (its bind takes the reads), else the caller's, which a write no share is drawn of binds as it reads any; or
+ * `shared`, that whole call and its shares.
  */
-export interface DrawnShares {
-	readonly whole: HostCall
-	readonly shares: Iterable<HostCall> | undefined
-}
+export type DrawnShares =
+	| { readonly kind: "whole"; readonly whole: HostCall }
+	| { readonly kind: "shared"; readonly whole: HostCall; readonly shares: Iterable<HostCall> }
 
 /**
  * The call's facts as shares of whole groups within `bytes` each (see the header), unit by unit of the binding's draw
@@ -150,7 +149,7 @@ export const drawShares = (
 ): Result.Result<DrawnShares, EncodingFailure> => {
 	const draw = program.binding.draw
 	if (alone || draw.kind === "unshared") {
-		return Result.succeed({ whole: call, shares: undefined })
+		return Result.succeed({ kind: "whole", whole: call })
 	}
 	return Result.map(toResult(readCall(program.prepared, program.codes, call.members)), (read) =>
 		sharesOf(program, draw.units, call, read, bytes)
@@ -184,7 +183,7 @@ const sharesOf = (
 		}
 	}
 	if (total <= bytes) {
-		return { whole, shares: undefined }
+		return { kind: "whole", whole }
 	}
 	const holders = holdersBySlot(program)
 	/** Each grouped fact's group keys, under every family whose member or owner rows its slot's facts hold, in the
@@ -240,6 +239,7 @@ const sharesOf = (
 		return { count: numbers.size, ofGroup, byGroup }
 	}
 	return {
+		kind: "shared",
 		whole,
 		shares: {
 			[Symbol.iterator]: function* () {

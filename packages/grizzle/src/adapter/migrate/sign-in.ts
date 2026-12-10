@@ -259,10 +259,11 @@ export const signInFactsRead: CatalogQuery<Omit<SignInFacts, "unalterable">> = {
 		)
 	),
 	what: "a positive integer and two Booleans",
-	row: ([iterations, rdsIam, tracks]) => {
+	row: (cells) => {
+		const [iterations] = cells
 		const count = iterations === undefined ? Number.NaN : Number(iterations)
-		const hasRdsIam = booleanCell(rdsIam)
-		const tracksNested = booleanCell(tracks)
+		const hasRdsIam = booleanCell(cells, 1)
+		const tracksNested = booleanCell(cells, 2)
 		return Number.isSafeInteger(count) &&
 			count >= 1 &&
 			hasRdsIam !== undefined &&

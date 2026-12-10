@@ -95,6 +95,7 @@ import {
 	attributeGrantColumn,
 	decoderRole,
 	grantReplicationRight,
+	type LiveDecoder,
 	liveSourceRefusal,
 	membershipGrantColumn,
 	replicationGivenOf,
@@ -310,15 +311,16 @@ const sessionRead: CatalogQuery<SessionRow> = {
 		)
 	),
 	what: "a role name, nine settings, a loaded library and two privileges",
-	row: ([user, stackDepth, pageBytes, loaded, walLevelText, attribute, membership, ...table]) => {
+	row: (cells) => {
+		const [user, stackDepth, pageBytes, , walLevelText, , , ...table] = cells
 		const walLevel = Option.fromNullishOr(walLevelText).pipe(
 			Option.flatMap(walLevelOf),
 			Option.getOrUndefined
 		)
 		const lockTable = Option.getOrUndefined(lockTableOf(table))
-		const adviceLoaded = booleanCell(loaded)
-		const attributeGranted = booleanCell(attribute)
-		const membershipGranted = booleanCell(membership)
+		const adviceLoaded = booleanCell(cells, 3)
+		const attributeGranted = booleanCell(cells, 5)
+		const membershipGranted = booleanCell(cells, 6)
 		return user === undefined ||
 			stackDepth === undefined ||
 			pageBytes === undefined ||
@@ -482,7 +484,7 @@ interface Planned {
 export interface Checked extends ParsedTarget {
 	readonly statements: LedgerStatements
 	readonly proofs: ProofStatements
-	readonly decoder: string | undefined
+	readonly decoder: LiveDecoder
 	/** Every login its snapshot creates, by its role under the installation's role space (sign-in.ts snapshotLogins). */
 	readonly logins: ReadonlyArray<string>
 }
@@ -741,7 +743,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	if (Arr.isReadonlyArrayNonEmpty(preloads)) {
 		return yield* stopped(new MigratorPreloads({ settings: preloads }))
 	}
-	const [sourced] = Arr.filter(checked, (c) => c.decoder !== undefined)
+	const [sourced] = Arr.filter(checked, (c) => c.decoder.kind === "decoder")
 	const refused =
 		sourced === undefined ? Option.none() : liveSourceRefusal(walLevel, sourced.schema)
 	if (Option.isSome(refused)) {
@@ -849,13 +851,16 @@ const lockTableHolds = (
 	planned: ReadonlyArray<Planned>,
 	lockTable: LockTableSettings
 ): Effect.Effect<void, MigrateError> => {
-	const largest = Arr.reduce(
-		Arr.flatMap(planned, lockedTransactions),
-		undefined,
-		(most: Locked | undefined, t: Locked) => (most === undefined || t.locks > most.locks ? t : most)
+	const transactions = Arr.flatMap(planned, lockedTransactions)
+	if (!Arr.isReadonlyArrayNonEmpty(transactions)) {
+		return Effect.void
+	}
+	const [first, ...rest] = transactions
+	const largest = Arr.reduce(rest, first, (most: Locked, t: Locked) =>
+		t.locks > most.locks ? t : most
 	)
 	const held = planned.length
-	return largest === undefined || largest.locks + held <= lockTableCapacity(lockTable)
+	return largest.locks + held <= lockTableCapacity(lockTable)
 		? Effect.void
 		: stopped(new LockTableShort({ ...largest, held, table: lockTable }))
 }

@@ -12,7 +12,7 @@ import {
 	type TextChunks
 } from "@bjornpagen/grizzle-text/chunks"
 import { utf8Chunks, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
-import { Data, Effect, FileSystem, type PlatformError, Stream } from "effect"
+import { type Cause, Data, Effect, FileSystem, type PlatformError, Stream } from "effect"
 
 /** The file at `path` holds bytes that are no UTF-8: every file grizzle reads is UTF-8 text, read as its bytes are. */
 export class NotUtf8 extends Data.TaggedError("NotUtf8")<{ readonly path: string }> {
@@ -34,12 +34,18 @@ export const readText = (
 		const fs = yield* FileSystem.FileSystem
 		const decoder = utf8Chunks()
 		const out = new ChunkWriter()
-		const appended = (piece: WellFormedText | undefined) =>
-			piece === undefined
-				? Effect.fail(new NotUtf8({ path }))
-				: Effect.sync(() => out.append(piece))
-		yield* fs.stream(path).pipe(Stream.runForEach((block) => appended(decoder.chunk(block))))
-		yield* appended(decoder.end())
+		/** A piece the decoder read, appended: a byte that is no UTF-8 reads none, NotUtf8. */
+		const append = (piece: WellFormedText) => Effect.sync(() => out.append(piece))
+		const decoded = <A>(piece: Effect.Effect<A, Cause.NoSuchElementError>) =>
+			Effect.mapError(piece, () => new NotUtf8({ path }))
+		yield* fs
+			.stream(path)
+			.pipe(
+				Stream.runForEach((block) =>
+					Effect.fromNullishOr(decoder.chunk(block)).pipe(decoded, Effect.flatMap(append))
+				)
+			)
+		yield* Effect.fromNullishOr(decoder.end()).pipe(decoded, Effect.flatMap(append))
 		return out.chunks()
 	})
 

@@ -360,6 +360,16 @@ const checkTree = Effect.fn("checkTree")(function* (
 })
 
 /**
+ * What a literal pack is held to (packFindings): the installation the schema drafts, or none, the digest and the row
+ * count the pack states.
+ */
+export type PackAgainst =
+	| { readonly kind: "installation"; readonly installation: EngineInstallation }
+	| { readonly kind: "stated" }
+
+const statedPacks: PackAgainst = { kind: "stated" }
+
+/**
  * Each literal pack held to its content (physical/ddl/literal.ts literalPackFault): against the installation the
  * schema drafts, which names each relation that reads an edited literal and the cell where it parts from that relation's
  * declared rows, or against none, which holds the literal to the digest and the row count it states.
@@ -367,10 +377,13 @@ const checkTree = Effect.fn("checkTree")(function* (
 export const packFindings = (
 	schema: Installation,
 	packs: ReadonlyArray<PackStatement>,
-	installation: EngineInstallation | undefined
+	against: PackAgainst
 ): ReadonlyArray<CheckFinding> =>
 	Arr.flatMap(packs, (pack) => {
-		const fault = literalPackFault(installation, pack.statement)
+		const fault = literalPackFault(
+			against.kind === "installation" ? against.installation : undefined,
+			pack.statement
+		)
 		return fault === undefined
 			? []
 			: [
@@ -464,7 +477,7 @@ export const checkFiles = (
 			checkTree(installation, tree, Result.succeed(committed), cwd),
 			(checked): SchemaCheck => ({
 				schema: installation.declared,
-				findings: [...checked.findings, ...packFindings(installation, checked.packs, undefined)],
+				findings: [...checked.findings, ...packFindings(installation, checked.packs, statedPacks)],
 				snapshot: { kind: "read", snapshot: committed.snapshot },
 				folders: checked.folders
 			})

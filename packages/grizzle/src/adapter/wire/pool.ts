@@ -60,7 +60,7 @@ import {
 	type ServerError
 } from "#adapter/errors/failures.ts"
 import { ownServices } from "#adapter/services.ts"
-import type { PgClient, PgPool, PgPoolClient, PgSocket } from "#adapter/types/driver.ts"
+import type { PgClient, PgPool, PgPoolClient, PgSocket, PoolAnswer } from "#adapter/types/driver.ts"
 import type { PoolBounds } from "#adapter/types/layer.ts"
 import {
 	type ApartFailure,
@@ -265,7 +265,8 @@ interface AttemptOwner {
  */
 const answerAttempt =
 	(spec: SessionSpec, handshakes: Handshakes, attempt: Attempt, owner: AttemptOwner) =>
-	(error: unknown, client: PgPoolClient | undefined): void => {
+	(...answer: PoolAnswer): void => {
+		const [error, client] = answer
 		owner.answered(attempt)
 		const waiter = attempt.waiter
 		attempt.waiter = nobody
@@ -385,9 +386,6 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					})
 				},
 				ready: (client, session) => {
-					if (session === undefined) {
-						return
-					}
 					sessions.set(client, session)
 				}
 			}),

@@ -729,10 +729,11 @@ interface HeldGrant {
 	readonly admin: boolean
 }
 
-const grantRow = ([role, inherit, set, admin]: ReadonlyArray<string>): HeldGrant | undefined => {
-	const i = booleanCell(inherit)
-	const st = booleanCell(set)
-	const a = booleanCell(admin)
+const grantRow = (cells: ReadonlyArray<string>): HeldGrant | undefined => {
+	const [role] = cells
+	const i = booleanCell(cells, 1)
+	const st = booleanCell(cells, 2)
+	const a = booleanCell(cells, 3)
 	return role === undefined || i === undefined || st === undefined || a === undefined
 		? undefined
 		: { role, inherit: i, set: st, admin: a }
@@ -809,7 +810,7 @@ export const membersQuery: CatalogQuery<HeldMember> = {
 	what: "a member, its options over every grant, and whether it is the migration identity",
 	row: (cells) => {
 		const grant = grantRow(cells)
-		const identity = booleanCell(cells[4])
+		const identity = booleanCell(cells, 4)
 		return grant === undefined || identity === undefined ? undefined : { ...grant, identity }
 	}
 }
@@ -933,7 +934,7 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 	row: (cells) => {
 		const [login, inherit, superuser, createDb, createRole, replication, bypassRls] = Arr.map(
 			cells,
-			booleanCell
+			(_, at) => booleanCell(cells, at)
 		)
 		return login === undefined ||
 			inherit === undefined ||

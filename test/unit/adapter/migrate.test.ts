@@ -132,8 +132,8 @@ export const transactionControlInAMigrationFileRefusesExactlyTheStatementsPostgr
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",
 				original:
-					'\t\t\tconst next = wordOf(second) === "WORK" || wordOf(second) === "TRANSACTION" ? third : second',
-				replacement: '\t\t\tconst next = wordOf(second) === "TRANSACTION" ? third : second',
+					'\t\t\tconst next = wordAt(after, 0) === "WORK" || wordAt(after, 0) === "TRANSACTION" ? 1 : 0',
+				replacement: '\t\t\tconst next = wordAt(after, 0) === "TRANSACTION" ? 1 : 0',
 				why: "ROLLBACK WORK TO is read as a transaction's rollback; the transaction control property fails."
 			}
 		]

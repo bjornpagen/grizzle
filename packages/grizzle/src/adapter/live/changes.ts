@@ -177,16 +177,18 @@ const notificationsOf = (pending: Pending): ReadonlyArray<Notification> =>
 				changes.kind === "whole" ? [{ kind: "table", table }] : [...changes.keys.values()]
 			)
 
-/** One side of a row change as coverage reads it: each column's text, by position, or absent where the side does not say it. */
-type Side = ReadonlyArray<string | undefined>
+/** One side of a row change as coverage reads it: the text of each column it says, by the column's position. */
+type Side = ReadonlyMap<number, string>
 
 /** A tuple's texts; a NULL and an unchanged TOASTed value say nothing, and are absent. */
 const textsOf = (tuple: Tuple): Side =>
-	Arr.map(tuple, (cell) => (cell.kind === "text" ? cell.text : undefined))
+	new Map(
+		Arr.flatMap(tuple, (cell, at) => (cell.kind === "text" ? [[at, cell.text] as const] : []))
+	)
 
 /** `side`'s replica identity's key columns alone, every other absent. */
 const keyColumnsOf = (columns: ReadonlyArray<Column>, side: Side): Side =>
-	Arr.map(columns, (column, at) => (column.key ? side[at] : undefined))
+	new Map(Arr.filter([...side], ([at]) => columns[at]?.key === true))
 
 /**
  * The row an update or a delete replaced, from its old image: a whole one says every column; one of the replica
@@ -254,7 +256,7 @@ const changeKeys = (
 				const cells = Arr.flatMap(
 					relation.routes,
 					({ column, position }): ReadonlyArray<RouteCell> => {
-						const value = side[position]
+						const value = side.get(position)
 						return value === undefined ? [] : [{ column, value }]
 					}
 				)
@@ -287,7 +289,10 @@ export const transactionReader = (
 	ledger: ReadonlyArray<string>
 ): TransactionReader => {
 	const relations = new Map<number, RelationRoutes>()
-	const stream: { open: OpenTransaction | undefined } = { open: undefined }
+	/** Where the stream stands: between transactions, or inside the one it has begun. */
+	const stream: {
+		at: { readonly kind: "between" } | { readonly kind: "inside"; readonly open: OpenTransaction }
+	} = { at: { kind: "between" } }
 	const unroutable = (at: string) => Result.fail(new ChangesUnroutable({ at }))
 	return {
 		read: (message) => {
@@ -303,20 +308,24 @@ export const transactionReader = (
 			if (message.kind === "skipped") {
 				return Result.succeed(undefined)
 			}
-			const open = stream.open
+			const at = stream.at
 			if (message.kind === "begin") {
-				if (open !== undefined) {
+				if (at.kind === "inside") {
 					return unroutable("a transaction begun inside another")
 				}
-				stream.open = { xid: message.xid, pending: { kind: "changes", tables: new Map() } }
+				stream.at = {
+					kind: "inside",
+					open: { xid: message.xid, pending: { kind: "changes", tables: new Map() } }
+				}
 				return Result.succeed(undefined)
 			}
-			if (open === undefined) {
+			if (at.kind === "between") {
 				return unroutable(`a ${message.kind} outside a transaction`)
 			}
+			const { open } = at
 			switch (message.kind) {
 				case "commit":
-					stream.open = undefined
+					stream.at = { kind: "between" }
 					return Result.succeed({
 						xid: open.xid,
 						endLsn: message.endLsn,

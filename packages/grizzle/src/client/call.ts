@@ -1,6 +1,7 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
+import type * as Headers from "effect/http/Headers"
 import * as HttpBody from "effect/http/HttpBody"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -298,12 +299,16 @@ interface Unanswered {
 }
 
 /**
- * Whether a response's Content-Type header names the event stream's media type (RFC 9110 section 8.3.1): its type and
- * subtype before any parameter, in any case.
+ * Whether a response's Content-Type header, among its `headers`, names the event stream's media type (RFC 9110 section
+ * 8.3.1): its type and subtype before any parameter, in any case; a response with none names no media type.
  */
-const isEventStream = (header: string | undefined): boolean =>
-	header !== undefined &&
-	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(header, ";")))) === eventStream
+const isEventStream = (headers: Headers.Headers): boolean => {
+	const header = headers["content-type"]
+	return (
+		header !== undefined &&
+		Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(header, ";")))) === eventStream
+	)
+}
 
 /**
  * The frames of the member's answer to one call, its request sent with `credential` and `body`, the input's JSON, admitted
@@ -326,7 +331,7 @@ const exchange = (
 	return request.pipe(
 		HttpClient.execute,
 		Effect.map((response) =>
-			response.status === 200 && isEventStream(response.headers["content-type"])
+			response.status === 200 && isEventStream(response.headers)
 				? sseEvents(response.stream)
 				: Stream.fail({
 						message: `the server answered ${response.status} with a body of ${response.headers["content-type"] ?? "no media type"}, no event stream`

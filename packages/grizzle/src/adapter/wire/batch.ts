@@ -1719,13 +1719,20 @@ export const runFramed = <F extends Frame>(
 
 /**
  * What a Db transaction sent as several flights answered (runFramedFlights): every flight ran and its end committed,
- * with the closing flight's statements' outcomes; or the flight that failed, by the batch it carried (`at`, none for
- * the opening's prologue or the closing flight's own statements and end), with its failure, its statements numbered
- * from that flight's first.
+ * with the closing flight's statements' outcomes; or the flight that failed, where it failed (`at`: in the batch it
+ * carried, or in the framing, the opening's prologue or the closing flight's own statements and end), with its
+ * failure, its statements numbered from that flight's first.
  */
 export type FlightsAnswer<A> =
 	| { readonly kind: "committed"; readonly closing: ReadonlyArray<BatchOutcome> }
-	| { readonly kind: "failed"; readonly at: A | undefined; readonly failure: FlightFailure }
+	| { readonly kind: "failed"; readonly at: FailedAt<A>; readonly failure: FlightFailure }
+
+/** Where a flight of a Db transaction of several failed: in the batch it carried, or in the transaction's framing. */
+export type FailedAt<A> =
+	| { readonly kind: "batch"; readonly batch: A }
+	| { readonly kind: "framing" }
+
+const inFraming: FailedAt<never> = { kind: "framing" }
 
 /** A batch of a Db transaction's statements, one flight's, and what its sender reads its outcomes as. */
 export interface FlightBatch<A> {
@@ -1759,7 +1766,7 @@ export const runFramedFlights = <A, E>(
 			 * end, COMMIT, would commit every flight sent before.
 			 */
 			const rolledBack = endAlone(session, principal, { ...frame, end: "ROLLBACK" })
-			const failedAt = (at: A | undefined, failure: FlightFailure, begun: boolean) =>
+			const failedAt = (at: FailedAt<A>, failure: FlightFailure, begun: boolean) =>
 				Effect.as(begun ? rolledBack : Effect.void, {
 					kind: "failed",
 					at,
@@ -1775,7 +1782,7 @@ export const runFramedFlights = <A, E>(
 			if (Result.isFailure(opening)) {
 				return {
 					kind: "failed",
-					at: first.batch,
+					at: { kind: "batch", batch: first.batch },
 					failure: opening.failure
 				} satisfies FlightsAnswer<A>
 			}
@@ -1787,7 +1794,11 @@ export const runFramedFlights = <A, E>(
 					opened.failure._tag === "PrologueRefused" ||
 					opened.failure._tag === "StaleSnapshot" ||
 					opened.failure._tag === "AdviceUnloaded"
-				return yield* failedAt(prologue ? undefined : first.batch, opened.failure, queryRan(begun))
+				return yield* failedAt(
+					prologue ? inFraming : { kind: "batch", batch: first.batch },
+					opened.failure,
+					queryRan(begun)
+				)
 			}
 			read(first.batch, opened.success)
 			for (;;) {
@@ -1804,18 +1815,18 @@ export const runFramedFlights = <A, E>(
 					sendPlan(session, [], principal, batch.statements, frame, "middle")
 				)
 				if (Result.isFailure(middle)) {
-					return yield* failedAt(batch.batch, middle.failure, true)
+					return yield* failedAt({ kind: "batch", batch: batch.batch }, middle.failure, true)
 				}
 				yield* execute(session, restore, middle.success.sent, middle.success.sent.drained)
 				const ran = flightOutcomes(session, middle.success.plan, middle.success.sent)
 				if (Result.isFailure(ran)) {
-					return yield* failedAt(batch.batch, ran.failure, true)
+					return yield* failedAt({ kind: "batch", batch: batch.batch }, ran.failure, true)
 				}
 				read(batch.batch, ran.success)
 			}
 			const last = yield* Effect.result(sendPlan(session, [], principal, closing, frame, "closing"))
 			if (Result.isFailure(last)) {
-				return yield* failedAt(undefined, last.failure, true)
+				return yield* failedAt(inFraming, last.failure, true)
 			}
 			const { plan, sent } = last.success
 			/** The end awaited: an interruption cancels nothing, and takes effect once COMMIT's answer decided. */
@@ -1828,7 +1839,7 @@ export const runFramedFlights = <A, E>(
 			)
 			return Result.isSuccess(outcomes)
 				? ({ kind: "committed", closing: outcomes.success } satisfies FlightsAnswer<A>)
-				: ({ kind: "failed", at: undefined, failure: outcomes.failure } satisfies FlightsAnswer<A>)
+				: ({ kind: "failed", at: inFraming, failure: outcomes.failure } satisfies FlightsAnswer<A>)
 		})
 	)
 

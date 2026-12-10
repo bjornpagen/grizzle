@@ -398,15 +398,18 @@ const driverOf = (given: PgDriver): Option.Option<PgDriver> => {
 type Opener =
 	| { readonly kind: "socket"; readonly open: DirectTlsTransport["open"] }
 	| { readonly kind: "webSocket"; readonly open: WebSocketTransport["open"] }
+	| { readonly kind: "none" }
+
+const noOpener: Opener = { kind: "none" }
 
 /**
  * A block's transport as its one read leaves it (readTransport): the copy of its settings, every own key among them,
  * the caller's `open` where the typed transport holds one, read once off it, a network transport's or a WebSocket's,
- * and a network transport's credential, read once off it where it is the transport's own (credentialOf).
+ * or none, and a network transport's credential, read once off it where it is the transport's own (credentialOf).
  */
 interface TransportRead {
 	readonly setting: CallerObject
-	readonly opener: Opener | undefined
+	readonly opener: Opener
 	readonly credential: CredentialRead
 }
 
@@ -470,14 +473,14 @@ const credentialOf = (
  * The caller's `open` of `typed`, by the kind it names, where it is among the transport's own keys (`own`, its read's);
  * none for a kind that holds none, or a transport without one.
  */
-const openerOf = (typed: Transport, own: ReadonlyArray<string>): Opener | undefined => {
+const openerOf = (typed: Transport, own: ReadonlyArray<string>): Opener => {
 	switch (typed.kind) {
 		case "directTls":
-			return own.includes("open") ? { kind: "socket", open: typed.open } : undefined
+			return own.includes("open") ? { kind: "socket", open: typed.open } : noOpener
 		case "webSocket":
-			return own.includes("open") ? { kind: "webSocket", open: typed.open } : undefined
+			return own.includes("open") ? { kind: "webSocket", open: typed.open } : noOpener
 		case "unixSocket":
-			return undefined
+			return noOpener
 	}
 }
 
@@ -565,7 +568,7 @@ const parseNetwork = (
 		return Result.fail(extra.value)
 	}
 	const { host, port: portSetting, ca: caSetting, servername } = read.setting.data
-	const open = read.opener?.kind === "socket" ? read.opener.open : undefined
+	const open = read.opener.kind === "socket" ? read.opener.open : undefined
 	if (typeof host !== "string" || host === "") {
 		return Result.fail(faultAt(where, "host", { kind: "nonemptyText" }))
 	}
@@ -656,7 +659,7 @@ const parseWebSocket = (
 	) {
 		return Result.fail(faultAt(where, "url", { kind: "webSocketUrl" }))
 	}
-	const open = read.opener?.kind === "webSocket" ? read.opener.open : undefined
+	const open = read.opener.kind === "webSocket" ? read.opener.open : undefined
 	return typeof open === "function"
 		? Result.succeed({ kind: "webSocket", url: webSocketUrl(parsed.href), open })
 		: Result.fail(faultAt(where, "open", { kind: "webSocketOpener" }))

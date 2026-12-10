@@ -31,10 +31,19 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * space `roles` (hashedRoleInSpace, within PostgreSQL's identifier by construction); none where it installs no live
  * source.
  */
-export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): string | undefined => {
+export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): LiveDecoder => {
 	const decoder = decoderLoginOf(snapshot.manifest.objects)
-	return decoder === undefined ? undefined : hashedRoleInSpace(roles, decoder)
+	return decoder === undefined
+		? noDecoder
+		: { kind: "decoder", role: hashedRoleInSpace(roles, decoder) }
 }
+
+/** An installation's live source's decoder login: the role it logs in as, or none where it installs no live source. */
+export type LiveDecoder =
+	| { readonly kind: "decoder"; readonly role: string }
+	| { readonly kind: "none" }
+
+const noDecoder: LiveDecoder = { kind: "none" }
 
 /** The server's wal_level, as the survey reads it beside the session's role. */
 export const walLevelColumn: C.CatalogExpr = C.catalogCall("current_setting", [C.text("wal_level")])
@@ -121,12 +130,13 @@ export const replicationGivenOf = (attribute: boolean, membership: boolean): C.R
 export const grantReplicationRight = Effect.fn("grantReplicationRight")(function* (
 	session: MigrationSession,
 	schema: string,
-	decoder: string | undefined,
+	live: LiveDecoder,
 	given: C.ReplicationGiven
 ): Effect.fn.Return<void, MigrateError> {
-	if (decoder === undefined) {
+	if (live.kind === "none") {
 		return
 	}
+	const decoder = live.role
 	const unreplicated = (failure: StatementFailure) =>
 		stopped(new DecoderUnreplicated({ schema, role: decoder, failure }))
 	const block = C.replicationRightBlock(decoder, given)

@@ -141,12 +141,14 @@ export interface ParsedTarget {
 	readonly folders: ReadonlyArray<ParsedFolder>
 }
 
-/** A token's ASCII upper-cased text when it is a word, or undefined. */
-const wordOf = (t: Token | undefined): string | undefined =>
-	t?.kind === "word" ? t.upper : undefined
+/** The ASCII upper-cased text of the token at `at` of `tokens` when it is a word, or undefined past them or for another. */
+const wordAt = (tokens: ReadonlyArray<Token>, at: number): string | undefined => {
+	const t = tokens[at]
+	return t?.kind === "word" ? t.upper : undefined
+}
 
-/** What a statement whose first word may control a transaction answers, given the two tokens after that word. */
-type Control = (second: Token | undefined, third: Token | undefined) => string | undefined
+/** What a statement whose first word may control a transaction answers, given the tokens after that word, two at most. */
+type Control = (after: ReadonlyArray<Token>) => string | undefined
 const always =
 	(command: string): Control =>
 	() =>
@@ -160,17 +162,20 @@ const transactionControls: ReadonlyMap<string, Control> = new Map<string, Contro
 	["ABORT", always("ABORT")],
 	[
 		"ROLLBACK",
-		(second, third) => {
-			const next = wordOf(second) === "WORK" || wordOf(second) === "TRANSACTION" ? third : second
-			return wordOf(next) === "TO" ? undefined : "ROLLBACK"
+		(after) => {
+			const next = wordAt(after, 0) === "WORK" || wordAt(after, 0) === "TRANSACTION" ? 1 : 0
+			return wordAt(after, next) === "TO" ? undefined : "ROLLBACK"
 		}
 	],
 	[
 		"PREPARE",
-		(second, third) => {
+		(after) => {
+			const third = after[1]
 			const namesStatement =
-				wordOf(third) === "AS" || (third?.kind === "punct" && third.text === "(")
-			return wordOf(second) === "TRANSACTION" && !namesStatement ? "PREPARE TRANSACTION" : undefined
+				wordAt(after, 1) === "AS" || (third?.kind === "punct" && third.text === "(")
+			return wordAt(after, 0) === "TRANSACTION" && !namesStatement
+				? "PREPARE TRANSACTION"
+				: undefined
 		}
 	]
 ])
@@ -195,9 +200,9 @@ const transactionHead = 3
  * A word is a whole identifier, so `begin1` is no BEGIN.
  */
 export const transactionControl = (statement: string): string | undefined => {
-	const [first, second, third] = leadingTokens(statement, transactionHead)
-	const verb = wordOf(first)
-	return verb === undefined ? undefined : transactionControls.get(verb)?.(second, third)
+	const head = leadingTokens(statement, transactionHead)
+	const verb = wordAt(head, 0)
+	return verb === undefined ? undefined : transactionControls.get(verb)?.(head.slice(1))
 }
 
 /** The schema a folder's meta.json must be the meta of: its declared root's name and its PostgreSQL schema. */

@@ -110,7 +110,7 @@ const sharesOf = (c: Drawn, shares: number) =>
 		const members = collectInputs(program.binding.groups, parsedOf(change).inputs)
 		const call = { params: {}, bound: new Map(), members }
 		const read = drawnOf(drawShares(write, call, writeBatching.bytes, false))
-		const drawn = read.shares ?? [read.whole]
+		const drawn = read.kind === "shared" ? read.shares : [read.whole]
 		const held: Array<{ readonly facts: number; readonly bytes: number }> = []
 		let pending = 0
 		let most = 0
@@ -361,10 +361,11 @@ export const runGrouped = (c: Grouped, k: Case<GroupedFeature>) =>
 		if (!empty.ok || empty.value.kind !== "bound") {
 			return yield* Effect.die(new Error("a call of no facts binds"))
 		}
-		const drawn = drawnOf(drawShares(write, call, c.bytes, sendsAlone(empty.value.sent))).shares
-		if (drawn === undefined) {
+		const read = drawnOf(drawShares(write, call, c.bytes, sendsAlone(empty.value.sent)))
+		if (read.kind === "whole") {
 			return { whole, shared: whole, shares: 1 }
 		}
+		const drawn = read.shares
 		const shared = new Map<string, Array<string>>()
 		let shares = 0
 		for (const share of drawn) {

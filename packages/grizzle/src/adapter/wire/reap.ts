@@ -24,8 +24,9 @@ const reapWindow = Brand.nominal<ReapWindow>()
 
 const millisPerSecond = 1000
 
-/** A cell that holds a whole number at least 0, or none. */
-const wholeOf = (cell: OutputText | undefined): number | undefined => {
+/** The cell at `at` of `cells` where it holds a whole number at least 0, or none. */
+const wholeOf = (cells: ReadonlyArray<OutputText>, at: number): number | undefined => {
+	const cell = cells[at]
 	const value = Number(cell)
 	return cell !== undefined && cell !== "" && Number.isSafeInteger(value) && value >= 0
 		? value
@@ -51,12 +52,11 @@ const reapWindowOf = (
  * and idle_session_timeout, each a whole number in its unit; none for a row that states no such four.
  */
 export const reapWindowRow = (cells: ReadonlyArray<OutputText>): ReapWindow | undefined => {
-	const [idleCell, intervalCell, countCell, timeoutCell, ...rest] = cells
-	const idle = wholeOf(idleCell)
-	const interval = wholeOf(intervalCell)
-	const count = wholeOf(countCell)
-	const timeout = wholeOf(timeoutCell)
-	return rest.length > 0 ||
+	const idle = wholeOf(cells, 0)
+	const interval = wholeOf(cells, 1)
+	const count = wholeOf(cells, 2)
+	const timeout = wholeOf(cells, 3)
+	return cells.length > 4 ||
 		idle === undefined ||
 		interval === undefined ||
 		count === undefined ||

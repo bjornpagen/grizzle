@@ -55,7 +55,7 @@ const applyLock = (schema: string): ApplyLock => {
 		take: {
 			sql: emitCatalog(C.query([C.asText(C.catalogCall("pg_try_advisory_lock", [key]))], [], [])),
 			what: "a Boolean",
-			row: ([taken]) => booleanCell(taken)
+			row: (cells) => booleanCell(cells, 0)
 		},
 		release: emitCatalog(C.query([C.asText(C.catalogCall("pg_advisory_unlock", [key]))], [], []))
 	}

@@ -88,8 +88,11 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 						applied._tag === "Success",
 						`the live source added again applies, its drift check admitting the catalog: ${applied._tag === "Failure" ? applied.failure.message : ""}`
 					)
-					const decoder = decoderRole(again.snapshot, { kind: "stems" })
-					assert.ok(decoder !== undefined, "the version added again installs a live source")
+					const live = decoderRole(again.snapshot, { kind: "stems" })
+					if (live.kind === "none") {
+						return assert.fail("the version added again installs a live source")
+					}
+					const decoder = live.role
 					const s = yield* Substrate
 					const [held] = yield* s.admin.queryValues(
 						"SELECT r.rolreplication FROM pg_catalog.pg_roles AS r WHERE r.rolname = $1::text",

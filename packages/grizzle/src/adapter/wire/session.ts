@@ -157,6 +157,7 @@ import type {
 	PgDriver,
 	PgQueryConfig,
 	PgSocket,
+	PgClientSettings,
 	PgWireMode
 } from "#adapter/types/driver.ts"
 import type { RoleSecret } from "#adapter/types/layer.ts"
@@ -164,6 +165,7 @@ import type {
 	BatchOutcome,
 	OneShotStatement,
 	PreparedStatement,
+	RowIntake,
 	Transaction
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
@@ -207,18 +209,15 @@ type Startup =
  * security off, as its session texts carry them (ControlTexts ownerStartup, startup.ts ownerStartupOptions); a
  * replication connection's none, which runs no transaction.
  */
-const startupOptionsOf = (
-	startup: Startup,
-	controls: ControlTexts
-): { readonly options?: string } => {
+const startupOptionsOf = (startup: Startup, controls: ControlTexts): string | undefined => {
 	switch (startup.kind) {
 		case "login":
-			return { options: startup.options }
+			return startup.options
 		case "owner":
 		case "copying":
-			return { options: controls.ownerStartup }
+			return controls.ownerStartup
 		case "replication":
-			return {}
+			return undefined
 	}
 }
 
@@ -698,19 +697,22 @@ const clientConfig = (
 	spec: SessionSpec,
 	socket: PgSocket,
 	password: () => Promise<string>
-): PgClientConfig => ({
-	...destinationOf(spec.transport),
-	database: spec.database,
-	user: spec.role,
-	password,
-	client_encoding: "utf8",
-	sslnegotiation: spec.transport.kind === "directTls" ? "direct" : "postgres",
-	...startupOptionsOf(spec.startup, spec.controls),
-	...wireModeOf(spec.startup),
-	types: rawText,
-	connectionTimeoutMillis: 0,
-	stream: () => socket
-})
+): PgClientConfig => {
+	const settings: PgClientSettings = {
+		...destinationOf(spec.transport),
+		database: spec.database,
+		user: spec.role,
+		password,
+		client_encoding: "utf8",
+		sslnegotiation: spec.transport.kind === "directTls" ? "direct" : "postgres",
+		...wireModeOf(spec.startup),
+		types: rawText,
+		connectionTimeoutMillis: 0,
+		stream: () => socket
+	}
+	const options = startupOptionsOf(spec.startup, spec.controls)
+	return options === undefined ? settings : { ...settings, options }
+}
 
 /**
  * The port pg hands a WebSocket's socket to connect to, which ignores it: the WebSocket's URL says where it goes.
@@ -1084,21 +1086,21 @@ const submit = (
 		client,
 		spec,
 		queryConfig(query, spec.controls),
-		query._tag === "prepared" && query.intake.kind === "taken" ? query.intake.take : undefined,
+		query._tag === "prepared" ? query.intake : { kind: "kept" },
 		answer
 	)
 }
 
 /**
- * Submits one query of its configuration (submit), a served statement's rows going to `taken` as they arrive, every
- * other query's kept for its answer: a pipeline's query, or a replication connection's simple Query
+ * Submits one query of its configuration (submit), its rows going to its `intake`: a served statement's taken as they
+ * arrive by its own, every other query's kept for its answer: a pipeline's query, or a replication connection's simple Query
  * (ReplicationSession).
  */
 const submitConfig = (
 	client: PgClient,
 	spec: SessionSpec,
 	config: PgQueryConfig,
-	taken: ((row: OutputRow) => void) | undefined,
+	intake: RowIntake,
 	answer: (answer: Answer) => void
 ): void => {
 	const pg = new spec.driver.Query(config)
@@ -1112,10 +1114,10 @@ const submitConfig = (
 			readable = false
 			return
 		}
-		if (taken === undefined) {
+		if (intake.kind === "kept") {
 			kept.push(outputRow(row))
 		} else {
-			taken(outputRow(row))
+			intake.take(outputRow(row))
 		}
 	})
 	pg.on("end", (result) => {
@@ -1125,7 +1127,7 @@ const submitConfig = (
 						_tag: "result",
 						outcome: {
 							command: result.command,
-							rows: taken === undefined ? outputRows(kept) : noRows
+							rows: intake.kind === "kept" ? outputRows(kept) : noRows
 						}
 					}
 				: { _tag: "unreadable", command: result.command }
@@ -1259,11 +1261,12 @@ const sessionOf = (client: PgClient, socket: PgSocket, spec: SessionSpec): Sessi
 /**
  * What the owner of a client class learns of each client it constructs: `opened`, the client and the socket the
  * transport opened for it, as it is constructed; and `ready`, the client and its session once the server has answered
- * its startup, before pg hands the client to anyone, or no session when the server sent no BackendKeyData.
+ * its startup and sent its BackendKeyData, before pg hands the client to anyone: a client the server sent none is no
+ * session, and `ready` hears nothing of it.
  */
 interface ClientHooks {
 	readonly opened: (client: PgClient, socket: PgSocket) => void
-	readonly ready: (client: PgClient, session: Session | undefined) => void
+	readonly ready: (client: PgClient, session: Session) => void
 }
 
 /**
@@ -1312,7 +1315,10 @@ export const sessionClient = (
 			})
 			this.connection.once("readyForQuery", () => {
 				services.current = services.own
-				hooks.ready(this, sessionOf(this, socket, spec))
+				const session = sessionOf(this, socket, spec)
+				if (session !== undefined) {
+					hooks.ready(this, session)
+				}
 			})
 			this.on("error", () => undefined)
 			this.connection.on("error", () => {
@@ -1619,9 +1625,7 @@ const connectOne = <A>(
 					sockets.push(socket)
 				},
 				ready: (_client, session) => {
-					if (session !== undefined) {
-						sessions.push(session)
-					}
+					sessions.push(session)
 				}
 			})
 			const client = new SessionClient()
@@ -1666,11 +1670,11 @@ export const connectSession = (
 
 /**
  * What a listening session reports, each in pg's own event, in the order the server sent it: `notified`, the payload of
- * a notification on a channel it listens on, absent only where pg read none; and `ended`, once, when its connection
- * ends, lost, ended by the server or destroyed, after which nothing more is notified.
+ * a notification on a channel it listens on, where pg read one, a notification of none heard by no hook; and `ended`,
+ * once, when its connection ends, lost, ended by the server or destroyed, after which nothing more is notified.
  */
 export interface ListenHooks {
-	readonly notified: (payload: string | undefined) => void
+	readonly notified: (payload: string) => void
 	readonly ended: () => void
 }
 
@@ -1687,7 +1691,10 @@ export const connectListener = (
 	Effect.map(
 		connectOne({ ...given, startup: { kind: "owner" } }, (client) => {
 			client.on("notification", (message) => {
-				hooks.notified(message.payload)
+				const payload = message.payload
+				if (payload !== undefined) {
+					hooks.notified(payload)
+				}
 			})
 			client.once("end", hooks.ended)
 		}),
@@ -1758,7 +1765,7 @@ const completed = (
 	text: EmittedText | ReplicationCommand
 ): Effect.Effect<Extract<Answer, { readonly _tag: "result" | "unreadable" }>, ReplicationFailure> =>
 	Effect.callback((resume) => {
-		submitConfig(client, spec, controlQuery(text), undefined, (answer) => {
+		submitConfig(client, spec, controlQuery(text), { kind: "kept" }, (answer) => {
 			switch (answer._tag) {
 				case "result":
 				case "unreadable":

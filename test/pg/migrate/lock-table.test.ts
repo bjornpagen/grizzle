@@ -221,9 +221,9 @@ export const lockTable = property.explore(lockSpace, {
 		{
 			file: "packages/grizzle/src/adapter/migrate/locks.ts",
 			original:
-				"\t\tmaxLocksPerTransaction: count(cells[0]),\n\t\tmaxConnections: count(cells[1]),",
+				"\t\tmaxLocksPerTransaction: count(cells, 0),\n\t\tmaxConnections: count(cells, 1),",
 			replacement:
-				"\t\tmaxLocksPerTransaction: count(cells[1]),\n\t\tmaxConnections: count(cells[0]),",
+				"\t\tmaxLocksPerTransaction: count(cells, 1),\n\t\tmaxConnections: count(cells, 0),",
 			why: "The refusal reports max_connections as max_locks_per_transaction and the other way round."
 		}
 	]

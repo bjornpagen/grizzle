@@ -377,34 +377,46 @@ const fanout = (
  */
 interface Delivered {
 	readonly transactions: Array<DecodedTransaction>
-	keepalive: { readonly walEnd: bigint; readonly after: number } | undefined
+	keepalive:
+		| { readonly kind: "kept"; readonly walEnd: bigint; readonly after: number }
+		| { readonly kind: "none" }
 	received: number
 	replyOwed: boolean
-	failure: LeaderReason | undefined
-	waiting: Deferred.Deferred<void> | undefined
+	stream: { readonly kind: "flowing" } | { readonly kind: "failed"; readonly reason: LeaderReason }
+	round:
+		| { readonly kind: "busy" }
+		| { readonly kind: "waiting"; readonly woken: Deferred.Deferred<void> }
 }
+
+/** No keepalive no round has taken. */
+const noKeepalive: Delivered["keepalive"] = { kind: "none" }
+
+/** No round waiting: the one there is is at work. */
+const busy: Delivered["round"] = { kind: "busy" }
 
 /** The round waiting on `delivered`, resumed. */
 const wake = (delivered: Delivered): void => {
-	const waiting = delivered.waiting
-	if (waiting !== undefined) {
-		delivered.waiting = undefined
-		Deferred.doneUnsafe(waiting, Effect.void)
+	const round = delivered.round
+	if (round.kind === "waiting") {
+		delivered.round = busy
+		Deferred.doneUnsafe(round.woken, Effect.void)
 	}
 }
 
 /** The stream's failure, its first kept. */
 const fail = (delivered: Delivered, reason: LeaderReason): void => {
-	delivered.failure ??= reason
+	if (delivered.stream.kind === "flowing") {
+		delivered.stream = { kind: "failed", reason }
+	}
 	wake(delivered)
 }
 
 /** Whether a round has anything to do. */
 const due = (delivered: Delivered): boolean =>
-	delivered.failure !== undefined ||
+	delivered.stream.kind === "failed" ||
 	delivered.replyOwed ||
 	delivered.transactions.length > 0 ||
-	delivered.keepalive !== undefined
+	delivered.keepalive.kind === "kept"
 
 /** The wait until a round has anything to do. */
 const awaitDue = (delivered: Delivered): Effect.Effect<void> =>
@@ -412,9 +424,9 @@ const awaitDue = (delivered: Delivered): Effect.Effect<void> =>
 		if (due(delivered)) {
 			return Effect.void
 		}
-		const waiting = Deferred.makeUnsafe<void>()
-		delivered.waiting = waiting
-		return Deferred.await(waiting)
+		const woken = Deferred.makeUnsafe<void>()
+		delivered.round = { kind: "waiting", woken }
+		return Deferred.await(woken)
 	})
 
 /**
@@ -426,7 +438,7 @@ const receiver =
 	(delivered: Delivered, reader: TransactionReader, heard: () => void) =>
 	(chunk: Uint8Array): void => {
 		heard()
-		if (delivered.failure !== undefined) {
+		if (delivered.stream.kind === "failed") {
 			return
 		}
 		const streamed = streamMessageOf(chunk)
@@ -437,7 +449,7 @@ const receiver =
 		const message = streamed.success
 		switch (message.kind) {
 			case "keepalive":
-				delivered.keepalive = { walEnd: message.walEnd, after: delivered.received }
+				delivered.keepalive = { kind: "kept", walEnd: message.walEnd, after: delivered.received }
 				delivered.replyOwed = delivered.replyOwed || message.replyRequested
 				wake(delivered)
 				return
@@ -472,9 +484,9 @@ const rounds = (
 		})
 	const round: Effect.Effect<void, LeaderReason> = Effect.gen(function* () {
 		yield* awaitDue(delivered)
-		const failure = delivered.failure
-		if (failure !== undefined) {
-			return yield* failure
+		const stream = delivered.stream
+		if (stream.kind === "failed") {
+			return yield* stream.reason
 		}
 		const taken = Arr.copy(delivered.transactions)
 		if (Arr.isReadonlyArrayNonEmpty(taken)) {
@@ -498,8 +510,8 @@ const rounds = (
 			}
 		}
 		const keepalive = delivered.keepalive
-		if (keepalive !== undefined && progress.sent >= keepalive.after) {
-			delivered.keepalive = undefined
+		if (keepalive.kind === "kept" && progress.sent >= keepalive.after) {
+			delivered.keepalive = noKeepalive
 			if (keepalive.walEnd > progress.confirmed) {
 				yield* confirm(keepalive.walEnd)
 			}
@@ -580,11 +592,11 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 			yield* fanout(leading, [{ kind: "stands" }])
 			const delivered: Delivered = {
 				transactions: [],
-				keepalive: undefined,
+				keepalive: noKeepalive,
 				received: 0,
 				replyOwed: false,
-				failure: undefined,
-				waiting: undefined
+				stream: { kind: "flowing" },
+				round: busy
 			}
 			return yield* deadlined(deadline, (heard) =>
 				Effect.raceFirst(

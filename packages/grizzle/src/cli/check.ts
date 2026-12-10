@@ -204,7 +204,11 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 		draft !== undefined && Result.isSuccess(draft) ? draft.success.installation : undefined
 	const findings: Array<CheckFinding> = [
 		...committed.findings,
-		...packFindings(schema, committed.packs, installation)
+		...packFindings(
+			schema,
+			committed.packs,
+			installation === undefined ? { kind: "stated" } : { kind: "installation", installation }
+		)
 	]
 	const at = (kind: PlainKind, where: string, problem: string) =>
 		findings.push(finding(schema, kind, where, problem))

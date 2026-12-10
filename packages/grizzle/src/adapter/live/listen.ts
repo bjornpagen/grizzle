@@ -69,12 +69,12 @@ import {
  * So a read that waits with every session idle and the slot confirmed to the end of the WAL waits on something other
  * than this process's routing: a key the listener never received, or a consumer that stopped pulling.
  *
- * The process's leadership of the installation: whether a candidacy runs, and the source it reports its end to, the one
- * a read last opened.
+ * The process's leadership of the installation, made by the first read that opens the source: whether a candidacy
+ * runs, and the sink it reports its end to, the one a read last opened.
  */
 export interface Leadership {
 	running: boolean
-	sink: ChangeSink | undefined
+	sink: ChangeSink
 }
 
 /**
@@ -123,7 +123,7 @@ export const leading = (
 					leadership.running = false
 					const loss = lossOf(exit)
 					if (Option.isSome(loss)) {
-						leadership.sink?.lost(loss.value)
+						leadership.sink.lost(loss.value)
 					}
 				})
 			),
@@ -195,14 +195,22 @@ export const fanoutSource = (
 	candidate: Candidacy
 ): Effect.Effect<ChangeSource, never, Scope.Scope> =>
 	Effect.map(Effect.scope, (layer) => {
-		const leader: Leadership = { running: false, sink: undefined }
-		const lead = leading(leader, candidacy(candidate), layer)
+		/** The source's leadership, none until a read first opens it. */
+		const held: {
+			leader:
+				| { readonly kind: "unopened" }
+				| { readonly kind: "opened"; readonly leadership: Leadership }
+		} = { leader: { kind: "unopened" } }
+		const run = candidacy(candidate)
 		const slot = textParam(candidate.slot)
 		return {
 			open: (sink) =>
 				Effect.gen(function* () {
-					leader.sink = sink
-					yield* lead
+					const leadership: Leadership =
+						held.leader.kind === "opened" ? held.leader.leadership : { running: false, sink }
+					leadership.sink = sink
+					held.leader = { kind: "opened", leadership }
+					yield* leading(leadership, run, layer)
 					const state: {
 						current:
 							| { readonly kind: "opening" }
@@ -222,7 +230,7 @@ export const fanoutSource = (
 						{
 							notified: (payload) => {
 								const current = state.current
-								if (current.kind !== "listening" || payload === undefined) {
+								if (current.kind !== "listening") {
 									return
 								}
 								const opened = openPayload(current.secret, payload)

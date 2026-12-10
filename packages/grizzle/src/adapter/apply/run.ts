@@ -368,16 +368,19 @@ const flightFailure = <R>(
 
 /**
  * What a refusal at COMMIT means: classified at COMMIT, a law refused there whose deferred foreign key leaves a row
- * unmatched has the witness its `diagnosis` reads (`unmatchedWitness`), where the server reports none.
+ * unmatched, a refusal `entry`'s witness reads as unmatched, has the witness `diagnose` reads of it
+ * (`unmatchedWitness`), where the server reports none.
  */
 const commitRefusal = <R>(
 	failure: ServerError,
 	context: WitnessContext,
-	diagnosis: Effect.Effect<Witness, ApplyError> | undefined
+	entry: WriteEntry,
+	diagnose: (unmatched: Unmatched) => Effect.Effect<Witness, ApplyError>
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> => {
 	const classified = classifyServerError(failure, { ...context, origin: { kind: "commit" } })
-	return classified.kind === "rejected" && diagnosis !== undefined
-		? Effect.flatMap(diagnosis, (witness) => outcomeOf<R>({ ...classified, witness }))
+	const unmatched = entry.witness.unmatched(failure)
+	return classified.kind === "rejected" && unmatched !== undefined
+		? Effect.flatMap(diagnose(unmatched), (witness) => outcomeOf<R>({ ...classified, witness }))
 		: outcomeOf<R>(classified)
 }
 
@@ -464,14 +467,19 @@ const diagnosedRefusal = (
 }
 
 /**
- * A statement's refusal a hidden occupant's diagnosis flight met (hiddenOccupant): the server's report, the statement's
- * origin in that flight, and how a refusal is judged there (witnessContext).
+ * What a hidden occupant's diagnosis flight met (hiddenOccupant): a statement's refusal, the server's report, the
+ * statement's origin in that flight and how a refusal is judged there (witnessContext); or none.
  */
-interface Diagnosed {
-	readonly failure: ServerError
-	readonly origin: FailureOrigin
-	readonly context: WitnessContext
-}
+type Diagnosis =
+	| {
+			readonly kind: "refused"
+			readonly failure: ServerError
+			readonly origin: FailureOrigin
+			readonly context: WitnessContext
+	  }
+	| { readonly kind: "unrefused" }
+
+const unrefused: Diagnosis = { kind: "unrefused" }
 
 /**
  * What a 42501 a hidden occupant may have raised means (outcomes hiddenOccupantAt): the write's statements were sent
@@ -485,12 +493,12 @@ interface Diagnosed {
  */
 const hiddenOccupant = <R>(
 	hidden: HiddenOccupant,
-	diagnosis: Effect.Effect<Diagnosed | undefined, ApplyError>,
+	diagnosis: Effect.Effect<Diagnosis, ApplyError>,
 	unconfirmed: Effect.Effect<ApplyOutcome<R>, ApplyError>
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
 	Effect.flatMap(diagnosis, (diagnosed) => {
 		const refusal =
-			diagnosed === undefined
+			diagnosed.kind === "unrefused"
 				? undefined
 				: hiddenOccupantRefusal(
 						hidden,
@@ -729,13 +737,14 @@ export const runWrite = <R>(
 								Effect.result,
 								Effect.flatMap((again) =>
 									Result.isSuccess(again)
-										? Effect.undefined
+										? Effect.succeed(unrefused)
 										: again.failure.pipe(
 												diagnosedRefusal,
-												Effect.map((refused) =>
+												Effect.map((refused): Diagnosis =>
 													refused === undefined
-														? undefined
+														? unrefused
 														: {
+																kind: "refused",
 																failure: refused.failure,
 																origin: statementOrigin(sent, refused.index),
 																context
@@ -747,13 +756,8 @@ export const runWrite = <R>(
 							unconfirmed
 						)
 			}
-			const unmatched = entry.witness.unmatched(failure.failure)
-			return yield* commitRefusal<R>(
-				failure.failure,
-				context,
-				unmatched === undefined
-					? undefined
-					: unmatchedWitness(session, frame, writes.statements, unmatched)
+			return yield* commitRefusal<R>(failure.failure, context, entry, (unmatched) =>
+				unmatchedWitness(session, frame, writes.statements, unmatched)
 			)
 		}
 		const outcomes = ran.success
@@ -813,14 +817,12 @@ export interface SharedCall {
 }
 
 /**
- * A call as its application binds it: `whole`, the call its whole bind binds, its facts as the call's one read took
- * them where its write's facts are drawn in shares (shares.ts drawShares), else the caller's; and `shared`, its shares,
- * none where it is bound whole.
+ * A call as its application binds it: bound `whole`, the call its whole bind binds, the caller's; or `shared`, its
+ * shares (shares.ts drawShares).
  */
-export interface DrawnCall {
-	readonly whole: HostCall
-	readonly shared: SharedCall | undefined
-}
+export type DrawnCall =
+	| { readonly kind: "whole"; readonly whole: HostCall }
+	| { readonly kind: "shared"; readonly shared: SharedCall }
 
 /**
  * A call's facts drawn in shares of whole groups, where its write's every statement is fed by its facts and no
@@ -833,7 +835,7 @@ export const drawnCall = <R>(
 	reads: BoundReads<R>
 ): Effect.Effect<DrawnCall, InputFailure> =>
 	Effect.gen(function* () {
-		const unshared: DrawnCall = { whole: call, shared: undefined }
+		const unshared: DrawnCall = { kind: "whole", whole: call }
 		if (Arr.some(reads.runs.runs, (run) => run.kind === "riding")) {
 			return unshared
 		}
@@ -846,8 +848,10 @@ export const drawnCall = <R>(
 		if (Result.isFailure(drawn)) {
 			return yield* Effect.fail(valuesFailure(drawn.failure))
 		}
-		const { whole, shares } = drawn.success
-		return { whole, shared: shares === undefined ? undefined : { shares, empty } }
+		const read = drawn.success
+		return read.kind === "shared"
+			? { kind: "shared", shared: { shares: read.shares, empty } }
+			: { kind: "whole", whole: read.whole }
 	})
 
 /** Each relation's counts of `counts` added to those `into` holds, by relation. */
@@ -932,10 +936,10 @@ export const runWriteShares = <R>(
 		if (answer.kind === "failed") {
 			const failure = answer.failure
 			if (failure._tag !== "CommitRefused") {
-				const share = answer.at
-				if (share === undefined) {
+				if (answer.at.kind === "framing") {
 					return yield* flightFailure<R>(failure, [], unshared)
 				}
+				const share = answer.at.batch
 				const unconfirmed = flightFailure<R>(
 					failure,
 					share.sent,
@@ -946,13 +950,8 @@ export const runWriteShares = <R>(
 					? unconfirmed
 					: hiddenOccupant<R>(hidden, hiddenShares(session, frame, entry, drawn), unconfirmed)
 			}
-			const unmatched = entry.witness.unmatched(failure.failure)
-			return yield* commitRefusal<R>(
-				failure.failure,
-				unshared,
-				unmatched === undefined
-					? undefined
-					: unmatchedShares(session, frame, entry, drawn, unmatched)
+			return yield* commitRefusal<R>(failure.failure, unshared, entry, (unmatched) =>
+				unmatchedShares(session, frame, entry, drawn, unmatched)
 			)
 		}
 		const sentRows = yield* readBackRows(backs, answer.closing, 0)
@@ -1072,23 +1071,24 @@ const hiddenShares = (
 	frame: Frame,
 	entry: WriteEntry,
 	drawn: SharedCall
-): Effect.Effect<Diagnosed | undefined, ApplyError> =>
+): Effect.Effect<Diagnosis, ApplyError> =>
 	Effect.flatMap(
 		sharesAgain(session, frame, entry, drawn, []),
-		(answer): Effect.Effect<Diagnosed | undefined, ApplyError> => {
+		(answer): Effect.Effect<Diagnosis, ApplyError> => {
 			if (answer === undefined || answer.kind === "committed") {
-				return Effect.undefined
+				return Effect.succeed(unrefused)
 			}
 			const at = answer.at
 			return answer.failure.pipe(
 				diagnosedRefusal,
-				Effect.map((refused) =>
-					refused === undefined || at === undefined
-						? undefined
+				Effect.map((refused): Diagnosis =>
+					refused === undefined || at.kind === "framing"
+						? unrefused
 						: {
+								kind: "refused",
 								failure: refused.failure,
-								origin: statementOrigin(at.sent, refused.index),
-								context: witnessContext(entry, at.stated)
+								origin: statementOrigin(at.batch.sent, refused.index),
+								context: witnessContext(entry, at.batch.stated)
 							}
 				)
 			)

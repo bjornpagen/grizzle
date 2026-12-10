@@ -52,12 +52,21 @@ const cleanClose = (event: unknown): boolean =>
 	Predicate.hasProperty(event, "wasClean") && event.wasClean === true
 
 /**
- * The WebSocket a stream runs over, once `connect` made it, and whether it has opened: what the stream's write side
- * sends through.
+ * The WebSocket a stream runs over, what the stream's write side sends through: none before `connect` makes it, then
+ * made, then open.
  */
 interface Wire {
-	socket: PgWebSocket | undefined
-	opened: boolean
+	state:
+		| { readonly kind: "unmade" }
+		| { readonly kind: "made"; readonly socket: PgWebSocket }
+		| { readonly kind: "open"; readonly socket: PgWebSocket }
+}
+
+/** The wire's WebSocket closed, where `connect` made one. */
+const closeWire = (wire: Wire): void => {
+	if (wire.state.kind !== "unmade") {
+		wire.state.socket.close()
+	}
 }
 
 /**
@@ -65,12 +74,12 @@ interface Wire {
  * unconnected socket is.
  */
 const sent = (wire: Wire, chunks: ReadonlyArray<Uint8Array>): WebSocketFailed | undefined => {
-	const socket = wire.socket
-	if (socket === undefined || !wire.opened) {
+	const state = wire.state
+	if (state.kind !== "open") {
 		return new WebSocketFailed({ fault: { kind: "closed", code: abnormalClosure, reason: "" } })
 	}
 	const [only] = chunks
-	socket.send(chunks.length === 1 && only !== undefined ? only : Buffer.concat(chunks))
+	state.socket.send(chunks.length === 1 && only !== undefined ? only : Buffer.concat(chunks))
 	return undefined
 }
 
@@ -81,7 +90,7 @@ export class WebSocketStream extends Duplex implements PgSocket {
 	readonly #wire: Wire
 
 	constructor(url: string, open: (url: string) => PgWebSocket) {
-		const wire: Wire = { socket: undefined, opened: false }
+		const wire: Wire = { state: { kind: "unmade" } }
 		super({
 			allowHalfOpen: false,
 			read() {},
@@ -97,11 +106,11 @@ export class WebSocketStream extends Duplex implements PgSocket {
 				)
 			},
 			final(callback) {
-				wire.socket?.close()
+				closeWire(wire)
 				callback()
 			},
 			destroy(error, callback) {
-				wire.socket?.close()
+				closeWire(wire)
 				callback(error)
 			}
 		})
@@ -115,12 +124,12 @@ export class WebSocketStream extends Duplex implements PgSocket {
 		const wire = this.#wire
 		const socket = this.#open(this.#url)
 		socket.binaryType = "arraybuffer"
-		wire.socket = socket
+		wire.state = { kind: "made", socket }
 		socket.addEventListener("open", () => {
 			if (this.destroyed) {
 				return
 			}
-			wire.opened = true
+			wire.state = { kind: "open", socket }
 			this.emit("connect")
 		})
 		socket.addEventListener("message", (event) => {
@@ -138,7 +147,7 @@ export class WebSocketStream extends Duplex implements PgSocket {
 			if (this.destroyed || this.readableEnded) {
 				return
 			}
-			if (wire.opened && cleanClose(event)) {
+			if (wire.state.kind === "open" && cleanClose(event)) {
 				this.push(null)
 				this.resume()
 				return

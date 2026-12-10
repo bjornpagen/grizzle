@@ -42,7 +42,7 @@ import {
 } from "effect"
 import { type LeaderReason } from "#adapter/live/leader.ts"
 import { type Leadership, leading } from "#adapter/live/listen.ts"
-import type { ChangeSource } from "#adapter/live/source.ts"
+import type { ChangeSink, ChangeSource } from "#adapter/live/source.ts"
 import { makeSubscriptions } from "#adapter/live/subscriptions.ts"
 import {
 	answer,
@@ -54,6 +54,12 @@ import {
 	type LeadingFeature,
 	read
 } from "#test/support/unit/live/leading.fixtures.ts"
+
+/** The sink of a leadership no read has opened yet, which no candidacy reports to: the source sets its own at its open. */
+const unopened: ChangeSink = {
+	touched: () => assert.fail("a key touched before the source opened"),
+	lost: () => assert.fail("a loss before the source opened")
+}
 
 /**
  * The live leadership ends every waiting read with a typed error at any end of its candidacy of itself, a defect's
@@ -72,7 +78,7 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 			Effect.scoped(
 				Effect.gen(function* () {
 					const scope = yield* Effect.scope
-					const leadership: Leadership = { running: false, sink: undefined }
+					const leadership: Leadership = { running: false, sink: unopened }
 					const started = yield* Queue.unbounded<HeldCandidacy>()
 					const count = { started: 0 }
 					/** The scope the current round's open forks its candidacy in, the round's own. */
@@ -157,9 +163,9 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 			{
 				file: "packages/grizzle/src/adapter/live/listen.ts",
 				original:
-					"\t\t\tEffect.onExit((exit) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tconst loss = lossOf(exit)\n\t\t\t\t\tif (Option.isSome(loss)) {\n\t\t\t\t\t\tleadership.sink?.lost(loss.value)\n\t\t\t\t\t}\n\t\t\t\t})\n\t\t\t),\n\t\t\tEffect.exit,",
+					"\t\t\tEffect.onExit((exit) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tconst loss = lossOf(exit)\n\t\t\t\t\tif (Option.isSome(loss)) {\n\t\t\t\t\t\tleadership.sink.lost(loss.value)\n\t\t\t\t\t}\n\t\t\t\t})\n\t\t\t),\n\t\t\tEffect.exit,",
 				replacement:
-					"\t\t\tEffect.catch((reason) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tleadership.sink?.lost(new LeaderFailed({ reason }))\n\t\t\t\t})\n\t\t\t),",
+					"\t\t\tEffect.catch((reason) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tleadership.sink.lost(new LeaderFailed({ reason }))\n\t\t\t\t})\n\t\t\t),",
 				why: "The leadership is given back on a failure alone, as listen.ts did, so a defect leaves the read waiting and no candidacy starts again."
 			}
 		]
@@ -181,7 +187,7 @@ export const theLiveLeadershipAReleasedLayerEndsEveryReadRegisteredOnItLayerRele
 				Effect.gen(function* () {
 					const scope = yield* Effect.scope
 					const layer = yield* Scope.fork(scope)
-					const leadership: Leadership = { running: false, sink: undefined }
+					const leadership: Leadership = { running: false, sink: unopened }
 					const started = Deferred.makeUnsafe<void>()
 					const source: ChangeSource = {
 						open: (sink) =>
