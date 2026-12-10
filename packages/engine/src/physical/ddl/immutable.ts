@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -6,7 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
-import type { PhysicalReason } from "#compiler/ir/products.ts"
+import type { DeployPhase, PhysicalKind, PhysicalReason } from "#compiler/ir/products.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { definerTrigger, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
 import { type Before, enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
@@ -28,12 +28,19 @@ import { calledAlone, eq, imageDiffers, lit, objectName, types } from "#compiler
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 
-/** What a table's guards fire on, one trigger each (sql/ast.ts CreateImmutableGuardTrigger): a closed relation's rows
- * (addImmutableGuards), and a TRUNCATE of any relation's or stored relation's table (addTruncateGuards). */
-export const guardFirings = [
-	"rows",
-	"truncate"
-] as const satisfies NonEmptyReadonlyArray<GuardFiring>
+/**
+ * What a guard bracket lifts (guardBracket), one of two: a data step's, a custom migration's and a draft's Structure's,
+ * the closed relations' row guards alone, never a TRUNCATE guard, so a data step removes a row by a DELETE, which the
+ * judge captures and the re-check reads, never by a TRUNCATE; or a test's reset, which empties its tables by TRUNCATE to
+ * give each a new file, every guard of them.
+ */
+export type GuardLift = "dataStep" | "reset"
+
+/** The guards each lift lifts, by what they fire on (sql/ast.ts CreateImmutableGuardTrigger). */
+const liftedBy: { readonly [L in GuardLift]: NonEmptyReadonlyArray<GuardFiring> } = {
+	dataStep: ["rows"],
+	reset: ["rows", "truncate"]
+}
 
 /** The identity of every guarded table's guard trigger firing on `on`, the one name of its kind every such table's takes. */
 const guardIdentity = (on: GuardFiring): Identity<"immutableTrigger" | "truncateTrigger"> =>
@@ -45,23 +52,19 @@ const guardTriggerName = (on: GuardFiring): string => identifierOf(guardIdentity
 /** The name of every immutable relation's table's guard trigger of its rows. */
 export const immutableTriggerName: string = guardTriggerName("rows")
 
-/** The name of every relation's and stored relation's table's guard trigger of a TRUNCATE. */
+/** The name of the guard trigger of a TRUNCATE every table a law or an upkeep reads carries (addTruncateGuards). */
 export const truncateTriggerName: string = guardTriggerName("truncate")
 
-/** What a migration's data step lifts (guardBracket): a closed relation's row guard alone, never a TRUNCATE guard, so a
- * data step removes a row by a DELETE, which the judge captures and the re-check reads, and never by a TRUNCATE. */
-export const dataStepLifts = ["rows"] as const satisfies NonEmptyReadonlyArray<GuardFiring>
-
 /**
- * The bracket that lifts the guards `lifts` names in `scope` around an action in its one transaction, the one removal
+ * The bracket that lifts the guards `lift` names (GuardLift) in `scope` around an action in its one transaction, the one removal
  * path of a closed relation's rows: `unguard` before the action, which finds every guard trigger in scope by the
  * guards' own names, records it in the transaction and drops it, and `reguard` after it, which creates each
  * again as the closed rule created it (sql/ast.ts GuardBracket, sql/catalog.ts guardBracketBlock), so no committed
  * state, nor any other transaction, sees a table without its guard, and an action that fails rolls the dropping back
  * with it. It is SQL over the catalog alone, its scope the tables or schemas it names: a draft's data steps bracket the
  * tables the previous installation guards the rows of that the target keeps (deploy/diff/diff.ts unguard), a custom
- * migration's the installation's schemas (dataStepBracket), each lifting the row guards alone (`dataStepLifts`), and a
- * test's reset the tables it empties, its TRUNCATE guards too (`guardFirings`).
+ * migration's the installation's schemas (dataStepBracket), each lifting the row guards alone (`dataStep`), and a
+ * test's reset the tables it empties, its TRUNCATE guards too (`reset`).
  *
  * Dropped, never disabled: PostgreSQL counts a disabled trigger among a table's BEFORE ROW UPDATE triggers (trigger.c
  * SetTriggerFlags reads no tgenabled), and an UPDATE of a table that holds one computes every stored generated column of
@@ -79,9 +82,9 @@ export const dataStepLifts = ["rows"] as const satisfies NonEmptyReadonlyArray<G
  */
 export const guardBracket = (
 	scope: GuardScope,
-	lifts: NonEmptyReadonlyArray<GuardFiring>
+	lift: GuardLift
 ): { readonly unguard: GuardBracket; readonly reguard: GuardBracket } => {
-	const guards = mapNonEmpty(lifts, (on) => ({ name: guardTriggerName(on), on }))
+	const guards = mapNonEmpty(liftedBy[lift], (on) => ({ name: guardTriggerName(on), on }))
 	return {
 		unguard: { kind: "guardBracket", side: "unguard", scope, guards },
 		reguard: { kind: "guardBracket", side: "reguard", scope, guards }
@@ -105,13 +108,13 @@ export const captureSwap = (scope: GuardScope): SwapCaptures => ({
 	}))
 })
 
-/** The bracket of `scope` lifting the guards `lifts` names (guardBracket) as the texts a session sends: `before` the
+/** The bracket of `scope` lifting the guards `lift` names (guardBracket) as the texts a session sends: `before` the
  * action, `after` it. */
 export const guardBracketTexts = (
 	scope: GuardScope,
-	lifts: NonEmptyReadonlyArray<GuardFiring>
+	lift: GuardLift
 ): { readonly before: EmittedText; readonly after: EmittedText } => {
-	const { unguard, reguard } = guardBracket(scope, lifts)
+	const { unguard, reguard } = guardBracket(scope, lift)
 	return {
 		before: emitText(unguard, emptyNameMap, costChosen).text,
 		after: emitText(reguard, emptyNameMap, costChosen).text
@@ -139,7 +142,7 @@ export const dataStepBracket = (
 	readonly after: ReadonlyArray<EmittedText>
 } => {
 	const lifted = isNonEmpty(schemas)
-		? [guardBracketTexts({ kind: "schemas", schemas }, dataStepLifts)]
+		? [guardBracketTexts({ kind: "schemas", schemas }, "dataStep")]
 		: []
 	const swapped = isNonEmpty(schemas)
 		? [emitText(captureSwap({ kind: "schemas", schemas }), emptyNameMap, costChosen).text]
@@ -293,24 +296,28 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 			},
 			[table]
 		)
-		addGuardTrigger(b, "rows", relation.name, fn, reasons, [fnNode, table])
+		addGuardTrigger(b, "rows", table, fn, reasons, fnNode)
 	}
 }
 
-/** The guard trigger firing on `on` (guardIdentity) on the table of `relation`, a relation's or a stored relation's, which
- * runs `fn`, created in Validate after `after`. */
+/** The guard trigger firing on `on` (guardIdentity) on the table `table`, a node of the graph's, its function `fn`, the
+ * node `fnNode`'s, created in Validate after both. */
 const addGuardTrigger = (
 	b: InstallBuilder,
 	on: GuardFiring,
-	relation: string,
+	table: Node<Before<"validate">>,
 	fn: ObjectName,
 	reasons: ReadonlyArray<PhysicalReason>,
-	after: ReadonlyArray<Node<Before<"validate">>>
+	fnNode: Node<"validate">
 ): void => {
+	const ident = table.ident
+	if (ident.kind !== "table") {
+		return defect(`physical: a guard on ${table.text}, which is no table`)
+	}
 	const trigger: CreateImmutableGuardTrigger = {
 		kind: "createImmutableGuardTrigger",
 		name: guardTriggerName(on),
-		table: b.names.relation(relation),
+		table: objectName(identifierOf(ident.schema), identifierOf(ident.name)),
 		function: fn,
 		on
 	}
@@ -319,40 +326,62 @@ const addGuardTrigger = (
 			kind: "immutableTrigger",
 			ident: {
 				kind: "trigger",
-				schema: b.names.levelOf(relation),
-				relation: b.names.relationNamed(relation),
+				schema: ident.schema,
+				relation: ident.name,
 				name: guardIdentity(on)
 			},
 			ddl: [trigger],
 			reasons,
 			phase: "validate"
 		},
-		after
+		[fnNode, table]
 	)
 }
 
+/** Whether `node` stands by Validate, where a guard is created after it: every table does. */
+const byValidate = (node: Node<DeployPhase>): node is Node<Before<"validate">> =>
+	node.phase !== "publish"
+
 /**
- * The TRUNCATE guard of every table a law or an upkeep can read, every relation's, closed or mutable, and every stored
- * relation's: one function a schema,
+ * The kinds of table a law, a capture, a row probe, the rule judge or an upkeep reads (addTruncateGuards): a relation's,
+ * a stored relation's, a sealed unit's founding table (physical/ddl/seal.ts), a head (physical/ddl/stamps.ts), and the
+ * judge's log and rows (physical/ddl/rules.ts). The ledger's tables, the sessions' and the live source's secret are
+ * none: grizzle's own commands write them and no law reads them.
+ */
+const judgedTables: ReadonlySet<PhysicalKind> = new Set<PhysicalKind>([
+	"table",
+	"storedTable",
+	"founding",
+	"head",
+	"ruleLog",
+	"ruleRows"
+])
+
+/**
+ * The TRUNCATE guard of every table a law, a capture, a row probe, the rule judge or an upkeep reads (`judgedTables`):
+ * one function a schema,
  *
  *   CREATE OR REPLACE FUNCTION <schema>.__truncate_guard() RETURNS trigger ... SECURITY DEFINER AS $$
  *   BEGIN
- *     RAISE EXCEPTION 'a TRUNCATE of a relation removes its rows past every law and stored relation over them'
- *       USING ERRCODE = 'insufficient_privilege', SCHEMA = TG_TABLE_SCHEMA, TABLE = TG_TABLE_NAME,
+ *     RAISE EXCEPTION 'a TRUNCATE of a table removes its rows past every law and stored relation over them'
+ *       USING ERRCODE = 'insufficient_privilege', CONSTRAINT = '__truncate', SCHEMA = TG_TABLE_SCHEMA,
+ *       TABLE = TG_TABLE_NAME,
  *       HINT = 'delete its rows: a DELETE is judged';
  *     RETURN NEW;
  *   END $$;
  *
  * and each table's trigger `BEFORE TRUNCATE ... FOR EACH STATEMENT` (sql/ast.ts CreateImmutableGuardTrigger
  * `truncate`), so a TRUNCATE is refused before it empties anything, whoever runs it, with the error a role's TRUNCATE
- * meets, since no role holds the privilege (physical/ddl/roles.ts). PostgreSQL fires no row or statement trigger of an
+ * meets, since no role holds the privilege (physical/ddl/roles.ts), naming its trigger as its constraint, so a
+ * migration's runner tells it from a closed relation's row guard, which a bracket lifts (adapter/migrate/apply.ts
+ * aloneFailed). PostgreSQL fires no row or statement trigger of an
  * INSERT, UPDATE or DELETE on a TRUNCATE (trigger.c), so a rule's capture and row probe (physical/ddl/rules.ts) never
  * see one, and neither does a stored relation's upkeep: a TRUNCATE of a holder left its stored relation's rows of it
  * standing, one of a containment's target its sources unmet, and one of a stored relation's table its reads empty, each
- * committed. The guard is no closed relation's alone and no data step lifts it (`dataStepLifts`): a migration's data
+ * committed. The guard is no closed relation's alone and no data step lifts it (GuardLift `dataStep`): a migration's data
  * step, the owner's, which holds TRUNCATE, empties a table by DELETE, which its captures log and its re-check reads,
- * every law over the rows judged at its COMMIT. It is added after the install's extensions, which make the stored
- * tables it guards.
+ * every law over the rows judged at its COMMIT. It is added once every such table is, after the install's extensions,
+ * which make the stored tables, and the rule judge, which makes its log and rows.
  */
 export const addTruncateGuards = (b: InstallBuilder): void => {
 	b.name(guardIdentity("truncate"))
@@ -364,9 +393,9 @@ export const addTruncateGuards = (b: InstallBuilder): void => {
 		[
 			triggerRefusal({
 				errcode: "insufficient_privilege",
-				constraint: { kind: "none" },
+				constraint: { kind: "constraint", name: truncateTriggerName },
 				message:
-					"a TRUNCATE of a relation removes its rows past every law and stored relation over them",
+					"a TRUNCATE of a table removes its rows past every law and stored relation over them",
 				hint: "delete its rows: a DELETE is judged"
 			})
 		]
@@ -382,13 +411,18 @@ export const addTruncateGuards = (b: InstallBuilder): void => {
 		},
 		[]
 	)
-	for (const relation of b.checked.relations.values()) {
-		addGuardTrigger(b, "truncate", relation.name, fn, reasons, [fnNode, b.table(relation.name)])
-	}
-	for (const stored of b.checked.derived) {
-		addGuardTrigger(b, "truncate", stored.name, fn, reasons, [
-			fnNode,
-			defined(b.storedTable(stored.name), `the stored table of ${stored.name}`)
-		])
+	for (const table of b.graph.nodes()) {
+		if (judgedTables.has(table.kind)) {
+			addGuardTrigger(
+				b,
+				"truncate",
+				byValidate(table)
+					? table
+					: defect(`physical: the table ${table.text} stands only in Publish`),
+				fn,
+				reasons,
+				fnNode
+			)
+		}
 	}
 }

@@ -47,6 +47,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
 import { dataSteps } from "#test/pg/migrate/custom-guard.dictionary.ts"
 import {
 	type DataStep,
@@ -182,6 +183,25 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
 							break
 						}
+						case "truncated":
+						case "truncated alone": {
+							assert.ok(
+								outcome._tag === "Failure",
+								"the TRUNCATE guard refuses the data step's TRUNCATE"
+							)
+							const reason = outcome.failure.reason
+							assert.ok(
+								reason._tag === "StatementFailed" &&
+									reason.failure._tag === "ServerError" &&
+									reason.failure.sqlstate === sqlstates.insufficientPrivilege &&
+									reason.failure.constraint._tag === "Named" &&
+									reason.failure.constraint.name === truncateTriggerName,
+								`the statement's refusal is the TRUNCATE guard's, which no bracket lifts, never a guarded table written unbracketed: ${outcome.failure.message}`
+							)
+							const kept = yield* s.held
+							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
+							break
+						}
 						case "alone": {
 							assert.ok(outcome._tag === "Failure", "the guard refuses a statement run alone")
 							const error = outcome.failure
@@ -210,6 +230,12 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 		box: "each way a custom data step runs",
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: '\t\tfailure.constraint._tag === "Unnamed" &&\n',
+				replacement: "",
+				why: "A no-transaction file's TRUNCATE of a closed table, which its TRUNCATE guard refuses, is reported as a guarded table written unbracketed, telling the author to write it in a transactional file, where the guard refuses it again."
+			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original: '\t\tconst bracketed = origin === "reviewer"\n',

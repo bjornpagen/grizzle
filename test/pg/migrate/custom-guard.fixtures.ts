@@ -39,7 +39,8 @@ const noTransaction = "-- grizzle: no-transaction"
  * both: its owner's session, the table's and the set column's names, and the custom migration of `step` that rewrites
  * the row's set to the empty one, its UPDATE alone, or followed by a statement that fails (division by zero), or in a
  * no-transaction file; or, alone, a no-transaction file of one statement that writes nothing, which the server refuses
- * for want of locks or which runs and is recorded. Each transaction the runner sends is kept, by its statements'
+ * for want of locks or which runs and is recorded; or a TRUNCATE of the table, in a transactional file or alone, which
+ * its TRUNCATE guard refuses either way (physical/ddl/immutable.ts addTruncateGuards). Each transaction the runner sends is kept, by its statements'
  * stages, in the order sent (`sent`).
  */
 export const guardedInstall = (
@@ -68,7 +69,11 @@ export const guardedInstall = (
 		const members = quoteIdent(m.names.column("Sets", "members"))
 		yield* m.owner.query(`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`, [])
 		const emptied = `UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
-		const alone = step === "alone" || step === "alone out of locks" || step === "alone recorded"
+		const alone =
+			step === "alone" ||
+			step === "alone out of locks" ||
+			step === "alone recorded" ||
+			step === "truncated alone"
 		const written = customDataStep(
 			m.snapshot,
 			m.folders.length,
@@ -76,7 +81,9 @@ export const guardedInstall = (
 				? [emptied, "SELECT 1 / 0;"]
 				: step === "alone out of locks" || step === "alone recorded"
 					? [`${nothingWritten};`]
-					: [emptied]
+					: step === "truncated" || step === "truncated alone"
+						? [`TRUNCATE ${table};`]
+						: [emptied]
 		)
 		const folder: FolderTexts = alone
 			? {

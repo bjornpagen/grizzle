@@ -1,6 +1,6 @@
 import { Array as Arr, Brand, Effect, Option } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { guardBracketTexts, guardFirings } from "#compiler/physical/ddl/immutable.ts"
+import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
 import { headFill, headSources } from "#compiler/physical/ddl/stamps.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
@@ -83,7 +83,7 @@ export const emptiedTables = (
 const freshStatements = (
 	tables: Arr.NonEmptyReadonlyArray<ObjectName>
 ): Arr.NonEmptyReadonlyArray<string> => {
-	const bracket = guardBracketTexts({ kind: "tables", tables }, guardFirings)
+	const bracket = guardBracketTexts({ kind: "tables", tables }, "reset")
 	return [
 		beginReadCommitted,
 		bracket.before,
@@ -100,7 +100,7 @@ const freshStatements = (
  * On `connection`'s one backend, `tables` (emptiedTables) given relations of their own, each table, its indexes and its
  * TOAST a new file, empty, its sizes in pg_class those of a table never vacuumed (TRUNCATE), committed: one READ
  * COMMITTED transaction, as a direct writer of grizzle tables runs, its TRUNCATE inside the bracket that lifts every
- * guard of its tables, their TRUNCATE guards too (physical/ddl/immutable.ts guardBracketTexts, `guardFirings`), and
+ * guard of its tables, their TRUNCATE guards too (physical/ddl/immutable.ts guardBracketTexts, GuardLift `reset`), and
  * creates each again: every relation's and stored relation's table refuses a TRUNCATE outside it, and no data step
  * lifts that guard. The one reset of a test's tables: a group's (emptied) and a seat's (substrate.ts). The TRUNCATE fires no row
  * trigger, neither a law's nor a foreign key's, and the list holds every table that references one of it, so no

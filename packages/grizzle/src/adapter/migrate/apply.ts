@@ -1204,7 +1204,11 @@ const runApart = (
 /** No guarded table: a no-transaction file no person wrote a statement of, whose statements the draft wrote. */
 const noGuards: ReadonlySet<string> = new Set()
 
-/** A statement alone's refusal, or, where the guard of a table `guarded` holds refused it, why it may not run alone. */
+/**
+ * A statement alone's refusal, or, where the row guard of a table `guarded` holds refused it, why it may not run alone:
+ * a TRUNCATE guard's refusal names its trigger as its constraint (physical/ddl/immutable.ts addTruncateGuards), and a
+ * bracket lifts no TRUNCATE guard, so it is the statement's refusal wherever it runs.
+ */
 const aloneFailed = (
 	schema: string,
 	at: FilePlace,
@@ -1220,6 +1224,7 @@ const aloneFailed = (
 	const table =
 		failure._tag === "ServerError" &&
 		failure.sqlstate === sqlstates.insufficientPrivilege &&
+		failure.constraint._tag === "Unnamed" &&
 		failure.schema._tag === "Named" &&
 		failure.table._tag === "Named"
 			? `${failure.schema.name}.${failure.table.name}`

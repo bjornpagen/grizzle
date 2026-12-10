@@ -91,6 +91,12 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/physical/ddl/immutable.ts",
+				original: '\t"head",\n',
+				replacement: "",
+				why: "A head carries no TRUNCATE guard: a data step's TRUNCATE of it resets its group's stamps past the rows that hold them; the installed-catalog checker finds the guard missing."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, next] }\n',
 				replacement: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, col(held, at)] }\n',

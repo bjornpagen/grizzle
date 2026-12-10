@@ -652,6 +652,11 @@ export class ObligationGraph {
 		return node
 	}
 
+	/** Every object added so far, in the order it was added. */
+	nodes(): ReadonlyArray<Node<DeployPhase>> {
+		return [...this.#nodes.values()]
+	}
+
 	/** Every object's identity, the names the naming door minted it from, by its manifest key (`identText`). */
 	identities(): ReadonlyMap<string, NodeIdent> {
 		return new Map(Array.from(this.#nodes, ([key, node]) => [key, node.ident] as const))

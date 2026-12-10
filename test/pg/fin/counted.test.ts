@@ -37,7 +37,7 @@ import { type Case, family, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { dataStepLifts, guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
+import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
 import { rewrittenWhole, swapWithLast } from "#test/support/families/counted.ts"
 import { foldApplied, foldStoredOf, grizzleFold } from "#test/support/families/fold.ts"
 import {
@@ -202,7 +202,7 @@ export const countedSwapWithLast = family(
 															f.seat.installed.installation.names.relation("Member")
 														]
 													},
-													dataStepLifts
+													"dataStep"
 												)
 												const rewritten = yield* judgedFold(
 													grizzle,

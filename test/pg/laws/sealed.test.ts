@@ -91,6 +91,12 @@ export const aSealedUnitsRowsAtAKeyAreInsertedOnlyByTheTransactionThatFoundedItT
 		],
 		kills: [
 			{
+				file: "packages/engine/src/physical/ddl/immutable.ts",
+				original: '\t"founding",\n',
+				replacement: "",
+				why: "A sealed unit's founding table carries no TRUNCATE guard: a data step's TRUNCATE of it forgets which transaction founded each key, and a later transaction writes under a sealed key; the installed-catalog checker finds the guard missing."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/seal.ts",
 				original: "\t\t\t\t\t\tcondition: foreignFound,",
 				replacement: "\t\t\t\t\t\tcondition: lit.bool(false),",

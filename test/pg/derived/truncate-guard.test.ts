@@ -4,7 +4,7 @@
  * statement trigger of an INSERT, UPDATE or DELETE on a TRUNCATE, so a rule's capture, a row probe and a stored
  * relation's upkeep never see one: a migration's data step, run as the owner, who holds TRUNCATE, that truncated a
  * holder committed its stored relations' rows of it standing, and one that truncated a stored relation's table left its
- * reads empty. A data step's bracket lifts a closed relation's row guard alone (dataStepLifts), so it empties a table by
+ * reads empty. A data step's bracket lifts a closed relation's row guard alone (GuardLift `dataStep`), so it empties a table by
  * DELETE, which is captured and judged.
  */
 import type { Reached } from "@bjornpagen/testing/features"
@@ -70,15 +70,21 @@ export const everyTableALawOrAnUpkeepReadsRefusesATruncateADataStepIncluded = pr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
-				original: 'export const dataStepLifts = ["rows"] as const',
-				replacement: 'export const dataStepLifts = ["rows", "truncate"] as const',
+				original: '\tdataStep: ["rows"],',
+				replacement: '\tdataStep: ["rows", "truncate"],',
 				why: "A data step lifts every TRUNCATE guard with the row guards: its TRUNCATE of a holder commits, past every law and stored relation over it."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
-				original: "\tfor (const stored of b.checked.derived) {",
-				replacement: "\tfor (const stored of b.checked.derived.slice(0, 0)) {",
+				original: '\t"storedTable",\n',
+				replacement: "",
 				why: "A stored relation's table carries no TRUNCATE guard: a data step empties it and every read of it answers none while its definition holds rows."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/immutable.ts",
+				original: '\t"ruleLog",\n\t"ruleRows"\n',
+				replacement: "",
+				why: "The rule judge's log and rows carry no TRUNCATE guard: a data step's TRUNCATE of the log drops the rows its captures logged before the judge reads them at COMMIT; the installed-catalog checker finds the guard missing."
 			}
 		]
 	}

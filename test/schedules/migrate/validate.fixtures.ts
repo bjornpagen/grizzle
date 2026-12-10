@@ -15,7 +15,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ConstraintLaws, lawsOfConstraint } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { dataStepLifts, guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
+import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, bool, int4 } from "#compiler/public/fields.ts"
@@ -275,7 +275,7 @@ export const prepare = (
 		 * (physical/ddl/immutable.ts guardBracketTexts), whose guards refuse its DELETE anywhere else.
 		 */
 		const dataStep = (statement: string) => {
-			const bracket = guardBracketTexts({ kind: "schemas", schemas: [names.schema] }, dataStepLifts)
+			const bracket = guardBracketTexts({ kind: "schemas", schemas: [names.schema] }, "dataStep")
 			return transaction(s.admin, [bracket.before, statement, bracket.after])
 		}
 		/**

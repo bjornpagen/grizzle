@@ -546,10 +546,10 @@ export const installationOfPlan = (
 			appendAll(extensionRequests, contribution.indexRequests)
 			appendAll(programs, contribution.programs)
 		}
-		addTruncateGuards(b)
 		/** The judge after the extensions, whose stored derived relations' tables its upkeep writes and its captures
 		 * stand on. */
 		const rules = phased(phases, { name: "judge", of: [] }, () => addRules(b))
+		addTruncateGuards(b)
 		const recheck = addDataStepRecheck(b, rules.checks)
 		const paramDomains = addParamDomains(b, plan.paramDomains)
 

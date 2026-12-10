@@ -140,7 +140,7 @@ import {
 } from "#compiler/ir/products.ts"
 import { migrationGenerations } from "#compiler/laws/model/generation.ts"
 import { rosterConstants } from "#compiler/physical/ddl/constants.ts"
-import { captureSwap, dataStepLifts, guardBracket } from "#compiler/physical/ddl/immutable.ts"
+import { captureSwap, guardBracket } from "#compiler/physical/ddl/immutable.ts"
 import { foundingFill, foundingTableOf, sealLaws } from "#compiler/physical/ddl/seal.ts"
 import { headFill, headSources } from "#compiler/physical/ddl/stamps.ts"
 import { type InlineSubcommand, notInline, wholeTable } from "#compiler/physical/ddl/whole.ts"
@@ -3351,7 +3351,7 @@ class Differ {
 
 	/**
 	 * The bracket of Structure's data steps (physical/ddl/immutable.ts guardBracket), where it holds one: its scope every
-	 * table the previous installation guards the rows of that the target keeps, its row guards lifted (dataStepLifts),
+	 * table the previous installation guards the rows of that the target keeps, its row guards lifted (GuardLift `dataStep`),
 	 * never a TRUNCATE guard, so a data step removes rows by DELETE, at the end of Structure, before SET
 	 * CONSTRAINTS ALL IMMEDIATE and the first data step, and created again in structure.constraints, after the last, in
 	 * Structure's one transaction, so what Validate drafts of the guard reads the trigger standing, as it would with no
@@ -3389,7 +3389,7 @@ class Differ {
 		)
 		const tables = [...guarded.values()]
 		if (isNonEmpty(tables)) {
-			const bracket = guardBracket({ kind: "tables", tables }, dataStepLifts)
+			const bracket = guardBracket({ kind: "tables", tables }, "dataStep")
 			this.sql("structure", [bracket.unguard])
 			this.sql("structure.constraints", [bracket.reguard])
 		}

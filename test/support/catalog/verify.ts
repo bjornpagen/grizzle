@@ -1259,20 +1259,22 @@ const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> 
 
 /**
  * The guards a table carries (physical/ddl/immutable.ts): an authored immutable relation's its rows' guard, which takes
- * no UPDATE or DELETE of a fact the laws read as never removed; every authored relation's and stored relation's the
- * TRUNCATE guard, since a TRUNCATE fires no capture, row probe or upkeep; no other table either.
+ * no UPDATE or DELETE of a fact the laws read as never removed; every table a law, a capture, a row probe, the judge or
+ * an upkeep reads the TRUNCATE guard, since a TRUNCATE fires none of them: an authored relation's, a stored relation's,
+ * a head, a founding table and the judge's log; none on the ledger's, grizzle's bookkeeping or the live source's
+ * secret.
  */
 const guarded = (table: InstalledTable): ReadonlyArray<"immutable rows" | "truncate"> => {
 	switch (table.kind) {
 		case "authored":
 			return table.mutable ? ["truncate"] : ["immutable rows", "truncate"]
 		case "stored":
-			return ["truncate"]
-		case "ledger":
-		case "bookkeeping":
 		case "head":
 		case "founding":
 		case "judgeLog":
+			return ["truncate"]
+		case "ledger":
+		case "bookkeeping":
 		case "liveSecret":
 			return []
 	}

@@ -17,6 +17,8 @@ export const dataSteps = dictionary([
 	"alone",
 	"alone out of locks",
 	"alone recorded",
+	"truncated",
+	"truncated alone",
 	"at a draft's slot",
 	"just before a draft's slot",
 	"in a stopped draft's file",
