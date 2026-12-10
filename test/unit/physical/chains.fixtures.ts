@@ -101,7 +101,7 @@ export const coverCase = (family: Family, c: Case<ChainFeature>) =>
 	Effect.sync(() => {
 		const { sets, columns } = family
 		const { groups } = fewestSharingGroups(
-			Arr.map(sets, (set) => ({ sets: [membersOf(set, columns)] as const, order: undefined }))
+			Arr.map(sets, (set) => ({ sets: [membersOf(set, columns)] as const, order: [] }))
 		)
 		unorderedEqual(
 			Arr.flatten(groups),
@@ -340,13 +340,10 @@ const sharingRequestOf = (r: Drawn, columns: number): SharingRequest => {
 	const [first = 0, ...rest] = r.sets
 	return {
 		sets: [membersOf(first, columns), ...Arr.map(rest, (set) => membersOf(set, columns))],
-		order:
-			r.order === undefined
-				? undefined
-				: Arr.map(r.order, (k): DirectedKey => ({
-						key: columnName(k.column),
-						dir: k.descending ? "desc" : "asc"
-					}))
+		order: Arr.map(r.order ?? [], (k): DirectedKey => ({
+			key: columnName(k.column),
+			dir: k.descending ? "desc" : "asc"
+		}))
 	}
 }
 
@@ -447,7 +444,7 @@ export type KeptName =
 const lettered = (requests: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<SharingRequest> =>
 	Arr.map(requests, (sets) => {
 		const [first = "", ...rest] = sets
-		return { sets: [new Set(first), ...Arr.map(rest, (s) => new Set(s))], order: undefined }
+		return { sets: [new Set(first), ...Arr.map(rest, (s) => new Set(s))], order: [] }
 	})
 
 /**
@@ -598,7 +595,7 @@ export const keptFamilies: Arr.NonEmptyReadonlyArray<KeptFamily> = [
 		requests: Arr.flatMap(nodeChains, ([asked, sets]) =>
 			Array.from({ length: asked }, (): SharingRequest => {
 				const [first = [], ...rest] = sets
-				return { sets: [new Set(first), ...Arr.map(rest, (s) => new Set(s))], order: undefined }
+				return { sets: [new Set(first), ...Arr.map(rest, (s) => new Set(s))], order: [] }
 			})
 		),
 		fewest: 12
@@ -614,14 +611,10 @@ export const distinctRequests = (requests: ReadonlyArray<SharingRequest>): numbe
 				`${Arr.join(
 					Arr.map(r.sets, (s) => Arr.join(Arr.sort([...s], Order.String), ",")),
 					";"
-				)}|${
-					r.order === undefined
-						? ""
-						: Arr.join(
-								Arr.map(r.order, (k) => `${k.key}:${k.dir}`),
-								","
-							)
-				}`
+				)}|${Arr.join(
+					Arr.map(r.order, (k) => `${k.key}:${k.dir}`),
+					","
+				)}`
 		)
 	).size
 
@@ -647,7 +640,7 @@ export const groupsShare = (
 					r !== undefined &&
 					s !== undefined &&
 					Arr.every(r.sets, (x) => Arr.every(s.sets, (y) => comparableSets(x, y))) &&
-					(r.order === undefined || s.order === undefined || agree(r.order, s.order))
+					agree(r.order, s.order)
 				)
 			})
 		)

@@ -1243,7 +1243,7 @@ const chainsOf = (entries: ReadonlyArray<Chained>): ReadonlyArray<Chain> => {
 	return fewestSharingGroups(
 		needed.map((sets, at) => ({
 			sets: mapNonEmpty(sets, (x) => x.members),
-			order: entries[at]?.directed?.map(orderKeyOf)
+			order: entries[at]?.directed?.map(orderKeyOf) ?? []
 		}))
 	).groups.map((group): Chain => {
 		const holds = mapNonEmpty(group, (at) => defined(entries[at], "a member of a group"))

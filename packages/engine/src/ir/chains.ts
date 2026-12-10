@@ -2,8 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	lastNonEmpty,
 	mapNonEmpty,
-	type NonEmptyReadonlyArray,
-	sortNonEmpty
+	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	combineAll,
@@ -165,7 +164,7 @@ export const servesReverseProbe =
  * order keys, whose directions its index takes up to reversal (none for an unordered request). */
 export interface SharingRequest {
 	readonly sets: NonEmptyReadonlyArray<ReadonlySet<string>>
-	readonly order: ReadonlyArray<DirectedKey> | undefined
+	readonly order: ReadonlyArray<DirectedKey>
 }
 
 /** The fewest groups of chained requests, each by its members' positions, ascending, the groups in the order of their
@@ -176,42 +175,31 @@ export interface SharingGroups {
 }
 
 /** A request as the stages read it: its position, its sets by their identities, the sizes of its first and last sets,
- * and its order where it constrains one (`constraintOf`). */
+ * and the order constraint it states (`constraintOf`), no key where it constrains none. */
 interface Read {
 	readonly at: number
 	readonly sets: NonEmptyReadonlyArray<number>
 	readonly held: ReadonlySet<number>
 	readonly first: number
 	readonly last: number
-	readonly constraint: NonEmptyReadonlyArray<DirectedKey> | undefined
+	readonly constraint: ReadonlyArray<DirectedKey>
 	readonly signature: string
 }
 
-/** An order where it constrains its index's directions: two keys or more, since `ordersTogether` holds of any order of one. */
-const constraintOf = (
-	order: ReadonlyArray<DirectedKey> | undefined
-): NonEmptyReadonlyArray<DirectedKey> | undefined =>
-	order !== undefined && order.length >= 2
-		? sortNonEmpty([defined(order[0], "an order's first key"), ...order.slice(1)], (a, b) =>
-				compareStrings(a.key, b.key)
-			)
-		: undefined
+/**
+ * The constraint an order puts on its index's directions, its keys by name: the order's own where it has two keys or
+ * more, and none (no key) for an order of one key or of none, since `ordersTogether` holds of any such order.
+ */
+const constraintOf = (order: ReadonlyArray<DirectedKey>): ReadonlyArray<DirectedKey> =>
+	order.length >= 2 ? order.toSorted((a, b) => compareStrings(a.key, b.key)) : []
 
 /** An order constraint as one text, up to reversing it whole: each key by whether it runs as the first key does. */
-const constraintText = (constraint: NonEmptyReadonlyArray<DirectedKey> | undefined): string =>
-	constraint === undefined
-		? ""
-		: constraint
-				.map((k) => `${k.key}\u0000${k.dir === constraint[0].dir ? "=" : "~"}`)
-				.join("\u0001")
+const constraintText = (constraint: ReadonlyArray<DirectedKey>): string =>
+	constraint.map((k, _, all) => `${k.key}\u0000${k.dir === all[0]?.dir ? "=" : "~"}`).join("\u0001")
 
-/** Whether order constraint `a` is implied by `b`: none, or its keys among `b`'s and together with them. */
-const implied = (
-	a: ReadonlyArray<DirectedKey> | undefined,
-	b: ReadonlyArray<DirectedKey> | undefined
-): boolean =>
-	a === undefined ||
-	(b !== undefined && a.every((k) => b.some((l) => l.key === k.key)) && ordersTogether(a, b))
+/** Whether order constraint `a` is implied by `b`: its keys among `b`'s and together with them, as none is by any. */
+const implied = (a: ReadonlyArray<DirectedKey>, b: ReadonlyArray<DirectedKey>): boolean =>
+	a.every((k) => b.some((l) => l.key === k.key)) && ordersTogether(a, b)
 
 /** Whether request `r` rides `s` (see the module's doc): every set of `r` is one of `s`'s, and `s`'s order implies
  * `r`'s. */
@@ -240,7 +228,7 @@ const canonical = (reads: ReadonlyArray<Read>, count: () => void): Canonical => 
 	const widestFirst = [...distinct.values()].toSorted(
 		combineAll<Read>([
 			flip(mapInput(compareNumbers, (r) => r.sets.length)),
-			flip(mapInput(compareNumbers, (r) => r.constraint?.length ?? 0)),
+			flip(mapInput(compareNumbers, (r) => r.constraint.length)),
 			mapInput(compareNumbers, (r) => r.at)
 		])
 	)
@@ -493,9 +481,7 @@ export const fewestSharingGroups = (requests: ReadonlyArray<SharingRequest>): Sh
 			return (
 				i !== j &&
 				a.sets.every((x) => b.sets.every((y) => comparable(x, y))) &&
-				(a.constraint === undefined ||
-					b.constraint === undefined ||
-					ordersTogether(a.constraint, b.constraint))
+				ordersTogether(a.constraint, b.constraint)
 			)
 		})
 	)
@@ -565,5 +551,5 @@ export const fewestSharingGroups = (requests: ReadonlyArray<SharingRequest>): Sh
 export const fewestProbeIndexes =
 	<C>(id: (c: C) => string) =>
 	(probes: ReadonlyArray<NonEmptyReadonlyArray<C>>): number =>
-		fewestSharingGroups(probes.map((p) => ({ sets: [new Set(p.map(id))], order: undefined })))
-			.groups.length
+		fewestSharingGroups(probes.map((p) => ({ sets: [new Set(p.map(id))], order: [] }))).groups
+			.length
