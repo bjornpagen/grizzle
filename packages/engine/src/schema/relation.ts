@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { nominal } from "#compiler/core/brand.ts"
+import { builder } from "#compiler/core/builder.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -347,7 +348,9 @@ const placeBy = (field: unknown, extra: ReadonlyArray<unknown>): PlaceField => {
 export const placeDescriptor: PlaceDescriptor = placed(
 	Object.freeze({
 		...placeMembers,
-		by: (field: string, ...extra: readonly []): PlaceField => placeBy(field, extra)
+		by: builder("place.by", [1, 1], (field: string, ...extra: readonly []): PlaceField =>
+			placeBy(field, extra)
+		)
 	}),
 	{ kind: "unordered" }
 )

@@ -1193,6 +1193,13 @@ export default defineConfig(
 				})
 			},
 			{
+				files: ["packages/engine/src/core/builder.ts"],
+				rules: active({
+					/** The boundary's trap forwards a call to its builder with the arguments the call was made with, once their count is one the builder's types admit: a list its caller already put on the stack, which forwarding never lengthens. */
+					"devtools/no-spread-argument": "off"
+				})
+			},
+			{
 				files: ["test/unit/deps/runtime-probe.ts"],
 				rules: active({
 					/** The trap forwards to the native exec with the receiver it is called on. */

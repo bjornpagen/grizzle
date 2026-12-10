@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import type { ChangeSetConstructor } from "#compiler/types/changeset/changeset.ts"
 import { changeSets } from "#compiler/write/changeset/value.ts"
 
@@ -19,7 +20,20 @@ import { changeSets } from "#compiler/write/changeset/value.ts"
  * barrel's; Compiled and ApplyOutcome, what db.compile and db.apply return, are the shell's
  * (packages/grizzle/src/adapter/public/db.ts).
  */
-export const ChangeSet: ChangeSetConstructor = changeSets
+export const ChangeSet: ChangeSetConstructor = Object.freeze({
+	empty: builder<ChangeSetConstructor["empty"]>("ChangeSet.empty", [1, 1], (schema) =>
+		changeSets.empty(schema)
+	),
+	union: builder<ChangeSetConstructor["union"]>("ChangeSet.union", [2, 2], (a, b) =>
+		changeSets.union(a, b)
+	),
+	over: builder<ChangeSetConstructor["over"]>("ChangeSet.over", [2, 2], (level, cs) =>
+		changeSets.over(level, cs)
+	),
+	sequence: builder<ChangeSetConstructor["sequence"]>("ChangeSet.sequence", [2, 2], (a, b) =>
+		changeSets.sequence(a, b)
+	)
+})
 
 export type {
 	AboveLaw,

@@ -87,8 +87,8 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\t\treadonly volatility: V\n\t\treadonly nullInput: N\n",
-			replacement: "\t\treadonly volatility: V\n\t\treadonly nullInput?: N\n",
+			original: "\t\t\treadonly volatility: V\n\t\t\treadonly nullInput: N\n",
+			replacement: "\t\t\treadonly volatility: V\n\t\t\treadonly nullInput?: N\n",
 			why: "A declaration may leave its null input unstated, a default the types choose for it, so the unstated cell typechecks and its directive is unused; the program fails."
 		}
 	]

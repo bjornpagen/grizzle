@@ -5,6 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { builder as publicBuilder } from "#compiler/core/builder.ts"
 import { decoderOf, headingsOf, oneOf, type RowDecoder } from "#compiler/core/decoder.ts"
 import { parseNameCharacters } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc } from "#compiler/core/loc.ts"
@@ -761,8 +762,11 @@ const querySchema = (schema: unknown, extra: ReadonlyArray<unknown>): SchemaInfo
  *
  * query(S), the public builder: QueryBuilder<S> over the schema.
  */
-export const query: QueryConstructor = (schema, ...extra: ReadonlyArray<unknown>) =>
-	builderOf(querySchema(schema, extra))
+export const query: QueryConstructor = publicBuilder<QueryConstructor>(
+	"query",
+	[1, 1],
+	(schema, ...extra: ReadonlyArray<unknown>) => builderOf(querySchema(schema, extra))
+)
 
 /** query(S) for a JavaScript caller, whose schema is known only at run time: the same builder, under the view. */
 export const queryOver = (schema: unknown, ...extra: ReadonlyArray<unknown>): QueryBuilderValue =>
@@ -775,32 +779,36 @@ export const queryOver = (schema: unknown, ...extra: ReadonlyArray<unknown>): Qu
  * value of the record is a relation relation(...) built; the query's own compilation admits the relation at its
  * schema's levels, as it admits a match's.
  */
-export const rowsOf: RowsOfConstructor = (schema, relations, ...extra: ReadonlyArray<unknown>) => {
-	const label = "rowsOf"
-	hostArguments(label, [schema, relations, ...extra])
-	if (extra.length > 0) {
-		throw malformed(label, "rowsOf(schema, relations): two arguments")
+export const rowsOf: RowsOfConstructor = publicBuilder<RowsOfConstructor>(
+	"rowsOf",
+	[2, 2],
+	(schema, relations, ...extra: ReadonlyArray<unknown>) => {
+		const label = "rowsOf"
+		hostArguments(label, [schema, relations, ...extra])
+		if (extra.length > 0) {
+			throw malformed(label, "rowsOf(schema, relations): two arguments")
+		}
+		if (!isPlainRecord(relations)) {
+			throw malformed(label, "a record of relations, each under its name: rowsOf(S, { R })")
+		}
+		const builder = queryOver(schema)
+		return rowsRecord(
+			Object.entries(relations).map(([name, relation]) => {
+				if (ownedKind(relation) !== "relation") {
+					throw malformed(`${label} ${name}`, "a relation relation(...) built")
+				}
+				return [
+					name,
+					builder.rule((r: RuleValue) => {
+						const { match } = r
+						const row = varsOver(relation, "row")
+						return match(relation, row).find(row)
+					})
+				] as const
+			})
+		)
 	}
-	if (!isPlainRecord(relations)) {
-		throw malformed(label, "a record of relations, each under its name: rowsOf(S, { R })")
-	}
-	const builder = queryOver(schema)
-	return rowsRecord(
-		Object.entries(relations).map(([name, relation]) => {
-			if (ownedKind(relation) !== "relation") {
-				throw malformed(`${label} ${name}`, "a relation relation(...) built")
-			}
-			return [
-				name,
-				builder.rule((r: RuleValue) => {
-					const { match } = r
-					const row = varsOver(relation, "row")
-					return match(relation, row).find(row)
-				})
-			] as const
-		})
-	)
-}
+)
 
 /** The builder over a schema, implementing QueryBuilder<S>. */
 const builderOf = <S>(info: SchemaInfo): QueryBuilder<S> => {
@@ -1078,14 +1086,18 @@ export const varsOver = (
  * v(source, name), the public builder: the variables minted over the source's heading of carriers in the scope `name`
  * (schema/record.ts mint), each a term of its carrier's host and SQL type with its origin (VarsOf).
  */
-export const v: VConstructor = (source, name, ...extra: ReadonlyArray<unknown>) => {
-	const { info, expr } = variablesOf(source, name, extra)
-	return mint(
-		source.heading,
-		<A, S extends SqlTag>(carrier: Carrier<A, S>, field: string): Term<A, unknown, unknown, S> =>
-			fieldTerm(expr(field), headingField(info.heading, field, `v(${info.label})`), carrier)
-	)
-}
+export const v: VConstructor = publicBuilder<VConstructor>(
+	"v",
+	[2, 2],
+	(source, name, ...extra: ReadonlyArray<unknown>) => {
+		const { info, expr } = variablesOf(source, name, extra)
+		return mint(
+			source.heading,
+			<A, S extends SqlTag>(carrier: Carrier<A, S>, field: string): Term<A, unknown, unknown, S> =>
+				fieldTerm(expr(field), headingField(info.heading, field, `v(${info.label})`), carrier)
+		)
+	}
+)
 
 export const isQueryValue = (value: unknown): value is QueryValue => {
 	const state = queryState(value)

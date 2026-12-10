@@ -1,4 +1,5 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { builder } from "#compiler/core/builder.ts"
 import { ruleRefused, unrepresentableKeys, unsupported } from "#compiler/core/errors.ts"
 import { captureLoc, childLoc } from "#compiler/core/loc.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
@@ -65,12 +66,14 @@ const lexicalForms = new WeakMap<Field<unknown, ParseSql, unknown>, Pattern>()
  * field's form is its declared type's: a drawn natural's is an int8's; a domain has none. A field's form is admitted
  * once, where lexicalForm first reads the field (lexicalForms), and read after.
  */
-export const lexicalForm = <T extends Field<unknown, ParseSql, unknown>>(
-	type: T & NoDomainForm<T>
-): Pattern => {
-	const target = lexicalTargetOfType(type)
-	return lexicalForms.getOrInsertComputed(type, () => Pattern.ofForm(target))
-}
+export const lexicalForm = builder(
+	"lexicalForm",
+	[1, 1],
+	<T extends Field<unknown, ParseSql, unknown>>(type: T & NoDomainForm<T>): Pattern => {
+		const target = lexicalTargetOfType(type)
+		return lexicalForms.getOrInsertComputed(type, () => Pattern.ofForm(target))
+	}
+)
 
 export type { Pattern } from "#compiler/scalar/regex/pattern.ts"
 export type { RegexFlagsValidate, RegexInfer, RegexValidate } from "#compiler/types/fields/regex.ts"
@@ -108,21 +111,23 @@ export const numericText: Pattern = Pattern.ofForm({ kind: "numericText" })
  * (UnrepresentableKey) naming every fault at once: more fields than an index holds beside a text, and each field of no
  * byte bound, such as an unbounded text; or, where neither is, fields that leave a text no byte.
  */
-export const keyTextBytes = (
-	fields: ReadonlyArray<FieldBase | GeneratedField<FieldBase>>
-): number => {
-	const loc = captureLoc("keyTextBytes", [])
-	const key = fields.map((_, i) => `fields[${i}]`)
-	const room = textBytesBeside(
-		fields.map((field, i) => ({
-			field: `fields[${i}]`,
-			desc: describeDeclared(field, childLoc(loc, i)).desc
-		}))
-	)
-	if (!room.ok) {
-		throw unrepresentableKeys(
-			mapNonEmpty(room.error, (fault) => ({ kind: "textBeside", at: loc, key, fault }))
+export const keyTextBytes = builder(
+	"keyTextBytes",
+	[1, 1],
+	(fields: ReadonlyArray<FieldBase | GeneratedField<FieldBase>>): number => {
+		const loc = captureLoc("keyTextBytes", [])
+		const key = fields.map((_, i) => `fields[${i}]`)
+		const room = textBytesBeside(
+			fields.map((field, i) => ({
+				field: `fields[${i}]`,
+				desc: describeDeclared(field, childLoc(loc, i)).desc
+			}))
 		)
+		if (!room.ok) {
+			throw unrepresentableKeys(
+				mapNonEmpty(room.error, (fault) => ({ kind: "textBeside", at: loc, key, fault }))
+			)
+		}
+		return room.value
 	}
-	return room.value
-}
+)

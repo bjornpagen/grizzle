@@ -409,8 +409,8 @@ export const theDynamicDoorsRecordsDeclareWhatRecordsBuilderDeclares = property.
 		kills: [
 			{
 				file: "packages/engine/src/public/dynamic.ts",
-				original: "\t\tstem,\n\t\tquery,\n",
-				replacement: `\t\t\`\${stem}Door\`,\n\t\tquery,\n`,
+				original: "\t\t\tstem,\n\t\t\tquery,\n",
+				replacement: `\t\t\t\`\${stem}Door\`,\n\t\t\tquery,\n`,
 				why: "The door builds its records under another stem: every relation it declares is named apart from records' builder's, no one Description."
 			}
 		]

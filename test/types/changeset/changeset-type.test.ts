@@ -24,9 +24,9 @@ export const changeSetType = boxAgreement(finite(word(changeSetTypeBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/public/changeset.ts",
-			original: "export const ChangeSet: ChangeSetConstructor = changeSets\n",
+			original: "export type {\n\tAboveLaw,\n",
 			replacement:
-				'export const ChangeSet: ChangeSetConstructor = changeSets\nexport type ChangeSet<S, Params = unknown, Writes extends string = never> = import("#compiler/types/changeset/changeset.ts").ChangeSetOf<S, Params, Writes>\n',
+				'export type ChangeSet<S, Params = unknown, Writes extends string = never> = import("#compiler/types/changeset/changeset.ts").ChangeSetOf<S, Params, Writes>\nexport type {\n\tAboveLaw,\n',
 			why: "A public type names a ChangeSet by three of its parameters, the rest at their defaults: an annotation by it widens the value's contexts, strata and array members away, and the refused cell's directive is unused."
 		}
 	]

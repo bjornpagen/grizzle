@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { builder } from "#compiler/core/builder.ts"
 import {
 	declaredNaming,
 	derivedRosterNaming,
@@ -59,15 +60,17 @@ import type {
  */
 
 /** relation(name, fields, primaryKey) under `naming`: an ordinary relation of a name known only at run time. */
-const ordinaryRelationNamed =
-	(naming: RelationNaming) =>
-	(
-		name: string,
-		fields: Readonly<Record<string, FieldBase>>,
-		primaryKey: NonEmptyReadonlyArray<string>,
-		...extra: readonly []
-	): AnyRelation =>
-		namedRelationBuilder(name, naming, fields, primaryKey, extra)
+const ordinaryRelationNamed = (naming: RelationNaming) =>
+	builder(
+		"relation",
+		[3, 3],
+		(
+			name: string,
+			fields: Readonly<Record<string, FieldBase>>,
+			primaryKey: NonEmptyReadonlyArray<string>,
+			...extra: readonly []
+		): AnyRelation => namedRelationBuilder(name, naming, fields, primaryKey, extra)
+	)
 
 const ordinaryRelation = ordinaryRelationNamed(declaredNaming)
 
@@ -76,18 +79,20 @@ const ordinaryRelation = ordinaryRelationNamed(declaredNaming)
  * whose fields `generate` returns PostgreSQL writes. Its row is the root's (schema/api.ts GenerationRow), typed by the
  * written fields' own types, the one thing the value's type does not keep that a term the callback builds reads.
  */
-const generatedNamed =
-	(naming: RelationNaming) =>
-	<const Written extends Readonly<Record<string, FieldBase>>>(
-		name: string,
-		written: Written,
-		primaryKey: NonEmptyReadonlyArray<string>,
-		generate: (
-			row: GenerationRow<Relation<string, Written, NonEmptyReadonlyArray<keyof Written & string>>>
-		) => Readonly<Record<string, GeneratedField<FieldBase>>>,
-		...extra: readonly []
-	): AnyRelation =>
-		namedGeneratedRelation(name, naming, written, primaryKey, generate, extra)
+const generatedNamed = (naming: RelationNaming) =>
+	builder(
+		"relation.generated",
+		[4, 4],
+		<const Written extends Readonly<Record<string, FieldBase>>>(
+			name: string,
+			written: Written,
+			primaryKey: NonEmptyReadonlyArray<string>,
+			generate: (
+				row: GenerationRow<Relation<string, Written, NonEmptyReadonlyArray<keyof Written & string>>>
+			) => Readonly<Record<string, GeneratedField<FieldBase>>>,
+			...extra: readonly []
+		): AnyRelation => namedGeneratedRelation(name, naming, written, primaryKey, generate, extra)
+	)
 
 const generated = generatedNamed(declaredNaming)
 
@@ -95,36 +100,48 @@ export const relation: typeof ordinaryRelation & { readonly generated: typeof ge
 	Object.freeze(Object.assign(ordinaryRelation, { generated }))
 
 /** closed.ordered(name, handles): a roster of a name known only at run time, its handles in declared order. */
-const orderedRoster = (
-	name: string,
-	handles: ReadonlyArray<string>,
-	...extra: readonly []
-): AnyRoster => closedBuilder(name, handles, "ordered", extra)
+const orderedRoster = builder(
+	"closed.ordered",
+	[2, 2],
+	(name: string, handles: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
+		closedBuilder(name, handles, "ordered", extra)
+)
 
 /** closed.unordered(name, handles) under `naming`: a roster of a name known only at run time whose order means
  * nothing. */
-const unorderedRosterNamed =
-	(naming: RosterNaming) =>
-	(name: string, handles: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
-		namedClosedBuilder(name, naming, handles, "unordered", extra)
+const unorderedRosterNamed = (path: string, naming: RosterNaming) =>
+	builder(
+		path,
+		[2, 2],
+		(name: string, handles: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
+			namedClosedBuilder(name, naming, handles, "unordered", extra)
+	)
 
-const unorderedRoster = unorderedRosterNamed(declaredNaming)
+const unorderedRoster = unorderedRosterNamed("closed.unordered", declaredNaming)
 
 /** closed.zones(name, zones): a roster of time zones of a name known only at run time. */
-const zoneRoster = (name: string, zones: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
-	closedBuilder(name, zones, "zones", extra)
+const zoneRoster = builder(
+	"closed.zones",
+	[2, 2],
+	(name: string, zones: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>
+		closedBuilder(name, zones, "zones", extra)
+)
 
 /**
  * closed.relation(name, fields, key, rows): a closed relation of a name known only at run time, its value's `rows` the
  * facts it keeps, a row written twice one fact.
  */
-const closedRelation = (
-	name: string,
-	fields: Readonly<Record<string, FieldBase>>,
-	key: NonEmptyReadonlyArray<string>,
-	rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
-	...extra: readonly []
-): AnyClosedRelation => closedRelationBuilder(name, fields, key, rows, extra)
+const closedRelation = builder(
+	"closed.relation",
+	[4, 4],
+	(
+		name: string,
+		fields: Readonly<Record<string, FieldBase>>,
+		key: NonEmptyReadonlyArray<string>,
+		rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
+		...extra: readonly []
+	): AnyClosedRelation => closedRelationBuilder(name, fields, key, rows, extra)
+)
 
 export const closed: {
 	readonly ordered: typeof orderedRoster
@@ -143,20 +160,24 @@ export const closed: {
  * known only at run time. Built by records' one builder as the root's records are, which admits every argument at run
  * time: the stem, the owner and its key, each key field once.
  */
-export const records = (
-	stem: string,
-	query: RecordedQuery,
-	owner: RecordOwner,
-	ownerKey: NonEmptyReadonlyArray<string>,
-	...extra: readonly []
-): GeneratedRecords =>
-	recordsBuilder<string, RecordedQuery, RecordOwner, NonEmptyReadonlyArray<string>>(
-		stem,
-		query,
-		owner,
-		ownerKey,
-		extra
-	)
+export const records = builder(
+	"records",
+	[4, 4],
+	(
+		stem: string,
+		query: RecordedQuery,
+		owner: RecordOwner,
+		ownerKey: NonEmptyReadonlyArray<string>,
+		...extra: readonly []
+	): GeneratedRecords =>
+		recordsBuilder<string, RecordedQuery, RecordOwner, NonEmptyReadonlyArray<string>>(
+			stem,
+			query,
+			owner,
+			ownerKey,
+			extra
+		)
+)
 
 /**
  * derivedName({ stem, path }): the root's derivedName at the door, for a library that derives its relations' names
@@ -164,22 +185,29 @@ export const records = (
  * at any length and refused for nothing but its characters and a collision, what it installs hashed over it
  * (schema/api.ts derivedName).
  */
-export const derivedName = (
-	naming: DerivedNamingInput,
-	...extra: readonly []
-): {
-	readonly relation: typeof ordinaryRelation
-	readonly generated: typeof generated
-} => {
-	const admitted = admitDerivedNaming(naming, extra)
-	return Object.freeze({
-		relation: ordinaryRelationNamed(admitted),
-		generated: generatedNamed(admitted)
-	})
-}
+export const derivedName = builder(
+	"derivedName",
+	[1, 1],
+	(
+		naming: DerivedNamingInput,
+		...extra: readonly []
+	): {
+		readonly relation: typeof ordinaryRelation
+		readonly generated: typeof generated
+	} => {
+		const admitted = admitDerivedNaming(naming, extra)
+		return Object.freeze({
+			relation: ordinaryRelationNamed(admitted),
+			generated: generatedNamed(admitted)
+		})
+	}
+)
 
 /**
  * derivedRoster(name, handles): the root's derivedRoster at the door, closed.unordered of a name known only at run time
  * under the derived roster naming, its domain and whole view hashed over the name alone (schema/api.ts derivedRoster).
  */
-export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)
+export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(
+	"derivedRoster",
+	derivedRosterNaming
+)

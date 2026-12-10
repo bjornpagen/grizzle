@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { roleIdentityOf } from "#compiler/core/stems.ts"
@@ -17,13 +18,13 @@ import type { AnyRole } from "#compiler/types/schema/world.ts"
  * name the installation refuses: a declared name the naming door refuses (MalformedDescription, or IdentifierTooLong
  * past 63 bytes), or one starting with `pg_`.
  */
-export const schemaNameOf = (schema: AnySchema): string => {
+export const schemaNameOf = builder("schemaNameOf", [1, 1], (schema: AnySchema): string => {
 	const desc = schemaDescOf(schema)
 	if (desc === undefined) {
 		throw malformed("schemaNameOf", "a schema built by schema(...) or schema.extend(...)")
 	}
 	return identifierOf(orThrow(schemaInstallation(desc.name, desc.loc)))
-}
+})
 
 /**
  * Where a role's query entries are read: its own schema of views, which the installation creates exactly when the role
@@ -41,19 +42,23 @@ export type RoleViewSchema =
  * whatever its role prefix. It throws CompileError for a value role(...) did not build, and for a role whose name the
  * installation refuses (IdentifierTooLong past PostgreSQL's 63 bytes, or MalformedDescription).
  */
-export const roleSchemaNameOf = (role: AnyRole): RoleViewSchema => {
-	const desc = roleDescOf(role)
-	if (desc === undefined) {
-		throw malformed("roleSchemaNameOf", "a role built by role(...)")
+export const roleSchemaNameOf = builder(
+	"roleSchemaNameOf",
+	[1, 1],
+	(role: AnyRole): RoleViewSchema => {
+		const desc = roleDescOf(role)
+		if (desc === undefined) {
+			throw malformed("roleSchemaNameOf", "a role built by role(...)")
+		}
+		if (!desc.relations.some((entry) => entry.kind === "world")) {
+			return { kind: "wholeOnly" }
+		}
+		return {
+			kind: "views",
+			schema: identifierOf(identity.roleSchema(orThrow(roleIdentityOf(role))))
+		}
 	}
-	if (!desc.relations.some((entry) => entry.kind === "world")) {
-		return { kind: "wholeOnly" }
-	}
-	return {
-		kind: "views",
-		schema: identifierOf(identity.roleSchema(orThrow(roleIdentityOf(role))))
-	}
-}
+)
 
 /**
  * wholeSchemaNameOf(schema): the PostgreSQL schema of the whole views of the relations a schema declares itself,
@@ -63,11 +68,15 @@ export const roleSchemaNameOf = (role: AnyRole): RoleViewSchema => {
  * (core/identity.ts identity.wholeSchema), hashed over the schema's identifier, so it fits PostgreSQL's 63 bytes
  * whatever the schema's. It throws CompileError as schemaNameOf does.
  */
-export const wholeSchemaNameOf = (schema: AnySchema): string => {
-	const desc = schemaDescOf(schema)
-	if (desc === undefined) {
-		throw malformed("wholeSchemaNameOf", "a schema built by schema(...) or schema.extend(...)")
+export const wholeSchemaNameOf = builder(
+	"wholeSchemaNameOf",
+	[1, 1],
+	(schema: AnySchema): string => {
+		const desc = schemaDescOf(schema)
+		if (desc === undefined) {
+			throw malformed("wholeSchemaNameOf", "a schema built by schema(...) or schema.extend(...)")
+		}
+		const level = orThrow(schemaInstallation(desc.name, desc.loc))
+		return identifierOf(identity.wholeSchema(identifierOf(level)))
 	}
-	const level = orThrow(schemaInstallation(desc.name, desc.loc))
-	return identifierOf(identity.wholeSchema(identifierOf(level)))
-}
+)

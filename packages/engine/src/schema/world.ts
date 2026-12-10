@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { builder as publicBuilder } from "#compiler/core/builder.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
@@ -851,18 +852,24 @@ const ordinaryNames = <Base extends AnySchema>(
  * wholeEntriesOf(base))` holds every relation of its base whole, so the base is among its levels and every program
  * over the base runs on it; spread beside query entries, they make a full role with entries of its own.
  */
-export const wholeEntriesOf = <Base extends AnySchema>(base: Base): WholeEntriesOf<Base> =>
-	wholeEntries(schemaRelations(base, "wholeEntriesOf"))
+export const wholeEntriesOf = publicBuilder(
+	"wholeEntriesOf",
+	[1, 1],
+	<Base extends AnySchema>(base: Base): WholeEntriesOf<Base> =>
+		wholeEntries(schemaRelations(base, "wholeEntriesOf"))
+)
 
 /**
  * writableNamesOf(base): the names of the base's ordinary relations, every level's, in its record's order, which are
  * the whole entries a role writes, by its insert list or, an open one, by its write list (wholeWritesOf). A roster, a
  * closed relation and a derived relation are never among them.
  */
-export const writableNamesOf = <Base extends AnySchema>(
-	base: Base
-): ReadonlyArray<WritableNameOf<Base>> =>
-	Object.freeze(ordinaryNames<Base>(schemaRelations(base, "writableNamesOf")))
+export const writableNamesOf = publicBuilder(
+	"writableNamesOf",
+	[1, 1],
+	<Base extends AnySchema>(base: Base): ReadonlyArray<WritableNameOf<Base>> =>
+		Object.freeze(ordinaryNames<Base>(schemaRelations(base, "writableNamesOf")))
+)
 
 /**
  * writesUnder(mode, names): the writes of a role writing each role relation of `names` by `mode`, typed by the names
@@ -871,39 +878,43 @@ export const writableNamesOf = <Base extends AnySchema>(
  * names a role writes otherwise. A name listed twice is one write. Its mode is insert or write, and each name a
  * declared name, as role(...) reads its writes.
  */
-export const writesUnder = <const M extends WriteMode, const N extends string>(
-	mode: M,
-	names: ReadonlyArray<N>,
-	...extra: readonly []
-): WrittenAs<N, M> => {
-	const label = "writesUnder"
-	/** What a JavaScript caller passed past the names, which the types admit none of. */
-	const past: ReadonlyArray<unknown> = extra
-	if (past.length > 0) {
-		throw malformed(label, "writesUnder(mode, names): two arguments")
-	}
-	if (mode !== "insert" && mode !== "write") {
-		throw malformed(label, '"insert" or "write"')
-	}
-	if (!isList(names)) {
-		throw malformed(label, "a list of role relation names")
-	}
-	const writes: RoleWrites = Object.freeze(
-		Object.fromEntries(
-			names.map((name): readonly [string, WriteMode] => [
-				requireName(name, label, "a role relation name"),
-				mode
-			])
+export const writesUnder = publicBuilder(
+	"writesUnder",
+	[2, 2],
+	<const M extends WriteMode, const N extends string>(
+		mode: M,
+		names: ReadonlyArray<N>,
+		...extra: readonly []
+	): WrittenAs<N, M> => {
+		const label = "writesUnder"
+		/** What a JavaScript caller passed past the names, which the types admit none of. */
+		const past: ReadonlyArray<unknown> = extra
+		if (past.length > 0) {
+			throw malformed(label, "writesUnder(mode, names): two arguments")
+		}
+		if (mode !== "insert" && mode !== "write") {
+			throw malformed(label, '"insert" or "write"')
+		}
+		if (!isList(names)) {
+			throw malformed(label, "a list of role relation names")
+		}
+		const writes: RoleWrites = Object.freeze(
+			Object.fromEntries(
+				names.map((name): readonly [string, WriteMode] => [
+					requireName(name, label, "a role relation name"),
+					mode
+				])
+			)
 		)
-	)
-	/** The one site of the fact "a record of each of `names` to `mode` is { [K in N]: M }": the names and the mode the
-	 * record is built of are N and M, a correlation no TypeScript type ties. */
-	const isWritesUnder = (given: RoleWrites): given is WrittenAs<N, M> => given === writes
-	if (!isWritesUnder(writes)) {
-		return defect("writesUnder: its record")
+		/** The one site of the fact "a record of each of `names` to `mode` is { [K in N]: M }": the names and the mode the
+		 * record is built of are N and M, a correlation no TypeScript type ties. */
+		const isWritesUnder = (given: RoleWrites): given is WrittenAs<N, M> => given === writes
+		if (!isWritesUnder(writes)) {
+			return defect("writesUnder: its record")
+		}
+		return writes
 	}
-	return writes
-}
+)
 
 /**
  * wholeWritesOf(base): the writes of a role that writes every whole entry it may as the base declares its relation,
@@ -912,31 +923,35 @@ export const writesUnder = <const M extends WriteMode, const N extends string>(
  * wholeEntriesOf(base), { writes: wholeWritesOf(base), contexts: [], scope: {} })` writes every relation of its base,
  * holding DELETE and UPDATE on the open ones alone.
  */
-export const wholeWritesOf = <Base extends AnySchema>(base: Base): WholeWritesOf<Base> => {
-	/** The relations the base's mutable statements name, every level's, its listed fragments' among them, as
-	 * MutableNameOf<Base> reads them off its statements' type: its open relations. */
-	const open = new Set(
-		levelOrder(schemaDesc(base, "wholeWritesOf")).flatMap((level) =>
-			level.statements.flatMap((s) => (s.kind === "mutable" ? [s.relation] : []))
+export const wholeWritesOf = publicBuilder(
+	"wholeWritesOf",
+	[1, 1],
+	<Base extends AnySchema>(base: Base): WholeWritesOf<Base> => {
+		/** The relations the base's mutable statements name, every level's, its listed fragments' among them, as
+		 * MutableNameOf<Base> reads them off its statements' type: its open relations. */
+		const open = new Set(
+			levelOrder(schemaDesc(base, "wholeWritesOf")).flatMap((level) =>
+				level.statements.flatMap((s) => (s.kind === "mutable" ? [s.relation] : []))
+			)
 		)
-	)
-	const writes: RoleWrites = Object.freeze(
-		Object.fromEntries(
-			ordinaryNames<Base>(base.relations).map((name): readonly [string, WriteMode] => [
-				name,
-				open.has(name) ? "write" : "insert"
-			])
+		const writes: RoleWrites = Object.freeze(
+			Object.fromEntries(
+				ordinaryNames<Base>(base.relations).map((name): readonly [string, WriteMode] => [
+					name,
+					open.has(name) ? "write" : "insert"
+				])
+			)
 		)
-	)
-	/** The one site of the fact "a name the base's mutable statements name is one MutableNameOf<Base> holds": the
-	 * statements the value holds are the ones Base's type states, read at run time, a correlation no TypeScript type
-	 * ties. */
-	const isWholeWrites = (given: RoleWrites): given is WholeWritesOf<Base> => given === writes
-	if (!isWholeWrites(writes)) {
-		return defect("wholeWritesOf: its record")
+		/** The one site of the fact "a name the base's mutable statements name is one MutableNameOf<Base> holds": the
+		 * statements the value holds are the ones Base's type states, read at run time, a correlation no TypeScript type
+		 * ties. */
+		const isWholeWrites = (given: RoleWrites): given is WholeWritesOf<Base> => given === writes
+		if (!isWholeWrites(writes)) {
+			return defect("wholeWritesOf: its record")
+		}
+		return writes
 	}
-	return writes
-}
+)
 
 /**
  * The member relations of a schema's ordered families, every level's: each is written nested in order under its owner,
@@ -961,13 +976,16 @@ const orderedMembersOf = (schema: SchemaDesc): ReadonlySet<string> => {
  * under its owner. `ChangeSet.empty(base).insertAll(rows)` takes every one of them under its own name, its rows typed
  * by InsertAllRowsOf.
  */
-export const insertableNamesOf = <Base extends AnySchema>(
-	base: Base
-): ReadonlyArray<InsertableNameOf<Base>> => {
-	const nested = orderedMembersOf(schemaDesc(base, "insertableNamesOf"))
-	const topLevel = (name: WritableNameOf<Base>): name is InsertableNameOf<Base> => !nested.has(name)
-	return Object.freeze(ordinaryNames<Base>(base.relations).filter(topLevel))
-}
+export const insertableNamesOf = publicBuilder(
+	"insertableNamesOf",
+	[1, 1],
+	<Base extends AnySchema>(base: Base): ReadonlyArray<InsertableNameOf<Base>> => {
+		const nested = orderedMembersOf(schemaDesc(base, "insertableNamesOf"))
+		const topLevel = (name: WritableNameOf<Base>): name is InsertableNameOf<Base> =>
+			!nested.has(name)
+		return Object.freeze(ordinaryNames<Base>(base.relations).filter(topLevel))
+	}
+)
 
 /**
  * The login each role is in: the one login(...) that took it. A WeakMap holds nothing alive and is never enumerated.

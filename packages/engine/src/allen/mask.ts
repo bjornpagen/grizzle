@@ -1,5 +1,6 @@
 import { type AllenRelation, allenMaskMax, allenRelations } from "#compiler/core/allen.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import { builder } from "#compiler/core/builder.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 
@@ -273,10 +274,16 @@ export const ALLEN = Object.freeze({
 	within: allenMaskOf(["equals", "during", "starts", "finishes"]),
 	/** before | meets: `<<`. */
 	precedes: allenMaskOf(["before", "meets"]),
-	complement: <M extends AllenMask | number>(
-		mask: M
-	): AllenMask<ComplementOf<AllenRelationsOf<M>>> =>
-		maskOver<ComplementOf<AllenRelationsOf<M>>>(complementMask(checkedMask(mask, "complement"))),
-	converse: <M extends AllenMask | number>(mask: M): AllenMask<ConverseOf<AllenRelationsOf<M>>> =>
-		maskOver<ConverseOf<AllenRelationsOf<M>>>(converseMask(checkedMask(mask, "converse")))
+	complement: builder(
+		"ALLEN.complement",
+		[1, 1],
+		<M extends AllenMask | number>(mask: M): AllenMask<ComplementOf<AllenRelationsOf<M>>> =>
+			maskOver<ComplementOf<AllenRelationsOf<M>>>(complementMask(checkedMask(mask, "complement")))
+	),
+	converse: builder(
+		"ALLEN.converse",
+		[1, 1],
+		<M extends AllenMask | number>(mask: M): AllenMask<ConverseOf<AllenRelationsOf<M>>> =>
+			maskOver<ConverseOf<AllenRelationsOf<M>>>(converseMask(checkedMask(mask, "converse")))
+	)
 })

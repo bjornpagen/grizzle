@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
+import { builder, builderOfStatedArity } from "#compiler/core/builder.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
 import { armRows } from "#compiler/query/build/call.ts"
 import { bytesDescriptor } from "#compiler/scalar/bytes.ts"
@@ -315,7 +316,11 @@ export const bigserial: Refusal<typeof mintedRefusal> = minted
 export const uuidv7: Refusal<typeof mintedRefusal> = minted
 
 /** vector(1536): a model-agnostic pgvector field; the dimension count is an equality-only tag (scalar/vector.ts). */
-export const vector: <const N extends number>(dimensions: N) => VectorField<N> = vectorDescriptor
+export const vector: <const N extends number>(dimensions: N) => VectorField<N> = builder(
+	"vector",
+	[1, 1],
+	vectorDescriptor
+)
 
 /**
  * domain(key, name, base[, predicate[, { proves }]]): PostgreSQL's DOMAIN, a type of its own over `base` under its
@@ -323,7 +328,7 @@ export const vector: <const N extends number>(dimensions: N) => VectorField<N> =
  * the key (core/brand.ts Marked), whose values only mintOf(key) makes on the host and the database checks on every
  * write; `proves` declares the facts the predicate implies.
  */
-export const domain: DomainConstructor = <
+const domainOf = <
 	const K extends symbol,
 	const Name extends string,
 	B extends FieldBase,
@@ -341,39 +346,52 @@ export const domain: DomainConstructor = <
 	...stated: DomainStated<B, Pr, Proved>
 ): Domain<Name, B, K, Proved> => domainField<Name, B, Marked<Infer<B>, K>>(key, name, base, stated)
 
+export const domain: DomainConstructor = builderOfStatedArity<typeof domainOf>(
+	"domain",
+	[3, 5],
+	"Parameters of domain is never: its base's checks erase to never",
+	domainOf
+)
+
 /**
  * mintOf(key): the mint of the host types under a key of its caller's module (core/brand.ts hostMintOf), the one
  * unchecked conversion a consumer makes into a domain's host type.
  */
-export const mintOf: MintOfConstructor = hostMintOf
+export const mintOf: MintOfConstructor = builder("mintOf", [1, 1], hostMintOf)
 
 /**
  * range(endpoint): PostgreSQL's range over the endpoint the admission core admitted, int4range, int8range or daterange,
  * its column converting endpoints into the endpoint's host type, of any width (scalar/range.ts rangeField);
  * range.fixed(endpoint, width), one whose every value is `width` wide (fixedRangeField).
  */
+const anyWidthRange = <E extends RangeEndpointLike>(
+	endpoint: E & Columned<Infer<E>> & NoWriting<E>,
+	...extra: readonly []
+): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
+	rangeField<Infer<E>, RangeSqlOver[E["sql"]]>(
+		endpoint,
+		() => rangeSqlFor<E["sql"]>(endpoint.sql),
+		extra
+	)
+
 export const range: RangeConstructor = Object.assign(
-	<E extends RangeEndpointLike>(
-		endpoint: E & Columned<Infer<E>> & NoWriting<E>,
-		...extra: readonly []
-	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
-		rangeField<Infer<E>, RangeSqlOver[E["sql"]]>(
-			endpoint,
-			() => rangeSqlFor<E["sql"]>(endpoint.sql),
-			extra
-		),
+	builder<typeof anyWidthRange>("range", [1, 1], anyWidthRange),
 	{
-		fixed: <E extends RangeEndpointLike>(
-			endpoint: E & Columned<Infer<E>> & NoWriting<E>,
-			width: RangeWidthOf<Infer<E>>,
-			...extra: readonly []
-		): FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
-			fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>, RangeSqlOver[E["sql"]]>(
-				endpoint,
-				width,
-				() => rangeSqlFor<E["sql"]>(endpoint.sql),
-				extra
-			)
+		fixed: builder(
+			"range.fixed",
+			[2, 2],
+			<E extends RangeEndpointLike>(
+				endpoint: E & Columned<Infer<E>> & NoWriting<E>,
+				width: RangeWidthOf<Infer<E>>,
+				...extra: readonly []
+			): FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
+				fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>, RangeSqlOver[E["sql"]]>(
+					endpoint,
+					width,
+					() => rangeSqlFor<E["sql"]>(endpoint.sql),
+					extra
+				)
+		)
 	}
 )
 
@@ -383,14 +401,15 @@ export const range: RangeConstructor = Object.assign(
  * them: an unrestricted closed id's the admitted roster's own handles, shared, a restricted one's its subset's, so a
  * field over a roster costs nothing per handle unless it restricts it (scalar/closed-id.ts closedIdField).
  */
-export const closedId: ClosedIdConstructor = <
-	C extends AnyRoster,
-	const Stated extends ClosedIdStated<C> = readonly []
->(
-	roster: C,
-	...subset: Stated
-): ClosedIdField<C, StatedHandles<C, Stated>> =>
-	closedIdField<C, StatedHandles<C, Stated>>(roster, closedIdOf(roster, subset))
+export const closedId: ClosedIdConstructor = builder(
+	"closedId",
+	[1, 2],
+	<C extends AnyRoster, const Stated extends ClosedIdStated<C> = readonly []>(
+		roster: C,
+		...subset: Stated
+	): ClosedIdField<C, StatedHandles<C, Stated>> =>
+		closedIdField<C, StatedHandles<C, Stated>>(roster, closedIdOf(roster, subset))
+)
 
 /**
  * variant(name, roster, arms[, checks]): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
@@ -402,26 +421,31 @@ export const closedId: ClosedIdConstructor = <
  * type: the variant's domain's CHECK holds it under the arm's code, so every relation holding the variant holds it. An
  * arm's source, `V.arm(value, handle)`, is the query builders' (query/build/call.ts armRows), which this binding passes.
  */
-export const variant: VariantConstructor = <
-	const Name extends string,
-	C extends AnyRoster,
-	const Arms extends Readonly<Record<string, ArmFields>>,
-	const Checked extends ArmsWithFields<Arms> = never
->(
-	name: Name,
-	roster: C,
-	arms: Arms & ArmsAdmitted<C, Arms>,
-	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms, Checked>]
-): VariantField<Name, C, Arms> => variantField<Name, C, Arms>(name, roster, arms, checks, armRows)
+export const variant: VariantConstructor = builder(
+	"variant",
+	[3, 4],
+	<
+		const Name extends string,
+		C extends AnyRoster,
+		const Arms extends Readonly<Record<string, ArmFields>>,
+		const Checked extends ArmsWithFields<Arms> = never
+	>(
+		name: Name,
+		roster: C,
+		arms: Arms & ArmsAdmitted<C, Arms>,
+		...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms, Checked>]
+	): VariantField<Name, C, Arms> => variantField<Name, C, Arms>(name, roster, arms, checks, armRows)
+)
 
 /**
  * bit(roster): a set over the roster the admission core admitted, its column PostgreSQL's bit(n), one bit per code the
  * roster has minted, read as the set of its codes' handles (schema/relation.ts bitField).
  */
-export const bit: BitConstructor = <C extends AnyRoster>(
-	roster: C,
-	...extra: readonly []
-): BitField<C> => bitField<C>(roster, extra)
+export const bit: BitConstructor = builder(
+	"bit",
+	[1, 1],
+	<C extends AnyRoster>(roster: C, ...extra: readonly []): BitField<C> => bitField<C>(roster, extra)
+)
 
 /** The Bit namespace: Bit.of, a set value, and the set algebra over set terms (BitApi). */
 type BitNamespace = BitApi & {
@@ -438,29 +462,47 @@ type BitNamespace = BitApi & {
  * members over the bit type.
  */
 export const Bit: BitNamespace = Object.freeze<BitNamespace>({
-	of: <C extends AnyRoster, const H extends ReadonlyArray<HandleOf<C>>>(
-		roster: C,
-		handles: H & DistinctMembers<H>,
-		...extra: readonly []
-	): BitsValue<C> => bitsOf<C>(roster, handles, extra),
-	union: (a, b) => compute.union(a, b),
-	intersection: (a, b) => compute.intersection(a, b),
-	difference: (a, b) => compute.difference(a, b),
-	cardinality: (a) => compute.cardinality(a),
-	subset: (a, b) => compute.subset(a, b),
-	disjoint: (a, b) => compute.disjoint(a, b),
-	singleton: (id) => compute.singleton(id)
+	of: builder(
+		"Bit.of",
+		[2, 2],
+		<C extends AnyRoster, const H extends ReadonlyArray<HandleOf<C>>>(
+			roster: C,
+			handles: H & DistinctMembers<H>,
+			...extra: readonly []
+		): BitsValue<C> => bitsOf<C>(roster, handles, extra)
+	),
+	union: builder<BitNamespace["union"]>("Bit.union", [2, 2], (a, b) => compute.union(a, b)),
+	intersection: builder<BitNamespace["intersection"]>("Bit.intersection", [2, 2], (a, b) =>
+		compute.intersection(a, b)
+	),
+	difference: builder<BitNamespace["difference"]>("Bit.difference", [2, 2], (a, b) =>
+		compute.difference(a, b)
+	),
+	cardinality: builder<BitNamespace["cardinality"]>("Bit.cardinality", [1, 1], (a) =>
+		compute.cardinality(a)
+	),
+	subset: builder<BitNamespace["subset"]>("Bit.subset", [2, 2], (a, b) => compute.subset(a, b)),
+	disjoint: builder<BitNamespace["disjoint"]>("Bit.disjoint", [2, 2], (a, b) =>
+		compute.disjoint(a, b)
+	),
+	singleton: builder<BitNamespace["singleton"]>("Bit.singleton", [1, 1], (id) =>
+		compute.singleton(id)
+	)
 })
 
 /**
  * generated(type, term): a field PostgreSQL writes from its row, of `type`, whose value is `term`; it stands in the
  * record relation.generated's callback returns (schema/relation.ts generatedField).
  */
-export const generated: GeneratedConstructor = <F extends FieldBase, T>(
-	type: F & NoWriting<F>,
-	term: T,
-	...extra: readonly []
-): GeneratedField<F, OriginOfTerm<T>> => generatedField<F, OriginOfTerm<T>>(type, term, extra)
+export const generated: GeneratedConstructor = builder(
+	"generated",
+	[2, 2],
+	<F extends FieldBase, T>(
+		type: F & NoWriting<F>,
+		term: T,
+		...extra: readonly []
+	): GeneratedField<F, OriginOfTerm<T>> => generatedField<F, OriginOfTerm<T>>(type, term, extra)
+)
 
 /**
  * searchDocument(configuration, [weight, text], ...): a generated field PostgreSQL parses from its row's texts under
@@ -469,17 +511,21 @@ export const generated: GeneratedConstructor = <F extends FieldBase, T>(
  * tsvector it stores and a GIN index serves the matches of. It stands in the record relation.generated's callback
  * returns, over the row's text fields; a query matches and ranks it with Search.matches, textRank and textRankCd.
  */
-export const searchDocument: SearchDocumentConstructor = <const C extends TextSearchConfiguration>(
-	configuration: C,
-	...parts: NonEmptyReadonlyArray<SearchPart>
-): GeneratedField<SearchDocumentField<C>> => {
-	const descriptor = searchDescriptor(configuration)
-	return generatedField<SearchDocumentField<C>>(
-		descriptor,
-		searchDocumentTerm(descriptor, parts),
-		[]
-	)
-}
+export const searchDocument: SearchDocumentConstructor = builder(
+	"searchDocument",
+	[2],
+	<const C extends TextSearchConfiguration>(
+		configuration: C,
+		...parts: NonEmptyReadonlyArray<SearchPart>
+	): GeneratedField<SearchDocumentField<C>> => {
+		const descriptor = searchDescriptor(configuration)
+		return generatedField<SearchDocumentField<C>>(
+			descriptor,
+			searchDocumentTerm(descriptor, parts),
+			[]
+		)
+	}
+)
 
 /**
  * instant: microseconds since the Unix epoch on the database's clock, written only by the database: an insert stamps
@@ -495,10 +541,12 @@ export const instant: InstantField = clockInstant(instantDescriptor)
  * drawn(type): a value of `type`, natural or a domain over an integer type, grizzle draws from the nested arrays its
  * caller writes (schema/relation.ts drawnField); a consumer's domain under its key, drawn(C, key).
  */
-export const drawn: DrawnConstructor = <const F extends FieldBase>(
-	type: F & DrawnType<F>,
-	...key: MintKey<F>
-): DrawnField<F> => drawnField<F>(type, key)
+export const drawn: DrawnConstructor = builder(
+	"drawn",
+	[1],
+	<const F extends FieldBase>(type: F & DrawnType<F>, ...key: MintKey<F>): DrawnField<F> =>
+		drawnField<F>(type, key)
+)
 
 /**
  * place: a row's place in its group, its primary key's fields before it, a natural the insert that adds the row stamps
@@ -513,22 +561,27 @@ export const place: PlaceDescriptor = placeDescriptor
  * so the relation's constant holds each owner's block after the blocks before it instead of the key's full product
  * (schema/relation.ts slotField).
  */
-export const slot: SlotConstructor = <
-	F extends ClosedIdField<AnyRoster>,
-	O extends AnyClosedRelation,
-	const N extends NaturalFieldOf<O>
->(
-	type: F,
-	slots: ClosedSlots<O, N>,
-	...extra: readonly []
-): SlotField<F, ClosedSlots<O, N>> => slotField(type, slots, extra)
+export const slot: SlotConstructor = builder(
+	"slot",
+	[2, 2],
+	<
+		F extends ClosedIdField<AnyRoster>,
+		O extends AnyClosedRelation,
+		const N extends NaturalFieldOf<O>
+	>(
+		type: F,
+		slots: ClosedSlots<O, N>,
+		...extra: readonly []
+	): SlotField<F, ClosedSlots<O, N>> => slotField(type, slots, extra)
+)
 
 /**
  * accumulated(type, start): a field grizzle fills on the host, `start` at its axis's base (schema/relation.ts
  * accumulatedField); a consumer's domain under its key, accumulated(C, start, key).
  */
-export const accumulated: AccumulatedConstructor = <const F extends FieldBase>(
-	type: F,
-	start: Infer<F>,
-	...key: MintKey<F>
-): AccumulatedField<F> => accumulatedField<F>(type, start, key)
+export const accumulated: AccumulatedConstructor = builder(
+	"accumulated",
+	[2],
+	<const F extends FieldBase>(type: F, start: Infer<F>, ...key: MintKey<F>): AccumulatedField<F> =>
+		accumulatedField<F>(type, start, key)
+)

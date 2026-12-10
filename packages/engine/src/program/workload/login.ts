@@ -1,4 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { builderOfStatedArity } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { LoginRule } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
@@ -141,30 +142,37 @@ export const loginWorkloads = (value: unknown): ReadonlyArray<ParsedWorkload> | 
  * constituent of the options' own type, so the call's diagnostic names it, not a long tuple type that hides it. A
  * role or workload typed `any` is refused (MembersTyped).
  */
-export const login = <
-	Base extends AnySchema,
-	const Name extends string,
-	const Roles extends readonly [AnyRole, ...ReadonlyArray<AnyRole>],
-	const Ws extends ReadonlyArray<AnyWorkload> = readonly []
->(
-	base: Base,
-	name: Name,
-	roles: Roles &
-		RolesOver<Base, Roles[number]> &
-		RolesNamedApart<Name, Roles[number]["name"]> &
-		MembersTyped<Roles>,
-	...options:
-		| readonly []
-		| readonly [
-				options: {
-					readonly workload: Ws & WorkloadsOver<Base, Roles[number], Ws[number]> & MembersTyped<Ws>
-				} & ([SharedNames<Ws, never>] extends [never]
-					? unknown
-					: Refusal<"two programs of one name across a login's workloads">)
-		  ]
-): Login<Base, Name, readonly [...Roles], Ws> => {
-	const workloads = admitWorkloads(base, name, roles, options)
-	const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, options)
-	admitted.set(value, Object.freeze(workloads))
-	return value
-}
+export const login = builderOfStatedArity(
+	"login",
+	[3, 4],
+	"Parameters of login is never: its options' checks read its roles",
+	<
+		Base extends AnySchema,
+		const Name extends string,
+		const Roles extends readonly [AnyRole, ...ReadonlyArray<AnyRole>],
+		const Ws extends ReadonlyArray<AnyWorkload> = readonly []
+	>(
+		base: Base,
+		name: Name,
+		roles: Roles &
+			RolesOver<Base, Roles[number]> &
+			RolesNamedApart<Name, Roles[number]["name"]> &
+			MembersTyped<Roles>,
+		...options:
+			| readonly []
+			| readonly [
+					options: {
+						readonly workload: Ws &
+							WorkloadsOver<Base, Roles[number], Ws[number]> &
+							MembersTyped<Ws>
+					} & ([SharedNames<Ws, never>] extends [never]
+						? unknown
+						: Refusal<"two programs of one name across a login's workloads">)
+			  ]
+	): Login<Base, Name, readonly [...Roles], Ws> => {
+		const workloads = admitWorkloads(base, name, roles, options)
+		const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, options)
+		admitted.set(value, Object.freeze(workloads))
+		return value
+	}
+)

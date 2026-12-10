@@ -164,10 +164,8 @@ export const aDerivedNameIsReadableAtAnyLengthAndEveryIdentifierItsLevelInstalls
 			},
 			{
 				file: "packages/engine/src/public/dynamic.ts",
-				original:
-					"export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)",
-				replacement:
-					"export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(declaredNaming)",
+				original: 'unorderedRosterNamed(\n\t"derivedRoster",\n\tderivedRosterNaming\n)',
+				replacement: 'unorderedRosterNamed(\n\t"derivedRoster",\n\tdeclaredNaming\n)',
 				why: "derivedRoster's roster is declared: its domain readable, and one past the bound refused where it is built."
 			},
 			{

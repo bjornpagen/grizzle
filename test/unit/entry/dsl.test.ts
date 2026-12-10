@@ -105,9 +105,9 @@ export const aProgramOverTheAuthoringEntryLoadsTheDslAloneNoCompilerInstallOrRun
 			{
 				file: ".fallowrc.json",
 				original:
-					"core/{allen,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,page,",
+					"core/{allen,builder,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,page,",
 				replacement:
-					"core/{allen,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,literal,page,",
+					"core/{allen,builder,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,literal,page,",
 				why: "The DSL's core zone names core/literal.ts again, the compiler's literal values and type references, which no module the entry loads reads: the zones name a module the DSL never loads."
 			}
 		]

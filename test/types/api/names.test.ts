@@ -47,9 +47,9 @@ export const names = boxAgreement(finite(word(namesBox)), {
 		{
 			file: "packages/engine/src/public/dynamic.ts",
 			original:
-				"const orderedRoster = (\n\tname: string,\n\thandles: ReadonlyArray<string>,\n\t...extra: readonly []\n): AnyRoster =>",
+				'\t(name: string, handles: ReadonlyArray<string>, ...extra: readonly []): AnyRoster =>\n\t\tclosedBuilder(name, handles, "ordered", extra)',
 			replacement:
-				'const orderedRoster = <const N extends string>(\n\tname: N,\n\thandles: ReadonlyArray<string>,\n\t...extra: readonly []\n): ReturnType<typeof closedBuilder<N, ReadonlyArray<string>, "ordered">> =>',
+				'\t<const N extends string>(\n\t\tname: N,\n\t\thandles: ReadonlyArray<string>,\n\t\t...extra: readonly []\n\t): ReturnType<typeof closedBuilder<N, ReadonlyArray<string>, "ordered">> =>\n\t\tclosedBuilder(name, handles, "ordered", extra)',
 			why: "The dynamic door's closed.ordered types its value by the name it is handed, so a schema's types key on a literal it was handed and the cell's lost line, which reads the value's name as string, fails; the program fails."
 		}
 	]

@@ -5,6 +5,7 @@ import {
 	type Patterns,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
+import { builder } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { textColumn } from "#compiler/core/decoder.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
@@ -317,9 +318,9 @@ interface Str {
 
 /** Bare `str` is not a field descriptor: it has no host or SQL type, only the constructors and str.pattern. */
 export const str: Str = Object.freeze({
-	regex: regexConstructor,
-	matches: matchesConstructor,
-	and: andConstructor,
-	bytes: bytesConstructor,
+	regex: builder("str.regex", [1, 2], regexConstructor),
+	matches: builder("str.matches", [1, 1], matchesConstructor),
+	and: builder("str.and", [1], andConstructor),
+	bytes: builder("str.bytes", [1, 1], bytesConstructor),
 	pattern: patternDescriptor
 })

@@ -649,7 +649,7 @@ const asCalled = (
  * bit and a variant admit their roster as closedId does, each refusal at its own label, and refuse an argument past
  * their last: a forgery of a closed relation is refused by the one rule it breaks at `closedId`, `bit` and
  * `variant(Forged)`; a closed relation is admitted, each descriptor's Description naming it, and with an argument past
- * the last refused as malformed at the same label.
+ * the last refused as malformed at the builder's path, by the boundary that makes it (core/builder.ts).
  */
 export const everyRostersConstructorAdmitsItsRosterAtItsOwnLabelAndNoArgumentPastItsLast =
 	property.explore(forgedGen, {
@@ -668,21 +668,25 @@ export const everyRostersConstructorAdmitsItsRosterAtItsOwnLabelAndNoArgumentPas
 				const past = "past the last"
 				const calls: ReadonlyArray<{
 					readonly label: string
+					readonly path: string
 					readonly call: () => unknown
 					readonly past: () => unknown
 				}> = [
 					{
 						label: "closedId",
+						path: "closedId",
 						call: () => asCalled(closedId, forged.value, undefined),
 						past: () => asCalled(closedId, forged.value, undefined, past)
 					},
 					{
 						label: "bit",
+						path: "bit",
 						call: () => asCalled(bit, forged.value),
 						past: () => asCalled(bit, forged.value, past)
 					},
 					{
 						label: "variant(Forged)",
+						path: "variant",
 						call: () => asCalled(variant, "Forged", forged.value, arms, undefined),
 						past: () => asCalled(variant, "Forged", forged.value, arms, undefined, past)
 					}
@@ -704,8 +708,8 @@ export const everyRostersConstructorAdmitsItsRosterAtItsOwnLabelAndNoArgumentPas
 					)
 					assert.deepEqual(
 						placeOf(refusalLoc(throwsRefused(call.past, "MalformedDescription"))),
-						{ label: call.label, path: [] },
-						`${call.label} refuses an argument past its last as malformed, at its own label`
+						{ label: call.path, path: [] },
+						`${call.label} refuses an argument past its last as malformed, at its path`
 					)
 				}
 			}),
@@ -717,22 +721,9 @@ export const everyRostersConstructorAdmitsItsRosterAtItsOwnLabelAndNoArgumentPas
 		kills: [
 			{
 				file: "packages/engine/src/schema/relation.ts",
-				original:
-					'\tif (extra.length > 0) {\n\t\tthrow malformed("bit", "bit(roster): one argument")\n',
-				replacement: '\tif (false) {\n\t\tthrow malformed("bit", "bit(roster): one argument")\n',
-				why: "bit admits an argument past its roster, which a JavaScript caller alone writes, and drops it."
-			},
-			{
-				file: "packages/engine/src/schema/relation.ts",
 				original: '\tconst admitted = closedRosterOf(roster, "bit")\n',
 				replacement: '\tconst admitted = closedRosterOf(roster, "closedId")\n',
 				why: "bit refuses a forged roster under closedId's label, not its own."
-			},
-			{
-				file: "packages/engine/src/schema/variant.ts",
-				original: "\tif (extra.length > 0) {\n",
-				replacement: "\tif (false) {\n",
-				why: "A variant admits an argument past its checks, which a JavaScript caller alone writes, and drops it."
 			},
 			{
 				file: "packages/engine/src/schema/variant.ts",

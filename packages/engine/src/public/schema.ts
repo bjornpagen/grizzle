@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import { recordsBuilder, recordsFactsOver, recordsQueryOver } from "#compiler/program/records.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import type {
@@ -223,20 +224,24 @@ export type {
  * which narrows its definition to one DefinitionCheck admits. Whether its rows are stored is the installation's
  * inference from what its definition reads, never the caller's (analysis/derived/storage.ts).
  */
-export const derived: DerivedConstructor = <const Name extends string, Q extends DefinitionQuery>(
-	name: RelationName<Name>,
-	definition: CheckedDefinition<Q>,
-	...extra: ReadonlyArray<unknown>
-): Derived<
-	Name,
-	DefinitionView<
-		Q["heading"],
-		DefinitionKeys<Q>,
-		RuleReadOf<Q>,
-		DefinitionLevel<Q>,
-		DefinitionRelations<Q>
-	>
-> => derivedBuilder<Name, Q>(name, definition, extra)
+export const derived: DerivedConstructor = builder(
+	"derived",
+	[2, 2],
+	<const Name extends string, Q extends DefinitionQuery>(
+		name: RelationName<Name>,
+		definition: CheckedDefinition<Q>,
+		...extra: readonly []
+	): Derived<
+		Name,
+		DefinitionView<
+			Q["heading"],
+			DefinitionKeys<Q>,
+			RuleReadOf<Q>,
+			DefinitionLevel<Q>,
+			DefinitionRelations<Q>
+		>
+	> => derivedBuilder<Name, Q>(name, definition, extra)
+)
 
 /**
  * records(stem, query, owner, ownerKey): the relations that hold the rows `query` found, for a level over the query's to
@@ -248,39 +253,44 @@ export const derived: DerivedConstructor = <const Name extends string, Q extends
  * and whole view hashed over the stem and its path. Its `relations` and `rules` are what the level lists, every one of
  * each (schema/schema.ts recordsListed); `row` is the root, `apart` the relations an insert states beside it.
  */
-export const records = <
-	const Stem extends string,
-	Q extends RecordedQuery,
-	const Owner extends RecordOwner,
-	const Key extends readonly [KeyFieldOf<Owner>, ...Array<KeyFieldOf<Owner>>]
->(
-	stem: RelationName<Stem>,
-	query: Q,
-	owner: Owner,
-	ownerKey: Key & DistinctFields<Key>,
-	...extra: readonly []
-): Records<
-	Stem,
-	HeadOf<Q>,
-	ImmediateHeadOf<Q>,
-	RecordFields<Owner, Q>,
-	Owner,
-	readonly [...Key],
-	RecordChildren<Stem, Owner, readonly [...Key], Q>,
-	RecordLaws<Stem, Owner, readonly [...Key], Q>,
-	RecordApart<Stem, Owner, readonly [...Key], Q>
-> => recordsBuilder<Stem, Q, Owner, readonly [...Key]>(stem, query, owner, ownerKey, extra)
+export const records = builder(
+	"records",
+	[4, 4],
+	<
+		const Stem extends string,
+		Q extends RecordedQuery,
+		const Owner extends RecordOwner,
+		const Key extends readonly [KeyFieldOf<Owner>, ...Array<KeyFieldOf<Owner>>]
+	>(
+		stem: RelationName<Stem>,
+		query: Q,
+		owner: Owner,
+		ownerKey: Key & DistinctFields<Key>,
+		...extra: readonly []
+	): Records<
+		Stem,
+		HeadOf<Q>,
+		ImmediateHeadOf<Q>,
+		RecordFields<Owner, Q>,
+		Owner,
+		readonly [...Key],
+		RecordChildren<Stem, Owner, readonly [...Key], Q>,
+		RecordLaws<Stem, Owner, readonly [...Key], Q>,
+		RecordApart<Stem, Owner, readonly [...Key], Q>
+	> => recordsBuilder<Stem, Q, Owner, readonly [...Key]>(stem, query, owner, ownerKey, extra)
+)
 
 /**
  * recordsQuery(level, records): the rows the records `stored` hold at one value of their owner's key, each key field a parameter
  * of its name, as `level`, which lists the records, reads them: an ordinary query, whose rows are the records' query's
  * own, HeadOf of it, read through that query's own decoder (program/records.ts).
  */
-export const recordsQuery = <L, R extends AnyRecords>(
-	level: L,
-	stored: R,
-	...extra: readonly []
-): RecordsQuery<L, R> => recordsQueryOver<L, R>(level, stored, extra)
+export const recordsQuery = builder(
+	"recordsQuery",
+	[2, 2],
+	<L, R extends AnyRecords>(level: L, stored: R, ...extra: readonly []): RecordsQuery<L, R> =>
+		recordsQueryOver<L, R>(level, stored, extra)
+)
 
 /**
  * recordsFacts(level, records)(entries), the insert of found rows into the records `stored`, which `level` lists, each
@@ -288,9 +298,13 @@ export const recordsQuery = <L, R extends AnyRecords>(
  * under the root's name each row's fact, its owner's values then its columns, each array's members nested at its count,
  * and under each other attachment's relation its facts (program/records.ts).
  */
-export const recordsFacts = <L, R extends AnyRecords>(
-	level: L,
-	stored: R,
-	...extra: readonly []
-): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) =>
-	recordsFactsOver<L, R>(level, stored, extra)
+export const recordsFacts = builder(
+	"recordsFacts",
+	[2, 2],
+	<L, R extends AnyRecords>(
+		level: L,
+		stored: R,
+		...extra: readonly []
+	): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) =>
+		recordsFactsOver<L, R>(level, stored, extra)
+)

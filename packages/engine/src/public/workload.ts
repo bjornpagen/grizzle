@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import * as runtime from "#compiler/program/workload/value.ts"
 import type {
 	AnsweredConstructor,
@@ -16,16 +17,28 @@ export type { Answered, Clocked, Paged, Workload } from "#compiler/types/db/work
  * exported application artifact naming the queries, ordered queries and ChangeSets the application runs, which the
  * migration generator reads beside the schema. It installs nothing and gates no execution.
  */
-export const workload: WorkloadConstructor = runtime.workload
+export const workload: WorkloadConstructor = builder<WorkloadConstructor>(
+	"workload",
+	[2, 2],
+	runtime.workload
+)
 
 /** paged(ordered): the workload member that pages an ordered query (program/workload/value.ts pagedMember). */
-export const paged: PagedConstructor = runtime.pagedMember
+export const paged: PagedConstructor = builder<PagedConstructor>(
+	"paged",
+	[1, 1],
+	runtime.pagedMember
+)
 
 /**
  * answered(read): the workload member that answers a read at its call's instant alone, never live, so its handle holds
  * no watch and its login needs no live source for it (program/workload/value.ts answeredMember).
  */
-export const answered: AnsweredConstructor = runtime.answeredMember
+export const answered: AnsweredConstructor = builder<AnsweredConstructor>(
+	"answered",
+	[1, 1],
+	runtime.answeredMember
+)
 
 /**
  * clocked(program, binding, keys): the workload member that serves a query, an ordered query or a ChangeSet with each
@@ -33,4 +46,8 @@ export const answered: AnsweredConstructor = runtime.answeredMember
  * a parameter of a consumer's domain under its key in `keys`, `{ now: millisKey }` (program/workload/value.ts
  * clockedMember).
  */
-export const clocked: ClockedConstructor = runtime.clockedMember
+export const clocked: ClockedConstructor = builder<ClockedConstructor>(
+	"clocked",
+	[2, 2],
+	runtime.clockedMember
+)

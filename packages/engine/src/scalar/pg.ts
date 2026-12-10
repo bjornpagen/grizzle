@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import type { Column } from "#compiler/core/decoder.ts"
 import { malformedBy, malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -80,25 +81,29 @@ export const admitNumericTypmod = (
  * numeric(p, s), its typmod admitted (admitNumericTypmod). Its column is its scale's (values/convert.ts numericColumn),
  * so its host type is NumericHostOf<S>: a bigint at scale 0, a Numeric at any other.
  */
-const numericTypmod = <const S extends number>(
-	precision: number,
-	scale: S,
-	...extra: readonly []
-): NumericTypmodDescriptor<NumericHostOf<S>> => {
-	const typmod = admitNumericTypmod(precision, scale, extra)
-	return defineField(
-		{},
-		"numeric",
-		{ kind: "numeric", precision: typmod.precision, scale: typmod.scale },
-		{
-			precision: typmod.precision,
-			scale: typmod.scale,
-			column: numericColumn({ precision: typmod.precision, scale })
-		},
-		SourceLoc(`numeric(${typmod.precision}, ${typmod.scale})`, []),
-		bareEnv
-	)
-}
+const numericTypmod = builder(
+	"numeric",
+	[2, 2],
+	<const S extends number>(
+		precision: number,
+		scale: S,
+		...extra: readonly []
+	): NumericTypmodDescriptor<NumericHostOf<S>> => {
+		const typmod = admitNumericTypmod(precision, scale, extra)
+		return defineField(
+			{},
+			"numeric",
+			{ kind: "numeric", precision: typmod.precision, scale: typmod.scale },
+			{
+				precision: typmod.precision,
+				scale: typmod.scale,
+				column: numericColumn({ precision: typmod.precision, scale })
+			},
+			SourceLoc(`numeric(${typmod.precision}, ${typmod.scale})`, []),
+			bareEnv
+		)
+	}
+)
 
 /**
  * numeric of no typmod within a computed numeric's bound (ir/scalar.ts NumericBound): its descriptor holds the bound
@@ -118,33 +123,33 @@ interface NumericBoundDescriptor extends ColumnDescriptor<"numeric", Numeric> {
  * Its digits and scale are numericBoundRefusal's, narrower than numeric's own limits: any other argument,
  * or a third, is MalformedDescription, thrown.
  */
-const numericWithin = (
-	digits: number,
-	scale: number,
-	...extra: readonly []
-): NumericBoundDescriptor => {
-	/** What a JavaScript caller passed past the scale, which the types admit none of. */
-	const past: ReadonlyArray<unknown> = extra
-	const refusal =
-		past.length > 0
-			? "numeric.within(digits, scale): its digits and its scale alone"
-			: numericBoundRefusal(digits, scale)
-	if (refusal !== undefined) {
-		throw malformedDescription(captureLoc("numeric.within", []), refusal)
+const numericWithin = builder(
+	"numeric.within",
+	[2, 2],
+	(digits: number, scale: number, ...extra: readonly []): NumericBoundDescriptor => {
+		/** What a JavaScript caller passed past the scale, which the types admit none of. */
+		const past: ReadonlyArray<unknown> = extra
+		const refusal =
+			past.length > 0
+				? "numeric.within(digits, scale): its digits and its scale alone"
+				: numericBoundRefusal(digits, scale)
+		if (refusal !== undefined) {
+			throw malformedDescription(captureLoc("numeric.within", []), refusal)
+		}
+		const bound: NumericBound = Object.freeze({
+			digits: digits === 0 ? 0 : digits,
+			scale: scale === 0 ? 0 : scale
+		})
+		return defineField(
+			{},
+			"numeric",
+			{ kind: "computedNumeric", bound },
+			{ bound, column: carrierColumn("numeric") },
+			SourceLoc(`numeric.within(${bound.digits}, ${bound.scale})`, []),
+			bareEnv
+		)
 	}
-	const bound: NumericBound = Object.freeze({
-		digits: digits === 0 ? 0 : digits,
-		scale: scale === 0 ? 0 : scale
-	})
-	return defineField(
-		{},
-		"numeric",
-		{ kind: "computedNumeric", bound },
-		{ bound, column: carrierColumn("numeric") },
-		SourceLoc(`numeric.within(${bound.digits}, ${bound.scale})`, []),
-		bareEnv
-	)
-}
+)
 
 /**
  * numeric, PostgreSQL's numeric of no typmod, the descriptor that is also numeric(p, s)'s constructor (numericTypmod),

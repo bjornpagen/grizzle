@@ -1,3 +1,4 @@
+import { builder } from "#compiler/core/builder.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark, type Made, unstatedMark } from "#compiler/core/phantom.ts"
@@ -198,8 +199,11 @@ const scalarParam = <H, S extends SqlTag>(
  * param(name, descriptor), the public builder: a scalar parameter outside any rule, the term r.param makes
  * (ParamConstructor), which a ChangeSet's deleteWhere equates a field to.
  */
-export const param: ParamConstructor = (name, type, ...extra: ReadonlyArray<unknown>) =>
-	scalarParam("param", name, type, extra)
+export const param: ParamConstructor = builder<ParamConstructor>(
+	"param",
+	[2, 2],
+	(name, type, ...extra: ReadonlyArray<unknown>) => scalarParam("param", name, type, extra)
+)
 
 /** Whether a head term carries the column its cells are read with: every term the builder typed does. */
 const carriesColumn = (term: unknown): boolean => hasProperties(term) && "column" in term

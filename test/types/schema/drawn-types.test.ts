@@ -30,8 +30,8 @@ export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\ttarget: R & SeriesKey<R>,\n",
-			replacement: "\ttarget: R,\n",
+			original: "(target: R & SeriesKey<R>, ...extra",
+			replacement: "(target: R, ...extra",
 			why: "series takes any relation at the types, a relation keyed by two fields or by a field of no type grizzle draws among them, which its run time refuses: the refused series cells raise nothing, their directives unused; the program fails."
 		},
 		{

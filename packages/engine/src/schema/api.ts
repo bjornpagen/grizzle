@@ -1,3 +1,4 @@
+import { builder, builderOfStatedArity } from "#compiler/core/builder.ts"
 import type {
 	DeclaredLanguage,
 	FunctionNullInput,
@@ -218,19 +219,22 @@ import type {
  * RelationNaming, RosterNaming), the root's declared and derivedName's or derivedRoster's derived, so a derived name's
  * builder types exactly as the root's does.
  */
-const ordinaryRelationNamed =
-	(naming: RelationNaming) =>
-	<
-		const Name extends string,
-		const Fields extends Record<string, FieldBase>,
-		const PrimaryKey extends readonly [KeyFieldOf<Fields>, ...KeyFieldOf<Fields>[]]
-	>(
-		name: RelationName<Name>,
-		fields: Fields & NamedIds<Fields>,
-		primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
-		...extra: readonly []
-	): Relation<Name, Fields, PrimaryKey> =>
-		namedRelationBuilder<Name, Fields, PrimaryKey>(name, naming, fields, primaryKey, extra)
+const ordinaryRelationNamed = (naming: RelationNaming) =>
+	builder(
+		"relation",
+		[3, 3],
+		<
+			const Name extends string,
+			const Fields extends Record<string, FieldBase>,
+			const PrimaryKey extends readonly [KeyFieldOf<Fields>, ...KeyFieldOf<Fields>[]]
+		>(
+			name: RelationName<Name>,
+			fields: Fields & NamedIds<Fields>,
+			primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
+			...extra: readonly []
+		): Relation<Name, Fields, PrimaryKey> =>
+			namedRelationBuilder<Name, Fields, PrimaryKey>(name, naming, fields, primaryKey, extra)
+	)
 
 const ordinaryRelation = ordinaryRelationNamed(declaredNaming)
 
@@ -272,33 +276,36 @@ type GeneratedKeyFieldOf<G> = KeyFieldOf<{
  * (check/generated.ts keyGeneratedRule) and which grizzle writes as its term's value, PostgreSQL proving it by a CHECK.
  * Its fields are both, and its facts hold both; its additions hold only the written.
  */
-const generatedNamed =
-	(naming: RelationNaming) =>
-	<
-		const Name extends string,
-		const Written extends Record<string, FieldBase>,
-		const PrimaryKey extends readonly [
-			KeyFieldOf<Written> | GeneratedKeyFieldOf<G>,
-			...(KeyFieldOf<Written> | GeneratedKeyFieldOf<G>)[]
-		],
-		const G extends Record<string, GeneratedField<FieldBase>>
-	>(
-		name: RelationName<Name>,
-		written: Written & NamedIds<Written>,
-		primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
-		generate: (
-			row: GenerationRow<Relation<Name, Written, ReadonlyArray<keyof Written & string>>>
-		) => G & GeneratedApart<Written, G>,
-		...extra: readonly []
-	): Relation<Name, Simplify<Written & G>, PrimaryKey> =>
-		namedGeneratedRelation<Name, Written, PrimaryKey, G>(
-			name,
-			naming,
-			written,
-			primaryKey,
-			generate,
-			extra
-		)
+const generatedNamed = (naming: RelationNaming) =>
+	builder(
+		"relation.generated",
+		[4, 4],
+		<
+			const Name extends string,
+			const Written extends Record<string, FieldBase>,
+			const PrimaryKey extends readonly [
+				KeyFieldOf<Written> | GeneratedKeyFieldOf<G>,
+				...(KeyFieldOf<Written> | GeneratedKeyFieldOf<G>)[]
+			],
+			const G extends Record<string, GeneratedField<FieldBase>>
+		>(
+			name: RelationName<Name>,
+			written: Written & NamedIds<Written>,
+			primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
+			generate: (
+				row: GenerationRow<Relation<Name, Written, ReadonlyArray<keyof Written & string>>>
+			) => G & GeneratedApart<Written, G>,
+			...extra: readonly []
+		): Relation<Name, Simplify<Written & G>, PrimaryKey> =>
+			namedGeneratedRelation<Name, Written, PrimaryKey, G>(
+				name,
+				naming,
+				written,
+				primaryKey,
+				generate,
+				extra
+			)
+	)
 
 const generated = generatedNamed(declaredNaming)
 
@@ -336,12 +343,16 @@ type ClosedFieldsCheck<Fields> = [
  * `handle(member)` is the typed constant of a member. A roster of no handle is the empty domain: a closed id of it is
  * the empty type, which no value is, so a relation with a field of it holds no fact.
  */
-const orderedRoster = <const Name extends string, const Handles extends ReadonlyArray<string>>(
-	name: RelationName<Name>,
-	handles: Handles & DistinctHandles<Handles>,
-	...extra: readonly []
-): Roster<Name, readonly [...Handles], "ordered"> =>
-	closedBuilder<Name, Handles, "ordered">(name, handles, "ordered", extra)
+const orderedRoster = builder(
+	"closed.ordered",
+	[2, 2],
+	<const Name extends string, const Handles extends ReadonlyArray<string>>(
+		name: RelationName<Name>,
+		handles: Handles & DistinctHandles<Handles>,
+		...extra: readonly []
+	): Roster<Name, readonly [...Handles], "ordered"> =>
+		closedBuilder<Name, Handles, "ordered">(name, handles, "ordered", extra)
+)
 
 /**
  * closed.unordered(name, handles): a roster whose order means nothing, the handles it introduces, each once, in any
@@ -349,16 +360,19 @@ const orderedRoster = <const Name extends string, const Handles extends Readonly
  * refuses (types/compute/scalar.ts OrderedOperand), and its codes are history alone, so a declaration may list its handles in
  * any order. Its `handle(member)` is the typed constant of a member.
  */
-const unorderedRosterNamed =
-	(naming: RosterNaming) =>
-	<const Name extends string, const Handles extends ReadonlyArray<string>>(
-		name: RelationName<Name>,
-		handles: Handles & DistinctHandles<Handles>,
-		...extra: readonly []
-	): Roster<Name, readonly [...Handles], "unordered"> =>
-		namedClosedBuilder<Name, Handles, "unordered">(name, naming, handles, "unordered", extra)
+const unorderedRosterNamed = (path: string, naming: RosterNaming) =>
+	builder(
+		path,
+		[2, 2],
+		<const Name extends string, const Handles extends ReadonlyArray<string>>(
+			name: RelationName<Name>,
+			handles: Handles & DistinctHandles<Handles>,
+			...extra: readonly []
+		): Roster<Name, readonly [...Handles], "unordered"> =>
+			namedClosedBuilder<Name, Handles, "unordered">(name, naming, handles, "unordered", extra)
+	)
 
-const unorderedRoster = unorderedRosterNamed(declaredNaming)
+const unorderedRoster = unorderedRosterNamed("closed.unordered", declaredNaming)
 
 /**
  * closed.zones(name, zones): a roster of time zones, each handle a zone's IANA name in its Area/Location form, such as
@@ -368,12 +382,16 @@ const unorderedRoster = unorderedRosterNamed(declaredNaming)
  * (UTC, EST, CET, GB, EST5EDT) is refused here: PostgreSQL reads such a name as a time zone abbreviation first, whose
  * meaning a session's settings choose, never the tzdata alone. Its `handle(member)` is the typed constant of a member.
  */
-const zoneRoster = <const Name extends string, const Handles extends ReadonlyArray<string>>(
-	name: RelationName<Name>,
-	zones: Handles & DistinctHandles<Handles>,
-	...extra: readonly []
-): Roster<Name, readonly [...Handles], "zones"> =>
-	closedBuilder<Name, Handles, "zones">(name, zones, "zones", extra)
+const zoneRoster = builder(
+	"closed.zones",
+	[2, 2],
+	<const Name extends string, const Handles extends ReadonlyArray<string>>(
+		name: RelationName<Name>,
+		zones: Handles & DistinctHandles<Handles>,
+		...extra: readonly []
+	): Roster<Name, readonly [...Handles], "zones"> =>
+		closedBuilder<Name, Handles, "zones">(name, zones, "zones", extra)
+)
 
 /**
  * closed.relation(name, fields, key, rows): a closed relation, its rows fixed when the schema compiles. The key is
@@ -381,19 +399,23 @@ const zoneRoster = <const Name extends string, const Handles extends ReadonlyArr
  * fields, no two of one key. `at` and `row` are its closed reads. Its migration states each of its constants as one hex
  * literal; no argument chooses another form.
  */
-const closedRelation = <
-	const Name extends string,
-	const Fields extends Record<string, FieldBase>,
-	const KeyFields extends readonly [ClosedIdFieldOf<Fields>, ...ClosedIdFieldOf<Fields>[]],
-	const Rows extends ReadonlyArray<FactOfFields<Fields>>
->(
-	name: RelationName<Name>,
-	fields: Fields & ClosedFieldsCheck<Fields> & NamedIds<Fields>,
-	key: KeyFields & DistinctFields<KeyFields>,
-	rows: Rows & DistinctRows<Name, Rows, KeyFields>,
-	...extra: readonly []
-): ClosedRelation<Name, Fields, KeyFields> =>
-	closedRelationBuilder<Name, Fields, KeyFields>(name, fields, key, rows, extra)
+const closedRelation = builder(
+	"closed.relation",
+	[4, 4],
+	<
+		const Name extends string,
+		const Fields extends Record<string, FieldBase>,
+		const KeyFields extends readonly [ClosedIdFieldOf<Fields>, ...ClosedIdFieldOf<Fields>[]],
+		const Rows extends ReadonlyArray<FactOfFields<Fields>>
+	>(
+		name: RelationName<Name>,
+		fields: Fields & ClosedFieldsCheck<Fields> & NamedIds<Fields>,
+		key: KeyFields & DistinctFields<KeyFields>,
+		rows: Rows & DistinctRows<Name, Rows, KeyFields>,
+		...extra: readonly []
+	): ClosedRelation<Name, Fields, KeyFields> =>
+		closedRelationBuilder<Name, Fields, KeyFields>(name, fields, key, rows, extra)
+)
 
 /**
  * A closed relation's rows are a set by identity: a row written twice is one row, and two written out with one key and
@@ -436,20 +458,27 @@ export interface DerivedNamer {
  * after `stem` and `path` (core/identity.ts identity.derivedTable, identity.derivedWholeView). A user's ordinary
  * relation stays declared (relation(...)).
  */
-export const derivedName = (naming: DerivedNamingInput, ...extra: readonly []): DerivedNamer => {
-	const admitted = admitDerivedNaming(naming, extra)
-	return Object.freeze({
-		relation: ordinaryRelationNamed(admitted),
-		generated: generatedNamed(admitted)
-	})
-}
+export const derivedName = builder(
+	"derivedName",
+	[1, 1],
+	(naming: DerivedNamingInput, ...extra: readonly []): DerivedNamer => {
+		const admitted = admitDerivedNaming(naming, extra)
+		return Object.freeze({
+			relation: ordinaryRelationNamed(admitted),
+			generated: generatedNamed(admitted)
+		})
+	}
+)
 
 /**
  * derivedRoster(name, handles): closed.unordered of a library that derives its rosters' names, typed exactly as the
  * root's: its name readable and of any length, refused as derivedName's are, its domain and whole view hashed over the
  * name alone (core/identity.ts identity.derivedRosterDomain), so it takes no stem or path.
  */
-export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)
+export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(
+	"derivedRoster",
+	derivedRosterNaming
+)
 
 /**
  * A level's name, a declared name (DeclaredName) where its type is literal names; one its type knows only in part,
@@ -475,34 +504,38 @@ type LevelName<Name extends string> =
  * alone they would be none, and ReturnType, which reads a builder's result at its bounds and relates it at arguments
  * typed any (laws any), would read `any`. schema.extend's and fragment's statements are bounded alike.
  */
-const rootSchema = <
-	const Name extends string,
-	const Relations extends ReadonlyArray<
-		AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
-	>,
-	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
->(
-	name: Name & LevelName<Name>,
-	relations: Relations & DeclaredOnce<Relations>,
-	statements: Statements &
-		StatementsWithin<Statements, Declared<Relations>> &
-		StatementsReadBack<Statements, Declared<Relations>> &
-		MutablesUnder<
-			Statements,
-			Statements[number],
-			StatementsWithin<Statements, Declared<Relations>>
+const rootSchema = builder(
+	"schema",
+	[3, 3],
+	<
+		const Name extends string,
+		const Relations extends ReadonlyArray<
+			AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
 		>,
-	...extra: readonly []
-): Schema<
-	Name,
-	Declared<Relations>,
-	StatementsByName<Statements, Declared<Relations>>,
-	never,
-	FragmentsIn<Relations>,
-	StatementsBelow<never>,
-	Declared<Relations>,
-	LawNameAt<Statements[number]>
-> => schemaBuilder<Name, Relations, Statements>(name, relations, statements, extra)
+		const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
+	>(
+		name: Name & LevelName<Name>,
+		relations: Relations & DeclaredOnce<Relations>,
+		statements: Statements &
+			StatementsWithin<Statements, Declared<Relations>> &
+			StatementsReadBack<Statements, Declared<Relations>> &
+			MutablesUnder<
+				Statements,
+				Statements[number],
+				StatementsWithin<Statements, Declared<Relations>>
+			>,
+		...extra: readonly []
+	): Schema<
+		Name,
+		Declared<Relations>,
+		StatementsByName<Statements, Declared<Relations>>,
+		never,
+		FragmentsIn<Relations>,
+		StatementsBelow<never>,
+		Declared<Relations>,
+		LawNameAt<Statements[number]>
+	> => schemaBuilder<Name, Relations, Statements>(name, relations, statements, extra)
+)
 
 /**
  * schema.extend([base], name, relations, statements): a level of its own name over `base`, with relations, derived
@@ -526,44 +559,48 @@ const rootSchema = <
  * member, LeastStated), and the same checks over the base itself wait for the parameter's instantiation, which refuses
  * the level there (Extended).
  */
-const extend = <
-	Base extends AnySchema,
-	const More extends ReadonlyArray<AnySchema>,
-	const Name extends string,
-	const Relations extends ReadonlyArray<
-		| AnyRelation
-		| AnyClosed
-		| AnyVariant
-		| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]> | EmptyLevel>
-		| AnyFragment
-		| AnyFunction
-	>,
-	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>,
-	Least extends AnySchema = never
->(
-	bases: readonly [Base & LeastStated<Least>, ...More] &
-		BasesApart<Base, More> &
-		NoEmptyBase<LeastOf<Base, Least> | More[number]>,
-	name: Name & LevelName<Name>,
-	relations: Relations & DeclaredOnce<Relations, BasesRelations<LeastOf<Base, Least>, More>>,
-	statements: Statements &
-		StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>> &
-		StatementsReadBack<Statements, LeastRecord<Base, More, Least, Relations>> &
-		MutablesUnder<
-			Statements,
-			Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
-			StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
+const extend = builder(
+	"schema.extend",
+	[4, 4],
+	<
+		Base extends AnySchema,
+		const More extends ReadonlyArray<AnySchema>,
+		const Name extends string,
+		const Relations extends ReadonlyArray<
+			| AnyRelation
+			| AnyClosed
+			| AnyVariant
+			| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]> | EmptyLevel>
+			| AnyFragment
+			| AnyFunction
 		>,
-	...extra: readonly []
-): Extended<Base, More, Least, Name, Relations, Statements> =>
-	schemaBuilder.extend<
-		Base,
-		More,
-		Name,
-		Relations,
-		Statements,
-		LeastRecord<Base, More, Least, Relations>
-	>(bases, name, relations, statements, extra)
+		const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>,
+		Least extends AnySchema = never
+	>(
+		bases: readonly [Base & LeastStated<Least>, ...More] &
+			BasesApart<Base, More> &
+			NoEmptyBase<LeastOf<Base, Least> | More[number]>,
+		name: Name & LevelName<Name>,
+		relations: Relations & DeclaredOnce<Relations, BasesRelations<LeastOf<Base, Least>, More>>,
+		statements: Statements &
+			StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>> &
+			StatementsReadBack<Statements, LeastRecord<Base, More, Least, Relations>> &
+			MutablesUnder<
+				Statements,
+				Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
+				StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
+			>,
+		...extra: readonly []
+	): Extended<Base, More, Least, Name, Relations, Statements> =>
+		schemaBuilder.extend<
+			Base,
+			More,
+			Name,
+			Relations,
+			Statements,
+			LeastRecord<Base, More, Least, Relations>
+		>(bases, name, relations, statements, extra)
+)
 
 /** The empty level is no base: it is below every root (schema/schema.ts basesOf refuses it at run time too). */
 type NoEmptyBase<Bases> = [Extract<Bases, EmptyLevel>] extends [never]
@@ -592,19 +629,25 @@ export const schema: typeof rootSchema & {
  * (HeadingCheck), rows of another heading, an array of its row type, or one row of one, row(heading), a value of its row
  * type.
  */
-export const rows = <const Fields extends Readonly<Record<string, FunctionType>>>(
-	fields: Fields & HeadingCheck<Fields> & MembersTyped<Fields>,
-	...extra: readonly []
-): RowsOf<Fields> => rowsBuilder<Fields>(fields, extra)
+export const rows = builder(
+	"rows",
+	[1, 1],
+	<const Fields extends Readonly<Record<string, FunctionType>>>(
+		fields: Fields & HeadingCheck<Fields> & MembersTyped<Fields>,
+		...extra: readonly []
+	): RowsOf<Fields> => rowsBuilder<Fields>(fields, extra)
+)
 
 /**
  * row(heading): one row of a heading, a value of its row type, a composite: as an argument, a result or a heading's
  * field, where the heading itself is rows, an array of it or a set of it.
  */
-export const row = <const Heading extends AnyRows>(
-	heading: Heading,
-	...extra: readonly []
-): RowOf<Heading> => rowBuilder<Heading>(heading, extra)
+export const row = builder(
+	"row",
+	[1, 1],
+	<const Heading extends AnyRows>(heading: Heading, ...extra: readonly []): RowOf<Heading> =>
+		rowBuilder<Heading>(heading, extra)
+)
 
 /**
  * fn(name, { calls, args, returns, volatility, nullInput, language, body }): a declared function, the application's own
@@ -621,26 +664,31 @@ export const row = <const Heading extends AnyRows>(
  * domain, at any depth, is one its body makes, so the declaration takes, after the definition, each such domain's
  * key by the domain's name, `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })` (MintsOf).
  */
-const declaredFunction = <
-	const Name extends string,
-	const Args extends Readonly<Record<string, FunctionType>>,
-	const Returns extends FunctionType,
-	const V extends FunctionVolatility,
-	const N extends FunctionNullInput
->(
-	name: Name & DeclaredName<Name>,
-	definition: {
-		readonly calls: ReadonlyArray<AnyFunction>
-		readonly args: Args & ArgsCheck<Args> & MembersTyped<Args>
-		readonly returns: Returns & SignatureCheck<Returns>
-		readonly volatility: V
-		readonly nullInput: N
-		readonly language: DeclaredLanguage
-		readonly body: FunctionBody
-	},
-	...mints: MintsOf<Returns>
-): DeclaredFunction<Name, Args, Returns, V, N> =>
-	fnBuilder<Name, Args, Returns, V, N>(name, definition, mints)
+const declaredFunction = builderOfStatedArity(
+	"fn",
+	[2, 3],
+	"its mints follow its result's type (MintsOf), which Parameters erases",
+	<
+		const Name extends string,
+		const Args extends Readonly<Record<string, FunctionType>>,
+		const Returns extends FunctionType,
+		const V extends FunctionVolatility,
+		const N extends FunctionNullInput
+	>(
+		name: Name & DeclaredName<Name>,
+		definition: {
+			readonly calls: ReadonlyArray<AnyFunction>
+			readonly args: Args & ArgsCheck<Args> & MembersTyped<Args>
+			readonly returns: Returns & SignatureCheck<Returns>
+			readonly volatility: V
+			readonly nullInput: N
+			readonly language: DeclaredLanguage
+			readonly body: FunctionBody
+		},
+		...mints: MintsOf<Returns>
+	): DeclaredFunction<Name, Args, Returns, V, N> =>
+		fnBuilder<Name, Args, Returns, V, N>(name, definition, mints)
+)
 
 /**
  * fn.body`...`: a declared function's body, its PL/pgSQL or SQL text, each placeholder a heading rows() built, which
@@ -649,10 +697,14 @@ const declaredFunction = <
  * `V.attribute(handle, field)` or `V.of(handle, { field: "<sql>" })` (public/fields.ts variant); or a roster's code of
  * a member, `R.code(member)`, each printed under the installation's own codes.
  */
-const body = (
-	strings: TemplateStringsArray,
-	...placeholders: ReadonlyArray<AnyRows | BodySpelling>
-): FunctionBody => bodyBuilder(strings, placeholders)
+const body = builder(
+	"fn.body",
+	[1],
+	(
+		strings: TemplateStringsArray,
+		...placeholders: ReadonlyArray<AnyRows | BodySpelling>
+	): FunctionBody => bodyBuilder(strings, placeholders)
+)
 
 export const fn: typeof declaredFunction & { readonly body: typeof body } = Object.freeze(
 	Object.assign(declaredFunction, { body })
@@ -670,39 +722,47 @@ export const fn: typeof declaredFunction & { readonly body: typeof body } = Obje
  * family, a tree or a fold over them): a schema that lists it adds over them only what refuses a write, and is refused
  * otherwise (FragmentRefused) when it is built. A relation or statement typed `any` is refused.
  */
-export const fragment = <
-	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,
-	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
->(
-	relations: Relations & DeclaredOnce<Relations>,
-	statements: Statements &
-		StatementsWithin<Statements, Declared<Relations>> &
-		StatementsReadBack<Statements, Declared<Relations>> &
-		MutablesUnder<
-			Statements,
-			Statements[number],
-			StatementsWithin<Statements, Declared<Relations>>
-		>,
-	...extra: readonly []
-): Fragment<
-	Declared<Relations>,
-	StatementsByName<Statements, Declared<Relations>>,
-	LawNameAt<Statements[number]>
-> => fragmentBuilder<Relations, Statements>(relations, statements, extra)
+export const fragment = builder(
+	"fragment",
+	[2, 2],
+	<
+		const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,
+		const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
+	>(
+		relations: Relations & DeclaredOnce<Relations>,
+		statements: Statements &
+			StatementsWithin<Statements, Declared<Relations>> &
+			StatementsReadBack<Statements, Declared<Relations>> &
+			MutablesUnder<
+				Statements,
+				Statements[number],
+				StatementsWithin<Statements, Declared<Relations>>
+			>,
+		...extra: readonly []
+	): Fragment<
+		Declared<Relations>,
+		StatementsByName<Statements, Declared<Relations>>,
+		LawNameAt<Statements[number]>
+	> => fragmentBuilder<Relations, Statements>(relations, statements, extra)
+)
 
 /**
  * key(side): no two of the side's facts share its terms, UNIQUE NULLS DISTINCT. Over a whole relation and its fields
  * it is a candidate key; over a selection or a pred term it constrains only the facts the side reads. A roster is keyed
  * by its handle and a closed relation by its declared key, so no side of either is keyed.
  */
-export const key = <
-	S extends Side<AnyRelation | AnyDerived | Selection<AnyRelation | AnyDerived>>,
-	N extends string,
-	C
->(
-	side: S & SideShows<N, C> & NoSetKey<C, S["terms"]>,
-	...extra: readonly []
-): Key<S> => keyBuilder<S>(side, extra)
+export const key = builder(
+	"key",
+	[1, 1],
+	<
+		S extends Side<AnyRelation | AnyDerived | Selection<AnyRelation | AnyDerived>>,
+		N extends string,
+		C
+	>(
+		side: S & SideShows<N, C> & NoSetKey<C, S["terms"]>,
+		...extra: readonly []
+	): Key<S> => keyBuilder<S>(side, extra)
+)
 
 /**
  * mutable(R): opens R, whose rows are then inserted, updated and deleted, each change under the exclusive borrow of
@@ -712,15 +772,23 @@ export const key = <
  * change as an inserted fact instead. mutable over a relation in no unit is refused the same way: declare the unit
  * (unit(name, { …its leading key fields })) first.
  */
-export const mutable = <R extends AnyRelation>(target: R, ...extra: readonly []): Mutable<R> =>
-	mutableBuilder<R>(target, extra)
+export const mutable = builder(
+	"mutable",
+	[1, 1],
+	<R extends AnyRelation>(target: R, ...extra: readonly []): Mutable<R> =>
+		mutableBuilder<R>(target, extra)
+)
 
 /**
  * Race a relation's primary key: the first insertion at a key holds it, and every later insertion there meets the row
  * that holds it, delivered in delta.met, never refused for differing from it. Its other keys stay laws.
  */
-export const race = <R extends AnyRelation>(target: R, ...extra: readonly []): Race<R> =>
-	raceBuilder<R>(target, extra)
+export const race = builder(
+	"race",
+	[1, 1],
+	<R extends AnyRelation>(target: R, ...extra: readonly []): Race<R> =>
+		raceBuilder<R>(target, extra)
+)
 
 /** A unit's fields lead its members' primary keys, so each is of a type a primary key may list (KeyFieldOf). */
 type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends [never]
@@ -736,11 +804,15 @@ type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends
  * written. A unit's key is a named domain, a domain or a bounded text of its own, so no field of another meaning
  * leads a key with it.
  */
-const openUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
-	name: Name,
-	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-	...extra: readonly []
-): Unit<Name, Heading, false> => unitBuilder<Name, Heading, false>(name, heading, false, extra)
+const openUnit = builder(
+	"unit",
+	[2, 2],
+	<const Name extends string, const Heading extends Record<string, FieldBase>>(
+		name: Name,
+		heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
+		...extra: readonly []
+	): Unit<Name, Heading, false> => unitBuilder<Name, Heading, false>(name, heading, false, extra)
+)
 
 /**
  * unit.sealed(name, heading): a unit sealed at founding, listed among the statements in its place as an unsealed one
@@ -750,11 +822,15 @@ const openUnit = <const Name extends string, const Heading extends Record<string
  * transaction's and stay as it wrote them: a package put whole, say. A founding write still borrows its unit. Its seal
  * is its law, whose catalog entry law(entry, unit.sealed(name, heading)) declares.
  */
-const sealedUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
-	name: Name,
-	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
-	...extra: readonly []
-): Unit<Name, Heading, true> => unitBuilder<Name, Heading, true>(name, heading, true, extra)
+const sealedUnit = builder(
+	"unit.sealed",
+	[2, 2],
+	<const Name extends string, const Heading extends Record<string, FieldBase>>(
+		name: Name,
+		heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
+		...extra: readonly []
+	): Unit<Name, Heading, true> => unitBuilder<Name, Heading, true>(name, heading, true, extra)
+)
 
 export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Object.freeze(
 	Object.assign(openUnit, { sealed: sealedUnit })
@@ -766,10 +842,12 @@ export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Ob
  * before its first read, so a write that appends one past the greatest number reads the greatest exactly. It is the
  * only lock no key splits: a call takes it only by writing R.
  */
-export const series = <R extends AnyRelation>(
-	target: R & SeriesKey<R>,
-	...extra: readonly []
-): Series<R> => seriesBuilder<R>(target, extra)
+export const series = builder(
+	"series",
+	[1, 1],
+	<R extends AnyRelation>(target: R & SeriesKey<R>, ...extra: readonly []): Series<R> =>
+		seriesBuilder<R>(target, extra)
+)
 
 /** The refusal of a series over a relation keyed otherwise than by one field of a type grizzle draws. */
 type SeriesRefusal =
@@ -790,95 +868,104 @@ type SeriesKey<R> = R extends {
 		: SeriesRefusal
 	: SeriesRefusal
 
-export const check = <
-	const Name extends string,
-	R extends AnyRelation | RuleReadDerived,
-	N extends string,
-	C,
-	Pr extends PredicateLike
->(
-	name: Name,
-	target: R & Showing<N, C>,
-	predicate: (
-		row: RowScalars<Shows<N, C>>
-	) => Pr & Parameterless<Pr> & (R extends RuleReadDerived ? unknown : Hosted<Pr>),
-	...extra: readonly []
-): Check<Name, R> => checkBuilder<Name, R>(name, target, predicate, extra)
+export const check = builder(
+	"check",
+	[3, 3],
+	<
+		const Name extends string,
+		R extends AnyRelation | RuleReadDerived,
+		N extends string,
+		C,
+		Pr extends PredicateLike
+	>(
+		name: Name,
+		target: R & Showing<N, C>,
+		predicate: (
+			row: RowScalars<Shows<N, C>>
+		) => Pr & Parameterless<Pr> & (R extends RuleReadDerived ? unknown : Hosted<Pr>),
+		...extra: readonly []
+	): Check<Name, R> => checkBuilder<Name, R>(name, target, predicate, extra)
+)
 
 /**
  * A side reads at least one term of its source, each once (ir/desc.ts SideDesc): a field, or pred of a natural field,
  * whose fact has no tuple on the side where the field is zero.
  */
-export const on = <
-	R extends
-		| AnyRelation
-		| AnyClosed
-		| RuleReadDerived
-		| Selection<AnyRelation | AnyClosed | RuleReadDerived>,
-	C,
-	const T extends readonly [SideTermOf<C>, ...SideTermOf<C>[]]
->(
-	source: R & SourceShowing<string, C>,
-	...terms: T & DistinctTerms<T>
-): Side<R, readonly [...T]> => {
-	const list: T = terms
-	return onBuilder<R, T>(source, list)
-}
+export const on = builder(
+	"on",
+	[2],
+	<
+		R extends
+			| AnyRelation
+			| AnyClosed
+			| RuleReadDerived
+			| Selection<AnyRelation | AnyClosed | RuleReadDerived>,
+		C,
+		const T extends readonly [SideTermOf<C>, ...SideTermOf<C>[]]
+	>(
+		source: R & SourceShowing<string, C>,
+		...terms: T & DistinctTerms<T>
+	): Side<R, readonly [...T]> => {
+		const list: T = terms
+		return onBuilder<R, T>(source, list)
+	}
+)
 
 /** pred(field): a natural field's value less one, defined only above zero; on(...) takes it as a term. */
-export const pred = <const F extends string>(field: F, ...extra: readonly []): Pred<F> =>
-	predBuilder<F>(field, extra)
+export const pred = builder(
+	"pred",
+	[1, 1],
+	<const F extends string>(field: F, ...extra: readonly []): Pred<F> => predBuilder<F>(field, extra)
+)
 
 /**
  * select(R, (row) => predicate): the facts of R a row predicate over their own fields holds of, in the row-check
  * language, the one spelling of a selection.
  */
-export const select = <
-	R extends AnyRelation | AnyClosed | RuleReadDerived,
-	N extends string,
-	C,
-	Pr extends PredicateLike
->(
-	target: R & Showing<N, C>,
-	predicate: (row: RowScalars<Shows<N, C>>) => Pr & Parameterless<Pr>,
-	...extra: readonly []
-): Selection<R> => selectBuilder<R>(target, predicate, extra)
+export const select = builder(
+	"select",
+	[2, 2],
+	<
+		R extends AnyRelation | AnyClosed | RuleReadDerived,
+		N extends string,
+		C,
+		Pr extends PredicateLike
+	>(
+		target: R & Showing<N, C>,
+		predicate: (row: RowScalars<Shows<N, C>>) => Pr & Parameterless<Pr>,
+		...extra: readonly []
+	): Selection<R> => selectBuilder<R>(target, predicate, extra)
+)
 
 /**
  * contained(source, target): every tuple of the source side is one of the target side's. A target selected by
  * equalities that fix fields beyond its terms, `on(select(T, (t) => t.and([t.eq(t.kind, "x"), t.eq(t.root, t.id)])),
  * "id")`, meets the source's tuples there.
  */
-export const contained = <
-	L extends AnySide,
-	R extends AnySide,
-	NL extends string,
-	CL,
-	NR extends string,
-	CR
->(
-	left: L & SideShows<NL, CL>,
-	right: R &
-		SideShows<NR, CR> &
-		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
-	...extra: readonly []
-): Containment<L, R> => containedBuilder<L, R>(left, right, extra)
+export const contained = builder(
+	"contained",
+	[2, 2],
+	<L extends AnySide, R extends AnySide, NL extends string, CL, NR extends string, CR>(
+		left: L & SideShows<NL, CL>,
+		right: R &
+			SideShows<NR, CR> &
+			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+		...extra: readonly []
+	): Containment<L, R> => containedBuilder<L, R>(left, right, extra)
+)
 
 /** mirrors(a, b): sugar for contained(a, b) and contained(b, a), which the schema states in its place. */
-export const mirrors = <
-	L extends AnySide,
-	R extends AnySide,
-	NL extends string,
-	CL,
-	NR extends string,
-	CR
->(
-	left: L & SideShows<NL, CL>,
-	right: R &
-		SideShows<NR, CR> &
-		SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
-	...extra: readonly []
-): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
+export const mirrors = builder(
+	"mirrors",
+	[2, 2],
+	<L extends AnySide, R extends AnySide, NL extends string, CL, NR extends string, CR>(
+		left: L & SideShows<NL, CL>,
+		right: R &
+			SideShows<NR, CR> &
+			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+		...extra: readonly []
+	): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
+)
 
 /**
  * The fields a count over Owner may name: Fields, those its owner's heading states, where Owner states more than Bound,
@@ -894,79 +981,94 @@ type CountOf<Owner, Bound, Fields extends string> = Bound extends Owner ? string
  * fin(O, n): a family's slots, those of O's drawn count n, O an ordinary relation: a family's second argument. A closed
  * relation's count numbers the slots of its key, slots(C, n), and no family's.
  */
-export const fin = <
-	O extends AnyRelation | AnyClosedRelation,
-	ON extends string,
-	OC,
-	K,
-	const N extends ([K] extends ["closedRelation"] ? string : CountOf<OC, unknown, CountFieldIn<OC>>)
->(
-	owner: O &
-		ShowingKind<ON, OC, K> &
-		([K] extends ["closedRelation"]
-			? Refusal<"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key">
-			: unknown),
-	count: N,
-	...extra: readonly []
-): Fin<O, N> => finBuilder<O, N>(owner, count, extra)
+export const fin = builder(
+	"fin",
+	[2, 2],
+	<
+		O extends AnyRelation | AnyClosedRelation,
+		ON extends string,
+		OC,
+		K,
+		const N extends ([K] extends ["closedRelation"]
+			? string
+			: CountOf<OC, unknown, CountFieldIn<OC>>)
+	>(
+		owner: O &
+			ShowingKind<ON, OC, K> &
+			([K] extends ["closedRelation"]
+				? Refusal<"a family counts by an ordinary relation's drawn count: a closed relation's count numbers the slots of its key">
+				: unknown),
+		count: N,
+		...extra: readonly []
+	): Fin<O, N> => finBuilder<O, N>(owner, count, extra)
+)
 
 /**
  * slots(C, n): a closed relation's slots, those of C's natural field n, which a closed relation's slot field reads
  * (slot). Never a family's.
  */
-export const slots = <
-	C extends AnyClosedRelation,
-	const N extends CountOf<C, AnyClosedRelation, NaturalFieldOf<C>>
->(
-	owner: C,
-	count: N,
-	...extra: readonly []
-): ClosedSlots<C, N> => slotsBuilder<C, N>(owner, count, extra)
+export const slots = builder(
+	"slots",
+	[2, 2],
+	<C extends AnyClosedRelation, const N extends CountOf<C, AnyClosedRelation, NaturalFieldOf<C>>>(
+		owner: C,
+		count: N,
+		...extra: readonly []
+	): ClosedSlots<C, N> => slotsBuilder<C, N>(owner, count, extra)
+)
 
 /**
  * ordered(on(F, g…, i), fin(O, n)): each owner's members, its group g… paired with O's primary key, indexed by their
  * drawn index i exactly 0 … n − 1, in order.
  */
-export const ordered = <
-	F extends Side<AnyRelation | Selection<AnyRelation>>,
-	Fi,
-	N extends string,
-	C,
-	ON extends string,
-	OC,
-	OK extends ReadonlyArray<string>
->(
-	family: F &
-		SideShows<N, C> &
-		(
-			| Side<AnyRelation>
-			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
-		) &
-		OverFin<Fi, OrderedMember<C, F["terms"], OC, OK> & IndexOfCount<C, F["terms"], OC, Fi>>,
-	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
-	...extra: readonly []
-): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, ownerCount, extra)
+export const ordered = builder(
+	"ordered",
+	[2, 2],
+	<
+		F extends Side<AnyRelation | Selection<AnyRelation>>,
+		Fi,
+		N extends string,
+		C,
+		ON extends string,
+		OC,
+		OK extends ReadonlyArray<string>
+	>(
+		family: F &
+			SideShows<N, C> &
+			(
+				| Side<AnyRelation>
+				| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
+			) &
+			OverFin<Fi, OrderedMember<C, F["terms"], OC, OK> & IndexOfCount<C, F["terms"], OC, Fi>>,
+		ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
+		...extra: readonly []
+	): OrderedFamily<F, Fi> => orderedBuilder<F, Fi>(family, ownerCount, extra)
+)
 
 /** counted(on(F, g…), fin(O, n)): each owner's n members, their index hidden. */
-export const counted = <
-	F extends Side<AnyRelation | Selection<AnyRelation>>,
-	Fi,
-	N extends string,
-	C,
-	ON extends string,
-	OC,
-	OK extends ReadonlyArray<string>
->(
-	family: F &
-		SideShows<N, C> &
-		(
-			| Side<AnyRelation>
-			| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
-		) &
-		OverFin<Fi, CountedMember<C, F["terms"], OC, OK> & CountedCount<OC, Fi>>,
-	ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
-	...extra: readonly []
-): Counted<F, Fi> => countedBuilder<F, Fi>(family, ownerCount, extra)
+export const counted = builder(
+	"counted",
+	[2, 2],
+	<
+		F extends Side<AnyRelation | Selection<AnyRelation>>,
+		Fi,
+		N extends string,
+		C,
+		ON extends string,
+		OC,
+		OK extends ReadonlyArray<string>
+	>(
+		family: F &
+			SideShows<N, C> &
+			(
+				| Side<AnyRelation>
+				| Refusal<"a family's member side is a relation, never a selection: its members are every fact of the relation">
+			) &
+			OverFin<Fi, CountedMember<C, F["terms"], OC, OK> & CountedCount<OC, Fi>>,
+		ownerCount: Fi & FinShows<ON, OC, OK> & FamilySlots<Fi>,
+		...extra: readonly []
+	): Counted<F, Fi> => countedBuilder<F, Fi>(family, ownerCount, extra)
+)
 
 /**
  * tree(T, parent, at, children): the ordered family of T over itself, T keyed by its root fields r… then its drawn
@@ -974,22 +1076,26 @@ export const counted = <
  * own tree, `at` its place among its siblings and `children` its count of them, with T's drawn `start` and `end` its
  * pre-order interval and r… the caller's fields each tree's rows share.
  */
-export const tree = <
-	T extends AnyRelation,
-	N extends string,
-	C,
-	K,
-	const P extends string,
-	const A extends string,
-	const Ch extends string
->(
-	self: T & ShowingKeyed<N, C, K> & SelfFamily<C, K, readonly [P, A], Ch>,
-	parent: P,
-	at: A,
-	children: Ch,
-	...extra: readonly []
-): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> =>
-	treeBuilder<T, P, A, Ch>(self, parent, at, children, extra)
+export const tree = builder(
+	"tree",
+	[4, 4],
+	<
+		T extends AnyRelation,
+		N extends string,
+		C,
+		K,
+		const P extends string,
+		const A extends string,
+		const Ch extends string
+	>(
+		self: T & ShowingKeyed<N, C, K> & SelfFamily<C, K, readonly [P, A], Ch>,
+		parent: P,
+		at: A,
+		children: Ch,
+		...extra: readonly []
+	): Tree<Side<T, readonly [P, A]>, Fin<T, Ch>> =>
+		treeBuilder<T, P, A, Ch>(self, parent, at, children, extra)
+)
 
 /**
  * fold(family, Monoid.m, step, end): the family's members' step values combined by the monoid in slot order, each
@@ -998,35 +1104,39 @@ export const tree = <
  * one accumulated field per plane. The step is read per member row, each member once by its key in the family, never as
  * the set of its projected tuples: two members of one step value both step, so a sum counts the value twice.
  */
-export const fold = <
-	Fa extends AnyFamily,
-	M extends AnyMonoid,
-	S extends Side<AnyRelation | Selection<AnyRelation>>,
-	E extends Side<AnyRelation>,
-	SN extends string,
-	SC,
-	EN extends string,
-	EC,
-	EK
->(
-	family: Fa,
-	monoid: M,
-	step: S &
-		SideShows<SN, SC> &
-		(
-			| Side<MemberRelationOf<Fa> | Selection<MemberRelationOf<Fa>>>
-			| Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
-		) &
-		FoldStep<Fa, M, SC, S["terms"]>,
-	end: E &
-		SideShowsKeyed<EN, EC, EK> &
-		(
-			| Side<OwnerRelationOf<Fa>>
-			| Refusal<"a fold's end names one accumulated field of the owner per plane">
-		) &
-		FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>,
-	...extra: readonly []
-): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end, extra)
+export const fold = builder(
+	"fold",
+	[4, 4],
+	<
+		Fa extends AnyFamily,
+		M extends AnyMonoid,
+		S extends Side<AnyRelation | Selection<AnyRelation>>,
+		E extends Side<AnyRelation>,
+		SN extends string,
+		SC,
+		EN extends string,
+		EC,
+		EK
+	>(
+		family: Fa,
+		monoid: M,
+		step: S &
+			SideShows<SN, SC> &
+			(
+				| Side<MemberRelationOf<Fa> | Selection<MemberRelationOf<Fa>>>
+				| Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
+			) &
+			FoldStep<Fa, M, SC, S["terms"]>,
+		end: E &
+			SideShowsKeyed<EN, EC, EK> &
+			(
+				| Side<OwnerRelationOf<Fa>>
+				| Refusal<"a fold's end names one accumulated field of the owner per plane">
+			) &
+			FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>,
+		...extra: readonly []
+	): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end, extra)
+)
 
 /**
  * law({ name, source }, declaration): the declaration, with the catalog entry its author declares for the laws it
@@ -1040,11 +1150,15 @@ export const fold = <
  * A declaration that states no law takes none: a mutable, a race, an unsealed unit, and a field type of no law of its
  * own (LawDeclaration).
  */
-export const law = <const N extends string, const S extends LawDeclaration>(
-	entry: { readonly name: N; readonly source: string },
-	declaration: S & StatesLaw<S>,
-	...extra: readonly []
-): S & LawNamed<N> => lawBuilder<S>(entry, declaration, extra)
+export const law = builder(
+	"law",
+	[2, 2],
+	<const N extends string, const S extends LawDeclaration>(
+		entry: { readonly name: N; readonly source: string },
+		declaration: S & StatesLaw<S>,
+		...extra: readonly []
+	): S & LawNamed<N> => lawBuilder<S>(entry, declaration, extra)
+)
 
 /**
  * What law(entry, declaration) takes: a declaration that states a law of its own: a statement but a mutable and a
@@ -1074,28 +1188,30 @@ export const Monoid: { readonly [M in MonoidName]: MonoidOf<M> } = monoids
  * any query over any schema, read from the claims the layer's verify returns for a Db's token, its fields the payload's
  * own top-level claims.
  */
-const contextClaims = <
-	const Name extends string,
-	const Fields extends Readonly<Record<string, ContextField>>
->(
-	name: Name,
-	fields: Fields & ContextFieldsOf<Fields>,
-	...extra: readonly []
-): Context<Name, Fields> => contextClaimsBuilder<Name, Fields>(name, fields, ...extra)
+const contextClaims = builder(
+	"context.claims",
+	[2, 2],
+	<const Name extends string, const Fields extends Readonly<Record<string, ContextField>>>(
+		name: Name,
+		fields: Fields & ContextFieldsOf<Fields>,
+		...extra: readonly []
+	): Context<Name, Fields> => contextClaimsBuilder<Name, Fields>(name, fields, ...extra)
+)
 
 /**
  * context.claim(name, claim, fields): a context of a token's claims, matched as context.claims's is, its fields read
  * from the nested claim object `claim` names, no fact where the token holds none.
  */
-const contextClaim = <
-	const Name extends string,
-	const Fields extends Readonly<Record<string, ContextField>>
->(
-	name: Name,
-	claim: string,
-	fields: Fields & ContextFieldsOf<Fields>,
-	...extra: readonly []
-): Context<Name, Fields> => contextClaimBuilder<Name, Fields>(name, claim, fields, ...extra)
+const contextClaim = builder(
+	"context.claim",
+	[3, 3],
+	<const Name extends string, const Fields extends Readonly<Record<string, ContextField>>>(
+		name: Name,
+		claim: string,
+		fields: Fields & ContextFieldsOf<Fields>,
+		...extra: readonly []
+	): Context<Name, Fields> => contextClaimBuilder<Name, Fields>(name, claim, fields, ...extra)
+)
 
 /**
  * context.attested(name, fields): a context its server attests, a source of at most one fact, matched as a token's
@@ -1103,14 +1219,15 @@ const contextClaim = <
  * request), never a token's claim and never a client's input: `context.attested("Origin", { address: inet })` for the
  * address a request reached the server from, as the server's edge reports it.
  */
-const contextAttested = <
-	const Name extends string,
-	const Fields extends Readonly<Record<string, ContextField>>
->(
-	name: Name,
-	fields: Fields & ContextFieldsOf<Fields>,
-	...extra: readonly []
-): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields, ...extra)
+const contextAttested = builder(
+	"context.attested",
+	[2, 2],
+	<const Name extends string, const Fields extends Readonly<Record<string, ContextField>>>(
+		name: Name,
+		fields: Fields & ContextFieldsOf<Fields>,
+		...extra: readonly []
+	): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields, ...extra)
+)
 
 /**
  * The contexts, one builder per source of a context's one fact: a token's top-level claims (context.claims), the
@@ -1131,24 +1248,28 @@ export const context: {
  * them; and `scope`, the owners of the units its claims bind, by unit name. An entry, or a member of a list, typed
  * `any` is refused (MembersTyped).
  */
-export const role = <
-	Base extends AnySchema,
-	const Name extends string,
-	const Rs extends Readonly<Record<string, EntryValue>>,
-	const W extends RoleWrites,
-	const C extends ReadonlyArray<AnyContext>
->(
-	base: Base,
-	name: Name,
-	relations: Rs & EntriesCheck<Base, Rs, DeclaredContexts<C>> & MembersTyped<Rs>,
-	definition: RoleDefinition<W & WritesChecked<Base, Rs, W>, C & MembersTyped<C>>,
-	...extra: readonly []
-): Role<
-	Base,
-	Name,
-	RoleRelations<Rs>,
-	WrittenUnder<W, "insert">,
-	WrittenUnder<W, "write">,
-	DeclaredContexts<C>,
-	C[number]
-> => roleBuilder<Base, Name, Rs, W>(base, name, relations, definition, ...extra)
+export const role = builder(
+	"role",
+	[4, 4],
+	<
+		Base extends AnySchema,
+		const Name extends string,
+		const Rs extends Readonly<Record<string, EntryValue>>,
+		const W extends RoleWrites,
+		const C extends ReadonlyArray<AnyContext>
+	>(
+		base: Base,
+		name: Name,
+		relations: Rs & EntriesCheck<Base, Rs, DeclaredContexts<C>> & MembersTyped<Rs>,
+		definition: RoleDefinition<W & WritesChecked<Base, Rs, W>, C & MembersTyped<C>>,
+		...extra: readonly []
+	): Role<
+		Base,
+		Name,
+		RoleRelations<Rs>,
+		WrittenUnder<W, "insert">,
+		WrittenUnder<W, "write">,
+		DeclaredContexts<C>,
+		C[number]
+	> => roleBuilder<Base, Name, Rs, W>(base, name, relations, definition, ...extra)
+)
