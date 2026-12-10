@@ -5,6 +5,7 @@ import { type CompileError, malformedArtifact, within } from "#compiler/core/err
 import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
@@ -18,7 +19,6 @@ import type {
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
 import { reviveFormat } from "#compiler/ir/format-codec.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import type { FkCycles } from "#compiler/laws/model/model.ts"
 import type { ReferenceChoice } from "#compiler/laws/model/plan.ts"

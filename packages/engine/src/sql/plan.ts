@@ -19,6 +19,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { unservedText } from "#compiler/core/errors.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import type {
 	IndexLanding,
@@ -363,6 +364,6 @@ export const plannedPlan = (
 	return resolved.ok
 		? resolved.value
 		: defect(
-				`a missed index: the ${resolved.error.label} is served by no index ${resolved.error.why}`
+				`a missed index: the ${resolved.error.label} is served by no index ${unservedText(resolved.error.relation, resolved.error.why)}`
 			)
 }

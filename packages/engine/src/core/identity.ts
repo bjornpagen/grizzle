@@ -1625,7 +1625,7 @@ export const identity = Object.freeze({
 	closedConstant: (digest: ConstantDigest<"closed-constant">): Identity<"closedConstant"> =>
 		mint("closedConstant", [digest], ["constant"], `closed constant ${digest}`, hashed),
 	/**
-	 * A function of grizzle's library (ir/physical.ts LibraryFn), by its name and the digest of its definition
+	 * A function of grizzle's library (core/library.ts LibraryFn), by its name and the digest of its definition
 	 * (physical/ddl/library.ts): a library that changes a function's definition names a new function, which every
 	 * statement calling it re-points at, as a changed constant is a new constant.
 	 */

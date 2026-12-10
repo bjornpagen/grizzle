@@ -16,7 +16,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { catchRefusal, refuse } from "#compiler/core/canonical.ts"
-import type { ProseTag } from "#compiler/core/errors.ts"
+import type { ProseTag, UnservedWhy } from "#compiler/core/errors.ts"
 import type { EntryRole, IndexMethod } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -40,7 +40,12 @@ import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
-import { type IndexLanding, type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
+import {
+	type IndexLanding,
+	type IndexRef,
+	onlyIndex,
+	type UnservedRequest
+} from "#compiler/sql/index-ref.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -969,20 +974,25 @@ const landingIn = (
 ): IndexLanding => {
 	const asked = installedRequest(request, installedAs)
 	const relation = asked.relation
-	const unserved = (why: string) => ({ kind: "unserved", label: requestLabel(asked), why }) as const
+	const unserved = (why: UnservedWhy): UnservedRequest => ({
+		kind: "unserved",
+		label: requestLabel(asked),
+		relation,
+		why
+	})
 	const table = Object.hasOwn(hosts.set.relations, relation)
 		? hosts.set.relations[relation]
 		: undefined
 	if (table === undefined) {
-		return unserved(`of ${relation}, which the installation indexes none of`)
+		return unserved({ kind: "unindexed" })
 	}
 	const covered = catchRefusal(() => coveredOf(statedOf(asked, table, requestLabel(asked))))
 	if (!covered.ok) {
-		return unserved(`of ${relation}, whose table refuses it: ${covered.error.message}`)
+		return unserved({ kind: "refused", refusal: covered.error.reason })
 	}
 	const host = hostIn(hosts, covered.value, needs)
 	return host === undefined
-		? unserved(`the installation holds on ${relation}`)
+		? unserved({ kind: "unheld" })
 		: { kind: "served", index: host.index.ref }
 }
 

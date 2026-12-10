@@ -24,6 +24,7 @@ import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SchemaFingerprint as toSchemaFingerprint } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { indexOpclassText } from "#compiler/core/opclass.ts"
@@ -79,7 +80,6 @@ import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
 import { type Codebook, codecOf, type History, type PreviousRoster } from "#compiler/ir/codes.ts"
 import { keyFieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
 	InstallationManifest,
 	LoginDefault,

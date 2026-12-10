@@ -15,12 +15,12 @@ import {
 	identifierOf
 } from "#compiler/core/identity.ts"
 import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import {
 	type AccessPath,
 	type AskedIndexRequest,

@@ -257,6 +257,7 @@ export const transactionAdvice = (
 				_tag: "UninstalledIndex",
 				at: SourceLoc("served compile", []),
 				request: unserved.label,
+				relation: unserved.relation,
 				why: unserved.why
 			})
 		),

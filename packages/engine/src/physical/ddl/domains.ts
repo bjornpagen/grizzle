@@ -17,6 +17,7 @@ import {
 	paramPlaceText
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, DomainName, Identifier } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
@@ -26,7 +27,6 @@ import { type ExprTable, exprClosure, predicateTree } from "#compiler/ir/expr.ts
 import type { DomainCheck, DomainNative, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import {
 	domainBase,
-	type LibraryFn,
 	missing,
 	type PhysicalNames,
 	qualifiedType,

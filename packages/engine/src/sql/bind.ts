@@ -363,7 +363,7 @@ export interface BindTable {
 
 /**
  * The digest column of a text column, whose generation is the text's SHA-256 (ir/law.ts textDigestsOf): its installed
- * name, and the function its generation computes the digest by (ir/physical.ts LibraryFn `textDigest`), so a value the
+ * name, and the function its generation computes the digest by (core/library.ts LibraryFn `textDigest`), so a value the
  * text equals has the digest the column holds (`owedDigests`).
  */
 export interface DigestColumn {

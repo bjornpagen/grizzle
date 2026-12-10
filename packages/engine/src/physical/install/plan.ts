@@ -20,6 +20,7 @@ import {
 	paramPlaceText
 } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -27,7 +28,6 @@ import type { FunctionTypeDesc, QueryDesc } from "#compiler/ir/desc.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
 import type { ClosedTheoryRelation, TheoryTable } from "#compiler/ir/law.ts"
 import { installedSpellings } from "#compiler/ir/pattern.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import { patternsText, type RegexRef, type ScalarType } from "#compiler/ir/scalar.ts"
 import {

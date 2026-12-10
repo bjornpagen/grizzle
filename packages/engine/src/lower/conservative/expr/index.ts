@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { catchRefusal, floatSpecials, refuse } from "#compiler/core/canonical.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -16,7 +17,6 @@ import {
 } from "#compiler/ir/expr.ts"
 import {
 	fieldColumnType,
-	type LibraryFn,
 	baseTypeRef as physicalBaseType,
 	type PhysicalNames
 } from "#compiler/ir/physical.ts"

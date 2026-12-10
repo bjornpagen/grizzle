@@ -63,6 +63,7 @@ import {
 } from "#compiler/core/format.ts"
 import type { DeclaredName } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import {
 	formatLoc,
 	formatPath,
@@ -656,13 +657,13 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  * - `UninstalledDomain`: a statement at `at` casts a value to `domain` (UninstalledType), a domain the installation it is
  *   compiled for installs none of: a statement is served only over the domains its installation holds, so a value cast
  *   to another is refused where it is compiled, never by PostgreSQL where it runs.
- * - `UninstalledFunction`: a statement at `at` calls `fn`, a function of grizzle's library (ir/physical.ts LibraryFn)
+ * - `UninstalledFunction`: a statement at `at` calls `fn`, a function of grizzle's library (core/library.ts LibraryFn)
  *   the installation it is compiled for installs none of, since none of its artifacts and no program of its served
  *   workload calls it (physical/install/plan.ts artifactObjects, ServedTypes `library`): a statement is served only
  *   over the functions its installation holds, so a call of another is refused where it is compiled, never by
  *   PostgreSQL where it runs (42883).
- * - `UninstalledIndex`: a statement at `at` reads through an index serving `request` (physical/indexes/engine.ts
- *   servingOf, `why` it serves none) that the installation it is compiled for, as its snapshot.json records it, holds
+ * - `UninstalledIndex`: a statement at `at` reads through an index serving `request`, a request on `relation`
+ *   (physical/indexes/coverage.ts landingIn, `why` none serves it, UnservedWhy) that the installation it is compiled for, as its snapshot.json records it, holds
  *   none of, since no program of the installation's served workload read so when it was planned: a statement is served
  *   only through the indexes its installation holds, so a read through another is refused where it is compiled, never
  *   planned by PostgreSQL around an index it lacks.
@@ -911,12 +912,13 @@ export type CompileReason =
 			readonly cycle: NonEmptyReadonlyArray<OrderEdge>
 	  }
 	| { readonly _tag: "UninstalledDomain"; readonly at: SourceLoc; readonly domain: UninstalledType }
-	| { readonly _tag: "UninstalledFunction"; readonly at: SourceLoc; readonly fn: string }
+	| { readonly _tag: "UninstalledFunction"; readonly at: SourceLoc; readonly fn: LibraryFn }
 	| {
 			readonly _tag: "UninstalledIndex"
 			readonly at: SourceLoc
 			readonly request: string
-			readonly why: string
+			readonly relation: string
+			readonly why: UnservedWhy
 	  }
 export type CompileReasonTag = CompileReason["_tag"]
 
@@ -940,6 +942,28 @@ const uninstalledText = (domain: UninstalledType): string => {
 			return `the installation installs no pattern domain of parameter ${domain.param} over ${domain.pattern}, which no program of its served workload declares: serve the program from a workload of a login of the installation and run grizzle generate`
 		case "text":
 			return `the installation installs no text domain of ${domain.pattern}, which none of its artifacts and no program of its served workload types a value by: serve the program from a workload of a login of the installation and run grizzle generate`
+	}
+}
+
+/**
+ * Why no index of an installation serves a request on `relation` (UninstalledIndex, sql/index-ref.ts UnservedRequest):
+ * the installation indexes none of the relation (`unindexed`); the relation's table refuses the request, for `refusal`
+ * (`refused`); or no index the installation holds on the table serves it (`unheld`).
+ */
+export type UnservedWhy =
+	| { readonly kind: "unindexed" }
+	| { readonly kind: "refused"; readonly refusal: CompileReason }
+	| { readonly kind: "unheld" }
+
+/** Why no index serves a request on `relation`, the clause after "served by no index". */
+export const unservedText = (relation: string, why: UnservedWhy): string => {
+	switch (why.kind) {
+		case "unindexed":
+			return `of ${relation}, which the installation indexes none of`
+		case "refused":
+			return `of ${relation}, whose table refuses it: ${compileErrorMessage(why.refusal)}`
+		case "unheld":
+			return `the installation holds on ${relation}`
 	}
 }
 
@@ -1382,7 +1406,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "UninstalledFunction":
 			return `the installation installs no library function ${reason.fn}, which none of its artifacts and no program of its served workload calls: serve the program from a workload of a login of the installation and run grizzle generate`
 		case "UninstalledIndex":
-			return `the ${reason.request} is served by no index ${reason.why}: the program reads through an index snapshot.json does not hold, since no program of the installation's served workload read so when it was planned; serve the program from a workload of a login of the installation and run grizzle generate`
+			return `the ${reason.request} is served by no index ${unservedText(reason.relation, reason.why)}: the program reads through an index snapshot.json does not hold, since no program of the installation's served workload read so when it was planned; serve the program from a workload of a login of the installation and run grizzle generate`
 		case "Misdeclared":
 			return misdeclaredText(reason.misdeclared)
 		case "UndeclaredDrop": {

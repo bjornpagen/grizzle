@@ -3,7 +3,7 @@
  * over it is (physical/ddl/library.ts strictOf, scalar/compute/registry.ts nullRules), so a call with a NULL argument
  * is the host's value.
  *
- * Over every library function (ir/physical.ts LibraryFn) and every native node that calls one, a scalar term each
+ * Over every library function (core/library.ts LibraryFn) and every native node that calls one, a scalar term each
  * (library-nulls.fixtures.ts calls), batches of drawn argument texts, each with every set of its arguments NULL in
  * turn, none and every one among them: PostgreSQL's value of the term, its library function created in the session's
  * pg_temp, and the host evaluator's (scalar/compute/evaluate.ts) are one, NULL or a value, in one round trip per call.

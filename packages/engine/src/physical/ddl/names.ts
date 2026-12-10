@@ -17,6 +17,7 @@ import {
 	roleIdentity
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, RelationIdent } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -25,7 +26,6 @@ import type { ClosedTheoryRelation, DomainCheck } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
 import {
 	installedAt,
-	type LibraryFn,
 	missing,
 	type PhysicalNames,
 	type SelectionKey

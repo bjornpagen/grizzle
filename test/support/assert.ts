@@ -8,7 +8,8 @@ import {
 	type CompileReason,
 	type CompileReasonTag,
 	isCompileError,
-	type KeyRefusal
+	type KeyRefusal,
+	unservedText
 } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { IndexLanding, IndexRef } from "#compiler/sql/index-ref.ts"
@@ -312,6 +313,6 @@ export function landedOn(landing: IndexLanding, ...why: Why): IndexRef {
 				landing,
 				"a landing on an index",
 				"landedOn",
-				`Expected a landing on an index, got none: the ${landing.label} is served by no index ${landing.why}.`
+				`Expected a landing on an index, got none: the ${landing.label} is served by no index ${unservedText(landing.relation, landing.why)}.`
 			)
 }

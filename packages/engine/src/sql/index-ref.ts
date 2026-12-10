@@ -14,6 +14,7 @@
  * indexes").
  */
 import { nominal } from "#compiler/core/brand.ts"
+import type { UnservedWhy } from "#compiler/core/errors.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -34,11 +35,13 @@ export type IndexRef = IndexFacts & { readonly [indexRefBrand]: true }
 /** The IndexRef of an index the engine planned or found serving a request: physical/indexes/engine.ts's alone. */
 export const indexRef = nominal<IndexFacts, IndexRef>()
 
-/** A request no index of an installation serves: its label and why, as the coverage rule states it. */
+/** A request no index of an installation serves: its label, the relation it is installed on and why (UnservedWhy), as
+ * the coverage rule finds it. */
 export interface UnservedRequest {
 	readonly kind: "unserved"
 	readonly label: string
-	readonly why: string
+	readonly relation: string
+	readonly why: UnservedWhy
 }
 
 /**

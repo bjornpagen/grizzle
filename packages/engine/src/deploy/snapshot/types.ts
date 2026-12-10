@@ -13,11 +13,11 @@ import type {
 	RelationIdent,
 	SchemaFingerprint
 } from "#compiler/core/ids.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import type { RecordedManifest } from "#compiler/deploy/snapshot/recorded.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DagDigest } from "#compiler/ir/dag.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
 	ConstraintLaws,
 	InstallationManifest,
@@ -484,7 +484,7 @@ export interface CompileFacts {
 	 */
 	readonly textDomains: TextDomainNames
 	/**
-	 * The library functions the installation installs (ir/physical.ts LibraryFn), in name order, which every compile
+	 * The library functions the installation installs (core/library.ts LibraryFn), in name order, which every compile
 	 * calls only those of. generate plans them from every artifact and served program, as it plans the text domains;
 	 * DbLayer.make reads them here and collects none.
 	 */

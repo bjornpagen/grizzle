@@ -4,6 +4,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { PreconditionKind } from "#compiler/core/errors.ts"
+import type { LibraryFn } from "#compiler/core/library.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
 import type { ComputeFn, NetFn } from "#compiler/ir/desc.ts"
 import {
@@ -20,7 +21,6 @@ import {
 	type ScalarExpr,
 	type Volatility
 } from "#compiler/ir/expr.ts"
-import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type { OperandIndex, ParseForm, Precondition } from "#compiler/ir/proof.ts"
 import {
 	type Carrier,
@@ -155,7 +155,7 @@ type Owner = "catalog" | "vector"
  * are its code points and its supplementary ones once more, `char_length(x) + regexp_count(x, '[\U00010000-\U0010FFFF]')`;
  * a text's ASCII case fold is lower under the C collation, collated back as every text is,
  * `lower(x COLLATE "C") COLLATE pg_c_utf8` (textLowerAscii); a reference's resolution against a base is a call of the
- * installation's own function of grizzle's library (ir/physical.ts LibraryFn), `<schema>.<fn>(base, reference)`
+ * installation's own function of grizzle's library (core/library.ts LibraryFn), `<schema>.<fn>(base, reference)`
  * (textResolveReference), a text's digest among them, `<schema>.<textDigest>(x)` (textSha256); a part of a search document is its text parsed under the
  * document's configuration and labelled by its weight, `setweight(to_tsvector('<configuration>'::regconfig, x), w)`
  * (searchPart, lower/conservative/search); a date's epoch day is its days after 1970-01-01, `x - '1970-01-01'::date`,
@@ -202,7 +202,7 @@ type SqlForm =
 	| { readonly kind: "canonical"; readonly carrier: NonIdentityCarrier }
 
 /**
- * The library function a node's SQL calls (ir/physical.ts LibraryFn), which its installation installs: a library
+ * The library function a node's SQL calls (core/library.ts LibraryFn), which its installation installs: a library
  * call's own, a zone's among them; none for any other form.
  */
 export const libraryOf = (sql: SqlForm): LibraryFn | undefined =>

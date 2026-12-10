@@ -1,5 +1,5 @@
 /**
- * grizzle's library (ir/physical.ts LibraryFn): the SQL functions of its own a scalar operation's SQL calls, each a
+ * grizzle's library (core/library.ts LibraryFn): the SQL functions of its own a scalar operation's SQL calls, each a
  * constant of parameters (sql/ast.ts LibraryConstant), `LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE RETURN <body>`,
  * STRICT exactly where the host term over it is (strictOf), its body this module's, named by its definition's digest,
  * its strictness among it (core/identity.ts libraryFunction), which an installation installs
@@ -19,10 +19,10 @@ import { everyProperty } from "#compiler/core/canonical.ts"
 import { millisPerDay, wallCycle } from "#compiler/core/clock.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
+import { type LibraryFn, libraryFns } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { type LibraryFn, libraryFns } from "#compiler/ir/physical.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { persistentExprs } from "#compiler/physical/ddl/constants.ts"
