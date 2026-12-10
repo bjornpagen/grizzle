@@ -100,8 +100,8 @@ export const sequentialRecords = property.explore(bodies, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",
-			original: "return outputsOf(records, failure)",
-			replacement: "return outputsOf(records, Option.none())",
+			original: "return failedAfter(records, failure.value)",
+			replacement: "return closedRecords(records)",
 			why: "A JSON-seq framing failure is dropped instead of ending the stream, so the body reads as fewer records with no failure; the property fails (CATCH's evidence, mutant f562ff3bda)."
 		},
 		{

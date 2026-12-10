@@ -600,20 +600,18 @@ const appendRecord = (
 }
 
 /**
- * A framing step's outputs: the records it closed, then the failure that ends the stream, when one
- * did.
+ * The outputs of a framing step that closed `records` and did not fail.
  */
-const outputsOf = (
+const closedRecords = (records: ReadonlyArray<string>): ReadonlyArray<Framed> =>
+	Arr.map(records, (record): Framed => Result.succeed(record))
+
+/**
+ * The outputs of a framing step that closed `records`, then failed with `failure`, which ends the stream.
+ */
+const failedAfter = (
 	records: ReadonlyArray<string>,
-	failure: Option.Option<ResponseStreamError>
-): ReadonlyArray<Framed> =>
-	Arr.appendAll(
-		Arr.map(records, (record): Framed => Result.succeed(record)),
-		failure.pipe(
-			Option.map((error): Framed => Result.fail(error)),
-			Option.toArray
-		)
-	)
+	failure: ResponseStreamError
+): ReadonlyArray<Framed> => Arr.append(closedRecords(records), Result.fail(failure))
 
 /**
  * Frame one chunk of a JSON-seq body's bytes: every record a separator or an LF in the chunk
@@ -640,11 +638,11 @@ const frameChunk = (
 		if (Option.isSome(failure)) {
 			state.failed = true
 
-			return outputsOf(records, failure)
+			return failedAfter(records, failure.value)
 		}
 	}
 
-	return outputsOf(records, Option.none())
+	return closedRecords(records)
 }
 
 /**
@@ -683,7 +681,10 @@ export const jsonSeqRecords =
 								? Option.none()
 								: closeRecord(state, maxRecordBytes, records)
 
-						return outputsOf(records, last)
+						return Option.match(last, {
+							onNone: () => closedRecords(records),
+							onSome: (failure) => failedAfter(records, failure)
+						})
 					}
 				}
 			),
