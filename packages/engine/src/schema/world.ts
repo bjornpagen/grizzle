@@ -35,6 +35,7 @@ import {
 	writtenNames
 } from "#compiler/ir/desc.ts"
 import { writableEntry } from "#compiler/schema/entry.ts"
+import { levelsOfContent } from "#compiler/schema/level-walk.ts"
 import { emptyLevel, isLevelOf, type SchemaContent, sameLevel } from "#compiler/schema/levels.ts"
 import { entryContextBreak, type OwnedRole, ownBuiltRole } from "#compiler/schema/own.ts"
 import {
@@ -135,23 +136,14 @@ const wholeLevel = (
 	relations: ReadonlyMap<string, RelationDesc>,
 	holds: ReadonlySet<string>
 ): SchemaContent => {
-	const held = (level: SchemaContent | undefined): boolean => {
-		for (let at = level; at !== undefined; at = at.below) {
-			for (const name of at.relations.keys()) {
+	const held = (level: SchemaContent): boolean =>
+		levelsOfContent(level).every((at) =>
+			[...at.relations.keys()].every((name) => {
 				const r = relations.get(name)
-				if (r !== undefined && heldRelation(r) && !holds.has(name)) {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	for (let at: SchemaContent | undefined = content; at !== undefined; at = at.below) {
-		if (held(at)) {
-			return at
-		}
-	}
-	return emptyLevel
+				return r === undefined || !heldRelation(r) || holds.has(name)
+			})
+		)
+	return levelsOfContent(content).find(held) ?? emptyLevel
 }
 
 /** The names of a role's whole entries, the relations of its base it holds under their own names. */

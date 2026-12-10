@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { Array as Arr, Effect, Option, Path, Predicate, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
@@ -104,13 +105,17 @@ const levelsOf = (built: {
 	readonly desc: SchemaDesc
 	readonly content: SchemaContent
 }): ReadonlyArray<{ readonly name: string; readonly content: SchemaContent }> => {
-	const [base] = built.desc.bases
-	return [
-		{ name: built.desc.name, content: built.content },
-		...(base === undefined || built.content.below === undefined
-			? []
-			: levelsOf({ desc: base, content: built.content.below }))
-	]
+	const byName = new Map<string, SchemaContent>()
+	const pair = (desc: SchemaDesc, content: SchemaContent): void => {
+		if (!byName.has(desc.name)) {
+			byName.set(desc.name, content)
+			for (const [i, base] of desc.bases.entries()) {
+				pair(base, defined(content.bases[i], "a content's base, at its description's base"))
+			}
+		}
+	}
+	pair(built.desc, built.content)
+	return Arr.map([...byName], ([name, content]) => ({ name, content }))
 }
 
 /**

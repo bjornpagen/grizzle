@@ -41,14 +41,14 @@ export const aLevelsContentHoldsItsOwnedSchemasDomainsAndVariants = property.exh
 		},
 		{
 			file: "packages/engine/src/schema/levels.ts",
-			original: "const domains = below?.domains ?? new Map([[naturalDomain.name, naturalDomain]])",
-			replacement: "const domains = new Map([[naturalDomain.name, naturalDomain]])",
+			original: ": more.reduce((held, b) => heldWith(held, b.domains), first.domains)",
+			replacement: ": new Map([[naturalDomain.name, naturalDomain]])",
 			why: "A level holds its own relations' domains and none of the levels below it: an extension's content is missing its base's domains."
 		},
 		{
 			file: "packages/engine/src/schema/levels.ts",
-			original: "\t\t\tbelow?.variants ?? new Map<string, VariantFieldDesc>(),",
-			replacement: "\t\t\tnew Map<string, VariantFieldDesc>(),",
+			original: "(held, b) => heldWith(held, b.variants),",
+			replacement: "(held) => held,",
 			why: "A level holds its own relations' variants and none of the levels below it: an extension's content is missing its base's Mark, which records of a read over it then refuse as a variant the schema does not declare."
 		},
 		{

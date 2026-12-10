@@ -10,6 +10,7 @@ import {
 	type VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import { type DeclaredEntries, noDeclaredEntries } from "#compiler/schema/declared-entries.ts"
+import { levelsOfContent, levelsUnder } from "#compiler/schema/level-walk.ts"
 import {
 	type CanonicalStatement,
 	canonicalStatementOf,
@@ -35,10 +36,11 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
  * statements' canonical texts, over the content of the level below; every level check compares contents by structure
  * (core/canonical.ts sameContent), never by an encoding of them.
  *
- * The content of one level of a schema and of every level below it, as its description's extends chain is: each
- * relation the level declares that no level below declares alike, by name with its description; the canonical text of
- * each statement the level writes that no level below writes; and the level below. Two schemas are one content exactly
- * when their levels are, level for level (sameLevel), whatever name places them.
+ * The content of one level of a schema and of every level below it, as its description's bases are: each relation the
+ * level declares that no level below declares alike, by name with its description; the canonical text of each
+ * statement the level writes that no level below writes; and the levels it is over, its bases. Two schemas are one
+ * content exactly when their levels are, level for level (sameLevel), whatever name places them and whatever order a
+ * level lists its bases in.
  */
 export interface SchemaContent {
 	readonly relations: ReadonlyMap<string, RelationDesc>
@@ -48,7 +50,8 @@ export interface SchemaContent {
 	 * text, read once where the statement was built or entered: what ownership reads the level's statements by.
 	 */
 	readonly canonical: ReadonlyArray<CanonicalStatement>
-	readonly below: SchemaContent | undefined
+	/** The levels it is over, as its description lists them (ir/desc.ts SchemaBases): none for a root. */
+	readonly bases: ReadonlyArray<SchemaContent>
 	/**
 	 * The catalog entries the level's declarations declare for the laws no statement states (law(...),
 	 * law-entries.ts declaredEntriesOf), its listed fragments' among them: no part of the level's identity, which
@@ -124,15 +127,9 @@ export interface LevelRelation {
 	readonly desc: RelationDesc
 }
 
-/** Whether a level below writes the statement of canonical text `text`. */
-const writtenBelow = (below: SchemaContent | undefined, text: string): boolean => {
-	for (let at = below; at !== undefined; at = at.below) {
-		if (at.statements.has(text)) {
-			return true
-		}
-	}
-	return false
-}
+/** Whether a level `bases` reach writes the statement of canonical text `text`. */
+const writtenBelow = (bases: ReadonlyArray<SchemaContent>, text: string): boolean =>
+	levelsUnder(bases).some((at) => at.statements.has(text))
 
 /** The declarations a level's content holds by name (SchemaContent domains and variants). */
 type LevelDeclarations = Pick<SchemaContent, "domains" | "variants">
@@ -155,18 +152,22 @@ const heldWith = <D>(
 ): ReadonlyMap<string, D> => (added.size === 0 ? held : new Map([...held, ...added]))
 
 /**
- * The domains and the variants of a level that declares `relations` and lists `variants` over the level `below`
- * (SchemaContent domains and variants): the level below's, natural alone and no variant at a root; each variant the
- * level lists; and each domain the level's relations' fields or its variants' arms declare that none below does, each
+ * The domains and the variants of a level that declares `relations` and lists `variants` over the levels `bases`
+ * (SchemaContent domains and variants): its bases', natural alone and no variant at a root; each variant the level
+ * lists; and each domain the level's relations' fields or its variants' arms declare that none below does, each
  * relation's in name order, its fields' in heading order, then each variant's arms' in list order, the first
- * declaration's descriptor. The level below's own map where the level declares no new one.
+ * declaration's descriptor. Its one base's own map where the level declares no new one.
  */
 const declarationsOver = (
 	relations: ReadonlyArray<LevelRelation>,
 	variants: ReadonlyArray<VariantFieldDesc>,
-	below: SchemaContent | undefined
+	bases: ReadonlyArray<SchemaContent>
 ): LevelDeclarations => {
-	const domains = below?.domains ?? new Map([[naturalDomain.name, naturalDomain]])
+	const [first, ...more] = bases
+	const domains =
+		first === undefined
+			? new Map([[naturalDomain.name, naturalDomain]])
+			: more.reduce((held, b) => heldWith(held, b.domains), first.domains)
 	const addedDomains = new Map<string, DomainFieldDesc>()
 	const addDomain = (nested: FieldDesc): void => {
 		if (nested.kind === "domain") {
@@ -182,7 +183,10 @@ const declarationsOver = (
 	return {
 		domains: heldWith(domains, addedDomains),
 		variants: heldWith(
-			below?.variants ?? new Map<string, VariantFieldDesc>(),
+			bases.reduce<ReadonlyMap<string, VariantFieldDesc>>(
+				(held, b) => heldWith(held, b.variants),
+				new Map()
+			),
 			new Map(variants.map((v) => [v.name, v] as const))
 		)
 	}
@@ -190,35 +194,32 @@ const declarationsOver = (
 
 /**
  * The content of a level that declares `relations`, lists `variants` and writes `statements`, each in canonical form with its text
- * (own.ts CanonicalStatement), over the level `below`, its list holding the fragments of content `fragments`; a
+ * (own.ts CanonicalStatement), over the levels `bases`, its list holding the fragments of content `fragments`; a
  * fragment's own content is a root level's that lists none.
  */
 export const levelContent = (
 	relations: ReadonlyArray<LevelRelation>,
 	variants: ReadonlyArray<VariantFieldDesc>,
 	statements: ReadonlyArray<CanonicalStatement>,
-	below: SchemaContent | undefined,
+	bases: ReadonlyArray<SchemaContent>,
 	fragments: ReadonlyArray<SchemaContent>,
 	entries: DeclaredEntries
 ): SchemaContent => {
 	const own = new Map(relations.map((r) => [r.name, r.desc] as const))
-	const texts = new Set(statements.flatMap((s) => (writtenBelow(below, s.text) ? [] : [s.text])))
+	const texts = new Set(statements.flatMap((s) => (writtenBelow(bases, s.text) ? [] : [s.text])))
 	return Object.freeze({
 		relations: own,
 		statements: texts,
 		canonical: Object.freeze(statements),
-		below,
+		bases: Object.freeze([...bases]),
 		fragments: Object.freeze([...fragments]),
 		entries,
-		...declarationsOver(relations, variants, below)
+		...declarationsOver(relations, variants, bases)
 	})
 }
 
-/** The content of the level `desc` extends, none for a root (contentOfDesc). */
-const contentBelow = (desc: SchemaDesc): SchemaContent | undefined => {
-	const [base] = desc.bases
-	return base === undefined ? undefined : contentOfDesc(base)
-}
+/** The content of each description read, by the description: a level two levels are over is read once. */
+const readContents = new WeakMap<SchemaDesc, SchemaContent>()
 
 /**
  * The content of a schema description no builder made, read where it enters (program/schema.ts parseSchemaInput): each
@@ -226,13 +227,15 @@ const contentBelow = (desc: SchemaDesc): SchemaContent | undefined => {
  * and statements carry instead.
  */
 export const contentOfDesc = (desc: SchemaDesc): SchemaContent =>
-	levelContent(
-		desc.relations.map((r) => ({ name: r.name, desc: r })),
-		desc.variants ?? [],
-		desc.statements.map(canonicalStatementOf),
-		contentBelow(desc),
-		[],
-		noDeclaredEntries
+	readContents.getOrInsertComputed(desc, () =>
+		levelContent(
+			desc.relations.map((r) => ({ name: r.name, desc: r })),
+			desc.variants ?? [],
+			desc.statements.map(canonicalStatementOf),
+			desc.bases.map(contentOfDesc),
+			[],
+			noDeclaredEntries
+		)
 	)
 
 /**
@@ -241,27 +244,40 @@ export const contentOfDesc = (desc: SchemaDesc): SchemaContent =>
  * One level met twice is one content at once, so a level is read only where the two differ.
  */
 export const sameLevel = (a: SchemaContent | undefined, b: SchemaContent | undefined): boolean => {
-	for (let x = a, y = b; x !== y; x = x.below, y = y.below) {
-		if (
-			x === undefined ||
-			y === undefined ||
-			x.relations.size !== y.relations.size ||
-			x.statements.size !== y.statements.size ||
-			x.variants.size !== y.variants.size ||
-			![...x.variants].every(([name, desc]) => {
+	if (a === undefined || b === undefined) {
+		return a === b
+	}
+	/** The pairs met, each true until it is found otherwise, so a pair two paths reach is compared once. */
+	const met = new Map<SchemaContent, Map<SchemaContent, boolean>>()
+	const same = (x: SchemaContent, y: SchemaContent): boolean => {
+		if (x === y) {
+			return true
+		}
+		const known = met.get(x)?.get(y)
+		if (known !== undefined) {
+			return known
+		}
+		met.getOrInsertComputed(x, () => new Map()).set(y, true)
+		const verdict =
+			x.relations.size === y.relations.size &&
+			x.statements.size === y.statements.size &&
+			x.variants.size === y.variants.size &&
+			x.bases.length === y.bases.length &&
+			[...x.variants].every(([name, desc]) => {
 				const listed = y.variants.get(name)
 				return listed !== undefined && sameContent(desc, listed)
-			}) ||
-			![...x.statements].every((text) => y.statements.has(text)) ||
-			![...x.relations].every(([name, desc]) => {
+			}) &&
+			[...x.statements].every((text) => y.statements.has(text)) &&
+			[...x.relations].every(([name, desc]) => {
 				const other = y.relations.get(name)
 				return other !== undefined && sameContent(desc, other)
-			})
-		) {
-			return false
-		}
+			}) &&
+			x.bases.every((xb) => y.bases.some((yb) => same(xb, yb))) &&
+			y.bases.every((yb) => x.bases.some((xb) => same(xb, yb)))
+		met.getOrInsertComputed(x, () => new Map()).set(y, verdict)
+		return verdict
 	}
-	return true
+	return same(a, b)
 }
 
 /**
@@ -280,7 +296,7 @@ export const sameRoleLevel = (a: RoleLevel, b: RoleLevel): boolean =>
  * RoleLevel whole), vacuously, so a program over it, a read of no relation, runs on every role and reads nothing the
  * role does not hold. Every level of its content is it, whatever name a schema of no relation places it under.
  */
-export const emptyLevel: SchemaContent = levelContent([], [], [], undefined, [], noDeclaredEntries)
+export const emptyLevel: SchemaContent = levelContent([], [], [], [], [], noDeclaredEntries)
 
 /**
  * Whether `lower` is one of the levels of `higher`, higher itself, a level its extends chain reaches, a fragment one of
@@ -296,11 +312,7 @@ export const emptyLevel: SchemaContent = levelContent([], [], [], undefined, [],
  * level at each reader of a level, which LevelsOf's walk of the extends chain, by phantom, never does; so the engine
  * reads the type layer's rule, by content where the types read by name.
  */
-export const isLevelOf = (lower: SchemaContent, higher: SchemaContent): boolean => {
-	for (let at: SchemaContent | undefined = higher; at !== undefined; at = at.below) {
-		if (sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))) {
-			return true
-		}
-	}
-	return sameLevel(emptyLevel, lower)
-}
+export const isLevelOf = (lower: SchemaContent, higher: SchemaContent): boolean =>
+	levelsOfContent(higher).some(
+		(at) => sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))
+	) || sameLevel(emptyLevel, lower)

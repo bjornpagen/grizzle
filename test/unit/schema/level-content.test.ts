@@ -52,8 +52,8 @@ export const aFragmentIsALevelOfASchemaByItsContentAlone = property.exhaust(host
 		{
 			file: "packages/engine/src/schema/levels.ts",
 			original:
-				"\t\tif (sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))) {\n",
-			replacement: "\t\tif (sameLevel(at, lower)) {\n",
+				"\t\t(at) => sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))\n",
+			replacement: "\t\t(at) => sameLevel(at, lower)\n",
 			why: "A listed fragment is no level of the schema that lists it: a program over the fragment is refused over its host, though the types admit it."
 		}
 	]

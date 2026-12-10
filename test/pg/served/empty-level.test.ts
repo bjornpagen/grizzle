@@ -55,14 +55,14 @@ export const aReadOfNoRelationRunsOnARoleHoldingNothingOfTheBaseWhichHoldsNoLeve
 		kills: [
 			{
 				file: "packages/engine/src/schema/levels.ts",
-				original: "\treturn sameLevel(emptyLevel, lower)\n",
-				replacement: "\treturn false\n",
+				original: "\t) || sameLevel(emptyLevel, lower)\n",
+				replacement: "\t) || false\n",
 				why: "No level holds the empty level below its root (K1): den's workload of the read over schema.empty is refused as the installation is built."
 			},
 			{
 				file: "packages/engine/src/schema/levels.ts",
-				original: "\treturn sameLevel(emptyLevel, lower)\n",
-				replacement: "\treturn lower.relations.size === 0 && lower.statements.size === 0\n",
+				original: "\t) || sameLevel(emptyLevel, lower)\n",
+				replacement: "\t) || (lower.relations.size === 0 && lower.statements.size === 0)\n",
 				why: "The empty level told by a level's own relations alone (K2): Thin, which declares nothing over the base, is taken for it, so den's workload of a read of Want over Thin is admitted where it is refused."
 			}
 		]

@@ -95,16 +95,15 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original:
-					"\tif (held.some((f) => sameLevel(f.content.level, level))) {\n\t\treturn false\n\t}\n",
+				original: "\t!held.some((f) => sameLevel(f.content.level, level)) &&\n",
 				replacement: "",
 				why: "A fragment listed again in its level's list is a second fragment, its statements written twice in the level's Description and its listed."
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
 				original:
-					"\t\tif (at.fragments.some((f) => sameLevel(f, level))) {\n\t\t\treturn false\n\t\t}\n",
-				replacement: "",
+					"\t!levelsUnder(bases).some((at) => at.fragments.some((f) => sameLevel(f, level)))\n",
+				replacement: "\ttrue\n",
 				why: "A fragment an extension lists again over a base that lists it is the extension's too, its statements written again at the extension."
 			},
 			{

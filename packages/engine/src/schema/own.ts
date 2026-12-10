@@ -1,6 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	appendNonEmpty,
 	lastNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -130,6 +129,7 @@ import {
 	type OwnedFunction,
 	ownFunctions
 } from "#compiler/schema/function-own.ts"
+import { levelsOfContent } from "#compiler/schema/level-walk.ts"
 import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { type KeyLayout, keyLayout } from "#compiler/schema/representability.ts"
 import { headTypes, ownersOf, type UnitOwner } from "#compiler/schema/scope.ts"
@@ -2945,12 +2945,29 @@ interface BuiltLevels {
 }
 
 /** Each level's statements in canonical form as a built schema's content carries them, root first (writtenOf). */
-const writtenOf = (
-	content: SchemaContent
-): NonEmptyReadonlyArray<ReadonlyArray<CanonicalStatement>> =>
-	content.below === undefined
-		? [content.canonical]
-		: appendNonEmpty(writtenOf(content.below), content.canonical)
+const writtenOf = (built: BuiltLevels): NonEmptyReadonlyArray<ReadonlyArray<CanonicalStatement>> =>
+	mapNonEmpty(orderedContents(built), (content) => content.canonical)
+
+/**
+ * Each level of a built schema's content in its description's level order (ir/desc.ts levelOrder), root first: a
+ * content holds no name, so each is read beside its description, a level's bases and its content's bases one list in
+ * one order, each level once.
+ */
+const orderedContents = (built: BuiltLevels): NonEmptyReadonlyArray<SchemaContent> => {
+	const contents = new Map<string, SchemaContent>()
+	const pair = (desc: SchemaDesc, content: SchemaContent): void => {
+		if (!contents.has(desc.name)) {
+			contents.set(desc.name, content)
+			for (const [i, base] of desc.bases.entries()) {
+				pair(base, defined(content.bases[i], "a content's base, at its description's base"))
+			}
+		}
+	}
+	pair(built.desc, built.content)
+	return mapNonEmpty(levelOrder(built.desc), (desc) =>
+		defined(contents.get(desc.name), "a level's content, by its name")
+	)
+}
 
 /**
  * The catalog entries a built schema's levels declare for the laws no statement states, every level's together
@@ -2959,7 +2976,7 @@ const writtenOf = (
  */
 const declaredOf = (built: BuiltLevels): DeclaredEntries => {
 	const levels: Array<DeclaredEntries> = []
-	for (let at: SchemaContent | undefined = built.content; at !== undefined; at = at.below) {
+	for (const at of levelsOfContent(built.content)) {
 		levels.push(at.entries)
 	}
 	return mergedDeclared(levels, (what) =>
@@ -2978,7 +2995,7 @@ const declaredOf = (built: BuiltLevels): DeclaredEntries => {
  * every reader takes: nothing owns a built schema twice.
  */
 export const ownBuilt = (built: BuiltLevels): Result.Result<Owned, CompileError> =>
-	ownWith(built.desc, writtenOf(built.content), () => declaredOf(built), hashedLevels)
+	ownWith(built.desc, writtenOf(built), () => declaredOf(built), hashedLevels)
 
 /**
  * ownBuilt(), each level's fingerprint taken from its installation's snapshot (`recorded`, root first) rather than
@@ -2988,7 +3005,7 @@ export const ownServed = (
 	built: BuiltLevels,
 	recorded: ReadonlyArray<SchemaFingerprint>
 ): Result.Result<Owned, CompileError> =>
-	ownWith(built.desc, writtenOf(built.content), () => declaredOf(built), recordedLevels(recorded))
+	ownWith(built.desc, writtenOf(built), () => declaredOf(built), recordedLevels(recorded))
 
 /**
  * Owns `desc`, each level's statements in canonical form in `written` (root first, as levelOrder gives its levels),

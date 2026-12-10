@@ -428,7 +428,7 @@
 			{
 				"name": "dsl-schema",
 				"patterns": [
-					"packages/engine/src/schema/{admit,api,declared-entries,entry,field-desc,fragment,function,function-own,law-entries,level,levels,literal,literals,own,protocol,record,relation,representability,schema,scope,statements,stem,terms,variant,walk,world}.ts"
+					"packages/engine/src/schema/{admit,api,declared-entries,entry,field-desc,fragment,function,function-own,law-entries,level,level-walk,levels,literal,literals,own,protocol,record,relation,representability,schema,scope,statements,stem,terms,variant,walk,world}.ts"
 				]
 			},
 			{

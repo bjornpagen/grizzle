@@ -25,6 +25,7 @@ import { type DeclaredEntries, mergedDeclared } from "#compiler/schema/declared-
 import { fragmentName, fragmentReach } from "#compiler/schema/fragment.ts"
 import { functionDescOf } from "#compiler/schema/function.ts"
 import { declaredEntriesOf } from "#compiler/schema/law-entries.ts"
+import { levelsUnder } from "#compiler/schema/level-walk.ts"
 import { isLevelOver, type Level, levelOf } from "#compiler/schema/level.ts"
 import {
 	type BuiltArguments,
@@ -535,18 +536,10 @@ const listItem = (value: unknown, label: string): ListItem => {
 const listsFirst = (
 	level: SchemaContent,
 	held: ReadonlyArray<ListedFragment>,
-	below: SchemaContent | undefined
-): boolean => {
-	if (held.some((f) => sameLevel(f.content.level, level))) {
-		return false
-	}
-	for (let at = below; at !== undefined; at = at.below) {
-		if (at.fragments.some((f) => sameLevel(f, level))) {
-			return false
-		}
-	}
-	return true
-}
+	bases: ReadonlyArray<SchemaContent>
+): boolean =>
+	!held.some((f) => sameLevel(f.content.level, level)) &&
+	!levelsUnder(bases).some((at) => at.fragments.some((f) => sameLevel(f, level)))
 
 /**
  * Each fragment a level lists, and each a level below it lists, is the level's as it was built: no statement of the
@@ -557,12 +550,12 @@ const listsFirst = (
  */
 const reachesListed = (
 	fragments: ReadonlyArray<FragmentContent>,
-	below: SchemaContent | undefined,
+	bases: ReadonlyArray<SchemaContent>,
 	statements: ReadonlyArray<LevelStatement>
 ): void => {
 	const own: ReadonlyArray<CanonicalStatement> = statements.map((st) => st.canonical)
 	const written: Array<CanonicalStatement> = [...own]
-	for (let at = below; at !== undefined; at = at.below) {
+	for (const at of levelsUnder(bases)) {
 		for (const f of at.fragments) {
 			fragmentReach(f, own)
 		}
@@ -713,7 +706,7 @@ const admitList = (
 					listsFirst(
 						item.content.level,
 						fragments,
-						over.kind === "extend" ? over.level.content : undefined
+						over.kind === "extend" ? [over.level.content] : []
 					)
 				) {
 					fragments.push(item)
@@ -770,7 +763,8 @@ const admitLevel = (
 	label: string
 ): AdmittedLevel => {
 	const below = over.kind === "extend" ? over.relations : noRelations
-	const belowContent = over.kind === "extend" ? over.level.content : undefined
+	const baseContents: ReadonlyArray<SchemaContent> =
+		over.kind === "extend" ? [over.level.content] : []
 	const list = admitList(values, over, label)
 	const relations = [...list.declared.values()].map((d) => d.desc)
 	heldToRosters(
@@ -782,7 +776,7 @@ const admitLevel = (
 	statementsDeclared(own, list.declared, below)
 	const listedContent = list.fragments.map((f) => f.content)
 	const stmts = [...own.flatMap((s) => s.stated), ...listedContent.flatMap((f) => f.statements)]
-	reachesListed(listedContent, belowContent, stmts)
+	reachesListed(listedContent, baseContents, stmts)
 	const bases: SchemaBases<SchemaDesc> = over.kind === "extend" ? [over.level.desc] : []
 	const desc = schemaLevelDesc({
 		name,
@@ -799,7 +793,7 @@ const admitLevel = (
 			desc.relations.map((r) => ({ name: r.name, desc: r })),
 			list.variants,
 			stmts.map((s) => s.canonical),
-			belowContent,
+			baseContents,
 			listedContent.map((f) => f.level),
 			levelEntries(values, listedContent, label)
 		),
@@ -1043,7 +1037,7 @@ const admitFragment = (
 		declarations.map((d) => ({ name: d.desc.name, desc: d.desc })),
 		list.variants,
 		stmts.map((s) => s.canonical),
-		undefined,
+		[],
 		[],
 		levelEntries(values, [], label)
 	)
