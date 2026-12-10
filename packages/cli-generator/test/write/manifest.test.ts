@@ -78,9 +78,9 @@ export const manifestReadsBack = property.explore(manifestSpace, {
 			why: "An entry of an empty path is read, so the stale-file sweep is handed the output directory itself to judge; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/write/manifest.ts",
-			original: "\t\tisSha256Hex(sha256) &&\n",
-			replacement: "",
+			file: "packages/cli-generator/src/model/digest.ts",
+			original: "(text: string): text is Sha256Hex => sha256HexPattern.test(text)",
+			replacement: "(text: string): text is Sha256Hex => Predicate.isString(text)",
 			why: "An entry whose sha256 is no 64-digit lowercase hex is read, so no file ever matches it and the edited-file notice is raised for a file nobody touched; the property fails."
 		},
 		{
