@@ -182,7 +182,7 @@ export const stampsOf = (
 			}
 			continue
 		}
-		if (role.stamp === undefined) {
+		if (role.kind === "unstamped") {
 			return refused(loc, relation.name, field.name, { kind: "unstampable" })
 		}
 		stamped.push({ field, stamp: { kind: "clock", ...role.stamp } })

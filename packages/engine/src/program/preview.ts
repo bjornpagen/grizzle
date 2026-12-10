@@ -136,7 +136,7 @@ const writtenFamilies = (model: LawModel, stated: ReadonlyArray<string>): Readon
 				continue
 			}
 			for (const role of roles.values()) {
-				if (role.kind === "reference" && role.stamp !== undefined) {
+				if (role.kind === "reference") {
 					written.add(role.stamp.clock.relation)
 				}
 			}

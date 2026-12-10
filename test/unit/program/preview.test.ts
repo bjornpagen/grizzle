@@ -181,8 +181,8 @@ export const eachCallsPreviewIsTheServedWritesBindingOfItsRowsRefusalsIncludedAn
 			},
 			{
 				file: "packages/engine/src/program/preview.ts",
-				original: '\t\t\t\tif (role.kind === "reference" && role.stamp !== undefined) {',
-				replacement: '\t\t\t\tif (role.kind === "reference" && role.stamp === undefined) {',
+				original: '\t\t\t\tif (role.kind === "reference") {',
+				replacement: '\t\t\t\tif (role.kind === "unstamped") {',
 				why: "A call stating a reference compiles an insert of the reference without its clock's, which stamps it beside no insert of its clock and refuses (clockUnstamped), where the whole write binds its rows: the preview is Uncompiled where the served write gives rows."
 			}
 		]

@@ -165,18 +165,19 @@ export interface ClockStamp {
 }
 
 /**
- * An instant field's role (see the module's header): a clock, stamped by its own source; or a reference, carried by the
- * containments `laws`, stamped by the one clock they all reach at a child they all carry its row to, and by none where
- * they reach no clock, two, or a clock at a child they do not carry: such a reference is only ever written from a
- * stored instant.
+ * An instant field's role (see the module's header): a clock, stamped by its own source; a reference, carried by the
+ * containments `laws`, stamped by the one clock they all reach at a child they all carry its row to; or an unstamped
+ * reference, carried by containments that reach no clock, two, or a clock at a child they do not carry: such a
+ * reference is only ever written from a stored instant.
  */
 export type InstantRole =
 	| { readonly kind: "clock"; readonly stamp: ClockStamp }
 	| {
 			readonly kind: "reference"
 			readonly laws: NonEmptyReadonlyArray<LawId>
-			readonly stamp: ClockStamp | undefined
+			readonly stamp: ClockStamp
 	  }
+	| { readonly kind: "unstamped"; readonly laws: NonEmptyReadonlyArray<LawId> }
 
 /**
  * An insert's computed fields (ChangeSet.insert's third argument, write/frontend/compile.ts): each field its host rows

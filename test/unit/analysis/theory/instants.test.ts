@@ -84,14 +84,16 @@ export const anInstantIsAClockOrAReferenceByTheContainmentsThatCarryItAClockOuts
 						),
 						`the role of ${relation}.at`
 					)
-					const stampOf = (s: ClockStamp | undefined): ModelStamp | undefined =>
-						s === undefined
-							? undefined
-							: { clock: s.clock.relation, child: Arr.map(s.child, (f) => f.name) }
+					const stampOf = (s: ClockStamp): ModelStamp => ({
+						clock: s.clock.relation,
+						child: Arr.map(s.child, (f) => f.name)
+					})
 					const got: ModelRole =
 						role.kind === "clock"
-							? { kind: role.kind, stamp: defined(stampOf(role.stamp), "a clock's stamp") }
-							: { kind: role.kind, carriers: role.laws.length, stamp: stampOf(role.stamp) }
+							? { kind: role.kind, stamp: stampOf(role.stamp) }
+							: role.kind === "reference"
+								? { kind: role.kind, carriers: role.laws.length, stamp: stampOf(role.stamp) }
+								: { kind: "reference", carriers: role.laws.length, stamp: undefined }
 					assert.deepEqual(got, expected, `${relation}.at's role in ${Formatter.format(c)}`)
 					if (expected.kind === "clock") {
 						k.note("a clock with a child")

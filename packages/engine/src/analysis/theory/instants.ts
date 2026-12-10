@@ -259,11 +259,14 @@ export const instantRoles = (
 			if (clock !== undefined) {
 				own.set(field.name, { kind: "clock", stamp: { clock, child: clock.child } })
 			} else if (carried !== undefined) {
-				own.set(field.name, {
-					kind: "reference",
-					laws: mapNonEmpty(carried, (c) => c.law),
-					stamp: stampOf(r.name, field.name, new Set())
-				})
+				const carriedLaws = mapNonEmpty(carried, (c) => c.law)
+				const stamp = stampOf(r.name, field.name, new Set())
+				own.set(
+					field.name,
+					stamp === undefined
+						? { kind: "unstamped", laws: carriedLaws }
+						: { kind: "reference", laws: carriedLaws, stamp }
+				)
 			}
 		}
 		if (own.size > 0) {
