@@ -9,6 +9,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { provesKey } from "#compiler/analysis/derived/analyze.ts"
+import { refuseAnalysis } from "#compiler/analysis/fail.ts"
 import {
 	type JoinColumn,
 	type Met,
@@ -825,7 +826,7 @@ export class LawSides {
 	relation(name: string, loc: SourceLoc): TheoryRelation {
 		const r = this.env.relations.get(name)
 		if (r === undefined) {
-			return refuse("MalformedDescription", loc, `a relation or closed relation named ${name}`)
+			return refuseAnalysis(loc, { kind: "unknownRelation", name })
 		}
 		return r
 	}
@@ -1263,7 +1264,7 @@ export class Normalizer {
 			r.kind === "relation"
 				? relationKeys(r).find((k) => identifierOf(k.named) === key.constraint)
 				: undefined
-		return named ?? refuse("MalformedDescription", loc, `a key ownership owned over ${r.name}`)
+		return named ?? refuseAnalysis(loc, { kind: "keyOwnership", relation: r.name })
 	}
 
 	/** The domain `owned`, the `index`-th in name order, with every column and range endpoint that stores its values. */
@@ -1307,20 +1308,20 @@ export class Normalizer {
 			const key = familyKey(shape.id)
 			const known = this.#families.get(key)
 			if (known !== undefined) {
-				refuse(
-					"MalformedDescription",
-					s.loc,
-					`one count counts one family; ${slotsText(shape.id)} counts ${familyText(known.shape)} and ${familyText(shape)}`
-				)
+				refuseAnalysis(s.loc, {
+					kind: "countTwice",
+					slots: slotsText(shape.id),
+					families: [familyText(known.shape), familyText(shape)]
+				})
 			}
 			if (shape.shape.index.kind === "field") {
 				const sequence = sequences.get(shape.member.name)
 				if (sequence !== undefined) {
-					refuse(
-						"MalformedDescription",
-						s.loc,
-						`a relation is a member of at most one ordered family or tree, which orders it, and of any number of counted ones; ${shape.member.name} is a member of ${familyText(sequence)} and of ${familyText(shape)}`
-					)
+					refuseAnalysis(s.loc, {
+						kind: "orderedTwice",
+						member: shape.member.name,
+						families: [familyText(sequence), familyText(shape)]
+					})
 				}
 				sequences.set(shape.member.name, shape)
 			}
@@ -1788,11 +1789,7 @@ export class Normalizer {
 	#entry(id: FamilyName, loc: SourceLoc): FamilyEntry {
 		return (
 			this.#families.get(familyKey(id)) ??
-			refuse(
-				"MalformedDescription",
-				loc,
-				`a fold over a family an ordered, counted or tree statement states; ${slotsText(id)} counts none`
-			)
+			refuseAnalysis(loc, { kind: "foldFamily", slots: slotsText(id) })
 		)
 	}
 
@@ -2550,11 +2547,12 @@ const domainViolation = (
 		const info =
 			declared === undefined ? undefined : domainChain(declared).find((c) => c.name === name)
 		if (info === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`${use.relation}.${use.field.name} of the domain ${name}`
-			)
+			return refuseAnalysis(loc, {
+				kind: "domainUse",
+				relation: use.relation,
+				field: use.field.name,
+				domain: name
+			})
 		}
 		/**
 		 * The stored value at the domain's base type, over the node that supplies the row: the stored column bare,
@@ -2571,11 +2569,7 @@ const domainViolation = (
 				: lowerTotal(b, env, predicate, childLoc(loc, "predicate"), (desc, at) =>
 						desc.kind === "value"
 							? Result.ok({ kind: "subsumed", spec: value, type: info.base })
-							: refuse(
-									"MalformedDescription",
-									at,
-									`a domain predicate reads only its VALUE, not ${desc.kind}`
-								)
+							: refuseAnalysis(at, { kind: "domainLeaf", leaf: desc.kind })
 					)
 		const refused = b.filter(region, b.not(pred))
 		return b.project(refused, [["value", valueOver(refused)]])
@@ -2599,11 +2593,7 @@ const fieldLeaf =
 	(desc, at) => {
 		const field = desc.kind === "field" ? r.fields.find((f) => f.name === desc.field) : undefined
 		if (field === undefined) {
-			return refuse(
-				"MalformedDescription",
-				at,
-				`a field of ${r.name}, not a ${desc.kind} reference`
-			)
+			return refuseAnalysis(at, { kind: "fieldLeaf", relation: r.name, leaf: desc.kind })
 		}
 		return Result.ok(column(field))
 	}

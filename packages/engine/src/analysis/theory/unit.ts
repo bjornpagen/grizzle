@@ -44,6 +44,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { refuseAnalysis } from "#compiler/analysis/fail.ts"
 import {
 	type LeafRewrite,
 	mapBindings,
@@ -66,7 +67,7 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import { successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
-import { canonicalEquals, canonicalTextOf, refuse } from "#compiler/core/canonical.ts"
+import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { CallUnfit, UnitLocality } from "#compiler/core/causes.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -2435,7 +2436,7 @@ const regionOf = (
 	}
 	const [first, ...more] = rules
 	if (first === undefined) {
-		return refuse("MalformedDescription", loc, "a whole rule whose captures hold a side")
+		return refuseAnalysis(loc, { kind: "wholeRule" })
 	}
 	return {
 		query: queryOf([first, ...more], loc),

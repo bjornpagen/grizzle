@@ -63,9 +63,9 @@ import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
-	malformedDescription,
+	malformedBy,
 	ruleRefused,
-	unsupported
+	unsupportedBy
 } from "#compiler/core/errors.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
@@ -749,10 +749,10 @@ class Builder {
 			)
 			if (merged === undefined) {
 				throw new Refusal(
-					malformedDescription(
-						k.loc,
-						`two catalog entries for the law ${k.named.display}, which statements of the schema state: one law has one entry`
-					)
+					malformedBy(k.loc, {
+						kind: "analysis",
+						fault: { kind: "catalogEntries", law: k.named.display }
+					})
 				)
 			}
 			entry = merged
@@ -892,10 +892,10 @@ export const ruleViolation = (
 			const read = servedQuery(admitted, checked.expanded())
 			if (readsStable(read.dag)) {
 				return Result.err(
-					unsupported(
-						law.loc,
-						`a rule whose violation reads its rows alone, every value immutable; rule ${law.named.display} reads a stable one, a declared function's or a conversion's that reads a setting of its session, which can change its verdict with no write`
-					)
+					unsupportedBy(law.loc, {
+						kind: "analysis",
+						gap: { kind: "stableRule", law: law.named.display }
+					})
 				)
 			}
 			/** As its writer's readers lower it, each over the rows a COMMIT leaves: a stored relation's table, current. */

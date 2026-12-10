@@ -1706,7 +1706,9 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  * - `declaration`: a scalar declaration malformed (DeclarationFault);
  * - `approximateBy`: an approximate search whose `by` names no column of its source's heading;
  * - `check`: a query's description malformed as the checker reads it (CheckFault);
- * - `lowering`: a relational DAG or term malformed as a lowering reads it (LoweringFault).
+ * - `lowering`: a relational DAG or term malformed as a lowering reads it (LoweringFault);
+ * - `analysis`: a schema's or a law's description malformed as the analysis reads it (AnalysisFault);
+ * - `navigation`: a rule's navigation reading what it does not (NavigationFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1752,6 +1754,8 @@ export type Malformation =
 	| { readonly kind: "approximateBy"; readonly by: string }
 	| { readonly kind: "check"; readonly fault: CheckFault }
 	| { readonly kind: "lowering"; readonly fault: LoweringFault }
+	| { readonly kind: "analysis"; readonly fault: AnalysisFault }
+	| { readonly kind: "navigation"; readonly fault: NavigationFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1834,6 +1838,10 @@ export const malformationText = (m: Malformation): string => {
 			return checkFaultText(m.fault)
 		case "lowering":
 			return loweringFaultText(m.fault)
+		case "analysis":
+			return analysisFaultText(m.fault)
+		case "navigation":
+			return `a navigation: ${navigationFaultText(m.fault)}`
 	}
 }
 
@@ -1855,7 +1863,8 @@ export type ConcatBound =
  * - `lowering`: what a lowering does not emit (LoweringGap);
  * - `term`: what a term's typing does not support (TermGap);
  * - `approximate`: an approximate search grizzle does not run (ApproximateGap);
- * - `check`: what the checker does not admit (CheckGap).
+ * - `check`: what the checker does not admit (CheckGap);
+ * - `analysis`: what the analysis does not support (AnalysisGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1865,6 +1874,7 @@ export type UnsupportedCapability =
 	| { readonly kind: "term"; readonly gap: TermGap }
 	| { readonly kind: "approximate"; readonly gap: ApproximateGap }
 	| { readonly kind: "check"; readonly gap: CheckGap }
+	| { readonly kind: "analysis"; readonly gap: AnalysisGap }
 
 /**
  * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
@@ -2189,7 +2199,7 @@ const charMapFaultText = (f: CharMapFault): string => {
  * - `arity`: `got` arguments for `fn`, which takes `expected`; `widthBucketArity`: widthBucket's, which takes 4;
  * - `bareLiteral`, `literalArgument`: `fn` given a bare literal, where it takes terms or parameters;
  * - `payloadPattern`: matches's pattern read from `relation`.`field` of `type`, no str.pattern payload;
- * - `instantInput`: an instant stated as a caller's `what` (ir/instant.ts instantInputText);
+ * - `instantInput`: an instant stated as a caller's `what`, a term of the database's alone;
  * - `predicateLeaf`: a domain predicate reading a `leaf` reference, not its VALUE; `unprovedFact`: a domain's declared
  *   fact `fact`, which its predicate does not state (scalar/compute/total.ts).
  */
@@ -4093,6 +4103,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return approximateGapText(c.gap)
 		case "check":
 			return checkGapText(c.gap)
+		case "analysis":
+			return analysisGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}
@@ -4358,5 +4370,365 @@ export const lawCapabilityText = (c: LawCapability): string => {
 					return `a rule judged by its probes over an aggregate read inside one unit; ${c.relation} is read at (${c.remedy.terms.join(", ")}), which leaves ${unit}'s unit fields (${fields}) free in its aggregate grouped by (${grouping}), so each probe would fold again every group at its terms across ${unit}'s units, its work growing with them however few rows a write wrote: bind the unit's fields (${fields}) in the law`
 			}
 		}
+	}
+}
+
+/** A leaf a term reads, as a refusal names it: a field, a variable or a parent column by its name, or a domain's value. */
+export type LeafName =
+	| { readonly kind: "field" | "var" | "parent"; readonly name: string }
+	| { readonly kind: "value" }
+
+/** A leaf's spelling in a refusal. */
+const leafNameText = (leaf: LeafName): string => {
+	switch (leaf.kind) {
+		case "field":
+			return `field ${leaf.name}`
+		case "var":
+			return `variable ${leaf.name}`
+		case "value":
+			return "a domain's value"
+		case "parent":
+			return `parent column ${leaf.name}`
+	}
+}
+
+/** A side of a family, a tree or a fold whose terms name fields, as a pred term's refusal names it. */
+export type FieldSide =
+	| "a family's group"
+	| "an ordered family's index"
+	| "a tree's side"
+	| "a fold's end side"
+	| "a fold's step side"
+
+/**
+ * A schema's or a law's description malformed as the analysis reads it (Malformation `analysis`), each with the facts
+ * its sentence names:
+ * - `keyField`, `fieldless`, `baseEntry`, `closedAbove`, `writtenLeaf`, `closedSlots`, `naturalCount`, `domainText`,
+ *   `unlistedVariant`, `derivedRelation`: a relation, a role's entry, a generated field, a closed relation's slots, a
+ *   domain or a variant of the schema malformed (analysis/schema.ts);
+ * - `definitionColumn`, `columnType`, `definitionField`, `definitionFields`, `sideField`, `armHeading`, `wholeRule`:
+ *   a derived relation's definition or a law's side over one malformed (analysis/theory/columns.ts, query.ts,
+ *   unit.ts);
+ * - `familyRelation`, `relationField`, `predTerm`, `undrawn`, `groupGeneration`, `groupWriting`: a family's or a
+ *   tree's statement malformed (analysis/theory/families.ts);
+ * - `foldMember`, `foldGroup`, `foldOwner`, `foldOwnerKey`, `foldPairs`, `foldFamily`: a fold's sides malformed;
+ * - `unnamedDrawn`, `unfilledAccumulated`, `unriddenAccumulated`, `drawnTwice`, `filledTwice`: a drawn or accumulated
+ *   field named by no statement or by two (families.ts Namings), each statement `by` as a refusal spells it;
+ * - `unknownRelation`, `keyOwnership`, `countTwice`, `orderedTwice`, `domainUse`, `domainLeaf`, `fieldLeaf`,
+ *   `catalogEntries`: a law's statement malformed (analysis/theory/laws.ts, theory.ts), each family spelled as a
+ *   refusal names it.
+ */
+export type AnalysisFault =
+	| { readonly kind: "keyField"; readonly relation: string; readonly field: string }
+	| { readonly kind: "fieldless" }
+	| { readonly kind: "baseEntry"; readonly name: string }
+	| { readonly kind: "closedAbove"; readonly above: string }
+	| { readonly kind: "writtenLeaf"; readonly relation: string; readonly leaf: LeafName }
+	| { readonly kind: "closedSlots"; readonly owner: string }
+	| { readonly kind: "naturalCount" }
+	| { readonly kind: "domainText"; readonly domain: string }
+	| { readonly kind: "unlistedVariant"; readonly variant: string }
+	| { readonly kind: "derivedRelation" }
+	| { readonly kind: "definitionColumn"; readonly relation: string; readonly column: string }
+	| { readonly kind: "columnType"; readonly relation: string; readonly column: string }
+	| { readonly kind: "definitionField"; readonly relation: string; readonly field: string }
+	| { readonly kind: "definitionFields"; readonly relation: string }
+	| { readonly kind: "sideField"; readonly field: string }
+	| { readonly kind: "armHeading"; readonly field: string }
+	| { readonly kind: "wholeRule" }
+	| {
+			readonly kind: "familyRelation"
+			readonly role: "owner" | "member"
+			readonly name: string
+			readonly is: "none" | "closed"
+	  }
+	| { readonly kind: "relationField"; readonly relation: string; readonly field: string }
+	| { readonly kind: "predTerm"; readonly side: FieldSide; readonly term: string }
+	| {
+			readonly kind: "undrawn"
+			readonly role: "count" | "index"
+			readonly relation: string
+			readonly field: string
+			readonly writing: WritingKind
+	  }
+	| {
+			readonly kind: "groupGeneration"
+			readonly member: string
+			readonly field: string
+			readonly owner: string
+			readonly key: string
+	  }
+	| {
+			readonly kind: "groupWriting"
+			readonly member: string
+			readonly field: string
+			readonly writing: WritingKind
+	  }
+	| { readonly kind: "foldMember"; readonly member: string; readonly relation: string }
+	| { readonly kind: "foldGroup"; readonly group: ReadonlyArray<string> }
+	| { readonly kind: "foldOwner"; readonly owner: string }
+	| { readonly kind: "foldOwnerKey"; readonly key: ReadonlyArray<string> }
+	| { readonly kind: "foldPairs"; readonly named: number }
+	| { readonly kind: "foldFamily"; readonly slots: string }
+	| { readonly kind: "unnamedDrawn"; readonly relation: string; readonly field: string }
+	| { readonly kind: "unfilledAccumulated"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "unriddenAccumulated"
+			readonly relation: string
+			readonly field: string
+			readonly by: string
+	  }
+	| {
+			readonly kind: "drawnTwice" | "filledTwice"
+			readonly relation: string
+			readonly field: string
+			readonly by: readonly [string, string]
+	  }
+	| { readonly kind: "unknownRelation"; readonly name: string }
+	| { readonly kind: "keyOwnership"; readonly relation: string }
+	| {
+			readonly kind: "countTwice"
+			readonly slots: string
+			readonly families: readonly [string, string]
+	  }
+	| {
+			readonly kind: "orderedTwice"
+			readonly member: string
+			readonly families: readonly [string, string]
+	  }
+	| {
+			readonly kind: "domainUse"
+			readonly relation: string
+			readonly field: string
+			readonly domain: string
+	  }
+	| { readonly kind: "domainLeaf"; readonly leaf: string }
+	| { readonly kind: "fieldLeaf"; readonly relation: string; readonly leaf: string }
+	| { readonly kind: "catalogEntries"; readonly law: string }
+
+/** A malformation the analysis meets, as its refusal names it. */
+const analysisFaultText = (f: AnalysisFault): string => {
+	switch (f.kind) {
+		case "keyField":
+			return `a key over fields of ${f.relation}; ${f.field} is not one`
+		case "fieldless":
+			return "a relation with at least one field"
+		case "baseEntry":
+			return `a whole entry over a relation of the base, not ${f.name}`
+		case "closedAbove":
+			return `a closed read of a closed relation of this level or below; ${f.above} is declared above`
+		case "writtenLeaf":
+			return `a written field of ${f.relation}, not ${leafNameText(f.leaf)}`
+		case "closedSlots":
+			return `a closed relation ${f.owner}, whose count numbers slots`
+		case "naturalCount":
+			return "a natural count"
+		case "domainText":
+			return `a domain ${f.domain} whose descriptor has a canonical text`
+		case "unlistedVariant":
+			return `variant ${f.variant} listed in a level of the query's schema, as a roster is; no level lists it`
+		case "derivedRelation":
+			return "a derived relation"
+		case "definitionColumn":
+			return `a column ${f.column} of ${f.relation}'s definition`
+		case "columnType":
+			return `a declared type of ${f.relation}.${f.column}`
+		case "definitionField":
+			return `a field ${f.field} of ${f.relation}`
+		case "definitionFields":
+			return `a definition of ${f.relation} that derives a field`
+		case "sideField":
+			return `a side reading fields of its relation; ${f.field} is none`
+		case "armHeading":
+			return `a definition whose arms derive one heading; an arm derives no ${f.field}`
+		case "wholeRule":
+			return "a whole rule whose captures hold a side"
+		case "familyRelation":
+			return `a family's ${f.role} is an ordinary relation of the schema; ${f.name} is ${f.is === "none" ? "none" : "a closed relation"}`
+		case "relationField":
+			return `a field ${f.relation}.${f.field}`
+		case "predTerm":
+			return `${f.side} names fields; ${f.term} is a pred term`
+		case "undrawn":
+			return `a family's ${f.role} is a drawn field grizzle draws; ${f.relation}.${f.field} is written by ${f.writing}`
+		case "groupGeneration":
+			return `a family's group field generated by its member is the owner's key generation over the member's own reads of the same names; ${f.member}.${f.field} is generated otherwise than ${f.owner}.${f.key}`
+		case "groupWriting":
+			return `a family's group key is caller fields of its member, which name its owner; ${f.member}.${f.field} is written by ${f.writing}`
+		case "foldMember":
+			return `a fold's step side is over its family's member ${f.member}; it is over ${f.relation}`
+		case "foldGroup":
+			return `a fold's step side begins with its family's group, ${f.group.join(", ")}`
+		case "foldOwner":
+			return `a fold's end side is every fact of its family's owner ${f.owner}`
+		case "foldOwnerKey":
+			return `a fold's end side begins with its owner's key, ${f.key.join(", ")}`
+		case "foldPairs":
+			return `a fold's step side names its accumulators in (before, after) pairs; it names ${f.named}`
+		case "foldFamily":
+			return `a fold over a family an ordered, counted or tree statement states; ${f.slots} counts none`
+		case "unnamedDrawn":
+			return `a drawn field named by one family or tree, as its index, count, parent, start or end; ${f.relation}.${f.field} is named by none`
+		case "unfilledAccumulated":
+			return `an accumulated field filled by one fold or one containment along a family axis; ${f.relation}.${f.field} is filled by none`
+		case "unriddenAccumulated":
+			return `an accumulated field carried along a family axis; ${f.by} carries ${f.relation}.${f.field} but rides no axis: its sides begin with no family axis's key`
+		case "drawnTwice":
+			return `a drawn field named by one family or tree; ${f.relation}.${f.field} is named by ${f.by[0]} and ${f.by[1]}`
+		case "filledTwice":
+			return `an accumulated field filled by one statement; ${f.relation}.${f.field} is filled by ${f.by[0]} and ${f.by[1]}`
+		case "unknownRelation":
+			return `a relation or closed relation named ${f.name}`
+		case "keyOwnership":
+			return `a key ownership owned over ${f.relation}`
+		case "countTwice":
+			return `one count counts one family; ${f.slots} counts ${f.families[0]} and ${f.families[1]}`
+		case "orderedTwice":
+			return `a relation is a member of at most one ordered family or tree, which orders it, and of any number of counted ones; ${f.member} is a member of ${f.families[0]} and of ${f.families[1]}`
+		case "domainUse":
+			return `${f.relation}.${f.field} of the domain ${f.domain}`
+		case "domainLeaf":
+			return `a domain predicate reads only its VALUE, not ${f.leaf}`
+		case "fieldLeaf":
+			return `a field of ${f.relation}, not a ${f.leaf} reference`
+		case "catalogEntries":
+			return `two catalog entries for the law ${f.law}, which statements of the schema state: one law has one entry`
+	}
+}
+
+/**
+ * What a rule's navigation does not read (Malformation `navigation`, analysis/theory/navigate.ts), each with the facts
+ * its sentence names: a rule with interiors or attachments (`interiors`); a match or a filter of a `source` kind it
+ * does not navigate (`match`, `filter`); an imported query of one rule (`oneRule`), or of rules binding no parameter
+ * filtered (`unboundFilter`); an imported or filtered query whose head derives `field` (`importedHead`,
+ * `filteredHead`); a `variable` bound by no match (`unboundVariable`) or never declared (`undeclaredVariable`); a read
+ * to place (`unplacedRead`); a condition over variables no read binds (`unboundCondition`).
+ */
+export type NavigationFault =
+	| { readonly kind: "interiors" }
+	| { readonly kind: "match" | "filter"; readonly source: string }
+	| { readonly kind: "oneRule" }
+	| { readonly kind: "unboundFilter" }
+	| { readonly kind: "importedHead" | "filteredHead"; readonly field: string }
+	| { readonly kind: "unboundVariable" | "undeclaredVariable"; readonly variable: string }
+	| { readonly kind: "unplacedRead" }
+	| { readonly kind: "unboundCondition" }
+
+/** What a navigation does not read, as its refusal names it after "a navigation: ". */
+const navigationFaultText = (f: NavigationFault): string => {
+	switch (f.kind) {
+		case "interiors":
+			return "a rule with interiors or attachments"
+		case "match":
+			return `a match of a ${f.source} source`
+		case "filter":
+			return `a filter of a ${f.source} source`
+		case "oneRule":
+			return "an imported query of one rule"
+		case "unboundFilter":
+			return "a filter of an imported query of rules binding no parameter"
+		case "importedHead":
+			return `an imported query whose head derives ${f.field}`
+		case "filteredHead":
+			return `a filtered query whose head derives ${f.field}`
+		case "unboundVariable":
+			return `variable ${f.variable} bound by no match`
+		case "undeclaredVariable":
+			return `a declaration of variable ${f.variable}`
+		case "unplacedRead":
+			return "a read to place"
+		case "unboundCondition":
+			return "a condition over variables no read binds"
+	}
+}
+
+/** What a multiplicity certificate needs of a node it does not certify (AnalysisGap `multiplicity`). */
+export type MultiplicityNeed =
+	| "nonrecursive"
+	| "physicalKey"
+	| "semiJoin"
+	| "unobservedRight"
+	| "union"
+	| "discriminant"
+	| "recursiveRelation"
+	| "recursiveUnion"
+	| "directRows"
+
+/** Each multiplicity need's sentence. */
+const multiplicityNeeds: { readonly [N in MultiplicityNeed]: string } = {
+	nonrecursive: "a nonrecursive node; recursive feedback keeps its recursive UNION",
+	physicalKey: "a physical key proving the plain form unique; none survives here",
+	semiJoin: "a semi-, anti- or mark join",
+	unobservedRight: "a right side whose repeats no consumer observes",
+	union: "a union",
+	discriminant: "unique arms told apart by a retained literal discriminant",
+	recursiveRelation: "a recursive relation",
+	recursiveUnion: "a recursive UNION; recursive feedback keeps its global deduplication",
+	directRows: "seed and step rows that go directly into the recursive UNION"
+}
+
+/**
+ * What the analysis does not support (UnsupportedCapability `analysis`), each with the facts its sentence names:
+ * - `searchWriting`: a search document `relation.field` of `type` written by `writing`, not searchDocument's generation;
+ * - `storedAccumulated`, `storedGenerated`: an accumulated or generated field of a stored-only `type`;
+ * - `nativeOp`, `partialOp`, `numericOp`, `numericCarrier`, `nativeCast`: a law's violation query computing what it
+ *   does not (analysis/theory/build.ts): no native `fn` over `carriers`, one not defined on every value, a numeric
+ *   `fn` other than a difference, a `carrier` with no exact numeric bound, or no total cast from `source` to `target`;
+ * - `stableRule`: rule `law` reads a stable value;
+ * - `multiplicity`: a multiplicity certificate's `need` (analysis/certificates/builder.ts);
+ * - `lockClasses`: an installation's history minted `minted` lock classes, past the `holds` a lock id's class field
+ *   holds.
+ */
+export type AnalysisGap =
+	| {
+			readonly kind: "searchWriting"
+			readonly relation: string
+			readonly field: string
+			readonly type: string
+			readonly writing: WritingKind
+	  }
+	| {
+			readonly kind: "storedAccumulated" | "storedGenerated"
+			readonly relation: string
+			readonly field: string
+			readonly type: string
+	  }
+	| {
+			readonly kind: "nativeOp" | "partialOp"
+			readonly fn: string
+			readonly carriers: ReadonlyArray<string>
+	  }
+	| { readonly kind: "numericOp"; readonly fn: string }
+	| { readonly kind: "numericCarrier"; readonly carrier: string }
+	| { readonly kind: "nativeCast"; readonly source: string; readonly target: string }
+	| { readonly kind: "stableRule"; readonly law: string }
+	| { readonly kind: "multiplicity"; readonly need: MultiplicityNeed }
+	| { readonly kind: "lockClasses"; readonly minted: number; readonly holds: number }
+
+/** What the analysis does not support, as its refusal names it. */
+const analysisGapText = (g: AnalysisGap): string => {
+	switch (g.kind) {
+		case "searchWriting":
+			return `textSearch: ${g.relation}.${g.field} of ${g.type} is a search document, which only searchDocument's generation parses from its row's texts; it is ${g.writing}`
+		case "storedAccumulated":
+			return `storage: accumulated field ${g.relation}.${g.field} of ${g.type}, which is stored only, written by its caller and never by grizzle's fill`
+		case "storedGenerated":
+			return `storage: generated field ${g.relation}.${g.field} of ${g.type}, which is stored only, written by its caller and never by PostgreSQL from its row`
+		case "nativeOp":
+			return `a native ${g.fn} over ${g.carriers.join(", ")} (the scalar catalogue)`
+		case "partialOp":
+			return `a native ${g.fn} over ${g.carriers.join(", ")} defined on every value at its own type: a law's violation query computes only comparisons, connectives and numeric differences`
+		case "numericOp":
+			return `a native ${g.fn} over numeric: a law's violation query computes only numeric differences`
+		case "numericCarrier":
+			return `a numeric of an integer, money or numeric; a law compares no ${g.carrier} in numeric`
+		case "nativeCast":
+			return `a native cast from ${g.source} to ${g.target} defined on every value`
+		case "stableRule":
+			return `a rule whose violation reads its rows alone, every value immutable; rule ${g.law} reads a stable one, a declared function's or a conversion's that reads a setting of its session, which can change its verdict with no write`
+		case "multiplicity":
+			return multiplicityNeeds[g.need]
+		case "lockClasses":
+			return `its history has minted ${g.minted} lock classes, past the ${g.holds} a lock id's class field holds (write/borrow/lock.ts classBits): uninstall the installation and generate it again, which numbers only the kinds it borrows`
 	}
 }

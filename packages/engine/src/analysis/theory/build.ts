@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { refuseAnalysisGap } from "#compiler/analysis/fail.ts"
 import { Refusal, refuse, refuseWith } from "#compiler/core/canonical.ts"
 import { type RuleBreach, breachReason, ruleRefused, resourceBound } from "#compiler/core/errors.ts"
 import { type FieldName, grizzleFieldName } from "#compiler/core/field-name.ts"
@@ -210,18 +211,10 @@ export class ViolationBuilder {
 				: types.map((t) => baseOf(t).carrier)
 		const native = overloadOf(fn, carriers)
 		if (native === undefined) {
-			return refuse(
-				"UnsupportedOperation",
-				this.loc,
-				`a native ${fn} over ${carriers.join(", ")} (the scalar catalogue)`
-			)
+			return refuseAnalysisGap(this.loc, { kind: "nativeOp", fn, carriers })
 		}
 		if (native.partial || native.totality.kind === "exact") {
-			return refuse(
-				"UnsupportedOperation",
-				this.loc,
-				`a native ${fn} over ${carriers.join(", ")} defined on every value at its own type: a law's violation query computes only comparisons, connectives and numeric differences`
-			)
+			return refuseAnalysisGap(this.loc, { kind: "partialOp", fn, carriers })
 		}
 		const plain = plainCarriers.find((c) => c === native.result)
 		const result: ScalarType =
@@ -306,11 +299,7 @@ export class ViolationBuilder {
 	 */
 	numericDifference(fn: NativeName, types: ReadonlyArray<ScalarType>): ScalarType {
 		if (fn !== "add" && fn !== "sub") {
-			return refuse(
-				"UnsupportedOperation",
-				this.loc,
-				`a native ${fn} over numeric: a law's violation query computes only numeric differences`
-			)
+			return refuseAnalysisGap(this.loc, { kind: "numericOp", fn })
 		}
 		const bounds = types.map((t) => this.numericBound(t))
 		const hull = bounds.reduce(numericHull, { digits: 0, scale: 0 })
@@ -331,11 +320,7 @@ export class ViolationBuilder {
 	numericBound(t: ScalarType): NumericBound {
 		return (
 			exactNumericBound(t) ??
-			refuse(
-				"UnsupportedOperation",
-				this.loc,
-				`a numeric of an integer, money or numeric; a law compares no ${baseOf(t).carrier} in numeric`
-			)
+			refuseAnalysisGap(this.loc, { kind: "numericCarrier", carrier: baseOf(t).carrier })
 		)
 	}
 
@@ -353,11 +338,7 @@ export class ViolationBuilder {
 		}
 		const native = castOf(source, target)
 		if (native === undefined || native.partial) {
-			return refuse(
-				"UnsupportedOperation",
-				this.loc,
-				`a native cast from ${source} to ${target} defined on every value`
-			)
+			return refuseAnalysisGap(this.loc, { kind: "nativeCast", source, target })
 		}
 		return this.expr({
 			kind: "cast",

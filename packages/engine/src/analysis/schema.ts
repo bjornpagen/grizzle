@@ -29,6 +29,7 @@ import {
 	holdersOf
 } from "#compiler/analysis/derived/storage.ts"
 import { analyzeWorld, type WorldAnalysis } from "#compiler/analysis/derived/world.ts"
+import { refuseAnalysis, refuseAnalysisGap } from "#compiler/analysis/fail.ts"
 import { knownColumns } from "#compiler/analysis/theory/columns.ts"
 import { foundedAt } from "#compiler/analysis/theory/frozen.ts"
 import { headingOf, liveReading } from "#compiler/analysis/theory/query.ts"
@@ -56,9 +57,9 @@ import {
 import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal, refuse, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
-import type { GeneratedRule } from "#compiler/core/causes.ts"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { catchRefusal, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
+import type { GeneratedRule, LeafName } from "#compiler/core/causes.ts"
+import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -98,7 +99,7 @@ import {
 	type WriteMode
 } from "#compiler/ir/desc.ts"
 import { type ExprTable, fieldReads, type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
-import { instantInputText, isInstantDesc, isInstantType } from "#compiler/ir/instant.ts"
+import { isInstantDesc, isInstantType } from "#compiler/ir/instant.ts"
 import type {
 	ContainedDependency,
 	GeneratedRead,
@@ -806,20 +807,20 @@ const keyedBy =
 			key,
 			(k) =>
 				declared.find((f) => f.name === k) ??
-				refuse("MalformedDescription", loc, `a key over fields of ${relation}; ${k} is not one`)
+				refuseAnalysis(loc, { kind: "keyField", relation, field: k })
 		)
 
-/** What a leaf other than a field reads, as a refusal names it. */
-const leafText = (leaf: LeafDesc): string => {
+/** What a leaf reads, as a refusal names it. */
+const leafName = (leaf: LeafDesc): LeafName => {
 	switch (leaf.kind) {
 		case "field":
-			return `field ${leaf.field}`
+			return { kind: "field", name: leaf.field }
 		case "var":
-			return `variable ${leaf.var}`
+			return { kind: "var", name: leaf.var }
 		case "value":
-			return "a domain's value"
+			return { kind: "value" }
 		case "parent":
-			return `parent column ${leaf.column}`
+			return { kind: "parent", name: leaf.column }
 	}
 }
 
@@ -1863,10 +1864,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/** A relation of this schema a role over it holds whole, with its handles: the role reads the base's own. */
 	#baseRelation(name: string, loc: SourceLoc): BaseRelation {
-		return (
-			this.#held.get(name) ??
-			refuse("MalformedDescription", loc, `a whole entry over a relation of the base, not ${name}`)
-		)
+		return this.#held.get(name) ?? refuseAnalysis(loc, { kind: "baseEntry", name })
 	}
 
 	/** The checked schema a derived or world definition is checked against: reality's own, or a role's base. */
@@ -1926,7 +1924,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		)
 		const fields = [...plain, ...generated].toSorted((a, b) => a.position - b.position)
 		if (!isNonEmpty(fields)) {
-			return refuse("MalformedDescription", r.loc, "a relation with at least one field")
+			return refuseAnalysis(r.loc, { kind: "fieldless" })
 		}
 		return fields
 	}
@@ -2037,11 +2035,13 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): PendingWriting {
 		const w = f.writing
 		if (searchedOnly(type) && w.kind !== "generated") {
-			return refuse(
-				"UnsupportedOperation",
-				at,
-				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which only searchDocument's generation parses from its row's texts; it is ${w.kind}`
-			)
+			return refuseAnalysisGap(at, {
+				kind: "searchWriting",
+				relation: r.name,
+				field: f.name,
+				type: typeLabel(type),
+				writing: w.kind
+			})
 		}
 		switch (w.kind) {
 			case "caller":
@@ -2054,11 +2054,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				return Object.freeze({ kind: "place", order: w.order })
 			case "accumulated":
 				if (storedOnly(type)) {
-					return refuse(
-						"UnsupportedOperation",
-						at,
-						`storage: accumulated field ${r.name}.${f.name} of ${typeLabel(type)}, which is stored only, written by its caller and never by grizzle's fill`
-					)
+					return refuseAnalysisGap(at, {
+						kind: "storedAccumulated",
+						relation: r.name,
+						field: f.name,
+						type: typeLabel(type)
+					})
 				}
 				return {
 					kind: "accumulated",
@@ -2088,19 +2089,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): PendingWriting {
 		const loc = generatedLoc(r, field)
 		if (storedOnly(declared)) {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				`storage: generated field ${r.name}.${field} of ${typeLabel(declared)}, which is stored only, written by its caller and never by PostgreSQL from its row`
-			)
+			return refuseAnalysisGap(loc, {
+				kind: "storedGenerated",
+				relation: r.name,
+				field,
+				type: typeLabel(declared)
+			})
 		}
 		const above = closedReadNames(expr).find((c) => row.above.has(c))
 		if (above !== undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a closed read of a closed relation of this level or below; ${above} is declared above`
-			)
+			return refuseAnalysis(loc, { kind: "closedAbove", above })
 		}
 		const declarations = new DeclarationTable(this.domainDeclarations())
 		const lowered = (desc: ExprDesc) => {
@@ -2114,7 +2112,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						const type = d.kind === "field" ? row.written.get(d.field) : undefined
 						if (d.kind !== "field" || type === undefined) {
 							return Result.err(
-								malformedDescription(l, `a written field of ${r.name}, not ${leafText(d)}`)
+								malformedBy(l, {
+									kind: "analysis",
+									fault: { kind: "writtenLeaf", relation: r.name, leaf: leafName(d) }
+								})
 							)
 						}
 						return Result.ok(storedColumn(rowNode, statedFieldName(d.field), type))
@@ -2250,11 +2251,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): ClosedSlot {
 		const declared = this.owned.relations[slot.fin.owner]
 		if (declared?.kind !== "closedRelation") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a closed relation ${slot.fin.owner}, whose count numbers slots`
-			)
+			return refuseAnalysis(loc, { kind: "closedSlots", owner: slot.fin.owner })
 		}
 		const owner = declared.desc
 		const fields = mapNonEmpty(owner.key, (field, i) => ({
@@ -2287,9 +2284,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						c.read(defined(row[c.field], "a row's key value"), i)
 					),
 					count:
-						count.kind === "int"
-							? count.value
-							: refuse("MalformedDescription", at(i), "a natural count"),
+						count.kind === "int" ? count.value : refuseAnalysis(at(i), { kind: "naturalCount" }),
 					loc: at(i)
 				}
 			})
@@ -2386,7 +2381,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		meeting: LiteralMeeting
 	): TypedLiteral {
 		if (isInstantType(type)) {
-			return refuse("MalformedDescription", loc, instantInputText("literal"))
+			return refuseWith({
+				_tag: "MalformedDescription",
+				at: loc,
+				what: { kind: "term", fault: { kind: "instantInput", what: "literal" } }
+			})
 		}
 		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
 		if (!admitted.ok) {
@@ -2442,7 +2441,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	): ScalarType {
 		const carried = (d: FieldDesc): void => {
 			if (isInstantDesc(d)) {
-				refuse("MalformedDescription", loc, instantInputText("value a query carries"))
+				refuseWith({
+					_tag: "MalformedDescription",
+					at: loc,
+					what: { kind: "term", fault: { kind: "instantInput", what: "value a query carries" } }
+				})
 			}
 			if (d.kind === "variant") {
 				this.#listedVariant(d, loc)
@@ -2455,11 +2458,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			}
 			const text = descText(d)
 			if (!text.ok) {
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a domain ${d.name} whose descriptor has a canonical text`
-				)
+				return refuseAnalysis(loc, { kind: "domainText", domain: d.name })
 			}
 			declarations.declare("domain", d.name, { text: text.value, loc })
 			carried(d.base)
@@ -2478,11 +2477,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	#listedVariant(d: VariantFieldDesc, loc: SourceLoc): void {
 		const listed = this.owned.variants[d.name]
 		if (listed === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`variant ${d.name} listed in a level of the query's schema, as a roster is; no level lists it`
-			)
+			return refuseAnalysis(loc, { kind: "unlistedVariant", variant: d.name })
 		}
 		if (!sameContent(listed.desc, d)) {
 			refuseWith({
@@ -2545,7 +2540,10 @@ const roleDefinitions = (
 						(shaped) => shaped.checked
 					)
 				: Result.err(
-						malformedDescription(SourceLoc(`derived ${relation}`, []), "a derived relation")
+						malformedBy(SourceLoc(`derived ${relation}`, []), {
+							kind: "analysis",
+							fault: { kind: "derivedRelation" }
+						})
 					)
 		})
 }

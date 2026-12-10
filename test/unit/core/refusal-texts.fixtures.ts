@@ -11,6 +11,9 @@ import type {
 	CheckGap,
 	LoweringFault,
 	LoweringGap,
+	AnalysisFault,
+	NavigationFault,
+	AnalysisGap,
 	Malformation,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
@@ -28,6 +31,9 @@ interface RefusalText {
 
 /** An arm of a closed cause: its family, the cause it is an arm of, and its kind. */
 type RefusalArm =
+	| { readonly family: "analysisGap"; readonly kind: AnalysisGap["kind"] }
+	| { readonly family: "navigation"; readonly kind: NavigationFault["kind"] }
+	| { readonly family: "analysis"; readonly kind: AnalysisFault["kind"] }
 	| {
 			readonly family: "loweringGap"
 			readonly kind: Extract<
@@ -397,6 +403,82 @@ const loweringGapKinds: {
 	nativeCast: "nativeCast"
 }
 
+/** Every arm of AnalysisFault (MalformedDescription analysis), complete by its type. */
+const analysisKinds: { readonly [K in AnalysisFault["kind"]]: K } = {
+	keyField: "keyField",
+	fieldless: "fieldless",
+	baseEntry: "baseEntry",
+	closedAbove: "closedAbove",
+	writtenLeaf: "writtenLeaf",
+	closedSlots: "closedSlots",
+	naturalCount: "naturalCount",
+	domainText: "domainText",
+	unlistedVariant: "unlistedVariant",
+	derivedRelation: "derivedRelation",
+	definitionColumn: "definitionColumn",
+	columnType: "columnType",
+	definitionField: "definitionField",
+	definitionFields: "definitionFields",
+	sideField: "sideField",
+	armHeading: "armHeading",
+	wholeRule: "wholeRule",
+	familyRelation: "familyRelation",
+	relationField: "relationField",
+	predTerm: "predTerm",
+	undrawn: "undrawn",
+	groupGeneration: "groupGeneration",
+	groupWriting: "groupWriting",
+	foldMember: "foldMember",
+	foldGroup: "foldGroup",
+	foldOwner: "foldOwner",
+	foldOwnerKey: "foldOwnerKey",
+	foldPairs: "foldPairs",
+	foldFamily: "foldFamily",
+	unnamedDrawn: "unnamedDrawn",
+	unfilledAccumulated: "unfilledAccumulated",
+	unriddenAccumulated: "unriddenAccumulated",
+	drawnTwice: "drawnTwice",
+	filledTwice: "filledTwice",
+	unknownRelation: "unknownRelation",
+	keyOwnership: "keyOwnership",
+	countTwice: "countTwice",
+	orderedTwice: "orderedTwice",
+	domainUse: "domainUse",
+	domainLeaf: "domainLeaf",
+	fieldLeaf: "fieldLeaf",
+	catalogEntries: "catalogEntries"
+}
+
+/** Every arm of NavigationFault (MalformedDescription navigation), complete by its type. */
+const navigationKinds: { readonly [K in NavigationFault["kind"]]: K } = {
+	interiors: "interiors",
+	match: "match",
+	filter: "filter",
+	oneRule: "oneRule",
+	unboundFilter: "unboundFilter",
+	importedHead: "importedHead",
+	filteredHead: "filteredHead",
+	unboundVariable: "unboundVariable",
+	undeclaredVariable: "undeclaredVariable",
+	unplacedRead: "unplacedRead",
+	unboundCondition: "unboundCondition"
+}
+
+/** Every arm of AnalysisGap (UnsupportedOperation analysis), complete by its type. */
+const analysisGapKinds: { readonly [K in AnalysisGap["kind"]]: K } = {
+	searchWriting: "searchWriting",
+	storedAccumulated: "storedAccumulated",
+	storedGenerated: "storedGenerated",
+	nativeOp: "nativeOp",
+	partialOp: "partialOp",
+	numericOp: "numericOp",
+	numericCarrier: "numericCarrier",
+	nativeCast: "nativeCast",
+	stableRule: "stableRule",
+	multiplicity: "multiplicity",
+	lockClasses: "lockClasses"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
@@ -417,12 +499,18 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(checkFaultKinds), (kind): RefusalArm => ({ family: "check", kind })),
 	...Arr.map(Rec.values(checkGapKinds), (kind): RefusalArm => ({ family: "checkGap", kind })),
 	...Arr.map(Rec.values(loweringKinds), (kind): RefusalArm => ({ family: "lowering", kind })),
-	...Arr.map(Rec.values(loweringGapKinds), (kind): RefusalArm => ({ family: "loweringGap", kind }))
+	...Arr.map(Rec.values(loweringGapKinds), (kind): RefusalArm => ({ family: "loweringGap", kind })),
+	...Arr.map(Rec.values(analysisKinds), (kind): RefusalArm => ({ family: "analysis", kind })),
+	...Arr.map(Rec.values(navigationKinds), (kind): RefusalArm => ({ family: "navigation", kind })),
+	...Arr.map(Rec.values(analysisGapKinds), (kind): RefusalArm => ({ family: "analysisGap", kind }))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
 export const armKey = (reason: RefusalCause): string => {
 	if (reason.kind === "capability") {
+		if (reason.capability.kind === "analysis") {
+			return `analysisGap:${reason.capability.gap.kind}`
+		}
 		if (reason.capability.kind === "lowering") {
 			return `loweringGap:${reason.capability.gap.kind}`
 		}
@@ -437,6 +525,12 @@ export const armKey = (reason: RefusalCause): string => {
 			: `capability:${reason.capability.kind}`
 	}
 	const what = reason.what
+	if (what.kind === "navigation") {
+		return `navigation:${what.fault.kind}`
+	}
+	if (what.kind === "analysis") {
+		return `analysis:${what.fault.kind}`
+	}
 	if (what.kind === "lowering") {
 		return `lowering:${what.fault.kind}`
 	}
@@ -4057,5 +4151,606 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"ordering: a page seeks by f, of a type no parameter carries; retain a key of the result in find"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "keyField", relation: "R", field: "x" } }
+		},
+		sentence: "a key over fields of R; x is not one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "baseEntry", name: "R" } }
+		},
+		sentence: "a whole entry over a relation of the base, not R"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "analysis", fault: { kind: "fieldless" } } },
+		sentence: "a relation with at least one field"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "closedAbove", above: "C" } }
+		},
+		sentence: "a closed read of a closed relation of this level or below; C is declared above"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "writtenLeaf", relation: "R", leaf: { kind: "var", name: "v" } }
+			}
+		},
+		sentence: "a written field of R, not variable v"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "writtenLeaf", relation: "R", leaf: { kind: "field", name: "x" } }
+			}
+		},
+		sentence: "a written field of R, not field x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "writtenLeaf", relation: "R", leaf: { kind: "value" } }
+			}
+		},
+		sentence: "a written field of R, not a domain's value"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "writtenLeaf", relation: "R", leaf: { kind: "parent", name: "p" } }
+			}
+		},
+		sentence: "a written field of R, not parent column p"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "closedSlots", owner: "C" } }
+		},
+		sentence: "a closed relation C, whose count numbers slots"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "analysis", fault: { kind: "naturalCount" } } },
+		sentence: "a natural count"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "domainText", domain: "D" } }
+		},
+		sentence: "a domain D whose descriptor has a canonical text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "unlistedVariant", variant: "V" } }
+		},
+		sentence: "variant V listed in a level of the query's schema, as a roster is; no level lists it"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "derivedRelation" } }
+		},
+		sentence: "a derived relation"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "definitionColumn", relation: "D", column: "c" } }
+		},
+		sentence: "a column c of D's definition"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "columnType", relation: "D", column: "c" } }
+		},
+		sentence: "a declared type of D.c"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "definitionField", relation: "D", field: "c" } }
+		},
+		sentence: "a field c of D"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "familyRelation", role: "owner", name: "O", is: "none" }
+			}
+		},
+		sentence: "a family's owner is an ordinary relation of the schema; O is none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "familyRelation", role: "member", name: "M", is: "closed" }
+			}
+		},
+		sentence: "a family's member is an ordinary relation of the schema; M is a closed relation"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "relationField", relation: "R", field: "x" } }
+		},
+		sentence: "a field R.x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "predTerm", side: "a tree's side", term: "pred(i)" }
+			}
+		},
+		sentence: "a tree's side names fields; pred(i) is a pred term"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "undrawn", role: "count", relation: "O", field: "n", writing: "caller" }
+			}
+		},
+		sentence: "a family's count is a drawn field grizzle draws; O.n is written by caller"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "groupGeneration", member: "M", field: "o", owner: "O", key: "k" }
+			}
+		},
+		sentence:
+			"a family's group field generated by its member is the owner's key generation over the member's own reads of the same names; M.o is generated otherwise than O.k"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "groupWriting", member: "M", field: "o", writing: "drawn" }
+			}
+		},
+		sentence:
+			"a family's group key is caller fields of its member, which name its owner; M.o is written by drawn"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldMember", member: "M", relation: "X" } }
+		},
+		sentence: "a fold's step side is over its family's member M; it is over X"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldGroup", group: ["a", "b"] } }
+		},
+		sentence: "a fold's step side begins with its family's group, a, b"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldOwner", owner: "O" } }
+		},
+		sentence: "a fold's end side is every fact of its family's owner O"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldOwnerKey", key: ["a", "b"] } }
+		},
+		sentence: "a fold's end side begins with its owner's key, a, b"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldPairs", named: 3 } }
+		},
+		sentence: "a fold's step side names its accumulators in (before, after) pairs; it names 3"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "unnamedDrawn", relation: "R", field: "i" } }
+		},
+		sentence:
+			"a drawn field named by one family or tree, as its index, count, parent, start or end; R.i is named by none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "unfilledAccumulated", relation: "R", field: "s" } }
+		},
+		sentence:
+			"an accumulated field filled by one fold or one containment along a family axis; R.s is filled by none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "unriddenAccumulated", relation: "R", field: "s", by: "rule c" }
+			}
+		},
+		sentence:
+			"an accumulated field carried along a family axis; rule c carries R.s but rides no axis: its sides begin with no family axis's key"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "drawnTwice", relation: "R", field: "i", by: ["fin(O, n)", "fin(P, m)"] }
+			}
+		},
+		sentence: "a drawn field named by one family or tree; R.i is named by fin(O, n) and fin(P, m)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "filledTwice", relation: "R", field: "s", by: ["fold a", "fold b"] }
+			}
+		},
+		sentence: "an accumulated field filled by one statement; R.s is filled by fold a and fold b"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "unknownRelation", name: "X" } }
+		},
+		sentence: "a relation or closed relation named X"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "keyOwnership", relation: "R" } }
+		},
+		sentence: "a key ownership owned over R"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "countTwice", slots: "O.n", families: ["fin(O, n) of P", "fin(O, n) of M"] }
+			}
+		},
+		sentence: "one count counts one family; O.n counts fin(O, n) of P and fin(O, n) of M"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "orderedTwice", member: "M", families: ["A", "B"] } }
+		},
+		sentence:
+			"a relation is a member of at most one ordered family or tree, which orders it, and of any number of counted ones; M is a member of A and of B"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "foldFamily", slots: "O.n" } }
+		},
+		sentence: "a fold over a family an ordered, counted or tree statement states; O.n counts none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "analysis",
+				fault: { kind: "domainUse", relation: "R", field: "x", domain: "D" }
+			}
+		},
+		sentence: "R.x of the domain D"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "domainLeaf", leaf: "field" } }
+		},
+		sentence: "a domain predicate reads only its VALUE, not field"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "fieldLeaf", relation: "R", leaf: "var" } }
+		},
+		sentence: "a field of R, not a var reference"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "definitionFields", relation: "D" } }
+		},
+		sentence: "a definition of D that derives a field"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "sideField", field: "x" } }
+		},
+		sentence: "a side reading fields of its relation; x is none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "armHeading", field: "x" } }
+		},
+		sentence: "a definition whose arms derive one heading; an arm derives no x"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "analysis", fault: { kind: "wholeRule" } } },
+		sentence: "a whole rule whose captures hold a side"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "analysis", fault: { kind: "catalogEntries", law: "R.k" } }
+		},
+		sentence:
+			"two catalog entries for the law R.k, which statements of the schema state: one law has one entry"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "navigation", fault: { kind: "interiors" } } },
+		sentence: "a navigation: a rule with interiors or attachments"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "match", source: "series" } }
+		},
+		sentence: "a navigation: a match of a series source"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "navigation", fault: { kind: "oneRule" } } },
+		sentence: "a navigation: an imported query of one rule"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "importedHead", field: "x" } }
+		},
+		sentence: "a navigation: an imported query whose head derives x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "unboundVariable", variable: "v" } }
+		},
+		sentence: "a navigation: variable v bound by no match"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "undeclaredVariable", variable: "v" } }
+		},
+		sentence: "a navigation: a declaration of variable v"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "navigation", fault: { kind: "unplacedRead" } } },
+		sentence: "a navigation: a read to place"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "unboundCondition" } }
+		},
+		sentence: "a navigation: a condition over variables no read binds"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "unboundFilter" } }
+		},
+		sentence: "a navigation: a filter of an imported query of rules binding no parameter"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "filteredHead", field: "x" } }
+		},
+		sentence: "a navigation: a filtered query whose head derives x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "navigation", fault: { kind: "filter", source: "row" } }
+		},
+		sentence: "a navigation: a filter of a row source"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "analysis",
+				gap: {
+					kind: "searchWriting",
+					relation: "R",
+					field: "d",
+					type: "tsvector",
+					writing: "caller"
+				}
+			}
+		},
+		sentence:
+			"textSearch: R.d of tsvector is a search document, which only searchDocument's generation parses from its row's texts; it is caller"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "analysis",
+				gap: { kind: "storedAccumulated", relation: "R", field: "a", type: "bytea" }
+			}
+		},
+		sentence:
+			"storage: accumulated field R.a of bytea, which is stored only, written by its caller and never by grizzle's fill"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "analysis",
+				gap: { kind: "storedGenerated", relation: "R", field: "g", type: "bytea" }
+			}
+		},
+		sentence:
+			"storage: generated field R.g of bytea, which is stored only, written by its caller and never by PostgreSQL from its row"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "analysis",
+				gap: { kind: "nativeOp", fn: "add", carriers: ["int4", "text"] }
+			}
+		},
+		sentence: "a native add over int4, text (the scalar catalogue)"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "analysis",
+				gap: { kind: "partialOp", fn: "div", carriers: ["int4", "int4"] }
+			}
+		},
+		sentence:
+			"a native div over int4, int4 defined on every value at its own type: a law's violation query computes only comparisons, connectives and numeric differences"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "numericOp", fn: "mul" } }
+		},
+		sentence: "a native mul over numeric: a law's violation query computes only numeric differences"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "numericCarrier", carrier: "float8" } }
+		},
+		sentence: "a numeric of an integer, money or numeric; a law compares no float8 in numeric"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "nativeCast", source: "int8", target: "int4" } }
+		},
+		sentence: "a native cast from int8 to int4 defined on every value"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "stableRule", law: "r" } }
+		},
+		sentence:
+			"a rule whose violation reads its rows alone, every value immutable; rule r reads a stable one, a declared function's or a conversion's that reads a setting of its session, which can change its verdict with no write"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "lockClasses", minted: 300, holds: 256 } }
+		},
+		sentence:
+			"its history has minted 300 lock classes, past the 256 a lock id's class field holds (write/borrow/lock.ts classBits): uninstall the installation and generate it again, which numbers only the kinds it borrows"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "nonrecursive" } }
+		},
+		sentence: "a nonrecursive node; recursive feedback keeps its recursive UNION"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "physicalKey" } }
+		},
+		sentence: "a physical key proving the plain form unique; none survives here"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "semiJoin" } }
+		},
+		sentence: "a semi-, anti- or mark join"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "unobservedRight" } }
+		},
+		sentence: "a right side whose repeats no consumer observes"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "union" } }
+		},
+		sentence: "a union"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "discriminant" } }
+		},
+		sentence: "unique arms told apart by a retained literal discriminant"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "recursiveRelation" } }
+		},
+		sentence: "a recursive relation"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "recursiveUnion" } }
+		},
+		sentence: "a recursive UNION; recursive feedback keeps its global deduplication"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "analysis", gap: { kind: "multiplicity", need: "directRows" } }
+		},
+		sentence: "seed and step rows that go directly into the recursive UNION"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "term", fault: { kind: "instantInput", what: "value a query carries" } }
+		},
+		sentence:
+			"a value a query carries of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states"
 	}
 ]

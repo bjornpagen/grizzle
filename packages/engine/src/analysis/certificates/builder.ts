@@ -8,7 +8,8 @@ import {
 	withReason
 } from "#compiler/analysis/physical/fds.ts"
 import { nativeComparison } from "#compiler/analysis/physical/rules.ts"
-import { type CompileError, unsupported } from "#compiler/core/errors.ts"
+import type { MultiplicityNeed } from "#compiler/core/causes.ts"
+import { type CompileError, unsupportedBy } from "#compiler/core/errors.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -49,9 +50,14 @@ const elisionRule = (reason: ElisionReason): ElisionRule => `R17.elide.${reason}
 
 const refuse = (
 	node: RelNode,
-	capability: string
+	need: MultiplicityNeed
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> =>
-	Result.err(unsupported(SourceLoc(`node ${node.id}`, []), capability))
+	Result.err(
+		unsupportedBy(SourceLoc(`node ${node.id}`, []), {
+			kind: "analysis",
+			gap: { kind: "multiplicity", need }
+		})
+	)
 
 const paramsOf = (just: Justification): ReadonlyArray<ParamId> =>
 	just.premises.flatMap((p) => (p.kind === "param" ? [p.param] : []))
@@ -89,11 +95,11 @@ export const elisionCertificate = (
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
 	const props = analysis.of(node).props
 	if (props.kind === "Recursive") {
-		return refuse(node, "a nonrecursive node; recursive feedback keeps its recursive UNION")
+		return refuse(node, "nonrecursive")
 	}
 	const plain = props.uniqueness
 	if (plain.kind !== "plain") {
-		return refuse(node, "a physical key proving the plain form unique; none survives here")
+		return refuse(node, "physicalKey")
 	}
 	return certify({
 		rule: elisionRule(plain.lead),
@@ -114,10 +120,10 @@ export const existenceCertificate = (
 	node: RelNode
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
 	if (node.kind !== "SemiJoin" && node.kind !== "AntiJoin" && node.kind !== "MarkJoin") {
-		return refuse(node, "a semi-, anti- or mark join")
+		return refuse(node, "semiJoin")
 	}
 	if (analysis.of(node.right).observed) {
-		return refuse(node, "a right side whose repeats no consumer observes")
+		return refuse(node, "unobservedRight")
 	}
 	return certify({
 		rule: multiplicityRules.existence,
@@ -140,12 +146,12 @@ export const unionAllCertificate = (
 	node: RelNode
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
 	if (node.kind !== "Union") {
-		return refuse(node, "a union")
+		return refuse(node, "union")
 	}
 	const props = analysis.of(node).props
 	const plain = props.uniqueness
 	if (plain.kind !== "plain") {
-		return refuse(node, "unique arms told apart by a retained literal discriminant")
+		return refuse(node, "discriminant")
 	}
 	const arms = node.groups.flatMap((g) => g.arms.map((a) => a.id))
 	return certify({
@@ -167,13 +173,13 @@ export const recursiveTermsCertificate = (
 	node: RelNode
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
 	if (node.kind !== "Recursive") {
-		return refuse(node, "a recursive relation")
+		return refuse(node, "recursiveRelation")
 	}
 	if (analysis.of(node).realization !== "distinct") {
-		return refuse(node, "a recursive UNION; recursive feedback keeps its global deduplication")
+		return refuse(node, "recursiveUnion")
 	}
 	if (analysis.of(node.base).observed || analysis.of(node.step).observed) {
-		return refuse(node, "seed and step rows that go directly into the recursive UNION")
+		return refuse(node, "directRows")
 	}
 	return certify({
 		rule: multiplicityRules.recursiveTerms,

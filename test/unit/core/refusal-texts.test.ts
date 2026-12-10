@@ -1,6 +1,6 @@
 /**
  * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault,
- * the LoweringGap arms of pages and the catalog,
+ * the LoweringGap arms of pages and the catalog, AnalysisFault, AnalysisGap, NavigationFault,
  * and the Malformation arms that hold their facts themselves),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
@@ -26,7 +26,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault, LoweringGap's page and catalog arms and Malformation's own",
+		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault, LoweringGap's page and catalog arms, AnalysisFault, AnalysisGap, NavigationFault and Malformation's own",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -102,6 +102,24 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: `return \`a \${f.carrier} range on the \${f.side} of \${f.op}\``,
 				replacement: `return \`a \${f.carrier} range on the left of \${f.op}\``,
 				why: "A range operator's right operand is refused as its left: the side drops out of the sentence."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a navigation: \${navigationFaultText(m.fault)}\``,
+				replacement: "return navigationFaultText(m.fault)",
+				why: 'A navigation\'s refusal loses its opening "a navigation:": the sentence no longer says what it refuses.'
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a fold's step side names its accumulators in (before, after) pairs; it names \${f.named}\``,
+				replacement: `return \`a fold's step side names its accumulators in (after, before) pairs; it names \${f.named}\``,
+				why: "A fold's accumulator pairs are named backwards: the refusal states the wrong order of before and after."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: "return multiplicityNeeds[g.need]",
+				replacement: "return g.need",
+				why: "A multiplicity certificate's refusal says its need's name, not its sentence."
 			}
 		]
 	}

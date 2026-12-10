@@ -7,6 +7,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { refuseNavigation } from "#compiler/analysis/fail.ts"
 import type { QueryColumns } from "#compiler/analysis/theory/columns.ts"
 import {
 	atColumn,
@@ -23,7 +24,8 @@ import { queryOf, ruleDesc } from "#compiler/analysis/theory/query.ts"
 import { type Successor, successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { FieldContainment, RegionFacts } from "#compiler/analysis/theory/unit.ts"
 import { leavesOf, ruleLeaves } from "#compiler/check/scan.ts"
-import { canonicalEquals, refuse } from "#compiler/core/canonical.ts"
+import { canonicalEquals } from "#compiler/core/canonical.ts"
+import type { NavigationFault } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import { deepFreeze, mapRecord } from "#compiler/core/record.ts"
@@ -980,8 +982,8 @@ class Navigator {
 		this.#columns = columns
 	}
 
-	#refuse(what: string): never {
-		return refuse("MalformedDescription", this.#loc, `a navigation: ${what}`)
+	#refuse(fault: NavigationFault): never {
+		return refuseNavigation(this.#loc, fault)
 	}
 
 	/**
@@ -1170,7 +1172,7 @@ class Navigator {
 		toTop: (e: InferredExpr) => InferredExpr
 	): Flat {
 		if (rule.interiors.length > 0 || rule.attach.length > 0) {
-			return this.#refuse("a rule with interiors or attachments")
+			return this.#refuse({ kind: "interiors" })
 		}
 		const vars: Array<VarDesc> = [...rule.vars]
 		const region: Array<Read> = []
@@ -1190,7 +1192,7 @@ class Navigator {
 			}
 			const binds = source.kind === "query" ? scalarBinds(source.bind) : undefined
 			if (source.kind !== "query" || binds === undefined) {
-				return this.#refuse(`a match of a ${source.kind} source`)
+				return this.#refuse({ kind: "match", source: source.kind })
 			}
 			if (foldsIn(source) !== undefined) {
 				grouped.push({ source, bindings: m.bindings, loc: m.loc })
@@ -1203,7 +1205,7 @@ class Navigator {
 			}
 			const stage = source.query.stage
 			if (stage.kind !== "rules" || stage.arms.length !== 1) {
-				return this.#refuse("an imported query of one rule")
+				return this.#refuse({ kind: "oneRule" })
 			}
 			const prefix = `n${this.#next++}.`
 			/** The import's head variables bound to the rule's own, each by its rule variable (`renamedAt`). */
@@ -1261,7 +1263,7 @@ class Navigator {
 			for (const [field, outer] of Object.entries(m.bindings)) {
 				const head = inner.head[field]
 				if (head === undefined || head.kind === "aggregate" || head.kind === "producer") {
-					return this.#refuse(`an imported query whose head derives ${field}`)
+					return this.#refuse({ kind: "importedHead", field })
 				}
 				if (head.kind !== "var" || outer.kind !== "var" || renamed.get(head.var) !== outer.var) {
 					const equation = equal(
@@ -1416,7 +1418,9 @@ class Navigator {
 			})
 		}
 		const unbound = flat.vars.find((v) => !bound.has(v.id))
-		return unbound === undefined ? flat : this.#refuse(`variable ${unbound.id} bound by no match`)
+		return unbound === undefined
+			? flat
+			: this.#refuse({ kind: "unboundVariable", variable: unbound.id })
 	}
 
 	/**
@@ -1622,7 +1626,7 @@ class Navigator {
 					}
 					known.add(id)
 					first.add(id)
-					vars.push(declared.get(id) ?? this.#refuse(`a declaration of variable ${id}`))
+					vars.push(declared.get(id) ?? this.#refuse({ kind: "undeclaredVariable", variable: id }))
 				}
 			}
 			pending = pending.filter((c) => {
@@ -1697,7 +1701,7 @@ class Navigator {
 			})
 			const outputs = [...own]
 			const stepVars = outputs.map(
-				(id) => declared.get(id) ?? this.#refuse(`a declaration of variable ${id}`)
+				(id) => declared.get(id) ?? this.#refuse({ kind: "undeclaredVariable", variable: id })
 			)
 			const delivered = Object.fromEntries(outputs.map((id, i) => [`o${i}`, varRef(id)] as const))
 			const again = [...rebound].map(([id, passed], i) => ({
@@ -1784,14 +1788,14 @@ class Navigator {
 			}
 			const read = reads[best]
 			if (read === undefined) {
-				return this.#refuse("a read to place")
+				return this.#refuse({ kind: "unplacedRead" })
 			}
 			reads = reads.filter((_, i) => i !== best)
 			place(read)
 		}
 		const left = pending.filter((c) => !isKnown(c))
 		if (left.length > 0) {
-			return this.#refuse("a condition over variables no read binds")
+			return this.#refuse({ kind: "unboundCondition" })
 		}
 		return { vars, matches, where: [...where, ...pending, ...asWritten], filters, head }
 	}
@@ -1889,7 +1893,7 @@ class Navigator {
 			case "query": {
 				const stage = source.query.stage
 				if (Object.keys(source.bind).length > 0 || stage.kind !== "rules") {
-					return this.#refuse("a filter of an imported query of rules binding no parameter")
+					return this.#refuse({ kind: "unboundFilter" })
 				}
 				const columns = this.#columns.desc(source.query)
 				const arms = stage.arms
@@ -1901,7 +1905,7 @@ class Navigator {
 					for (const [field, outer] of Object.entries(a.bindings)) {
 						const head = equatedAt(arm, field)
 						if (head === undefined) {
-							return this.#refuse(`a filtered query whose head derives ${field}`)
+							return this.#refuse({ kind: "filteredHead", field })
 						}
 						at.push(
 							equal(
@@ -1935,7 +1939,7 @@ class Navigator {
 			case "delta":
 			case "context":
 			case "row":
-				return this.#refuse(`a filter of a ${source.kind} source`)
+				return this.#refuse({ kind: "filter", source: source.kind })
 		}
 	}
 }

@@ -8,6 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { refuseAnalysis } from "#compiler/analysis/fail.ts"
 import { refuseNamed } from "#compiler/analysis/theory/build.ts"
 import {
 	type ColumnTypes,
@@ -27,7 +28,6 @@ import {
 	canonicalEquals,
 	encode,
 	ownedText,
-	refuse,
 	refuseWith,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
@@ -1038,7 +1038,7 @@ export const headingOf = (
 	}
 	const [field, ...fields] = fieldsOf(query.stage)
 	return field === undefined
-		? refuse("MalformedDescription", loc, `a definition of ${relation} that derives a field`)
+		? refuseAnalysis(loc, { kind: "definitionFields", relation })
 		: [field, ...fields]
 }
 
@@ -1077,9 +1077,7 @@ export const derivedSideArms = (
 	mapNonEmpty(arms, (arm) => {
 		const leaves: LeafRewrite = {
 			var: () => undefined,
-			field: (f) =>
-				arm.head[f] ??
-				refuse("MalformedDescription", loc, `a side reading fields of its relation; ${f} is none`)
+			field: (f) => arm.head[f] ?? refuseAnalysis(loc, { kind: "sideField", field: f })
 		}
 		const guarded = mapNonEmpty(terms, sideTerm)
 		return {
@@ -1706,12 +1704,7 @@ const facts = (
 	)
 
 const headOf = (arm: Pick<ConjunctiveArm, "head">, field: string, loc: SourceLoc): InferredExpr =>
-	arm.head[field] ??
-	refuse(
-		"MalformedDescription",
-		loc,
-		`a definition whose arms derive one heading; an arm derives no ${field}`
-	)
+	arm.head[field] ?? refuseAnalysis(loc, { kind: "armHeading", field })
 
 /**
  * An arm of a rule's breaking side as a probe reads it (`rowOf`): a side's arm, or one a probe of the added side holds
@@ -2201,8 +2194,7 @@ const wholeSide = (
 
 /** The variable a whole side binds `field` to. */
 const wholeField = (side: WholeSide, field: string, loc: SourceLoc): InferredExpr =>
-	side.fields[field] ??
-	refuse("MalformedDescription", loc, `a side reading fields of its relation; ${field} is none`)
+	side.fields[field] ?? refuseAnalysis(loc, { kind: "sideField", field })
 
 /**
  * The violation query of a rule over a query, which must be empty: every fact of its breaking side that breaks it, the

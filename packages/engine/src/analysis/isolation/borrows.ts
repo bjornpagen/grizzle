@@ -182,7 +182,7 @@ import {
 	sameLock,
 	siteTuples
 } from "#compiler/core/certificate.ts"
-import { CompileError, unsupported } from "#compiler/core/errors.ts"
+import { CompileError, unsupportedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -4158,10 +4158,10 @@ export const lockClasses = (
 	return drafted.value.length <= 2 ** classBits
 		? Result.ok(drafted.value)
 		: Result.err(
-				unsupported(
-					SourceLoc("the installation's lock classes", []),
-					`its history has minted ${drafted.value.length} lock classes, past the ${2 ** classBits} a lock id's class field holds (write/borrow/lock.ts classBits): uninstall the installation and generate it again, which numbers only the kinds it borrows`
-				)
+				unsupportedBy(SourceLoc("the installation's lock classes", []), {
+					kind: "analysis",
+					gap: { kind: "lockClasses", minted: drafted.value.length, holds: 2 ** classBits }
+				})
 			)
 }
 

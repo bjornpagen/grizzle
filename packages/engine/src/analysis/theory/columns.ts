@@ -1,3 +1,4 @@
+import { refuseAnalysis } from "#compiler/analysis/fail.ts"
 /**
  * The descriptor each column of a query is delivered at, as the checker types it: what a bare literal standing for a
  * column takes, a rule's head term or a binding of the column, wherever a rule of the query is inlined into another and
@@ -7,7 +8,7 @@ import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { ColumnTypes } from "#compiler/analysis/theory/leaves.ts"
 import { checkDefinition, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { refuse, unwrap } from "#compiler/core/canonical.ts"
+import { unwrap } from "#compiler/core/canonical.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
@@ -36,12 +37,10 @@ const definitionColumns = (
 		heading ??= checkedHeading(checked, session, relation, query)
 		const type = heading.get(column)
 		if (type === undefined) {
-			return refuse("MalformedDescription", loc, `a column ${column} of ${relation}'s definition`)
+			return refuseAnalysis(loc, { kind: "definitionColumn", relation, column })
 		}
 		const desc = fieldDescOf(type, ownedDeclarations(checked.owned))
-		return desc.ok
-			? desc.value
-			: refuse("MalformedDescription", loc, `a declared type of ${relation}.${column}`)
+		return desc.ok ? desc.value : refuseAnalysis(loc, { kind: "columnType", relation, column })
 	}
 }
 
@@ -144,7 +143,7 @@ export const queryColumns = (checked: CheckedSchema, loc: SourceLoc): QueryColum
 				?.get(column),
 		field: (relation, column) =>
 			headings.getOrInsertComputed(relation, headingOf).get(column) ??
-			refuse("MalformedDescription", loc, `a field ${column} of ${relation}`)
+			refuseAnalysis(loc, { kind: "definitionField", relation, field: column })
 	}
 }
 

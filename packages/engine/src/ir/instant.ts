@@ -40,14 +40,6 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
  */
 export const instantName = "instant"
 
-/**
- * The refusal of an instant as a value a query or a schema states, `what`: a parameter, a relation parameter's column, a
- * literal, a typed constant, a cast's target. An instant is the database's alone, so a term of its type is a stored
- * one, and no value a caller holds is one.
- */
-export const instantInputText = (what: string): string =>
-	`a ${what} of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states`
-
 /** Whether a descriptor is instant's, by its domain's name, which no other domain takes. */
 export const isInstantDesc = (desc: FieldDesc): boolean =>
 	desc.kind === "domain" && desc.name === instantName
