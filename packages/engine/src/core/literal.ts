@@ -116,11 +116,3 @@ export type LiteralValue =
 	| { readonly kind: "floatSpecial"; readonly value: FloatSpecialName }
 	| { readonly kind: "text"; readonly value: string }
 	| { readonly kind: "bits"; readonly hex: string }
-	| {
-			/**
-			 * NULL of its type: an attribute of a variant's composite outside the arm its tag names (ir/scalar.ts
-			 * VariantType), which a value made of an arm's fields leaves absent (lower/conservative/expr/variant.ts). No term
-			 * of the language is NULL, so no other site prints one.
-			 */
-			readonly kind: "null"
-	  }

@@ -610,6 +610,16 @@ class ScopeWalk {
 				})
 				return
 			case "composite":
+				this.#at("items", () => {
+					for (const [i, item] of e.items.entries()) {
+						if (item.kind !== "absent") {
+							this.#at(i, () => {
+								this.#expr(item, reach)
+							})
+						}
+					}
+				})
+				return
 			case "rowJson":
 				this.#exprs(e.items, reach, "items")
 				return

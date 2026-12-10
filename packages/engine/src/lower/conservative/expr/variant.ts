@@ -24,7 +24,7 @@ import { baseOf, rosterOf, type ScalarType, type VariantInfo } from "#compiler/i
 import { floatImage } from "#compiler/lower/conservative/expr/ops.ts"
 import { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import { type DigestPart, digestPartOf, handleDigest } from "#compiler/scalar/variant-digest.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { CompositeItem, Expr } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	call,
@@ -243,7 +243,7 @@ export const variantRecord = (
 		`the arm ${handle}`
 	).code
 	let at = 0
-	const items: Array<Expr> = []
+	const items: Array<CompositeItem> = []
 	for (const arm of layout) {
 		for (const f of arm.fields) {
 			if (arm.handle === handle) {
@@ -254,13 +254,9 @@ export const variantRecord = (
 				}
 				at++
 			} else {
-				items.push({
-					kind: "literal",
-					value: { kind: "null" },
-					type: variantAttributeType(names, f.field.type).type
-				})
+				items.push({ kind: "absent", type: variantAttributeType(names, f.field.type).type })
 				if (f.kind === "float") {
-					items.push({ kind: "literal", value: { kind: "null" }, type: types.boolean })
+					items.push({ kind: "absent", type: types.boolean })
 				}
 			}
 		}

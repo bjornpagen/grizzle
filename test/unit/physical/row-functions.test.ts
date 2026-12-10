@@ -45,7 +45,7 @@ type RowFeature =
 	| "a row function for literals just past the bound"
 
 /** A literal's data as a stored expression's text spells it, a byte at a time: a text's or a numeric's UTF-8 bytes and
- * a bit string's whole bytes; a NULL, a boolean's or a by-value number's datum is the expression's structure, counted
+ * a bit string's whole bytes; a boolean's or a by-value number's datum is the expression's structure, counted
  * none. */
 const spelledBytes = (value: LiteralValue): number => {
 	switch (value.kind) {
@@ -54,7 +54,6 @@ const spelledBytes = (value: LiteralValue): number => {
 			return utf8Length(value.value)
 		case "bits":
 			return Math.ceil(value.hex.length / 2)
-		case "null":
 		case "bool":
 		case "int":
 		case "float":

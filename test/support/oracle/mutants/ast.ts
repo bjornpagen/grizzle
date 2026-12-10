@@ -22,7 +22,7 @@ import type {
 	SetOperation,
 	Target
 } from "#compiler/sql/ast.ts"
-import { readConditions, ctesOfWith } from "#compiler/sql/ast.ts"
+import { ctesOfWith, presentItems, readConditions } from "#compiler/sql/ast.ts"
 import { amongRows, and, setQueryOf, withArms } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 
@@ -401,6 +401,7 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 		case "imageDiffers":
 			return Arr.some(e.pairs, (pair) => Arr.some(pair, (a) => readsAlias(a, alias)))
 		case "composite":
+			return Arr.some(presentItems(e.items), (a) => readsAlias(a, alias))
 		case "rowJson":
 			return Arr.some(e.items, (a) => readsAlias(a, alias))
 		case "case":

@@ -449,6 +449,17 @@ const casesByKind = (record: CrossedRecord): Result.Result<CrossedRecord, Compil
 }
 
 /**
+ * Each recorded NULL literal is an absent attribute (sql/ast.ts AbsentAttribute): before it, a variant's composite held an
+ * attribute outside its tagged arm as a literal of the value NULL, the one site that wrote one, which printed
+ * `NULL::type` as an absent attribute prints.
+ */
+const nullLiteralsAbsent = everyNode((node) =>
+	node["kind"] === "literal" && isPlainRecord(node["value"]) && node["value"]["kind"] === "null"
+		? { kind: "absent", type: node["type"] }
+		: node
+)
+
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
  * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
@@ -641,6 +652,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-SCALAR-VALUES (dup-literals#9) gave a literal pack the elements it encodes beside its text (sql/ast.ts PackConstant), which moved the record's type and no record: a committed snapshot records a pack by its header alone (deploy/snapshot/recorded.ts RecordedConstant), never its text or elements",
 		step: unchanged
+	},
+	{
+		pin: "029e644ecac3383b8c3ff8248db922b951901466",
+		from: "14:a08587bc440b98668f2f4fa8b111078e5074de92b9b0038a89900207010c2093",
+		to: "14:31835331dc286a4d37b6368ffe5709b91f5226608ff911af9f1e02594cc84b80",
+		change:
+			"lane R3-SCALAR-VALUES (dup-literals#8) deleted the NULL literal: a variant's composite holds an attribute outside its tagged arm as an absent attribute (sql/ast.ts AbsentAttribute), so each recorded NULL literal becomes one, printed as it printed",
+		step: nullLiteralsAbsent
 	}
 ]
 

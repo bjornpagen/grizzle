@@ -56,6 +56,7 @@ import {
 	functionColumnNames,
 	clauseFree
 } from "#compiler/sql/ast.ts"
+import { presentItems } from "#compiler/sql/ast.ts"
 import { amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
@@ -585,8 +586,6 @@ class StatementAuditor {
 					this.report("literal", `a float literal typed ${builtin}`)
 				}
 				return
-			case "null":
-				return
 			case "text":
 				if (Str.includes("\u0000")(value.value)) {
 					this.report("literal", "a text literal contains NUL")
@@ -784,6 +783,8 @@ class StatementAuditor {
 				})
 				return
 			case "composite":
+				this.exprs(presentItems(e.items), ctx, "items")
+				return
 			case "rowJson":
 				this.exprs(e.items, ctx, "items")
 				return
@@ -2871,6 +2872,8 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 			all(e.pairs.flat())
 			return
 		case "composite":
+			all(presentItems(e.items))
+			return
 		case "rowJson":
 			all(e.items)
 			return

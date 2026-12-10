@@ -347,7 +347,6 @@ const literalValue = (literal: LiteralValue): HostValue => {
 			return { kind: "bits", value: textOfHex(literal.hex) }
 		case "bool":
 			return { kind: "bool", value: literal.value }
-		case "null":
 		case "decimal":
 		case "float":
 		case "floatSpecial":

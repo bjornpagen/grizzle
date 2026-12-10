@@ -13,7 +13,7 @@ import type {
 	With,
 	WithClause
 } from "#compiler/sql/ast.ts"
-import { clauseFree } from "#compiler/sql/ast.ts"
+import { clauseFree, presentItems } from "#compiler/sql/ast.ts"
 import {
 	assertBlockNarrowed,
 	assertNarrowed,
@@ -272,7 +272,7 @@ const plainTarget = (e: Expr): boolean =>
 		? true
 		: e.kind === "cast" || e.kind === "collate"
 			? plainTarget(e.expr)
-			: e.kind === "composite" && e.items.every(plainTarget)
+			: e.kind === "composite" && presentItems(e.items).every(plainTarget)
 
 /**
  * What a parenthesized query is (print once's taxonomy of derivations): a `read`, no derivation, of one relation as it

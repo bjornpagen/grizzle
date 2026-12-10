@@ -14,7 +14,6 @@ import type {
 } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type {
-	QualifiedFunctionRef,
 	AccessTag,
 	Among,
 	ArrayCheck,
@@ -24,6 +23,7 @@ import type {
 	Call,
 	Collation,
 	ColumnDefinition,
+	CompositeItem,
 	CountStar,
 	CreateFunction,
 	Cte,
@@ -46,6 +46,7 @@ import type {
 	RowCount,
 	WithClause,
 	PlStatement,
+	QualifiedFunctionRef,
 	RowOperator,
 	RowsProof,
 	Select,
@@ -489,7 +490,7 @@ export const imageDiffers = (pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>
 export const rowJson = (items: NonEmptyReadonlyArray<Expr>): Expr => ({ kind: "rowJson", items })
 
 /** A row of `items` cast to the composite type `type`, `(a, b)::type`: one value of the type. */
-export const composite = (items: NonEmptyReadonlyArray<Expr>, type: TypeRef): Expr => ({
+export const composite = (items: NonEmptyReadonlyArray<CompositeItem>, type: TypeRef): Expr => ({
 	kind: "composite",
 	items,
 	type

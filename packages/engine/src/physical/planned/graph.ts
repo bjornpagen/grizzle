@@ -249,7 +249,6 @@ const canonicalLiteral = (value: LiteralValue): LiteralValue => {
 		case "bool":
 		case "float":
 		case "floatSpecial":
-		case "null":
 			return value
 	}
 }

@@ -37,7 +37,7 @@ import {
 	type WindowSpec,
 	ctesOfWith
 } from "#compiler/sql/ast.ts"
-import { isSetQuery, functionColumnNames } from "#compiler/sql/ast.ts"
+import { functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
 	and,
 	asc,
@@ -610,6 +610,7 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 		case "imageDiffers":
 			return any(e.pairs.flat())
 		case "composite":
+			return any(presentItems(e.items))
 		case "rowJson":
 			return any(e.items)
 		case "case":

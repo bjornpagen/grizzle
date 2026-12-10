@@ -25,7 +25,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import {
-	clauseFree,
 	type AlterDomainAction,
 	type AlterRoleAction,
 	type AlterTableAction,
@@ -34,11 +33,13 @@ import {
 	type CarriedColumn,
 	catalogSpelling,
 	type CatalogTypeName,
+	clauseFree,
 	type ClockInstant,
 	closedSearchPath,
 	type ColumnDef,
 	type ColumnDefinition,
 	type CommentTarget,
+	type CompositeItem,
 	type ContextSource,
 	type CreateConstant,
 	type CreateDeclaredFunction,
@@ -52,13 +53,11 @@ import {
 	type DomainConstraint,
 	type DrivenColumn,
 	type Expr,
-	type ForeignKeyColumn,
 	type Fence,
+	type ForeignKeyColumn,
 	type FrameBound,
 	type FromItem,
 	type FromSource,
-	levelConditions,
-	readConditions,
 	type FunctionCall,
 	type FunctionName,
 	type FunctionParam,
@@ -67,10 +66,12 @@ import {
 	type GrantObjects,
 	type HandOverFunction,
 	type IndexKey,
-	judgeLogColumns,
 	type Insert,
 	type JoinStep,
+	judgeLogColumns,
 	type KeyColumn,
+	levelConditions,
+	liveSecretColumn,
 	type Merge,
 	type MergeWhen,
 	type ObjectName,
@@ -88,8 +89,9 @@ import {
 	type ProbeColumn,
 	type PublishedTable,
 	type QualifiedFunctionRef,
-	selectColumns,
+	readConditions,
 	type RoleSetting,
+	selectColumns,
 	type SelectCore,
 	type SqlStatement,
 	type StartupSetting,
@@ -99,13 +101,12 @@ import {
 	tableConstraints,
 	type Target,
 	type TransactionSnapshot,
-	type TriggerTwin,
 	type TriggerEvent,
+	type TriggerTwin,
 	type Update,
 	type Using,
 	type WindowSpec,
-	type With,
-	liveSecretColumn
+	type With
 } from "#compiler/sql/ast.ts"
 import {
 	amongCondition,
@@ -766,8 +767,6 @@ export const spellingOf = (value: LiteralValue): LiteralSpelling => {
 			return { kind: "quoted", text: value.value }
 		case "bits":
 			return { kind: "bare", text: hexConstant(value.hex) }
-		case "null":
-			return { kind: "bare", text: "NULL" }
 	}
 }
 
@@ -882,6 +881,14 @@ const printWindow = (spec: WindowSpec): string => {
 /** A row of `items`: `ROW(x)` of one item, which parentheses alone would read as `x`, and `(a, b)` of more. */
 const printRow = (items: NonEmptyReadonlyArray<Expr>): string => {
 	const text = items.map((item) => exprText(item)).join(", ")
+	return items.length === 1 ? `ROW(${text})` : `(${text})`
+}
+
+/** A composite's items as a row (printRow), an absent attribute NULL of its type (sql/ast.ts AbsentAttribute). */
+const compositeRow = (items: NonEmptyReadonlyArray<CompositeItem>): string => {
+	const text = items
+		.map((item) => (item.kind === "absent" ? `NULL::${printType(item.type)}` : exprText(item)))
+		.join(", ")
 	return items.length === 1 ? `ROW(${text})` : `(${text})`
 }
 
@@ -1023,7 +1030,7 @@ const expr = (e: Expr): Printed => {
 			return printedOf(`${left} ${e.op} ${right}`, "compare")
 		}
 		case "composite":
-			return printedOf(`${printRow(e.items)}::${printType(e.type)}`, "cast")
+			return printedOf(`${compositeRow(e.items)}::${printType(e.type)}`, "cast")
 		case "imageDiffers":
 			return printedOf(`${inCatalog("record_image_ne")}(${printRows(e.pairs).join(", ")})`, "atom")
 		case "rowJson":

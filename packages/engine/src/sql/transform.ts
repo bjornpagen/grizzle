@@ -7,12 +7,12 @@ import {
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
-	ProbedKey,
+	AbsentAttribute,
 	AlterDomain,
-	Among,
 	AlterDomainAction,
 	AlterTable,
 	AlterTableAction,
+	Among,
 	ArrayCheck,
 	ArrayColumn,
 	Assignment,
@@ -28,8 +28,8 @@ import type {
 	CreateDomain,
 	CreateExtension,
 	CreateFunction,
-	CreateJudgeRows,
 	CreateIndex,
+	CreateJudgeRows,
 	Cte,
 	CteBody,
 	Ddl,
@@ -48,9 +48,8 @@ import type {
 	InlineConstraint,
 	Insert,
 	JoinChain,
-	LevelAccess,
-	SeekBinding,
 	JoinStep,
+	LevelAccess,
 	Merge,
 	MergeWhen,
 	ObjectName,
@@ -63,9 +62,11 @@ import type {
 	PlStatement,
 	ProbeBy,
 	ProbeColumn,
+	ProbedKey,
 	QualifiedFunctionRef,
 	RaiseOption,
 	RenameObject,
+	SeekBinding,
 	Select,
 	SelectCore,
 	SetArm,
@@ -90,7 +91,8 @@ import {
 	isSetQuery,
 	isValuesTarget,
 	isVolatileCall,
-	overRowsOf
+	overRowsOf,
+	presentItems
 } from "#compiler/sql/ast.ts"
 import { arrayOf, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
@@ -279,6 +281,11 @@ export class Transform {
 	/** A stored table through the name hook. */
 	readonly table = (table: ObjectName): ObjectName => this.name(table, "relation")
 	readonly type = (type: TypeRef): TypeRef => this.#typeRef(type)
+	/** An absent attribute of a composite, its type through the type hook. */
+	#absent(item: AbsentAttribute): AbsentAttribute {
+		const type = this.type(item.type)
+		return type === item.type ? item : { ...item, type }
+	}
 	/** A function's name through the name hook and its argument types through the type hook. */
 	readonly functionName = (fn: FunctionName): FunctionName => {
 		const name = this.name({ schema: fn.schema, name: fn.name }, "function")
@@ -427,7 +434,9 @@ export class Transform {
 				return pairs === e.pairs ? e : { ...e, pairs }
 			}
 			case "composite": {
-				const items = this.nonEmptyExprs(e.items)
+				const items = mapNonEmptyKept(e.items, (item) =>
+					item.kind === "absent" ? this.#absent(item) : this.expr(item)
+				)
 				const type = this.type(e.type)
 				return items === e.items && type === e.type ? e : { ...e, items, type }
 			}
@@ -2347,7 +2356,10 @@ class Visit {
 				}
 				return
 			}
-			case "composite":
+			case "composite": {
+				this.exprs(presentItems(e.items))
+				return
+			}
 			case "rowJson": {
 				this.exprs(e.items)
 				return

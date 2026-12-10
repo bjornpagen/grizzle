@@ -512,6 +512,23 @@ export type AccessTag =
 	| { readonly kind: "nearest" }
 
 /**
+ * An attribute of a variant's composite outside the arm its tag names (ir/scalar.ts VariantType), which a value made of
+ * an arm's fields leaves absent (lower/conservative/expr/variant.ts variantRecord), printed `NULL::type`. Only a
+ * composite holds one: no term of the language, and so no literal, is NULL.
+ */
+export interface AbsentAttribute {
+	readonly kind: "absent"
+	readonly type: TypeRef
+}
+
+/** An item of a composite (Expr `composite`): a value, or an absent attribute. */
+export type CompositeItem = Expr | AbsentAttribute
+
+/** A composite's items that hold a value, in order: its absent attributes read nothing. */
+export const presentItems = (items: ReadonlyArray<CompositeItem>): ReadonlyArray<Expr> =>
+	items.filter((item): item is Expr => item.kind !== "absent")
+
+/**
  * An expression. A `clock` is a reading of the database's clock, as `of` says (ClockOf): the instant `instant`
  * (ClockInstant), the call's transaction's or that instant moved, counted in `unit` since the Unix epoch and floored,
  * cast to `type` as a placeholder of a parameter would be. It fills no slot of its own: the server reads it, never the
@@ -594,10 +611,11 @@ export type Expr =
 	| {
 			/**
 			 * A row of `items` cast to the composite type `type`, printed `(a, b)::type`: one value of the type, which
-			 * compares by its record operators (record_eq, nulls equal), never place by place as a row does.
+			 * compares by its record operators (record_eq, nulls equal), never place by place as a row does. An item is
+			 * a value, or an absent attribute (CompositeItem).
 			 */
 			readonly kind: "composite"
-			readonly items: NonEmptyReadonlyArray<Expr>
+			readonly items: NonEmptyReadonlyArray<CompositeItem>
 			readonly type: TypeRef
 	  }
 	| {

@@ -217,7 +217,10 @@ class CoreBinder {
 				})
 				return pairs.every((p, i) => p === e.pairs[i]) ? e : { ...e, pairs }
 			}
-			case "composite":
+			case "composite": {
+				const items = mapNonEmpty(e.items, (item) => (item.kind === "absent" ? item : at(item)))
+				return items.every((a, i) => a === e.items[i]) ? e : { ...e, items }
+			}
 			case "rowJson": {
 				const items = mapNonEmpty(e.items, at)
 				return items.every((a, i) => a === e.items[i]) ? e : { ...e, items }

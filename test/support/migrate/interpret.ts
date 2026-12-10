@@ -30,6 +30,7 @@ import {
 	type Update,
 	type WithClause
 } from "#compiler/sql/ast.ts"
+import { presentItems } from "#compiler/sql/ast.ts"
 import { and, domainPredicate, namedType, nestedConjuncts, types } from "#compiler/sql/build.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import {
@@ -888,7 +889,6 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 				case "decimal":
 				case "float":
 				case "floatSpecial":
-				case "null":
 					return unevaluable(`a ${e.value.kind} literal`)
 			}
 		case "cast":
@@ -1156,6 +1156,7 @@ const callsAggregate = (e: Expr): boolean => {
 		case "imageDiffers":
 			return Arr.some(e.pairs, (pair) => Arr.some(pair, callsAggregate))
 		case "composite":
+			return Arr.some(presentItems(e.items), callsAggregate)
 		case "rowJson":
 			return Arr.some(e.items, callsAggregate)
 		case "nullif":

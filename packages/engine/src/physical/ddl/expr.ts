@@ -68,12 +68,6 @@ export const persistentText = (
 			return v.value
 		case "bits":
 			return bitInputText(v.hex)
-		case "null":
-			return refuse(
-				"MalformedDescription",
-				SourceLoc("persistent literal", []),
-				"a literal of a value: an array literal's element is never NULL"
-			)
 	}
 }
 

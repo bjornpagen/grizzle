@@ -736,7 +736,6 @@ const isNumber = (e: Expr, digit: "0" | "1"): boolean => {
 		case "floatSpecial":
 		case "text":
 		case "bits":
-		case "null":
 			return false
 	}
 }
@@ -5618,8 +5617,6 @@ const literalFolded = (value: LiteralValue, type: TypeRef): Fold => {
 		return unfoldable
 	}
 	switch (value.kind) {
-		case "null":
-			return null
 		case "bool":
 			return type.name === "boolean" ? value.value : unfoldable
 		case "int":

@@ -14,6 +14,7 @@ import {
 	ctesOfWith,
 	type With
 } from "#compiler/sql/ast.ts"
+import { presentItems } from "#compiler/sql/ast.ts"
 import { negativeZero, noNegativeZero } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
@@ -113,6 +114,7 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 		case "imageDiffers":
 			return any(e.pairs.flat())
 		case "composite":
+			return any(presentItems(e.items))
 		case "rowJson":
 			return any(e.items)
 		case "case":

@@ -37,10 +37,11 @@ import type { InputField } from "#compiler/core/certificate.ts"
 import type { LiteralValue } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
-	clauseFree,
 	type Among,
 	type Assignment,
+	clauseFree,
 	type CteBody,
+	cteColumns,
 	type Delete,
 	type Expr,
 	type FromItem,
@@ -55,10 +56,10 @@ import {
 	type OperandSelect,
 	type OrderItem,
 	overRowsOf,
+	presentItems,
 	type ProbeColumn,
 	type QualifiedFunctionRef,
 	returnsSet,
-	cteColumns,
 	selectColumns,
 	type SelectCore,
 	type SetOperand,
@@ -827,6 +828,7 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 		case "imageDiffers":
 			return e.pairs.flat()
 		case "composite":
+			return presentItems(e.items)
 		case "rowJson":
 			return e.items
 		case "case":
