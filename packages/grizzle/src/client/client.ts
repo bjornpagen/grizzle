@@ -33,9 +33,9 @@ import {
 } from "#compiler/plan/client.ts"
 import type {
 	AnyLogin,
-	AnyRole,
+	AnyLoginRole,
 	LoginReadsToken,
-	LoginRole,
+	LoginWorkloadsOf,
 	ProgramsOf
 } from "#compiler/plan/common.ts"
 
@@ -120,8 +120,7 @@ type ClientArgs<I, X> = CallArgs<
 >
 
 /** The programs a role reached through its login runs: those of its login's workloads over it (ProgramsOf). */
-type ProgramsOfRole<R> =
-	R extends LoginRole<infer Role extends AnyRole, infer Ws> ? ProgramsOf<Role, Ws> : never
+type ProgramsOfRole<R> = R extends AnyLoginRole ? ProgramsOf<R["role"], LoginWorkloadsOf<R>> : never
 
 /** A role's programs by name, each a ProgramClient; a role whose login's workloads serve it none holds none. */
 export type RoleClient<P, E> = { readonly [K in keyof P]: ProgramClient<P[K], E> }

@@ -14,6 +14,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
+import { unstated } from "#test/support/change-login.ts"
 
 /** A document's places, in the unit of the document's shelf. */
 const Doc = relation("Doc", { shelf: int4, doc: int4, at: natural }, ["shelf", "doc", "at"])
@@ -89,12 +90,11 @@ export const loginOf = (via: Via) => {
 	return login(Shelved, "shelves", [counter, shelver], {
 		workload: [
 			workload(counter, {
-				count: ChangeSet.empty(counter).insert(
-					Seen,
-					via === "Counted" ? countedTally() : docTally()
+				count: unstated(
+					ChangeSet.empty(counter).insert(Seen, via === "Counted" ? countedTally() : docTally())
 				)
 			}),
-			workload(shelver, { shelve: ChangeSet.empty(shelver).insert(Doc, []) })
+			workload(shelver, { shelve: unstated(ChangeSet.empty(shelver).insert(Doc, [])) })
 		]
 	})
 }

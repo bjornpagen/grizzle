@@ -1,4 +1,4 @@
-import type { Built } from "#compiler/core/phantom.ts"
+import type { Made } from "#compiler/core/phantom.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { SchemaInfo } from "#compiler/query/build/scope.ts"
 import { relationHeading, sourceInfo, sourceValue } from "#compiler/query/build/state.ts"
@@ -11,9 +11,9 @@ import type { BuiltOver } from "#compiler/write/changeset/levels.ts"
 
 /** The Delta as a JavaScript caller's read-back callback sees it: each side a source of any relation it names. */
 export interface DeltaValue {
-	readonly added: (relation: unknown) => Built
-	readonly removed: (relation: unknown) => Built
-	readonly met: (relation: unknown) => Built
+	readonly added: (relation: unknown) => Made
+	readonly removed: (relation: unknown) => Made
+	readonly met: (relation: unknown) => Made
 }
 
 /** The relation a member names, by its name: an ordinary relation of the schema or the fragment, or of a ChangeSet over a role a whole
@@ -93,7 +93,7 @@ const deltaSource = <C extends Carriers>(
 	side: DeltaSide,
 	relation: unknown,
 	carriers: C
-): Built & Headed<C> => {
+): Made & Headed<C> => {
 	const label = `delta.${side}`
 	const name = memberRelation(relation, over, label)
 	const heading =

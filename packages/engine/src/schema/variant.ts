@@ -26,7 +26,7 @@ import { type CompileError, malformedDescription, ruleRefused } from "#compiler/
 import { hostRead } from "#compiler/core/host.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
 import { deepFreeze, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	decodeDesc,
@@ -310,7 +310,7 @@ const variantLoc = (name: unknown): SourceLoc =>
 const variantCases = (
 	parts: VariantParts,
 	tagColumn: Column<string>
-): ((value: unknown, handlers: unknown) => Built) => {
+): ((value: unknown, handlers: unknown) => Made) => {
 	return (value, handlers) => {
 		const loc = childLoc(parts.loc, "cases")
 		const read = orThrow(
@@ -435,7 +435,7 @@ const variantSpellings = (
  * The source of the fields of one arm of a variant's value, the query builders' (query/build/call.ts armRows), which
  * the public barrel passes variantField (public/fields.ts variant): the schema loads none of the query builders.
  */
-type ArmRows = (variant: FieldDesc, arm: VariantArmParts, value: unknown, label: string) => Built
+type ArmRows = (variant: FieldDesc, arm: VariantArmParts, value: unknown, label: string) => Made
 
 /**
  * variant(name, roster, arms[, checks]) as its public constructor states it (public/fields.ts variant): the descriptor

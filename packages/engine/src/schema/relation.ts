@@ -17,7 +17,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
+import { builtMark, fieldMark, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	isDrawnType,
@@ -641,6 +641,7 @@ export const generatedField = <F extends FieldBase, O = unknown>(
 		"generated type"
 	)
 	const value: GeneratedField<F, O> = Object.freeze({
+		...unstatedMark,
 		writing: "generated",
 		type,
 		column: type.column,
@@ -798,6 +799,7 @@ export const namedRelationBuilder = <
 	return ownValue({
 		kind: "relation",
 		value: {
+			...unstatedMark,
 			kind: "relation",
 			name,
 			fields: copied,
@@ -851,6 +853,7 @@ export const namedGeneratedRelation = <
 	return ownValue({
 		kind: "relation",
 		value: {
+			...unstatedMark,
 			kind: "relation",
 			name,
 			fields: copied,
@@ -987,6 +990,7 @@ export const namedClosedBuilder = <
 	const roster = frozenTuple<Handles>(handles)
 	const id: ClosedId<Handles[number], Name, Order> = Object.freeze({
 		id: Object.freeze({
+			...unstatedMark,
 			column: codeColumn<Handles[number]>(declared, handles),
 			sql: carrierSql.code
 		})
@@ -996,6 +1000,7 @@ export const namedClosedBuilder = <
 	const value: Roster<Name, readonly [...Handles], Order> = ownValue({
 		kind: "closed",
 		value: {
+			...unstatedMark,
 			kind: "closed",
 			name,
 			order,
@@ -1235,6 +1240,7 @@ export const closedRelation = <
 	return ownValue({
 		kind: "closedRelation",
 		value: {
+			...unstatedMark,
 			kind: "closedRelation",
 			name,
 			fields: copied,

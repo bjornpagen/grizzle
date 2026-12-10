@@ -46,16 +46,16 @@ export const genericBase = boxAgreement(finite(word(genericBaseBox)), {
 		},
 		{
 			file: "packages/engine/src/types/schema/schema.ts",
-			original: "\t: Level & { readonly [refused]?: Refusal<Why & Refused> }",
-			replacement: "\t: Level",
+			original: "type RefusalOf<Why> = [Why] extends [never] ? false : Refusal<Why & Refused>",
+			replacement: "type RefusalOf<Why> = false",
 			why: "A refused instantiation states no refusal, so it is taken as a schema like any level; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/schema.ts",
 			original:
-				"\t/** No schema is refused: a level its instantiation refuses states its refusal here (Extended), which no schema admits. */\n\treadonly [refused]?: undefined",
+				"\t/** No schema is refused: a level its instantiation refuses states its refusal here (Extended), which no schema admits. */\n\treadonly [refused]: false",
 			replacement:
-				"\t/** No schema is refused: a level its instantiation refuses states its refusal here (Extended), which no schema admits. */\n\treadonly [refused]?: unknown",
+				"\t/** No schema is refused: a level its instantiation refuses states its refusal here (Extended), which no schema admits. */\n\treadonly [refused]: unknown",
 			why: "Every schema admits a refusal, so a refused instantiation is taken as a schema; the program fails."
 		},
 		{

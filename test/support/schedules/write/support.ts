@@ -34,6 +34,7 @@ import type { DeltaSource } from "#compiler/types/changeset/changeset.ts"
 import type { ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unstated } from "#test/support/change-login.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { type Names, namesOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -361,7 +362,7 @@ export const servedChanges = (
 					...built,
 					workload: [
 						defined(
-							parseWorkload(workload(o.rig.worlds[role], programs)),
+							parseWorkload(workload(o.rig.worlds[role], Rec.map(programs, unstated))),
 							"the role's workload, built by workload(...)"
 						)
 					]

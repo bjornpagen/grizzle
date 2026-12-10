@@ -20,13 +20,13 @@ export const scaling = growthGate(queryDimensions, {
 	kills: [
 		{
 			file: "packages/engine/src/live/program.ts",
-			original: "\t? BundleParams<NonNullable<P[typeof phantom & keyof P]>>",
+			original: "\t? BundleParams<P[typeof phantom & keyof P]>",
 			replacement: "\t? BundleParams<Exclude<P[typeof phantom & keyof P], undefined>>",
 			why: "A bundle's parameters are read through an Exclude over its phantom's union: a second difference of 1,600."
 		},
 		{
 			file: "packages/engine/src/live/program.ts",
-			original: "\t\t\t? Exclude<P[DeliversKey & keyof P], undefined>\n\t\t\t: unknown",
+			original: "\t\t\t? P[DeliversKey & keyof P]\n\t\t\t: unknown",
 			replacement:
 				"\t\t\t? [P] extends [Delivering<infer A>]\n\t\t\t\t? A\n\t\t\t\t: unknown\n\t\t\t: unknown",
 			why: "A by-key program's records are inferred by matching the program whole against Delivering rather than read off its phantom member: a second difference of 3,200."

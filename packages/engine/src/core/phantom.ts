@@ -2,16 +2,18 @@
  * The keys every phantom of the type vocabulary rides under.
  *
  * A phantom is a type no runtime value holds: a field descriptor's host type, a term's host type, parameters and
- * origin, a query's heading and evidence. It is an optional member under the declared symbol `phantom`, so the
+ * origin, a query's heading and evidence. It is a required member under the declared symbol `phantom`, so the
  * member's type keeps the variance. `declare const` is erased: no runtime value has that key, and its export is
- * type-only (`import type { phantom }`), for an interface that refines an inherited bundle. `| undefined` keeps an
- * absent member from being an exactOptionalPropertyTypes mismatch.
+ * type-only (`import type { phantom }`), for an interface that refines an inherited bundle.
  *
- * An optional member alone would let any plain object with a type's real members claim the type, phantoms included:
- * `{ expr }` would be a `Term<Cents>`, `{}` a `Source<{ secret: string }>`. So every phantom carrier also holds the
- * required brand `built`, a real symbol that only grizzle's builders set (`[built]: true`, through `builtMark`). No
- * barrel exports the symbol, so a plain object never has a phantom type. The brand is a plain own data property, so a
- * branded value stays a frozen record of its real members.
+ * No runtime value holds the member, so no value is made with it: a builder makes its value by spreading `builtMark`,
+ * whose type is Made, the brand with every phantom key's member at `never`. `never` is a subtype of every bundle, so a
+ * value a builder made stands wherever its builder's signature puts it, under the phantom that signature states, and
+ * the member, read, is unreachable, as no code reads a declared symbol. Every phantom carrier also holds the required
+ * brand `built`, a real symbol that only grizzle's builders set (`[built]: true`, through `builtMark`). No barrel
+ * exports the symbol or builtMark, so a plain object never has a phantom type: `{ expr }` is no `Term<Cents>`, `{}` no
+ * `Source<{ secret: string }>`. The brand is a plain own data property, so a branded value stays a frozen record of its
+ * real members.
  *
  * The brand alone does not make the phantom the builder's: an object spread copies a branded value's members and its
  * brand, and TypeScript gives the copy the source's type, phantom included, whatever members the spread replaces. So no
@@ -35,15 +37,15 @@ export declare const domain: unique symbol
 
 /** What a heading carrier states: its domain, the host type a term bound at it or a variable minted over it has. */
 export interface Domained<out D> {
-	readonly [domain]?: D | undefined
+	readonly [domain]: D
 }
 
 /** The key the facts a carrier's values are proved to have ride under: a phantom, as `domain` is. */
-declare const proved: unique symbol
+export declare const proved: unique symbol
 
 /** What a carrier or a term states beside its domain: the facts its values are proved to have. */
 export interface Proving<out F> {
-	readonly [proved]?: F | undefined
+	readonly [proved]: F
 }
 
 /** The key a carrier's language rides under: a phantom, as `domain` is. */
@@ -58,7 +60,7 @@ declare const generation: unique symbol
  * determined by the fields its generation reads (ir/keys.ts GeneratedRead, types/evidence/evidence.ts GenerationsOf).
  */
 export interface Generating<out O> {
-	readonly [generation]?: O | undefined
+	readonly [generation]: O
 }
 
 /**
@@ -67,7 +69,7 @@ export interface Generating<out O> {
  * host type of every other type. A constant's values are one member of it.
  */
 export interface Languaged<out L> {
-	readonly [language]?: L | undefined
+	readonly [language]: L
 }
 
 /** The key the name law(...) declares for a declaration's laws rides under: a phantom, as `domain` is. */
@@ -79,7 +81,7 @@ export declare const lawNamed: unique symbol
  * entry at run time (schema/law-entries.ts).
  */
 export interface LawNamed<out N extends string> {
-	readonly [lawNamed]?: N | undefined
+	readonly [lawNamed]: N
 }
 
 /** The key a JavaScript value's stated domain in a head rides under (types/core/phantom.ts Retyped). */
@@ -91,6 +93,23 @@ export declare const constants: unique symbol
 /** The key a delta source's relation rides under (types/changeset DeltaSource): a phantom, as `domain` is. */
 export declare const delta: unique symbol
 
+/** The key a constant's JavaScript value rides under (types/compute/scalar.ts Literal): a phantom, as `domain` is. */
+export declare const literalValue: unique symbol
+
+/** The key whether a rule may read a derived relation rides under (types/derived RuleRead): a phantom. */
+export declare const ruleRead: unique symbol
+
+/** The key the kind of a descriptor no signature takes rides under (types/fields/field.ts Unsigned): a phantom. */
+export declare const unsigned: unique symbol
+
+/**
+ * The keys a level's bound and its refusal ride under (types/schema/schema.ts): the least level a base parameter's or a
+ * role parameter's bound states (SchemaOver, world.ts RoleOver), never for a built level, and the refusal of a level
+ * its instantiation refuses (Extended), false for every other.
+ */
+export declare const least: unique symbol
+export declare const refused: unique symbol
+
 /** The key the records a program delivers ride under: a phantom, as `domain` is. */
 declare const delivers: unique symbol
 
@@ -100,7 +119,7 @@ declare const delivers: unique symbol
  * form's own type sets it where the form is built, and a workload handle reads its records here alone.
  */
 export interface Delivering<out A> {
-	readonly [delivers]?: A | undefined
+	readonly [delivers]: A
 }
 
 export const built: unique symbol = Symbol("grizzle.built")
@@ -110,8 +129,60 @@ export interface Built {
 	readonly [built]: true
 }
 
-/** The brand, for a builder to spread into the value it makes. */
-export const builtMark: Built = Object.freeze({ [built]: true } as const)
+/**
+ * What a value states of every phantom as its builder makes it: nothing, a `never` member under each phantom key,
+ * which stands under every phantom any signature states (the declared keys above). A value a builder made is
+ * assignable to the public type its signature returns, and the member, never set, is never read.
+ */
+export interface Unstated {
+	readonly [phantom]: never
+	readonly [domain]: never
+	readonly [proved]: never
+	readonly [generation]: never
+	readonly [language]: never
+	readonly [lawNamed]: never
+	readonly [delivers]: never
+	readonly [delta]: never
+	readonly [constants]: never
+	readonly [literalValue]: never
+	readonly [ruleRead]: never
+	readonly [unsigned]: never
+	readonly [least]: never
+	readonly [refused]: never
+}
+
+/** A branded value as its builder makes it: the brand, and no phantom stated (Unstated). */
+export interface Made extends Built, Unstated {}
+
+/**
+ * The claim that a value holds the members Unstated declares, unchecked: they are declared and never set, the one
+ * place a runtime value is given members no runtime value holds. (core/brand.ts nominal is the same claim; this module
+ * stays below it, as every module imports this one.)
+ */
+const stated: <V extends object>(value: V) => asserts value is V & Unstated = () => undefined
+
+/**
+ * The empty mark, for a builder to spread into a value of a phantom type that carries no brand (a carrier, a
+ * relation's handle): nothing at run time, and the value Unstated.
+ */
+export const unstatedMark: Unstated = (() => {
+	const mark = Object.freeze({})
+	stated(mark)
+	return mark
+})()
+
+/**
+ * The empty mark law(...)'s copy of a declaration spreads (schema/law-entries.ts lawBuilder): the copy states no name
+ * of its own, `never`, under the name its signature states (LawNamed).
+ */
+export const lawNamedMark: LawNamed<never> = unstatedMark
+
+/** The brand, for a builder to spread into the value it makes: typed Made. */
+export const builtMark: Made = (() => {
+	const mark: Built = Object.freeze({ [built]: true } as const)
+	stated(mark)
+	return mark
+})()
 
 /** Whether a value carries the brand: a value a builder made, which no parameter's value is. */
 export const isBuilt = (value: unknown): value is Built =>
@@ -132,5 +203,5 @@ export interface FieldMarked {
 export const fieldMark: FieldMarked = Object.freeze({ [field]: true } as const)
 
 export interface Phantom<out Bundle> extends Built {
-	readonly [phantom]?: Bundle | undefined
+	readonly [phantom]: Bundle
 }

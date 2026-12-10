@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { codeColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
 import {
 	bareDesc,
@@ -44,7 +44,7 @@ import {
 	builderRefusal
 } from "#compiler/schema/protocol.ts"
 
-export interface RowTerm extends Built {
+export interface RowTerm extends Made {
 	readonly expr: OpenExpr
 }
 

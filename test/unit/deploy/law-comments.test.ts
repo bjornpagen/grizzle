@@ -23,7 +23,7 @@ import { Logic } from "#compiler/public/compute.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import { closed, contained, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import type { Comment, SqlStatement } from "#compiler/sql/ast.ts"
-import type { PredicateBase, PredicateLike } from "#compiler/types/core/phantom.ts"
+import type { PredicateLike } from "#compiler/types/core/phantom.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -120,8 +120,8 @@ const built = <N, B>(
 	n: N,
 	flag: B,
 	via: {
-		readonly compare: (op: CompareOp, n: N, value: number) => PredicateBase
-		readonly between: (n: N, low: number, high: number) => PredicateBase
+		readonly compare: (op: CompareOp, n: N, value: number) => PredicateLike
+		readonly between: (n: N, low: number, high: number) => PredicateLike
 		readonly flag: (flag: B, is: boolean) => PredicateLike
 	}
 ): PredicateLike => {

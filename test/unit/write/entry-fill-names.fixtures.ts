@@ -23,7 +23,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
-import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
+import { changeLogin, compiledMembers, unstated } from "#test/support/change-login.ts"
 
 /** The name of the session's field the entry fixes T's doc to: a plain one, or one an object's prototype holds. */
 export type ContextFieldName = "doc" | "constructor"
@@ -69,7 +69,9 @@ export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyA
 	const target = defined(writer.relations["Ts"], "the writer's Ts")
 	const change = changeSetOver.empty(writer).insert(target, [])
 	const members = compiledMembers(
-		changeLogin(login(base, "app", [writer], { workload: [workload(writer, { change })] }))
+		changeLogin(
+			login(base, "app", [writer], { workload: [workload(writer, { change: unstated(change) })] })
+		)
 	)
 	return Arr.flatMap(members, (m) =>
 		Arr.map(m.entry.compiled.artifact.statements, (s) => printStatement(s.ast))

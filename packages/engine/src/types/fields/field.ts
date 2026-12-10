@@ -11,7 +11,9 @@ import type {
 	Generating,
 	Languaged,
 	language,
-	Proving
+	Proving,
+	proved,
+	unsigned
 } from "#compiler/core/phantom.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
 import type { UnsignedKind } from "#compiler/ir/desc.ts"
@@ -60,7 +62,8 @@ import type { RowScalars, Shows } from "#compiler/types/schema/statements.ts"
  * and language it states, which are any for a descriptor of unknown type: a variable minted over one is of unknown
  * type, never of none.
  */
-export interface FieldBase extends Built, FieldMarked, Domained<unknown>, Languaged<unknown> {
+export interface FieldBase
+	extends Built, FieldMarked, Domained<unknown>, Proving<Facts>, Languaged<unknown> {
 	readonly sql: SqlTag
 	readonly column: Column<unknown>
 }
@@ -86,8 +89,6 @@ export interface FieldBase extends Built, FieldMarked, Domained<unknown>, Langua
 /** A calendar date host value, the date field's: its ISO 8601 text (ir/date.ts). */
 export type { CalendarDate } from "#compiler/ir/date.ts"
 
-declare const unsigned: unique symbol
-
 /**
  * The phantom of a descriptor no declared function's signature takes: the kind of value it is, one of the roster
  * ownership refuses in a signature (ir/desc.ts unsignedKinds), so the types refuse it where the signature is written
@@ -95,15 +96,11 @@ declare const unsigned: unique symbol
  * pattern's text from text, a computed numeric's bound from numeric.
  */
 export interface Unsigned<out K extends UnsignedKind> {
-	readonly [unsigned]?: K | undefined
+	readonly [unsigned]: K
 }
 
 /** The roster entry of a descriptor no signature takes (Unsigned), or never for one a signature takes. */
-export type UnsignedOf<F> = F extends {
-	readonly [unsigned]?: infer K extends UnsignedKind | undefined
-}
-	? Exclude<K, undefined>
-	: never
+export type UnsignedOf<F> = F extends Unsigned<infer K> ? K : never
 
 /** money: PostgreSQL's money, its host value a Money, whose text is the session's locale's (scalar/pg.ts). */
 export type MoneyField = Field<Money, "money"> & Unsigned<"money">
@@ -184,10 +181,10 @@ export interface Field<
 	out D = Host,
 	out F extends Facts = Facts,
 	out L = Host
->
-	extends FieldBase, Proving<F> {
-	readonly [domain]?: D | undefined
-	readonly [language]?: L | undefined
+> extends FieldBase {
+	readonly [domain]: D
+	readonly [proved]: F
+	readonly [language]: L
 	readonly sql: Sql
 	readonly column: Column<Host>
 }

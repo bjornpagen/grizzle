@@ -17,6 +17,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
+import { unstated } from "#test/support/change-login.ts"
 
 const Name = str.and(str.bytes(64), str.regex("^[a-z_0-9]+$"))
 const Session = context.claims("Session", { sub: Name })
@@ -120,5 +121,7 @@ export const loginOf = (c: ClaimedCase) => {
 		.empty(writer)
 		.insert(c.owner === "whole" ? writer.relations.Owner : writer.relations.MyOwner, [])
 		.insert(writer.relations.Member, [])
-	return login(base, "claimed_app", [writer], { workload: [workload(writer, { write })] })
+	return login(base, "claimed_app", [writer], {
+		workload: [workload(writer, { write: unstated(write) })]
+	})
 }

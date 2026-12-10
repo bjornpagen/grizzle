@@ -4,7 +4,7 @@ import { hostColumn } from "#compiler/core/decoder.ts"
 import { malformedBy, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { admitDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
 import { hasProperties, isList } from "#compiler/core/record.ts"
 import { decodeDesc, type ExprDesc, type FieldDesc, nestedFields } from "#compiler/ir/desc.ts"
 import { instantName, isInstantType } from "#compiler/ir/instant.ts"
@@ -23,7 +23,7 @@ import {
 	type SqlTag
 } from "#compiler/scalar/registry.ts"
 
-interface ScalarTerm extends Built, TermCarrier {
+interface ScalarTerm extends Made, TermCarrier {
 	readonly expr: OpenExpr
 }
 

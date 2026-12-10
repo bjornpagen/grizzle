@@ -1,5 +1,5 @@
 import type { RowDecoder } from "#compiler/core/decoder.ts"
-import type { Built, Phantom, phantom } from "#compiler/core/phantom.ts"
+import type { Built, least, Phantom, phantom } from "#compiler/core/phantom.ts"
 import type { ContextFactSource, ContextFactSourceKind, WriteMode } from "#compiler/ir/desc.ts"
 import type {
 	Carriers,
@@ -40,7 +40,6 @@ import type {
 	NamedBy,
 	RelationsOf,
 	StatementsOf,
-	least,
 	UnderName
 } from "#compiler/types/schema/schema.ts"
 import type { Mutable, Statement } from "#compiler/types/schema/statements.ts"
@@ -418,6 +417,8 @@ export interface AnyRole extends Built {
 	readonly statements: ReadonlyArray<Statement>
 	readonly insert: ReadonlyArray<string>
 	readonly write: ReadonlyArray<string>
+	/** No least level, unknown, which no level is a level of: the weakest bound states none (RoleOver). */
+	readonly [least]: unknown
 }
 
 /**
@@ -430,7 +431,7 @@ export interface AnyRole extends Built {
  */
 export interface RoleOver<L extends AnySchema | AnyFragment> extends AnyRole {
 	readonly relations: WholeEntries<L["relations"]>
-	readonly [least]?: L | undefined
+	readonly [least]: L
 }
 
 /**
@@ -441,7 +442,7 @@ export interface RoleOver<L extends AnySchema | AnyFragment> extends AnyRole {
  */
 export interface LevelLeastStated<Least> {
 	readonly kind: "schema" | "fragment" | "role"
-	readonly [least]?: Least | undefined
+	readonly [least]: Least
 }
 
 /** A level's least level: the level itself where it states none, a built one; its bound's level where it is a
@@ -474,6 +475,8 @@ export interface Role<
 	readonly statements: ReadonlyArray<KeptStatements<Base, Relations>>
 	readonly insert: ReadonlyArray<Insert>
 	readonly write: ReadonlyArray<Write>
+	/** A built role states no least level (LevelLeastStated): no parameter's bound. */
+	readonly [least]: never
 }
 
 /**
@@ -694,6 +697,13 @@ export interface LoginRole<R extends AnyRole, Ws>
 	extends AnyLoginRole, Phantom<{ readonly workload: Invariant<Ws> }> {
 	readonly role: R
 }
+
+/**
+ * The workloads a role reached through its login states (LoginRole): unknown for any role reached through a login
+ * (AnyLoginRole), which states none, so its programs are none (ProgramsOf).
+ */
+export type LoginWorkloadsOf<X> =
+	X extends Phantom<{ readonly workload: Invariant<infer Ws> }> ? Ws : unknown
 
 /**
  * The programs of a login's workloads a Db of role R runs: those of every workload over R or a level of it, a full

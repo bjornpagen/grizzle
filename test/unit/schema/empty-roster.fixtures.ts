@@ -21,6 +21,7 @@ import { admitValue, type HostValue } from "#compiler/scalar/values/identity.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { unstated } from "#test/support/change-login.ts"
 import { compileTemplateOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -128,7 +129,9 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		facts: [...Graders.handles],
 		types: { code: typeOf("grader"), bits: typeOf("graders") },
 		codes: artifacts.names.codes,
-		login: login(value, "registry_app", [app], { workload: [workload(app, { grade })] })
+		login: login(value, "registry_app", [app], {
+			workload: [workload(app, { grade: unstated(grade) })]
+		})
 	}
 }
 

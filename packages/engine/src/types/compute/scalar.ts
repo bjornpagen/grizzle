@@ -1,3 +1,4 @@
+import type { literalValue } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { CastTargetsBySql } from "#compiler/scalar/compute/registry.ts"
 import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
@@ -222,11 +223,9 @@ export type WithinFacts<Lo, Hi> = Facts & { readonly finite: true } & (ValueProv
 			? { readonly nonzero: true }
 			: unknown)
 
-declare const literalValue: unique symbol
-
 /** What Type.literal's constant states beside its type: its JavaScript value's type, whose facts Proves reads. */
 export interface Literal<out V> {
-	readonly [literalValue]?: V | undefined
+	readonly [literalValue]: V
 }
 
 /** The JavaScript value type a constant states (Literal), and never for any other term. */

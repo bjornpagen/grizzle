@@ -1,5 +1,5 @@
 import type { RowDecoder } from "#compiler/core/decoder.ts"
-import type { Built, Phantom } from "#compiler/core/phantom.ts"
+import type { Built, Phantom, ruleRead } from "#compiler/core/phantom.ts"
 import type {
 	Carriers,
 	Headed,
@@ -31,15 +31,13 @@ export interface AnyDerived extends Built, Headed<Carriers> {
 	readonly fact: RowDecoder<unknown>
 }
 
-declare const ruleRead: unique symbol
-
 /**
  * Whether a rule may read a derived relation, a phantom of its definition (RuleReadOf): `true`, or the refusals of the
  * arms a rule cannot read. on, select and check take a derived relation that is RuleReadDerived, so one of another
  * definition is refused where its side is written, the refusal named at this member.
  */
 export interface RuleRead<out R> {
-	readonly [ruleRead]?: R | undefined
+	readonly [ruleRead]: R
 }
 
 /**

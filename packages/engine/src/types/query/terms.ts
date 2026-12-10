@@ -1,6 +1,14 @@
 import type { Stream } from "effect"
 import type { Column, Decoded, FieldHost } from "#compiler/core/decoder.ts"
-import type { built, Domained, Languaged, Phantom } from "#compiler/core/phantom.ts"
+import type {
+	built,
+	Domained,
+	domain,
+	Languaged,
+	language,
+	Phantom,
+	Proving
+} from "#compiler/core/phantom.ts"
 import type { AggregateName } from "#compiler/scalar/aggregate.ts"
 import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
@@ -10,6 +18,7 @@ import type {
 	Carriers,
 	ColumnFacts,
 	ConstantOrigin,
+	Facts,
 	DomainOf,
 	HasOrigin,
 	HeldAt,
@@ -64,6 +73,7 @@ export interface Aggregate<
 >
 	extends
 		Domained<D>,
+		Proving<Facts>,
 		Languaged<L>,
 		Phantom<{
 			readonly aggregate: T
@@ -91,6 +101,7 @@ export interface Producer<
 >
 	extends
 		Domained<D>,
+		Proving<Facts>,
 		Languaged<L>,
 		Phantom<{
 			readonly produces: T
@@ -595,9 +606,9 @@ export type HeadValue = Literal | Numeric | Money
 export interface HeadLiteral<L>
 	extends
 		TermBase,
-		Domained<Retyped<JavaScriptType<L>, JavaScriptSql<L>>>,
-		Languaged<JavaScriptType<L>>,
 		Phantom<{ readonly needs: ParamNeeds<unknown>; readonly origin: LiteralOrigin }> {
+	readonly [domain]: Retyped<JavaScriptType<L>, JavaScriptSql<L>>
+	readonly [language]: JavaScriptType<L>
 	readonly column: Column<L>
 	readonly sql: SqlTag
 }

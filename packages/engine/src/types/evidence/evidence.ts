@@ -254,7 +254,7 @@ type DeterminedBy<Need, Known> = Lost extends Need ? false : [Need] extends [Kno
  * states less, which is what holds whichever branch runs.
  */
 export interface Stating<in Statements> extends Built {
-	readonly [phantom]?: { readonly states: (stated: Statements) => void } | undefined
+	readonly [phantom]: { readonly states: (stated: Statements) => void }
 }
 
 /**
@@ -1748,7 +1748,7 @@ type DeltaShownOf<D, H, Keys, Rd> = [D] extends [never]
 		: DeltaRelationShownOf<NameOf<D>, Keys, OwnKeysOf<D>, Rd>
 type DeltaRelationShownOf<N, Keys, Folds, Rd> = Shown<"delta", N, Keys, Folds, Rd, never>
 /** The relation a delta source holds facts of: never where its phantom names none. */
-type DeltaOf<R> = R extends { readonly [delta]?: Invariant<infer D> | undefined } ? D : never
+type DeltaOf<R> = R extends { readonly [delta]: Invariant<infer D> } ? D : never
 
 /**
  * The keys of a source that is no relation, as a match of it reads them: its whole heading H, every field of every arm,
@@ -2172,7 +2172,7 @@ type ReadsParent<B, H, Filters> =
  * negation, which is no filter of the child's region at all.
  */
 export interface Shaped<out Sh> extends Built {
-	readonly [phantom]?: { readonly shape: Sh } | undefined
+	readonly [phantom]: { readonly shape: Sh }
 }
 export type ComparisonOp = "eq" | "ne" | "lt" | "le" | "gt" | "ge"
 export interface Comparison<out Op extends ComparisonOp, out A, out B> {

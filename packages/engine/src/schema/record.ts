@@ -15,7 +15,7 @@ import {
 } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { Built } from "#compiler/core/phantom.ts"
+import { type Built, unstatedMark } from "#compiler/core/phantom.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -300,6 +300,7 @@ const unionCarrier = (key: string, x: Carrier, y: Carrier): Carrier => {
 		)
 	}
 	return Object.freeze({
+		...unstatedMark,
 		column: unionColumn(x.column, y.column),
 		sql: x.column.kind === "constant" && y.column.kind !== "constant" ? y.sql : x.sql
 	})

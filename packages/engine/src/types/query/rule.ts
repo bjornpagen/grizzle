@@ -432,7 +432,7 @@ type PredicateContexts<Ps> = Ps extends ReadonlyArray<infer X> ? ContextsOf<X> :
  * are (query.ts ContextsOf).
  */
 interface ReadsContexts<out Cx> extends Built {
-	readonly [phantom]?: { readonly readsContexts: () => Cx } | undefined
+	readonly [phantom]: { readonly readsContexts: () => Cx }
 }
 /** The relations a list of predicates reads: the negated relations in any of them. */
 type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsOf<X> : never
@@ -441,7 +441,7 @@ type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsO
  * covariantly as a query's are (query.ts ReadRelationsOf).
  */
 interface ReadsRelations<out Rl> extends Built {
-	readonly [phantom]?: { readonly readsRelations: () => Rl } | undefined
+	readonly [phantom]: { readonly readsRelations: () => Rl }
 }
 
 type Compare<A, B> = Predicate<P<A> & P<B>, Reads<readonly [A, B]>>
@@ -600,7 +600,7 @@ interface RulePhantom<S, Params, Sole, Facts, Cx, Rl> {
 	readonly params: Params
 	readonly readsContexts: () => Cx
 	readonly readsRelations: () => Rl
-	readonly reads?: Extract<readonly [Sole, Facts], never>
+	readonly reads: Extract<readonly [Sole, Facts], never>
 }
 
 /** Rule.match: a match of a source of the rule's schema, the rule it is called on (Rule). */
@@ -1073,7 +1073,7 @@ export interface Rule<
 	Cx = never,
 	Rl = never
 > {
-	readonly [phantom]?: RulePhantom<S, Params, Sole, Facts, Cx, Rl> | undefined
+	readonly [phantom]: RulePhantom<S, Params, Sole, Facts, Cx, Rl>
 	readonly match: RuleMatch
 	readonly where: RuleWhere
 	/**

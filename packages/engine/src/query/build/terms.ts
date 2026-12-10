@@ -2,7 +2,7 @@ import { allenMaskMax } from "#compiler/core/allen.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, constantColumn, type HeadConversion } from "#compiler/core/decoder.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
 import { type CompareOp, connectiveExpr, type LiteralDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
@@ -77,7 +77,7 @@ export const headValueOf = (value: unknown): HeadDesc | undefined => headOf(valu
 
 /** An aggregate: its fold, N, as its author wrote it, and the carrier of its result. */
 interface AggregateValue<out T, out S extends SqlTag, out N extends AggregateName = AggregateName>
-	extends Built, TermCarrier<T, S> {
+	extends Made, TermCarrier<T, S> {
 	readonly aggregate: N
 }
 
@@ -87,12 +87,12 @@ interface ProducerValue<
 	out S extends SqlTag,
 	out F extends "intersection" | "difference" | "pack" | "range"
 >
-	extends Built, TermCarrier<T, S> {
+	extends Made, TermCarrier<T, S> {
 	readonly produces: F
 }
 
 /** The untyped term: a rule's comparisons record it as written, its literal operands carried by host kind for the checker to type. */
-export interface UntypedTerm extends Built {
+export interface UntypedTerm extends Made {
 	readonly expr: OpenExpr
 }
 

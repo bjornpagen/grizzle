@@ -27,6 +27,7 @@ import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { type ChangeSetValue, changeSetOver } from "#compiler/write/changeset/value.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
+import { unstated } from "#test/support/change-login.ts"
 import { type ClosedField, closedField, namedText } from "#test/support/closed/stored.ts"
 import {
 	type Generated,
@@ -115,7 +116,9 @@ const familyWriters = (base: AnySchema) => {
 	const app = role(base, "app", relations, { writes: wholeWritesOf(base), contexts: [], scope: {} })
 	return {
 		app,
-		server: login(base, "server", [app], { workload: [workload(app, stepWrites(base))] })
+		server: login(base, "server", [app], {
+			workload: [workload(app, Rec.map(stepWrites(base), unstated))]
+		})
 	}
 }
 

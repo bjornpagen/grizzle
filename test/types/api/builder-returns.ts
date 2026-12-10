@@ -17,7 +17,9 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * statements by a conditional, none at `Statement` and any at any (schema, schema.extend and fragment bound their
  * statements by `Statement & LawNamed<string>`), and whether a rule reads a derived relation, read off its
  * definition's arms by a conditional, none refused at `DefinitionQuery`, which states no arms, and every arm's refusal
- * at any (derived reads arms typed any as the bound's, none refused, types/derived ArmsRefusals). Each builder is a
+ * at any (derived reads arms typed any as the bound's, none refused, types/derived ArmsRefusals), and the refusal a
+ * level states under `refused`, none at schema.extend's bounds and a derived definition's at relations typed any
+ * (schema.extend reads relations typed any as none derived, types/schema DerivedListed). Each builder is a
  * cell; the oracle: its ReturnType is no `any`.
  */
 const builders = [

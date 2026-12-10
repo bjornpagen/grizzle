@@ -1875,7 +1875,7 @@ export interface Delta<S> {
  */
 export interface DeltaSource<R extends Headed<Carriers>>
 	extends Source<Fact<R>>, Headed<R["heading"]> {
-	readonly [delta]?: Invariant<R> | undefined
+	readonly [delta]: Invariant<R>
 }
 
 /** The writes and the read-backs of a ChangeSet: Reads is its reads decoder's records. */

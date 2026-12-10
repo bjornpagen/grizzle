@@ -1052,7 +1052,9 @@ const admitExtend = (
  * A level named `name` over its bases, `[base, ...bases]`: relations, derived relations among them, and statements;
  * the value holds its bases' relations, each base's over the next, then each relation of its own list no base declares
  * (record.ts levelRecordOver), and its bases' statements before its own, each once, its own read back whole as the
- * root's are over the record SpelledOver they are spelled over (types/schema/schema.ts Extension), and its bases.
+ * root's are over the record SpelledOver they are spelled over (types/schema/schema.ts Extension), and its bases. The
+ * value states no refusal, `never`, as a builder's value states no phantom, so it stands under the refusal its
+ * instantiation states (Extended).
  */
 const extend = <
 	Base extends AnySchema,
@@ -1069,7 +1071,7 @@ const extend = <
 	relations: Relations,
 	statements: Statements & StatementsReadBack<Statements, SpelledOver>,
 	extra: ReadonlyArray<unknown>
-): Extension<Base, More, Name, Relations, Statements, SpelledOver> => {
+): Extension<Base, More, Name, Relations, Statements, SpelledOver, never> => {
 	const admitted = admitExtend(bases, name, relations, statements, extra)
 	const below = basesStatements(bases)
 	const added: StatementsReadBack<Statements, SpelledOver> = statements

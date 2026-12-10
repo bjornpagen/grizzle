@@ -270,11 +270,13 @@ export type { AnySchema, LawNameOf, LevelsOf } from "#compiler/types/schema/sche
 export type { CandidateKey, KeyValues } from "#compiler/types/schema/statements.ts"
 export type {
 	AnyLogin,
+	AnyLoginRole,
 	AnyRole,
 	AttestedFactsOf,
 	AttestedRecord,
 	LoginReadsToken,
 	LoginRole,
+	LoginWorkloadsOf,
 	ProgramsOf,
 	ReadsAttested,
 	ReadsToken,

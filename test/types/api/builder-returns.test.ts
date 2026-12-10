@@ -53,7 +53,7 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 		{
 			file: "packages/engine/src/schema/api.ts",
 			original:
-				"\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>\n>(\n\tname: Name & LevelName<Name>,",
+				"\tconst Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>\n>(\n\tname: Name & LevelName<Name>,",
 			replacement:
 				"\tconst Statements extends ReadonlyArray<Statement>\n>(\n\tname: Name & LevelName<Name>,",
 			why: "schema's statements, their old bound: Statement, whose law names are none, where the laws at an argument typed any are any, so ReturnType<typeof schema> is any and its cell fails."
@@ -61,7 +61,7 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 		{
 			file: "packages/engine/src/schema/api.ts",
 			original:
-				"\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>,\n\tLeast extends AnySchema = never",
+				"\tconst Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>,\n\tLeast extends AnySchema = never",
 			replacement:
 				"\tconst Statements extends ReadonlyArray<Statement>,\n\tLeast extends AnySchema = never",
 			why: "schema.extend's statements, their old bound: Statement, so ReturnType<typeof schema.extend> is any and its cell fails."
@@ -69,7 +69,7 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 		{
 			file: "packages/engine/src/schema/api.ts",
 			original:
-				"\tconst Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,\n\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>",
+				"\tconst Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,\n\tconst Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>",
 			replacement:
 				"\tconst Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,\n\tconst Statements extends ReadonlyArray<Statement>",
 			why: "fragment's statements, their old bound: Statement, so ReturnType<typeof fragment> is any and its cell fails."
@@ -88,6 +88,12 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 			replacement:
 				"export const mutable = <R extends AnyRelation>(target: R, ...extra: ReadonlyArray<never>): Mutable<R> =>",
 			why: "mutable's extra argument is a rest of never, which erases R, so ReturnType<typeof mutable> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/types/schema/schema.ts",
+			original: "type DerivedListed<R> = 0 extends 1 & R ? never : Extract<R, AnyDerived>",
+			replacement: "type DerivedListed<R> = Extract<R, AnyDerived>",
+			why: "relations typed any read as a derived relation over no level of the base, as they did, where schema.extend's bound reads none: the level at its bounds states `refused` false and at arguments typed any the derived definition's refusal, so ReturnType<typeof schema.extend> is any and its cell fails."
 		}
 	]
 })

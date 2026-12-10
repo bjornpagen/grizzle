@@ -20,11 +20,15 @@ import {
 } from "#compiler/core/identity.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import {
-	type Built,
 	built,
 	builtMark,
 	type FieldMarked,
-	fieldMark
+	fieldMark,
+	type LawNamed,
+	lawNamedMark,
+	type Made,
+	type Unstated,
+	unstatedMark
 } from "#compiler/core/phantom.ts"
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -162,9 +166,10 @@ export type SqlTag = (typeof carrierSql)[Carrier]
 
 /**
  * What a runtime descriptor carries for the compiler: its SQL name and column, public, and its Description and
- * declared type (scalarTypeOf), internal.
+ * declared type (scalarTypeOf), internal. Every one is a descriptor the registry made, which states no phantom
+ * (core/phantom.ts Unstated), so it carries a heading as its own carrier.
  */
-export interface Described<out Sql extends SqlTag = SqlTag> extends Columned<unknown> {
+export interface Described<out Sql extends SqlTag = SqlTag> extends Columned<unknown>, Unstated {
 	readonly sql: Sql
 	readonly desc: FieldDesc
 	readonly scalar: DeclaredType
@@ -205,7 +210,7 @@ type DescriptorMembers = Readonly<Record<string, unknown>> & Columned<unknown>
  * (core/phantom.ts), so it has the public Field type its constructor's signature gives it.
  */
 export interface Descriptor<out Sql extends SqlTag = SqlTag>
-	extends Described<Sql>, Built, FieldMarked {}
+	extends Described<Sql>, Made, FieldMarked {}
 
 /**
  * What the registry holds of a value a builder made, the one table of them (Held), as its readers read it:
@@ -370,12 +375,17 @@ export const defineFieldWith = <T extends object, Sql extends SqlTag, M extends 
 	env: ScalarEnv
 ): T & M & Descriptor<Sql> => {
 	const frozen = deepFreeze(desc)
-	const forms = { sql, desc: frozen, scalar: orThrow(scalarTypeOf(frozen, env, loc)) }
+	const forms = {
+		...unstatedMark,
+		sql,
+		desc: frozen,
+		scalar: orThrow(scalarTypeOf(frozen, env, loc))
+	}
 	return defineDescriptor(target, forms, members(forms))
 }
 
 /** What a text descriptor is read from: its patterns and its column. */
-interface TextDescriptor extends Built, Columned<unknown> {
+interface TextDescriptor extends Made, Columned<unknown> {
 	readonly patterns: Patterns
 }
 
@@ -400,7 +410,7 @@ export const registerTextDescriptor = <T extends TextDescriptor>(
 	registry.set(value, {
 		kind: "text",
 		text,
-		described: { sql: "text", desc, scalar, column: value.column }
+		described: { ...unstatedMark, sql: "text", desc, scalar, column: value.column }
 	})
 	return value
 }
@@ -476,13 +486,13 @@ const statesLaw = (value: unknown): boolean => {
  * declares is held for, the descriptor copied left as it was. Every own property is copied as it stands onto a record:
  * no descriptor that states a law is a function. Undefined for any other value, which states no law of its own.
  */
-export const descriptorCopy = <F extends object>(value: F): F | undefined => {
+export const descriptorCopy = <F extends object>(value: F): (F & LawNamed<never>) | undefined => {
 	const held = heldOf(value)
 	if (held === undefined || !statesLaw(value)) {
 		return undefined
 	}
 	const keys = Reflect.ownKeys(value)
-	const copy = Object.assign({}, value)
+	const copy = Object.assign({}, value, lawNamedMark)
 	for (const key of keys) {
 		const property = Object.getOwnPropertyDescriptor(value, key)
 		if (property !== undefined) {

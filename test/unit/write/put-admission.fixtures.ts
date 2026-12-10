@@ -26,7 +26,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { AnyRole, EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
-import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
+import { changeLogin, compiledMembers, unstated } from "#test/support/change-login.ts"
 import { writesOf } from "#test/support/role-writes.ts"
 
 const Name = str.regex("^[a-z]{1,8}$")
@@ -254,7 +254,10 @@ const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin, keeper], {
-				workload: [workload(writer, { change }), workload(admin, { record })]
+				workload: [
+					workload(writer, { change: unstated(change) }),
+					workload(admin, { record: unstated(record) })
+				]
 			})
 		)
 	)

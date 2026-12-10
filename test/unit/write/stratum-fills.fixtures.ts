@@ -10,7 +10,7 @@ import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
-import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
+import { changeLogin, compiledMembers, unstated } from "#test/support/change-login.ts"
 
 const Name = str.regex("^[a-z]{1,8}$")
 
@@ -128,7 +128,10 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin], {
-				workload: [workload(writer, { change }), workload(admin, { admit })]
+				workload: [
+					workload(writer, { change: unstated(change) }),
+					workload(admin, { admit: unstated(admit) })
+				]
 			})
 		)
 	)

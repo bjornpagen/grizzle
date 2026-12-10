@@ -7,12 +7,12 @@ import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/typ
 import type { ShapeOf } from "#compiler/live/index.ts"
 import type {
 	AnyLogin,
-	AnyRole,
+	AnyLoginRole,
 	Built,
 	CompileError,
 	Invariant,
 	LoginReadsToken,
-	LoginRole,
+	LoginWorkloadsOf,
 	Phantom,
 	ProgramsOf,
 	Refusal,
@@ -286,12 +286,12 @@ export type ServedDecoder = NoDecoder | DecoderLogin
 
 /**
  * The roles of a served login of L by name, each reached through it with the programs its Dbs run, those of its login's
- * workloads over it or a level of it (LoginRole, ProgramsOf), and its file's clock C.
+ * workloads over it or a level of it (LoginWorkloadsOf, ProgramsOf), and its file's clock C.
  */
 export type ServedRoles<L, C extends ServedClock> = L extends { readonly roles: infer Rs }
 	? {
-			readonly [K in keyof Rs]: Rs[K] extends LoginRole<infer R extends AnyRole, infer Ws>
-				? ServedRole<R, ProgramsOf<R, Ws>, C>
+			readonly [K in keyof Rs]: Rs[K] extends AnyLoginRole
+				? ServedRole<Rs[K]["role"], ProgramsOf<Rs[K]["role"], LoginWorkloadsOf<Rs[K]>>, C>
 				: never
 		}
 	: never

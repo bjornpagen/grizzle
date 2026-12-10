@@ -7,7 +7,7 @@ import {
 	type RowDecoder
 } from "#compiler/core/decoder.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isPlainRecord } from "#compiler/core/record.ts"
 import type { FieldDesc, QueryDesc, QueryStageDesc } from "#compiler/ir/desc.ts"
 import type { BuilderScope, OpenRows, OpenSource } from "#compiler/ir/open.ts"
@@ -252,7 +252,7 @@ export const registeredSource = (value: unknown): SourceInfo | undefined =>
  */
 export const registerSource = <C extends Carriers>(
 	info: Pick<SourceInfo, "desc" | "heading" | "scope" | "label"> & { readonly carriers: C }
-): Built & Headed<C> => {
+): Made & Headed<C> => {
 	const value = Object.freeze({ ...builtMark, heading: info.carriers })
 	sources.set(value, {
 		desc: info.desc,
@@ -274,7 +274,7 @@ export const sourceValue = <C extends Carriers>(
 	sourceHeading: Heading,
 	carriers: C,
 	label: string
-): Built & Headed<C> =>
+): Made & Headed<C> =>
 	registerSource({
 		desc,
 		heading: sourceHeading,
@@ -318,7 +318,7 @@ export const callSourceValue = <C extends Carriers>(
 	carriers: C,
 	rows: ReadonlyArray<SourceInfo>,
 	label: string
-): Built & Headed<C> =>
+): Made & Headed<C> =>
 	registerSource({
 		desc,
 		heading: sourceHeading,
@@ -356,7 +356,7 @@ const callScope = (levels: ReadonlyArray<Level>, label: string): SourceScope => 
 /** A descriptor's carrier: its column and SQL type, as the registry admitted it. */
 const descriptorCarrier = (descriptor: unknown, label: string): Carrier => {
 	const field = describeFieldOrThrow(descriptor, SourceLoc(label, []))
-	return Object.freeze({ column: field.column, sql: field.sql })
+	return Object.freeze({ ...unstatedMark, column: field.column, sql: field.sql })
 }
 
 /**
@@ -374,6 +374,7 @@ const relationCarriers = (value: unknown, label: string): Carriers => {
 		case "closed":
 			return Object.freeze({
 				id: Object.freeze({
+					...unstatedMark,
 					column: codeColumn(named.roster.closed, named.roster.handles),
 					sql: "code"
 				})
@@ -560,7 +561,7 @@ export const relationParam = <C extends Carriers>(
 	carriers: C,
 	env: ScalarEnv,
 	label: string
-): Built & { readonly heading: C } => {
+): Made & { readonly heading: C } => {
 	if (hasProperties(headingArg)) {
 		const kind = relationKindOf(headingArg)
 		if (kind === "derived" || derivedDraftOf(headingArg) !== undefined) {

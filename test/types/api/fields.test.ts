@@ -23,9 +23,9 @@ export const fields = boxAgreement(finite(word(fieldsBox)), {
 		{
 			file: "packages/engine/src/types/fields/field.ts",
 			original:
-				"export interface FieldBase extends Built, FieldMarked, Domained<unknown>, Languaged<unknown> {",
+				"\textends Built, FieldMarked, Domained<unknown>, Proving<Facts>, Languaged<unknown> {",
 			replacement:
-				"export interface FieldBase extends Built, Domained<unknown>, Languaged<unknown>, Partial<FieldMarked> {",
+				"\textends Built, Domained<unknown>, Proving<Facts>, Languaged<unknown>, Partial<FieldMarked> {",
 			why: "FieldBase does not require the field registry's mark, so a term, which carries a column and an SQL type as a descriptor does, is a field; every reader admits it and the program fails at each cell's directive."
 		},
 		{

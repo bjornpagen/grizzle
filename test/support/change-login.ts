@@ -10,7 +10,9 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, String as Str } from "effect"
 import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import type { BorrowFault } from "#compiler/core/certificate.ts"
+import type { Built, Unstated } from "#compiler/core/phantom.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -164,3 +166,11 @@ export const factlessFaults = (
 			(f) => f.kind === "facts" || Str.startsWith("?")(f.relation)
 		)
 	)
+
+/**
+ * A value a builder made as a JavaScript caller passes it on, stating no phantom (core/phantom.ts Unstated): a ChangeSet
+ * changeSetOver built over a world known only at run time, which a typed workload takes as the program it is, as the
+ * runtime admits it by what it holds.
+ */
+export const unstated = <V extends Built>(value: V): V & Unstated =>
+	nominal<V, V & Unstated>()(value)

@@ -3,6 +3,7 @@
 import { array, codePoint, type Gen, int, string, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { constantColumn } from "#compiler/core/decoder.ts"
+import { unstatedMark } from "#compiler/core/phantom.ts"
 import type { Carrier } from "#compiler/types/core/phantom.ts"
 import { fieldSketchGen, type SketchedField } from "#test/support/unit/schema/field-sketch.ts"
 
@@ -140,6 +141,7 @@ export const meet = (x: CarrierKind, y: CarrierKind): boolean => {
 /** A head literal's carrier: the constant column a union's literal arm delivers. */
 export const literalCarrier = (text: string): Carrier =>
 	Object.freeze({
+		...unstatedMark,
 		column: constantColumn(text, { carrier: "text" }),
 		sql: "text"
 	})

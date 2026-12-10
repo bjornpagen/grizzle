@@ -1,3 +1,4 @@
+import type { LawNamed } from "#compiler/core/phantom.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import {
 	descriptorCopy,
@@ -62,12 +63,12 @@ const declaredAt = (
 		: undefined
 
 /** `copy`, held in `entries` with `entry`; refused where `value`, the declaration it copies, holds one already. */
-const held = <S extends object>(
+const held = <S extends object, C extends S>(
 	entries: WeakMap<object, DeclaredEntry>,
 	value: S,
-	copy: S,
+	copy: C,
 	entry: DeclaredEntry
-): S => {
+): C => {
 	if (declaredAt(entries, value) !== undefined) {
 		throw malformed("law", "a declaration no law(...) has given a catalog entry")
 	}
@@ -96,7 +97,7 @@ export const lawBuilder = <S extends object>(
 	entry: unknown,
 	declaration: S,
 	extra: ReadonlyArray<unknown>
-): S => {
+): S & LawNamed<never> => {
 	if (extra.length > 0) {
 		throw malformed("law", "law(entry, declaration): two arguments")
 	}

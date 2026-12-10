@@ -1,5 +1,5 @@
 import { domain, single } from "@bjornpagen/grizzle-text/regex/charset"
-import type { Built } from "#compiler/core/phantom.ts"
+import type { Made } from "#compiler/core/phantom.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import {
 	type FieldDesc,
@@ -321,7 +321,7 @@ const describedSource = <C extends Carriers>(
 	carriers: C,
 	label: string,
 	noun: string
-): Built & Headed<C> =>
+): Made & Headed<C> =>
 	callSourceValue(
 		desc,
 		heading(
@@ -348,7 +348,7 @@ const tokenCarriers = Object.freeze({
  * split at its spaces (ir/rel.ts CallFunction `tokens`). `text` is a term, a parameter or a JavaScript value, as a
  * call's value argument is (`valueArgument`), which the checker holds to a text.
  */
-export const tokensRows = (text: unknown): Built & Headed<typeof tokenCarriers> => {
+export const tokensRows = (text: unknown): Made & Headed<typeof tokenCarriers> => {
 	const label = "r.tokens"
 	return describedSource(
 		{
@@ -399,7 +399,7 @@ const pieceField = (point: number): RegexText<string> =>
 export const piecesRows = (
 	text: unknown,
 	separator: unknown
-): Built & Headed<{ readonly at: typeof naturalDescriptor; readonly piece: RegexText<string> }> => {
+): Made & Headed<{ readonly at: typeof naturalDescriptor; readonly piece: RegexText<string> }> => {
 	const label = "r.split"
 	const { separator: written, point } = separatorOf(separator, label)
 	const piece = pieceField(point)
@@ -428,7 +428,7 @@ const restCarriers = Object.freeze({ [restHeading.rest]: restField })
  * `text` and `prefix` are each a term, a parameter or a JavaScript value, as a call's value argument is
  * (`valueArgument`), which the checker holds to a text.
  */
-export const restRows = (text: unknown, prefix: unknown): Built & Headed<typeof restCarriers> => {
+export const restRows = (text: unknown, prefix: unknown): Made & Headed<typeof restCarriers> => {
 	const label = "r.rest"
 	return describedSource(
 		{
@@ -457,7 +457,7 @@ export const restRows = (text: unknown, prefix: unknown): Built & Headed<typeof 
 export const splitLastRows = (
 	text: unknown,
 	separator: unknown
-): Built & Headed<{ readonly before: typeof restField; readonly after: RegexText<string> }> => {
+): Made & Headed<{ readonly before: typeof restField; readonly after: RegexText<string> }> => {
 	const label = "r.splitLast"
 	const { separator: written, point } = separatorOf(separator, label)
 	const after = pieceField(point)
@@ -499,7 +499,7 @@ const srcsetCarriers = Object.freeze({
  * empty where the url ended with a comma (ir/rel.ts TextSplit `srcset`). `text` is a term, a parameter or a JavaScript
  * value, as a call's value argument is (`valueArgument`), which the checker holds to a text.
  */
-export const srcsetRows = (text: unknown): Built & Headed<typeof srcsetCarriers> => {
+export const srcsetRows = (text: unknown): Made & Headed<typeof srcsetCarriers> => {
 	const label = "r.srcset"
 	return describedSource(
 		{
@@ -522,7 +522,7 @@ const srcsetTrailCarriers = Object.freeze({ [srcsetTrailHeading.trail]: srcsetFi
  * commas, the whole text where it holds no candidate, so each candidate's lead, url and descriptor (srcsetRows) in order,
  * then the trail, are the text. `text` is as srcsetRows takes it.
  */
-export const srcsetTrailRows = (text: unknown): Built & Headed<typeof srcsetTrailCarriers> => {
+export const srcsetTrailRows = (text: unknown): Made & Headed<typeof srcsetTrailCarriers> => {
 	const label = "r.srcsetTrail"
 	return describedSource(
 		{
@@ -547,7 +547,7 @@ const decodedPathCarriers = Object.freeze({ [decodedPathHeading.path]: restField
  * TextSplit `decodedPath`). `text` is a term, a parameter or a JavaScript value, as a call's value argument is
  * (`valueArgument`), which the checker holds to a text.
  */
-export const decodedPathRows = (text: unknown): Built & Headed<typeof decodedPathCarriers> => {
+export const decodedPathRows = (text: unknown): Made & Headed<typeof decodedPathCarriers> => {
 	const label = "r.decodedPath"
 	return describedSource(
 		{
@@ -574,7 +574,7 @@ const resolvedWithinCarriers = Object.freeze({ [resolvedWithinHeading.target]: r
 export const resolvedWithinRows = (
 	base: unknown,
 	reference: unknown
-): Built & Headed<typeof resolvedWithinCarriers> => {
+): Made & Headed<typeof resolvedWithinCarriers> => {
 	const label = "r.resolvedWithin"
 	return describedSource(
 		{
@@ -617,7 +617,7 @@ const seriesCarriers = Object.freeze({ [seriesHeading.at]: exactIntegerDescripto
  * value `low` takes and the greatest `high` takes, which a term of the rule reads of it (check/checker.ts
  * Checker.series).
  */
-export const seriesRows = (low: unknown, high: unknown): Built & Headed<typeof seriesCarriers> => {
+export const seriesRows = (low: unknown, high: unknown): Made & Headed<typeof seriesCarriers> => {
 	const label = "r.series"
 	return describedSource(
 		{
@@ -645,7 +645,7 @@ export const armRows = <C extends Readonly<Record<string, Described>>>(
 	arm: { readonly handle: string; readonly fields: C },
 	value: unknown,
 	label: string
-): Built & Headed<C> => {
+): Made & Headed<C> => {
 	const fields = Object.entries(arm.fields)
 	if (fields.length === 0) {
 		throw malformed(

@@ -113,10 +113,14 @@ import type {
 	Built,
 	constants,
 	Domained,
+	domain,
 	Languaged,
+	language,
+	literalValue,
 	Phantom,
 	phantom,
 	Proving,
+	proved,
 	retyped
 } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -238,14 +242,15 @@ type ReadsUnhosted<O> =
 export type OperandOrigin<X> = X extends TermBase | PredicateBase ? OriginOfTerm<X> : LiteralOrigin
 
 /**
- * Any term: the members every runtime term has. A term records its expression, its column and its SQL type; it is
- * never a predicate.
+ * Any term: the members every runtime term has. A term records its expression, its column and its SQL type, which no
+ * predicate has (PredicateBase): it is never a predicate. Its JavaScript value is unknown, no constant's (Literal), but
+ * where Type.literal states one.
  */
-export interface TermBase extends Built {
+export interface TermBase extends Built, Domained<unknown>, Proving<Facts>, Languaged<unknown> {
 	readonly expr: OpenExpr
 	readonly column: Column<unknown>
 	readonly sql: SqlTag
-	readonly predicate?: undefined
+	readonly [literalValue]: unknown
 }
 
 /**
@@ -300,10 +305,10 @@ export interface Term<
 >
 	extends
 		TermBase,
-		Domained<T>,
-		Proving<F>,
-		Languaged<L>,
 		Phantom<{ readonly type: Invariant<T>; readonly needs: ParamNeeds<P>; readonly origin: O }> {
+	readonly [domain]: T
+	readonly [proved]: F
+	readonly [language]: L
 	readonly column: Column<V>
 	readonly sql: Sql
 }
@@ -539,7 +544,7 @@ type KeyOfAnyArm<C> = C extends unknown ? keyof C : never
  * apart (a discriminant, query.ts ArmsMeet).
  */
 interface Constants<out V> {
-	readonly [constants]?: V | undefined
+	readonly [constants]: V
 }
 /** The constants of the arms C at K, where every arm holds one there; unknown, no constant, otherwise. */
 type ConstantsAt<C, K> = true extends (
@@ -562,10 +567,10 @@ export type ConstantValuesOf<X> =
 		? FieldHost<X>
 		: [OriginOfTerm<X>] extends [ConstantOrigin]
 			? ValueOfTerm<X>
-			: X extends { readonly [constants]?: infer V }
+			: X extends Constants<infer V>
 				? unknown extends V
 					? never
-					: Exclude<V, undefined>
+					: V
 				: never
 type CarriedAt<X, K> = X extends unknown ? (K extends keyof X ? FieldHost<X[K]> : never) : never
 type SqlAt<X, K> = X extends unknown ? (K extends keyof X ? StatedSql<X[K]> : never) : never
@@ -649,7 +654,7 @@ export interface PredicateBase extends Built {
  * negation or a scalar expression it is its existence's mark negated, which states nothing.
  */
 export interface Negating<out B extends boolean> extends Built {
-	readonly [phantom]?: { readonly negates: B } | undefined
+	readonly [phantom]: { readonly negates: B }
 }
 /** Whether some predicate of Ps holds a relational negation, as the conjunction of them does. */
 export type NegatesIn<Ps> = Negating<
@@ -674,7 +679,7 @@ export interface Predicate<in P = unknown, out O = unknown>
  * matches it: a relation parameter contributes its own name, a bound query the parameters its bindings use.
  */
 export interface Source<out Head, out SP = unknown> extends Built {
-	readonly [phantom]?: { readonly heading: Head; readonly sourceParams: SP } | undefined
+	readonly [phantom]: { readonly heading: Head; readonly sourceParams: SP }
 }
 
 /**
@@ -684,9 +689,11 @@ export interface Source<out Head, out SP = unknown> extends Built {
  * to the rule that receives them and carry no schema.
  */
 export interface SchemaSource<in out S, out Head, out SP = unknown> extends Built {
-	readonly [phantom]?:
-		| { readonly heading: Head; readonly sourceParams: SP; readonly schema: Invariant<S> }
-		| undefined
+	readonly [phantom]: {
+		readonly heading: Head
+		readonly sourceParams: SP
+		readonly schema: Invariant<S>
+	}
 }
 
 /**

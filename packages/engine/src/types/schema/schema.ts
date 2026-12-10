@@ -1,4 +1,4 @@
-import type { Built, lawNamed, Phantom, phantom } from "#compiler/core/phantom.ts"
+import type { Built, Phantom, least, lawNamed, phantom, refused } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { Identical } from "#compiler/types/core/identical.ts"
 import type {
@@ -70,13 +70,18 @@ export interface Schema<
 	Fragments extends AnyFragment = never,
 	Below extends ReadonlyArray<Statement> = StatementsBelow<Base>,
 	SpelledOver = Relations,
-	Laws extends string = never
+	Laws extends string = never,
+	Refusing = false
 > extends Phantom<{ readonly extends: Base; readonly fragments: Fragments; readonly laws: Laws }> {
 	readonly kind: "schema"
 	readonly name: Name
 	readonly relations: Relations
 	readonly statements: readonly [...Below, ...StatementsFromNames<Named, SpelledOver>]
 	readonly listed: ReadonlyArray<Base["listed"][number] | Fragments["statements"][number]>
+	/** A built schema states no least level (LeastStated): none is a base parameter's bound. */
+	readonly [least]: never
+	/** The refusal its instantiation states (Extended), false where none refuses it, as every schema states (AnySchema). */
+	readonly [refused]: Refusing
 }
 
 /**
@@ -94,6 +99,8 @@ export interface Fragment<
 	readonly kind: "fragment"
 	readonly relations: Relations
 	readonly statements: readonly [...StatementsFromNames<Named, Relations>]
+	/** A fragment states no least level (world.ts LevelLeastStated): no parameter's bound. */
+	readonly [least]: never
 }
 
 /** Any fragment: the members every one has. */
@@ -101,6 +108,7 @@ export interface AnyFragment extends Built {
 	readonly kind: "fragment"
 	readonly relations: Readonly<Record<string, AnyRelation | AnyClosed>>
 	readonly statements: ReadonlyArray<Statement>
+	readonly [least]: never
 }
 
 /**
@@ -406,18 +414,10 @@ export interface AnySchema extends Built {
 	 * The least level of a base parameter bounded by AnySchema, the weakest bound (SchemaOver): AnySchema, none of whose
 	 * relations' names a call knows.
 	 */
-	readonly [least]?: AnySchema | undefined
+	readonly [least]: AnySchema
 	/** No schema is refused: a level its instantiation refuses states its refusal here (Extended), which no schema admits. */
-	readonly [refused]?: undefined
+	readonly [refused]: false
 }
-
-/**
- * The keys a schema type's bound and its refusal ride under, phantoms no runtime value holds (core/phantom.ts): the least
- * level a base parameter's or a role parameter's bound states (SchemaOver, world.ts RoleOver), and the refusal of a level
- * its instantiation refuses (Extended). `least` is read type-only (`import type { least }`).
- */
-export declare const least: unique symbol
-declare const refused: unique symbol
 
 /**
  * A schema of which L is a level: the bound of a base parameter, for a level built over whatever schema of L it is
@@ -428,7 +428,7 @@ declare const refused: unique symbol
  */
 export interface SchemaOver<L extends AnySchema> extends AnySchema {
 	readonly relations: L["relations"]
-	readonly [least]?: L | undefined
+	readonly [least]: L
 }
 
 /**
@@ -438,7 +438,7 @@ export interface SchemaOver<L extends AnySchema> extends AnySchema {
  */
 export interface LeastStated<Least> {
 	readonly kind: "schema"
-	readonly [least]?: Least | undefined
+	readonly [least]: Least
 }
 
 /** A base's least level: the base itself where it states none, a built schema; its bound's level where it is a parameter. */
@@ -563,7 +563,8 @@ export type Extension<
 	Name extends string,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>,
-	SpelledOver
+	SpelledOver,
+	Refusing = false
 > = Schema<
 	Name,
 	DeclaredOver<BasesRelations<Base, More>, Relations>,
@@ -572,7 +573,8 @@ export type Extension<
 	FragmentsIn<Relations>,
 	BasesStatements<Base, More>,
 	SpelledOver,
-	LawNameAt<Statements[number]>
+	LawNameAt<Statements[number]>,
+	Refusing
 >
 
 /**
@@ -590,18 +592,21 @@ export type Extended<
 	Name extends string,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>
-> = RefusedAt<
-	Extension<Base, More, Name, Relations, Statements, LeastRecord<Base, More, Least, Relations>>,
-	InstantiationRefusal<Base, More, Least, Relations, Statements>
+> = Extension<
+	Base,
+	More,
+	Name,
+	Relations,
+	Statements,
+	LeastRecord<Base, More, Least, Relations>,
+	RefusalOf<InstantiationRefusal<Base, More, Least, Relations, Statements>>
 >
 
 /**
- * A level refused by Why, none where Why is never: the level, with the refusal under `refused`. The level is the
+ * The refusal a level states under `refused` (Schema), refused by Why: none, false, where Why is never. The level is the
  * value either way, which states no refusal, so the builder's value is the level whatever its instantiation decides.
  */
-type RefusedAt<Level, Why> = [Why] extends [never]
-	? Level
-	: Level & { readonly [refused]?: Refusal<Why & Refused> }
+type RefusalOf<Why> = [Why] extends [never] ? false : Refusal<Why & Refused>
 
 /**
  * The rule a level over a base parameter breaks at its instantiation, never where its base is a built schema (Least is
@@ -632,12 +637,19 @@ type RefusalOver<
 			Undeclared<DeclaredOver<BasesRelations<Base, More>, Relations>, NamedBy<Statements[number]>>
 		] extends [never]
 		? [
-				Exclude<Extract<Relations[number], AnyDerived>, DerivedAt<LevelsOf<Base | More[number]>>>
+				Exclude<DerivedListed<Relations[number]>, DerivedAt<LevelsOf<Base | More[number]>>>
 			] extends [never]
 			? never
 			: "a derived definition is a query over a level of the schema it extends"
 		: "a statement names a relation no level of the schema declares"
 	: "two relations of one name across a schema's levels"
+
+/**
+ * The derived relations among a list's members R; none where the members are typed `any`, which the call refuses
+ * (DeclaredOnce's MembersTyped), so its instantiation states no refusal of its own, and the level schema.extend builds
+ * at arguments typed any is an instance of the one it builds at its bounds (ReturnType, test/types/api/builder-returns).
+ */
+type DerivedListed<R> = 0 extends 1 & R ? never : Extract<R, AnyDerived>
 
 /**
  * A derived relation whose definition is a query over one of the levels L: its view's level is the key of one of them

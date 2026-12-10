@@ -8,7 +8,7 @@ import {
 import { decoderOf, headingsOf, oneOf, type RowDecoder } from "#compiler/core/decoder.ts"
 import { parseNameCharacters } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { type Built, builtMark, unstatedMark } from "#compiler/core/phantom.ts"
 import { deepFreeze, hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	type FieldDesc,
@@ -805,6 +805,7 @@ export const rowsOf: RowsOfConstructor = (schema, relations, ...extra: ReadonlyA
 /** The builder over a schema, implementing QueryBuilder<S>. */
 const builderOf = <S>(info: SchemaInfo): QueryBuilder<S> => {
 	const builder: QueryBuilder<S> = {
+		...unstatedMark,
 		/** A query of one arm: its carriers, heading group and decoders the arm's. */
 		rule: (rule) => {
 			hostArguments("query.rule", [rule])

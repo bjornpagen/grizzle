@@ -18,6 +18,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
+import { unstated } from "#test/support/change-login.ts"
 import { Id } from "#test/support/ids.ts"
 
 /** Whether Owner is declared mutable inside a unit, or immutable, its families fixed when it is inserted. */
@@ -80,5 +81,7 @@ export const loginOf = (c: ShadowCase) => {
 		.empty(writer)
 		.insert(writer.relations.Named, [])
 		.insert(writer.relations.Member, [])
-	return login(base, "shadow_app", [writer], { workload: [workload(writer, { write })] })
+	return login(base, "shadow_app", [writer], {
+		workload: [workload(writer, { write: unstated(write) })]
+	})
 }

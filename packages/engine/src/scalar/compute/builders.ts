@@ -17,7 +17,7 @@ import {
 import { hostRead } from "#compiler/core/host.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made } from "#compiler/core/phantom.ts"
 import { hasProperties, isList } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
@@ -1085,11 +1085,11 @@ const textQueries = new WeakMap<object, { readonly query: TextQuery; readonly te
 /** Search.websearch(text) and plainQuery(text): a query of `parser` over `text`, registered as one this module made. */
 const textQueryOf =
 	(parser: TextQueryParser) =>
-	(text: unknown, extra: ReadonlyArray<unknown>): TextQuery => {
+	(text: unknown, extra: ReadonlyArray<unknown>): TextQuery & Made => {
 		if (extra.length > 0) {
 			return malformed(captureLoc(spelling[`${parser}Query`], []), { kind: "queryOperand", parser })
 		}
-		const query: TextQuery = Object.freeze({ ...builtMark, parser })
+		const query = Object.freeze({ ...builtMark, parser })
 		textQueries.set(query, { query, text })
 		return query
 	}
@@ -1772,8 +1772,8 @@ export const compute = Object.freeze({
 	matches: <T, S extends SqlTag>(subject: TermCarrier<T, S>, pattern: unknown) =>
 		guardValue(checks.matches(subject, pattern), subject),
 	cosineDistance: (a: unknown, b: unknown) => plain(checks.cosineDistance(a, b), "float8"),
-	websearchQuery: (text: unknown): TextQuery => checks.websearchQuery(text, []),
-	plainQuery: (text: unknown): TextQuery => checks.plainQuery(text, []),
+	websearchQuery: (text: unknown): TextQuery & Made => checks.websearchQuery(text, []),
+	plainQuery: (text: unknown): TextQuery & Made => checks.plainQuery(text, []),
 	textMatches: (document: unknown, query: unknown): PredicateValue =>
 		checks.textMatches(document, query, []),
 	textRank: (document: unknown, query: unknown) =>
@@ -1949,9 +1949,9 @@ export const computeCore = Object.freeze({
 	xsdPattern: xsdAdmittedPattern,
 	matches: (subject: unknown, pattern: unknown) => guardBy(checks.matches(subject, pattern)),
 	cosineDistance: (a: unknown, b: unknown) => plainBy(checks.cosineDistance(a, b)),
-	websearchQuery: (text: unknown, ...extra: ReadonlyArray<unknown>): TextQuery =>
+	websearchQuery: (text: unknown, ...extra: ReadonlyArray<unknown>): TextQuery & Made =>
 		checks.websearchQuery(text, extra),
-	plainQuery: (text: unknown, ...extra: ReadonlyArray<unknown>): TextQuery =>
+	plainQuery: (text: unknown, ...extra: ReadonlyArray<unknown>): TextQuery & Made =>
 		checks.plainQuery(text, extra),
 	textMatches: (
 		document: unknown,

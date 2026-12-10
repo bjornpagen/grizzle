@@ -67,8 +67,11 @@ export interface Key<S> extends Delivering<SideRecords<S>> {
 	readonly side: S
 }
 
-/** The records a key's side delivers: its source's, a candidate key's relation's facts. */
-type SideRecords<S> = S extends { readonly source: Delivering<infer A> } ? A : never
+/**
+ * The records a key's side delivers: its source's, a candidate key's relation's facts; unknown for a side that states
+ * none, any key's (AnyKey).
+ */
+type SideRecords<S> = S extends { readonly source: Delivering<infer A> } ? A : unknown
 
 export interface Mutable<R> {
 	readonly kind: "mutable"
@@ -658,14 +661,11 @@ type Worst<V> = "absent" extends V ? "absent" : "type" extends V ? "type" : "hel
 export type MirrorsBase = Mirrors<unknown, unknown>
 
 /**
- * Any key statement, read by its members: a key's records (Delivering) are its source's, which `unknown` there does not
- * state, so Key<unknown> holds no key whose type is read member by member, as an intersection's is (a key with the name
- * law(...) declares beside it, LawNamed).
+ * Any key statement: its side unknown and its records (Delivering) unknown (SideRecords), so it holds every key, one
+ * whose type is read member by member among them, as an intersection's is (a key with the name law(...) declares
+ * beside it, LawNamed).
  */
-export interface AnyKey {
-	readonly kind: "key"
-	readonly side: unknown
-}
+export type AnyKey = Key<unknown>
 
 /**
  * Every statement is covariant in what it names, so `unknown` there admits every statement of its kind; a key is any

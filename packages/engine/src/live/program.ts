@@ -282,7 +282,7 @@ type RecordsByKey<X> = ByKeys<X> extends true ? DeliveredBy<ProgramByKey<X>> : R
 type DeliveredBy<P> =
 	ByKeys<P> extends true
 		? DeliversKey extends keyof P
-			? Exclude<P[DeliversKey & keyof P], undefined>
+			? P[DeliversKey & keyof P]
 			: unknown
 		: [P] extends [Delivering<infer A>]
 			? A
@@ -345,7 +345,7 @@ type ProgramParams<P> = P extends unknown
 		: ParamsOf<P>
 	: never
 type PhantomParams<P> = typeof phantom extends keyof P
-	? BundleParams<NonNullable<P[typeof phantom & keyof P]>>
+	? BundleParams<P[typeof phantom & keyof P]>
 	: unknown
 
 /** InputOf by the program's keys. */

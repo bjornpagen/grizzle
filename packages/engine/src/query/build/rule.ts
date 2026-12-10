@@ -1,6 +1,6 @@
 import { CompileError } from "#compiler/core/errors.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type Made, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isPlainRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { RuleDesc, VarDesc } from "#compiler/ir/desc.ts"
@@ -362,7 +362,7 @@ const finishRule = (
  * What a JavaScript caller sees of a Finished: a view of the typed value (types/query Finished), never a second
  * builder, every member taking what such a caller may pass.
  */
-export interface FinishedValue extends Built, Decoders<unknown, unknown> {
+export interface FinishedValue extends Made, Decoders<unknown, unknown> {
 	attach(name: unknown, child: unknown, delivery: unknown): FinishedValue
 }
 
@@ -434,18 +434,18 @@ export interface RuleValue {
 	readonly match: (source: unknown, bindings: unknown) => RuleValue
 	readonly where: (...predicates: ReadonlyArray<unknown>) => RuleValue
 	readonly find: (head: unknown) => FinishedValue
-	readonly interior: (callback: unknown) => Built
-	readonly param: (name: unknown, type: unknown, ...extra: ReadonlyArray<unknown>) => Built
-	readonly relation: (name: unknown, heading: unknown, ...extra: ReadonlyArray<unknown>) => Built
-	readonly tokens: (text: unknown) => Built
-	readonly split: (text: unknown, separator: unknown) => Built
-	readonly rest: (text: unknown, prefix: unknown) => Built
-	readonly decodedPath: (text: unknown) => Built
-	readonly resolvedWithin: (base: unknown, reference: unknown) => Built
-	readonly splitLast: (text: unknown, separator: unknown) => Built
-	readonly srcset: (text: unknown) => Built
-	readonly srcsetTrail: (text: unknown) => Built
-	readonly series: (low: unknown, high: unknown) => Built
+	readonly interior: (callback: unknown) => Made
+	readonly param: (name: unknown, type: unknown, ...extra: ReadonlyArray<unknown>) => Made
+	readonly relation: (name: unknown, heading: unknown, ...extra: ReadonlyArray<unknown>) => Made
+	readonly tokens: (text: unknown) => Made
+	readonly split: (text: unknown, separator: unknown) => Made
+	readonly rest: (text: unknown, prefix: unknown) => Made
+	readonly decodedPath: (text: unknown) => Made
+	readonly resolvedWithin: (base: unknown, reference: unknown) => Made
+	readonly splitLast: (text: unknown, separator: unknown) => Made
+	readonly srcset: (text: unknown) => Made
+	readonly srcsetTrail: (text: unknown) => Made
+	readonly series: (low: unknown, high: unknown) => Made
 	readonly eq: (a: unknown, b: unknown) => PredicateValue
 	readonly ne: (a: unknown, b: unknown) => PredicateValue
 	readonly lt: (a: unknown, b: unknown) => PredicateValue
@@ -459,15 +459,15 @@ export interface RuleValue {
 	readonly not: (source: unknown, bindings: unknown) => PredicateValue
 	readonly allen: (left: unknown, mask: unknown, right: unknown) => PredicateValue
 	readonly pointIn: (point: unknown, range: unknown) => PredicateValue
-	readonly intersection: (left: unknown, right: unknown) => Built
-	readonly difference: (left: unknown, right: unknown) => Built
-	readonly pack: (ranges: unknown) => Built
-	readonly range: (start: unknown, end: unknown) => Built
-	readonly count: (...extra: ReadonlyArray<unknown>) => Built
-	readonly sum: (term: unknown) => Built
-	readonly mean: (term: unknown) => Built
-	readonly min: (term: unknown) => Built
-	readonly max: (term: unknown) => Built
+	readonly intersection: (left: unknown, right: unknown) => Made
+	readonly difference: (left: unknown, right: unknown) => Made
+	readonly pack: (ranges: unknown) => Made
+	readonly range: (start: unknown, end: unknown) => Made
+	readonly count: (...extra: ReadonlyArray<unknown>) => Made
+	readonly sum: (term: unknown) => Made
+	readonly mean: (term: unknown) => Made
+	readonly min: (term: unknown) => Made
+	readonly max: (term: unknown) => Made
 }
 
 /** A member's result once its arguments are read at the boundary (host.ts). */
@@ -487,6 +487,7 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 	loc: SourceLoc
 ): Rule<S, Params, Sole, Facts, Cx, Rl> => {
 	const value: Rule<S, Params, Sole, Facts, Cx, Rl> = {
+		...unstatedMark,
 		match: (source, bindings) => {
 			hostArguments("r.match", [source, bindings])
 			requireActive(ctx, "r.match")

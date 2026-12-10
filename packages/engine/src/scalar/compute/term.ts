@@ -2,14 +2,14 @@ import { type HeadOnly, headOnlyText } from "#compiler/core/causes.ts"
 import type { Column } from "#compiler/core/decoder.ts"
 import { malformedBy } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
-import { type Built, built, builtMark } from "#compiler/core/phantom.ts"
+import { type Built, type Made, built, builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import type { GuardDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 
-export interface PredicateValue extends Built {
+export interface PredicateValue extends Made {
 	readonly predicate: true
 	readonly expr: OpenExpr
 }
@@ -66,7 +66,7 @@ export interface TermCarrier<out T = unknown, out S extends SqlTag = SqlTag> {
  * the one its builder registered (registerTerm).
  */
 export interface ScalarTerm<out T = unknown, out S extends SqlTag = SqlTag>
-	extends Built, TermCarrier<T, S> {
+	extends Made, TermCarrier<T, S> {
 	readonly expr: OpenExpr
 }
 

@@ -1,5 +1,6 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { orThrow } from "#compiler/core/canonical.ts"
+import { unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { type MonoidName, monoidNames } from "#compiler/core/writings.ts"
@@ -51,6 +52,7 @@ import {
 } from "#compiler/schema/relation.ts"
 import { checkPredicate, derivedRowScalars, rowScalars } from "#compiler/schema/terms.ts"
 import type {
+	AnyKey,
 	AnyTerm,
 	Check,
 	ClosedSlots,
@@ -231,7 +233,7 @@ const refuseExtra = (builder: string, signature: string, extra: ReadonlyArray<un
 /** key(side): UNIQUE NULLS DISTINCT over the side's terms. The value holds the side it was given. */
 export const keyBuilder = <S>(side: S, extra: ReadonlyArray<unknown>): Key<S> => {
 	refuseExtra("key", "key(side)", extra)
-	return ownedStatement({ kind: "key", side }, admitKey(side))
+	return ownedStatement({ ...unstatedMark, kind: "key", side }, admitKey(side))
 }
 
 /**
@@ -244,7 +246,7 @@ export const candidateKeyOf = (
 	value: unknown
 ):
 	| {
-			readonly key: Key<unknown>
+			readonly key: AnyKey
 			readonly relation: unknown
 			readonly fields: NonEmptyReadonlyArray<string>
 	  }

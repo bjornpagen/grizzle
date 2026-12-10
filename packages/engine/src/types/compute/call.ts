@@ -84,7 +84,7 @@ export type ExactCallArgs<A, Args> = {
 
 /** The origins a call's arguments read, on which its value or its rows depend. */
 export type CallReads<A> = {
-	[K in keyof A]-?: A[K] extends { readonly [phantom]?: { readonly reads: infer Rd } | undefined }
+	[K in keyof A]-?: A[K] extends { readonly [phantom]: { readonly reads: infer Rd } }
 		? Rd
 		: OperandOrigin<A[K]>
 }[keyof A]
@@ -115,17 +115,15 @@ export interface CallSource<
 	out Rl = never
 >
 	extends Built, Headed<Hc> {
-	readonly [phantom]?:
-		| {
-				readonly heading: Head
-				readonly sourceParams: SP
-				readonly readsContexts: () => Cx
-				readonly readsRelations: () => Rl
-				readonly reads: Rd
-				readonly evidence: CallEvidence<N>
-				readonly levels: Lv
-		  }
-		| undefined
+	readonly [phantom]: {
+		readonly heading: Head
+		readonly sourceParams: SP
+		readonly readsContexts: () => Cx
+		readonly readsRelations: () => Rl
+		readonly reads: Rd
+		readonly evidence: CallEvidence<N>
+		readonly levels: Lv
+	}
 }
 
 /**
@@ -165,24 +163,25 @@ export type CallRelations<A> = ReadRelationsOf<A[keyof A]>
  * its level, read by key: none for a value argument, which names no schema.
  */
 export type CallLevels<A> = {
-	[K in keyof A]-?: A[K] extends { readonly [phantom]?: { readonly schema: infer IX } | undefined }
-		? IX
-		: never
+	[K in keyof A]-?: StatedSchema<A[K]>
 }[keyof A]
+
+/**
+ * The level an argument's phantom states it is written over, Invariant of it: none for a value argument, and none for
+ * a value whose phantom states nothing (core/phantom.ts Unstated), its builder's value before a signature typed it.
+ */
+type StatedSchema<X> = X extends { readonly [phantom]: infer B } ? SchemaOfBundle<B> : never
+type SchemaOfBundle<B> = B extends { readonly schema: infer IX } ? IX : never
 
 /**
  * The schemas a call's rows arguments are written over, each argument's phantom schema read through its Invariant,
  * less the empty level, below every level, which raises no call it is an argument of (schema.ts EmptyLevel).
  */
 type CallSchemas<A> = {
-	[K in keyof A]-?: A[K] extends {
-		readonly [phantom]?: { readonly schema: Invariant<infer S> } | undefined
-	}
-		? [S] extends [EmptyLevel]
-			? never
-			: S
-		: never
+	[K in keyof A]-?: SchemaOfLevel<StatedSchema<A[K]>>
 }[keyof A]
+type SchemaOfLevel<IX> =
+	IX extends Invariant<infer S> ? ([S] extends [EmptyLevel] ? never : S) : never
 
 /**
  * A call's arguments refused where its rows arguments are written over levels of which none is the highest, two of them

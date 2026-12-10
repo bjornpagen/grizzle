@@ -18,6 +18,7 @@ import {
 	taken,
 	union
 } from "#test/support/agreement/bound-arguments-schema.ts"
+import { unstated } from "#test/support/change-login.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
@@ -32,8 +33,9 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * call's parameters are what its bound arguments' bind maps and its value arguments read, and nothing more.
  *
  * Each cell is one query, its call matched in its one rule, written twice: as the program states it, and as the
- * runtime builders build it, where a rows argument passes through `Built`, the type every source's JavaScript view
- * has, so a cell the types refuse is built as a JavaScript caller builds it. Forms and calls are closed rosters read by
+ * runtime builders build it, where a rows argument passes through `Made`, a value a builder made that states no
+ * phantom, as a JavaScript caller's value states none, so a cell the types refuse is built as a JavaScript caller
+ * builds it. Forms and calls are closed rosters read by
  * exhaustive switches, so a new one is a compile error until it has its cells.
  */
 
@@ -206,7 +208,7 @@ const cellText = (cell: BoundCell): string => {
 
 /** A cell's call, as the runtime builders build it in a rule `r` of Item's variables `item` (callText). */
 const callBuilt = (cell: BoundCell, r: Rule<typeof Bound>, item: ItemVars) => {
-	const a = argumentBuilt(cell.form, r, item)
+	const a = unstated(argumentBuilt(cell.form, r, item))
 	const x = readsX(cell.form) ? r.param("x", int8) : 1n
 	switch (cell.call) {
 		case "Fn.rows":

@@ -34,7 +34,7 @@ import {
 	type DerivedName
 } from "#compiler/core/identity.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
+import { builtMark, type LawNamed, lawNamedMark, type Made } from "#compiler/core/phantom.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { isValidText } from "#compiler/core/text.ts"
@@ -150,7 +150,7 @@ export const describedField = (value: unknown, label: string): Described =>
 export const describedDesc = (value: unknown, label: string): FieldDesc =>
 	describedField(value, label).desc
 
-export interface PredicateValue extends Built {
+export interface PredicateValue extends Made {
 	readonly predicate: true
 	readonly expr: OpenExpr
 }
@@ -354,8 +354,8 @@ export const ownValue = <E extends AnyOwnedEntry>(entry: E): E["value"] => {
 export const ownedCopy = <S extends object>(
 	value: S,
 	entry: OwnedEntries["statement"] | OwnedEntries["expansion"] | OwnedEntries["relation"]
-): S => {
-	const copy: S = { ...value }
+): S & LawNamed<never> => {
+	const copy = { ...value, ...lawNamedMark }
 	Object.defineProperty(copy, "desc", {
 		value: entry.desc,
 		enumerable: false,

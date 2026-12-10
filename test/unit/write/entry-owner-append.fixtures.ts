@@ -19,6 +19,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
+import { unstated } from "#test/support/change-login.ts"
 import type { AppendCase, Mutability } from "#test/support/families/entry-owner-append.ts"
 import { Id } from "#test/support/ids.ts"
 
@@ -84,5 +85,7 @@ export const loginOf = (c: AppendCase) => {
 		c.placement === "together"
 			? appends(owners)
 			: changeSetOver.sequence(owners, appends(changeSetOver.empty(writer)))
-	return login(base, "append_app", [writer], { workload: [workload(writer, { write })] })
+	return login(base, "append_app", [writer], {
+		workload: [workload(writer, { write: unstated(write) })]
+	})
 }

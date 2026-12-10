@@ -468,18 +468,18 @@ type LevelName<Name extends string> =
  * statement names is the schema's relation of its name (StatementsWithin). A relation or statement typed `any` is
  * refused (DeclaredOnce, StatementsWithin).
  *
- * The statements are bounded by `Statement & LawNamed<string>`: a statement, and the name a law(...) of it declares, if
- * any, which admits every list `Statement` does. The schema's laws are the names its statements declare
- * (LawNameAt), so at that bound they are every name, which the laws of each schema are among; at `Statement` alone they
- * would be none, and ReturnType, which reads a builder's result at its bounds and relates it at arguments typed any
- * (laws any), would read `any`. schema.extend's and fragment's statements are bounded alike.
+ * The statements are bounded by `Statement | (Statement & LawNamed<string>)`: a statement, or one beside the name a
+ * law(...) of it declares, which admits every list `Statement` does. The schema's laws are the names its statements
+ * declare (LawNameAt), so at that bound they are every name, which the laws of each schema are among; at `Statement`
+ * alone they would be none, and ReturnType, which reads a builder's result at its bounds and relates it at arguments
+ * typed any (laws any), would read `any`. schema.extend's and fragment's statements are bounded alike.
  */
 const rootSchema = <
 	const Name extends string,
 	const Relations extends ReadonlyArray<
 		AnyRelation | AnyClosed | AnyVariant | AnyFragment | AnyFunction
 	>,
-	const Statements extends ReadonlyArray<Statement & LawNamed<string>>
+	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
 >(
 	name: Name & LevelName<Name>,
 	relations: Relations & DeclaredOnce<Relations>,
@@ -537,7 +537,7 @@ const extend = <
 		| AnyFragment
 		| AnyFunction
 	>,
-	const Statements extends ReadonlyArray<Statement & LawNamed<string>>,
+	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>,
 	Least extends AnySchema = never
 >(
 	bases: readonly [Base & LeastStated<Least>, ...More] &
@@ -671,7 +671,7 @@ export const fn: typeof declaredFunction & { readonly body: typeof body } = Obje
  */
 export const fragment = <
 	const Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,
-	const Statements extends ReadonlyArray<Statement & LawNamed<string>>
+	const Statements extends ReadonlyArray<Statement | (Statement & LawNamed<string>)>
 >(
 	relations: Relations & DeclaredOnce<Relations>,
 	statements: Statements &

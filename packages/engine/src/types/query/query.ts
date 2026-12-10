@@ -127,7 +127,7 @@ export type QueryConstructor = <S extends AnySchema | AnyFragment | AnyRole>(
  * field record, once per call and per inference pass. Its phantom holds S invariant, as its methods held it before.
  */
 export interface QueryBuilder<S> {
-	readonly [phantom]?: { readonly schema: Invariant<S> } | undefined
+	readonly [phantom]: { readonly schema: Invariant<S> }
 	/** A query of one arm: its heading, read-back heading and decoders the arm's, attached or not. */
 	readonly rule: BuilderRule
 	readonly recursive: BuilderRecursive
@@ -408,12 +408,12 @@ interface Attachment<out D, out Hc, out At> {
 declare const noAttachment: unique symbol
 
 /**
- * The attachments of a query that attaches nothing: no name. Its one key is a symbol no attachment is named by, never
- * present, so the record is no empty object type, which any value but null and undefined would meet; readers of a
- * query's attachments read their string keys alone.
+ * The attachments of a query that attaches nothing: no name. Its one key is a symbol no attachment is named by, a
+ * phantom no value holds, so the record is no empty object type, which any value but null and undefined would meet;
+ * readers of a query's attachments read their string keys alone.
  */
 export interface NoAttachments {
-	readonly [noAttachment]?: never
+	readonly [noAttachment]: never
 }
 
 /** The attachments At with the child C attached under Name, as the delivery K states. */
@@ -636,7 +636,7 @@ export interface Query<
 	Rl = string
 >
 	extends SchemaSource<S, Head>, Headed<Hc>, Decoders<Head, IHead>, Delivering<Head> {
-	readonly [phantom]?: QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl> | undefined
+	readonly [phantom]: QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl>
 
 	/**
 	 * An additional arm. Its heading may differ from Head. The arms join as the checker unions them (ArmsMeet): arms of
@@ -780,7 +780,7 @@ export interface Query<
  * entries, an attachment's child), at every level of the schema (the query-scale gate, budget/scaling.ts).
  */
 interface OverSchema<in out S> {
-	readonly [phantom]?: { readonly schema: Invariant<S> } | undefined
+	readonly [phantom]: { readonly schema: Invariant<S> }
 }
 
 /**
@@ -1004,17 +1004,15 @@ export type PageOf<Q> = Q extends Phantom<infer B> & Headed<infer Hc extends Car
  * (evidence/evidence.ts SourceKeys), and Rd the origins its bindings read, on which the facts it holds depend.
  */
 export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl = string> extends Built, Headed<Hc> {
-	readonly [phantom]?:
-		| {
-				readonly heading: Head
-				readonly sourceParams: SP
-				readonly schema: Invariant<S>
-				readonly readsContexts: () => Cx
-				readonly readsRelations: () => Rl
-				readonly evidence: Ev
-				readonly reads: Rd
-		  }
-		| undefined
+	readonly [phantom]: {
+		readonly heading: Head
+		readonly sourceParams: SP
+		readonly schema: Invariant<S>
+		readonly readsContexts: () => Cx
+		readonly readsRelations: () => Rl
+		readonly evidence: Ev
+		readonly reads: Rd
+	}
 }
 
 /**
@@ -1022,18 +1020,16 @@ export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl = string> extends B
  * phantom marked `interior`, so no import's relation parameter is bound to it (RelationTerm), its rows being its rule's.
  */
 export interface InteriorSource<S, Head, SP, Hc, Cx, Ev, Rl = string> extends Built, Headed<Hc> {
-	readonly [phantom]?:
-		| {
-				readonly heading: Head
-				readonly sourceParams: SP
-				readonly schema: Invariant<S>
-				readonly readsContexts: () => Cx
-				readonly readsRelations: () => Rl
-				readonly evidence: Ev
-				readonly reads: never
-				readonly interior: true
-		  }
-		| undefined
+	readonly [phantom]: {
+		readonly heading: Head
+		readonly sourceParams: SP
+		readonly schema: Invariant<S>
+		readonly readsContexts: () => Cx
+		readonly readsRelations: () => Rl
+		readonly evidence: Ev
+		readonly reads: never
+		readonly interior: true
+	}
 }
 
 /**
