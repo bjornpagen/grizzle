@@ -41,6 +41,11 @@ export type InstalledFunction =
 	  }
 	| { readonly kind: "refusal" }
 	| { readonly kind: "borrow" }
+	| {
+			/** The installation's clock (physical/ddl/clock.ts), a definer no role and no login holds EXECUTE on: a login
+			 * that held it would move the clock. */
+			readonly kind: "clock"
+	  }
 	| { readonly kind: "snapshotGuard" }
 	| { readonly kind: "sessionSeal" }
 	| { readonly kind: "claims" }
@@ -833,6 +838,7 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 			]
 		case "immutableGuard":
 		case "rule":
+		case "clock":
 			return [...definer, ...grantProblems(j, held, allowed.none, allowed.none)]
 		case "names":
 		case "live":

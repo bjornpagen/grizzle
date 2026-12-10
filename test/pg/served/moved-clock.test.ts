@@ -157,10 +157,10 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 				why: "The moved instant reads the transaction's: every reading is the database's own instant, so the take reads back an instant it never stated."
 			},
 			{
-				file: "packages/engine/src/write/insert/stamp.ts",
-				original: 'w.cx.clockReading({ kind: "stamp" }, "micros", types.bigint)',
-				replacement:
-					'{ kind: "clock", of: { kind: "stamp" }, instant: { kind: "transaction" }, unit: "micros", type: types.bigint }',
+				file: "packages/engine/src/physical/ddl/clock.ts",
+				original:
+					'\t\t\t\t\t\t\tcondition: and([mover, binary("<>", setting(true), lit.text("", types.text))]),\n',
+				replacement: "\t\t\t\t\t\t\tcondition: lit.bool(false),\n",
 				why: "An insert's stamp reads the transaction's instant: a mark taken at a stated instant is stamped at the database's own instant, not at the instant its call states, which its lease's until and read-back read."
 			}
 		]

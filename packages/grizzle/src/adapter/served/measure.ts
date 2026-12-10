@@ -12,6 +12,7 @@ import {
 	type BatchOutcome,
 	type BatchStatement,
 	nothingImmediate,
+	transactionFrameClock,
 	oneShotStatement,
 	runFramed,
 	type Transaction
@@ -250,7 +251,13 @@ const measured = Effect.fn("measured")(function* (
 	const outcomes = yield* Effect.mapError(
 		runFramed(
 			session,
-			{ ...measureFrame, prologue: ctx.prologue, immediate: nothingImmediate, advice },
+			{
+				...measureFrame,
+				prologue: ctx.prologue,
+				immediate: nothingImmediate,
+				advice,
+				clock: transactionFrameClock
+			},
 			sent
 		),
 		asReadFailure

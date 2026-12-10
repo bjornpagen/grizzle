@@ -98,8 +98,9 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, next] }\n',
-				replacement: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, col(held, at)] }\n',
+				original: '\t\t\t\t\t\t\t\t\t\t\telse: { kind: "greatest", args: [clock, next] }\n',
+				replacement:
+					'\t\t\t\t\t\t\t\t\t\t\telse: { kind: "greatest", args: [clock, col(held, at)] }\n',
 				why: "A clock's head advances to the greater of the call's clock and the head itself, not one past it: a later-begun call that stamps first leaves the next call at the head, which stamps the same instant again."
 			},
 			{
@@ -120,10 +121,12 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 /**
  * The served Mark's probes of Kid's head in its transaction, one statement inserting a Mark and an Event at kid 0, as
  * PostgreSQL counts the index scans of the head the transaction began (pg_stat_xact_user_tables idx_scan): each
- * relation's stamp, an upsert of the head at the key, and each relation's guard, a probe of it there, 2 and 2, measured
- * at 4 under TEST_SEED=2219874524 with no sequential scan; 2 before the guards.
+ * relation's stamp, its lock of the head at the key and its read of it there, 2 and 2, and each relation's guard, its
+ * lock, its setting and its test of the head there, 3 and 3 (physical/ddl/clocked.ts settled), measured at 10 with no
+ * sequential scan; 4 before the guards set the head, the stamp writing none (neon-cutover mig-roles-ddl#own-2), 2
+ * before the guards.
  */
-const servedHeadProbes = 4n
+const servedHeadProbes = 10n
 
 /** The features a direct write reaches: its writer, what it states, and how the installation answers it. */
 type DirectFeature =
@@ -218,15 +221,9 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/clocked.ts",
-				original: "\tif (byRelation.size === 0) {\n",
-				replacement: "\tif (byRelation.size >= 0) {\n",
+				original: '\tif (installed.kind === "none") {\n',
+				replacement: '\tif (installed.kind === "none" || byRelation.size > 0) {\n',
 				why: "No relation of a clock holds a guard, as before it: a direct writer inserts a Mark below the head, at the head another call stamped or above it unstamped, and moves the stored one off its stamp, each committed where the guard refuses it."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/clocked.ts",
-				original: "\t\t\t\teq(col(head, headStamper), thisTransaction)\n",
-				replacement: "\t\t\t\teq(col(head, headStamper), col(head, headStamper))\n",
-				why: "The guard reads the head's instant but not who stamped it: a direct writer's Mark at the head another call stamped, the served Mark's, is admitted though its own transaction stamped nothing there."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/clocked.ts",
@@ -235,12 +232,6 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 				replacement:
 					'\t\tmapNonEmpty(fields, (f) => [fieldOf("NEW", f.column), fieldOf("NEW", f.column)] as const)\n',
 				why: "The move guard takes every UPDATE for one that leaves the clock where it was: the owner's move of the stored Mark off its stamp commits."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: col(held, at) }],\n",
-				replacement: "\t\t\t\t\t\t\twhens: [{ when: lit.bool(false), result: col(held, at) }],\n",
-				why: "Every call of the stamp function steps its head on, one stamp a call no more: the served Mark's statement stamps Mark one instant and Event the next, so Mark's guard finds its rows below the head its transaction stamped and refuses the served write."
 			}
 		]
 	})

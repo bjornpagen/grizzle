@@ -55,8 +55,8 @@ export const aStatementIsPlannedUnderItsTransactionsAdvice = property.exhaust(fi
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/wire/batch.ts",
-			original: "\t\t\tadvice: textParam(frame.advice)\n",
-			replacement: '\t\t\tadvice: textParam("")\n',
+			original: "\t\t\tadvice: textParam(frame.advice),\n",
+			replacement: '\t\t\tadvice: textParam(""),\n',
 			why: "A transaction's prologue sets no advice, so a statement it sends is planned, and its plan kept for the session, by PostgreSQL's costs alone; the property fails at the scan the planner would not have picked."
 		},
 		{

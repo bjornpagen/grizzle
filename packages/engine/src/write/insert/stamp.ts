@@ -1,9 +1,10 @@
 /**
  * An insert's stamps (ir/instant.ts): the fields its rows leave out, each stamped from its head at the row's key there
- * (ir/instant.ts stampAt): an instant with the call's instant of its clock's scope, `greatest(c, h + 1)`, c the call's
- * reading of the database's clock in microseconds and h the key's head, the last instant stamped in the scope at it,
- * none for a key never stamped; a place with `coalesce(h + 1, 0)`, h the greatest place its group holds. The head is
- * the key's row of the head's table, which the head's stamp function advances and returns (physical/ddl/stamps.ts).
+ * (ir/instant.ts stampAt): an instant with the call's instant of its clock's scope, `greatest(c, h + 1)`, c the
+ * installation's reading of the database's clock in microseconds (physical/ddl/clock.ts) and h the key's head, the last
+ * instant stamped in the scope at it, none for a key never stamped; a place with `coalesce(h + 1, 0)`, h the greatest
+ * place its group holds. The head is the key's row of the head's table, which the head's stamp function locks and
+ * reads (physical/ddl/stamps.ts).
  *
  * Its input is read once, then each head's stamps are taken once per key, each key read once from the input's distinct
  * keys, so the stamps are keyed by their key and want no second duplicate elimination, and the input is read again
@@ -14,7 +15,7 @@
  *     SELECT "<s>"."<key 1>", …, "<s>"."<at>"
  *     FROM (SELECT (array_agg("<d>"."<c1>" ORDER BY "<d>"."<c1>", …))::<type 1>[], …
  *           FROM (SELECT DISTINCT "<input>"."<x1>", … FROM "<input>") AS "<d>"("<c1>", …)) AS "<a>"("<a1>", …),
- *          LATERAL "<schema>"."<stamp>"("<a>"."<a1>", …[, <clock>]) AS "<s>"),
+ *          LATERAL "<schema>"."<stamp>"("<a>"."<a1>", …) AS "<s>"),
  *   "<r1>"(…) AS (SELECT "<input>"."<x1>", …, "<stamps>"."<at>" FROM "<input>" JOIN "<stamps>" ON
  *     "<input>"."<x1>" = "<stamps>"."<c1>" AND …)
  *
@@ -23,9 +24,9 @@
  * a clock's own rows, its references' and every other clock's of the scope alike, in one statement or several, stamp
  * one instant; so do a place's, one place for every row of the call in its group. It locks each key's head until the
  * call ends, so two calls that stamp one key take turns at every level, the later stamping after the earlier's head,
- * and calls that stamp different keys wait on nothing of each other's. The clock is the call's
- * transaction_timestamp(), one value in every statement of the call, or the instant the call states under a moved
- * clock (lower/conservative/context.ts clockReading).
+ * and calls that stamp different keys wait on nothing of each other's. The clock is no argument of the call's: the
+ * stamp reads the installation's own (physical/ddl/clock.ts), the call's transaction_timestamp(), one value in every
+ * statement of the call, or a moved Db's stated instant where its login may move the clock.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
@@ -80,8 +81,7 @@ import {
 	qualifiedCall,
 	select,
 	target,
-	targetAs,
-	types
+	targetAs
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
@@ -102,9 +102,6 @@ export interface HeadStamps {
 	readonly at: string
 }
 
-/** The clock reading's parameter of a clock's stamp function (`stampParams`). */
-export const stampClockParam = "__clock"
-
 /** Every clock head table's column of each key's last instant (identity.headInstant). */
 const instantColumn: Identifier<"headInstant"> = identifierOf(identity.headInstant())
 
@@ -118,33 +115,25 @@ export const headValue = (
 		: { column: head.field.column, type: head.field.type, desc: head.field.desc }
 
 /** A head's stamp function's parameters: an array of each key field's values, in key order, `__children_1` the first,
- * and a clock's reading in microseconds, `__clock`. A declared name never starts with `__`, so no column the function's
- * statement names is one of them. */
+ * and nothing else: a clock's reading is the installation's own (physical/ddl/clock.ts), never its caller's. A declared
+ * name never starts with `__`, so no column the function's statement names is one of them. */
 export const stampParams = (
 	head: Head,
 	columnType: (field: LawField) => TypeRef
-): NonEmptyReadonlyArray<FunctionParam> => {
-	const children = mapNonEmpty(headKey(head), (field, at): FunctionParam => {
+): NonEmptyReadonlyArray<FunctionParam> =>
+	mapNonEmpty(headKey(head), (field, at): FunctionParam => {
 		const array = arrayOf(columnType(field))
 		if (array === undefined) {
 			defect(`a head's key field ${field.name} of a type with an array`)
 		}
 		return { name: `__children_${at + 1}`, type: array }
 	})
-	switch (head.kind) {
-		case "clock":
-			return [...children, { name: stampClockParam, type: types.bigint }]
-		case "place":
-			return children
-	}
-}
 
 /**
  * The CTE `names` of `head`'s stamps at each key `children` holds, one row a key, its columns in the head's key order
  * (see the module's header): the rows the head's stamp function returns (physical/ddl/stamps.ts), called once with the
- * keys' arrays, each aggregated in key order and cast to its key field's column type, and for a clock the call's
- * reading of the database's clock in microseconds. The function advances each key's head, a clock's to
- * `greatest(c, h + 1)` and a place's to `coalesce(h + 1, 0)`, and returns it, each stamp written at its value's type.
+ * keys' arrays, each aggregated in key order and cast to its key field's column type. The function returns each key's
+ * stamp, a clock's `greatest(c, h + 1)` and a place's `coalesce(h + 1, 0)`, each stamp written at its value's type.
  * `children` holds each key once, so the function meets each key's head once.
  */
 export const headStampsCte = (
@@ -172,14 +161,6 @@ export const headStampsCte = (
 			)
 		}
 	})
-	const clock: ReadonlyArray<Expr> = ((): ReadonlyArray<Expr> => {
-		switch (head.kind) {
-			case "clock":
-				return [w.cx.clockReading({ kind: "stamp" }, "micros", types.bigint)]
-			case "place":
-				return []
-		}
-	})()
 	const fn = w.names.stamp(headNameOf(head))
 	const value = headValue(head)
 	return {
@@ -209,7 +190,7 @@ export const headStampsCte = (
 							kind: "function",
 							call: qualifiedCall(
 								{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
-								[...aggregated.map((a) => col(arrays, a.column)), ...clock]
+								aggregated.map((a) => col(arrays, a.column))
 							),
 							alias: stamped,
 							columns: { kind: "named", names: [], ordinality: false },

@@ -288,6 +288,7 @@ export const builtinFunctions = {
 	pg_advisory_xact_lock_shared: { reach: "row", volatility: "VOLATILE" },
 	pg_drop_replication_slot: { reach: "row", volatility: "VOLATILE" },
 	current_setting: { reach: "row", volatility: "STABLE" },
+	has_function_privilege: { reach: "row", volatility: "STABLE" },
 	set_config: { reach: "row", volatility: "VOLATILE" },
 	pg_jit_available: { reach: "row", volatility: "VOLATILE" },
 	pg_get_loaded_modules: { reach: "row", volatility: "VOLATILE" },
@@ -2964,7 +2965,10 @@ export type CreateFunction =
 			| { readonly returns: "trigger"; readonly params: readonly [] }
 			| { readonly returns: "boolean"; readonly params: ReadonlyArray<FunctionParam> }
 			| { readonly returns: "void"; readonly params: ReadonlyArray<FunctionParam> }
-			| { readonly returns: "uuid" | "text"; readonly params: ReadonlyArray<FunctionParam> }
+			| {
+					readonly returns: "uuid" | "text" | "bigint"
+					readonly params: ReadonlyArray<FunctionParam>
+			  }
 			| { readonly returns: SetOf; readonly params: ReadonlyArray<FunctionParam> }
 	  ))
 	| {

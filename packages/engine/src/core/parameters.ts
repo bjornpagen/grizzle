@@ -37,12 +37,13 @@ export const parameters = <P extends string>(
 /**
  * The parameters of a Db transaction's prologue entry (deploy/ledger/ledger.ts enterQuery) under each PlanAdvice of its
  * installation: the Db's snapshot fingerprint, the session's secret and the Db's claims, which the claims' entry enters
- * under it, the role it enters, and, under `pinned` alone, the plan advice of everything the transaction sends, which
- * an entry under `absent` sets nowhere.
+ * under it, the role it enters, under `pinned` alone the plan advice of everything the transaction sends, which an
+ * entry under `absent` sets nowhere, and the instant a moved Db's call states, empty for every other's
+ * (physical/ddl/clock.ts), which the installation's clock reads for a login that may move it alone.
  */
 export const enterParameters = {
-	pinned: parameters(["snapshot", "secret", "claims", "role", "advice"]),
-	absent: parameters(["snapshot", "secret", "claims", "role"])
+	pinned: parameters(["snapshot", "secret", "claims", "role", "advice", "clock"]),
+	absent: parameters(["snapshot", "secret", "claims", "role", "clock"])
 } as const
 
 /** The names of a prologue entry's parameters, every one a `pinned` entry takes (enterParameters). */

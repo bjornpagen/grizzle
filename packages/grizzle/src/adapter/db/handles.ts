@@ -54,7 +54,7 @@ import type {
 	ExecutedStatement,
 	StatementPlan
 } from "#adapter/types/db.ts"
-import { takenRows } from "#adapter/wire/batch.ts"
+import { type FrameClock, takenRows, transactionFrameClock } from "#adapter/wire/batch.ts"
 import {
 	type AnswerFailure,
 	callError,
@@ -619,6 +619,24 @@ const changeInput = (
 	)
 
 /**
+ * The instant a change's transaction states for the installation's clock (wire/batch.ts FrameClock): under a moved
+ * clock the one its call states, which statedAt holds among its parameters, every ChangeSet of a moved file declaring
+ * it (engine check/clock.ts sourcedParams); else none, the transaction's own.
+ */
+const frameClockOf = (clock: DbClock, params: ParamValues): FrameClock => {
+	switch (clock.kind) {
+		case "transaction":
+			return transactionFrameClock
+		case "moved": {
+			const micros = params[clockInstantName]
+			return typeof micros === "bigint"
+				? { kind: "moved", micros }
+				: defect("a moved Db's ChangeSet holds its call's stated instant among its parameters")
+		}
+	}
+}
+
+/**
  * One application of a loaded ChangeSet for `host`: its inputs readied on the host, a same-key pair the host already
  * refuses answered as invariant-rejected before any SQL, else its one transaction on a session of the Db's pool, whose
  * acquisition's refusal is a TransportFailure at stage acquire.
@@ -629,7 +647,12 @@ const applyChange = (
 	host: HostCall
 ): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
 	Effect.gen(function* () {
-		const frame = dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice)
+		const frame = dbChangeFrame(
+			ctx,
+			change.entry.program.immediate,
+			change.entry.program.advice,
+			frameClockOf(ctx.dbClock, host.params)
+		)
 		const lease = Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason }))
 		const prepared = yield* Effect.mapError(
 			preparedCall(change.entry, host, change.reads),

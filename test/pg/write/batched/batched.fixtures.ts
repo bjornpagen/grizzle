@@ -15,7 +15,7 @@ import {
 } from "effect"
 import { dbChangeFrame } from "#adapter/db/context.ts"
 import { memberCalls, variantOf } from "#adapter/db/handles.ts"
-import { type PreparedStatement, runFramed } from "#adapter/wire/batch.ts"
+import { type PreparedStatement, runFramed, transactionFrameClock } from "#adapter/wire/batch.ts"
 import type { SealedSession } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import {
@@ -409,7 +409,12 @@ export const runAdmitted = (
 							runFramed(
 								session,
 								{
-									...dbChangeFrame(db.ctx, entry.program.immediate, entry.program.advice),
+									...dbChangeFrame(
+										db.ctx,
+										entry.program.immediate,
+										entry.program.advice,
+										transactionFrameClock
+									),
 									end: "ROLLBACK"
 								},
 								[execution]

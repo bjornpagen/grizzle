@@ -11,6 +11,7 @@ import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.
 import { installationWitness } from "#adapter/served/refusals.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
+import { transactionFrameClock } from "#adapter/wire/batch.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
@@ -145,7 +146,7 @@ export const runEntry = <R>(
 			Effect.flatMap((session) =>
 				runWrite(
 					session,
-					dbChangeFrame(ctx, entry.program.immediate, entry.program.advice),
+					dbChangeFrame(ctx, entry.program.immediate, entry.program.advice, transactionFrameClock),
 					entry,
 					inputs,
 					reads.success

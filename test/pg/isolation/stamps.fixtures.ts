@@ -11,6 +11,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Fiber, Option, Record as Rec, String as Str } from "effect"
+import { movedClockSetting, postgresEpochMicros } from "#compiler/core/clock.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -626,8 +627,8 @@ export const featuresOf = (race: StampRace, run: RaceRun): ReadonlyArray<StampFe
  * What a direct writer states of a Mark's clock at kid 0, after a served Mark of kid 0 committed and left the head at
  * its instant h: an insert below h, at h, which the served call stamped, or above it, none of them stamped by the
  * writer's own transaction; an insert at the instant its own call of the scope's stamp function returned, or at that
- * instant at kid 1, which it did not stamp there; an UPDATE that moves the stored Mark off its instant, or to the instant
- * its own stamp returned.
+ * instant at kid 1, which it did not stamp there; an UPDATE that moves the stored Mark two past its instant, off the
+ * instant its transaction takes there, one past it, or to the instant its own stamp returned.
  */
 type DirectStatement =
 	| "below the head"
@@ -774,18 +775,29 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 					case "at its own stamp, at another key":
 						return `INSERT INTO ${mark} ${cols} SELECT 1, 1, s.__instant, 9 FROM ${stamp(0)}`
 					case "a move off its stamp":
-						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = ${n.column(Mark, "at")} + 1 WHERE ${n.column(Mark, "kid")} = 0`
+						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = ${n.column(Mark, "at")} + 2 WHERE ${n.column(Mark, "kid")} = 0`
 					case "a move to its own stamp":
 						return `UPDATE ${mark} SET ${n.column(Mark, "at")} = s.__instant FROM ${stamp(0)} WHERE ${mark}.${n.column(Mark, "kid")} = 0`
 				}
 			})()
+			/** Both writers may move the installation's clock (physical/ddl/clock.ts): the role's login is granted it, the
+			 * owner owns it, and each direct transaction moves it to h first, so a stamp there is exactly h + 1 and every
+			 * other instant the guard sets is one the case states. */
+			const mover = `GRANT EXECUTE ON FUNCTION ${quoteIdent(s.installed.installation.names.schema)}.${quoteIdent(identifierOf(identity.clockNow()))}() TO ${quoteIdent(s.installed.world(writer).login.role)}`
+			yield* actors.owner.perform({ _tag: "Sql", sql: mover })
 			const direct = actors[c.writer]
 			const begun = yield* direct.perform({ _tag: "Begin" })
+			const moved = yield* direct.perform({
+				_tag: "Sql",
+				sql: `SELECT pg_catalog.set_config('${movedClockSetting}', '${h - postgresEpochMicros}', true)`
+			})
 			const stated = yield* direct.perform({ _tag: "Sql", sql: statement })
 			const ended = yield* direct.perform(
-				pgFailureOf([begun, stated]) === undefined ? { _tag: "Commit" } : { _tag: "Rollback" }
+				pgFailureOf([begun, moved, stated]) === undefined
+					? { _tag: "Commit" }
+					: { _tag: "Rollback" }
 			)
-			const outcomes: ReadonlyArray<ScheduleOutcome> = [begun, stated, ended]
+			const outcomes: ReadonlyArray<ScheduleOutcome> = [begun, moved, stated, ended]
 			const marks = yield* env.observer.queryValues(
 				`SELECT ${n.column(Mark, "kid")}::text || ' ' || ${n.column(Mark, "part")}::text || ' ' || ${n.column(Mark, "at")}::text FROM ${mark}`,
 				[]

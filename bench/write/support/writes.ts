@@ -22,7 +22,7 @@ import type { LoadedChange } from "#adapter/served/load.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
-import { oneShotStatement } from "#adapter/wire/batch.ts"
+import { oneShotStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
 import { type SessionPool } from "#adapter/wire/pool.ts"
 import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
@@ -918,7 +918,12 @@ const appliedChange = (
 			Effect.flatMap((session) =>
 				runWrite(
 					session,
-					dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice),
+					dbChangeFrame(
+						ctx,
+						change.entry.program.immediate,
+						change.entry.program.advice,
+						transactionFrameClock
+					),
 					change.entry,
 					inputs,
 					change.reads

@@ -699,6 +699,7 @@ const keyIndexOf = (
 		case "lawTrigger":
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "head":
 		case "headStamp":
 		case "founding":

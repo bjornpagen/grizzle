@@ -35,6 +35,7 @@ import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import { installCatalog } from "#compiler/physical/access/catalog.ts"
 import { pathOf, uniquePaths, uniqueRequests } from "#compiler/physical/access/paths.ts"
+import { addClock } from "#compiler/physical/ddl/clock.ts"
 import { addClockGuards } from "#compiler/physical/ddl/clocked.ts"
 import { addClosedRelations, addRosters } from "#compiler/physical/ddl/constants.ts"
 import {
@@ -534,8 +535,9 @@ export const installationOfPlan = (
 		]
 		const declared = addFunctions(b)
 		const { keyIndexes, tables } = addTables(b)
-		const stamps = addStamps(b)
-		addClockGuards(b)
+		const clock = addClock(b)
+		const stamps = addStamps(b, clock)
+		addClockGuards(b, clock)
 		addImmutableGuards(b)
 		addSeals(b)
 

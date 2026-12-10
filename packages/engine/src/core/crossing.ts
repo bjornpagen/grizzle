@@ -1094,6 +1094,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane ADVICE-OFF recorded whether the database has pg_plan_advice (SnapshotMembers `planAdvice`), made a routine's plan advice its Advice or none (core/advice.ts RoutineAdvice) and gave a declared function's header its advice (sql/ast.ts CreateDeclaredFunction `advice`): each record states `pinned`, as every installation drafted before it was, each recorded declared function's header the empty advice it was created under, and every other recorded routine's advice is the text it was",
 		step: advicePinned
+	},
+	{
+		pin: "5b036a3f13004f6c92085a526564fd2223316c76",
+		from: "14:667779580b15721aee0f95c87c30f54f9616da7eb3baa5ed23fbbd4e0f10561b",
+		to: "14:38d5d839787d4fbbf1cb714c9f8f5ca3091e36d0e7275798a500c2636c85f1c0",
+		change:
+			"lane NC-HEAD-GRANT (neon-cutover mig-roles-ddl#own-2) added the installation's clock, an object of kind clockNow (physical/ddl/clock.ts), which moved the record's type and no record: a record of the format before holds no clock, and its clocks' stamp functions and guards, whose statements changed, are drafted again by the migration that reaches it (deploy/diff/diff.ts headStamp, the stamp dropped by its recorded signature, which held the clock argument the new one does not), the clock created before them",
+		step: unchanged
 	}
 ]
 

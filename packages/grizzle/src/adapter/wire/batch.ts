@@ -245,14 +245,39 @@ export type Immediate =
 export const nothingImmediate: Immediate = { kind: "none" }
 
 /**
+ * The instant a Db transaction states for the installation's clock (engine physical/ddl/clock.ts), which its prologue
+ * sets for the transaction: none, every read's and every write of a Db over the transaction's clock; or a moved Db's
+ * call's stated instant, microseconds since PostgreSQL's epoch (engine core/clock.ts statedInstant), which the clock
+ * reads for a login that may move it alone.
+ */
+export type FrameClock =
+	| { readonly kind: "transaction" }
+	| { readonly kind: "moved"; readonly micros: bigint }
+
+/** A frame's clock that states no instant: the transaction's own. */
+export const transactionFrameClock: FrameClock = Object.freeze({ kind: "transaction" })
+
+/** The text a frame's clock is set to in its prologue: empty for the transaction's own, else the stated microseconds. */
+const clockText = (clock: FrameClock): string => {
+	switch (clock.kind) {
+		case "transaction":
+			return ""
+		case "moved":
+			return String(clock.micros)
+	}
+}
+
+/**
  * A Db's transaction: framed as a transaction is, begun by the Db's prologue (see the header), and planned under
  * `advice`, the joined advice of every statement and unit the transaction may send (engine sql/advice.ts), which its
- * prologue sets for the transaction before any of them is planned, so every plan and replan of each is made under it.
+ * prologue sets for the transaction before any of them is planned, so every plan and replan of each is made under it;
+ * its prologue states `clock` for the installation's clock.
  */
 export type Frame = Transaction & {
 	readonly prologue: Prologue
 	readonly immediate: Immediate
 	readonly advice: Advice
+	readonly clock: FrameClock
 }
 
 /** A Db's read frame (readFrame): READ ONLY, its flight one statement (FramedStatements). */
@@ -392,7 +417,8 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 			secret: textParam(secret),
 			claims: textParam(frame.prologue.claims),
 			role: textParam(frame.prologue.role),
-			advice: textParam(frame.advice)
+			advice: textParam(frame.advice),
+			clock: textParam(clockText(frame.clock))
 		})
 	)
 
@@ -1519,12 +1545,14 @@ export const readFrame = (prologue: Prologue, advice: Advice): ReadFrame => ({
 	end: "COMMIT",
 	prologue,
 	immediate: nothingImmediate,
-	advice
+	advice,
+	clock: transactionFrameClock
 })
 
 /**
  * A write of a Db: READ COMMITTED read write, its flight borrow-checked (engine analysis/isolation/borrows.ts), behind
- * its prologue, sending `immediate` last before COMMIT, every statement it may send planned under `advice`.
+ * its prologue, sending `immediate` last before COMMIT, every statement it may send planned under `advice`, its
+ * prologue stating the transaction's own clock (a moved Db's change states its call's, db/context.ts dbChangeFrame).
  */
 export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Advice): Frame => ({
 	access: "readWrite",
@@ -1532,7 +1560,8 @@ export const writeFrame = (prologue: Prologue, immediate: Immediate, advice: Adv
 	end: "COMMIT",
 	prologue,
 	immediate,
-	advice
+	advice,
+	clock: transactionFrameClock
 })
 
 /**

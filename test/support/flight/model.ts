@@ -11,6 +11,7 @@ import {
 	type Frame,
 	enterOf,
 	nothingImmediate,
+	transactionFrameClock,
 	oneShotStatement,
 	type Prologue,
 	preparedStatement,
@@ -116,7 +117,8 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
 				end: "ROLLBACK",
 				prologue,
 				immediate: nothingImmediate,
-				advice: noAdvice
+				advice: noAdvice,
+				clock: transactionFrameClock
 			}
 	}
 }

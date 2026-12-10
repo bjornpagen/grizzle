@@ -554,6 +554,7 @@ export const physicalKinds = [
 	"foreignKey",
 	"refusalFunction",
 	"borrowFunction",
+	"clockNow",
 	"head",
 	"sessions",
 	"headStamp",

@@ -226,13 +226,6 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 				original: "\t\t\t\t\tconst group = headed.find((g) => sameHeading(g.heading, heading))\n",
 				replacement: "\t\t\t\t\tconst group = headed.find(() => false)\n",
 				why: "Each query of an operation on a relation is its own action, as before the merge: Budget's queries are two actions of one relation, the stratum runs statement after statement, and its write is refused as stamping Moment.at in several statements."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: col(held, at) }],\n",
-				replacement:
-					'\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: { kind: "greatest", args: [proposed, next] } }],\n',
-				why: "A head its own call already advanced is advanced again (physical/ddl/stamps.ts): the statement's two stamps of Moment's clock, Moment's own and Budget's reference to it, take two instants, so each budget names no moment of its child and Budget's containment in Moment refuses the call."
 			}
 		]
 	})

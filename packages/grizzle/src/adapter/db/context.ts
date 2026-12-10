@@ -3,6 +3,7 @@ import type { Expiry } from "#adapter/db/claims.ts"
 import type { Subscriptions } from "#adapter/live/subscriptions.ts"
 import {
 	type Frame,
+	type FrameClock,
 	nothingImmediate,
 	type Prologue,
 	preparedStatement,
@@ -71,17 +72,20 @@ export const dbReadFrame = (ctx: Pick<ServedDbContext, "prologue">, advice: Advi
 /**
  * The frame of a change of the Db: READ COMMITTED read write, its flight borrow-checked, sending last before COMMIT what
  * its write states (engine runtime/write/flight.ts WriteImmediate), every statement it may send planned under its
- * program's `advice`.
+ * program's `advice`, its prologue stating `clock`, the instant its call states under a moved clock.
  */
 export const dbChangeFrame = (
 	ctx: Pick<ServedDbContext, "prologue">,
 	immediate: WriteImmediate,
-	advice: Advice
-): Frame =>
-	writeFrame(
+	advice: Advice,
+	clock: FrameClock
+): Frame => ({
+	...writeFrame(
 		ctx.prologue,
 		immediate.kind === "set"
 			? { kind: "set", statement: preparedStatement(immediate.text, []) }
 			: nothingImmediate,
 		advice
-	)
+	),
+	clock
+})

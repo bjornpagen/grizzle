@@ -19,6 +19,7 @@ import {
 	type BatchOutcome,
 	type BatchStatement,
 	nothingImmediate,
+	transactionFrameClock,
 	keptRows,
 	oneShotStatement,
 	type PreparedStatement,
@@ -171,7 +172,13 @@ const plansOf = Effect.fn("plansOf")(function* <R>(
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(
 		session,
-		{ ...frame, prologue: ctx.prologue, immediate: nothingImmediate, advice },
+		{
+			...frame,
+			prologue: ctx.prologue,
+			immediate: nothingImmediate,
+			advice,
+			clock: transactionFrameClock
+		},
 		Arr.map(statements, (e) => e.statement)
 	).pipe(
 		Effect.tapError(() => Effect.sync(() => session.retire())),

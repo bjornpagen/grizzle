@@ -14,6 +14,8 @@ import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { ServedClock, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { projectWrite } from "#compiler/plan/change.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
@@ -37,10 +39,12 @@ import { type SourcedLayer, sourcedDbLayer } from "#test/support/live-layer.ts"
 import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import { type RoleSetupError, servedRoleContext } from "#test/support/served-role.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
-import type {
-	SubstrateCase,
-	SubstrateShape,
-	TemplateNeed
+import {
+	ownerSession,
+	Substrate,
+	type SubstrateCase,
+	type SubstrateShape,
+	type TemplateNeed
 } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import { openingFor, servedConfigOf, tokenOf } from "#test/support/worlds.ts"
@@ -262,22 +266,36 @@ export const servedFixtureServing = <L extends AnyLogin>(
 /**
  * `login` serving its own workloads over `installed` (servedFixtureOf) from its served file compiled for a moved clock
  * (adapter/public/compile.ts compileServedMoved), under the snapshot the installation reached: the fixture whose roles
- * a test opens with Db.openMoved, to read the database's clock at the instants it states.
+ * a test opens with Db.openMoved, to read the database's clock at the instants it states. Its login may move the
+ * installation's clock (physical/ddl/clock.ts): the owner grants it EXECUTE on the clock first, as every test setup of
+ * a moved Db does, `GRANT EXECUTE ON FUNCTION "<schema>"."__now"() TO "<login>"`, which no production installation
+ * grants and the drift check reports.
  */
 export const movedServedFixture = <L extends AnyLogin>(
 	installed: Installed,
 	login: L
-): Effect.Effect<ServedFixture<L, "moved">, ServedRefusal> =>
-	Effect.map(
-		Effect.suspend(() =>
+): Effect.Effect<ServedFixture<L, "moved">, ServedRefusal, Substrate> =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		yield* substrate.session({ ...ownerSession(), label: "the clock's grant" }).pipe(
+			Effect.flatMap((owner) =>
+				owner.query(
+					`GRANT EXECUTE ON FUNCTION ${quoteIdent(installed.installation.names.schema)}.${quoteIdent(identifierOf(identity.clockNow()))}() TO ${quoteIdent(installed.as(login).role)}`,
+					[]
+				)
+			),
+			Effect.orDie,
+			Effect.scoped
+		)
+		const file = yield* Effect.suspend(() =>
 			compileServedMoved(
 				login,
 				snapshotValue(installed.snapshot, installed.installation),
 				login.workload
 			)
-		),
-		(file) => servedFixtureOf(installed, login, file)
-	)
+		)
+		return servedFixtureOf(installed, login, file)
+	})
 
 /** A case serving a login over its own installation: its substrate, the installation, and the login's fixture over it. */
 interface ServedCase<L> {

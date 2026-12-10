@@ -6,6 +6,7 @@ import {
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { movedClockSetting } from "#compiler/core/clock.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
@@ -1006,9 +1007,10 @@ const enteredAdvice: { readonly [M in PlanAdvice]: ReadonlyArray<Target> } = {
 
 /**
  * A Db transaction's prologue statement over the ledger of `schema` (enterStatement): the guard's call, the
- * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and, under an
- * installation whose advice is `pinned` (enteredAdvice), the plan advice (sql/print.ts adviceSettingName), each local
- * to the transaction, its parameters numbered by enterParameters of its PlanAdvice.
+ * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role, under an
+ * installation whose advice is `pinned` (enteredAdvice), the plan advice (sql/print.ts adviceSettingName), and the
+ * instant a moved Db's call states (core/clock.ts movedClockSetting), each local to the transaction, its parameters
+ * numbered by enterParameters of its PlanAdvice.
  * PostgreSQL evaluates a target list in its order, so the entry runs before the role is taken on, as the login, which
  * alone holds EXECUTE on it. The advice is the transaction's, every statement and unit it may send joined
  * (sql/advice.ts transactionAdvice), set by every transaction before its first statement, so each plan and replan of
@@ -1029,7 +1031,8 @@ export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
 				"c2"
 			),
 			targetAs(localSetting("role", entered.number("role")), "c3"),
-			...enteredAdvice[planAdvice]
+			...enteredAdvice[planAdvice],
+			targetAs(localSetting(movedClockSetting, entered.number("clock")), "c5")
 		],
 		[],
 		[]

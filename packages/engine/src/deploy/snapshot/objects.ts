@@ -131,6 +131,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly kind:
 				| "refusalFunction"
 				| "borrowFunction"
+				| "clockNow"
 				| "snapshotGuard"
 				| "sessionFunction"
 				| "ruleJudge"
@@ -405,6 +406,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("a table's immutability guard trigger installed by its CREATE TRIGGER")
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":
@@ -625,6 +627,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "domain":
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "headStamp":
 		case "snapshotGuard":
 		case "sessionFunction":
@@ -753,6 +756,7 @@ export const builtOver = <O extends AnyObject>(
 		case "storedTable":
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":
@@ -867,6 +871,7 @@ const objectParts = <O extends AnyObject>(
 		case "storedTable":
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":

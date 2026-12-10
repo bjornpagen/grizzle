@@ -3,6 +3,7 @@ import { exact, ordered } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import { sameContent } from "#compiler/core/canonical.ts"
+import { movedClockSetting, postgresEpochMicros } from "#compiler/core/clock.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	admittedIdentifier,
@@ -406,11 +407,13 @@ export interface Names extends LawNames {
 	readonly storedTables: ReadonlyArray<string>
 	/**
 	 * The stamp of the clock `field` of `relation` at the key `key`, the SQL terms of its scope's key fields in order,
-	 * read at the instant `instant`, a SQL term of microseconds: the call of its scope's stamp function
-	 * (physical/ddl/stamps.ts), a FROM item of one row whose `__instant` column is the stamp, which a direct writer reads
-	 * in the transaction that then inserts rows at that instant, the one the clock's guard admits
-	 * (physical/ddl/clocked.ts). The instant is `instant` where the key's head is below it: a seed of history stamps each
-	 * of a key's instants in its own transaction, in order.
+	 * read at the instant `instant`, a SQL term of microseconds since the Unix epoch: the call of its scope's stamp
+	 * function (physical/ddl/stamps.ts) after the clock is moved to `instant` for the transaction (physical/ddl/clock.ts),
+	 * a FROM item of one row whose `__instant` column is the stamp, which a direct writer reads in the transaction that
+	 * then inserts rows at that instant, the one the clock's guard admits (physical/ddl/clocked.ts). The instant is
+	 * `instant` where the key's head is below it and the session's login may move the clock, the owner's: a seed of
+	 * history stamps each of a key's instants in its own transaction, in order; any other session's stamp reads the
+	 * transaction's instant.
 	 */
 	readonly stampCall: (
 		relation: AnyRelation,
@@ -1056,7 +1059,13 @@ const namesOver = (installation: Installation, schema: string): Names => {
 			const type = printType(fieldColumnType(names, f.type).type)
 			return `ARRAY[${defined(key[i], `the stamped key's value of ${f.name}`)}]::${type}[]`
 		})
-		return `${quoteIdent(fn.schema)}.${quoteIdent(fn.name)}(${Arr.join([...arrays, `${instant}::bigint`], ", ")})`
+		/** The instant set for the transaction first (physical/ddl/clock.ts movedClockSetting), in PostgreSQL's
+		 * microseconds, which a session whose login may move the clock, the owner's, stamps at; the stamp's first array
+		 * reads the setting's value, so the stamp is called after it is set. */
+		const set = `pg_catalog.set_config('${movedClockSetting}', ((${instant})::bigint - ${postgresEpochMicros})::text, true)`
+		const [first, ...rest] = arrays
+		const after = `(CASE WHEN "c"."c" IS NOT NULL THEN ${defined(first, "a stamped key's first array")} END)`
+		return `(SELECT "s".* FROM (SELECT ${set} AS "c") AS "c", LATERAL ${quoteIdent(fn.schema)}.${quoteIdent(fn.name)}(${Arr.join([after, ...rest], ", ")}) AS "s")`
 	}
 	return {
 		...laws,

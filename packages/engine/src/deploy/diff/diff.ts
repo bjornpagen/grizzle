@@ -359,6 +359,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	immutableTrigger: 3,
 	refusalFunction: 11,
 	borrowFunction: 11,
+	clockNow: 11,
 	head: 14,
 	sessions: 14,
 	headStamp: 11,
@@ -2270,6 +2271,7 @@ class Differ {
 				return
 			case "refusalFunction":
 			case "borrowFunction":
+			case "clockNow":
 			case "snapshotGuard":
 			case "sessionFunction":
 				if (before === "anew" || !sameRecord(before, o)) {
@@ -4025,6 +4027,7 @@ class Differ {
 				return
 			case "refusalFunction":
 			case "borrowFunction":
+			case "clockNow":
 			case "snapshotGuard":
 			case "sessionFunction":
 			case "lawFunction":
@@ -5215,6 +5218,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "constant":
 		case "refusalFunction":
 		case "borrowFunction":
+		case "clockNow":
 		case "snapshotGuard":
 		case "sessionFunction":
 		case "ruleJudge":

@@ -147,3 +147,7 @@ export const wallRange: { readonly low: bigint; readonly high: bigint } = Object
 	low: clockReadingRange.millis.low - tzifOffsetMaxSeconds * 1000n,
 	high: clockReadingRange.millis.high + tzifOffsetMaxSeconds * 1000n
 })
+
+/** The setting a moved Db states its call's instant in, for its transaction alone (Db.openMoved), which the
+ * installation's clock reads for a login that may move it alone (physical/ddl/clock.ts). */
+export const movedClockSetting = "grizzle.clock"

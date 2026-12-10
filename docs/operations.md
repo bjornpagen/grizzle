@@ -675,7 +675,9 @@ checks (below). `grizzle migrate`, which runs the drift check after every apply,
   its sign-in's transaction ([Login sign-in](#login-sign-in)), so a login reaches only the databases it is a login of.
   The drift check judges each role's and login's own `CONNECT` and `TEMPORARY` grants exactly, and `PUBLIC`'s, none. A
   copy of an installed database (`copyDatabase`) is given its template's grants on the database, which PostgreSQL's
-  `CREATE DATABASE` does not copy. The login is LOGIN NOINHERIT and the
+  `CREATE DATABASE` does not copy. No login holds `EXECUTE` on the installation's clock, `<schema>.__now()`, which moves
+  for a login that does ([Instants](reads-and-writes.md#instants)): a test's setup grants it to its moved Db's login, and
+  a production database where a login holds it is drift. The login is LOGIN NOINHERIT and the
   role NOLOGIN, neither with
   SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. A role's members are its login and the migration role; any
   other membership of the login that confers something is drift. Row-level security is enabled, not forced, on every
