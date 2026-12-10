@@ -1057,6 +1057,7 @@ export type GeneratedRule =
 	| { readonly kind: "type"; readonly declared: string; readonly expression: string }
 	| { readonly kind: "disjoint"; readonly declared: string; readonly expression: string }
 	| { readonly kind: "stable" }
+	| { readonly kind: "notNfc"; readonly operation: string }
 	| {
 			readonly kind: "keyReadsUnwritten"
 			readonly read: string
@@ -1089,6 +1090,8 @@ export const generatedRuleText = (rule: GeneratedRule): string => {
 			return `its expression is ${rule.expression}, of which no value is its declared ${rule.declared}: its column's domain would refuse every row, so none could ever be written`
 		case "stable":
 			return "its expression is stable, reading a setting of its session, as a conversion to money reads lc_monetary; PostgreSQL stores a generated column only by an immutable expression"
+		case "notNfc":
+			return `its expression's ${rule.operation} may join texts in Unicode Normalization Form C into one in none (a combining mark after a base letter), which its column would refuse at a lawful write; grizzle never normalizes a text, so state its operands' patterns so each join falls at a normalization boundary (the text after it starting with a code point below U+0300, or the text before it ending in ASCII other than a letter, <, = or >), or write the field as a caller field normalized where it is written`
 		case "keyReadsUnwritten":
 			return `is in its relation's primary key and reads ${rule.read}, a ${rule.writing} field; a key generation reads its row's caller fields alone, the heads a put, a delete or a get states its key by`
 	}

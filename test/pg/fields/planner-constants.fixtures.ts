@@ -16,8 +16,11 @@ import { installMigrated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
-/** Any text, the type of the row's text and of every text term. */
-const Wild = str.regex("^.*$", "su")
+/**
+ * A text of code points below U+0300, the type of the row's text and of every text term, which every text a literal or
+ * a row holds is: so a generation's ASCII case fold of one is proved in NFC (check/nfc.ts).
+ */
+const Wild = str.regex("^[\\u0001-\\u02ff]*$")
 
 /** The texts a literal or a row holds: orders by code point unlike by case or by UTF-16 unit, the empty text among them. */
 const texts = ["", "a", "b", "B", "Z", "é", "ab"] as const

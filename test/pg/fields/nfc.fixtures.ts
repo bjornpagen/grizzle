@@ -138,7 +138,7 @@ const nfcSchemaOf = (name: string) => {
 		"Doc",
 		{ id: natural, code: Code, title: Free, head: Free, tail: Free },
 		["id"],
-		(row) => ({ joined: generated(Free, Text.concat(row.head, row.tail)) })
+		(row) => ({ joined: generated(Free, Text.concat(row.tail, row.code)) })
 	)
 	const Src = relation("Src", { id: natural, code: Code, a: Short, b: Short }, ["id"])
 	const Kind = closed.unordered("Kind", ["note", "tag"])
@@ -172,14 +172,12 @@ const nfcVersion = (name: string) => {
 export type NfcWitness =
 	| { readonly kind: "checks" }
 	| { readonly kind: "direct"; readonly title: string; readonly admitted: boolean }
-	| { readonly kind: "computed"; readonly head: string; readonly tail: string }
 	| { readonly kind: "query"; readonly a: string; readonly b: string }
 
 const nfcWitnesses: Arr.NonEmptyReadonlyArray<NfcWitness> = [
 	{ kind: "checks" },
 	{ kind: "direct", title: "e\u0301", admitted: false },
 	{ kind: "direct", title: "\u00e9", admitted: true },
-	{ kind: "computed", head: "e", tail: "\u0301" },
 	{ kind: "query", a: "e", b: "\u0301" }
 ]
 
@@ -190,29 +188,29 @@ export type WitnessFeature =
 	| "the free texts checked and the code not"
 	| "a decomposed title refused by its CHECK"
 	| "a composed title admitted"
-	| "a generated text in no NFC refused at its field"
 	| "a query's text in no NFC refused at its field"
 
 export const witnessFeatures = [
 	"the free texts checked and the code not",
 	"a decomposed title refused by its CHECK",
 	"a composed title admitted",
-	"a generated text in no NFC refused at its field",
 	"a query's text in no NFC refused at its field"
 ] as const satisfies ReadonlyArray<Reached<WitnessFeature>>
 
-/** The fields of Doc whose columns carry an NFC CHECK: its free texts, the one PostgreSQL generates among them. */
-const checkedFields = ["head", "joined", "tail", "title"] as const
+/**
+ * The fields of Doc whose columns carry an NFC CHECK: its free texts a write states. Its generated `joined`, a free text
+ * joined to an ASCII code, is proved in NFC where it is admitted (check/nfc.ts), so it carries none.
+ */
+const checkedFields = ["head", "tail", "title"] as const
 
 /**
  * One witness case over the schema, installed as `grizzle generate` drafts it:
- * - checks: Doc's table holds the NFC CHECK of each free text, by the naming door's nfcCheck, and none of its code,
- *   whose ASCII language is proved in NFC, nor its id; Note's table holds the NFC CHECK of its variant body, whose note
+ * - checks: Doc's table holds the NFC CHECK of each free text a write states, by the naming door's nfcCheck, and none
+ *   of its code, whose ASCII language is proved in NFC, its id, or its generated joined, whose generation is proved in
+ *   NFC; Note's table holds the NFC CHECK of its variant body, whose note
  *   arm holds a free text, and the variant's domain CHECK holds no NFC term;
  * - direct: the owner, a direct writer, inserts a row whose title is decomposed e acute, e and U+0301, refused by a CHECK (23514), or
  *   composed e acute, U+00E9, admitted;
- * - computed: grizzle writes a Doc whose head and tail are each in NFC and whose joined, their concatenation PostgreSQL
- *   generates, is in none, refused as textNotNfc at Doc.joined by its column's CHECK;
  * - query: grizzle writes a Src whose a and b are each in NFC, then copies it into Doc by a query whose title is their
  *   concatenation, in none, refused as textNotNfc at Doc.title by its column's CHECK.
  */
@@ -241,7 +239,7 @@ export const witnessCase = (w: NfcWitness, c: Case<WitnessFeature>) =>
 						`Doc.${field}, a free text, carries its NFC CHECK`
 					)
 				}
-				for (const field of ["code", "id"]) {
+				for (const field of ["code", "id", "joined"]) {
 					assert.ok(
 						!held.has(identifierOf(identity.nfcCheck("Doc", field))),
 						`Doc.${field} carries no NFC CHECK`
@@ -292,47 +290,29 @@ export const witnessCase = (w: NfcWitness, c: Case<WitnessFeature>) =>
 				c.note("a composed title admitted")
 				return
 			}
-			case "computed":
 			case "query": {
 				const { world } = nfcSchemaOf(generatedSchema.installed.declared)
 				const served = servedGenerated(generatedSchema, world.server)
 				const context = yield* Layer.build(served.layer)
 				const db = yield* Db.open(served.login.roles.app, {}).pipe(Effect.provideContext(context))
-				const answer =
-					w.kind === "computed"
-						? yield* db.workload.write
-								.once({
-									params: {},
-									facts: {
-										insert: {
-											Doc: [{ id: 1n, code: "ab", title: "t", head: w.head, tail: w.tail }]
-										}
-									}
-								})
-								.pipe(writeAnswerOf, Effect.result)
-						: yield* db.workload.seed
-								.once({
-									params: {},
-									facts: { insert: { Src: [{ id: 1n, code: "ab", a: w.a, b: w.b }] } }
-								})
-								.pipe(
-									Effect.andThen(db.workload.copy.once({ params: { id: 1n }, facts: {} })),
-									writeAnswerOf,
-									Effect.result
-								)
-				const field = w.kind === "computed" ? "joined" : "title"
+				const answer = yield* db.workload.seed
+					.once({
+						params: {},
+						facts: { insert: { Src: [{ id: 1n, code: "ab", a: w.a, b: w.b }] } }
+					})
+					.pipe(
+						Effect.andThen(db.workload.copy.once({ params: { id: 1n }, facts: {} })),
+						writeAnswerOf,
+						Effect.result
+					)
 				const shown = Formatter.format(answer)
 				assert.ok(
 					Result.isFailure(answer) &&
 						Str.includes("textNotNfc")(shown) &&
-						Str.includes(`"relation":"Doc","field":"${field}"`)(shown),
-					`a text in no NFC is refused as textNotNfc at Doc.${field}: ${shown}`
+						Str.includes(`"relation":"Doc","field":"title"`)(shown),
+					`a text in no NFC is refused as textNotNfc at Doc.title: ${shown}`
 				)
-				c.note(
-					w.kind === "computed"
-						? "a generated text in no NFC refused at its field"
-						: "a query's text in no NFC refused at its field"
-				)
+				c.note("a query's text in no NFC refused at its field")
 				return
 			}
 		}

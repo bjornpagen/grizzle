@@ -57,6 +57,7 @@ import {
 	type UnwrittenRead
 } from "#compiler/check/generated.ts"
 import { type AdmittedQuery, checkClosedImport, type StatedImport } from "#compiler/check/index.ts"
+import { generatedNfcRule } from "#compiler/check/nfc.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
@@ -2219,6 +2220,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const stable = generatedVolatilityRule(term.expr.volatility)
 		if (stable !== undefined) {
 			return generatedRefused(r, field, stable)
+		}
+		const notNfc = generatedNfcRule(declared, term.expr, patterns)
+		if (notNfc !== undefined) {
+			return generatedRefused(r, field, notNfc)
 		}
 		return {
 			kind: r.desc.primaryKey.includes(field) ? "keyGenerated" : "generated",

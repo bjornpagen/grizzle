@@ -1,7 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
-import type { TheoryTable } from "#compiler/ir/law.ts"
+import { generationOf, type TheoryTable } from "#compiler/ir/law.ts"
 import { type PhysicalNames, variantAttributes } from "#compiler/ir/physical.ts"
 import { baseOf, checksNfc, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { ValueCheck, ValueCheckContext } from "#compiler/physical/ddl/value-check.ts"
@@ -62,8 +62,8 @@ const nfcTerms = (names: PhysicalNames, type: ScalarType, value: Expr): Readonly
  *
  * A text is stored in Unicode Normalization Form C, refused otherwise, never normalized (CONTRIBUTING "Settled
  * decisions (do not reopen)", "Text is NFC"). Every stored column that holds a text whose language the text analysis
- * did not prove in NFC (`storesNfc`), plain, bounded, refined or a domain's, computed and generated ones among them, or
- * a variant one of whose arms holds one, carries the named CHECK:
+ * did not prove in NFC (`storesNfc`), plain, bounded, refined or a domain's, computed ones among them, or a variant one
+ * of whose arms holds one, carries the named CHECK:
  *
  *     CONSTRAINT "__document_nfc_title_<digest>"
  *       CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title")
@@ -71,7 +71,9 @@ const nfcTerms = (names: PhysicalNames, type: ScalarType, value: Expr): Readonly
  *
  * a variant column's over each such arm field's attribute, coalesced to true, the attribute NULL where the value is of
  * another arm. A column whose language is proved in NFC, its members'
- * alphabet below U+0300 or a finite language of NFC members, carries none. The check sits on the column, never on a
+ * alphabet below U+0300 or a finite language of NFC members, carries none, and so does a generated one: its generation
+ * is proved in NFC where it is admitted (check/nfc.ts generatedNfcRule, which refuses any other), so the check would
+ * emit nothing PostgreSQL could ever refuse (generationProves). The check sits on the column, never on a
  * domain, a variant's among them: a domain's CHECK runs wherever a value is cast to it, every read's parameter among
  * them, and a text is held to NFC where it is stored alone. The codec's host boundary refuses a text in no NFC
  * (core/text.ts validateText), the host refuses a computed one it stores (runtime/write/fill.ts storedComputed), and a
@@ -82,7 +84,7 @@ export const nfcText = (type: ScalarType, cx: ValueCheckContext): ReadonlyArray<
 	storesNfc(type)
 		? [
 				{
-					generationProves: false,
+					generationProves: true,
 					named: identity.nfcCheck,
 					predicate: (value: Expr): Expr => {
 						const [first, ...rest] = nfcTerms(cx.names, type, value)
@@ -112,14 +114,15 @@ export interface NfcCheck {
 /**
  * The NFC CHECK of each stored column of `relations` that carries one (nfcText): each field of a stored relation whose
  * type holds a text checked for NFC (`storesNfc`), the one decision its CHECK is emitted by
- * (physical/ddl/column-checks.ts storedChecks), in the relations' then their fields' order. A violation of one is the
+ * (physical/ddl/column-checks.ts storedChecks), but a generated one, whose generation is proved in NFC
+ * (generationProves), in the relations' then their fields' order. A violation of one is the
  * value's refusal, textNotNfc at its field (adapter witness/classify.ts), whichever statement stored it.
  */
 export const nfcChecksOf = (relations: ReadonlyArray<TheoryTable>): ReadonlyArray<NfcCheck> =>
 	relations.flatMap((r) =>
 		r.kind === "relation"
 			? r.fields.flatMap((f) =>
-					storesNfc(f.type)
+					storesNfc(f.type) && generationOf(f) === undefined
 						? [
 								{
 									name: identifierOf(identity.nfcCheck(r.name, f.name)),

@@ -19,7 +19,7 @@ import { owning } from "#test/support/policy.ts"
 
 /** The stored text types an operand is drawn of: any text of a byte bound, and patterns with and without white space. */
 const operands = [
-	{ name: "a key text", text: str.bytes(428) },
+	{ name: "a key text", text: str.and(str.bytes(428), str.regex("^[\\u0001-\\u02ff]*$")) },
 	{ name: "words", text: str.regex("^[ a-zA-Z]{0,40}$", "u") },
 	{ name: "a tabbed line", text: str.regex("^[\\t a-z]{1,30}$", "u") },
 	{ name: "a lower-case name", text: str.regex("^[a-z]{1,8}$", "u") }

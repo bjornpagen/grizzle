@@ -358,7 +358,13 @@ for a read beyond its row). The term has the field's type, except for a text's p
 which the field's domain checks: `generated(Ids, Text.concat(row.head, row.tail))` fills a refined text, and a
 generated value outside the domain refuses its row, `refused` on the pattern's rule; a term whose type shares no value with the field's, `Text.lowerAscii` of a text of capitals into a field of capitals, would refuse every row, and is `GeneratedRefused` (`disjoint`) wherever the text analysis proves it, by the two patterns together or by the tighter byte bound. Nothing is cast
 implicitly: a term of another integer width, numeric typmod or domain, `natural` included, is `GeneratedRefused`
-(`type`); write the `Type.cast`. A term is total: every read it makes has a value at every row, a closed read
+(`type`); write the `Type.cast`. A generated text is in NFC, proved where its schema compiles: a text in NFC joined to
+another can be in none (`e` and U+0301 compose to `é`), and grizzle never normalizes, so each `Text.concat` of the term
+must join at a normalization boundary, the text after it opening with a code point below U+0300 (`Text.concat(row.word,
+" ")`) or the text before it closing in ASCII but a letter, `<`, `=` or `>` (`Text.concat(Text.concat(row.ns, "}"),
+row.local)`), as the operands' patterns state them; a whiteSpace collapse or replace keeps its operand's NFC, and any
+other text operation is proved only of operands below U+0300. A term not proved is `GeneratedRefused` (`notNfc`, naming
+the operation); state the operands' patterns so it is, or write the field as a caller field. A term is total: every read it makes has a value at every row, a closed read
 among them, whose key is proved held (Closed relations, below), so a generated field is never absent.
 
 **Keys.** A fact and a query's row hold every field. A primary key holds no set, bytea, generated or accumulated field.

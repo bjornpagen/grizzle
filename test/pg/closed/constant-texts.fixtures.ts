@@ -248,6 +248,19 @@ const textOf = (c: ConstantCase, t: TextTerm): string | undefined => {
 	}
 }
 
+/**
+ * The text GenText generates: the case's text, but a concatenation joined at a space, a normalization boundary, so the
+ * generation is proved in NFC where it is admitted (check/nfc.ts), whatever its operands open with.
+ */
+const generatedTextOf = (c: ConstantCase, t: TextTerm): string | undefined => {
+	if (t.kind !== "concat") {
+		return textOf(c, t)
+	}
+	const a = textOf(c, t.a)
+	const b = textOf(c, t.b)
+	return a === undefined || b === undefined ? undefined : `${a} ${b}`
+}
+
 const compared = (op: Comparison, d: number): boolean => {
 	switch (op) {
 		case "eq":
@@ -428,8 +441,13 @@ const schemaOf = (c: ConstantCase) => {
 	const GenCond = relation.generated("GenCond", fields, ["id"], (r) => ({
 		g: generated(int4, Logic.cond(phiOf(c.generated, r), r.n, r.m))
 	}))
+	/** GenText's term: the case's text, a concatenation joined at a space (generatedTextOf). */
+	const generatedTermOf = (t: TextTerm): TextTermOf =>
+		t.kind === "concat"
+			? Text.concat(Text.concat(atomOf(t.a), Type.literal(Wild, " ")), atomOf(t.b))
+			: termOf(t)
 	const GenText = relation.generated("GenText", fields, ["id"], () => ({
-		g: generated(Wild, termOf(c.text))
+		g: generated(Wild, generatedTermOf(c.text))
 	}))
 	const Checked = itemOf("Checked")
 	const Keyed = itemOf("Keyed")
@@ -519,7 +537,7 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 			const db = yield* Db.open(o.served.login.roles.app, {})
 			const conds: Array<string> = []
 			const texts: Array<string> = []
-			const text = textOf(c, c.text)
+			const text = generatedTextOf(c, c.text)
 			for (const [id, item] of c.items.entries()) {
 				const t = phiTruth(c, c.generated, item)
 				const genCond = yield* db.workload.insertGenCond

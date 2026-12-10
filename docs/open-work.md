@@ -399,6 +399,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   strataComputed): it is neither the host's, which fills a key generation from a row's fields before any key is
   compared, nor the call's one value. Fix on a consumer's ask: the statement fills it after the call's record stamps its
   computed reads (`write/insert/stamp.ts` stampedInput), the host comparing the key at its stated reads.
+- **GENERATED-NFC-BOUNDARIES.** A generated text is proved in NFC at normalization boundaries (`check/nfc.ts`), and
+  the boundaries it knows are narrow: before a code point below U+0300 and after ASCII but a letter, `<`, `=` or `>`
+  (`core/text.ts` nfcAlphabet, inertAlphabet). So a generation joining before any other stable starter (a CJK
+  ideograph, U+1D4B3) or after a Latin letter that composes with nothing that follows is refused as `notNfc`, though
+  every value is in NFC; and a closed relation's payload is shaped by its type, never by the rows it holds. No consumer
+  generation is refused (qti-pie's and metis's all prove). Fix: a generated table of the NFC_QC=Yes, combining-class-0
+  code points of PostgreSQL's Unicode version (and those that start no canonical composition), held to Node's
+  normalization over every code point by a test, and C.at shaped by its column's rows.
+- **ACCUMULATED-TEXT-NFC.** A text a write computes that no generation proof covers, an accumulated concat fold's
+  running text (qti-pie's `piecesWas` and `piecesAfter`), a call's computed field or a query's head copied into a
+  stored field, is refused as `textNotNfc` at the write where it is in no NFC (R3-UTF8-3's CHECK and
+  `runtime/write/fill.ts` storedComputed), never proved at compile. A concat fold whose every step joins at a boundary
+  (each piece but the first opening with white space) could be proved as a generation is.
 - **CORRELATED-MARK.** An existence read as a value, `r.exists` or `r.not` inside a filter's `r.or`, under its `Logic.not`
   or in a head term, is a mark join (`ir/rel.ts` MarkJoin), whose right side reads nothing of the rule's region but the
   columns its bindings correlate (SemiJoinRight), so one whose source reads the region beyond them is refused there:

@@ -71,16 +71,22 @@ export const functionCaseGen: Gen<FunctionCase> = (s) => {
 
 const text = str.regex("^.*$", "su")
 
+/**
+ * A reference's text, of code points below U+0300, so a generated resolution of one against another is proved in NFC
+ * (check/nfc.ts).
+ */
+const reference = str.regex("^[\\u0001-\\u02ff]*$")
+
 /** A library case's schema, its relation R calling the library at `use`, with the login of R's writer and reader. */
 const librarySchemaOf = (use: LibraryUse, name: string) => {
-	const fields = { id: Id, base: text, href: text, body: text, p: text }
+	const fields = { id: Id, base: reference, href: reference, body: text, p: text }
 	const digested = relation.generated("R", fields, ["id"], (r) => ({
 		digest: generatedField(sha256, Crypto.sha256(r.body), [])
 	}))
 	const R =
 		use === "Text.resolveReference in a generated field"
 			? relation.generated("R", fields, ["id"], (r) => ({
-					target: generatedField(text, Text.resolveReference(r.base, r.href), [])
+					target: generatedField(reference, Text.resolveReference(r.base, r.href), [])
 				}))
 			: use === "Crypto.sha256 in a generated field" ||
 				  use === "a key over a generated Crypto.sha256 of a text of no byte bound"

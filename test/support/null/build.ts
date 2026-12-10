@@ -42,6 +42,13 @@ import { upTo } from "#test/support/up-to.ts"
 /** Any text: the pattern every text of the language lies in. */
 const Wild = str.regex("^.*$", "su")
 
+/**
+ * A generated text's declared type: the texts below U+0300, which every text the language draws is (language.ts
+ * textAt, letters), a language the text analysis proves in NFC (ir/scalar.ts checksNfc), so its domain holds a
+ * generation to NFC and a generated concatenation of two of the language's texts is admitted (check/nfc.ts).
+ */
+const Letters = str.regex("^[\\u0001-\\u02ff]*$")
+
 export const kindOf = (code: number): string => `k${code}`
 const flagOf = (code: number): string => `f${code}`
 
@@ -211,7 +218,7 @@ export const storedField = (c: Closed, sort: StoredSort): FieldBase => {
 		case "num":
 			return numeric(3, 1)
 		case "text":
-			return Wild
+			return Letters
 		case "code":
 			return closedId(c.Flag)
 		case "set":

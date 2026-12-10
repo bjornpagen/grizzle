@@ -161,7 +161,6 @@ export type HostEvaluator = (
 export type FillStop =
 	| { readonly kind: "evaluation"; readonly stop: EvalStop }
 	| { readonly kind: "range" }
-	| NotNfc
 
 /** A stored field a write computes: its relation and its name, where a refusal of its value places it. */
 export interface StoredField {
@@ -180,7 +179,8 @@ export interface NotNfc {
  * where the field's type is checked for NFC (ir/scalar.ts checksNfc) and the value is a text in none (core/text.ts
  * isNfc), as the column's NFC CHECK (physical/text/storage.ts nfcText) refuses it, before any statement is sent. NFC
  * is not closed under concatenation, so a computed text of NFC operands may be in none. The one store point of a
- * computed text: a generated field's (`generation`) and a call's computed field's (bind.ts computedValues).
+ * computed text the host refuses: a call's computed field's (bind.ts computedValues). A generated field's is none, as
+ * its generation is proved in NFC where it is admitted (check/nfc.ts generatedNfcRule).
  */
 export const storedComputed = (
 	at: StoredField,
@@ -217,9 +217,8 @@ export const filledEach = <A, B, E extends FillFailure>(
 }
 
 /**
- * What a fill's stop refuses its write with: an encoding failure before any statement is sent, factShape at `place` for
- * a value the host cannot evaluate, integerRange there for one outside its column's carrier, and textNotNfc at the
- * stored field of a computed text in no NFC.
+ * What a fill's stop refuses its write with: an encoding failure at `place` before any statement is sent, factShape for
+ * a value the host cannot evaluate and integerRange for one outside its column's carrier.
  */
 export const fillRefusal = (stop: FillStop, place: EncodingPlace): EncodingFailure => {
 	switch (stop.kind) {
@@ -227,8 +226,6 @@ export const fillRefusal = (stop: FillStop, place: EncodingPlace): EncodingFailu
 			return encodeFailure("factShape", place)
 		case "range":
 			return encodeFailure("integerRange", place)
-		case "notNfc":
-			return nfcRefusal(stop)
 	}
 }
 
@@ -1093,11 +1090,7 @@ const ruleValue = (
 			return generation(
 				evaluate,
 				row.layout.evaluated,
-				{
-					at: { relation: row.layout.relation.name, field: column.name },
-					expr: rule.expr,
-					type: rule.type
-				},
+				{ expr: rule.expr, type: rule.type },
 				(field) => read.value.get(field)
 			)
 		}
@@ -1105,11 +1098,10 @@ const ruleValue = (
 }
 
 /**
- * A generated field as the host computes it: the stored field it is (`at`), the expression PostgreSQL generates it by
- * (`expr`), of the field's type `type`.
+ * A generated field as the host computes it: the expression PostgreSQL generates it by (`expr`), of the field's type
+ * `type`.
  */
 export interface Generation {
-	readonly at: StoredField
 	readonly expr: ExprTable
 	readonly type: ScalarType
 }
@@ -1127,7 +1119,7 @@ export const generation = (
 	relation: EvaluatedRelation,
 	generated: Generation,
 	read: (field: string) => unknown
-): Result.Result<HostValue, Exclude<FillStop, { readonly kind: "range" }>> => {
+): Result.Result<HostValue, Extract<FillStop, { readonly kind: "evaluation" }>> => {
 	const v = evaluate(relation, generated.expr, read)
 	if (!v.ok) {
 		return Result.err({ kind: "evaluation", stop: v.error })
@@ -1135,7 +1127,7 @@ export const generation = (
 	if (v.value === sqlNull) {
 		return defect("a value of a generated field's term over its row")
 	}
-	return storedComputed(generated.at, generated.type, v.value)
+	return Result.ok(heldValue(generated.type, v.value))
 }
 
 /** A row's field, filled on demand: its value, none where the row has no such column, or why it has none. */

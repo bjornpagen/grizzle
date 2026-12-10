@@ -1,6 +1,7 @@
 /** What the property of generated-disjoint.test.ts reads: the text types a case draws, its maps, and its oracle. */
 
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import { codePoints } from "@bjornpagen/grizzle-text/text"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
@@ -17,7 +18,8 @@ import { jsMatcher } from "#test/support/regex.ts"
 
 /**
  * A text type a case draws, with the ECMAScript test of its language and its byte bound: capitals, small letters,
- * digits, small letters and digits, three to five small letters, and any text of at most two bytes.
+ * digits, small letters and digits, three to five small letters, and a text below U+0300 of at most two bytes, whose
+ * ASCII case fold is proved in NFC (check/nfc.ts).
  */
 const texts = [
 	{ name: "capitals", text: str.regex("^[A-Z]+$", "u"), holds: jsMatcher("^[A-Z]+$", "u") },
@@ -34,9 +36,10 @@ const texts = [
 		holds: jsMatcher("^[a-z]{3,5}$", "u")
 	},
 	{
-		name: "any text of at most 2 bytes",
-		text: str.bytes(2),
-		holds: (value: string) => new TextEncoder().encode(value).length <= 2
+		name: "a text below U+0300 of at most 2 bytes",
+		text: str.and(str.bytes(2), str.regex("^[\\u0001-\\u02ff]*$", "u")),
+		holds: (value: string) =>
+			new TextEncoder().encode(value).length <= 2 && Arr.every(codePoints(value), (c) => c < 0x300)
 	}
 ] as const
 

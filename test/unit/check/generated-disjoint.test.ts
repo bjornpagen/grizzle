@@ -69,8 +69,8 @@ export const aGeneratedFieldIsRefusedExactlyWhenNoValueOfItsExpressionsTypeIsOne
 				assert.equal(reason.field, "value", `${where} is refused at its field`)
 				assert.equal(reason.rule.kind, "disjoint", `${where} is refused as disjoint`)
 				k.note(
-					c.declared.name === "any text of at most 2 bytes" ||
-						c.stored.name === "any text of at most 2 bytes"
+					c.declared.name === "a text below U+0300 of at most 2 bytes" ||
+						c.stored.name === "a text below U+0300 of at most 2 bytes"
 						? `a disjoint pair by the byte bound under ${c.map}`
 						: `a disjoint pair by language under ${c.map}`
 				)

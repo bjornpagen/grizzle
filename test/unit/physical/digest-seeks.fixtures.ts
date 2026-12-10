@@ -71,8 +71,9 @@ export const digestCaseGen: Gen<DigestCase> = (source) => {
 	)
 }
 
-/** A text of any length, which no B-tree entry holds. */
-const Path = str.regex("^.*$", "su")
+/** A text of any length, which no B-tree entry holds, of code points below U+0300, so its ASCII case fold is proved in
+ * NFC (check/nfc.ts). */
+const Path = str.regex("^[\\u0001-\\u02ff]*$")
 
 /** A text of another type than T's, which a parameter an equality with T's text compares is of. */
 const Word = str.regex("^[a-z]{1,40}$")

@@ -25,8 +25,9 @@ import { str } from "#compiler/public/text.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { ownInput } from "#test/support/policy.ts"
 
-/** A text of any length, which no B-tree entry holds. */
-const Path = str.regex("^.*$", "su")
+/** A text of any length, which no B-tree entry holds, of code points below U+0300, so its ASCII case fold is proved in
+ * NFC (check/nfc.ts). */
+const Path = str.regex("^[\\u0001-\\u02ff]*$")
 
 /** How a digest is spelled: of the text field `t` itself, or of the term `t` is generated as. */
 const spellings = ["of the field", "of its term"] as const

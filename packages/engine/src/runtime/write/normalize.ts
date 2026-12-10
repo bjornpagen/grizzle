@@ -563,10 +563,7 @@ export const bindGroup = (group: GroupData, codes: Codebook): BindGroup => {
 		st.start.kind === "zero" ? 0n : hostOfLiteral(st.start.type.carrier, st.start.literal)
 	/** Each key generation of the group's written relation, by its field, as the host fills it (fill.ts Generation). */
 	const generations = new Map(
-		group.facts.generations.map((g) => [
-			g.field,
-			{ at: { relation: group.relation, field: g.field }, expr: g.generation, type: g.type }
-		])
+		group.facts.generations.map((g) => [g.field, { expr: g.generation, type: g.type }])
 	)
 	/** A single input's fill (`SlotFill`): each key generation its slot's heading lists, every one its statement writes,
 	 * whichever keys the host checks, so the checks the facts meet and the rows the statement sends hold exactly the

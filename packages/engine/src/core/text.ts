@@ -48,8 +48,28 @@ export type StorableText = WellFormedText & { readonly [storableBrand]: true }
  */
 const firstNfcSensitiveUnit = 0x300
 
-/** The code points every text over which is in NFC, read without normalizing it: those below U+0300 (firstNfcSensitiveUnit). */
-const nfcAlphabet: CharSet = charSet([[0, firstNfcSensitiveUnit - 1]])
+/**
+ * The code points every text over which is in NFC, read without normalizing it: those below U+0300
+ * (firstNfcSensitiveUnit). Each is NFC_Quick_Check=Yes of combining class 0, so a text has a normalization boundary
+ * before each (UAX #15 section 9, ICU's hasBoundaryBefore): the NFC of a text split there is the NFC of its two parts
+ * joined, and a text in NFC split there is two texts in NFC.
+ */
+export const nfcAlphabet: CharSet = charSet([[0, firstNfcSensitiveUnit - 1]])
+
+/**
+ * The code points a text has a normalization boundary after as well as before (UAX #15 section 9, ICU's
+ * hasBoundaryAfter): ASCII but NUL, the letters, and `<`, `=` and `>`, which combine with U+0338 into U+226E, U+2260
+ * and U+226F. Each is of nfcAlphabet, decomposes to nothing, and is the first of no canonical composition, so nothing
+ * after it composes with it or reorders past it: a text in NFC ending in one, joined to any text in NFC, is in NFC.
+ *
+ * @formatConstant UnicodeData.txt: no primary composite (a pair NFC composes) starts with an ASCII code point but a letter, `<`, `=` or `>`
+ */
+export const inertAlphabet: CharSet = charSet([
+	[0x01, 0x3b],
+	[0x3f, 0x40],
+	[0x5b, 0x60],
+	[0x7b, 0x7f]
+])
 
 /**
  * What the text analysis proved of a language's normal form: `proved`, every member is in Unicode Normalization Form

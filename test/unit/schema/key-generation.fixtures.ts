@@ -93,8 +93,11 @@ const Piece = str.bytes(16)
 /** A bounded caller text a key may hold: at most sixty-four bytes, any characters. */
 const Name = str.bytes(64)
 
-/** An unbounded caller text, as a document's path is: no key may hold it, only a generation over it. */
-const Body = str.regex("^.*$", "su")
+/**
+ * An unbounded caller text, as a document's path is: no key may hold it, only a generation over it. Its code points lie
+ * below U+0300, so its ASCII case fold is proved in NFC (check/nfc.ts).
+ */
+const Body = str.regex("^[\\u0001-\\u02ff]*$")
 
 /**
  * The generated field's declared type: a bounded text the key's index holds, whose domain checks the generation's
@@ -293,12 +296,17 @@ const formOf = (row: Readonly<Record<string, unknown>>, r: Readable): unknown =>
 	}
 }
 
-/** The generation of `reads`: their forms concatenated in order, a generated field of Generated. */
+/**
+ * The generation of `reads`: their forms concatenated in order, a space between each two, so each join falls at a
+ * normalization boundary and the generation is proved in NFC (check/nfc.ts), a generated field of Generated.
+ */
 const generationOf =
 	(reads: Arr.NonEmptyReadonlyArray<Readable>): Generation =>
 	(row) => {
 		const [first, ...rest] = Arr.map(reads, (r) => formOf(row, r))
-		const term = Arr.reduce(rest, first, (acc, next) => computeCore.concat(acc, next))
+		const term = Arr.reduce(rest, first, (acc, next) =>
+			computeCore.concat(computeCore.concat(acc, pieceLiteral(" ")), next)
+		)
 		return { g: generatedField(Generated, term, []) }
 	}
 

@@ -8,8 +8,9 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { servingWith } from "#test/support/unit/workload/install.fixtures.ts"
 
-/** A text of any length, which no B-tree entry holds. */
-const Path = str.regex("^.*$", "su")
+/** A text of any length, which no B-tree entry holds, of code points below U+0300, so its ASCII case fold is proved in
+ * NFC (check/nfc.ts). */
+const Path = str.regex("^[\\u0001-\\u02ff]*$")
 
 /** The text a case's read binds: either of the two texts generated as one term, the first declared or the second. */
 const texts = ["a", "b"] as const

@@ -49,11 +49,12 @@ export const shapeGen: Gen<Shape> = (source) => ({
 })
 
 /**
- * The fold's texts: the wildcard, or a pattern of at most a hundred ASCII letters, whose byte bound fits an axis entry
- * beside any sequence's key. Each is a text of no domain, so a lowering of one is of its type.
+ * The fold's texts: a pattern of code points below U+0300 of no byte bound, or of at most a hundred ASCII letters, whose
+ * byte bound fits an axis entry beside any sequence's key. Each is a text of no domain, so a lowering of one is of its
+ * type, proved in NFC (check/nfc.ts).
  */
 const textOf = (b: Bound): FieldDesc =>
-	b === "unbounded" ? f.wildcard : f.regex("^[a-z]{0,100}$", "u")
+	b === "unbounded" ? f.regex("^[\\u0001-\\u02ff]*$", "u") : f.regex("^[a-z]{0,100}$", "u")
 
 /** Crypto.sha256's value: the lowercase hexadecimal spelling of a SHA-256 digest. */
 const digestType: FieldDesc = { kind: "sha256" }

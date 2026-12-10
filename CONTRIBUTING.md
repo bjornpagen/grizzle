@@ -599,10 +599,14 @@ holds this section to, member by member:
   input boundary (core/text.ts validateText, the fault `textNotNfc`; the storable-text brand `StorableText` is minted
   there alone), and checked in the database where it is stored: each stored text column carries the CHECK
   `is_normalized(c, 'NFC')` (physical/text/storage.ts nfcText), but one whose language the text analysis proves in NFC,
-  its alphabet below U+0300, which carries none; a domain's CHECK holds no NFC term, since a read casts its parameters
-  to their domain and a read stores nothing. A text a write computes in no NFC
-  (NFC is not closed under concatenation) is refused as `textNotNfc` at its field, by the host where it computes the
-  value and by the column's CHECK where PostgreSQL does. grizzle never normalizes a text, at a boundary or anywhere
+  its alphabet below U+0300, which carries none; a domain's CHECK holds no NFC
+  term, since a read casts its parameters to their domain and a read stores nothing. A generated text is proved in NFC
+  where its schema compiles, or refused there (GeneratedRefused `notNfc`, naming the operation; check/nfc.ts): NFC is
+  not closed under concatenation, so each join of its term must fall at a normalization boundary (UAX #15 section 9),
+  the text after it opening below U+0300 or the text before it closing in ASCII but a letter, `<`, `=` or `>`, and its
+  column carries no NFC CHECK. Any other text a write computes in no NFC, a call's computed field or a query's head, is
+  refused as `textNotNfc` at its field, by the host where it computes the value and by the column's CHECK where
+  PostgreSQL does. grizzle never normalizes a text, at a boundary or anywhere
   else: a caller that holds text in another form normalizes it itself, in plain sight, and bytes that must stay
   exactly as written are a bytea. Bjorn, verbatim,
   2026-11-28: "all utf8 text strings should be normalized, the rule here is 'what would rob pike do'. if he thinks

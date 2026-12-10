@@ -7,10 +7,11 @@
  *   (core/text.ts isNfc) is PostgreSQL's `IS NFC NORMALIZED`, which the column's NFC CHECK states
  *   (physical/text/storage.ts nfcText). Oracle: PostgreSQL itself.
  * - Witness: a relation of an ASCII code, free texts and a text PostgreSQL generates from two of them, installed as
- *   `grizzle generate` drafts it: each free text's column carries the NFC CHECK and the code's none, its language
- *   proved in NFC (core/text.ts dfaNfc); a direct writer's decomposed e acute, e and U+0301, is refused by it (23514) and a composed e acute, U+00E9,
- *   admitted; and grizzle's writes of a text in no NFC computed from texts in NFC, a generated field PostgreSQL
- *   concatenates and a query's concatenation copied into a field, are each refused by the column's CHECK as
+ *   `grizzle generate` drafts it: each free text a write states carries the NFC CHECK, and the code's column none, its
+ *   language proved in NFC (core/text.ts dfaNfc), nor the generated one, whose generation is proved in NFC where
+ *   it is admitted (check/nfc.ts, test/unit/check/generated-nfc.test.ts); a direct writer's decomposed e acute, e and
+ *   U+0301, is refused by it (23514) and a composed e acute, U+00E9, admitted; and grizzle's write of a text in no NFC
+ *   computed from texts in NFC, a query's concatenation copied into a field, is refused by the column's CHECK as
  *   textNotNfc at that field (adapter witness/classify.ts), the refusal the host gives one it computes itself
  *   (runtime/write/fill.ts storedComputed). Oracle: specification, the settled rule.
  */
@@ -75,12 +76,12 @@ export const theHostsNfcVerdictOfATextIsPostgresqlsIsNfcNormalizedOverCombiningM
 	})
 
 /**
- * A free text's column carries the NFC CHECK and an ASCII code's none, PostgreSQL refuses a decomposed e acute, e and
- * U+0301, there, and a text in no NFC a write computes is refused as textNotNfc at its field.
+ * A free text's column carries the NFC CHECK and an ASCII code's and a proved generation's none, PostgreSQL refuses a
+ * decomposed e acute, e and U+0301, there, and a text in no NFC a write computes is refused as textNotNfc at its field.
  */
 export const aFreeTextsColumnCarriesTheNfcCheckAnAsciiCodesNonePostgresqlRefusesADecomposedTextThereAndAComputedOneIsTextNotNfcAtItsField =
 	property.exhaust(finite(nfcWitnessGen), {
-		box: "the installation's CHECKs, a direct writer's decomposed and composed title, and grizzle's writes of a generated and a query's text in no NFC",
+		box: "the installation's CHECKs, a direct writer's decomposed and composed title, and grizzle's write of a query's text in no NFC",
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: witnessFeatures,
 		check:
@@ -112,6 +113,12 @@ export const aFreeTextsColumnCarriesTheNfcCheckAnAsciiCodesNonePostgresqlRefuses
 				replacement:
 					"\tdfa.states.every((state) => state.edges.every((edge) => edge.set.length === 0))",
 				why: "No language is proved in NFC, so the ASCII code's column carries an NFC CHECK it needs none of."
+			},
+			{
+				file: "packages/engine/src/physical/text/storage.ts",
+				original: "\t\t\t\t\tgenerationProves: true,",
+				replacement: "\t\t\t\t\tgenerationProves: false,",
+				why: "A generated text proved in NFC where it is admitted carries an NFC CHECK PostgreSQL can never refuse it by."
 			},
 			{
 				file: "packages/engine/src/physical/text/storage.ts",
