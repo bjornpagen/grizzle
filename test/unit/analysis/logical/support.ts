@@ -275,13 +275,13 @@ const factCell = (relation: GenRelation, row: StoredRow, field: string) => {
 }
 
 /** A half-open range [lo, hi) of a stored fact. */
-interface Span {
+interface Range {
 	readonly lo: bigint
 	readonly hi: bigint
 }
 
 /** A stored fact's range of `field`, half-open: what a range coverage covers. */
-const factRange = (relation: GenRelation, row: StoredRow, field: string): Span => {
+const factRange = (relation: GenRelation, row: StoredRow, field: string): Range => {
 	const literal = defined(row[fieldIndex(relation, field)]).literal
 	if (literal.kind !== "range") {
 		throw new Error(`${relation.name}.${field} holds a ${literal.kind}, no range`)
@@ -302,12 +302,14 @@ export const commitOf = (input: ReferenceInput): CommitOf =>
 	containmentsHold(input) ? "commits" : "refusedAtCommit"
 
 /**
- * Whether the union of `spans` covers `range`: swept by their starts, each span reaching on from where the union so far
+ * Whether the union of `ranges` covers `range`: swept by their starts, each reaching on from where the union so far
  * ends, the union reaches past the range's end before a gap opens.
  */
-const covered = (range: Span, spans: ReadonlyArray<Span>): boolean => {
+const covered = (range: Range, ranges: ReadonlyArray<Range>): boolean => {
 	let reach = range.lo
-	for (const s of Arr.sort(spans, (a: Span, b: Span) => (a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0))) {
+	for (const s of Arr.sort(ranges, (a: Range, b: Range) =>
+		a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0
+	)) {
 		if (s.lo > reach) {
 			break
 		}
