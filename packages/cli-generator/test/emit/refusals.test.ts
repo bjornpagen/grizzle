@@ -128,8 +128,10 @@ export const emitRefusals = property.explore(caseGen, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
-			original: 'Effect.catchTag("OperationRefusal",',
-			replacement: 'Effect.catchTag("CliEmitError",',
+			original:
+				'\t\tEffect.catchTag("OperationRefusal", ({ reason, subject }): Effect.Effect<OperationOutcome> =>\n\t\t\tEffect.succeed({\n\t\t\t\t_tag: "Refused",\n\t\t\t\trefusal: {\n\t\t\t\t\toperation: operation.key,\n\t\t\t\t\treason: operationRules[reason._tag],\n\t\t\t\t\tscope: "operation",\n\t\t\t\t\tsubject\n\t\t\t\t}\n\t\t\t})\n\t\t)',
+			replacement:
+				'\t\tEffect.catchTag("OperationRefusal", (): Effect.Effect<OperationOutcome, CliEmitError> =>\n\t\t\tEffect.fail(refuse(new UnknownPrimary(), command.name))\n\t\t)',
 			why: "An operation refusal is not caught at its operation, so a boolean path parameter or an event-stream body fails the whole generation where it refused one operation; the property fails."
 		}
 	]
