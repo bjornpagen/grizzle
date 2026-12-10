@@ -145,13 +145,15 @@ export interface CompletedOrder {
 	readonly keys: ReadonlyArray<OrderKey>
 }
 
-/** Whether two order keys are one: one column, one direction; a key beside none is none. */
-const sameOrderKey = (a: OrderKey, b: OrderKey | undefined): boolean =>
-	b !== undefined && a.column === b.column && a.dir === b.dir
+/** Whether `keys` holds the key `a` at `at`: one column, one direction; keys that end before `at` hold none there. */
+const holdsKeyAt = (keys: ReadonlyArray<OrderKey>, at: number, a: OrderKey): boolean => {
+	const b = keys[at]
+	return b !== undefined && a.column === b.column && a.dir === b.dir
+}
 
 /** Whether two completed orders are one: the same keys, in order. */
 export const sameCompletedOrder = (a: CompletedOrder, b: CompletedOrder): boolean =>
-	a.keys.length === b.keys.length && a.keys.every((k, i) => sameOrderKey(k, b.keys[i]))
+	a.keys.length === b.keys.length && a.keys.every((k, i) => holdsKeyAt(b.keys, i, k))
 
 /**
  * The order a take ranks, or an ordered result delivers, rows of one or more heading groups in: each group's completed
@@ -174,7 +176,7 @@ export const mergeOrder = (orders: GroupOrders, heading: Heading): CompletedOrde
 	const keys: Array<OrderKey> = []
 	for (const [i, k] of first.keys.entries()) {
 		const shared =
-			heading.some((c) => c.name === k.column) && rest.every((o) => sameOrderKey(k, o.keys[i]))
+			heading.some((c) => c.name === k.column) && rest.every((o) => holdsKeyAt(o.keys, i, k))
 		if (!shared) {
 			break
 		}
