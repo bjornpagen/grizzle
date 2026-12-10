@@ -8,6 +8,7 @@ import { ownSpelling } from "#compiler/analysis/theory/spelling.ts"
 import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawStatement } from "#compiler/core/identity.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
@@ -15,7 +16,6 @@ import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import { type Law, sameLaw } from "#compiler/public/changeset.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { Numeric, int4, natural, numeric } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
@@ -30,7 +30,6 @@ import {
 	select
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { namedLaw } from "#compiler/runtime/law-entry.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -272,11 +271,11 @@ export type TextReached = `a ${Exclude<Pattern, "same">} ${"ref" | "note"}` | "i
  */
 export const clashesOf = (constraints: ReadonlyArray<TableConstraintLaw>): ReadonlyArray<string> =>
 	Arr.flatMap([...Map.groupBy(constraints, (x) => `${x.owner} ${x.name}`)], ([at, named]) =>
-		Arr.dedupeWith(Arr.map(named, reportedOf), sameLaw).length > 1 ? [at] : []
+		new Set(Arr.map(named, reportedOf)).size > 1 ? [at] : []
 	)
 
-/** The law a constraint or trigger reports, its first, as an outcome names it. */
-const reportedOf = (constraint: TableConstraintLaw): Law => namedLaw(constraint.laws[0].described)
+/** The identity of the law a constraint or trigger reports, its first, as an outcome names it. */
+const reportedOf = (constraint: TableConstraintLaw): LawId => constraint.laws[0].law
 
 /**
  * How a derived relation's two arms deliver its head literal: one in both, or one each, the union's discriminant. Both

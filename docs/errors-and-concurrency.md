@@ -175,7 +175,7 @@ the `eq` with it) and canonical order; a side that reads every row has none.
 </details>
 
 Every rule carries its catalog entry, `entry: { kind, name, source }`, the same shape whatever its kind and no part of
-what it is: `sameLaw` reads it, but its identity, the schema's fingerprint and the installation do not, so a changed entry
+what it is: the rule's `id`, the schema's fingerprint and the installation do not read it, so a changed entry
 drafts no migration and only rewrites the snapshot's record and the served files. Declare one with
 `law({ name, source }, declaration)`, any two nonempty texts (a catalog's name for the rule and the specification
 section it reads, say), at the declaration the rule comes from: a statement, for every rule it states, a sealed unit's seal and a series' containment among them; a relation, for
@@ -226,8 +226,10 @@ unit, and a rule two statements state is each one's. A statement is its canonica
 an equal statement built again is the same one, at any level. A lookup compiles nothing, and throws `CompileError` for a
 statement no level of the schema states.
 
-`sameLaw(a, b)` says whether two rules are one: `refused.laws.some((law) => sameLaw(law, rule))` says whether a
-refusal names `rule`, and a handler for each `law` of `lawsOf(schema)` handles every refusal.
+A rule's `id` is its one identity: for `rule` an entry of `lawsOf(schema)`, `refused.laws.some((e) => e.id === rule.id)`
+says whether a refusal names it, and a handler for each entry of `lawsOf(schema)` handles every refusal that holds
+`laws`. An `above` refusal whose `own` is `none` or `unjudged` holds none: it names the laws of the levels above in
+`refused.above` alone.
 `constraintNamesOf(schema)` compiles the rules once and gives a lookup of the name PostgreSQL holds each check under:
 bind it once, `const constraintNameOf = constraintNamesOf(Credits)`, then
 `constraintNameOf({ kind: "check", relation: "Grant", name: "WithinGrant" })` is `"within_grant"`, and a row check
@@ -316,10 +318,10 @@ SQL, a tagged value, never thrown:
 
 - `InputRefused`: `failure`, the `EncodingFailure` of a value outside its type or a fact of another shape, or the `MessageBound` or `LiteralBound` of an input past what one statement carries, which
   the write meets as `input`;
-- `KeyConflict`: two rows of one relation at one key that differ, `law` the key's and `witness` its values, as the
-  write's `refused` names them;
+- `KeyConflict`: two rows of one relation at one key that differ, `law` the key's, `id` its id and `witness` its
+  values, as the write's `refused` names them;
 - `OwnerAbsent`: a counted family's member whose owner the call does not insert, which no installation holding no row
-  stores, `law` the family's as `lawsOf` lists it, so `sameLaw` reads it.
+  stores, `law` the family's and `id` its id, as `lawsOf` lists them.
 - `Uncompiled`: `error`, the `CompileError` the insert of the call's families refuses as it compiles, a relation no
   insert can write, such as an instant no one clock stamps; each call that writes those families meets it.
 

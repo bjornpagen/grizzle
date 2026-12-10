@@ -33,7 +33,6 @@ import { rowEvaluator } from "#adapter/public/host.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import { type PreviewRowsByName, previewOver } from "#compiler/program/preview.ts"
-import { sameLaw } from "#compiler/public/changeset.ts"
 import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
@@ -754,8 +753,8 @@ const judged = (
 			case "KeyConflict": {
 				const refused = refusedBy(stored.answer, refusal._tag, where)
 				assert.ok(
-					Arr.some(namedLaws(refused.refused), (l) => sameLaw(l.law, refusal.law)),
-					`the store refuses by the preview's law ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
+					Arr.some(namedLaws(refused.refused), (l) => l.id === refusal.id),
+					`the store refuses by the preview's law, ${refusal.id} ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 				)
 				assert.deepEqual(
 					refused.witness,
@@ -767,8 +766,8 @@ const judged = (
 			case "OwnerAbsent": {
 				const refused = refusedBy(stored.answer, refusal._tag, where)
 				assert.ok(
-					Arr.some(namedLaws(refused.refused), (l) => sameLaw(l.law, refusal.law)),
-					`the store refuses the orphan by its counted family's law ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
+					Arr.some(namedLaws(refused.refused), (l) => l.id === refusal.id),
+					`the store refuses the orphan by its counted family's law, ${refusal.id} ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 				)
 				return
 			}

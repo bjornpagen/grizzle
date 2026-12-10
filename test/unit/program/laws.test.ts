@@ -21,7 +21,7 @@
  * read through: the laws of every table constraint, unique index and domain constraint the install script creates, read
  * under the table or domain that owns it as PostgreSQL reports a violation; every law a write statement's refusal
  * raises; and the seal law of every seal trigger it creates. Every law it can report is in lawsOf exactly once,
- * by sameLaw, and lawsOf holds no law it cannot report. The order is held to the case's declarations: lawsOf opens with
+ * by its canonical text, and lawsOf holds no law it cannot report. The order is held to the case's declarations: lawsOf opens with
  * each ordinary relation's primary key level by level, by relation name within one, as the relation declares it, and closes with the pattern law of
  * every stored text field whose column a planned text domain types, spelled as the case declares it (a core tree's
  * root texts, on its relation and on the members of a family it owns, among them: fill.ts rootTextFieldsOf), then the
@@ -68,7 +68,6 @@ import { rowEvaluator } from "#adapter/public/host.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { constraintNamesOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
 import { previewOver } from "#compiler/program/preview.ts"
-import { sameLaw } from "#compiler/public/changeset.ts"
 import { type AnyRelation } from "#compiler/public/schema.ts"
 import { derivedEntry, derivedLaw } from "#compiler/runtime/law-entry.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
@@ -220,7 +219,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				)
 				for (const r of identified) {
 					assert.ok(
-						Arr.some(ids, (l) => l.id === r.id && sameLaw(l.law, r.law)),
+						Arr.some(ids, (l) => l.id === r.id && sameLawText(lawText(l.law), lawText(r.law))),
 						`lawsOf gives the ${r.law.kind} law the installation reports under ${r.id} that id: ${Formatter.format(r.law)}`
 					)
 				}
@@ -384,7 +383,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					)
 					for (const l of identified) {
 						assert.deepEqual(
-							Arr.findFirst(ids, (listed) => sameLaw(listed.law, l.law)),
+							Arr.findFirst(ids, (listed) => listed.id === l.id),
 							Option.some(l),
 							`lawsByStatement gives the ${statement.kind}'s ${l.law.kind} law with the id lawsOf lists it by`
 						)

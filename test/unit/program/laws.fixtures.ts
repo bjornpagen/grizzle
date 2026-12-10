@@ -20,7 +20,6 @@ import { admittedIdentifier } from "#compiler/core/identity.ts"
 import type { StatementDesc } from "#compiler/ir/desc.ts"
 import type { ConstraintOwner } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { sameLaw } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, range, variant, int4, int8 } from "#compiler/public/fields.ts"
 import {
@@ -745,7 +744,7 @@ export const reportsCheckAs = (
 	)
 	return (
 		(found?.kind === "check" || found?.kind === "trigger") &&
-		Arr.some(found.laws, (l) => sameLaw(namedLaw(l.described), law))
+		Arr.some(found.laws, (l) => sameLawText(lawText(namedLaw(l.described)), lawText(law)))
 	)
 }
 
@@ -1010,14 +1009,14 @@ export const declaredFields = (
 ]
 
 /**
- * A law's canonical text apart from its source locations (core/canonical.ts withoutSourceLocs), the identity sameLaw
- * compares; none for a law that has none. A list's laws are encoded once and compared by their texts.
+ * A law's canonical text apart from its source locations (core/canonical.ts withoutSourceLocs), the content two laws
+ * share exactly when they are one; none for a law that has none. A list's laws are encoded once and compared by their texts.
  */
 export const lawText = (law: Law): Option.Option<string> => {
 	const text = encode(law, withoutSourceLocs)
 	return text.ok ? Option.some(text.value) : Option.none()
 }
 
-/** Whether two laws' texts (lawText) are one law's, as sameLaw says: both encoded, and equal. */
+/** Whether two laws' texts (lawText) are one law's: both encoded, and equal. */
 export const sameLawText = (a: Option.Option<string>, b: Option.Option<string>): boolean =>
 	Option.isSome(a) && Option.isSome(b) && a.value === b.value

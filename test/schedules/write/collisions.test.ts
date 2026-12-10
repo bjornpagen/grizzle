@@ -48,10 +48,9 @@ import { assertThat, matches, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Option, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
-import { sameLaw } from "#compiler/public/changeset.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
-import type { Law } from "#compiler/types/changeset/changeset.ts"
 import {
 	addedTo,
 	aims,
@@ -118,17 +117,17 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 								const rig = yield* rigIn(taken, collisions)
 								const names = namesOf(rig.installed)
 								const S = rig.worlds.schema
-								const laws: { readonly [K in KeyName]: Law } = {
+								const laws: { readonly [K in KeyName]: LawId } = {
 									sitting: defined(
 										Option.getOrUndefined(
 											Arr.findFirst(
-												Arr.map(lawsOf(S), (l) => l.law),
-												(l) => l.kind === "primaryKey" && l.relation === "Sitting"
+												lawsOf(S),
+												(l) => l.law.kind === "primaryKey" && l.law.relation === "Sitting"
 											)
 										),
 										"the sitting key's law, Sitting's primary key's"
-									),
-									slot: defined(lawsByStatement(S)(slotKey)[0], "the slot key's law").law
+									).id,
+									slot: defined(lawsByStatement(S)(slotKey)[0], "the slot key's law").id
 								}
 								const sittings = names.table(Sitting)
 								const gate = names.table(Gate)
@@ -202,7 +201,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									}
 									const outcome = ran.success
 									const [refused, ...more] = namedLaws(outcome.refused)
-									if (more.length > 0 || !sameLaw(refused.law, laws[expected.law])) {
+									if (more.length > 0 || refused.id !== laws[expected.law]) {
 										return `${label} refuses ${expected.law} alone: ${Formatter.format(outcome.refused)}`
 									}
 									return matches(oneOf(expected.witnesses))(outcome.witness)

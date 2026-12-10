@@ -71,7 +71,7 @@ const schemaLaws = (schema: AnySchema, operation: string): SchemaLaws => {
 }
 
 /**
- * The canonical text of what a law states, its catalog entry aside, as sameLaw compares laws but for the entry: a law
+ * The canonical text of what a law states, its catalog entry and source locations aside: a law
  * an outcome names, one lawsOf lists and one a caller spells (types/changeset StatedLaw) are one law exactly when their
  * texts are one. A value that has no canonical text states no law: none.
  */
@@ -198,8 +198,8 @@ const checkKey = (law: unknown): readonly [string, string] | undefined => {
  * lawsOf(schema): every law a schema built by schema(...) or schema.extend states, each once, with its identity
  * (types/changeset IdentifiedLaw): `law` exactly as an `invariant-rejected` outcome names it (types/changeset Law), its
  * catalog entry (`entry`) included, the one its statements' author declares (law(...)) or the one grizzle derives
- * (runtime/law-entry.ts derivedEntry), so `sameLaw` holds of a law here and a law an outcome names exactly when they
- * are one law, and every law an outcome over the schema names is one of these; and `id`, the one a refusal's RefusedLaw names it by: a theory law's LawId, a
+ * (runtime/law-entry.ts derivedEntry), and every law an outcome over the schema names is one of these; and `id`, the
+ * one identity of the law, which a refusal's RefusedLaw and an insertion preview's refusal name it by: a theory law's LawId, a
  * stored field's pattern law's LawId under the text domain its pattern is installed as, a stored field's variant law's
  * LawId under its variant's domain, and a sealed unit's seal law's LawId. An application that names the laws it handles keys its names by these ids and reads a refusal's laws
  * by their ids, with no search and no table of ids of its own.
@@ -224,8 +224,8 @@ export const lawsOf = (schema: AnySchema): ReadonlyArray<IdentifiedLaw<OwnLaw>> 
  * lawIdOf(schema): the identity each law of a schema built by schema(...) or schema.extend has, compiled once, as a
  * lookup: `lawIdOf(schema)(law)` is the `id` lawsOf(schema) lists beside the law `law` states, the one a refusal's
  * RefusedLaw names it by, whatever entry `law` carries or none: a law an outcome names, one lawsOf lists, or one a
- * caller spells as it states itself (types/changeset StatedLaw), each read by the canonical text of what it states, as
- * sameLaw compares laws but for their entries. None for a law the schema does not state. It throws CompileError for a
+ * caller spells as it states itself (types/changeset StatedLaw), each read by the canonical text of what it states
+ * (`statedText`). None for a law the schema does not state. It throws CompileError for a
  * value lawsOf refuses; a lookup compiles nothing.
  */
 export const lawIdOf = (schema: AnySchema): ((law: StatedLaw) => LawId | undefined) => {

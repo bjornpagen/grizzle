@@ -276,7 +276,7 @@ export const previewThrough = (
 		({ slot, relation }) => ({ slot, op: "insert", relation })
 	)
 	const names: ReadonlyArray<string> = writableNamesOf(schema)
-	/** A counted family's law as lawsOf lists it (analysis/theory/description.ts lawDescription), with its entry. */
+	/** A counted family's law as lawsOf lists it (analysis/theory/description.ts lawDescription), with its entry and its id. */
 	const ownerAbsent = (
 		family: CountedFamily
 	): Extract<PreviewRefusal, { readonly _tag: "OwnerAbsent" }> => {
@@ -293,7 +293,7 @@ export const previewThrough = (
 		if (described.kind !== "family") {
 			defect(`the law of the counted family ${family.owner}.${family.count}, a family's`)
 		}
-		return { _tag: "OwnerAbsent", law: described }
+		return { _tag: "OwnerAbsent", law: described, id: law.id }
 	}
 	/** Every writable relation's rows of a call that writes none. */
 	const none = once((): PreviewRowsByName =>
@@ -329,6 +329,7 @@ export const previewThrough = (
 							)
 						)
 					),
+					id: write.law,
 					witness: write.witness
 				})
 			case "bound":

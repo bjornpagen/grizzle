@@ -1,5 +1,4 @@
-import { sameContent } from "#compiler/core/canonical.ts"
-import type { ChangeSetConstructor, ChangeSetOf, Law } from "#compiler/types/changeset/changeset.ts"
+import type { ChangeSetConstructor, ChangeSetOf } from "#compiler/types/changeset/changeset.ts"
 import { changeSets } from "#compiler/write/changeset/value.ts"
 
 /**
@@ -59,10 +58,3 @@ export type {
 	PreviewRow,
 	PreviewRows
 } from "#compiler/types/changeset/preview.ts"
-
-/**
- * sameLaw(a, b): whether two laws, as an `invariant-rejected` outcome or lawsOf names them, are one law of a schema:
- * their descriptions are canonically equal, as the engine compares owned values, source locations aside
- * (core/canonical.ts sameContent). A schema's two laws are described alike exactly when they are one law.
- */
-export const sameLaw = (a: Law, b: Law): boolean => sameContent(a, b)

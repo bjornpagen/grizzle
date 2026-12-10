@@ -8,6 +8,7 @@ import type { Result } from "effect"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
 import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type {
+	IdentifiedLaw,
 	InsertAllRowsOf,
 	InstantFieldsOf,
 	OwnLaw,
@@ -50,20 +51,22 @@ interface InputRefused {
 	readonly failure: EncodingFailure | MessageBound | LiteralBound
 }
 
-/** Two rows of one relation at one key that differ, refused by the key's law, witnessed by the key's values. */
-interface KeyConflict {
+/**
+ * Two rows of one relation at one key that differ, refused by the key's law, witnessed by the key's values: the law with
+ * its identity (IdentifiedLaw), the `id` the write's own refusal (RefusedLaw) and lawsOf(S) name it by.
+ */
+interface KeyConflict extends IdentifiedLaw<OwnLaw> {
 	readonly _tag: "KeyConflict"
-	readonly law: OwnLaw
 	readonly witness: Witness
 }
 
 /**
- * A counted family's member whose owner the call does not insert, which no installation holding no row stores: `law`
- * the family's law, its member's containment in its owner, as lawsOf(S) lists it, so `sameLaw` reads it.
+ * A counted family's member whose owner the call does not insert, which no installation holding no row stores: the
+ * family's law, its member's containment in its owner, with its identity (IdentifiedLaw), the `id` lawsOf(S) lists
+ * beside it.
  */
-interface OwnerAbsent {
+interface OwnerAbsent extends IdentifiedLaw<Extract<OwnLaw, { readonly kind: "family" }>> {
 	readonly _tag: "OwnerAbsent"
-	readonly law: Extract<OwnLaw, { readonly kind: "family" }>
 }
 
 /**

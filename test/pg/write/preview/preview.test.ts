@@ -77,6 +77,13 @@ export const thePreviewsRowsAreTheRowsTheSameInsertAllStoresFreshAndMigratedAndI
 		],
 		kills: [
 			{
+				file: "packages/engine/src/program/preview.ts",
+				original: '\t\treturn { _tag: "OwnerAbsent", law: described, id: law.id }',
+				replacement:
+					'\t\treturn { _tag: "OwnerAbsent", law: described, id: defined(model.theory.laws[0], "a law").id }',
+				why: "An absent owner's refusal names the schema's first law's id, a primary key's, beside its counted family's law: the write's own refusal names the family's id, which no preview refusal then matches."
+			},
+			{
 				file: "packages/engine/src/scalar/compute/evaluate.ts",
 				original: "\t\t\t\treturn castExpr(expr.args[0], base)",
 				replacement:

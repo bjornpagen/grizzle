@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { exact, ordered } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
+import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	admittedIdentifier,
@@ -79,7 +80,6 @@ import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/nam
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { sameLaw } from "#compiler/public/changeset.ts"
 import {
 	type AnyRelation,
 	type AnyRole,
@@ -973,7 +973,7 @@ const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =
 /**
  * The LawId of a law an outcome names (types/changeset RefusedLaw), read by its own identity: the installation describes
  * exactly one law under it (physical/install Installation.described), and that law, with its entry, is the one the
- * outcome describes, as sameLaw compares two laws; anything else is a defect.
+ * outcome describes, canonically equal source locations aside (core/canonical.ts sameContent); anything else is a defect.
  */
 export const reportedLawId = (
 	described: ReadonlyMap<LawId, RecordedLaw>,
@@ -985,7 +985,7 @@ export const reportedLawId = (
 			`${count} of the installation's laws have the identity ${refused.id} of the reported ${refused.law.kind} law`
 	)
 	const law = namedLaw(recorded)
-	if (!sameLaw(law, refused.law)) {
+	if (!sameContent(law, refused.law)) {
 		throw new Error(
 			`the installation describes ${id} as ${Formatter.format(law)}, where the outcome describes it as ${Formatter.format(refused.law)}`
 		)
