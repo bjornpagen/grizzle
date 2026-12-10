@@ -994,6 +994,7 @@ const decodeTransientReason = (json: WireJson): TransientReason => {
 	const tag = trusted<TransientTag>(text(wireTag))
 	switch (tag) {
 		case "Deadlock":
+		case "LockTableFull":
 			return { [wireTag]: tag }
 		case "LookupMoved":
 		case "PutTargetConflict":

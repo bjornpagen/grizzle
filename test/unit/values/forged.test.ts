@@ -28,6 +28,7 @@ import {
 } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import { isValueFault } from "#compiler/scalar/values/fault.ts"
 import { canonicalText, parseValue } from "#compiler/scalar/values/identity.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
@@ -92,7 +93,10 @@ export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHold
 						c.note("a batch holding one value twice")
 					}
 					const normal = succeeded(
-						parameterNormalizer(relation)(Arr.map(admitted, (a) => ({ v: a.input })))
+						parameterNormalizer(relation)(
+							Arr.map(admitted, (a) => ({ v: a.input })),
+							new FactTally()
+						)
 					)
 					assert.equal(normal.count, distinct.size, "one fact per PostgreSQL value")
 					assert.deepEqual<ReadonlySet<string>>(

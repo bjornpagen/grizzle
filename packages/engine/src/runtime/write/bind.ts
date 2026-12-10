@@ -18,13 +18,14 @@ import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { isIterable } from "#compiler/core/record.ts"
-import { type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
+import { FactTally, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { familyKey, type FamilyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
 import {
 	type DeclaredSlot,
+	type FactsBound,
 	type FilledRows,
 	filledRowsKey,
 	type LiteralBound,
@@ -372,7 +373,10 @@ const computedValues = (
 const hostRows = (
 	host: HostBinding,
 	inputs: BindInputs
-): Result.Result<HostRows | Rejected, EncodingFailure | MessageBound | LiteralBound> => {
+): Result.Result<
+	HostRows | Rejected,
+	EncodingFailure | MessageBound | LiteralBound | FactsBound
+> => {
 	const { binding, prepared, codes } = host
 	/** Each relation parameter's input, normalized once for the application: the one set its count and every statement
 	 * that binds it read. */
@@ -387,7 +391,8 @@ const hostRows = (
 				if (!isIterable(value)) {
 					return Result.err(encodeFailure("factShape", slotPlace(param.decl.name)))
 				}
-				const normal = param.normalize(value)
+				/** A relation parameter's facts are a map of their own, apart from every other input's: counted alone. */
+				const normal = param.normalize(value, new FactTally())
 				if (!normal.ok) {
 					return Result.err(normal.error)
 				}
@@ -808,7 +813,8 @@ const hostRows = (
 export const bindRows: (
 	host: HostBinding,
 	inputs: BindInputs
-) => Result.Result<RowsResult, EncodingFailure | MessageBound | LiteralBound> = hostRows
+) => Result.Result<RowsResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =
+	hostRows
 
 /**
  * The statements' half of one application's binding (see `bindWrite`, step 3), over `host`, its rows bound on the host
@@ -1060,7 +1066,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 export const bindWrite = (
 	flight: FlightWrite,
 	inputs: BindInputs
-): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound> =>
+): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
 	Result.map(hostRows(flight, inputs), (rows) =>
 		rows.kind === "bound" ? boundStatements(flight, inputs, rows) : rows
 	)

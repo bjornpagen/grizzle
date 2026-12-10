@@ -6,7 +6,7 @@
  */
 import type { Result } from "effect"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
-import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
+import type { FactsBound, LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type {
 	IdentifiedLaw,
 	InsertAllRowsOf,
@@ -48,7 +48,7 @@ export type PreviewRows<S extends AnySchema> = {
  */
 interface InputRefused {
 	readonly _tag: "InputRefused"
-	readonly failure: EncodingFailure | MessageBound | LiteralBound
+	readonly failure: EncodingFailure | MessageBound | LiteralBound | FactsBound
 }
 
 /**

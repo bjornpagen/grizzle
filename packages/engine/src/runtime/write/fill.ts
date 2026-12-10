@@ -49,7 +49,7 @@ import { type ExprTable, tableReads, type TypedLiteral } from "#compiler/ir/expr
 import { type FillAt, type FillStep, layoutKey } from "#compiler/ir/fill.ts"
 import { familyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
-import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
+import type { FactsBound, LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type { ClosedRows, ClosedTable, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
 import { baseOf, checksNfc, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { Cells, ColumnIndex, Columns, Texts } from "#compiler/runtime/write/cells.ts"
@@ -194,7 +194,7 @@ export const storedComputed = (
 }
 
 /** What refuses a fill's row: its encoding failure, or a bound its row passes. */
-type FillFailure = EncodingFailure | MessageBound | LiteralBound
+type FillFailure = EncodingFailure | MessageBound | LiteralBound | FactsBound
 
 /**
  * The fills of `items`, each by `fill`, in order; or the write's refusal, the first item's that fails. Every fill of

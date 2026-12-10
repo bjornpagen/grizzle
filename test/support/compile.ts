@@ -76,6 +76,7 @@ import { writeOptionsOf } from "#compiler/program/write-world.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
 import { type InstalledWrite, writePrivileges } from "#compiler/core/certificate.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import { borrowFacts, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
@@ -676,9 +677,9 @@ export const paramValues = (
 			slot: { kind: "slot", name: decl.name },
 			columns: positionalColumns(decl.heading),
 			codes: declared.codes
-		})(value)
+		})(value, new FactTally())
 		if (!normal.ok) {
-			throw new Error(`encode ${param}: ${normal.error.message}`)
+			throw new Error(`encode ${param}: ${normal.error._tag}`)
 		}
 		normalized.set(param, normal.value)
 		return normal.value

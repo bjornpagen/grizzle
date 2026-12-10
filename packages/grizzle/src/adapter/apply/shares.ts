@@ -34,7 +34,7 @@ import { Array as Arr, Effect, Result } from "effect"
 import type { HostCall } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { BoundStatement, FlightWrite } from "#compiler/plan/change.ts"
-import type { EncodingFailure } from "#compiler/plan/common.ts"
+import type { EncodingFailure, FactsBound } from "#compiler/plan/common.ts"
 import { readCall, type ShareUnit, type SlotReads } from "#compiler/plan/runtime.ts"
 
 /** A value of a group field as text, by its kind, so a text and a number of one spelling are two groups. */
@@ -146,7 +146,7 @@ export const drawShares = (
 	call: HostCall,
 	bytes: number,
 	alone: boolean
-): Result.Result<DrawnShares, EncodingFailure> => {
+): Result.Result<DrawnShares, EncodingFailure | FactsBound> => {
 	const draw = program.binding.draw
 	if (alone || draw.kind === "unshared") {
 		return Result.succeed({ kind: "whole", whole: call })

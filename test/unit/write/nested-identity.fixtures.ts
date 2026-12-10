@@ -15,6 +15,7 @@ import {
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import { drawn as drawnField, natural } from "#compiler/public/fields.ts"
 import { fin, mutable, on, ordered, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -196,7 +197,8 @@ export const keyedAt = (
 			factsOf(facts, length),
 			set,
 			new DigestBook(),
-			inForce(bindFrame)
+			inForce(bindFrame),
+			new FactTally()
 		)
 	)
 	return keyedTexts(set)

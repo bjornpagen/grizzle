@@ -8,6 +8,7 @@ import {
 } from "#adapter/errors/execution.ts"
 import {
 	Deadlock,
+	LockTableFull,
 	ParamRejected,
 	type ServerError,
 	UnseenOccupant
@@ -56,8 +57,9 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  *   which row security refuses with a 42501, and the write's diagnosis flight reads the fact at the precheck, the key's
  *   law's refusal (`hiddenOccupantAt`, apply/run.ts hiddenOccupant). Any other 42501 is a privilege refusal, an
  *   ExecutionFailure like any other.
- * - SQLSTATEs (`deadlockRefusal`, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
- *   transaction runs SERIALIZABLE, so none meets 40001; and a 23505 or 23P01 an insert's INSERT raises at an object its
+ * - SQLSTATEs (`deadlockRefusal`, `lockTableRefusal`, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
+ *   transaction runs SERIALIZABLE, so none meets 40001; a 53200 the borrow statement raises is a TransientFailure
+ *   LockTableFull, the server's shared lock table out of room for the call's borrowed keys; and a 23505 or 23P01 an insert's INSERT raises at an object its
  *   statement gates it on is a TransientFailure UnseenOccupant, a fact committed after the statement's snapshot. Every
  *   other server error goes to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one
  *   reader of integrity violations: a violation of class 23 (23505 on a UNIQUE no gate covers, 23503 on a foreign key,
@@ -264,6 +266,24 @@ export const deadlockRefusal = (error: ServerError): TransientFailure | undefine
 		: undefined
 
 /**
+ * A full lock table's refusal of a call's transaction as its TransientFailure (LockTableFull): a 53200 the borrow
+ * statement at `origin` raised, never its guard; undefined for any other report. The borrow statement is the one
+ * statement of a write that takes locks of its own, one advisory lock per distinct borrowed key (write/borrow/function.ts), which never
+ * take the fast path, so its 53200 is the shared lock table out of room (lock.c LockAcquireExtended, "out of shared
+ * memory"); a 53200 any other statement raises stays the classifier's.
+ */
+const lockTableRefusal = (
+	error: ServerError,
+	origin: FailureOrigin
+): TransientFailure | undefined =>
+	error.sqlstate === sqlstates.outOfMemory &&
+	origin.kind === "statement" &&
+	origin.step.kind === "borrow" &&
+	origin.step.statement === "borrow"
+		? new TransientFailure({ reason: new LockTableFull(), error })
+		: undefined
+
+/**
  * An unseen occupant's refusal of a call's transaction as its TransientFailure, from the server's report: a 23505 or
  * 23P01, PostgreSQL's own check of a unique or exclusion object, raised by the statement at `origin` at an object one of
  * its inserts gates its INSERT on (write/insert/statement.ts InsertResult `unseen`, write/put/statement.ts PutResult
@@ -330,7 +350,10 @@ const unseenOccupantRefusal = (
  * operational failure.
  */
 export const classifyServerError = (failure: ServerError, context: ClassifyContext): Classified => {
-	const transient = deadlockRefusal(failure) ?? unseenOccupantRefusal(failure, context.origin)
+	const transient =
+		deadlockRefusal(failure) ??
+		lockTableRefusal(failure, context.origin) ??
+		unseenOccupantRefusal(failure, context.origin)
 	if (transient !== undefined) {
 		return { kind: "failed", error: transient }
 	}

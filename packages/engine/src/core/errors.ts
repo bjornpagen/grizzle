@@ -2010,6 +2010,11 @@ export type CodecFault = ValueFault | "nullValue"
  * runs READ COMMITTED, borrow-checked (analysis/isolation/borrows.ts), and no transaction runs SERIALIZABLE, so none
  * meets 40001.
  * - `Deadlock`: SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held.
+ * - `LockTableFull`: SQLSTATE 53200 at the call's borrow statement: the server's shared lock table, which holds
+ *   max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + 2
+ *   + max_prepared_transactions) locked objects for every session at once, had no room for the advisory lock of one of
+ *   the call's borrowed keys (write/borrow/function.ts), the locks other transactions held taking the rest. The call
+ *   run again meets a table they have released; one whose own keys pass the whole table never fits, and is split.
  * - `LookupMoved`: a row of `relation` the call's borrow statement read to key its locks, at its snapshot, before the
  *   lock the row is held under (core/certificate.ts KeySite `held`), a concurrent transaction moved and committed before
  *   that lock was taken: the call's guard (write/borrow/statement.ts buildGuard), reading it again once every lock is
@@ -2024,6 +2029,7 @@ export type CodecFault = ValueFault | "nullValue"
  */
 export type TransientReason =
 	| { readonly _tag: "Deadlock" }
+	| { readonly _tag: "LockTableFull" }
 	| { readonly _tag: "LookupMoved"; readonly relation: string }
 	| { readonly _tag: "PutTargetConflict"; readonly relation: string }
 	| { readonly _tag: "UnseenOccupant"; readonly relation: string; readonly constraint: string }

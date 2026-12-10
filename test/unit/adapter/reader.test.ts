@@ -4,6 +4,7 @@ import { boolean, finite, type Gen, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, Result } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
+import type { InputTooLarge } from "#adapter/errors/failures.ts"
 import { hostParams, readParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
@@ -175,7 +176,9 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 					k.note(c.delivery)
 				}
 				if (slot !== undefined) {
-					const refusal: EncodingFailure | ReadFailure | undefined = Exit.isFailure(host)
+					const refusal: EncodingFailure | InputTooLarge | ReadFailure | undefined = Exit.isFailure(
+						host
+					)
 						? host.pipe(Exit.findErrorOption, Option.getOrUndefined)
 						: prepared !== undefined && Result.isFailure(prepared)
 							? prepared.failure

@@ -22,6 +22,62 @@ import { int4Max } from "#compiler/core/integers.ts"
 export const messageMaxBytes = maxAllocSize - 1
 
 /**
+ * The bytes of a Datum, the slot array_recv allocates for each element it reads (`palloc(nitems * sizeof(Datum))`).
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one Datum, on every platform PostgreSQL 19 builds on
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/postgres.h#L76
+ * @quote #define SIZEOF_DATUM 8
+ * @verified 2026-12-10
+ */
+const datumBytes = 8
+
+/**
+ * The most elements of one array PostgreSQL 19 receives: array_recv reads the dimension, then ArrayGetNItems refuses a
+ * count past MaxArraySize with 54000, "array size exceeds the maximum allowed", whatever the array's bytes, so an array
+ * of short elements (a boolean's 5 bytes, an int2's 6) passes it under a message that fits. A column's array past it is
+ * refused on the host as its LiteralBound `elements`, before a byte of it is read.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit array elements
+ * @scope the elements of one array parameter, as array_recv reads its dimension
+ * @derivation MaxArraySize, "#define MaxArraySize ((Size) (MaxAllocSize / sizeof(Datum)))"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/array.h#L82, verified 2026-12-10), which
+ *   ArrayGetNItemsSafe refuses past, "if ((Size) ret > MaxArraySize)"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/arrayutils.c#L96, verified 2026-12-10),
+ *   called by array_recv, "nitems = ArrayGetNItems(ndim, dim);"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/arrayfuncs.c#L1355, verified 2026-12-10)
+ * @from {@link maxAllocSize}, {@link datumBytes}
+ */
+export const maxArrayElements = Math.floor(maxAllocSize / datumBytes)
+
+/**
+ * The most bytes of the array array_recv builds of one parameter: its header and every element as its receive function
+ * holds it, aligned (Held). ReadArrayBinary sums each element's datum aligned to its type and refuses a sum past
+ * MaxAllocSize with 54000, "array size exceeds the maximum allowed"; array_recv then adds the header and allocates the
+ * whole, which palloc0 refuses past MaxAllocSize (XX000, "invalid memory alloc request size"). Both mid-flight, after the
+ * call took its locks, so a column's array past it is refused on the host as its LiteralBound `memory` instead.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope the array array_recv builds of one array parameter: its header (codec/binary.ts arrayOverheadBytes) and its elements' data
+ * @derivation ReadArrayBinary, "totbytes = att_addlength_datum(totbytes, typlen, values[i]); totbytes =
+ *   att_nominal_alignby(totbytes, typalignby);" and "if (!AllocSizeIsValid(totbytes))"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/arrayfuncs.c#L1532-L1535, verified
+ *   2026-12-10), then array_recv, "nbytes += ARR_OVERHEAD_NONULLS(ndim); retval = (ArrayType *) palloc0(nbytes);"
+ *   (arrayfuncs.c#L1415-L1417), each under "#define AllocSizeIsValid(size) ((Size) (size) <= MaxAllocSize)"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/utils/memutils.h#L42): the header and the data
+ *   together at most MaxAllocSize
+ * @from {@link maxAllocSize}
+ */
+export const maxArrayHeldBytes = maxAllocSize
+
+/**
  * The most bytes one SSL_write takes, a C int's greatest value. Node's TLS socket hands each write it is given to one
  * SSL_write, a corked flight's chunks concatenated, and OpenSSL refuses a length past INT_MAX, which wraps negative, as
  * "bad length".

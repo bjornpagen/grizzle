@@ -17,6 +17,7 @@ import type { HostCall } from "#adapter/apply/run.ts"
 import { type DrawnShares, drawShares, eachShare, sendsAlone } from "#adapter/apply/shares.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
+import type { FactsBound } from "#compiler/ir/products.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	counted,
@@ -73,7 +74,7 @@ const factOf = (c: Drawn, i: number) => ({
 })
 
 /** A call as drawShares draws it, its facts read; a refusal of the read fails the case. */
-const drawnOf = (drawn: Result.Result<DrawnShares, EncodingFailure>): DrawnShares =>
+const drawnOf = (drawn: Result.Result<DrawnShares, EncodingFailure | FactsBound>): DrawnShares =>
 	Result.isFailure(drawn)
 		? assert.fail(`a call of lawful facts reads: ${Formatter.format(drawn.failure)}`)
 		: drawn.success

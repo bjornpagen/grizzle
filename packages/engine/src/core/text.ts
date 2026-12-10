@@ -414,6 +414,69 @@ const removedFrom = (tree: BucketTree, key: TextsId): BucketTree => {
 }
 
 /**
+ * The most slots one FixedArray holds in V8, the backing store a native Map's hash table lives in.
+ *
+ * @limitKind published
+ * @owner V8 14.6.202.34, as Node 26.15.0 bundles it
+ * @unit array slots
+ * @scope one FixedArray, a native Map's table among them
+ * @constraint compile-time constant
+ * @source https://github.com/v8/v8/blob/14.6.202.34/src/objects/fixed-array.h
+ * @quote V8_LOWER_LIMITS_MODE_BOOL ? (16 * 1024 * 1024) : (128 * 1024 * 1024);
+ * @verified 2026-12-10
+ */
+const v8FixedArrayMaxLength = 128 * 1024 * 1024
+
+/**
+ * The slots each unit of a native Map's capacity takes in its table: an entry's key, value and chain link
+ * (OrderedHashMap's kEntrySize, 3) at two entries per bucket's load (kLoadFactor, 2), and one bucket.
+ *
+ * @formatConstant V8 ordered-hash-table.h OrderedHashTable::MaxCapacity's divisor, 1 + kEntrySize * kLoadFactor
+ */
+const mapSlotsPerCapacity = 1 + 3 * 2
+
+/**
+ * The most entries one native Map holds in V8, which a TextsMap's every entry is (its digest's bucket and its value):
+ * a Map's capacity doubles from a power of two up to OrderedHashTable::MaxCapacity, the slots of one FixedArray over
+ * the slots each unit of capacity takes, so its last capacity is the greatest power of two within that, and the next
+ * set past it throws an untyped RangeError, "Map maximum size exceeded".
+ *
+ * @limitKind derived
+ * @owner V8 14.6.202.34, as Node 26.15.0 bundles it
+ * @unit Map entries
+ * @scope one native Map, and so one TextsMap
+ * @derivation "static constexpr int MaxCapacity() { return (FixedArray::kMaxLength - HashTableStartIndex()) / (1 +
+ *   (kEntrySize * kLoadFactor)); }" (https://github.com/v8/v8/blob/14.6.202.34/src/objects/ordered-hash-table.h,
+ *   verified 2026-12-10), a capacity that doubles, so the greatest power of two within 2^27 / 7, 2^24
+ *   (HashTableStartIndex's few slots move no power of two); observed on metis-box with Node 26.15.0 on 2026-12-10, a
+ *   Map and a Set each throwing at their 16,777,217th entry
+ * @from {@link v8FixedArrayMaxLength}, {@link mapSlotsPerCapacity}
+ */
+export const hostMapMaxEntries =
+	2 ** Math.floor(Math.log2(v8FixedArrayMaxLength / mapSlotsPerCapacity))
+
+/**
+ * The facts a call states, counted as they are read, against hostMapMaxEntries: every map the host holds a call's facts
+ * in (a TextsMap of one input's distinct facts, of a stratum's inputs' together, or of a relation's rows by their key)
+ * holds at most one entry per fact the call states, so a call within the bound passes no map's capacity, and the fact
+ * that takes it past is refused as it is read (FactsBound), before any map holds it, never an untyped RangeError.
+ */
+export class FactTally {
+	#count = 0
+
+	/** How many facts the call has stated so far. */
+	get count(): number {
+		return this.#count
+	}
+
+	/** `n` facts more the call states: whether it still states at most hostMapMaxEntries. */
+	add(n: number): boolean {
+		this.#count += n
+		return this.#count <= hostMapMaxEntries
+	}
+}
+
+/**
  * The keys of one digest in a TextsMap: its one key, which a lookup of that digest compares texts for texts; or, once
  * a second list meets it, an AVL tree of them in the order of identities (`BucketNode`), so a lookup there compares
  * its key with at most the tree's height of keys, at most 1.4405·log₂(k + 2) of the k lists that share the digest,

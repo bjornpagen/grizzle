@@ -19,7 +19,9 @@ import type { RelationNormalizer } from "#compiler/codec/recordset.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { isRecord } from "#compiler/core/record.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
+import type { FactsBound } from "#compiler/ir/products.ts"
 import {
 	additionSplitter,
 	levelOrder,
@@ -138,17 +140,22 @@ const flatReads = (
 	slot: string,
 	normalize: RelationNormalizer,
 	given: Iterable<unknown>
-): Result.Result<SlotReads, EncodingFailure> => {
+): Result.Result<SlotReads, EncodingFailure | FactsBound> => {
 	const plan = normalize.plan
 	const kept = keptReads(given, plan)
+	/** A slot's facts are counted alone: its read holds them in a map of their own (codec/recordset.ts measured), and
+	 * the bind counts the call's together (normalize.ts normalizeChangeSet). */
 	const read: Result.Result<
 		{ readonly facts: ReadonlyArray<unknown>; readonly reads: ReadonlyArray<ReadFact> },
-		EncodingFailure
+		EncodingFailure | FactsBound
 	> =
 		kept !== undefined && Array.isArray(given)
 			? Result.ok({ facts: given, reads: kept })
 			: Result.flatMap(listed(slot, given), (facts) =>
-					Result.map(normalize.read(facts), (relation) => ({ facts, reads: relation.reads }))
+					Result.map(normalize.read(facts, new FactTally()), (relation) => ({
+						facts,
+						reads: relation.reads
+					}))
 				)
 	return Result.map(read, ({ facts, reads }) => {
 		const at = positions(plan)
@@ -238,7 +245,7 @@ export const readCall = (
 	prepared: PreparedBinding,
 	codes: Codebook,
 	members: MemberFacts
-): Result.Result<ReadonlyMap<string, SlotReads>, EncodingFailure> => {
+): Result.Result<ReadonlyMap<string, SlotReads>, EncodingFailure | FactsBound> => {
 	const out = new Map<string, SlotReads>()
 	for (const group of prepared.groups) {
 		for (const input of group.inputs) {

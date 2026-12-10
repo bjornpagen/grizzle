@@ -159,6 +159,7 @@ export type {
 	ConstraintLaws,
 	ConstraintOwner,
 	Encoder,
+	FactsBound,
 	LiteralBound,
 	MessageBound,
 	ParamDecl,

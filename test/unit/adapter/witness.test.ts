@@ -95,6 +95,8 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 				"a concurrent change",
 				"execution: a precheck naming no entry the role writes through",
 				"Deadlock",
+				"LockTableFull",
+				"execution: a 53200 off the borrow statement",
 				"LookupMoved",
 				"PutTargetConflict",
 				"UnseenOccupant",
@@ -382,6 +384,16 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 									constraint: undefined
 								}
 							}
+							if (state === sqlstates.outOfMemory) {
+								return sketch.origin.kind === "the borrow statement"
+									? {
+											kind: "transient",
+											reason: "LockTableFull",
+											relation: undefined,
+											constraint: undefined
+										}
+									: { kind: "execution" }
+							}
 							if (
 								(state === sqlstates.uniqueViolation || state === sqlstates.exclusionViolation) &&
 								sketch.origin.kind === "an insert gating the reported constraint" &&
@@ -613,19 +625,21 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 								k.note(
 									state === sqlstates.grizzleOutsideWorld
 										? "execution: a precheck naming no entry the role writes through"
-										: !Str.startsWith("23")(state)
-											? "execution: another class"
-											: reported.schema !== undefined && reported.schema !== schemaName
-												? "execution: another schema"
-												: reported.constraint === undefined
-													? "execution: no constraint"
-													: state === sqlstates.integrityConstraintViolation
-														? sketch.detail.kind === "a refusal"
-															? "execution: a refused key no relation holds"
-															: "execution: a refusal without its DETAIL"
-														: sketch.owner === "a bits domain at a width the installation lacks"
-															? "execution: a bits domain the installation lacks"
-															: "execution: a constraint its owner lacks"
+										: state === sqlstates.outOfMemory
+											? "execution: a 53200 off the borrow statement"
+											: !Str.startsWith("23")(state)
+												? "execution: another class"
+												: reported.schema !== undefined && reported.schema !== schemaName
+													? "execution: another schema"
+													: reported.constraint === undefined
+														? "execution: no constraint"
+														: state === sqlstates.integrityConstraintViolation
+															? sketch.detail.kind === "a refusal"
+																? "execution: a refused key no relation holds"
+																: "execution: a refusal without its DETAIL"
+															: sketch.owner === "a bits domain at a width the installation lacks"
+																? "execution: a bits domain the installation lacks"
+																: "execution: a constraint its owner lacks"
 								)
 								return
 							}
@@ -638,6 +652,18 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 			budget: { floor: 375, steered: 0 },
 			kept: [],
 			kills: [
+				{
+					file: "packages/grizzle/src/adapter/outcomes/index.ts",
+					original: "\t\tlockTableRefusal(failure, context.origin) ??",
+					replacement: "\t\tundefined ??",
+					why: "A 53200 the borrow statement raises, the shared lock table out of room for the call's borrowed keys, is an ExecutionFailure instead of the TransientFailure LockTableFull it is."
+				},
+				{
+					file: "packages/grizzle/src/adapter/outcomes/index.ts",
+					original: '\torigin.step.statement === "borrow"',
+					replacement: "\ttrue",
+					why: "A 53200 the borrow statement's guard raises, which takes no lock, is read as the lock table out of room."
+				},
 				{
 					file: "packages/text/src/text.ts",
 					original:

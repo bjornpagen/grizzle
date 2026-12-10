@@ -97,7 +97,11 @@ export const withinMessage = (
 		return bound
 	}
 	const failure = bound.error
-	if (failure._tag === "LiteralBound" || failure._tag === "MessageBound") {
+	if (
+		failure._tag === "LiteralBound" ||
+		failure._tag === "MessageBound" ||
+		failure._tag === "FactsBound"
+	) {
 		throw new Error(`a drawn ChangeSet's input refused as too large: ${failure._tag}`)
 	}
 	return Engine.err(failure)

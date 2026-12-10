@@ -18,7 +18,7 @@ import {
 import { formatLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
-import { type TextsId, textsId } from "#compiler/core/text.ts"
+import { hostMapMaxEntries, type TextsId, textsId } from "#compiler/core/text.ts"
 import type { Param, ParamBinary, ParamText } from "#compiler/core/wire.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { Int8Type } from "#compiler/ir/clock.ts"
@@ -78,17 +78,30 @@ export interface NormalFacts {
 }
 
 /**
- * A relation input's column whose array no placeholder can carry, so the input is refused before any SQL is sent, which
- * the shell raises as InputTooLarge: its array in the array binary format (codec/binary.ts) longer than the longest
- * message PostgreSQL reads, `limit` bytes (messageMaxBytes). `input` names the relation parameter or the written
- * relation, `column` its field.
+ * A relation input's column whose array PostgreSQL would refuse to receive, so the input is refused before any SQL is
+ * sent, which the shell raises as InputTooLarge. `input` names the relation parameter or the written relation, `column`
+ * its field, and `excess` the bound its array in the array binary format (codec/binary.ts measuredArray) passes.
  */
 export interface LiteralBound {
 	readonly _tag: "LiteralBound"
 	readonly input: string
 	readonly column: string
-	readonly limit: number
+	readonly excess: ArrayExcess
 }
+
+/**
+ * The bound of PostgreSQL's a column's array passes, each found before the array is allocated (codec/binary.ts):
+ *
+ * - elements: its `count` elements, past the most array_recv reads, `limit` (core/wire.ts maxArrayElements), whatever its bytes;
+ * - message: its bytes, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), so no placeholder carries
+ *   it;
+ * - memory: the `bytes` of the array array_recv builds of it, each element as its receive function holds it, aligned,
+ *   with the array's header, past the largest allocation, `limit` (core/wire.ts maxArrayHeldBytes).
+ */
+export type ArrayExcess =
+	| { readonly kind: "elements"; readonly count: number; readonly limit: number }
+	| { readonly kind: "message"; readonly limit: number }
+	| { readonly kind: "memory"; readonly bytes: number; readonly limit: number }
 
 /**
  * A relation input no statement can carry, refused before any of its bytes is read: the statement that carries it, its
@@ -102,6 +115,24 @@ export interface MessageBound {
 	readonly bytes: number
 	readonly limit: number
 }
+
+/**
+ * A call that states more facts than the host holds of one call (core/text.ts hostMapMaxEntries, FactTally), refused
+ * as the fact that takes it past is read, which the shell raises as InputTooLarge: `count`, the facts it had stated
+ * then, past `limit`.
+ */
+export interface FactsBound {
+	readonly _tag: "FactsBound"
+	readonly count: number
+	readonly limit: number
+}
+
+/** The FactsBound of a call that had stated `count` facts when it passed hostMapMaxEntries. */
+export const factsBoundAt = (count: number): FactsBound => ({
+	_tag: "FactsBound",
+	count,
+	limit: hostMapMaxEntries
+})
 
 declare const keyNormalizedBrand: unique symbol
 

@@ -15,15 +15,17 @@ import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import { countParam, type ScalarCodec, scalarCodec, textParam } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
-import { inIdentityOrder, TextsMap, textsId } from "#compiler/core/text.ts"
+import { inIdentityOrder, type FactTally, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Param, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import type {
-	FactRecord,
-	IdentifiedFact,
-	KeyedFacts,
-	LiteralBound,
-	NormalFacts
+import {
+	type FactRecord,
+	type FactsBound,
+	factsBoundAt,
+	type IdentifiedFact,
+	type KeyedFacts,
+	type LiteralBound,
+	type NormalFacts
 } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { AdmittedBytes, DigestBook } from "#compiler/scalar/values/bytes.ts"
@@ -111,14 +113,25 @@ export interface RelationNormalizer {
 	/** The heading's field names in the order an admitted fact's identity holds their texts (scalar/values/identity.ts
 	 * AdmittedFact): field-name order. */
 	readonly fields: ReadonlyArray<string>
-	readonly read: (facts: Iterable<unknown>) => Result.Result<ReadRelation, EncodingFailure>
+	/**
+	 * An input's facts each read, none of their bytes read, then measured; each fact counted among those the call states
+	 * (`stated`), the fact that takes the call past what the host holds of one refused as the FactsBound before it is
+	 * read, so no map of the host holds it.
+	 */
+	readonly read: (
+		facts: Iterable<unknown>,
+		stated: FactTally
+	) => Result.Result<ReadRelation, EncodingFailure | FactsBound>
 	/**
 	 * An input whose facts were read already, each by a normalizer of an equal heading (scalar/values/identity.ts
 	 * samePlan), as the write takes it now: each read as it is but the values it takes again, a bytes value checked and a
 	 * set or a vector copied (identity.ts readAgain), then measured as `read` measures it. A decoded array's kept reads
 	 * are taken so (program/decode.ts).
 	 */
-	readonly kept: (reads: ReadonlyArray<ReadFact>) => Result.Result<ReadRelation, EncodingFailure>
+	readonly kept: (
+		reads: ReadonlyArray<ReadFact>,
+		stated: FactTally
+	) => Result.Result<ReadRelation, EncodingFailure | FactsBound>
 	readonly admit: (
 		read: ReadRelation,
 		book: DigestBook
@@ -148,10 +161,11 @@ export interface RowRefusal {
 	readonly field: string | undefined
 }
 
-/** A relation parameter's normalization. */
+/** A relation parameter's normalization, its facts counted among those its call states (`stated`). */
 export type ParameterNormalizer = (
-	facts: Iterable<unknown>
-) => Result.Result<AdmittedRelation, EncodingFailure>
+	facts: Iterable<unknown>,
+	stated: FactTally
+) => Result.Result<AdmittedRelation, EncodingFailure | FactsBound>
 
 interface BuiltColumn {
 	readonly field: string
@@ -341,9 +355,15 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		}
 		return { reads, together, widest }
 	}
-	const read = (facts: Iterable<unknown>): Result.Result<ReadRelation, EncodingFailure> => {
+	const read = (
+		facts: Iterable<unknown>,
+		stated: FactTally
+	): Result.Result<ReadRelation, EncodingFailure | FactsBound> => {
 		const reads: Array<ReadFact> = []
 		for (const fact of facts) {
+			if (!stated.add(1)) {
+				return Result.err(factsBoundAt(stated.count))
+			}
 			const one = readOneFact(fact)
 			if (!one.ok) {
 				return one
@@ -352,7 +372,13 @@ const normalizerOf = (s: BuiltSpec): RelationNormalizer => {
 		}
 		return Result.ok(measured(reads))
 	}
-	const kept = (reads: ReadonlyArray<ReadFact>): Result.Result<ReadRelation, EncodingFailure> => {
+	const kept = (
+		reads: ReadonlyArray<ReadFact>,
+		stated: FactTally
+	): Result.Result<ReadRelation, EncodingFailure | FactsBound> => {
+		if (!stated.add(reads.length)) {
+			return Result.err(factsBoundAt(stated.count))
+		}
 		if (againFields.length === 0) {
 			return Result.ok(measured(reads))
 		}
@@ -526,8 +552,8 @@ export const memberArray = (
  */
 export const parameterNormalizer = (spec: RelationSpec): ParameterNormalizer => {
 	const normalize = relationNormalizer(spec)
-	return (facts) => {
-		const read = normalize.read(facts)
+	return (facts, stated) => {
+		const read = normalize.read(facts, stated)
 		return read.ok ? normalize.admit(read.value, new DigestBook()) : read
 	}
 }

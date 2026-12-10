@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
-import { type InputTooLarge, literalBound } from "#adapter/errors/failures.ts"
+import { factsBound, type InputTooLarge, literalBound } from "#adapter/errors/failures.ts"
 import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import type {
 	Codebook,
@@ -26,7 +26,8 @@ import {
 	paramEncoder,
 	parameterNormalizer,
 	positionalColumns,
-	slotPlace
+	slotPlace,
+	FactTally
 } from "#compiler/plan/runtime.ts"
 
 /** The columns a statement's relation slot reads, in its arrays' order. */
@@ -124,14 +125,17 @@ export const paramCodecs = (
 const prepareInput = (
 	codec: Extract<ParamCodec, { readonly kind: "relation" }>,
 	value: unknown
-): Result.Result<RelationInput, EncodingFailure> => {
+): Result.Result<RelationInput, EncodingFailure | InputTooLarge> => {
 	const decl = codec.decl
 	if (typeof value !== "object" || !Predicate.isIterable(value)) {
 		return Result.fail(encodeFailure("factShape", slotPlace(decl.name)))
 	}
-	const normalized = codec.normalize(value)
+	/** A relation parameter's facts are a map of their own, apart from every other input's: counted alone. */
+	const normalized = codec.normalize(value, new FactTally())
 	if (!normalized.ok) {
-		return Result.fail(normalized.error)
+		return Result.fail(
+			normalized.error._tag === "FactsBound" ? factsBound(normalized.error) : normalized.error
+		)
 	}
 	const normal = normalized.value
 	/**
@@ -180,7 +184,7 @@ const prepareInput = (
 export const executionInputs = (
 	codecs: ParamCodecs,
 	params: HostParams
-): Result.Result<ExecutionInputs, EncodingFailure> => {
+): Result.Result<ExecutionInputs, EncodingFailure | InputTooLarge> => {
 	const relations = new Map<ParamId, RelationInput>()
 	const scalars = new Map<ParamId, Param>()
 	for (const codec of codecs) {

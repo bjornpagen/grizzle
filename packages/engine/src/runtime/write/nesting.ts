@@ -19,11 +19,17 @@ import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
-import { compareTextsIds, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
+import {
+	compareTextsIds,
+	type FactTally,
+	type TextsId,
+	TextsMap,
+	textsId
+} from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import type { MessageBound } from "#compiler/ir/products.ts"
+import { type FactsBound, factsBoundAt, type MessageBound } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -243,8 +249,9 @@ export const nestedRows = (
 	facts: Iterable<unknown>,
 	into: NestedSet,
 	book: DigestBook,
-	transport: Transport
-): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound> => {
+	transport: Transport,
+	stated: FactTally
+): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound | FactsBound> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -340,6 +347,9 @@ export const nestedRows = (
 		return filled
 	}
 	for (const root of filled.value) {
+		if (!stated.add(1)) {
+			return Result.err(factsBoundAt(stated.count))
+		}
 		const fact = Object.freeze(
 			Object.fromEntries(top.map((c) => [c.name, root.values[c.at]] as const))
 		)
@@ -348,6 +358,9 @@ export const nestedRows = (
 		const key = textsId(keyColumns.map((c) => paramOfText(c.spec, textOf(c))))
 		const signature: Array<Signed> = nesting.root.kind === "plain" ? top.map(textOf) : []
 		for (const [reached, list] of rowsOf(nesting, shapeOf, root)) {
+			if (!stated.add(list.length)) {
+				return Result.err(factsBoundAt(stated.count))
+			}
 			const known =
 				into.rows.get(reached) ?? new TextsMap<AtKey<ReadonlyArray<string>, NestedRow>>()
 			into.rows.set(reached, known)

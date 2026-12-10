@@ -41,7 +41,12 @@ const lexicalTargetOfType = (type: unknown): LexicalTarget => {
 	return target
 }
 export { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
-export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
+export {
+	flightMaxBytes,
+	maxArrayElements,
+	maxArrayHeldBytes,
+	messageMaxBytes
+} from "#compiler/core/wire.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export { regexTextMaxBytes } from "#compiler/core/errors.ts"
 export { type JoinedHost, type RegexText, str } from "#compiler/text/field.ts"

@@ -184,6 +184,8 @@ type OriginKind =
 	| "a family write"
 	| "a member's carrier fill"
 	| "an entry's precheck"
+	| "the borrow statement"
+	| "the borrow statement's guard"
 	| "a read-back past the statements"
 	| "the COMMIT"
 
@@ -252,6 +254,7 @@ export interface ReportSketch {
 /** The SQLSTATEs a report draws: every one the rules branch on, and others they pass on. */
 const sqlstateDictionary: Arr.NonEmptyReadonlyArray<string> = [
 	sqlstates.deadlockDetected,
+	sqlstates.outOfMemory,
 	sqlstates.uniqueViolation,
 	sqlstates.exclusionViolation,
 	sqlstates.checkViolation,
@@ -276,6 +279,8 @@ const originGen: Gen<OriginSketch> = (source) => ({
 			"a family write",
 			"a member's carrier fill",
 			"an entry's precheck",
+			"the borrow statement",
+			"the borrow statement's guard",
 			"a read-back past the statements",
 			"the COMMIT"
 		])
@@ -359,8 +364,8 @@ const detailGen: Gen<DetailSketch> = oneOf<DetailSketch>([
 
 /**
  * A report: any combination of its fields; or one shaped as a kind of report grizzle's statements meet, a native
- * violation, a write statement's refusal, a concurrent change or a unique abort, each field still drawn where the shape
- * leaves it open.
+ * violation, a write statement's refusal, a concurrent change, a unique abort or the shared lock table out of room,
+ * each field still drawn where the shape leaves it open.
  */
 const reportGen: Gen<ReportSketch> = weighted<ReportSketch>([
 	[
@@ -446,6 +451,27 @@ const reportGen: Gen<ReportSketch> = weighted<ReportSketch>([
 						"a write statement",
 						"a single statement",
 						"an insert gating the reported constraint"
+					])
+				)
+			}
+		})
+	],
+	[
+		1,
+		(source) => ({
+			sqlstate: sqlstates.outOfMemory,
+			constraint: { kind: "none" },
+			schema: "none",
+			owner: "none",
+			column: "none",
+			detail: { kind: "none" },
+			origin: {
+				...source.draw(originGen),
+				kind: source.draw(
+					weighted<OriginKind>([
+						[2, constant("the borrow statement")],
+						[1, constant("the borrow statement's guard")],
+						[1, constant("a write statement")]
 					])
 				)
 			}
@@ -576,6 +602,10 @@ export const originOf = (
 				},
 				[first]
 			)
+		case "the borrow statement":
+			return statement({ kind: "borrow", statement: "borrow" }, [])
+		case "the borrow statement's guard":
+			return statement({ kind: "borrow", statement: "guard" }, [])
 		case "a read-back past the statements":
 			return { origin: { kind: "readBack", index: 2 }, written: [] }
 		case "the COMMIT":
@@ -622,6 +652,8 @@ export type WitnessFeature =
 	| "outside an entry"
 	| "execution: a precheck naming no entry the role writes through"
 	| "Deadlock"
+	| "LockTableFull"
+	| "execution: a 53200 off the borrow statement"
 	| "LookupMoved"
 	| "PutTargetConflict"
 	| "UnseenOccupant"

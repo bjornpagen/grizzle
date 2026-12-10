@@ -11,6 +11,7 @@ import type {
 	DomainName,
 	Identifier,
 	IdentityKind,
+	FactsBound,
 	LiteralBound,
 	MessageBound,
 	RelationIdent,
@@ -973,6 +974,12 @@ export class InputTooLarge extends Data.TaggedError("InputTooLarge")<{
 				return `statement ${bound.statement} of the call would send a Bind message of ${bound.bytes} bytes, past PostgreSQL's limit of ${bound.limit}; split the input across calls`
 			case "literal":
 				return `the binary array of column ${bound.column} of input ${bound.input} would be longer than ${bound.limit} bytes, the longest message PostgreSQL reads; split the input across calls`
+			case "elements":
+				return `the array of column ${bound.column} of input ${bound.input} would hold ${bound.count} elements, past the ${bound.limit} PostgreSQL receives in one array; split the input across calls`
+			case "memory":
+				return `the array PostgreSQL would build of column ${bound.column} of input ${bound.input} would take ${bound.bytes} bytes, past its largest allocation of ${bound.limit}; split the input across calls`
+			case "facts":
+				return `the call states more than ${bound.limit} facts, the most the host deduplicates in one call; split the input across calls`
 			case "flight":
 				return `the flight would write ${bound.bytes} bytes, past the ${bound.limit} one write over TLS carries; split the input across calls`
 			case "input":
@@ -1003,16 +1010,26 @@ export const messageBound = (bound: MessageBound): InputTooLarge =>
 		bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
 	})
 
-/** The bound of a relation input's column whose array no message can hold, as the engine reports it. */
-export const literalBound = (bound: LiteralBound): InputTooLarge =>
-	new InputTooLarge({
-		bound: {
-			kind: "literal",
-			input: bound.input,
-			column: bound.column,
-			limit: bound.limit
-		}
-	})
+/** The bound of a call that states more facts than the host holds of one call, as the engine reports it. */
+export const factsBound = (bound: FactsBound): InputTooLarge =>
+	new InputTooLarge({ bound: { kind: "facts", count: bound.count, limit: bound.limit } })
+
+/** The bound of PostgreSQL's a relation input's column's array passes, as the engine reports it. */
+export const literalBound = (bound: LiteralBound): InputTooLarge => {
+	const { input, column, excess } = bound
+	switch (excess.kind) {
+		case "elements":
+			return new InputTooLarge({
+				bound: { kind: "elements", input, column, count: excess.count, limit: excess.limit }
+			})
+		case "message":
+			return new InputTooLarge({ bound: { kind: "literal", input, column, limit: excess.limit } })
+		case "memory":
+			return new InputTooLarge({
+				bound: { kind: "memory", input, column, bytes: excess.bytes, limit: excess.limit }
+			})
+	}
+}
 
 /** What each input shape's fault says. */
 const inputShapeTexts: { readonly [F in InputShape]: string } = {
@@ -1049,6 +1066,20 @@ export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
 export class Deadlock extends Data.TaggedError("Deadlock") {
 	override get message(): string {
 		return "this transaction and a concurrent one each waited for a lock the other held"
+	}
+}
+
+/**
+ * SQLSTATE 53200 at the call's borrow statement, the one statement of a write that takes locks of its own: the
+ * server's shared lock table had no room for the advisory lock of one of the call's borrowed keys. Every session of the
+ * server shares the table, max_locks_per_transaction × (max_connections + autovacuum_worker_slots + max_worker_processes
+ * + max_wal_senders + 2 + max_prepared_transactions) locked objects (migrate/locks.ts lockTableFormula), and a call holds one
+ * per distinct borrowed key to its end, so other transactions' locks took the room the call needed. A call whose own
+ * keys pass the whole table never fits: split it, or raise max_locks_per_transaction.
+ */
+export class LockTableFull extends Data.TaggedError("LockTableFull") {
+	override get message(): string {
+		return "the server's shared lock table had no room for the advisory locks of this call's borrowed keys, other sessions' locks holding the rest; a call whose own keys pass the whole table never fits: split it, or raise max_locks_per_transaction"
 	}
 }
 
@@ -1101,7 +1132,12 @@ export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
  * Why a TransientFailure's attempt was refused: a concurrent transaction's work met it. Each reason carries the facts
  * every occurrence of it has, the relation and the constraint involved where it has them.
  */
-export type TransientReason = Deadlock | LookupMoved | PutTargetConflict | UnseenOccupant
+export type TransientReason =
+	| Deadlock
+	| LockTableFull
+	| LookupMoved
+	| PutTargetConflict
+	| UnseenOccupant
 
 /**
  * A migration holds the ledger's lock or waits for it (the lock's 55P03), or the ledger holds a folder unfinished, a run

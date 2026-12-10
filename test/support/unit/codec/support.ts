@@ -4,6 +4,7 @@ import type { Result } from "effect"
 import { scalarReader } from "#compiler/codec/read.ts"
 import type { RelationNormalizer } from "#compiler/codec/recordset.ts"
 import { type ScalarCodec, scalarCodec } from "#compiler/codec/scalar.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { type Carrier, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
@@ -103,4 +104,6 @@ export const codecOf = (type: ScalarType, codes: Codebook): TestCodec => {
  * RelationNormalizer), as a write admits a member past its measure.
  */
 export const normalizedBy = (normalizer: RelationNormalizer, facts: Iterable<unknown>) =>
-	Engine.flatMap(normalizer.read(facts), (read) => normalizer.admit(read, new DigestBook()))
+	Engine.flatMap(normalizer.read(facts, new FactTally()), (read) =>
+		normalizer.admit(read, new DigestBook())
+	)

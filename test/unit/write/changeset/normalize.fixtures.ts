@@ -12,7 +12,12 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
-import { callerParams, type LiteralBound, type MessageBound } from "#compiler/ir/products.ts"
+import {
+	callerParams,
+	type FactsBound,
+	type LiteralBound,
+	type MessageBound
+} from "#compiler/ir/products.ts"
 import { strataAt, type StratumAt } from "#compiler/ir/stratum.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -225,7 +230,7 @@ const oracleOf = (strata: ReadonlyArray<ReadonlyArray<Member>>): OracleChangeSet
  * here is the case's own error.
  */
 const withinBounds = (
-	result: Engine.Result<Normalization, EncodingFailure | LiteralBound | MessageBound>
+	result: Engine.Result<Normalization, EncodingFailure | LiteralBound | MessageBound | FactsBound>
 ): Engine.Result<Normalization, EncodingFailure> => {
 	if (result.ok) {
 		return result

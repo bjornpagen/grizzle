@@ -17,6 +17,7 @@ import { sortInPlace } from "#compiler/core/order.ts"
 import {
 	compareTextLists,
 	compareTextsIds,
+	FactTally,
 	type TextsId,
 	TextsMap,
 	textsId
@@ -27,6 +28,7 @@ import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { fieldColumnKey, type RangeType } from "#compiler/ir/law.ts"
 import type {
+	FactsBound,
 	IdentifiedFact,
 	KeyedFacts,
 	KeyNormalized,
@@ -375,10 +377,11 @@ const admit = (
 	member: string,
 	facts: Iterable<unknown>,
 	book: DigestBook,
-	transport: Transport
-): Result.Result<ReadonlyArray<IdentifiedFact>, EncodingFailure | MessageBound> => {
+	transport: Transport,
+	stated: FactTally
+): Result.Result<ReadonlyArray<IdentifiedFact>, EncodingFailure | MessageBound | FactsBound> => {
 	const kept = keptReads(facts, normalize.plan)
-	const read = kept === undefined ? normalize.read(facts) : normalize.kept(kept)
+	const read = kept === undefined ? normalize.read(facts, stated) : normalize.kept(kept, stated)
 	if (!read.ok) {
 		return read
 	}
@@ -889,7 +892,7 @@ export const normalizeChangeSet = (
 	evaluate: HostEvaluator,
 	inputs: MemberFacts,
 	transport: Transport
-): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound> => {
+): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound | FactsBound> => {
 	const out = new Map<ParamId, NormalizedSlot>()
 	/**
 	 * Each slot's normal facts, distinct by identity over its heading and in identity order, which its encoders take as
@@ -903,6 +906,11 @@ export const normalizeChangeSet = (
 	}> = []
 	/** The write's bytes values, each the one value of its digest (scalar/values/bytes.ts DigestBook). */
 	const book = new DigestBook()
+	/**
+	 * The facts the call states, every input's read counted against what the host holds of one call: a nested input's
+	 * rows as its walk reads them (nesting.ts nestedRows), so the admission of its tops after counts them apart.
+	 */
+	const stated = new FactTally()
 	/** Each stratum's nested writes, one set across its every nested input, and the relations their rows are of. */
 	const nested = new Map<StratumAt, NestedSet>()
 	const reached = new Map<StratumAt, Map<StoredRelationName, CheckedFacts>>()
@@ -948,12 +956,16 @@ export const normalizeChangeSet = (
 									given,
 									set,
 									book,
-									transport
+									transport,
+									stated
 								),
 								(rows) =>
-									Result.map(admit(member.normalize, member.name, rows, book, transport), (own) => {
-										collect(sets.insert, own)
-									})
+									Result.map(
+										admit(member.normalize, member.name, rows, book, transport, new FactTally()),
+										(own) => {
+											collect(sets.insert, own)
+										}
+									)
 							)
 						)
 					)
@@ -964,7 +976,7 @@ export const normalizeChangeSet = (
 					return filledEach(input.members, (member) =>
 						Result.flatMap(givenOf(member.name), (given) =>
 							Result.flatMap(
-								admit(member.normalize, member.name, given, book, transport),
+								admit(member.normalize, member.name, given, book, transport, stated),
 								(admittedFacts) =>
 									Result.map(
 										filledFacts(input.fill, evaluate, member.name, admittedFacts),

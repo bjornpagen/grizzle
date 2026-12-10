@@ -690,6 +690,7 @@ const staleCallError = (error: StaleSnapshot): CallErrorOf<"stale"> =>
 const transientOf = (reason: TransientFailure["reason"]): CallErrorOf<"transient">["reason"] => {
 	switch (reason._tag) {
 		case "Deadlock":
+		case "LockTableFull":
 			return { _tag: reason._tag }
 		case "LookupMoved":
 		case "PutTargetConflict":

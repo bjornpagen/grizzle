@@ -2,7 +2,7 @@
 
 import { array, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
-import { binaryArray, columnSend } from "#compiler/codec/binary.ts"
+import { binaryArray, columnSend, measuredArray } from "#compiler/codec/binary.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -213,6 +213,23 @@ export const columnArray = (type: ScalarType, values: ReadonlyArray<unknown>): P
 			Arr.map(values, (v) => succeeded(parseValue(spec, v)))
 		)
 	)
+}
+
+/**
+ * The bytes of the array PostgreSQL's array_recv builds of the array `columnArray` sends of `values`, as the host
+ * counts them (codec/binary.ts measuredArray `held`): its header and each element as its receive function holds it,
+ * aligned.
+ */
+export const columnHeld = (type: ScalarType, values: ReadonlyArray<unknown>): number => {
+	const spec = carrierSpecOf(type, kindRosterCodes)
+	return succeeded(
+		measuredArray(
+			columnSend(type, kindRosterCodes),
+			"Case",
+			"v",
+			Arr.map(values, (v) => succeeded(parseValue(spec, v)))
+		)
+	).held
 }
 
 /**

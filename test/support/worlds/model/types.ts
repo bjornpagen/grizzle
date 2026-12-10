@@ -821,12 +821,17 @@ export type ModelStaleReason = "migrating" | "migrated"
 
 /**
  * Why grizzle refused a call transiently (TransientFailure `reason`): a concurrent transaction's work met it, a deadlock,
- * a commit that moved a row the call keyed its locks by before it held them (LookupMoved), a commit at a key a put
+ * the shared lock table full of other transactions' locks, a commit that moved a row the call keyed its locks by before it held them (LookupMoved), a commit at a key a put
  * deleted, or a fact committed at a key after an insert's snapshot (UnseenOccupant). Each needs a transaction that
  * overlaps the call and commits or waits while it runs, which no world's one action at a time holds (step.ts dbCall),
  * so the model predicts none of them, and an observed one is unexplained.
  */
-type TransientReason = "Deadlock" | "LookupMoved" | "PutTargetConflict" | "UnseenOccupant"
+type TransientReason =
+	| "Deadlock"
+	| "LockTableFull"
+	| "LookupMoved"
+	| "PutTargetConflict"
+	| "UnseenOccupant"
 
 /** A read-back: a role relation over the post-change state, and the change's own delta on it. */
 export interface ReadBack {

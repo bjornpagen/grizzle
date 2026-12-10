@@ -8,9 +8,10 @@ import {
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
-import type { LiteralBound } from "#compiler/ir/products.ts"
+import type { FactsBound, LiteralBound } from "#compiler/ir/products.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
 import { nullAttribute, recordAttribute, recordText } from "#compiler/scalar/values/record.ts"
@@ -28,12 +29,14 @@ interface EncodedArrays {
  */
 export const arraysEncoder = (
 	spec: RelationSpec
-): ((facts: Iterable<unknown>) => Result.Result<EncodedArrays, EncodingFailure | LiteralBound>) => {
+): ((
+	facts: Iterable<unknown>
+) => Result.Result<EncodedArrays, EncodingFailure | LiteralBound | FactsBound>) => {
 	const normalize = parameterNormalizer(spec)
 	const write = normalArray(spec)
 	const parts = Array.from({ length: Math.max(spec.columns.length, 1) }, (_, part) => part)
 	return (facts) =>
-		Result.flatMap(normalize(facts), (normalized: AdmittedRelation) =>
+		Result.flatMap(normalize(facts, new FactTally()), (normalized: AdmittedRelation) =>
 			Result.map(
 				Result.each(parts, (part) => write(normalized, part)),
 				(arrays) => ({ arrays, count: normalized.count })

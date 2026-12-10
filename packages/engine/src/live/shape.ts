@@ -729,9 +729,27 @@ const inputReasonSchema: WireSchema = {
 						]),
 						closedObject([
 							["kind", { const: "literal" }],
-							["form", { type: "string", enum: ["text", "binary"] }],
 							["input", { type: "string" }],
 							["column", { type: "string" }],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "elements" }],
+							["input", { type: "string" }],
+							["column", { type: "string" }],
+							["count", countOfSchema],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "memory" }],
+							["input", { type: "string" }],
+							["column", { type: "string" }],
+							["bytes", countOfSchema],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "facts" }],
+							["count", countOfSchema],
 							["limit", countOfSchema]
 						]),
 						closedObject([

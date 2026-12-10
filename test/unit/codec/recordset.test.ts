@@ -28,6 +28,7 @@ import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { normalFacts, parameterNormalizer, relationNormalizer } from "#compiler/codec/recordset.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { EncodingFailure } from "#compiler/core/errors.ts"
+import { FactTally } from "#compiler/core/text.ts"
 import { TextsMap } from "#compiler/core/text.ts"
 import type { IdentifiedFact } from "#compiler/ir/products.ts"
 import { arraysEncoder, paramArrayTexts } from "#test/support/arrays.ts"
@@ -111,6 +112,7 @@ export const aRelationInputsMemberIsRefusedByTheFirstFaultOfItsOneReadByOneRuleE
 							return
 						}
 						const failure = failed(result)
+						assert.ok(failure._tag === "EncodingFailure", "a member's refusal is its codec's")
 						assert.deepEqual(
 							[failure.reason._tag, failure.place],
 							[
@@ -172,7 +174,7 @@ export const relationNormalizationAdmitsAMemberRangeOfItsColumnsFixedWidthAndRef
 				Effect.gen(function* () {
 					const normalize = parameterNormalizer(slotSpec)
 					return yield* Effect.sync(() => {
-						const result = normalize([{ fixed: { start, end: start + width } }])
+						const result = normalize([{ fixed: { start, end: start + width } }], new FactTally())
 						if (width === 15) {
 							c.note("fixed width")
 							assert.deepEqual(
@@ -360,8 +362,8 @@ export const relationNormalizationEncodesCanonicallyWhateverInputSpellingEqualFa
 						const second = succeeded(encode(Arr.reverse([...shuffled])))
 						assert.deepEqual(second.arrays, first.arrays)
 						assert.equal(first.count, facts.length)
-						const a = succeeded(normalize(all))
-						const b = succeeded(normalize(shuffled))
+						const a = succeeded(normalize(all, new FactTally()))
+						const b = succeeded(normalize(shuffled, new FactTally()))
 						assert.deepEqual(
 							Arr.map(succeeded(encode(shuffled)).arrays, paramArrayTexts),
 							Arr.map(first.arrays, paramArrayTexts)

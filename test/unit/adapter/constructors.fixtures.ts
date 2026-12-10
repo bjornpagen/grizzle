@@ -27,6 +27,7 @@ import { serverFailure } from "#adapter/wire/failure.ts"
 import type { ConcurrentChange, WrittenCounts } from "#compiler/plan/change.ts"
 import { type LiteralBound, type MessageBound } from "#compiler/plan/common.ts"
 import { writtenCounts } from "#compiler/plan/runtime.ts"
+import type { ArrayExcess } from "#compiler/public/errors.ts"
 import { CompileError, EncodingFailure, Sqlstate } from "#compiler/public/errors.ts"
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
 import * as Public from "#index.ts"
@@ -107,6 +108,7 @@ const constructors: {
 	CredentialUnavailable: Public.CredentialUnavailable,
 	DbConfigRefused: gRuntime.DbConfigRefused,
 	Deadlock: Failures.Deadlock,
+	LockTableFull: Failures.LockTableFull,
 	DriverFailure: Failures.DriverFailure,
 	DriverRefused: Failures.DriverRefused,
 	EncodingFailure,
@@ -408,13 +410,30 @@ const transientGen: Gen<ConcurrentChange> = (source) => {
 	}
 }
 
+/** A column's array's excess of each kind (ir/products.ts ArrayExcess). */
+const excessGen: Gen<ArrayExcess> = (source) => {
+	const limit = source.draw(int(1, 1 << 30))
+	return source.draw(
+		oneOf<ArrayExcess>([
+			map(int(1, 1 << 30), (count): ArrayExcess => ({ kind: "elements", count, limit })),
+			constant<ArrayExcess>({ kind: "message", limit }),
+			map(int(1, 1 << 30), (bytes): ArrayExcess => ({ kind: "memory", bytes, limit }))
+		])
+	)
+}
+
 const boundGen: Gen<MessageBound | LiteralBound> = (source) => {
 	const input = source.draw(nameGen)
 	const limit = source.draw(int(1, 1 << 30))
 	return source.draw(
 		oneOf<MessageBound | LiteralBound>([
 			map(int(1, 1 << 30), (bytes) => ({ _tag: "MessageBound", input, bytes, limit })),
-			map(nameGen, (column): LiteralBound => ({ _tag: "LiteralBound", input, column, limit }))
+			(inner): LiteralBound => ({
+				_tag: "LiteralBound",
+				input,
+				column: inner.draw(nameGen),
+				excess: inner.draw(excessGen)
+			})
 		])
 	)
 }
@@ -554,15 +573,23 @@ export const publicBound = (bound: MessageBound | LiteralBound): Failures.InputT
 			return new Failures.InputTooLarge({
 				bound: { kind: "input", input: bound.input, bytes: bound.bytes, limit: bound.limit }
 			})
-		case "LiteralBound":
-			return new Failures.InputTooLarge({
-				bound: {
-					kind: "literal",
-					input: bound.input,
-					column: bound.column,
-					limit: bound.limit
-				}
-			})
+		case "LiteralBound": {
+			const { input, column, excess } = bound
+			switch (excess.kind) {
+				case "elements":
+					return new Failures.InputTooLarge({
+						bound: { kind: "elements", input, column, count: excess.count, limit: excess.limit }
+					})
+				case "message":
+					return new Failures.InputTooLarge({
+						bound: { kind: "literal", input, column, limit: excess.limit }
+					})
+				case "memory":
+					return new Failures.InputTooLarge({
+						bound: { kind: "memory", input, column, bytes: excess.bytes, limit: excess.limit }
+					})
+			}
+		}
 	}
 }
 

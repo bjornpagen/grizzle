@@ -13,7 +13,12 @@ import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import { callerParams, type LiteralBound, type MessageBound } from "#compiler/ir/products.ts"
+import {
+	callerParams,
+	type FactsBound,
+	type LiteralBound,
+	type MessageBound
+} from "#compiler/ir/products.ts"
 import { strataAt } from "#compiler/ir/stratum.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { drawn, generated, natural, int4 } from "#compiler/public/fields.ts"
@@ -207,7 +212,7 @@ const slotsOf = (
 
 /** A normalization's result, its failure a codec's: no case here is past the message bound. */
 const withinBounds = (
-	result: Engine.Result<Normalization, EncodingFailure | LiteralBound | MessageBound>
+	result: Engine.Result<Normalization, EncodingFailure | LiteralBound | MessageBound | FactsBound>
 ): Engine.Result<Normalization, EncodingFailure> => {
 	if (result.ok) {
 		return result

@@ -2763,7 +2763,11 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 		if (failure instanceof CompileError) {
 			return refusedAt("change", failure, spec)
 		}
-		if (failure._tag === "LiteralBound" || failure._tag === "MessageBound") {
+		if (
+			failure._tag === "LiteralBound" ||
+			failure._tag === "MessageBound" ||
+			failure._tag === "FactsBound"
+		) {
 			throw new Error(`the engine refuses a drawn ChangeSet's input as too large: ${failure._tag}`)
 		}
 		const place = failure.place

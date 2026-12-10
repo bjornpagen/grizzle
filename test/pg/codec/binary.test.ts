@@ -6,7 +6,9 @@
  *   and as a domain's array over it, and read back element by element in order by its output function, is the batch
  *   admitted. The array is received inside Bind (tcop/postgres.c exec_bind_message: array_recv, then each element's
  *   receive function, a domain's domain_recv over its base's), so an element in any other format, or a header naming
- *   another built-in type, is refused there.
+ *   another built-in type, is refused there. The array PostgreSQL built of it takes the bytes the host counts it holds
+ *   (codec/binary.ts measuredArray `held`), pg_column_size's of it, which bounds every array the host sends by
+ *   MaxAllocSize (array_recv's ReadArrayBinary).
  * - Refusal at Bind: a domain over each base whose CHECK no value passes refuses the array the lowering's statement binds
  *   through it (sql/print.ts printArrayColumn), though the statement's WHERE, the constant false, leaves the array
  *   unread: domain_recv checks every element as the parameter is bound.
@@ -29,6 +31,7 @@ import {
 	binaryCases,
 	binaryTripGen,
 	columnArray,
+	columnHeld,
 	domainSql,
 	domainType,
 	schemasIn,
@@ -93,6 +96,15 @@ export const everyCarriersBinaryArrayRoundTripsThroughPostgreSQLsReceiveFunction
 								: [{ sent: Formatter.format(v), received: text }]
 						})
 						assert.deepEqual(wrong, [], `each value read back as itself as ${as}`)
+						const held = yield* session.values(
+							`SELECT pg_catalog.pg_column_size($1::${type}[])::pg_catalog.text`,
+							[array]
+						)
+						assert.equal(
+							Number(held[0]?.[0]),
+							columnHeld(trip.type, trip.batch),
+							`the array PostgreSQL built as ${as} takes the bytes the host counts`
+						)
 						k.note(`${trip.label} as ${as}`)
 					}
 				}),
@@ -102,6 +114,24 @@ export const everyCarriersBinaryArrayRoundTripsThroughPostgreSQLsReceiveFunction
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "const inetHeldMore = varlenaHeader.long + 2 - 4",
+				replacement: "const inetHeldMore = varlenaHeader.long - 4",
+				why: "An inet or a cidr is counted as held without its family and mask length bytes, so an array of them is admitted past the bytes PostgreSQL holds it in."
+			},
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "\t\t? shortNumeric.saved",
+				replacement: "\t\t? 0",
+				why: "A numeric is counted under its long header where PostgreSQL holds it under its short one, so the host refuses an array PostgreSQL receives."
+			},
+			{
+				file: "packages/engine/src/codec/binary.ts",
+				original: "\trange8: () => rangeSend(oids.int8range, int8Send, 8),",
+				replacement: "\trange8: () => rangeSend(oids.int8range, int8Send, 4),",
+				why: "An int8range is counted at int4range's alignment, so an array of them is counted short of the bytes PostgreSQL holds it in."
+			},
 			{
 				file: "packages/engine/src/codec/binary.ts",
 				original: "\tout.int32(send.oid)",

@@ -129,12 +129,14 @@ export type UnavailableCause = (typeof unavailableCauses)[number]
 export type UnavailableReason = { readonly _tag: UnavailableCause }
 
 /**
- * The texts each arm of a transient refusal names beside its tag (core/errors.ts TransientReason): a deadlock nothing;
+ * The texts each arm of a transient refusal names beside its tag (core/errors.ts TransientReason): a deadlock and a
+ * full lock table nothing;
  * a lookup moved and a put's target in conflict, the relation; an unseen occupant, the relation and its unique or
  * exclusion constraint. What the wire carries and the document states of a transient CallError's reason.
  */
 export const transientMembers = {
 	Deadlock: [],
+	LockTableFull: [],
 	LookupMoved: ["relation"],
 	PutTargetConflict: ["relation"],
 	UnseenOccupant: ["relation", "constraint"]
@@ -156,6 +158,13 @@ export const transientMembers = {
  * - literal: the binary array of the relation input `input`'s column `column`, each element in its base type's
  *   binary format, would be longer than the longest message PostgreSQL reads, `limit` bytes (messageMaxBytes), so no
  *   placeholder can carry it (ir/products.ts LiteralBound);
+ * - elements: that array would hold `count` elements, past the most PostgreSQL's array_recv reads, `limit`
+ *   (core/wire.ts maxArrayElements), whatever its bytes;
+ * - memory: the array PostgreSQL's array_recv builds of that array, each element as its receive function holds it,
+ *   aligned, would take `bytes`, past its largest allocation, `limit` (core/wire.ts maxArrayHeldBytes), though its
+ *   message fits;
+ * - facts: the call states `count` facts across its inputs, past the most the host holds of one call, `limit`
+ *   (core/text.ts hostMapMaxEntries), its facts each an entry of the maps it deduplicates them in;
  * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
  *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
  *   connection with it, its end unsent;
@@ -177,6 +186,25 @@ export type InputBound =
 			readonly kind: "literal"
 			readonly input: string
 			readonly column: string
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "elements"
+			readonly input: string
+			readonly column: string
+			readonly count: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "memory"
+			readonly input: string
+			readonly column: string
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "facts"
+			readonly count: number
 			readonly limit: number
 	  }
 	| {

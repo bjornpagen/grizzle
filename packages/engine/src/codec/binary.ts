@@ -15,9 +15,12 @@
  * vector's names its base's, which it accepts. The driver sends a Uint8Array parameter with format code 1 and every
  * other as text (pg-protocol's serializer, `writeValues`), so one statement mixes the two.
  *
- * Each element's length is counted from its value before the array is allocated, so an array longer than any message
- * PostgreSQL reads (messageMaxBytes), which no placeholder carries, is refused as its column's bound before a byte of it
- * is written.
+ * Each array is measured before it is allocated, against the three bounds PostgreSQL 19 receives it under, and refused
+ * past any as its column's bound (ir/products.ts LiteralBound) before a byte of it is written: its count of elements,
+ * past which array_recv refuses it whatever its bytes (maxArrayElements); its bytes, past the longest message
+ * PostgreSQL reads (messageMaxBytes), which no placeholder carries; and the bytes of the array array_recv builds of it,
+ * each element as its receive function holds it (Held), aligned, past the largest allocation (maxArrayHeldBytes), which
+ * an array of short elements passes under a message that fits.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -28,7 +31,12 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
-import { messageMaxBytes, type ParamBinary } from "#compiler/core/wire.ts"
+import {
+	maxArrayElements,
+	maxArrayHeldBytes,
+	messageMaxBytes,
+	type ParamBinary
+} from "#compiler/core/wire.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codeOf, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
@@ -37,6 +45,7 @@ import {
 	baseOf,
 	type Carrier,
 	isFloatType,
+	type NumericTypmod,
 	type PlainType,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
@@ -111,6 +120,106 @@ export const arrayHeaderBytes = (count: number): number =>
 /** The bytes one element of `length` bytes adds to an array in the array binary format: its length, then itself. */
 export const arrayElementBytes = (length: number): number => int32Bytes + length
 
+/**
+ * The bytes in front of a one-dimensional array's data in memory, an array of no NULL: ARR_OVERHEAD_NONULLS(1),
+ * `MAXALIGN(sizeof(ArrayType) + 2 * sizeof(int) * (ndims))` (utils/array.h), its ArrayType header's four Int32 fields
+ * and its one dimension's length and lower bound, 24 bytes, a multiple of MAXALIGN's 8.
+ *
+ * @formatConstant array.h ARR_OVERHEAD_NONULLS(1): an ArrayType's 16 bytes and one dimension's 8
+ */
+const arrayOverheadBytes = 24
+
+/**
+ * The alignment PostgreSQL gives a type's values, pg_type's typalign in bytes ('c' 1, 's' 2, 'i' 4, 'd' 8): an array's
+ * element and a tuple's attribute start at a multiple of it.
+ */
+type Alignment = 1 | 2 | 4 | 8
+
+/** `bytes` rounded up to a multiple of `align` (c.h TYPEALIGN). */
+const aligned = (bytes: number, align: Alignment): number => Math.ceil(bytes / align) * align
+
+/**
+ * The header of a varlena held in memory, its 4-byte length word (VARHDRSZ): every varlena a receive function returns
+ * has it, which a tuple converts to the 1-byte header (VARHDRSZ_SHORT) where its data fits one (VARATT_CAN_MAKE_SHORT).
+ *
+ * @formatConstant varatt.h VARHDRSZ and VARHDRSZ_SHORT
+ */
+const varlenaHeader = { long: 4, short: 1 } as const
+
+/**
+ * The longest varlena a 1-byte header holds, its header included (varatt.h VARATT_SHORT_MAX, 0x7F).
+ *
+ * @formatConstant varatt.h VARATT_SHORT_MAX
+ */
+const shortVarlenaMax = 0x7f
+
+/**
+ * How PostgreSQL holds one element it received, the datum its receive function returns, which array_recv's
+ * ReadArrayBinary sums, each aligned to its type, and record_recv's heap_form_tuple places as an attribute:
+ *
+ * - fixed: a type of `bytes` bytes (typlen above 0), at its alignment;
+ * - varlena: a type of variable length (typlen -1), its VARSIZE, its 4-byte header included, from the value and its
+ *   element's length on the wire (`wire`), at its alignment. Every varlena type grizzle sends is packable (typstorage
+ *   other than 'p'), so a tuple holds one that fits a 1-byte header under it, unaligned.
+ */
+type Held<V> = FixedHeld | VarlenaHeld<V>
+
+interface FixedHeld {
+	readonly kind: "fixed"
+	readonly bytes: number
+	readonly align: Alignment
+}
+
+interface VarlenaHeld<V> {
+	readonly kind: "varlena"
+	readonly align: Alignment
+	readonly bytes: (value: V, wire: number) => number
+}
+
+/**
+ * A varlena at `align` whose datum is its element's bytes on the wire and `more`: its 4-byte header, and any field its
+ * wire form omits or adds.
+ */
+const wirePlus = (align: Alignment, more: number): VarlenaHeld<unknown> => ({
+	kind: "varlena",
+	align,
+	bytes: (_, wire) => wire + more
+})
+
+/** A varlena at `align` whose every datum is `bytes` long, its header included. */
+const varlenaOf = (align: Alignment, bytes: number): VarlenaHeld<unknown> => ({
+	kind: "varlena",
+	align,
+	bytes: () => bytes
+})
+
+/** The bytes an element of `wire` bytes on the wire takes in its array's data: its datum, aligned (ReadArrayBinary). */
+const heldElementBytes = <V>(held: Held<V>, value: V, wire: number): number => {
+	switch (held.kind) {
+		case "fixed":
+			return aligned(held.bytes, held.align)
+		case "varlena":
+			return aligned(held.bytes(value, wire), held.align)
+	}
+}
+
+/**
+ * The offset after an attribute of a tuple's data at `offset`, of the datum `held` holds of `value` (heaptuple.c
+ * heap_compute_data_size): a fixed one aligned, then its bytes; a varlena that fits a 1-byte header under it with no
+ * alignment; any other aligned, then its bytes.
+ */
+const placedAttribute = <V>(offset: number, held: Held<V>, value: V, wire: number): number => {
+	switch (held.kind) {
+		case "fixed":
+			return aligned(offset, held.align) + held.bytes
+		case "varlena": {
+			const bytes = held.bytes(value, wire)
+			const short = bytes - varlenaHeader.long + varlenaHeader.short
+			return short <= shortVarlenaMax ? offset + short : aligned(offset, held.align) + bytes
+		}
+	}
+}
+
 /** Where an element is written: the array's bytes, a view over them, and the offset the next field takes. */
 class BinaryOut {
 	readonly bytes: Uint8Array<ArrayBuffer>
@@ -164,23 +273,30 @@ const written: Result.Result<void, CodecFault> = Object.freeze(Result.ok(undefin
 /**
  * One element type's binary format: `oid`, the built-in OID of the base type its array's header names (0, InvalidOid,
  * for an extension's type, which has none and whose array array_recv reads by its parameter's element type); `bytes`,
- * the length of a value's element, which `write` writes exactly; and `write`, the value's bytes at `out`'s offset, which
- * refuses only a bytes value its caller changed since admission.
+ * the length of a value's element, which `write` writes exactly; `held`, how PostgreSQL holds the element once its
+ * receive function has read it (Held); and `write`, the value's bytes at `out`'s offset, which refuses only a bytes
+ * value its caller changed since admission.
  */
 export interface ElementSend<V> {
 	readonly oid: number
 	readonly bytes: (value: V) => number
+	readonly held: Held<V>
 	readonly write: (value: V, out: BinaryOut) => Result.Result<void, CodecFault>
 }
 
-/** An element of a fixed length whose write refuses nothing. */
+/** The element of a type of a fixed length, held as it is sent, whose write refuses nothing. */
+type FixedSend<V> = ElementSend<V> & { readonly held: FixedHeld }
+
+/** An element of a fixed length `length`, held at `align`, whose write refuses nothing. */
 const fixed = <V>(
 	oid: number,
 	length: number,
+	align: Alignment,
 	write: (value: V, out: BinaryOut) => void
-): ElementSend<V> => ({
+): FixedSend<V> => ({
 	oid,
 	bytes: () => length,
+	held: { kind: "fixed", bytes: length, align },
 	write: (value, out) => {
 		write(value, out)
 		return written
@@ -216,9 +332,10 @@ const oids = {
 	extension: 0
 } as const
 
-const int2Send = fixed<number>(oids.int2, int16Bytes, (v, out) => out.int16(v))
-const int4Send = fixed<number>(oids.int4, int32Bytes, (v, out) => out.int32(v))
-const int8Send = fixed<bigint>(oids.int8, int64Bytes, (v, out) => out.int64(v))
+const boolSend = fixed<boolean>(oids.bool, 1, 1, (v, out) => out.byte(v ? 1 : 0))
+const int2Send = fixed<number>(oids.int2, int16Bytes, 2, (v, out) => out.int16(v))
+const int4Send = fixed<number>(oids.int4, int32Bytes, 4, (v, out) => out.int32(v))
+const int8Send = fixed<bigint>(oids.int8, int64Bytes, 8, (v, out) => out.int64(v))
 
 /**
  * The days before 2000-01-01 since 0001-01-01: PostgreSQL's date is its days after 2000-01-01 (POSTGRES_EPOCH_JDATE),
@@ -226,7 +343,7 @@ const int8Send = fixed<bigint>(oids.int8, int64Bytes, (v, out) => out.int64(v))
  */
 const postgresEpochDay = dayNumber("2000-01-01")
 
-const dateSend = fixed<CalendarDate>(oids.date, int32Bytes, (v, out) =>
+const dateSend = fixed<CalendarDate>(oids.date, int32Bytes, 4, (v, out) =>
 	out.int32(dayNumber(v) - postgresEpochDay)
 )
 
@@ -238,10 +355,34 @@ const dateSend = fixed<CalendarDate>(oids.date, int32Bytes, (v, out) =>
  */
 const lowerInclusive = 0x02
 
-/** A range over endpoints of `endpoint`'s format (range_send): its flags, then each bound's length and bytes. */
-const rangeSend = <E>(oid: number, endpoint: ElementSend<E>): ElementSend<RangeValue<E>> => ({
+/**
+ * The bytes in front of a range's bounds in memory, its RangeType header: its varlena header and its range type's OID.
+ *
+ * @formatConstant rangetypes.h RangeType: vl_len_ and rangetypid, an Int32 each
+ */
+const rangeHeaderBytes = 8
+
+/**
+ * A range over endpoints of `endpoint`'s format (range_send): its flags, then each bound's length and bytes. It is held
+ * as range_serialize lays it out, its RangeType header, each bound aligned to its endpoint's type, then its flags byte,
+ * at the range type's own alignment `align` (pg_type.dat typalign).
+ */
+const rangeSend = <E>(
+	oid: number,
+	endpoint: FixedSend<E>,
+	align: Alignment
+): ElementSend<RangeValue<E>> => ({
 	oid,
 	bytes: (v) => 1 + int32Bytes + endpoint.bytes(v.start) + int32Bytes + endpoint.bytes(v.end),
+	held: varlenaOf(
+		align,
+		aligned(
+			aligned(rangeHeaderBytes, endpoint.held.align) + endpoint.held.bytes,
+			endpoint.held.align
+		) +
+			endpoint.held.bytes +
+			1
+	),
 	write: (v, out) => {
 		out.byte(lowerInclusive)
 		out.int32(endpoint.bytes(v.start))
@@ -302,6 +443,48 @@ const baseDigits = (
 /** The bytes of a numeric of `n` digits: its four Int16 header fields, then its digits. */
 const numericBytes = (n: number): number => (4 + n) * int16Bytes
 
+/**
+ * The display scale and weights a numeric holds under its short header, NUMERIC_SHORT (numeric.c
+ * NUMERIC_SHORT_DSCALE_MAX, NUMERIC_SHORT_WEIGHT_MIN and NUMERIC_SHORT_WEIGHT_MAX), and the bytes it saves against
+ * the long one, NUMERIC_HDRSZ less NUMERIC_HDRSZ_SHORT: its Int16 weight word.
+ *
+ * @formatConstant numeric.c's short numeric header
+ */
+const shortNumeric = { scaleMax: 63, weightMin: -64, weightMax: 63, saved: int16Bytes } as const
+
+/**
+ * The weight of a finite numeric's first base-NBASE digit, `coefficient / 10^scale` (`baseDigits`' weight, worked out
+ * from the coefficient's decimal digits alone): its leading decimal digit's power of ten, floored to NBASE's; zero's 0,
+ * as make_result stores it.
+ */
+const numericWeight = (coefficient: bigint, scale: number): number =>
+	coefficient === 0n ? 0 : Math.floor((coefficient.toString().length - scale - 1) / nbase.digits)
+
+/**
+ * How a numeric is held once numeric_recv reads it (make_result): its varlena header, then two Int16 header words where
+ * the wire has four (its digit count, weight, sign and display scale), then its digits, one header word less under the
+ * short header (`shortNumeric`), which a value of display scale `dscale` and weight `weight` takes, and NaN and the
+ * infinities always.
+ */
+const numericHeld = (wire: number, dscale: number, weight: number): number =>
+	wire +
+	varlenaHeader.long -
+	2 * int16Bytes -
+	(dscale <= shortNumeric.scaleMax &&
+	weight >= shortNumeric.weightMin &&
+	weight <= shortNumeric.weightMax
+		? shortNumeric.saved
+		: 0)
+
+/**
+ * The display scale a numeric is held at, sent at `scale`: under a typmod, the greater of it and the typmod's scale,
+ * which a domain's receive applies (domain_recv passes its base's typmod, numeric_recv's apply_typmod sets the display
+ * scale to it), as a variant's attribute's does (record_recv), and a plain array's element is held at `scale` (Bind
+ * receives every parameter at typmod -1); so it is the larger of the two a value can be held at.
+ */
+const heldScale = (scale: number, typmod: NumericTypmod | undefined): number =>
+	typmod === undefined ? scale : Math.max(scale, typmod.scale)
+
 /** A finite numeric's element (numeric_send): ndigits, weight, sign, dscale `scale`, then its base-NBASE digits. */
 const writeFinite = (
 	negative: boolean,
@@ -329,9 +512,10 @@ const writeSpecial = (sign: number, out: BinaryOut): void => {
 
 /**
  * A Numeric's element: its parts' value at dscale its least scale, as numeric_in reads its one text (numeric_out of
- * trim_scale), so the value received is the one the text would give, NaN and the infinities among them.
+ * trim_scale), so the value received is the one the text would give, NaN and the infinities among them; held at its
+ * column's typmod `typmod`'s scale or its own (`heldScale`).
  */
-const numericSend: ElementSend<Numeric> = {
+const numericSend = (typmod: NumericTypmod | undefined): ElementSend<Numeric> => ({
 	oid: oids.numeric,
 	bytes: (v) =>
 		numericBytes(
@@ -339,6 +523,18 @@ const numericSend: ElementSend<Numeric> = {
 				? baseDigits(v.parts.coefficient, v.parts.minScale).digits.length
 				: 0
 		),
+	held: {
+		kind: "varlena",
+		align: 4,
+		bytes: (v, wire) =>
+			v.parts.kind === "finite"
+				? numericHeld(
+						wire,
+						heldScale(v.parts.minScale, typmod),
+						numericWeight(v.parts.coefficient, v.parts.minScale)
+					)
+				: numericHeld(wire, 0, 0)
+	},
 	write: (v, out) => {
 		const parts = v.parts
 		switch (parts.kind) {
@@ -356,12 +552,17 @@ const numericSend: ElementSend<Numeric> = {
 				return written
 		}
 	}
-}
+})
 
 /** An integer's numeric element, at dscale 0: an integer numeric's, numeric(p, 0), and a wide exact integer's. */
 const integerNumericSend: ElementSend<bigint> = {
 	oid: oids.numeric,
 	bytes: (v) => numericBytes(baseDigits(v < 0n ? -v : v, 0).digits.length),
+	held: {
+		kind: "varlena",
+		align: 4,
+		bytes: (v, wire) => numericHeld(wire, 0, numericWeight(v < 0n ? -v : v, 0))
+	},
 	write: (v, out) => {
 		writeFinite(v < 0n, v < 0n ? -v : v, 0, out)
 		return written
@@ -382,6 +583,16 @@ const exactMoneySend: ElementSend<Money> = {
 		numericBytes(
 			baseDigits(v.minorUnits < 0n ? -v.minorUnits : v.minorUnits, moneyScale).digits.length
 		),
+	held: {
+		kind: "varlena",
+		align: 4,
+		bytes: (v, wire) =>
+			numericHeld(
+				wire,
+				moneyScale,
+				numericWeight(v.minorUnits < 0n ? -v.minorUnits : v.minorUnits, moneyScale)
+			)
+	},
 	write: (v, out) => {
 		const units = v.minorUnits
 		writeFinite(units < 0n, units < 0n ? -units : units, moneyScale, out)
@@ -390,9 +601,18 @@ const exactMoneySend: ElementSend<Money> = {
 }
 
 /** A uuid's 16 bytes (uuid_recv) from its lowercase hyphenated text, the host's one form of it. */
-const uuidSend = fixed<string>(oids.uuid, 16, (v, out) =>
+const uuidSend = fixed<string>(oids.uuid, 16, 1, (v, out) =>
 	out.raw(Uint8Array.fromHex(v.replaceAll("-", "")))
 )
+
+/**
+ * What an inet or a cidr holds in memory beyond its element (utils/inet.h inet_struct, SET_INET_VARSIZE): its 4-byte
+ * varlena header, its family and its mask length, then its address, against the wire's family, mask length, cidr flag
+ * and address length, then its address.
+ *
+ * @formatConstant inet.h's in-memory inet against network_send's four header bytes
+ */
+const inetHeldMore = varlenaHeader.long + 2 - 4
 
 /**
  * An inet's or a cidr's element (network_send): its family's code, its mask length, whether it is a cidr, its address's
@@ -401,6 +621,7 @@ const uuidSend = fixed<string>(oids.uuid, 16, (v, out) =>
 const netSend = (carrier: "inet" | "cidr"): ElementSend<string> => ({
 	oid: oids[carrier],
 	bytes: (v) => 4 + netValueOf(v, carrier).address.length,
+	held: wirePlus(4, inetHeldMore),
 	write: (v, out) => {
 		const net = netValueOf(v, carrier)
 		out.byte(netFamilyCode[net.family])
@@ -416,6 +637,7 @@ const netSend = (carrier: "inet" | "cidr"): ElementSend<string> => ({
 const textSend: ElementSend<string> = {
 	oid: oids.text,
 	bytes: (v) => utf8Length(v),
+	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
 		out.at = writeUtf8(out.bytes, out.at, wellFormed(v))
 		return written
@@ -440,6 +662,7 @@ const detached = (value: Uint8Array): boolean => {
 export const bytesSend: ElementSend<AdmittedBytes> = {
 	oid: oids.bytea,
 	bytes: (v) => v.bytes.length,
+	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
 		const at = out.at
 		if (detached(v.bytes)) {
@@ -456,6 +679,7 @@ export const bytesSend: ElementSend<AdmittedBytes> = {
 const sha256Send: ElementSend<Uint8Array> = {
 	oid: oids.bytea,
 	bytes: (v) => v.length,
+	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
 		out.raw(v)
 		return written
@@ -466,6 +690,7 @@ const sha256Send: ElementSend<Uint8Array> = {
 const vectorSend: ElementSend<Float32Array> = {
 	oid: oids.extension,
 	bytes: (v) => 2 * int16Bytes + v.length * int32Bytes,
+	held: wirePlus(4, varlenaHeader.long),
 	write: (v, out) => {
 		out.int16(v.length)
 		out.int16(0)
@@ -493,6 +718,7 @@ const bitsSend = (spec: SpecOf<"bits">): ElementSend<ReadonlySet<string>> => {
 	return {
 		oid: oids.bit,
 		bytes: () => length,
+		held: varlenaOf(4, length + varlenaHeader.long),
 		write: (v, out) => {
 			const start = out.at + int32Bytes
 			out.int32(spec.roster.width)
@@ -509,7 +735,7 @@ const bitsSend = (spec: SpecOf<"bits">): ElementSend<ReadonlySet<string>> => {
 
 /** A closed id's element: its handle's code, an int2. */
 const codeSend = (spec: SpecOf<"code">): ElementSend<string> =>
-	fixed(oids.int2, int16Bytes, (v, out) => out.int16(codeOf(spec.roster, v)))
+	fixed(oids.int2, int16Bytes, 2, (v, out) => out.int16(codeOf(spec.roster, v)))
 
 /**
  * The element of each carrier, by its admission spec and its declared base type (the column's, which a spec alone does
@@ -529,11 +755,11 @@ const sends: Sends = {
 	int2: () => int2Send,
 	int4: () => int4Send,
 	int8: () => int8Send,
-	numeric: () => numericSend,
-	float4: () => fixed(oids.float4, int32Bytes, (v, out) => out.float32(v)),
-	float8: () => fixed(oids.float8, int64Bytes, (v, out) => out.float64(v)),
-	money: () => fixed(oids.money, int64Bytes, (v, out) => out.int64(v.minorUnits)),
-	bool: () => fixed(oids.bool, 1, (v, out) => out.byte(v ? 1 : 0)),
+	numeric: (spec) => numericSend(spec.typmod),
+	float4: () => fixed(oids.float4, int32Bytes, 4, (v, out) => out.float32(v)),
+	float8: () => fixed(oids.float8, int64Bytes, 8, (v, out) => out.float64(v)),
+	money: () => fixed(oids.money, int64Bytes, 8, (v, out) => out.int64(v.minorUnits)),
+	bool: () => boolSend,
 	uuid: () => uuidSend,
 	date: () => dateSend,
 	inet: () => netSend("inet"),
@@ -543,9 +769,9 @@ const sends: Sends = {
 	sha256: () => sha256Send,
 	code: (spec) => codeSend(spec),
 	bits: (spec) => bitsSend(spec),
-	range4: () => rangeSend(oids.int4range, int4Send),
-	range8: () => rangeSend(oids.int8range, int8Send),
-	rangeDate: () => rangeSend(oids.daterange, dateSend),
+	range4: () => rangeSend(oids.int4range, int4Send, 4),
+	range8: () => rangeSend(oids.int8range, int8Send, 8),
+	rangeDate: () => rangeSend(oids.daterange, dateSend, 4),
 	vector: () => vectorSend,
 	tsvector: () => defect("a search document travels in no relation input"),
 	exactInteger: (spec, base) =>
@@ -576,7 +802,22 @@ const sendOf = <C extends Carrier>(
 	return {
 		oid: send.oid,
 		bytes: (value) => send.bytes(admitted(spec, value)),
+		held: heldOver(send.held, (value) => admitted(spec, value)),
 		write: (value, out) => send.write(admitted(spec, value), out)
+	}
+}
+
+/** How values of another host type are held, each as `held` holds its admitted value `admit` gives. */
+const heldOver = <A, V>(held: Held<A>, admit: (value: V) => A): Held<V> => {
+	switch (held.kind) {
+		case "fixed":
+			return held
+		case "varlena":
+			return {
+				kind: "varlena",
+				align: held.align,
+				bytes: (value, wire) => held.bytes(admit(value), wire)
+			}
 	}
 }
 
@@ -589,11 +830,22 @@ export const columnSend = (type: ScalarType, codes: Codebook): ElementSend<unkno
 	sendOf(carrierSpecOf(type, codes), baseOf(type), codes)
 
 /**
+ * The bytes of a heap tuple's header in front of its null bitmap (htup_details.h SizeofHeapTupleHeader,
+ * `offsetof(HeapTupleHeaderData, t_bits)`), and the alignment its data starts at, MAXALIGN's (MAXIMUM_ALIGNOF), which a
+ * composite type's values are held at too (heap.c gives every composite type TYPALIGN_DOUBLE).
+ *
+ * @formatConstant htup_details.h SizeofHeapTupleHeader and pg_config.h MAXIMUM_ALIGNOF on every 64-bit platform
+ */
+const heapTuple = { headerBytes: 23, align: 8 } as const
+
+/**
  * A variant's element (rowtypes.c record_recv over its composite, physical/ddl/variants.ts): the composite's attribute
  * count, then each attribute's type OID, its length, -1 for NULL, and its bytes; the tag's code an int2, the tagged
  * arm's fields each its base type's element, a float's -0 flag a bool, and every other arm's attributes NULL. Each
  * attribute names its own type's built-in OID, the base type the composite holds it at (ir/physical.ts
- * variantAttributeType), which record_recv compares exactly where both are built-in.
+ * variantAttributeType), which record_recv compares exactly where both are built-in. It is held as the tuple
+ * record_recv forms of it (heaptuple.c heap_form_tuple): its header and, where an attribute is NULL, its null bitmap,
+ * aligned to MAXALIGN, then each attribute the arm holds, in order, placed as heap_compute_data_size places it.
  */
 const variantSend = (
 	spec: SpecOf<"variant">,
@@ -629,8 +881,38 @@ const variantSend = (
 				return 1
 		}
 	}
+	/** The offset after the attribute `attribute` of `value`, placed at `offset` of the tuple's data. */
+	const placedOf = (offset: number, value: VariantValue, attribute: ArmAttribute): number => {
+		switch (attribute.kind) {
+			case "value": {
+				const field = value[attribute.field.name]
+				return placedAttribute(
+					offset,
+					attribute.field.send.held,
+					field,
+					attribute.field.send.bytes(field)
+				)
+			}
+			case "zero":
+				return placedAttribute(offset, boolSend.held, false, 1)
+		}
+	}
+	/** The bytes of the tuple record_recv forms of `value`: its header and null bitmap, then its data. */
+	const tupleBytes = (value: VariantValue): number => {
+		const arm = armOf(value)
+		let data = placedAttribute(0, tagSend.held, value.tag, int16Bytes)
+		for (let at = 1; at < attributes.length; at++) {
+			const attribute = arm.get(at)
+			if (attribute !== undefined) {
+				data = placedOf(data, value, attribute)
+			}
+		}
+		const bitmap = arm.size < attributes.length - 1 ? Math.ceil(attributes.length / byteBits) : 0
+		return aligned(heapTuple.headerBytes + bitmap, heapTuple.align) + data
+	}
 	return {
 		oid: oids.record,
+		held: { kind: "varlena", align: heapTuple.align, bytes: (v) => tupleBytes(v) },
 		bytes: (v) => {
 			let length = int32Bytes + attributes.length * 2 * int32Bytes + int16Bytes
 			for (const attribute of armOf(v).values()) {
@@ -686,11 +968,63 @@ interface ArmSend {
 }
 
 /**
+ * One column's array of `values`, measured: each element's bytes on the wire (`lengths`), the array's own, its header's
+ * and every element's with its length (`bytes`), and the bytes of the array array_recv builds of it, its header and each
+ * element as `heldElementBytes` holds it (`held`); or, before a byte of it is allocated, its bound of `column` of
+ * `input`, the first it passes of PostgreSQL's three (see the header): its elements' count, before any is measured; its
+ * bytes; and its held bytes.
+ */
+export const measuredArray = <V>(
+	send: ElementSend<V>,
+	input: string,
+	column: string,
+	values: ReadonlyArray<V>
+): Result.Result<
+	{ readonly lengths: ReadonlyArray<number>; readonly bytes: number; readonly held: number },
+	LiteralBound
+> => {
+	if (values.length > maxArrayElements) {
+		return Result.err({
+			_tag: "LiteralBound",
+			input,
+			column,
+			excess: { kind: "elements", count: values.length, limit: maxArrayElements }
+		})
+	}
+	const lengths: Array<number> = []
+	let bytes = arrayHeaderBytes(values.length)
+	let held = arrayOverheadBytes
+	for (const value of values) {
+		const n = send.bytes(value)
+		lengths.push(n)
+		bytes += arrayElementBytes(n)
+		held += heldElementBytes(send.held, value, n)
+	}
+	if (bytes > messageMaxBytes) {
+		return Result.err({
+			_tag: "LiteralBound",
+			input,
+			column,
+			excess: { kind: "message", limit: messageMaxBytes }
+		})
+	}
+	if (held > maxArrayHeldBytes) {
+		return Result.err({
+			_tag: "LiteralBound",
+			input,
+			column,
+			excess: { kind: "memory", bytes: held, limit: maxArrayHeldBytes }
+		})
+	}
+	return Result.ok({ lengths, bytes, held })
+}
+
+/**
  * One column's array of `values` in the array binary format, each element `send`'s (see the header): one dimension of
  * `values.length` elements from 1, no NULL, element type `send.oid`, then each element's length and bytes in order; an
- * empty input is the array of no dimension. Its length is counted from its elements' before it is allocated, so an
- * array longer than any message PostgreSQL reads (messageMaxBytes) is refused as `column`'s bound of `input`, and a
- * bytes value its caller changed since admission as byteaChanged at `input`.
+ * empty input is the array of no dimension. It is measured before it is allocated (`measuredArray`), so an array past a
+ * bound PostgreSQL receives arrays under is refused as `column`'s bound of `input`, and a bytes value its caller changed
+ * since admission as byteaChanged at `input`.
  */
 export const binaryArray = <V>(
 	send: ElementSend<V>,
@@ -698,14 +1032,11 @@ export const binaryArray = <V>(
 	column: string,
 	values: ReadonlyArray<V>
 ): Result.Result<ParamBinary, LiteralBound | EncodingFailure> => {
-	const lengths = values.map(send.bytes)
-	let length = arrayHeaderBytes(values.length)
-	for (const n of lengths) {
-		length += arrayElementBytes(n)
+	const measured = measuredArray(send, input, column, values)
+	if (!measured.ok) {
+		return measured
 	}
-	if (length > messageMaxBytes) {
-		return Result.err({ _tag: "LiteralBound", input, column, limit: messageMaxBytes })
-	}
+	const { lengths, bytes: length } = measured.value
 	const out = new BinaryOut(length)
 	out.int32(values.length === 0 ? 0 : 1)
 	out.int32(0)

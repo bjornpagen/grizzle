@@ -29,6 +29,7 @@ import {
 	type ConnectionLost,
 	type DriverFailure,
 	type InputTooLarge,
+	factsBound,
 	literalBound,
 	messageBound,
 	type RollbackRefused,
@@ -85,6 +86,7 @@ import type {
 } from "#compiler/plan/change.ts"
 import type {
 	EncodingFailure,
+	FactsBound,
 	LiteralBound,
 	MessageBound,
 	OutputRows,
@@ -148,11 +150,13 @@ export type InputFailure = EncodingFailure | InputTooLarge
  * column whose array no string can hold as the InputTooLarge of its bound.
  */
 export const valuesFailure = (
-	failure: EncodingFailure | LiteralBound | MessageBound
+	failure: EncodingFailure | LiteralBound | MessageBound | FactsBound
 ): InputFailure => {
 	switch (failure._tag) {
 		case "EncodingFailure":
 			return failure
+		case "FactsBound":
+			return factsBound(failure)
 		case "LiteralBound":
 			return literalBound(failure)
 		case "MessageBound":
