@@ -1,3 +1,4 @@
+import type { DeclaredEntryName } from "#compiler/core/causes.ts"
 import type { DeclaredEntry, StatedEntry } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -53,13 +54,13 @@ export const fieldEntry = (
  */
 export const mergedDeclared = (
 	all: ReadonlyArray<DeclaredEntries>,
-	conflict: (what: string) => never
+	conflict: (entry: DeclaredEntryName) => never
 ): DeclaredEntries => {
 	const one = (
 		into: Map<string, DeclaredEntry>,
 		key: string,
 		entry: DeclaredEntry,
-		what: string
+		what: DeclaredEntryName
 	): void => {
 		const known = into.get(key)
 		if (known !== undefined && mergedEntry(known, entry) === undefined) {
@@ -69,7 +70,7 @@ export const mergedDeclared = (
 	}
 	const keyed = (
 		pick: (e: DeclaredEntries) => ReadonlyMap<string, DeclaredEntry>,
-		what: (key: string) => string
+		what: (key: string) => DeclaredEntryName
 	): ReadonlyMap<string, DeclaredEntry> => {
 		const into = new Map<string, DeclaredEntry>()
 		for (const e of all) {
@@ -80,8 +81,7 @@ export const mergedDeclared = (
 		return into
 	}
 	const byField = (
-		pick: (e: DeclaredEntries) => ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>,
-		what: string
+		pick: (e: DeclaredEntries) => ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>
 	): ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>> => {
 		const into = new Map<string, Map<string, DeclaredEntry>>()
 		for (const e of all) {
@@ -89,7 +89,7 @@ export const mergedDeclared = (
 				const at = into.get(relation) ?? new Map<string, DeclaredEntry>()
 				into.set(relation, at)
 				for (const [field, entry] of fields) {
-					one(at, field, entry, `the ${what} of ${relation}.${field}`)
+					one(at, field, entry, { kind: "pattern", relation, field })
 				}
 			}
 		}
@@ -98,12 +98,12 @@ export const mergedDeclared = (
 	return Object.freeze({
 		primaryKeys: keyed(
 			(e) => e.primaryKeys,
-			(r) => `the primary key of ${r}`
+			(relation) => ({ kind: "primaryKey", relation })
 		),
-		patterns: byField((e) => e.patterns, "pattern"),
+		patterns: byField((e) => e.patterns),
 		domains: keyed(
 			(e) => e.domains,
-			(c) => `the domain ${c}`
+			(domain) => ({ kind: "domain", domain })
 		)
 	})
 }

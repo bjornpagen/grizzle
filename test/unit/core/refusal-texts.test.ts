@@ -1,6 +1,6 @@
 /**
  * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault,
- * the LoweringGap arms of pages and the catalog, AnalysisFault, AnalysisGap, NavigationFault,
+ * the LoweringGap arms of pages and the catalog, AnalysisFault, AnalysisGap, NavigationFault, SchemaFault, SchemaGap,
  * and the Malformation arms that hold their facts themselves),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
@@ -26,7 +26,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault, LoweringGap's page and catalog arms, AnalysisFault, AnalysisGap, NavigationFault and Malformation's own",
+		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault, LoweringGap's page and catalog arms, AnalysisFault, AnalysisGap, NavigationFault, SchemaFault, SchemaGap and Malformation's own",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -120,6 +120,18 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: "return multiplicityNeeds[g.need]",
 				replacement: "return g.need",
 				why: "A multiplicity certificate's refusal says its need's name, not its sentence."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `const slotFinText = (fin: SlotFin): string => \`fin(\${fin.owner}, \${JSON.stringify(fin.count)})\``,
+				replacement: `const slotFinText = (fin: SlotFin): string => \`fin(\${fin.owner}, \${fin.count})\``,
+				why: "A slot's fin loses its count's quotes: the refusal spells fin(C, n) where the schema wrote fin(C, \"n\")."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: 'slots: "has no drawn count"',
+				replacement: 'slots: "has a drawn count"',
+				why: "A slot owner that is no ordinary relation is told the opposite of why."
 			}
 		]
 	}

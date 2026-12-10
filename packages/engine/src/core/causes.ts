@@ -1708,7 +1708,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  * - `check`: a query's description malformed as the checker reads it (CheckFault);
  * - `lowering`: a relational DAG or term malformed as a lowering reads it (LoweringFault);
  * - `analysis`: a schema's or a law's description malformed as the analysis reads it (AnalysisFault);
- * - `navigation`: a rule's navigation reading what it does not (NavigationFault).
+ * - `navigation`: a rule's navigation reading what it does not (NavigationFault);
+ * - `schema`: a schema's description malformed as its owning reads it (SchemaFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1756,6 +1757,7 @@ export type Malformation =
 	| { readonly kind: "lowering"; readonly fault: LoweringFault }
 	| { readonly kind: "analysis"; readonly fault: AnalysisFault }
 	| { readonly kind: "navigation"; readonly fault: NavigationFault }
+	| { readonly kind: "schema"; readonly fault: SchemaFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1842,6 +1844,8 @@ export const malformationText = (m: Malformation): string => {
 			return analysisFaultText(m.fault)
 		case "navigation":
 			return `a navigation: ${navigationFaultText(m.fault)}`
+		case "schema":
+			return schemaFaultText(m.fault)
 	}
 }
 
@@ -1867,7 +1871,8 @@ export type ConcatBound =
  * - `term`: what a term's typing does not support (TermGap);
  * - `approximate`: an approximate search grizzle does not run (ApproximateGap);
  * - `check`: what the checker does not admit (CheckGap);
- * - `analysis`: what the analysis does not support (AnalysisGap).
+ * - `analysis`: what the analysis does not support (AnalysisGap);
+ * - `schema`: what a schema's owning does not support (SchemaGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1883,6 +1888,7 @@ export type UnsupportedCapability =
 	| { readonly kind: "approximate"; readonly gap: ApproximateGap }
 	| { readonly kind: "check"; readonly gap: CheckGap }
 	| { readonly kind: "analysis"; readonly gap: AnalysisGap }
+	| { readonly kind: "schema"; readonly gap: SchemaGap }
 
 /**
  * Why a text's patterns leave it no admitted value (UnsupportedCapability `emptyText`): their language is empty
@@ -4122,6 +4128,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return checkGapText(c.gap)
 		case "analysis":
 			return analysisGapText(c.gap)
+		case "schema":
+			return schemaGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}
@@ -4747,5 +4755,312 @@ const analysisGapText = (g: AnalysisGap): string => {
 			return multiplicityNeeds[g.need]
 		case "lockClasses":
 			return `its history has minted ${g.minted} lock classes, past the ${g.holds} a lock id's class field holds (write/borrow/lock.ts classBits): uninstall the installation and generate it again, which numbers only the kinds it borrows`
+	}
+}
+
+/** Why a statement's relation is no ordinary relation of the schema, as its refusal says it (SchemaFault ordinary). */
+export type OrdinaryWhy = "mutable" | "race" | "series" | "check" | "member" | "tree" | "slots"
+
+/** Each OrdinaryWhy's clause after the relation's name. */
+const ordinaryWhys: { readonly [W in OrdinaryWhy]: string } = {
+	mutable: "is a closed relation, immutable by nature",
+	race: "has fixed facts, which no insertion races",
+	series: "has fixed facts, which no write appends",
+	check: "has fixed facts, which no row check constrains",
+	member: "is no family's member",
+	tree: "is no tree's relation",
+	slots: "has no drawn count"
+}
+
+/** A slot's count, fin(owner, count), as a closed relation's slot names it. */
+export interface SlotFin {
+	readonly owner: string
+	readonly count: string
+}
+
+/** fin(owner, "count"), as a slot's refusal spells it. */
+const slotFinText = (fin: SlotFin): string => `fin(${fin.owner}, ${JSON.stringify(fin.count)})`
+
+/** An entry of the catalog two levels may state differently (schema/declared-entries.ts mergedDeclared). */
+export type DeclaredEntryName =
+	| { readonly kind: "primaryKey"; readonly relation: string }
+	| { readonly kind: "domain"; readonly domain: string }
+	| { readonly kind: "pattern"; readonly relation: string; readonly field: string }
+
+/** A catalog entry, as a refusal of two names it. */
+const declaredEntryNameText = (n: DeclaredEntryName): string => {
+	switch (n.kind) {
+		case "primaryKey":
+			return `the primary key of ${n.relation}`
+		case "domain":
+			return `the domain ${n.domain}`
+		case "pattern":
+			return `the pattern of ${n.relation}.${n.field}`
+	}
+}
+
+/**
+ * A schema's description malformed as its owning reads it (Malformation `schema`, schema/own.ts, record.ts,
+ * literals.ts, declared-entries.ts), each with the facts its sentence names; `statement` is a statement as a refusal
+ * labels it (own.ts statementLabel), a level as a refusal names it in `level` and `relationLevel`:
+ * - `keyHeld`, `unitHeadings`, `unitSealing`, `unitNesting`, `unitLevel`, `seriesImmutable`, `snapshotLevels`: a key,
+ *   a unit, a series or a recorded level malformed;
+ * - `extendedDerived`, `patternField`, `unlistedVariant`, `variantAbove`, `undeclaredRead`, `parameterless`,
+ *   `contextless`, `definitionLevel`, `derivedLevel`: a relation's, a field's, a variant's or a derived relation's
+ *   declaration malformed;
+ * - `slotOwner`, `slotAbove`, `slotCount`, `slotKey`, `slotPrefix`, `rosterUndeclared`, `rosterAbove`: a closed
+ *   relation's slot or a roster read malformed;
+ * - `statementTwice`, `higherLevel`, `derivedStatement`, `ordinary`, `statementField`, `predNatural`, `handleValue`,
+ *   `keyedOrdinary`, `ownerLevel`, `countedOwn`, `wholeKey`, `rangeKey`, `drawnKey`, `mutableInsertion`,
+ *   `familyInsertion`: a statement malformed;
+ * - `catalogEntry`, `emptyBase`, `distinctFields`, `armTypes`: two catalog entries for one, a base of no relation, a
+ *   record's parts or a union's arms.
+ */
+export type SchemaFault =
+	| {
+			readonly kind: "keyHeld"
+			readonly relation: string
+			readonly key: ReadonlyArray<string>
+			readonly primary: boolean
+			readonly held: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "unitHeadings"
+			readonly unit: string
+			readonly first: ReadonlyArray<string>
+			readonly second: ReadonlyArray<string>
+	  }
+	| { readonly kind: "unitSealing"; readonly unit: string }
+	| {
+			readonly kind: "unitNesting"
+			readonly unit: string
+			readonly other: string
+			readonly otherHeading: ReadonlyArray<string>
+			readonly heading: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "unitLevel"
+			readonly unit: string
+			readonly relation: string
+			readonly key: ReadonlyArray<string>
+			readonly relationLevel: string
+			readonly level: string
+	  }
+	| { readonly kind: "seriesImmutable"; readonly relation: string }
+	| {
+			readonly kind: "snapshotLevels"
+			readonly at: number
+			readonly schema: string
+			readonly recorded: number
+	  }
+	| { readonly kind: "extendedDerived"; readonly relation: string }
+	| { readonly kind: "patternField" }
+	| { readonly kind: "unlistedVariant"; readonly variant: string }
+	| { readonly kind: "variantAbove"; readonly variant: string }
+	| { readonly kind: "undeclaredRead"; readonly definition: string; readonly name: string }
+	| {
+			readonly kind: "parameterless"
+			readonly relation: string
+			readonly inputs: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "contextless"
+			readonly relation: string
+			readonly contexts: ReadonlyArray<string>
+	  }
+	| { readonly kind: "definitionLevel"; readonly relation: string; readonly read: string }
+	| {
+			readonly kind: "derivedLevel"
+			readonly relation: string
+			readonly level: number
+			readonly declared: number
+	  }
+	| { readonly kind: "slotOwner" | "slotAbove"; readonly fin: SlotFin }
+	| { readonly kind: "slotCount"; readonly fin: SlotFin; readonly owner: string }
+	| {
+			readonly kind: "slotKey"
+			readonly fin: SlotFin
+			readonly key: ReadonlyArray<string>
+			readonly relation: string
+	  }
+	| {
+			readonly kind: "slotPrefix"
+			readonly relation: string
+			readonly fin: SlotFin
+			readonly fields: number
+			readonly prefix: number
+	  }
+	| {
+			readonly kind: "rosterUndeclared" | "rosterAbove"
+			readonly former: "closedId" | "bits"
+			readonly roster: string
+	  }
+	| { readonly kind: "statementTwice"; readonly statement: string }
+	| {
+			readonly kind: "higherLevel" | "derivedStatement"
+			readonly statement: string
+			readonly name: string
+	  }
+	| {
+			readonly kind: "ordinary"
+			readonly statement: string
+			readonly name: string
+			readonly why: OrdinaryWhy
+	  }
+	| {
+			readonly kind: "statementField" | "predNatural"
+			readonly statement: string
+			readonly relation: string
+			readonly field: string
+	  }
+	| {
+			readonly kind: "handleValue"
+			readonly statement: string
+			readonly field: string
+			readonly roster: string
+			readonly value: string
+	  }
+	| { readonly kind: "keyedOrdinary"; readonly relation: string }
+	| { readonly kind: "ownerLevel"; readonly statement: string }
+	| { readonly kind: "countedOwn"; readonly statement: string; readonly owner: string }
+	| {
+			readonly kind: "wholeKey" | "mutableInsertion" | "familyInsertion"
+			readonly statement: string
+			readonly relation: string
+	  }
+	| {
+			readonly kind: "rangeKey" | "drawnKey"
+			readonly statement: string
+			readonly relation: string
+			readonly fields: ReadonlyArray<string>
+	  }
+	| { readonly kind: "catalogEntry"; readonly entry: DeclaredEntryName }
+	| { readonly kind: "emptyBase" }
+	| { readonly kind: "distinctFields" }
+	| {
+			readonly kind: "armTypes"
+			readonly field: string
+			readonly first: string
+			readonly second: string
+	  }
+
+/** A schema's malformation, as its refusal names it. */
+const schemaFaultText = (f: SchemaFault): string => {
+	switch (f.kind) {
+		case "keyHeld":
+			return `each key of ${f.relation} over a set of fields no other key of it holds; key (${f.key.join(", ")}) holds the fields of ${f.primary ? "its primary key" : "its key"} (${f.held.join(", ")}), which holds apart the same rows: state it once`
+		case "unitHeadings":
+			return `unit ${f.unit} over one heading; it is stated over two, (${f.first.join(", ")}) and (${f.second.join(", ")})`
+		case "unitSealing":
+			return `unit ${f.unit} stated one way, sealed or not; it is stated both, unit(...) and unit.sealed(...)`
+		case "unitNesting":
+			return `unit ${f.unit} over a heading no other unit's leads with or leads: unit ${f.other}'s (${f.otherHeading.join(", ")}) and its own (${f.heading.join(", ")}) nest, and a lock on the inner key would not exclude a holder of the outer one; declare one of them`
+		case "unitLevel":
+			return `unit ${f.unit} stated at or below the level of every relation under it; ${f.relation}, keyed (${f.key.join(", ")}, …), is a relation of ${f.relationLevel}, below ${f.level}, whose writes a process over ${f.relationLevel} compiles without it: state the unit at ${f.relationLevel}`
+		case "seriesImmutable":
+			return `series ${f.relation} over an immutable relation, whose numbers only grow by appends`
+		case "snapshotLevels":
+			return `a snapshot.json that records level ${f.at}, schema ${f.schema}: it records ${f.recorded} levels`
+		case "extendedDerived":
+			return `derived relation ${f.relation} declared in an extension of the schema its definition reads, schema.extend`
+		case "patternField":
+			return "str.pattern as a closed relation's own field: its values are patterns admitted where the schema compiles, which only a closed relation's rows state"
+		case "unlistedVariant":
+			return `variant ${f.variant} listed in a level of the schema, as a roster is; no level lists it`
+		case "variantAbove":
+			return `variant ${f.variant} listed at this level or below; it is listed above`
+		case "undeclaredRead":
+			return `the definition of ${f.definition} names ${f.name}, which no level of the schema declares`
+		case "parameterless":
+			return `a parameterless definition for ${f.relation}; it reads ${f.inputs.join(", ")}`
+		case "contextless":
+			return `a definition for ${f.relation} that matches no context, which no session's claims stand for at the COMMIT that keeps it; it matches ${f.contexts.join(", ")}`
+		case "definitionLevel":
+			return `a definition over the levels below ${f.relation}; ${f.read} is declared at its own level or above`
+		case "derivedLevel":
+			return `derived level ${f.level} for ${f.relation}, one above the highest derived level it reads, not ${f.declared}`
+		case "slotOwner":
+			return `${slotFinText(f.fin)} over a closed relation the schema declares; ${f.fin.owner} is not one`
+		case "slotAbove":
+			return `${slotFinText(f.fin)} over a closed relation of this level or below; ${f.fin.owner} is declared above`
+		case "slotCount":
+			return `${slotFinText(f.fin)} counted by a natural field of ${f.owner} beside its key; ${f.fin.count} is not one`
+		case "slotKey":
+			return `${slotFinText(f.fin)} whose key, ${f.key.join(", ")}, pairs with ${f.relation}'s first key fields in order, roster for roster, the slot after them`
+		case "slotPrefix":
+			return `slots counted over one owner prefix of ${f.relation}'s key; ${slotFinText(f.fin)}'s key has ${f.fields} fields where another slot's has ${f.prefix}`
+		case "rosterUndeclared":
+			return `${f.former}(${f.roster}) over a roster the schema declares; ${f.roster} is not one`
+		case "rosterAbove":
+			return `${f.former}(${f.roster}) over a roster of this level or below; ${f.roster} is declared above`
+		case "statementTwice":
+			return `${f.statement} written twice, with two catalog entries: one statement's laws have one entry`
+		case "higherLevel":
+			return `${f.statement} names ${f.name}, which a higher level declares`
+		case "derivedStatement":
+			return `${f.statement} over a stored relation; ${f.name} is a derived relation, whose rows its definition states and no write draws`
+		case "ordinary":
+			return `${f.statement} over an ordinary relation; ${f.name} ${ordinaryWhys[f.why]}`
+		case "statementField":
+			return `${f.statement} names ${f.relation}.${f.field}, which is not a field of ${f.relation}`
+		case "predNatural":
+			return `${f.statement} reads pred(${f.relation}.${f.field}); pred reads a natural field, and ${f.field} is not one`
+		case "handleValue":
+			return `${f.statement} compares ${f.field} with a handle of ${f.roster}; ${f.value} is not one`
+		case "keyedOrdinary":
+			return `a key over an ordinary relation; ${f.relation} is keyed by its declaration`
+		case "ownerLevel":
+			return `${f.statement} over an owner of the member's level or below`
+		case "countedOwn":
+			return `${f.statement} counted over its own relation; ${f.owner} is another`
+		case "wholeKey":
+			return `${f.statement} over a relation with a field beside its primary key; ${f.relation}'s key is its whole heading, so every row an insertion meets there is an exact repeat`
+		case "rangeKey":
+			return `${f.statement} over a primary key of no range; ${f.relation}.${f.fields.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met`
+		case "drawnKey":
+			return `${f.statement} over a primary key its insertions state; ${f.relation}.${f.fields.join(", ")} is drawn, so an insertion that draws it meets stored rows at another key`
+		case "mutableInsertion":
+			return `${f.statement} over an immutable relation; ${f.relation} is mutable, so a row an insertion met may change`
+		case "familyInsertion":
+			return `${f.statement} over a relation no family holds; ${f.relation} is a family's member or owner, whose members grizzle writes under the owner an insertion states`
+		case "catalogEntry":
+			return `one catalog entry for ${declaredEntryNameText(f.entry)}: one law has one entry`
+		case "emptyBase":
+			return "a base with at least one relation"
+		case "distinctFields":
+			return "distinct field names across a record's parts"
+		case "armTypes":
+			return `arms that deliver ${f.field} at one type; one arm delivers ${f.first}, the other ${f.second}`
+	}
+}
+
+/**
+ * What a schema's owning does not support (UnsupportedCapability `schema`): a key's field (`keyEquality`) or a
+ * statement's side's (`sideEquality`, of `statement`) of a type with no equality; a field stored as exactly the
+ * `carrier` literals `values` (`storedLiterals`, schema/literals.ts).
+ */
+export type SchemaGap =
+	| { readonly kind: "keyEquality"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "sideEquality"
+			readonly statement: string
+			readonly relation: string
+			readonly field: string
+	  }
+	| {
+			readonly kind: "storedLiterals"
+			readonly carrier: string
+			readonly values: ReadonlyArray<string>
+	  }
+
+/** What a schema's owning does not support, as its refusal names it. */
+const schemaGapText = (g: SchemaGap): string => {
+	switch (g.kind) {
+		case "keyEquality":
+			return `equality: a key over ${g.relation}.${g.field}, of a type with no equality, as bytea is: no key holds one`
+		case "sideEquality":
+			return `equality: ${g.statement} reads ${g.relation}.${g.field}, of a type with no equality, as bytea is: no rule's side reads one`
+		case "storedLiterals":
+			return `a stored field whose values are exactly the ${g.carrier} literals ${g.values.join(", ")}`
 	}
 }

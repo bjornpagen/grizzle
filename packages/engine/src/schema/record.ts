@@ -13,7 +13,7 @@ import {
 	type RowDecoder,
 	unionColumn
 } from "#compiler/core/decoder.ts"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, unstatedMark } from "#compiler/core/phantom.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
@@ -60,10 +60,10 @@ export const named = <const N extends string, X extends RecordFieldOf<unknown>>(
 ): Named<N, X> => new Named(name, field)
 
 const duplicate: (key: string) => never = (key) => {
-	throw malformedDescription(
-		SourceLoc(`delivered field ${key}`, []),
-		"distinct field names across a record's parts"
-	)
+	throw malformedBy(SourceLoc(`delivered field ${key}`, []), {
+		kind: "schema",
+		fault: { kind: "distinctFields" }
+	})
 }
 
 /** The parts' fields in key order, refused when two parts name one key. */
@@ -294,10 +294,10 @@ const columnsMeet = (x: Column<unknown>, y: Column<unknown>): boolean => {
  */
 const unionCarrier = (key: string, x: Carrier, y: Carrier): Carrier => {
 	if (!columnsMeet(x.column, y.column)) {
-		throw malformedDescription(
-			SourceLoc(`union field ${key}`, []),
-			`arms that deliver ${key} at one type; one arm delivers ${columnText(x)}, the other ${columnText(y)}`
-		)
+		throw malformedBy(SourceLoc(`union field ${key}`, []), {
+			kind: "schema",
+			fault: { kind: "armTypes", field: key, first: columnText(x), second: columnText(y) }
+		})
 	}
 	return Object.freeze({
 		...unstatedMark,

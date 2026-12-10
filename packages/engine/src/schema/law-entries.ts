@@ -1,3 +1,4 @@
+import type { DeclaredEntryName } from "#compiler/core/causes.ts"
 import type { LawNamed } from "#compiler/core/phantom.ts"
 import { isPlainRecord } from "#compiler/core/record.ts"
 import {
@@ -181,7 +182,7 @@ const visitNested = (type: unknown, visit: (descriptor: unknown) => void): void 
  */
 export const declaredEntriesOf = (
 	values: ReadonlyArray<unknown>,
-	conflict: (what: string) => never
+	conflict: (entry: DeclaredEntryName) => never
 ): DeclaredEntries => {
 	const primaryKeys = new Map<string, DeclaredEntry>()
 	const patterns = new Map<string, Map<string, DeclaredEntry>>()
@@ -220,7 +221,7 @@ export const declaredEntriesOf = (
 				const domain = at.desc.name
 				const known = domains.get(domain)
 				if (known !== undefined && mergedEntry(known, entry) === undefined) {
-					conflict(`the domain ${domain}`)
+					conflict({ kind: "domain", domain })
 				}
 				domains.set(domain, entry)
 			})

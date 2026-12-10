@@ -5,7 +5,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { sameContent } from "#compiler/core/canonical.ts"
-import { CompileError, undeclaredRelation } from "#compiler/core/errors.ts"
+import type { DeclaredEntryName } from "#compiler/core/causes.ts"
+import { CompileError, malformedBy, undeclaredRelation } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
@@ -383,8 +384,11 @@ const levelEntries = (
 	fragments: ReadonlyArray<FragmentContent>,
 	label: string
 ): DeclaredEntries => {
-	const conflict = (what: string): never => {
-		throw malformed(label, `one catalog entry for ${what}: one law has one entry`)
+	const conflict = (entry: DeclaredEntryName): never => {
+		throw malformedBy(builderLoc(label, []), {
+			kind: "schema",
+			fault: { kind: "catalogEntry", entry }
+		})
 	}
 	return mergedDeclared(
 		[declaredEntriesOf(values, conflict), ...fragments.map((f) => f.level.entries)],

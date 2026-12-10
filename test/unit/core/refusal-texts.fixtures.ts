@@ -14,6 +14,8 @@ import type {
 	AnalysisFault,
 	NavigationFault,
 	AnalysisGap,
+	SchemaFault,
+	SchemaGap,
 	Malformation,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
@@ -31,6 +33,8 @@ interface RefusalText {
 
 /** An arm of a closed cause: its family, the cause it is an arm of, and its kind. */
 type RefusalArm =
+	| { readonly family: "schemaGap"; readonly kind: SchemaGap["kind"] }
+	| { readonly family: "schema"; readonly kind: SchemaFault["kind"] }
 	| { readonly family: "analysisGap"; readonly kind: AnalysisGap["kind"] }
 	| { readonly family: "navigation"; readonly kind: NavigationFault["kind"] }
 	| { readonly family: "analysis"; readonly kind: AnalysisFault["kind"] }
@@ -478,6 +482,59 @@ const analysisGapKinds: { readonly [K in AnalysisGap["kind"]]: K } = {
 	lockClasses: "lockClasses"
 }
 
+/** Every arm of SchemaFault (MalformedDescription schema), complete by its type. */
+const schemaKinds: { readonly [K in SchemaFault["kind"]]: K } = {
+	keyHeld: "keyHeld",
+	unitHeadings: "unitHeadings",
+	unitSealing: "unitSealing",
+	unitNesting: "unitNesting",
+	unitLevel: "unitLevel",
+	seriesImmutable: "seriesImmutable",
+	snapshotLevels: "snapshotLevels",
+	extendedDerived: "extendedDerived",
+	patternField: "patternField",
+	unlistedVariant: "unlistedVariant",
+	variantAbove: "variantAbove",
+	undeclaredRead: "undeclaredRead",
+	parameterless: "parameterless",
+	contextless: "contextless",
+	definitionLevel: "definitionLevel",
+	derivedLevel: "derivedLevel",
+	slotOwner: "slotOwner",
+	slotAbove: "slotAbove",
+	slotCount: "slotCount",
+	slotKey: "slotKey",
+	slotPrefix: "slotPrefix",
+	rosterUndeclared: "rosterUndeclared",
+	rosterAbove: "rosterAbove",
+	statementTwice: "statementTwice",
+	higherLevel: "higherLevel",
+	derivedStatement: "derivedStatement",
+	ordinary: "ordinary",
+	statementField: "statementField",
+	predNatural: "predNatural",
+	handleValue: "handleValue",
+	keyedOrdinary: "keyedOrdinary",
+	ownerLevel: "ownerLevel",
+	countedOwn: "countedOwn",
+	wholeKey: "wholeKey",
+	mutableInsertion: "mutableInsertion",
+	familyInsertion: "familyInsertion",
+	rangeKey: "rangeKey",
+	drawnKey: "drawnKey",
+	catalogEntry: "catalogEntry",
+	emptyBase: "emptyBase",
+	distinctFields: "distinctFields",
+	armTypes: "armTypes"
+}
+
+/** Every arm of SchemaGap (UnsupportedOperation schema), complete by its type. */
+const schemaGapKinds: { readonly [K in SchemaGap["kind"]]: K } = {
+	keyEquality: "keyEquality",
+	sideEquality: "sideEquality",
+	storedLiterals: "storedLiterals"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
@@ -501,12 +558,17 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(loweringGapKinds), (kind): RefusalArm => ({ family: "loweringGap", kind })),
 	...Arr.map(Rec.values(analysisKinds), (kind): RefusalArm => ({ family: "analysis", kind })),
 	...Arr.map(Rec.values(navigationKinds), (kind): RefusalArm => ({ family: "navigation", kind })),
-	...Arr.map(Rec.values(analysisGapKinds), (kind): RefusalArm => ({ family: "analysisGap", kind }))
+	...Arr.map(Rec.values(analysisGapKinds), (kind): RefusalArm => ({ family: "analysisGap", kind })),
+	...Arr.map(Rec.values(schemaKinds), (kind): RefusalArm => ({ family: "schema", kind })),
+	...Arr.map(Rec.values(schemaGapKinds), (kind): RefusalArm => ({ family: "schemaGap", kind }))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
 export const armKey = (reason: RefusalCause): string => {
 	if (reason.kind === "capability") {
+		if (reason.capability.kind === "schema") {
+			return `schemaGap:${reason.capability.gap.kind}`
+		}
 		if (reason.capability.kind === "analysis") {
 			return `analysisGap:${reason.capability.gap.kind}`
 		}
@@ -524,6 +586,9 @@ export const armKey = (reason: RefusalCause): string => {
 			: `capability:${reason.capability.kind}`
 	}
 	const what = reason.what
+	if (what.kind === "schema") {
+		return `schema:${what.fault.kind}`
+	}
 	if (what.kind === "navigation") {
 		return `navigation:${what.fault.kind}`
 	}
@@ -4744,5 +4809,511 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"a value a query carries of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "keyHeld", relation: "R", key: ["a", "b"], primary: true, held: ["a"] }
+			}
+		},
+		sentence:
+			"each key of R over a set of fields no other key of it holds; key (a, b) holds the fields of its primary key (a), which holds apart the same rows: state it once"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "keyHeld", relation: "R", key: ["a"], primary: false, held: ["a", "b"] }
+			}
+		},
+		sentence:
+			"each key of R over a set of fields no other key of it holds; key (a) holds the fields of its key (a, b), which holds apart the same rows: state it once"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "unitHeadings", unit: "U", first: ["x"], second: ["y", "z"] }
+			}
+		},
+		sentence: "unit U over one heading; it is stated over two, (x) and (y, z)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "unitSealing", unit: "U" } }
+		},
+		sentence:
+			"unit U stated one way, sealed or not; it is stated both, unit(...) and unit.sealed(...)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: {
+					kind: "unitNesting",
+					unit: "U",
+					other: "V",
+					otherHeading: ["x"],
+					heading: ["x", "y"]
+				}
+			}
+		},
+		sentence:
+			"unit U over a heading no other unit's leads with or leads: unit V's (x) and its own (x, y) nest, and a lock on the inner key would not exclude a holder of the outer one; declare one of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: {
+					kind: "unitLevel",
+					unit: "U",
+					relation: "R",
+					key: ["k"],
+					relationLevel: "level 0",
+					level: "level 1"
+				}
+			}
+		},
+		sentence:
+			"unit U stated at or below the level of every relation under it; R, keyed (k, …), is a relation of level 0, below level 1, whose writes a process over level 0 compiles without it: state the unit at level 0"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "seriesImmutable", relation: "S" } }
+		},
+		sentence: "series S over an immutable relation, whose numbers only grow by appends"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "snapshotLevels", at: 2, schema: "S", recorded: 1 } }
+		},
+		sentence: "a snapshot.json that records level 2, schema S: it records 1 levels"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "extendedDerived", relation: "D" } }
+		},
+		sentence:
+			"derived relation D declared in an extension of the schema its definition reads, schema.extend"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "schema", fault: { kind: "patternField" } } },
+		sentence:
+			"str.pattern as a closed relation's own field: its values are patterns admitted where the schema compiles, which only a closed relation's rows state"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "unlistedVariant", variant: "V" } }
+		},
+		sentence: "variant V listed in a level of the schema, as a roster is; no level lists it"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "variantAbove", variant: "V" } }
+		},
+		sentence: "variant V listed at this level or below; it is listed above"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "undeclaredRead", definition: "D", name: "X" } }
+		},
+		sentence: "the definition of D names X, which no level of the schema declares"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "parameterless", relation: "D", inputs: ["parameter p", "clock"] }
+			}
+		},
+		sentence: "a parameterless definition for D; it reads parameter p, clock"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "contextless", relation: "D", contexts: ["a", "b"] } }
+		},
+		sentence:
+			"a definition for D that matches no context, which no session's claims stand for at the COMMIT that keeps it; it matches a, b"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "definitionLevel", relation: "D", read: "E" } }
+		},
+		sentence: "a definition over the levels below D; E is declared at its own level or above"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "derivedLevel", relation: "D", level: 2, declared: 1 }
+			}
+		},
+		sentence: "derived level 2 for D, one above the highest derived level it reads, not 1"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "slotOwner", fin: { owner: "C", count: "n" } } }
+		},
+		sentence: 'fin(C, "n") over a closed relation the schema declares; C is not one'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "slotAbove", fin: { owner: "C", count: "n" } } }
+		},
+		sentence: 'fin(C, "n") over a closed relation of this level or below; C is declared above'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "slotCount", fin: { owner: "C", count: "n" }, owner: "C" }
+			}
+		},
+		sentence: 'fin(C, "n") counted by a natural field of C beside its key; n is not one'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "slotKey", fin: { owner: "C", count: "n" }, key: ["k", "j"], relation: "R" }
+			}
+		},
+		sentence:
+			'fin(C, "n") whose key, k, j, pairs with R\'s first key fields in order, roster for roster, the slot after them'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: {
+					kind: "slotPrefix",
+					relation: "R",
+					fin: { owner: "C", count: "n" },
+					fields: 2,
+					prefix: 1
+				}
+			}
+		},
+		sentence:
+			"slots counted over one owner prefix of R's key; fin(C, \"n\")'s key has 2 fields where another slot's has 1"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "rosterUndeclared", former: "closedId", roster: "K" } }
+		},
+		sentence: "closedId(K) over a roster the schema declares; K is not one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "rosterAbove", former: "bits", roster: "K" } }
+		},
+		sentence: "bits(K) over a roster of this level or below; K is declared above"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "statementTwice", statement: "check c" } }
+		},
+		sentence: "check c written twice, with two catalog entries: one statement's laws have one entry"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "higherLevel", statement: "mutable R", name: "R" } }
+		},
+		sentence: "mutable R names R, which a higher level declares"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "derivedStatement", statement: "race D", name: "D" } }
+		},
+		sentence:
+			"race D over a stored relation; D is a derived relation, whose rows its definition states and no write draws"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "mutable" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C is a closed relation, immutable by nature"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "race" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C has fixed facts, which no insertion races"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "series" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C has fixed facts, which no write appends"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "check" }
+			}
+		},
+		sentence:
+			"mutable C over an ordinary relation; C has fixed facts, which no row check constrains"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "member" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C is no family's member"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "tree" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C is no tree's relation"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "ordinary", statement: "mutable C", name: "C", why: "slots" }
+			}
+		},
+		sentence: "mutable C over an ordinary relation; C has no drawn count"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "statementField", statement: "check c", relation: "R", field: "x" }
+			}
+		},
+		sentence: "check c names R.x, which is not a field of R"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "predNatural", statement: "check c", relation: "R", field: "i" }
+			}
+		},
+		sentence: "check c reads pred(R.i); pred reads a natural field, and i is not one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "handleValue", statement: "check c", field: "k", roster: "K", value: '"zz"' }
+			}
+		},
+		sentence: 'check c compares k with a handle of K; "zz" is not one'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "keyedOrdinary", relation: "R" } }
+		},
+		sentence: "a key over an ordinary relation; R is keyed by its declaration"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "ownerLevel", statement: "family f" } }
+		},
+		sentence: "family f over an owner of the member's level or below"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "countedOwn", statement: "tree t", owner: "O" } }
+		},
+		sentence: "tree t counted over its own relation; O is another"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "statementField", statement: "tree t", relation: "R", field: "x" }
+			}
+		},
+		sentence: "tree t names R.x, which is not a field of R"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "schema", fault: { kind: "wholeKey", statement: "race R", relation: "R" } }
+		},
+		sentence:
+			"race R over a relation with a field beside its primary key; R's key is its whole heading, so every row an insertion meets there is an exact repeat"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "rangeKey", statement: "race R", relation: "R", fields: ["p", "q"] }
+			}
+		},
+		sentence:
+			"race R over a primary key of no range; R.p, q is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "drawnKey", statement: "race R", relation: "R", fields: ["i"] }
+			}
+		},
+		sentence:
+			"race R over a primary key its insertions state; R.i is drawn, so an insertion that draws it meets stored rows at another key"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "mutableInsertion", statement: "race R", relation: "R" }
+			}
+		},
+		sentence:
+			"race R over an immutable relation; R is mutable, so a row an insertion met may change"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "familyInsertion", statement: "race R", relation: "R" }
+			}
+		},
+		sentence:
+			"race R over a relation no family holds; R is a family's member or owner, whose members grizzle writes under the owner an insertion states"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "catalogEntry", entry: { kind: "primaryKey", relation: "R" } }
+			}
+		},
+		sentence: "one catalog entry for the primary key of R: one law has one entry"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "catalogEntry", entry: { kind: "domain", domain: "D" } }
+			}
+		},
+		sentence: "one catalog entry for the domain D: one law has one entry"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "catalogEntry", entry: { kind: "pattern", relation: "R", field: "f" } }
+			}
+		},
+		sentence: "one catalog entry for the pattern of R.f: one law has one entry"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "schema", fault: { kind: "emptyBase" } } },
+		sentence: "a base with at least one relation"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "schema", fault: { kind: "distinctFields" } } },
+		sentence: "distinct field names across a record's parts"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "armTypes", field: "k", first: "int4", second: "text" }
+			}
+		},
+		sentence: "arms that deliver k at one type; one arm delivers int4, the other text"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "schema", gap: { kind: "keyEquality", relation: "R", field: "b" } }
+		},
+		sentence: "equality: a key over R.b, of a type with no equality, as bytea is: no key holds one"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "schema",
+				gap: { kind: "sideEquality", statement: "check c", relation: "R", field: "b" }
+			}
+		},
+		sentence:
+			"equality: check c reads R.b, of a type with no equality, as bytea is: no rule's side reads one"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "schema",
+				gap: { kind: "storedLiterals", carrier: "int4", values: ["1", "2"] }
+			}
+		},
+		sentence: "a stored field whose values are exactly the int4 literals 1, 2"
 	}
 ]

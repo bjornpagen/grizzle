@@ -8,7 +8,7 @@ import { printSource } from "@bjornpagen/grizzle-text/regex/print"
 import { sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
 import { literal } from "@bjornpagen/grizzle-text/regex/words"
 import type { HeadConversion } from "#compiler/core/decoder.ts"
-import { unsupported } from "#compiler/core/errors.ts"
+import { unsupportedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
 import { builderLoc } from "#compiler/schema/protocol.ts"
@@ -63,9 +63,9 @@ export const literalsField = (
 		case "int8":
 		case "numeric":
 		case "money":
-			throw unsupported(
-				SourceLoc(at, []),
-				`a stored field whose values are exactly the ${conversion.carrier} literals ${values.map(String).join(", ")}`
-			)
+			throw unsupportedBy(SourceLoc(at, []), {
+				kind: "schema",
+				gap: { kind: "storedLiterals", carrier: conversion.carrier, values: values.map(String) }
+			})
 	}
 }

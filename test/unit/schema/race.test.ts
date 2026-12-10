@@ -66,7 +66,7 @@ export const raceROwnsOverAnOrdinaryRelationWhosePrimaryKeyHasAPayloadHoldsNoRan
 		kills: [
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: `\t\tconst ranges = key.filter((f) => rangedField(r.fields, f))\n\t\tif (ranges.length > 0) {\n\t\t\trefuse(\n\t\t\t\t"MalformedDescription",\n\t\t\t\ts.desc.loc,\n\t\t\t\t\`\${statementLabel(s.desc)} over a primary key of no range; \${r.name}.\${ranges.join(", ")} is a range, whose exclusion constraint PostgreSQL arbitrates by DO NOTHING alone, which yields no row an insertion met\`\n\t\t\t)\n\t\t}`,
+				original: `\t\tconst ranges = key.filter((f) => rangedField(r.fields, f))\n\t\tif (ranges.length > 0) {\n\t\t\trefuseSchema(s.desc.loc, {\n\t\t\t\tkind: "rangeKey",\n\t\t\t\tstatement: statementLabel(s.desc),\n\t\t\t\trelation: r.name,\n\t\t\t\tfields: ranges\n\t\t\t})\n\t\t}`,
 				replacement: "",
 				why: "The range key's refusal dropped (schema/own.ts checkRacedKey)."
 			}
