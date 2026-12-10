@@ -831,7 +831,6 @@ export const regionParts = (
 		const e = lowerExpr(cx, c.expr, scope())
 		if (value.has(c.var)) {
 			correlatedBound.push({ v: c.var, e })
-			value.set(c.var, e)
 		} else {
 			value.set(c.var, e)
 			correlationValued.push({ v: c.var, e })

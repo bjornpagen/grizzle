@@ -391,6 +391,7 @@ const entryOf = (node: RelNode): Entry => {
 		case "MarkJoin":
 			return { exprs: [], over: [], perRow: [{ input: node.right, rows: [node.left.id] }] }
 		case "Call":
+		case "Group":
 			return { exprs: scopeExprs(node), over: [], perRow: [] }
 		case "Base":
 		case "Closed":
@@ -402,7 +403,6 @@ const entryOf = (node: RelNode): Entry => {
 		case "Union":
 		case "Intersect":
 		case "Difference":
-		case "Group":
 		case "Produce":
 		case "Recursive":
 		case "SelfRef":
@@ -531,8 +531,8 @@ const scopeOf = (
  * The scope of a node: the columns of other nodes its evaluation reads.
  *
  * Outer values enter a node only through the expressions it evaluates in its own scope (rel.ts scopeExprs): a take's
- * correlation, and a region's constants and correlated variables. Every other expression a node evaluates reads its
- * own input alone.
+ * correlation, a total fold's keys, and a region's constants and correlated variables. Every other expression a node
+ * evaluates reads its own input alone.
  *
  * Rule: a node's outer references are its inputs' outer references and the column references its own scope expressions
  * make, but those to a node it binds. A node binds:

@@ -6352,7 +6352,7 @@ class RuleCheck {
 					aggregates[0].head.fn
 				),
 				keys: keyColumns.map((c) => c.name),
-				over: this.#foldOverOf(aggs),
+				over: this.#foldOverOf(keyColumns, aggs),
 				aggs: aggs.map((a) => a.spec),
 				heading: [...keyColumns, ...aggs.map((a) => a.column)]
 			},
@@ -6361,8 +6361,13 @@ class RuleCheck {
 		return { node, results: aggs.map(({ name, column }) => ({ name, column })) }
 	}
 
-	/** The head's fold (#headFold) over its aggregates `aggs`, a total one's identity of each under its result column. */
+	/**
+	 * The head's fold (#headFold) keyed by `keyColumns` over its aggregates `aggs`: a total one's outer value of each
+	 * key, the parent column its region correlates the key's parent slot to (#defineRegion), and its identity of each
+	 * aggregate under its result column.
+	 */
 	#foldOverOf(
+		keyColumns: ReadonlyArray<HeadingColumn>,
 		aggs: NonEmptyReadonlyArray<{ readonly name: FieldName; readonly column: HeadingColumn }>
 	): FoldOver {
 		const over = this.#headFold
@@ -6372,6 +6377,16 @@ class RuleCheck {
 			case "total":
 				return {
 					kind: "total",
+					keys: keyColumns.map((c) => {
+						const { outer } = defined(
+							[...this.parents.values()].find((s) => s.name === c.name),
+							`the parent slot of ${c.name}, a key of a total fold`
+						)
+						return {
+							column: c.name,
+							expr: this.cx.emit(storedColumn(outer.node, outer.name, outer.type))
+						}
+					}),
 					identities: mapNonEmpty(aggs, (a) => ({
 						name: a.column.name,
 						value: defined(over.identities.get(a.name), `the identity of aggregate ${a.name}`)

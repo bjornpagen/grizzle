@@ -3,8 +3,9 @@
  * one row at every parent, delivered as the bare child, its identity where the parent has no child row: a count 0, a
  * sum of integers 0, of amounts 0 minor units and of floats -0, IEEE 754's sum of none. Each read's child folds C at
  * the parent's k: a count, a count under a filter, a sum of each, a count beside a sum, a count beside the parent's k,
- * and a count beside a closed relation of no row, an input proved empty; and, stated an array, a union of two such
- * counts, each beside its arm's literal, whose arm over the empty input is still one row.
+ * a count beside a closed relation of no row, an input proved empty, and one under a filter beside the parent's k; and,
+ * stated an array, a union of two such counts, each beside its arm's literal, whose arm over the empty input is still
+ * one row.
  *
  * - Property: every read delivers exactly the model's parents, each with exactly the model's one child.
  * - Oracle: the folds restated over the facts on the host, each parent's rows of C at its k, none its identities.
@@ -13,7 +14,7 @@
 
 import { defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { CallError } from "#compiler/live/index.ts"
@@ -131,13 +132,22 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 			kind: "specification",
 			name: "the folds restated over the facts on the host: each parent's rows of C at its k, none its identities"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/reads/total-folds.test.ts#aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentityWhereTheParentHasNone:f.0:3.0"
+				),
+				reason:
+					"emptiedFiltered, a count of C's rows beside None's under x >= 1 beside the parent's k: the simplifier replaced the region under the filter by a closed relation of no row, and the total fold read its k from it, no longer the parent's, beside its count with no GROUP BY, which PostgreSQL refused (42803); red at main cc1e8bac, where a total fold read its keys off its input region's correlated variables",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original: '\t\tcase "total":\n\t\t\treturn { rows: "oneRow", groupBy: [] }\n',
 				replacement:
-					'\t\tcase "total":\n\t\t\treturn { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }\n',
+					'\t\tcase "total":\n\t\t\treturn { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.keys, k)) }\n',
 				why: "A total fold grouped by its keys (groupingOf) is a row only where its input has one: a parent with no child row has none, where its one child is delivered."
 			},
 			{
@@ -155,10 +165,18 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 				why: "A total fold over an input proved empty is emptied with it (emptiedBy): the united read's second rule, a count of C's rows beside None's, 0 at every parent, is an arm the union drops."
 			},
 			{
-				file: "packages/engine/src/lower/conservative/match-region/index.ts",
-				original: "\t\t\tcorrelatedBound.push({ v: c.var, e })\n\t\t\tvalue.set(c.var, e)\n",
-				replacement: "\t\t\tcorrelatedBound.push({ v: c.var, e })\n",
-				why: "A correlated variable an occurrence binds keeps its occurrence's column as its value: a total fold's select reads the child's k beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
+				file: "packages/engine/src/lower/conservative/group/index.ts",
+				original:
+					"\t\t\tkeys: new Map(node.over.keys.map((k) => [k.column, lowerExpr(cx, k.expr, env)]))\n",
+				replacement: "\t\t\tkeys: input.map\n",
+				why: "A total fold's keys read from its input, not their outer values (GroupRead keys): its select reads the child's k beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
+			},
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original:
+					'\t\tcase "Group":\n\t\t\treturn n.over.kind === "total" ? n.over.keys.map((k) => k.expr) : noScopeExprs\n',
+				replacement: "",
+				why: "A total fold's keys no scope expressions (scopeExprs): its outer values read the parent from a scope the DAG's scope rule does not give it."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -173,13 +191,6 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 					'\t\t\t\t\t(this.#headFold.kind === "total" || !this.#parentBindings.has(s.id)))\n',
 				replacement: "\t\t\t\t\t!this.#parentBindings.has(s.id))\n",
 				why: "A total fold's bound parent slots uncorrelated: the keyed read's k is the child's own column, read beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
-			},
-			{
-				file: "packages/engine/src/lower/optimize/simplify/rules.ts",
-				original:
-					'\t\tif (node.kind === "Group" && node.over.kind === "total") {\n\t\t\treturn false\n\t\t}\n',
-				replacement: "",
-				why: "A total fold's input proved empty is replaced by a closed relation of no row (replaceable): the count beside None's reads the closed relation's k beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

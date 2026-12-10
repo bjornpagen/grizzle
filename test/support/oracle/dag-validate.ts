@@ -97,7 +97,7 @@ import {
 	type TextSplit,
 	type ValidDag,
 	type VarDecl,
-	type FoldOver,
+	type FoldOverOf,
 	type WindowFn,
 	type WindowFrame,
 	windowFns,
@@ -2439,10 +2439,14 @@ const headingShape: S.Shape<Heading> = S.uniqueArray(
 )
 
 const keySetShape: S.Shape<KeySet> = S.uniqueIds("key columns", fieldNameShape)
-/** The rows a fold delivers (ir/rel.ts FoldOver): one a group, or one each evaluation, an identity per aggregate. */
-const foldOverShape: S.Shape<FoldOver> = S.tagged<FoldOver>()("kind", {
+/**
+ * The rows a fold delivers (ir/rel.ts FoldOver): one a group, or one each evaluation, an outer value per key and an
+ * identity per aggregate.
+ */
+const foldOverShape: S.Shape<FoldOverOf<ExprId>> = S.tagged<FoldOverOf<ExprId>>()("kind", {
 	groups: S.struct({}),
 	total: S.struct({
+		keys: S.array(S.struct({ column: fieldNameShape, expr: exprIdShape })),
 		identities: S.nonEmptyArray(S.struct({ name: fieldNameShape, value: literalShape }))
 	})
 })

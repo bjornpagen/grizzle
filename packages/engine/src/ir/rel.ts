@@ -1024,21 +1024,28 @@ export interface AggregateIdentity {
 
 /**
  * The rows a fold delivers: one for each group its input holds (`groups`), so none over no row; or exactly one each
- * time it is evaluated (`total`): every key the value of a variable its region correlates to its parent's row
- * (check/checker.ts #foldOver), so fixed at each evaluation, and each aggregate its fold over the input or, over no row,
- * its identity, which the arm states for every aggregate. A total fold is an attachment's child's, so a count or a sum
- * of a parent's child rows is one row at each parent, its zero where the parent has none.
+ * time it is evaluated (`total`): every key its outer value (`keys`, one per key column, in the fold's key order), the
+ * parent's column its region correlates the key's variable to (check/checker.ts #foldOver), so fixed at each
+ * evaluation and read from the scope the fold stands in, never from its input, which may hold no row; and each aggregate
+ * its fold over the input or, over no row, its identity, which the arm states for every aggregate. A total fold is an
+ * attachment's child's, so a count or a sum of a parent's child rows is one row at each parent, its zero where the
+ * parent has none, whatever a rewrite makes of its input.
  */
-export type FoldOver =
+export type FoldOverOf<E> =
 	| { readonly kind: "groups" }
-	| { readonly kind: "total"; readonly identities: NonEmptyReadonlyArray<AggregateIdentity> }
+	| {
+			readonly kind: "total"
+			readonly keys: ReadonlyArray<CorrelationOver<E>>
+			readonly identities: NonEmptyReadonlyArray<AggregateIdentity>
+	  }
+export type FoldOver = FoldOverOf<ScalarExpr>
 
 export interface Group<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Group"
 	readonly input: R["node"]
 	readonly bound: FoldInput
 	readonly keys: KeySet
-	readonly over: FoldOver
+	readonly over: FoldOverOf<R["expr"]>
 	readonly aggs: ReadonlyArray<AggregateSpecOver<R["expr"]>>
 }
 
@@ -1710,7 +1717,14 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 				repeats: n.bound.repeats
 			}
 			const aggs = n.aggs.map((a) => mapAggregate(a, (e) => m.expr(e)))
-			return { ...n, input, bound, aggs, meta: m.meta(n.meta) }
+			const over: FoldOverOf<S["expr"]> =
+				n.over.kind === "groups"
+					? n.over
+					: {
+							...n.over,
+							keys: n.over.keys.map((k) => ({ column: k.column, expr: m.expr(k.expr) }))
+						}
+			return { ...n, input, bound, over, aggs, meta: m.meta(n.meta) }
 		}
 		case "Produce": {
 			const input: S["node"] = yield n.input
@@ -2147,7 +2161,8 @@ export const fieldParams = (n: NodeOver<RefKinds>): ReadonlyArray<ParamId> => {
 
 /**
  * The expressions a node evaluates in its own scope, the only ones outer values enter it through: a region's constants
- * and correlated variables, evaluated with the whole region in scope, and a take's correlation. A column reference one
+ * and correlated variables, evaluated with the whole region in scope, a take's correlation and a total fold's keys
+ * (FoldOver). A column reference one
  * of them makes may name any node in scope there: the region itself, another occurrence's source, or a node of an
  * enclosing scope; and a call's value arguments, which read the scope the call stands in. Every other expression a node
  * evaluates reads its input's rows alone. The
@@ -2159,6 +2174,8 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 			return regionExprs(n)
 		case "Take":
 			return n.correlation.length === 0 ? noScopeExprs : n.correlation.map((c) => c.expr)
+		case "Group":
+			return n.over.kind === "total" ? n.over.keys.map((k) => k.expr) : noScopeExprs
 		case "Call":
 			return callValues(n.args)
 		case "Base":
@@ -2174,7 +2191,6 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 		case "Union":
 		case "Intersect":
 		case "Difference":
-		case "Group":
 		case "Produce":
 		case "Recursive":
 		case "SelfRef":

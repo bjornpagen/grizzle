@@ -176,7 +176,7 @@ export const keyedGroup = (
 ): OperandSelect => {
 	const at = nodeLabel(node)
 	const input = cx.source(node.input, env)
-	const read = groupRead(node, cx, input)
+	const read = groupRead(node, cx, env, input)
 	const bound = read.bound
 	/** The aggregates read the bound tuple only (valid DAG), through the input's node id. */
 	const scope = extendEnv(env, [[node.input.id, bound]])
@@ -184,7 +184,7 @@ export const keyedGroup = (
 	const repeats = repeatsOf(node, read)
 	const targets = node.heading.map((c) => {
 		if (node.keys.includes(c.name)) {
-			return target(columnIn(bound, c.name))
+			return target(columnIn(read.keys, c.name))
 		}
 		const agg = columnIn(aggOf, c.name)
 		const shape = aggregateShape(agg)

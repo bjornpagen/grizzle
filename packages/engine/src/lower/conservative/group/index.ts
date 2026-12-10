@@ -350,9 +350,9 @@ export const repeatsOf = (node: NodeOf<"Group">, read: GroupRead): ReadonlyArray
  */
 const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 	const input = cx.source(node.input, env)
-	const read = groupRead(node, cx, input)
+	const read = groupRead(node, cx, env, input)
 	/**
-	 * The aggregates read the bound tuple only, and each heading column is a key, within the bound tuple, or an
+	 * The aggregates read the bound tuple only, and each heading column is a key, its value (GroupRead keys), or an
 	 * aggregate (valid DAG), read through the input's node id.
 	 */
 	const scope = extendEnv(env, [[node.input.id, read.bound]])
@@ -361,7 +361,7 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 	const targets = node.heading.map((c) =>
 		target(
 			node.keys.includes(c.name)
-				? columnIn(read.bound, c.name)
+				? columnIn(read.keys, c.name)
 				: foldedValue(
 						cx,
 						node,
@@ -377,30 +377,47 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 }
 
 /**
- * What a fold reads: for a fold with group keys, its input as it is; for an aggregate-only fold, its input through B
- * and the carried constant group key, `present`, after it, one row per input row since B is a key of it, and a bound
- * tuple of no field has none.
+ * What a fold reads, and the value it delivers under each key column (`keys`): for a fold with group keys, its input as
+ * it is, each key its input's column; for a total fold (ir/rel.ts FoldOver), its input as it is, each key its outer
+ * value, lowered in the scope the fold stands in, so read whatever its input holds; for an aggregate-only fold, its
+ * input through B and the carried constant group key, `present`, after it, one row per input row since B is a key of
+ * it, and a bound tuple of no field has none.
  */
 export type GroupRead =
-	| { readonly kind: "keyed" | "total"; readonly from: FromSource; readonly bound: ColumnMap }
+	| {
+			readonly kind: "keyed" | "total"
+			readonly from: FromSource
+			readonly bound: ColumnMap
+			readonly keys: ColumnMap
+	  }
 	| {
 			readonly kind: "aggregateOnly"
 			readonly from: FromSource
 			readonly bound: ColumnMap
+			readonly keys: ColumnMap
 			readonly present: Expr
 	  }
 
-/** What fold `node` reads of its input `input` (GroupRead). */
+/** The key values of a fold of no key. */
+const noKeys: ColumnMap = new Map()
+
+/** What fold `node` reads of its input `input` in scope `env` (GroupRead). */
 export const groupRead = (
 	node: NodeOf<"Group">,
 	cx: LowerContext,
+	env: Env,
 	input: InputSource
 ): GroupRead => {
 	if (node.over.kind === "total") {
-		return { kind: "total", from: input.item, bound: input.map }
+		return {
+			kind: "total",
+			from: input.item,
+			bound: input.map,
+			keys: new Map(node.over.keys.map((k) => [k.column, lowerExpr(cx, k.expr, env)]))
+		}
 	}
 	if (node.keys.length > 0) {
-		return { kind: "keyed", from: input.item, bound: input.map }
+		return { kind: "keyed", from: input.item, bound: input.map, keys: input.map }
 	}
 	const targets = appendNonEmpty(
 		node.bound.columns.map((name) => target(columnIn(input.map, name))),
@@ -421,14 +438,15 @@ export const groupRead = (
 			false
 		),
 		bound: namedMap(alias, boundColumns),
+		keys: noKeys,
 		present: col(alias, presentColumn)
 	}
 }
 
 /**
  * How a fold over `read` groups its rows: by its keys; aggregate-only, by the carried constant, into one row where its
- * input has any; or, total (ir/rel.ts FoldOver), not at all, one row each evaluation, every key a correlated variable
- * its input reads as the parent's value, which an ungrouped select may read beside its aggregates.
+ * input has any; or, total (ir/rel.ts FoldOver), not at all, one row each evaluation, every key its outer value, which
+ * an ungrouped select may read beside its aggregates.
  */
 export const groupingOf = (
 	node: NodeOf<"Group">,
@@ -440,7 +458,7 @@ export const groupingOf = (
 		case "aggregateOnly":
 			return { rows: "oneRow", groupBy: [read.present] }
 		case "keyed":
-			return { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }
+			return { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.keys, k)) }
 	}
 }
 

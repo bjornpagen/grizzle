@@ -55,7 +55,7 @@ import {
 import type {
 	CompletedOrder,
 	DagTable,
-	FoldOver,
+	FoldOverOf,
 	Heading,
 	KeySet,
 	TableNode
@@ -598,9 +598,10 @@ class FormNames {
 
 /**
  * A fold's FoldOver as its form states it: a grouped fold's nothing, as every fold's form was before a fold could be
- * total, so its form, and every digest over it, is as it was; a total fold's its identities, each under its column.
+ * total, so its form, and every digest over it, is as it was; a total fold's its keys' outer values and its identities,
+ * each under its column.
  */
-const overForm = (over: FoldOver, n: FormNames): object => {
+const overForm = (over: FoldOverOf<ExprId>, n: FormNames): object => {
 	switch (over.kind) {
 		case "groups":
 			return {}
@@ -608,6 +609,7 @@ const overForm = (over: FoldOver, n: FormNames): object => {
 			return {
 				over: {
 					kind: over.kind,
+					keys: over.keys.map((k) => ({ ...k, column: n.column(k.column) })),
 					identities: over.identities.map((i) => ({ ...i, name: n.column(i.name) }))
 				}
 			}
