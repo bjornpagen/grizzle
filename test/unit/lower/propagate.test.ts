@@ -132,8 +132,8 @@ export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEithe
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original:
-					"\t\t\tconst value = headNonEmpty(sortNonEmpty(members, mapInput(compareStrings, valueText)))\n",
-				replacement: "\t\t\tconst value = headNonEmpty(members)\n",
+					"\t\t\tconst least = headNonEmpty(sortNonEmpty(given, mapInput(compareStrings, heldText)))\n",
+				replacement: "\t\t\tconst least = headNonEmpty(given)\n",
 				why: "A column a filter fixes at two parameters is kept at the one its conjuncts state first: the shared query's Visit is read at `child = $child` where the filter states child first, and at `child = $other` where it states other first."
 			}
 		]
@@ -216,8 +216,8 @@ export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEith
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original:
-					'\t\t\treturn holds === "joined" || members.every((other) => sameValue(other, value))\n',
-				replacement: "\t\t\treturn members.every((other) => sameValue(other, value))\n",
+					'\t\t\treturn holds === "joined" || given.every((other) => sameHeld(other, least))\n',
+				replacement: "\t\t\treturn given.every((other) => sameHeld(other, least))\n",
 				why: "A class two sources hold at two parameters keeps the read it joins them to at neither: the read-back reads Visit LATERAL at the second binding's columns alone, binding its child to no parameter."
 			}
 		]

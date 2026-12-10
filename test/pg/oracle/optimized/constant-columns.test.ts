@@ -77,7 +77,7 @@ export const aReferenceReadsAParameterInAColumnsPlaceOnlyWhereEveryRowHoldsThatV
 				{
 					file: "packages/engine/src/lower/optimize/propagate/index.ts",
 					original:
-						'\t\t\t\t\t(holds === "joined" ||\n\t\t\t\t\t\tstatedAtEveryBinding(ed, node, classOf, classOf(v), value, of, valueOf))\n',
+						'\t\t\t\t\t(holds === "joined" ||\n\t\t\t\t\t\t(value.kind === "value" &&\n\t\t\t\t\t\t\tstatedAtEveryBinding(ed, node, classOf, classOf(v), value.value, of, valueOf)))\n',
 					replacement: "\t\t\t\t\ttrue\n",
 					why: "A region variable holds its class's value wherever any binding holds it: the fenced read's a, held only through the join to the marks read at p, is read as p by the projection, and the join to p projected compares p with p, as edullm's take compared $98 with $98 over every package's nodes."
 				},

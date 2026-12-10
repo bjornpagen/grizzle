@@ -1006,6 +1006,24 @@ export class KeyAnalysis {
 		for (const k of keys) {
 			keep(reached, k.slot)
 		}
+		/**
+		 * Each seed at a slot a kept step reads at, kept with it: a step is read at every restriction the statement's
+		 * values give its slots, a set the call passes in as a constant of its own is (readOf `constants`), since the
+		 * region's every row holds both and the key set keeps every key one of them reads. The crossing reached the step
+		 * from another seed, and read alone it read its source over every value of the slot the seed binds: qti-pie's
+		 * resolvedTraits, its refs read at the call's packages it names as items' packages and at every package of their
+		 * own, a read of sealed unit Package's rows at no key of it (test/unit/analysis/isolation/relation-parameter-keys).
+		 */
+		const stepSlots = new Set(
+			atoms.flatMap((a, i) => (kept.has(i) && !a.seed ? a.atom.bindings.map((b) => b.slot) : []))
+		)
+		for (const [i, a] of atoms.entries()) {
+			if (a.seed && !kept.has(i) && a.atom.bindings.some((b) => stepSlots.has(b.slot))) {
+				for (const j of together.get(i) ?? [i]) {
+					kept.add(j)
+				}
+			}
+		}
 		const used = atoms.filter((_, i) => kept.has(i))
 		const bound = new Set(used.flatMap((a) => a.atom.bindings.map((b) => b.slot)))
 		return {
