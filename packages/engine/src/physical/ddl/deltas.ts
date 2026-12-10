@@ -1,12 +1,13 @@
 /**
  * The rule judge's deltas (physical/ddl/rules.ts addRules): for each side of each table a rule over a query or a stored
- * relation's upkeep reads, its row type, the rows a capture writes of it into the transaction's log, how the judge nets
- * them, and how a judged statement reads them. physical/ddl/rules.ts holds the captures, the log, the judge, its parts
- * and its blocks.
+ * relation's upkeep reads, its row type, the rows a capture appends of it to the transaction's setting of it, how the
+ * judge nets them, and how a judged statement reads them. physical/ddl/rules.ts holds the captures, the settings, the
+ * marker, the judge, its parts and its blocks.
  *
  * A delta is a value, never a relation: the rows of one side, an array of its row type, which a capture builds from its
- * statement's transition table and appends to the transaction's log, which each part of the judge that reads it claims
- * at COMMIT into a PL/pgSQL variable of its own (`loggedRows`), and which each block of it takes as an argument. A judged statement reads it as
+ * statement's transition table and appends to its transaction-local setting, which the judge's netting of its table
+ * reads at COMMIT into a PL/pgSQL variable of its own, and which each block of it takes as an argument. A judged
+ * statement reads it as
  * `unnest(<variable>)`: one function scan of the array PostgreSQL holds in memory, no relation's pages, no catalog row
  * and no WAL. A selection a statement reads it under, conjuncts over its own columns and constants, is its own array,
  * each part's pass over the delta's rows making it once for every statement that reads it (`DeltaSelections`,
@@ -23,7 +24,7 @@ import {
 import type { ProbeSide } from "#compiler/analysis/theory/query.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { conversionOf, type Identity, identity } from "#compiler/core/identity.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
+import type { BuiltinTypeName, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { weightOf } from "#compiler/core/zset.ts"
 import type { LawField, TheoryTable } from "#compiler/ir/law.ts"
@@ -36,6 +37,7 @@ import {
 	type CreateRowType,
 	type Expr,
 	type FromSource,
+	type FunctionSettings,
 	type ObjectName,
 	type OperandSelect,
 	type PlDeclaration,
@@ -81,8 +83,8 @@ import { installedTypes } from "#compiler/sql/type-schemas.ts"
 const deltaStem = { added: "news", removed: "olds" } as const satisfies Record<ProbeSide, string>
 
 /**
- * A delta of one side of a table (`addRules`): its identity and name, which its row type, its column of the log and
- * every variable that holds its rows take; its relation's heading's columns in their names' order, each a field's
+ * A delta of one side of a table (`addRules`): its identity and name, which its row type and every variable that holds
+ * its rows take; its relation's heading's columns in their names' order, each a field's
  * conversion (core/identity.ts conversionOf), which no alike spelling of a field moves as one moves the field across
  * another in the heading's canonical order (check/checker.ts byName), Note to note across id, so its identity, minted
  * over its attributes in order, is the same under any alike spelling of its relation's fields; each field by its base
@@ -97,8 +99,8 @@ export interface RuleDelta {
 	/**
 	 * Where the delta sorts among the judge's deltas: its relation's conversion (core/identity.ts conversionOf), its
 	 * table's name, then its side's stem, the same under any installation's name, where its name's digest is the
-	 * installation's, and under any alike spelling of the relation, so every list of deltas the judge prints, its log's
-	 * columns, its claims, its nettings and its parts' arguments, stands in one order whatever schema it is installed in
+	 * installation's, and under any alike spelling of the relation, so every list of deltas the judge prints, its
+	 * claims, its nettings and its parts' arguments, stands in one order whatever schema it is installed in
 	 * and however its relation is spelled.
 	 */
 	readonly order: string
@@ -173,13 +175,58 @@ export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSid
 	}
 }
 
+/**
+ * The builtin types whose text names one value whatever a session sets: the integers, numeric, boolean, text, uuid, the
+ * network addresses, jsonb, whose numbers are numerics, the integer ranges, bit strings, a search document, a char, a
+ * transaction id and a tuple id; and bytea, whose input reads both of bytea_output's forms. Every other type's text
+ * reads a setting a writer may change: a float's extra_float_digits, a date's and a date range's DateStyle, an
+ * interval's IntervalStyle, money's lc_monetary, and a named type's, a variant's arms or a vector's, whatever its parts
+ * read.
+ */
+const settingFreeText: ReadonlySet<string> = new Set<BuiltinTypeName | "bit">([
+	"smallint",
+	"integer",
+	"bigint",
+	"numeric",
+	"boolean",
+	"text",
+	"uuid",
+	"inet",
+	"cidr",
+	"jsonb",
+	"bytea",
+	"int4range",
+	"int8range",
+	"int4multirange",
+	"int8multirange",
+	"bit",
+	"bit varying",
+	"tsvector",
+	"char",
+	"xid8",
+	"tid"
+])
+
+/**
+ * The settings a function that writes or reads the text of the rows of `deltas` runs under (sql/ast.ts
+ * FunctionSettings): `deltaText` where a row of one of them holds a value whose text reads a setting
+ * (`settingFreeText`), so the text a capture appends and the text the judge reads back name one value whatever the
+ * writing session set; else `closedPath`, its search_path alone, which every function holds.
+ */
+export const deltaTextRunsUnder = (deltas: ReadonlyArray<RuleDelta>): FunctionSettings =>
+	deltas.some((delta) =>
+		delta.row.some((c) => c.type.kind !== "builtin" || !settingFreeText.has(c.type.name))
+	)
+		? "deltaText"
+		: "closedPath"
+
 /** `delta`'s row type, in the installation's schema `schema`, named by its delta. */
-export const deltaRowType = (schema: string, delta: RuleDelta): ObjectName => ({
+const deltaRowType = (schema: string, delta: RuleDelta): ObjectName => ({
 	schema,
 	name: delta.name
 })
 
-/** An array of `delta`'s rows (`deltaRowType`): a variable's, an argument's and the log's column's type. */
+/** An array of `delta`'s rows (`deltaRowType`): a variable's and an argument's type, and its settings' text's. */
 export const deltaArrayType = (schema: string, delta: RuleDelta): TypeRef => ({
 	kind: "named",
 	schema: installedTypes(schema),
@@ -382,68 +429,6 @@ export const noEventRow = (schema: string, delta: RuleDelta): PlStatement => ({
 	target: delta.name,
 	value: lit.text("{}", deltaArrayType(schema, delta))
 })
-
-/**
- * The rows of `side`'s delta its table's captures logged into the transaction's log `log`, those of the rows at the
- * tuple ids `tids` holds whose tags, `tags` at the same places, are its table's `tag`, into the delta's variable, the
- * empty array where none holds a row of it (`aggregated`): a part's claim of a delta it reads (physical/ddl/rules.ts
- * partBody). The tags are read off the array, so only the rows of its own table are fetched, each by its tuple id, one
- * heap fetch a row; every row is the transaction's own, so the read meets no other transaction's. The two arrays are read in
- * lockstep, as a row's carried arrays are (sql/ast.ts ArraysSource `carried`): PostgreSQL reads the multi-argument
- * unnest(a, b) only unqualified (parse_clause.c), and every call grizzle prints is qualified.
- *
- *   SELECT coalesce(array_agg(ROW(r3.<attribute>, ...)::<row type>), '{}') FROM (SELECT unnest(<tids>) AS c1,
- *     unnest(<tags>) AS c2) AS r1, <log> AS r2, unnest(r2.<delta>) AS r3 WHERE r1.c2 = <tag> AND r2.ctid = r1.c1
- *     INTO <delta>
- */
-export const loggedRows = (
-	schema: string,
-	log: ObjectName,
-	side: JudgedSide,
-	walked: {
-		readonly tids: Expr
-		readonly tags: Expr
-		readonly tidType: TypeRef
-		readonly tagType: TypeRef
-	},
-	tag: Expr
-): PlStatement =>
-	rowsInto(
-		schema,
-		side.delta,
-		side.delta.name,
-		attributesAt(side.delta, "r3"),
-		[
-			{
-				kind: "arrays",
-				source: {
-					kind: "carried",
-					columns: [
-						{
-							definition: { name: "c1", type: walked.tidType, collation: "default" },
-							array: walked.tids
-						},
-						{
-							definition: { name: "c2", type: walked.tagType, collation: "default" },
-							array: walked.tags
-						}
-					]
-				},
-				alias: "r1"
-			},
-			{ kind: "table", table: log, alias: "r2" },
-			{
-				kind: "function",
-				call: call("unnest", [col("r2", side.delta.name)]),
-				alias: "r3",
-				columns: { kind: "named", names: [], ordinality: false },
-				lateral: true,
-				rows: "operand"
-			}
-		],
-		[eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))],
-		[]
-	)
 
 /**
  * The side of news a delta holds netted (`addRules`'s judge): of each image, the rows whose counts sum to 0 or less go,

@@ -44,6 +44,7 @@ export const definerTrigger = (
 		kind: "createFunction",
 		advice: noAdvice,
 		language: "plpgsql",
+		runsUnder: "closedPath",
 		name,
 		params: [],
 		returns: "trigger",

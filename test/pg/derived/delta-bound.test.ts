@@ -32,15 +32,16 @@
  * (test/support/advice.ts routineAdviceHeld). The oracle: each statement does the same work both times (explain.ts
  * readWork), rows counted over every loop, never a clock.
  *
- * Each row a transaction logs is judged once, wherever SET CONSTRAINTS moves its judge (physical/ddl/rules.ts claimed):
- * a drawn sequence of transactions, each of one to six moves, each SET CONSTRAINTS ALL IMMEDIATE, DEFERRED or neither
- * and then a step as exactness draws it, a data step's bracket among them, which runs its judge immediate and refills
- * each stored relation over a closed relation, so a stored relation's rows reach the log from outside the judge before
- * its first claim, beside those its upkeep writes inside it. The judge claims the rows logged since its last claim at
- * its start and again after each stratum, each side's rows the union of its claims; read before each COMMIT, after SET
- * CONSTRAINTS ALL IMMEDIATE, the transaction's claims deleted each delta row its captures inserted once and left none
- * (pg_stat_xact_user_tables), however the judge moves its head, and after each COMMIT every stored relation's table holds exactly its
- * definition's rows over the host's model, so each row reached each part that reads it.
+ * Each row a transaction writes is judged once, wherever SET CONSTRAINTS moves its judge (physical/ddl/rules.ts
+ * walked): a drawn sequence of transactions, each of one to six moves, each SET CONSTRAINTS ALL IMMEDIATE, DEFERRED or
+ * neither and then a step as exactness draws it, a data step's bracket among them, which runs its judge immediate and
+ * refills each stored relation over a closed relation, so a stored relation's rows reach the judge's settings from
+ * outside the judge before its first walk, beside those its upkeep writes inside it. The judge walks the tags set since
+ * its last walk at its start and again after each stratum, each side's rows every capture's since its last run; read
+ * before each COMMIT, after SET CONSTRAINTS ALL IMMEDIATE, each arm deleted the marker row it inserted once and left
+ * none (pg_stat_xact_user_tables), and every setting of the judge's is empty, and after each COMMIT every stored
+ * relation's table holds exactly its definition's rows over the host's model, so each row reached each part that reads
+ * it.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -115,9 +116,10 @@ export const aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit = 
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\tvalue: binary("||", variable(onto), variable(walkedOnes))\n',
-				replacement: "\t\tvalue: variable(walkedOnes)\n",
-				why: "Each walk after a stratum puts the rows it walks in place of the rows the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first walk took, and the walk after their stratum, which finds none, leaves no part a stratum up reading them, so UnsettledSitting never gains the sitting a removed processing unsettles."
+				original:
+					'\t\t\tvalue: binary("||", variable(judgeNames.tags), variable(judgeNames.walked))\n',
+				replacement: "\t\t\tvalue: variable(judgeNames.walked)\n",
+				why: "Each walk after a stratum puts the tags it walks in place of the tags the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose tag the judge's first walk took, and the walk after their stratum, which finds none, leaves no part a stratum up reading them, so UnsettledSitting never gains the sitting a removed processing unsettles."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
@@ -192,8 +194,8 @@ export const aLearnersWriteKeepsRelationsStoredByTheirDeltaFormsAtTheSittingItWr
 		]
 	})
 
-/** Each row a transaction logs is judged once, however its statements interleave SET CONSTRAINTS ALL IMMEDIATE and
- * DEFERRED with served writes and data steps: claimed once, and read by each part that reads its side.
+/** Each row a transaction writes is judged once, however its statements interleave SET CONSTRAINTS ALL IMMEDIATE and
+ * DEFERRED with served writes and data steps: walked once, and read by each part that reads its side.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from. */
 export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJudge =
@@ -219,23 +221,24 @@ export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJ
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "second-implementation",
-			name: "the host's model and the transaction's table statistics of the judge's log: before each COMMIT each delta row the captures inserted deleted once by a claim, none left; after it each stored relation holds exactly its definition's rows over the rows the host wrote"
+			name: "the host's model and the transaction's table statistics of the judge's marker and its settings: before each COMMIT each marker row the arms inserted deleted once, none left, and every setting empty; after it each stored relation holds exactly its definition's rows over the rows the host wrote"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\tvalue: binary("||", variable(onto), variable(walkedOnes))\n',
-				replacement: "\t\tvalue: variable(walkedOnes)\n",
-				why: "Each walk after a stratum puts the rows it walks in place of the rows the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose rows the judge's first claim took, and the claim after their stratum replaces them with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
+				original:
+					'\t\t\tvalue: binary("||", variable(judgeNames.tags), variable(judgeNames.walked))\n',
+				replacement: "\t\t\tvalue: variable(judgeNames.walked)\n",
+				why: "Each walk after a stratum puts the tags it walks in place of the tags the judge walked before: a data step's re-check refills the unprocessed attempts' table, whose tag the judge's first walk took, and the walk after their stratum replaces it with none, so UnsettledSitting never gains the sitting a removed processing unsettles."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.slot)))\n',
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))\n",
 				replacement:
-					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.netted)))\n',
-				why: "The judge leaves its transaction's head, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds it standing, logs beside it and arms nothing: no judge runs at that statement or at COMMIT, and its rows stay in the log, unclaimed."
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.tags))\n",
+				why: "The judge leaves its transaction's arm set, so a capture after SET CONSTRAINTS ALL IMMEDIATE finds it held and arms nothing: no judge runs at that statement or at COMMIT, and its rows stay in its settings, unjudged."
 			}
 		]
 	})

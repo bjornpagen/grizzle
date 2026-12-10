@@ -1,15 +1,15 @@
 /**
  * A COMMIT plans what the tables its transaction wrote reach of the rule judge, and nothing else, however many tables
- * the installation judges (physical/ddl/rules.ts addRules): the judge walks the rows its transaction logged, each with
- * its table's tag, and runs only the parts those tables reach, each claiming its own deltas from the log (rules.ts
- * partBody), by a binary search over the tags and the parts due (rules.ts dispatched), so no statement it plans names
+ * the installation judges (physical/ddl/rules.ts addRules): the judge walks the tags its transaction's captures set, and
+ * runs only the parts those tables reach, each claiming its own deltas, netted (rules.ts partBody), by a binary search
+ * over the tags and the parts due (rules.ts dispatched), so no statement it plans names
  * a delta of a table the transaction never wrote. Before, the judge's one claim deleted the transaction's log rows
  * returning every side the installation judges and aggregated each into a variable of its own, one statement naming
  * every delta: on qti-pie's ledger composition 466 KB of 932 aggregates, planned in 2.2 to 6.1 s at every new session's
  * first COMMIT (edullm's LVC at grizzle 17031b2d), its plan superlinear in the deltas, 0.42 s at 466 and 3.9 to 5.4 s at
- * 932 on PostgreSQL 19, 18 to 24 s at 932 under its advice. And the judge is armed by the transaction's first
- * capture's row as it takes the slot, logged (rules.ts anchored), so one arming runs it once: no later capture's row
- * nor the head arms it.
+ * 932 on PostgreSQL 19, 18 to 24 s at 932 under its advice. And the judge is armed by the transaction's first capture
+ * alone, one row of its marker in and out (rules.ts logged), so one arming runs it once: no later capture arms it
+ * until the judge has run and set its arm back to the empty text.
  *
  * Each case: one write of a learner's Visit and Answer, under a rule over a query of them the judge holds (Visited), the
  * same at every size, on three installations of 1, 8 and 32 pairs of relations beside them, each pair one containment
@@ -80,15 +80,18 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t{ kind: "field", record: { kind: "plSpecial", name: "NEW" }, field: judgeLogColumns.of }\n\t]),\n\tlit.int(2, types.integer)\n',
-				replacement: "\t]),\n\tlit.int(1, types.integer)\n",
-				why: "Every row that takes the slot arms the judge, the head a second capture makes there among them, so a deferred transaction of two captures runs the judge twice at its COMMIT, the second over nothing it had not claimed; the property fails."
+					'\t\t\t\tcondition: eq(\n\t\t\t\t\tcall("num_nonnulls", [variable(captureNames.armed)]),\n\t\t\t\t\tlit.int(0, types.integer)\n\t\t\t\t),\n',
+				replacement:
+					'\t\t\t\tcondition: eq(\n\t\t\t\t\tcall("num_nonnulls", [variable(captureNames.armed)]),\n\t\t\t\t\tcall("num_nonnulls", [variable(captureNames.armed)])\n\t\t\t\t),\n',
+				why: "Every capture arms the judge again, so a deferred transaction of two captures queues it twice at its COMMIT, the second refused as its arm's nonce is no longer the transaction's; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\twhen: [anchored],\n",
-				replacement: "\t\t\t\t\twhen: [],\n",
-				why: "Every row the log takes queues the judge, each capture's and the head, so a deferred transaction of two captures runs it three times at its COMMIT; the property fails."
+				original:
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))\n",
+				replacement:
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.tags))\n",
+				why: "The judge leaves its arm set, so under IMMEDIATE the transaction's second capture arms nothing and the judge runs once for two captures, the second's rows never judged; the property fails."
 			}
 		]
 	})

@@ -6,8 +6,8 @@
  *
  * - **What a call sends** is read off the wire: each statement it executes, by the name it is prepared under on the
  *   session and the text the session parsed under that name, with the parameters it bound; a write is called twice,
- *   its first call standing the write up on the session (docs/reads-and-writes.md "A session's first call of a write stands the write
- *   up"), its second the call the bounds judge.
+ *   its first call preparing its statements on the session (docs/reads-and-writes.md "A call's transaction makes no
+ *   relation"), its second the call the bounds judge.
  * - **Its scope** is its transaction's as the role compiles it, every statement it may send: a read's plan as a served
  *   Db of the role compiles the read (servedRead), beside the one text the call sent; a write's as it compiles its
  *   ChangeSet (servedWrite), each of its statements, a single statement's of every unit, and each read-back's of its

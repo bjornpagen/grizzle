@@ -47,10 +47,11 @@ export const aMigrationsDataStepThatBreaksARuleOverAQueryIsRefusedAtItsStatement
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: 'source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }',
+				original:
+					'\t\t\t\t\t\t\tappendedTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tdeltaArrayType(schema, side.delta),\n\t\t\t\t\t\t\t\tvariable(side.delta.name)\n\t\t\t\t\t\t\t)\n',
 				replacement:
-					'source: { kind: "values", rows: [[variable(captureNames.row), ...ownValues]] }',
-				why: "A capture's row beside the slot links to none, so the judge the slot's SET CONSTRAINTS ALL IMMEDIATE runs walks the later write's row alone, and the breaking step written before the slot runs on, refused only by the Validate file's full violation check."
+					'\t\t\t\t\t\t\tsetTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n\t\t\t\t\t\t\t)\n',
+				why: "Each capture sets its sides to its own statement's rows, where it appends them, so the judge the data-step slot's SET CONSTRAINTS ALL IMMEDIATE runs reads the later write's rows alone, and the breaking step written before it runs on, refused only by the Validate file's full violation check."
 			}
 		]
 	}

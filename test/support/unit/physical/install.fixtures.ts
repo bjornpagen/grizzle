@@ -134,7 +134,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	rowType: inSchema,
 	declaredFunction: { after: ["schema", "functionOwner"], justified: "any reason" },
 	table: { after: ["schema", "constant", "domain"], justified: "any reason" },
-	liveSecret: inSchema,
+	secret: inSchema,
 	replicaIdentity: onTable("any reason"),
 	heapFill: onTable("any reason"),
 	lawColumn: onTable("a law or a program"),
@@ -159,8 +159,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	index: onTable("a law or a program"),
 	validation: onTable("any reason"),
 	ruleJudge: inSchema,
-	ruleLog: { after: ["schema", "ruleJudge"], justified: "any reason" },
-	ruleRows: { after: ["schema", "rowType"], justified: "any reason" },
+	judgeMarker: { after: ["schema", "ruleJudge"], justified: "any reason" },
 	lawFunction: onTable("a law or a program"),
 	lawTrigger: { after: ["schema", "table", "lawFunction"], justified: "a law or a program" },
 	/** A guard is a PL/pgSQL trigger function of no argument returning trigger, declaring no type of the schema: PostgreSQL
@@ -181,7 +180,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	policy: { after: ["schema", "table", "role"], justified: "any reason" },
 	rowSecurity: onTable("any reason"),
 	privileges: {
-		after: ["schema", "table", "role", "decoder", "liveSecret"],
+		after: ["schema", "table", "role", "decoder", "secret"],
 		justified: "any reason"
 	},
 	ledger: inSchema

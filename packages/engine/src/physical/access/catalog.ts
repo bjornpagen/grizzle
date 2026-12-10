@@ -58,10 +58,11 @@ import {
 	type CreateConstraintTrigger,
 	type CreateImmutableGuardTrigger,
 	type CreateTransitionTrigger,
-	judgeLogColumns,
+	judgeMarkerColumn,
 	type NameKey,
 	nameKey,
 	type ObjectName,
+	secretColumn,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import type {
@@ -81,7 +82,7 @@ import {
 	keyTermText,
 	unhashedType
 } from "#compiler/sql/requests.ts"
-import { installationTypes, installedTypes } from "#compiler/sql/type-schemas.ts"
+import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /** What a column's kind reads of the installation (`columnOf`): the vector extension's schema, and each named type's
  * base (ReadCatalog `namedBase`). */
@@ -577,89 +578,43 @@ const headTable = (
 }
 
 /**
- * The rule judge's log and each judged table's rows as the binding reads them (sql/ast.ts CreateJudgeLog,
- * CreateJudgeRows, physical/ddl/rules.ts addRules), bookkeeping tables the judge and the captures read at the tuple ids
- * the log links and names and at each transaction's slot: of the log, a slot's transaction and whether its row moved out
- * of it, a head's newest row, each capture's row's link to the one before it, its table's tag, the lock ids its rows
- * borrow and the tuple id of its rows; of a table's rows, each delta's rows, an array. Each column is one value of a row
- * no read binds but by tuple id or through ON CONFLICT at the slot, which no key of the binding's states.
+ * The tables of the installation's own bookkeeping as the binding reads them (physical/ddl/rules.ts addRules,
+ * physical/ddl/live.ts): the rule judge's marker (sql/ast.ts CreateJudgeMarker), its one nonce, which a capture inserts
+ * and deletes by tuple id and the judge reads off its NEW row; and each secret (CreateSecret), its one row's bytes,
+ * which the judge's prefix reads whole. No key: neither is read at a value of any column.
  */
-const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
+const bookkeeping = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
 	new Map(
 		statements.flatMap((s): ReadonlyArray<readonly [NameKey, BindTable]> =>
-			s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
-				? [[nameKey(s.table), judgeLogTable(s)]]
-				: []
+			s.kind === "createJudgeMarker"
+				? [[nameKey(s.table), bookkeepingTable(s.table, judgeMarkerColumn, pgTypes.uuid)]]
+				: s.kind === "createSecret"
+					? [[nameKey(s.table), bookkeepingTable(s.table, secretColumn, pgTypes.bytea)]]
+					: []
 		)
 	)
 
-/**
- * The judge's log or a judged table's rows as the binding reads it (judgeLog): its columns, each of the type its CREATE
- * UNLOGGED TABLE declares it by: of the log (sql/ast.ts CreateJudgeLog), a slot's transaction, an xid8; whether its row
- * moved, a boolean; a head's newest row, a capture's link and its rows, tuple ids; its table's tag, of the log's `tag`;
- * the lock ids, an int8 array; of a table's rows (CreateJudgeRows), each delta's rows, an array of the delta's row
- * type, whose equality is no identity where a column of the row is a float's, so none of them is read as one. Its key
- * none.
- */
-const judgeLogTable = (
-	s: Extract<SqlStatement, { readonly kind: "createJudgeLog" | "createJudgeRows" }>
-): BindTable => {
-	const scalar = (
-		field: string,
-		own: TypeRef,
-		identical: boolean
-	): readonly [string, BindColumn] => [
-		field,
-		{
-			kind: "scalar",
-			column: { kind: "field", field },
-			types: { own, base: own, identity: identical },
-			holds: "many",
-			fixesOrder: true
-		}
-	]
-	return {
-		relation: s.table.name,
-		columns: new Map(
-			s.kind === "createJudgeLog"
-				? [
-						scalar(judgeLogColumns.xact, pgTypes.xid8, true),
-						scalar(judgeLogColumns.moved, pgTypes.boolean, true),
-						scalar(judgeLogColumns.last, pgTypes.tid, true),
-						scalar(judgeLogColumns.prev, pgTypes.tid, true),
-						scalar(judgeLogColumns.of, s.tag, true),
-						scalar(
-							judgeLogColumns.locks,
-							{
-								kind: "builtin",
-								name: "bigint",
-								array: true
-							},
-							true
-						),
-						scalar(judgeLogColumns.at, pgTypes.tid, true)
-					]
-				: s.sides.map((side) =>
-						scalar(
-							side.column,
-							{
-								kind: "named",
-								schema: installedTypes(side.type.schema),
-								name: side.type.name,
-								typmod: [],
-								array: true
-							},
-							false
-						)
-					)
-		),
-		keys: [],
-		hashRow: { kind: "none" },
-		digests: new Map(),
-		computed: new Map(),
-		namedFamilies: new Map()
-	}
-}
+/** A bookkeeping table (`bookkeeping`) of its one column `field`, of the type `own`, whose equality is its identity. */
+const bookkeepingTable = (table: ObjectName, field: string, own: TypeRef): BindTable => ({
+	relation: table.name,
+	columns: new Map([
+		[
+			field,
+			{
+				kind: "scalar",
+				column: { kind: "field", field },
+				types: { own, base: own, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
+		]
+	]),
+	keys: [],
+	hashRow: { kind: "none" },
+	digests: new Map(),
+	computed: new Map(),
+	namedFamilies: new Map()
+})
 
 /** The functions a trigger runs its table's rows by: its own, and a rule capture's twin, which a data step's capture
  * swap runs in its place (sql/ast.ts TriggerTwin). */
@@ -680,7 +635,7 @@ const triggerFunctions = (
 /**
  * The catalog of the installation `b` builds (see the header), every other view its statements create one PostgreSQL
  * plans apart, as a world view is, and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
- * calls, and the ledger's head its snapshot guard reads (`ledgerHead`), beside the law model's tables and heads
+ * calls, the rule judge's marker's nonce among them, and the ledger's head its snapshot guard reads (`ledgerHead`), beside the law model's tables and heads
  * (`lawCatalogOf`).
  */
 export const installCatalog = (b: InstallBuilder): ReadCatalog => {
@@ -692,7 +647,9 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		statements.flatMap((s) =>
 			s.kind === "createTable"
 				? [[nameKey(s.table), new Map(s.columns.map((c) => [c.name, c.type] as const))] as const]
-				: []
+				: s.kind === "createJudgeMarker"
+					? [[nameKey(s.table), new Map([[judgeMarkerColumn, pgTypes.uuid]])] as const]
+					: []
 		)
 	)
 	const fired = new Map(
@@ -710,7 +667,7 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		})
 	)
 	return catalogOver(
-		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)]), [
+		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...bookkeeping(statements)]), [
 			sessionsKeyed(b.schema)
 		]),
 		[],

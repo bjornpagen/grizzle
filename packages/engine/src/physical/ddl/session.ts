@@ -344,6 +344,7 @@ const sessionFunction = {
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	volatility: "VOLATILE",
 	security: "DEFINER"
 } as const

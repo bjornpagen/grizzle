@@ -212,6 +212,21 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   readers; no case reads a page over their live definitions, the path step 1 made the default for relations read by
   laws alone (STORED-LIVE's note).
 
+- **MARKER-SHARED-HEAP** (owner F-A1). The rule judge's arm still inserts one row per transaction into the shared
+  UNLOGGED marker heap (physical/ddl/rules.ts `logged`, sql/ast.ts CreateJudgeMarker) and deletes it at once by tuple id,
+  so relation extension (Lock:extend) under many concurrent writers is reduced, one row in and out where the log took
+  rows, a head and their deletion, but not impossible by construction: an arm finding no page with room extends the
+  heap. F-A1's inline-capture flights remove it, writing no shared heap per transaction for the judge's bookkeeping.
+- **JUDGE-APPEND-REPARSE.** Each capture appends a side's rows to its setting by reading the setting's whole text back as
+  an array, appending, and writing it again (physical/ddl/rules.ts `appendedTo`), so k captures of one table in a
+  transaction parse O(k²) rows of text. A capture's own numbered setting, joined by its netting, would parse each once.
+- **JUDGE-CALLS.** A judged transaction calls one function per capture of each statement, table and event, the
+  judge, a netting per walked table, a part per part due, and in each of them the judge's prefix once
+  (physical/ddl/rules.ts): qti-pie's 20-item submit spent 12.4 ms in 86 judge calls, 4.1 ms in 40 captures and 2.1 ms
+  in nettings of a 34 ms call whose bound is 7 to 10 ms (F-UPKEEP's breakdown, cdbe4784). Per-call overhead, not data
+  access: the bound is one judge call per statement or stratum, its parts inlined, with the judge's law that a COMMIT
+  plans only what its written tables reach (test/pg/laws/judge-entry.test.ts) kept.
+
 - **FK-MUTABLE-TARGETS.** Three kinds of containment still land as PostgreSQL foreign keys into a target a write changes
   (neon-r2 laws-model #4), where FOREIGN-KEYS F1 (approved 2026-11-28) holds a native foreign key only where PostgreSQL
   checks it unplanned, a target no write deletes or re-keys (`laws/model/plan.ts` `targetChanges`). One function

@@ -162,7 +162,7 @@ export interface RecordedManifest {
 
 /** A PL/pgSQL function's header, by the form of what it returns. */
 export const functionHeader = (fn: PlFunction): FunctionHeader => {
-	const { kind, language, name, volatility, parallel, security, advice } = fn
+	const { kind, language, name, volatility, parallel, security, advice, runsUnder } = fn
 	if (fn.returns === "trigger") {
 		return {
 			kind,
@@ -172,6 +172,7 @@ export const functionHeader = (fn: PlFunction): FunctionHeader => {
 			parallel,
 			security,
 			advice,
+			runsUnder,
 			returns: fn.returns,
 			params: fn.params
 		}
@@ -185,6 +186,7 @@ export const functionHeader = (fn: PlFunction): FunctionHeader => {
 			parallel,
 			security,
 			advice,
+			runsUnder,
 			returns: fn.returns,
 			params: fn.params
 		}
@@ -198,6 +200,7 @@ export const functionHeader = (fn: PlFunction): FunctionHeader => {
 			parallel,
 			security,
 			advice,
+			runsUnder,
 			returns: fn.returns,
 			params: fn.params
 		}
@@ -210,6 +213,7 @@ export const functionHeader = (fn: PlFunction): FunctionHeader => {
 		parallel,
 		security,
 		advice,
+		runsUnder,
 		returns: fn.returns,
 		params: fn.params
 	}

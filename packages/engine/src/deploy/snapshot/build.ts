@@ -704,8 +704,7 @@ const keyIndexOf = (
 		case "head":
 		case "headStamp":
 		case "founding":
-		case "ruleLog":
-		case "ruleRows":
+		case "judgeMarker":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
@@ -722,7 +721,7 @@ const keyIndexOf = (
 		case "rowSecurity":
 		case "replicaIdentity":
 		case "heapFill":
-		case "liveSecret":
+		case "secret":
 		case "publication":
 		case "decoder":
 		case "functionOwner":

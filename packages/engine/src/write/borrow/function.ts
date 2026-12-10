@@ -95,6 +95,7 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 		kind: "createFunction",
 		advice: noAdvice,
 		language: "plpgsql",
+		runsUnder: "closedPath",
 		name: { schema, name: borrowFunctionName },
 		params: [idsParam, exclusiveParam],
 		returns: "void",

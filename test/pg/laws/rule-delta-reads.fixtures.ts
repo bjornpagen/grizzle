@@ -198,17 +198,17 @@ const passes = (statistics: RawSession, database: string, delta: string) =>
 	)
 
 /**
- * The claims and the nettings of the delta `delta` the cluster's statement statistics count in the case's database: the
- * calls of every statement that reads the delta's rows out of the judge's log, `unnest(<log row>."<delta>")` (deltas.ts
- * loggedRows), and of every statement that nets them, a window over `unnest("<delta>")` (deltas.ts netted).
+ * The nettings of the delta `delta` the cluster's statement statistics count in the case's database: the calls of every
+ * statement that nets its rows, a window over `unnest("<delta>")` (deltas.ts netted). Its claim from its capture's
+ * setting is an assignment PL/pgSQL evaluates as a simple expression, no statement of its own.
  */
-const claimsAndNettings = (statistics: RawSession, database: string, delta: string) =>
+const nettingsOf = (statistics: RawSession, database: string, delta: string) =>
 	Effect.map(
 		statistics.values(
-			"SELECT COALESCE(sum(s.calls) FILTER (WHERE s.query LIKE '%\"pg_catalog\".\"unnest\"(\"r%\".' || $2::text || ')%'), 0)::int8, COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(' || $2::text || ')') > 0 AND pg_catalog.strpos(s.query, ' OVER (') > 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+			"SELECT COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(' || $2::text || ')') > 0 AND pg_catalog.strpos(s.query, ' OVER (') > 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
 			[database, quoteIdent(delta)]
 		),
-		(rows) => ({ claims: Number(rows[0]?.[0]), nettings: Number(rows[0]?.[1]) })
+		(rows) => Number(rows[0]?.[0])
 	)
 
 /** The entries pg_stat_statements has evicted since its last reset of every entry (pg_stat_statements_info). */
@@ -228,8 +228,8 @@ const rowsIn = (session: RawSession, table: string) =>
  * writes the case's rows of T in one transaction, its lawful rows into U too, and runs the judge by SET CONSTRAINTS ALL
  * IMMEDIATE. A breaking row of a judged kind is refused, one of a kind no rule reads committed. Over a lawful write T's
  * delta is passed over three times past its captures at most: each capture's lock ids of the units its own rows hold,
- * one pass over the delta across them, then its part's claim of it, its netting, and one pass grouped by kind that makes
- * the three rules' selections, however many rules select its rows;
+ * one pass over the delta across them, then its netting, one pass grouped by kind that makes the three rules'
+ * selections, however many rules select its rows, and Paired's part's one selection;
  * and each selection holds exactly its kind's rows: each of Kind1,
  * Kind2 and Kind3 holds a row of each row of its kind the write put, and Kept, whose upkeep reads U's news under the
  * selection of the kept kind, a row of each of U's rows of that kind, none of another's.
@@ -251,17 +251,11 @@ export const runWrites = (
 			label: "statement statistics"
 		})
 		const session = yield* substrate.session({ ...ownerSession(), label: "delta reads" })
-		const sides = Arr.flatMap(installed.installation.statements, (st) =>
-			st.kind === "createJudgeRows" ? Arr.map(st.sides, (side) => side.column) : []
-		)
 		const delta = capturedDeltaOf(installed.installation, "T", "added").pipe(
 			Option.map((d) => d.name),
 			Option.getOrUndefined
 		)
-		assert.ok(
-			delta !== undefined && Arr.contains(sides, delta),
-			"a judged table's rows hold T's side of news, which its rules read"
-		)
+		assert.ok(delta !== undefined, "T's capture sets its side of news, which its rules read")
 		const names = namesOf(installed)
 		const values = Arr.flatMap(kinds, (kind) =>
 			Array.from(
@@ -317,7 +311,7 @@ export const runWrites = (
 		}
 		yield* session.commit
 		const { calls, grouped } = yield* passes(statistics, substrate.database, delta)
-		const { claims, nettings } = yield* claimsAndNettings(statistics, substrate.database, delta)
+		const nettings = yield* nettingsOf(statistics, substrate.database, delta)
 		const evicted = yield* deallocs(statistics)
 		assert.equal(
 			evicted,
@@ -341,18 +335,13 @@ export const runWrites = (
 		const captures =
 			(Arr.isReadonlyArrayNonEmpty(values) ? 1 : 0) + (drawn.breaking === undefined ? 0 : 1)
 		assert.equal(
-			claims,
-			tRows > 0 ? 1 : 0,
-			`${where}: T's delta is claimed from the log once, by its netting, though two parts read it`
-		)
-		assert.equal(
 			nettings,
 			tRows > 0 ? 1 : 0,
 			`${where}: T's delta is netted once, by its netting, though two parts read it`
 		)
 		assert.ok(
-			calls <= captures + 4,
-			`${where}: T's delta is passed over ${calls} times, where each of its ${captures} captures' lock ids of its own rows, its netting's claim and netting, the first part's one grouped pass and Paired's part's one selection are ${captures + 4} at most`
+			calls <= captures + 3,
+			`${where}: T's delta is passed over ${calls} times, where each of its ${captures} captures' lock ids of its own rows, its netting, the first part's one grouped pass and Paired's part's one selection are ${captures + 3} at most`
 		)
 		assert.equal(
 			grouped,

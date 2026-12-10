@@ -2022,7 +2022,7 @@ const withColumns = (
 							}
 				})
 			}
-		case "createLiveSecret":
+		case "createSecret":
 		case "select":
 		case "createSchema":
 		case "createRole":
@@ -2046,8 +2046,7 @@ const withColumns = (
 		case "adoptRole":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
-		case "createJudgeLog":
-		case "createJudgeRows":
+		case "createJudgeMarker":
 		case "createExtension":
 			return s
 		case "createConstraintTrigger": {
@@ -2102,11 +2101,10 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "createFunction":
 		case "createRowType":
 		case "createPublication":
-		case "createLiveSecret":
+		case "createSecret":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createJudgeLog":
-		case "createJudgeRows":
+		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createExtension":
 			return s

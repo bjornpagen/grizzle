@@ -151,7 +151,7 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			kind: "specification",
 			name: "PostgreSQL's pg_locks of the backend that runs the statement"
 		},
-		box: "each statement that makes a column of a composite type or of a type reaching one: a table's create, a composite type's create and grown attribute, a column added to a table with TOAST relations and to one without, a table's rewrite, a view's and a stored table's create over a table, a view's over a composite literal, a judged table's rows' create",
+		box: "each statement that makes a column of a composite type or of a type reaching one: a table's create, a composite type's create and grown attribute, a column added to a table with TOAST relations and to one without, a table's rewrite, a view's and a stored table's create over a table, a view's over a composite literal",
 		kept: [],
 		kills: [
 			{
@@ -284,12 +284,6 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 					"\t\tfor (const t of [...read.types, ...read.arrays]) {\n\t\t\tthis.composites(t, new Set())\n\t\t}\n",
 				replacement: "",
 				why: "A view's column of a type its query names is not checked: W's column of R1, its literal's, opens R1, which the model counts nowhere."
-			},
-			{
-				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\t\t\t\tlocks.composites(side.type, new Set())\n",
-				replacement: "",
-				why: "A judge log's delta columns are not checked: L's column of R2[] opens R2 and R1, which the model counts nowhere, as qti-pie pantry's 04-validate.sql held 535 delta row types' relations it did not state."
 			}
 		]
 	}

@@ -5,7 +5,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { logOf } from "#test/pg/laws/rule-log.fixtures.ts"
 import {
 	bracketOf,
 	lawNamed,
@@ -17,6 +16,7 @@ import {
 } from "#test/pg/laws/rule-whole.fixtures.ts"
 import { refusedByRecheck } from "#test/support/data-step.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
+import { markerOf } from "#test/support/judge.ts"
 import { firstRefusalOf, refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
@@ -70,13 +70,10 @@ const oneStatement = (statements: ReadonlyArray<string>): string => {
 			)} ${last}`
 }
 
-/** The rows the judge's log and each judged table's rows hold (rule-log.fixtures.ts logOf), by their tables. */
-const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
-	Effect.forEach([log.table, ...Arr.map(log.rows, (rows) => rows.table)], (table) =>
-		Effect.map(session.values(`SELECT count(*)::int8 FROM ${table}`, []), (rows) => ({
-			table,
-			rows: Number(rows[0]?.[0])
-		}))
+/** The rows the judge's marker holds (test/support/judge.ts markerOf). */
+const markerRows = (session: RawSession, marker: string) =>
+	Effect.map(session.values(`SELECT count(*)::int8 FROM ${marker}`, []), (rows) =>
+		Number(rows[0]?.[0])
 	)
 
 /**
@@ -84,9 +81,9 @@ const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
  * IMMEDIATE first, its one write refused at that statement where it breaks a rule, by that rule's SQLSTATE, and run
  * where it breaks none, then COMMIT; in deferred mode, its write, then COMMIT, refused where the write breaks a rule.
  * The delete is a data step's, inside its bracket in either mode, refused by the bracket's re-check under Expressed's
- * law, never at its statement or at COMMIT. After each, the judge's log holds no row: the judge claims each delta row
- * once, in the transaction that wrote it, and deletes it and the transaction's slot, a refused transaction's going
- * with its rollback; the case's clone is its own, so every row the log holds is the case's.
+ * law, never at its statement or at COMMIT. After each, the judge's marker holds no row: each arm deletes its row in the
+ * statement that inserted it, and a refused transaction's goes with its rollback; the case's clone is its own, so every
+ * row the marker holds is the case's.
  */
 export const runImmediate = (
 	installed: Installed,
@@ -96,15 +93,14 @@ export const runImmediate = (
 ) =>
 	Effect.gen(function* () {
 		const tables = tablesOf(installed, k.shape)
-		const log = logOf(installed)
+		const marker = markerOf(installed.installation)
 		const where = Formatter.format(k)
 		const empty = (after: string) =>
 			Effect.gen(function* () {
-				const rows = yield* logRows(session, log)
-				const held = Arr.filter(rows, (t) => t.rows > 0)
-				if (held.length > 0) {
+				const held = yield* markerRows(session, marker)
+				if (held > 0) {
 					return yield* new Unjudged({
-						message: `after ${after}, the judge's log holds ${Formatter.format(held)}, ${where}`
+						message: `after ${after}, the judge's marker holds ${String(held)} rows, ${where}`
 					})
 				}
 			})
@@ -130,7 +126,7 @@ export const runImmediate = (
 		const atBracket = Option.isSome(atStatement)
 			? Option.none()
 			: yield* firstRefusalOf(
-					Option.match(bracket, { onNone: () => [], onSome: (b) => b.after }),
+					Option.match(bracket, { onNone: () => [], onSome: (b) => [...b.checks, ...b.after] }),
 					(sql) => session.query(sql, [])
 				)
 		const before = Option.orElse(atStatement, () => atBracket)

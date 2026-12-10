@@ -133,13 +133,6 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 			]
 		case "createPolicy":
 			return [{ on: { kind: "POLICY", name: s.name, on: s.table }, identifier: s.name }]
-		case "createJudgeLog":
-			return [
-				{ on: { kind: "TABLE", name: s.table }, identifier: s.table.name },
-				{ on: { kind: "CONSTRAINT", name: s.slot, on: s.table }, identifier: s.slot }
-			]
-		case "createJudgeRows":
-			return [{ on: { kind: "TABLE", name: s.table }, identifier: s.table.name }]
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
@@ -172,7 +165,8 @@ const created = (s: SqlStatement): ReadonlyArray<Created> => {
 					identifier: s.name.name
 				}
 			]
-		case "createLiveSecret":
+		case "createSecret":
+		case "createJudgeMarker":
 			return [{ on: { kind: "TABLE", name: s.table }, identifier: s.table.name }]
 		case "createPublication":
 		case "dropPublication":

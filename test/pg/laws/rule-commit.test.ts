@@ -1,41 +1,53 @@
 /**
- * A judged transaction writes no catalog row, takes no predicate lock on the judge's log and leaves no row of it past
- * its end, and the log is its owner's alone (physical/ddl/rules.ts addRules): the log is one UNLOGGED table the
- * installation creates, one row of each capture's, linked to the one before it, the transaction's first holding its
- * slot, whose INSERT arms the judge's deferred trigger, and from its second capture its head there, holding the tuple
- * id of the transaction's newest row; the judge claims the transaction's rows by tuple id and deletes them and the
- * slot. Where
- * each session stood up its deltas as temporary tables at its first write, each a pg_class, pg_type, pg_attribute and
- * pg_depend row, a database's connections churned the shared invalidation queue past its end, and every backend that
- * lagged reset its caches and planned every judge and trigger again (METIS-PERFBAR under churn: a start's reads from
- * about 2,000 pages to 12,659, an attempt's judge from 27 to 2,071).
+ * A judged transaction writes no catalog row, takes no predicate lock on the judge's marker, leaves no row of it and no
+ * value in the judge's settings past the judge, and the marker and the settings' names are their owner's alone
+ * (physical/ddl/rules.ts addRules): each capture appends its rows to its sides' transaction-local settings, named under
+ * the installation's prefix, which only the judge's definer may compute, and the transaction's first capture arms the
+ * judge, one row of the marker inserted and deleted by its tuple id, whose INSERT queues the marker's deferred trigger;
+ * the judge reads the settings and sets each back to the empty text. Where each session stood up its deltas as
+ * temporary tables at its first write, each a pg_class, pg_type, pg_attribute and pg_depend row, a database's
+ * connections churned the shared invalidation queue past its end, and every backend that lagged reset its caches and
+ * planned every judge and trigger again (METIS-PERFBAR under churn: a start's reads from about 2,000 pages to 12,659, an
+ * attempt's judge from 27 to 2,071).
  *
  * Over each unit shape's whole judge and its probed twin of rule-whole.fixtures.ts, a fresh session writes two
  * documents whole and drops one, one transaction each, then writes one again and rolls it back. The whole judge's drop
- * is a data step, its relations closed, whose removals its captures log, counted, and its bracket's judge nets away
+ * is a data step, its relations closed, whose removals its captures set, counted, and its bracket's judge nets away
  * before its re-check judges it (rule-whole.fixtures.ts bracketOf). Once the judge has run, at SET CONSTRAINTS ALL
- * IMMEDIATE, the log holds no row, the transaction holds no predicate lock on it, after its captures or its judge, and,
- * served, has written no catalog row, its session's first included; after each COMMIT and after the rollback the log
- * holds no row; before the rollback the transaction's one slot reaches each row it logged once, by tuple id; and no role but the judge's definer holds a privilege on it.
+ * IMMEDIATE, the marker holds no row and the judge's settings no value, the transaction holds no predicate lock on the
+ * marker, after its captures or its judge, and, served, has written no catalog row, its session's first included;
+ * after each COMMIT and after the rollback the same; before the rollback the transaction's arm left the marker no row
+ * and its settings hold its nonce and its tags; and no role but the judge's definer holds a privilege on the marker or
+ * may call the prefix.
+ *
+ * And a transaction that resets the judge's settings before its COMMIT, by RESET ALL after a write or between two, is
+ * refused at its COMMIT, SQLSTATE 55000, never judged over less than it wrote: the marker's trigger finds its row's
+ * nonce no longer the transaction's armed setting.
  */
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { commitsGen, runCommits } from "#test/pg/laws/rule-commit.fixtures.ts"
+import {
+	commitsGen,
+	type ResetFeature,
+	resettingGen,
+	runCommits,
+	runResetting
+} from "#test/pg/laws/rule-commit.fixtures.ts"
 import { judgeTemplates } from "#test/pg/laws/rule-whole.fixtures.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A judged transaction writes no catalog row, takes no predicate lock on the judge's log and leaves no row of it, and the
- * log is its owner's alone.
+ * A judged transaction writes no catalog row, takes no predicate lock on the judge's marker and leaves no row of it nor
+ * any value of the judge's settings, and the marker and the prefix are their owner's alone.
  */
-export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAndLeavesNoRowOfIt =
+export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheMarkerAndLeavesNoRowOfItNorSetting =
 	property.exhaust(finite(commitsGen), {
 		box: "each judge, over each shape, each document dropped",
 		needs: Substrate.oneOf(judgeTemplates, Substrate.fresh),
 		situations: [
-			"a whole judge's log",
-			"a probed judge's log",
+			"a whole judge's marker",
+			"a probed judge's marker",
 			"a whole judge's data step, its removals netted away"
 		],
 		check: (judges, c) => (k) =>
@@ -46,7 +58,7 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "the log's rows, its chain by tuple id, the transaction's predicate locks and catalog writes (pg_locks, pg_stat_xact_sys_tables) and the log's grantees: each served write's arm row reaching each of its delta rows once, the log empty after its judge, after each COMMIT and after a rollback, no predicate lock on it, no catalog row written, no grantee but its owner, the judge's definer"
+			name: "the marker's rows, the judge's settings, the transaction's predicate locks and catalog writes (pg_locks, pg_stat_xact_sys_tables), the marker's grantees and the prefix's callers: each served write's arm leaving the marker no row and its nonce and tags set, the marker empty and every setting empty after its judge, after each COMMIT and after a rollback, no predicate lock on it, no catalog row written, no grantee or caller but their owner, the judge's definer"
 		},
 		kept: [],
 		kills: [
@@ -60,32 +72,70 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.slot)))\n',
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))\n",
 				replacement:
-					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.netted)))\n',
-				why: "The judge leaves the transaction's head, so the log holds it after the judge and after the COMMIT, and a later statement of the transaction logs beside it and arms no judge; the property fails."
+					"\tconst armedCleared = clearedSetting(settingName(settings, judgeSuffixes.tags))\n",
+				why: "The judge leaves its arm set: the armed setting holds its nonce past the judge, and a later statement of the transaction arms no judge; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t\t\t\t\t\tarray: binary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids))\n',
-				replacement: "\t\t\t\t\t\t\t\t\t\tarray: variable(judgeNames.tids)\n",
-				why: "The judge leaves each netted row its nettings logged, so its table's rows hold them after the judge and after the COMMIT; the property fails."
+					'\t\t\t\tnettedDeltas.map((d) => clearedSetting(sideSetting("n", t, sideOfDelta(d).side)))\n',
+				replacement: "\t\t\t\t[]\n",
+				why: "The judge leaves each netted setting its nettings set, so they hold their rows past the judge; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'\t\t\t\t\t\t\t\t\t[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]\n',
-				replacement:
-					'\t\t\t\t\t\t\t\t\t[eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))]\n',
-				why: "The claim follows each link the wrong way, from a row to the rows that link to it, so it claims the transaction's newest delta row alone and leaves the rest in the log past its judge and its COMMIT; the property fails."
+				original: '\t\t\t\t\t\t\twhere: [eq(col("r1", "ctid"), variable(captureNames.at))],\n',
+				replacement: "\t\t\t\t\t\t\twhere: [lit.bool(false)],\n",
+				why: "The arm keeps its row of the marker: the marker holds it past the judge and the COMMIT; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: 'source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }',
-				replacement:
-					'source: { kind: "values", rows: [[variable(captureNames.row), ...ownValues]] }',
-				why: "A capture's row beside the slot links to none, so the transaction's slot reaches its newest row alone and the claim leaves the rest; the property fails."
+				original: '\t\t\tvolatility: "STABLE",\n',
+				replacement: '\t\t\tvolatility: "IMMUTABLE",\n',
+				why: "The prefix is IMMUTABLE, so PostgreSQL folds it into the plan of every expression that calls it, a plan a session's debug_print_plan prints to its client: the installed catalog holds it other than STABLE; the property fails."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "\t\trevokeExecute(prefix, [])\n",
+				replacement: "\t\trevokeExecute(objectName(b.schema, b.name(identity.ruleJudge())), [])\n",
+				why: "The prefix stays executable by PUBLIC, so any login computes the names of the judge's settings and can empty or forge them; the property fails."
 			}
 		]
 	})
+
+/**
+ * A transaction that resets the judge's settings before its COMMIT, after a write or between two, is refused at its
+ * COMMIT, 55000, never judged over less than it wrote.
+ */
+export const aTransactionThatResetsTheJudgesSettingsBeforeItsCommitIsRefused = property.exhaust(
+	finite(resettingGen),
+	{
+		box: "each judge, over each shape, a RESET ALL between two writes or after the last",
+		needs: Substrate.oneOf(judgeTemplates, Substrate.fresh),
+		situations: [
+			"between two writes",
+			"after the last write"
+		] satisfies ReadonlyArray<ResetFeature>,
+		check: (judges, c) => (k) =>
+			Effect.gen(function* () {
+				const judge = yield* judges[`${k.judge} ${k.shape}`]
+				const session = yield* judge.substrate.session({ ...ownerSession(), label: "resetting" })
+				yield* runResetting(judge.value, session, k, c)
+			}).pipe(Effect.scoped),
+		oracle: {
+			kind: "postgresql",
+			name: "the COMMIT's refusal and its SQLSTATE: 55000 wherever a RESET ALL stands between a write and its COMMIT, and no row of the marker left"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "\t\tarmedHeld(settings),\n",
+				replacement: "",
+				why: "The judge reads no nonce: after a reset it judges the transaction over the settings the reset emptied, or the second arm's alone, and commits a write it never read; the property fails."
+			}
+		]
+	}
+)

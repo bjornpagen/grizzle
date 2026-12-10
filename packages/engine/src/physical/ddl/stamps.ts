@@ -570,6 +570,7 @@ const stampFunction = (
 		kind: "createFunction",
 		advice: noAdvice,
 		language: "plpgsql",
+		runsUnder: "closedPath",
 		name,
 		params,
 		returns: {

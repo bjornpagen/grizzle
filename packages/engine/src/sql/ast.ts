@@ -2435,68 +2435,28 @@ export interface SwapCaptures {
 	}>
 }
 
-/**
- * The rule judge's log's columns (CreateJudgeLog): a slot's transaction, and whether the row moved out of the slot; a
- * head's newest row; a capture's row's link to the one before it, its table's tag, the lock ids its rows borrow and the
- * tuple id of the row of its table's rows that holds what it captured (CreateJudgeRows). No delta's column is so named: a
- * delta's name leads with `__delta_`.
- */
-export const judgeLogColumns = {
-	xact: "__xact",
-	moved: "__moved",
-	last: "__last",
-	prev: "__prev",
-	of: "__of",
-	locks: "__locks",
-	at: "__at"
-} as const
+/** The rule judge's marker's one column (CreateJudgeMarker), the nonce its arming draws. */
+export const judgeMarkerColumn = "nonce"
 
 /**
- * CREATE UNLOGGED TABLE <table> (__xact pg_catalog.xid8, __moved boolean, __last pg_catalog.tid, __prev pg_catalog.tid,
- * __of <tag>, __locks pg_catalog.int8[], __at pg_catalog.tid, CONSTRAINT <slot> UNIQUE (__xact, __moved)): the rule
- * judge's log (physical/ddl/rules.ts addRules), which chains a transaction's captures from its first capture to its
- * judge's claim, and none of them past its COMMIT. It holds no delta: each capture's rows stand in its own table's rows
- * (CreateJudgeRows), which `__at` names, so a capture's row is as wide as the log's own columns, whatever the
- * installation judges. UNLOGGED: it writes no WAL, and a crash's recovery empties it, losing nothing, since every
- * transaction that wrote a row of it ended unfinished. Every column is NULL where the row holds nothing of it. A row is
- * a capture's or a head:
- *
- * - a capture's row holds its table's tag (`__of`, the judged table's dense ordinal, `tag` the smallest integer type
- *   that holds their count), the lock ids its rows borrow where its table holds a stored relation's unit, the tuple id
- *   of its rows in its table's rows (`__at`), and the row of the capture before it in the transaction (`__prev`);
- * - a head holds no capture's rows, only the tuple id of its transaction's newest row (`__last`).
- *
- * A transaction's slot is its one row at (its 64-bit id, false) under the constraint `slot`: its first capture's row
- * until a second capture logs, which moves that row to (its id, true), its head after. Every other row holds neither, so
- * no two rows meet under the constraint (NULLS DISTINCT).
+ * CREATE UNLOGGED TABLE <table> (nonce uuid NOT NULL) WITH (vacuum_truncate = false): the rule judge's marker
+ * (physical/ddl/rules.ts addRules), whose deferred trigger runs the judge. A transaction's first capture arms it: it
+ * inserts one row, the nonce it set the transaction's armed setting to, and deletes that row at once by its tuple id,
+ * so the table holds no row past the statement that armed it, while the trigger's event, queued by the INSERT, fires
+ * at COMMIT or at the end of that statement once SET CONSTRAINTS ALL IMMEDIATE holds. No index: no statement reads it
+ * but that one DELETE, by tuple id. UNLOGGED: it writes no WAL for a row no transaction keeps. vacuum_truncate off: a
+ * VACUUM that found its tail pages empty, as every transaction's row leaves them, would take ACCESS EXCLUSIVE on it to
+ * cut them off (vacuumlazy.c lazy_truncate_heap), and every writer's arm would wait on that lock; its pages stay, each
+ * reused by the free space map.
  */
-export interface CreateJudgeLog {
-	readonly kind: "createJudgeLog"
+export interface CreateJudgeMarker {
+	readonly kind: "createJudgeMarker"
 	readonly table: ObjectName
-	readonly slot: string
-	readonly tag: TypeRef
-}
-
-/**
- * CREATE UNLOGGED TABLE <table> ("<delta>" <delta's row type>[], ...): a judged table's rows of the rule judge
- * (physical/ddl/rules.ts addRules), one column for each side of it a rule or an upkeep reads, and nothing else: each
- * row one capture's arrays of the rows its statement wrote, which its row of the judge's log names by tuple id
- * (CreateJudgeLog `__at`), or one netting's netted arrays of them. A capture writes its own table's sides alone, so
- * PostgreSQL plans and forms its row over them, never over another table's. UNLOGGED for the reason the log is, and
- * no row outlives its transaction's judge, which deletes the rows of each table it walked.
- */
-export interface CreateJudgeRows {
-	readonly kind: "createJudgeRows"
-	readonly table: ObjectName
-	readonly sides: NonEmptyReadonlyArray<{
-		readonly column: string
-		readonly type: ObjectName
-	}>
 }
 
 /**
  * CREATE CONSTRAINT TRIGGER <name> AFTER <events> ON <table> DEFERRABLE INITIALLY DEFERRED FOR EACH ROW [WHEN (<when>)]
- * EXECUTE FUNCTION <function>(): the rule judge's log's trigger (physical/ddl/rules.ts addRules) or a clock's move
+ * EXECUTE FUNCTION <function>(): the rule judge's marker's trigger (physical/ddl/rules.ts addRules) or a clock's move
  * guard (physical/ddl/clocked.ts), which PostgreSQL queues for every row an event of it touched, where `when` holds of
  * it if it states one (its conjuncts, the empty list none), evaluated as the event happens, never deferred, and fires at COMMIT, or at the end of the
  * statement that queued it once SET CONSTRAINTS ALL IMMEDIATE holds.
@@ -2585,18 +2545,19 @@ export interface DropPublication {
 }
 
 /**
- * CREATE TABLE <table> ("secret") AS SELECT sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())): the
- * installation's live secret, drawn from PostgreSQL's strong random source as the table is created, in the one
- * statement that creates it, so a migration draws it exactly once: two version 4 UUIDs, 244 random bits, hashed into
- * the 32 bytes of an AES-256 key.
+ * CREATE TABLE <table> ("secret") AS SELECT sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())): an
+ * installation's secret, drawn from PostgreSQL's strong random source as the table is created, in the one statement
+ * that creates it, so a migration draws it exactly once: two version 4 UUIDs, 244 random bits, hashed into 32 bytes.
+ * The live secret, the AES-256 key of the live source's fan-out (physical/ddl/live.ts), and the judge's secret, from
+ * which the names of the rule judge's settings derive (physical/ddl/rules.ts judgePrefix), are each one.
  */
-export interface CreateLiveSecret {
-	readonly kind: "createLiveSecret"
+export interface CreateSecret {
+	readonly kind: "createSecret"
 	readonly table: ObjectName
 }
 
-/** The live secret table's one column (CreateLiveSecret), which its one row holds the key in. */
-export const liveSecretColumn = "secret"
+/** A secret table's one column (CreateSecret), which its one row holds the secret in. */
+export const secretColumn = "secret"
 
 /**
  * The role-level settings of one text value Publish stores for a login, each one a grizzle guarantee rests on:
@@ -2895,9 +2856,9 @@ export type PlStatement =
 	| { readonly kind: "raise"; readonly message: string; readonly using: ReadonlyArray<RaiseOption> }
 	| { readonly kind: "return"; readonly value: Expr }
 	| {
-			/** A data-modifying statement run for its effect alone: a rule capture's move of its transaction's arm row to
-			 * the delta row it logged, the judge's deletion of the arm row, and a data step's re-check's refill of a stored
-			 * table (physical/ddl/recheck.ts). */
+			/** A data-modifying statement run for its effect alone: a rule capture's deletion of the marker row its arm
+			 * inserted (physical/ddl/rules.ts logged), and a data step's re-check's refill of a stored table
+			 * (physical/ddl/recheck.ts). */
 			readonly kind: "modify"
 			readonly statement: Insert | Update | Delete | Merge
 	  }
@@ -2912,8 +2873,8 @@ export type PlStatement =
 	| {
 			/**
 			 * <statement> INTO <variables>: a statement of one row, which PL/pgSQL assigns to `into` in order, its targets'
-			 * or its RETURNING's, each NULL where it returns no row: the rule judge's claim of its transaction's arm row and
-			 * deltas, and a capture's read of the newest delta row and its link to it (physical/ddl/rules.ts). PL/pgSQL
+			 * or its RETURNING's, each NULL where it returns no row: a capture's read of its rows' lock ids and its arm's
+			 * insert of the marker row, returning its tuple id (physical/ddl/rules.ts logged). PL/pgSQL
 			 * takes INTO anywhere at the statement's top level, so it prints after the statement, whatever its kind.
 			 */
 			readonly kind: "into"
@@ -2973,11 +2934,16 @@ export type CreateFunction =
 			readonly kind: "createFunction"
 			readonly language: "plpgsql"
 			readonly name: ObjectName
-			readonly volatility: "VOLATILE"
+			/**
+			 * VOLATILE, every function but one; STABLE, the rule judge's prefix (physical/ddl/rules.ts addJudgePrefix),
+			 * which reads the installation's secret as it runs and which PostgreSQL folds into no plan.
+			 */
+			readonly volatility: "VOLATILE" | "STABLE"
 			readonly parallel: "SAFE" | "RESTRICTED" | "UNSAFE"
 			readonly security: "DEFINER"
 			readonly body: PlBlock
 			readonly advice: RoutineAdvice
+			readonly runsUnder: FunctionSettings
 	  } & (
 			| { readonly returns: "trigger"; readonly params: readonly [] }
 			| { readonly returns: "boolean"; readonly params: ReadonlyArray<FunctionParam> }
@@ -3011,6 +2977,28 @@ export type CreateFunction =
 			readonly params: readonly []
 			readonly body: Expr
 	  }
+
+/**
+ * The settings a PL/pgSQL function's body runs under, beside its search_path: `closedPath`, that alone; `deltaText`,
+ * the settings each of which a stored value's text reads, at the values every login pins (deltaTextSettings), so the
+ * text a rule capture appends of a row to its transaction's setting and the text the judge reads back name one value
+ * whatever the writing session set: a float's digits, a date's order, an interval's style and money's locale
+ * (physical/ddl/rules.ts JudgeSettings). A function stating it sets them on entry and restores them on exit, its caller's
+ * own untouched.
+ */
+export type FunctionSettings = "closedPath" | "deltaText"
+
+/**
+ * The settings a `deltaText` function runs under (FunctionSettings), each at the value every login pins
+ * (physical/ddl/startup.ts roleDefaultSettings), IntervalStyle at PostgreSQL's own default: every setting a value's
+ * text reads of the types a delta's row holds.
+ */
+export const deltaTextSettings = [
+	{ parameter: "extra_float_digits", value: "1" },
+	{ parameter: "DateStyle", value: "ISO, YMD" },
+	{ parameter: "IntervalStyle", value: "postgres" },
+	{ parameter: "lc_monetary", value: "C.UTF-8" }
+] as const satisfies NonEmptyReadonlyArray<{ readonly parameter: string; readonly value: string }>
 
 /**
  * RETURNS SETOF <type>: a set-returning function's rows, each one value of `type`, which its RETURN QUERY appends, and
@@ -3382,12 +3370,11 @@ export type Ddl =
 	| StubConstant
 	| CreateImmutableGuardTrigger
 	| CreateConstraintTrigger
-	| CreateJudgeLog
-	| CreateJudgeRows
+	| CreateJudgeMarker
 	| CreateTransitionTrigger
 	| CreatePublication
 	| DropPublication
-	| CreateLiveSecret
+	| CreateSecret
 	| GuardBracket
 	| SwapCaptures
 	| CreateRole
@@ -3460,11 +3447,10 @@ export type ManifestStatement =
 					| "revokeConnect"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
-					| "createJudgeLog"
-					| "createJudgeRows"
+					| "createJudgeMarker"
 					| "createTransitionTrigger"
 					| "createPublication"
-					| "createLiveSecret"
+					| "createSecret"
 					| "createRole"
 					| "grantRole"
 					| "grant"

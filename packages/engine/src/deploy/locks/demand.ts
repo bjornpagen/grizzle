@@ -25,14 +25,12 @@ import {
 	type DomainConstraint,
 	type DropIndex,
 	type Expr,
-	type CreateJudgeLog,
 	type CreateTransitionTrigger,
 	type GuardBracket,
 	type GuardScope,
 	type SwapCaptures,
 	type Insert,
 	type Merge,
-	judgeLogColumns,
 	nameKey,
 	type ObjectName,
 	type OperandSelect,
@@ -1172,14 +1170,8 @@ const learn = (
 		case "createView":
 			catalogOf.views.set(madeAnew(catalogOf, s.name), queryNames(s.query))
 			return []
-		case "createLiveSecret":
-			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
-		case "createJudgeLog": {
-			const key = madeAnew(catalogOf, s.table)
-			addConstraint(catalogOf, s.table, judgeLogSlot(s))
-			return toasting(catalogOf, key, [{ kind: "opaque", toast: "held" }])
-		}
-		case "createJudgeRows":
+		case "createSecret":
+		case "createJudgeMarker":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
 			widenedDomain(
@@ -1521,22 +1513,9 @@ const lockCatalog = (installed: Iterable<SqlStatement | RecordedStatement>): Loc
 }
 
 /**
- * The UNIQUE constraint of the rule judge's log, its slot (sql/ast.ts CreateJudgeLog): a transaction's id and whether
- * its row moved, the index PostgreSQL makes under it among the log's indexes.
- */
-const judgeLogSlot = (s: CreateJudgeLog): TableConstraint => ({
-	kind: "unique",
-	name: s.slot,
-	columns: [
-		{ column: judgeLogColumns.xact, withoutOverlaps: false },
-		{ column: judgeLogColumns.moved, withoutOverlaps: false }
-	]
-})
-
-/**
  * What a statement over a relation of an installation locks beside the relation itself (physical/planned/graph.ts
  * PlannedRelation): `indexes`, how many indexes it stands with (LockCatalog `indexes`): a key's, a UNIQUE's or an
- * EXCLUDE's under its constraint, the judge's log's slot among them, and each CREATE INDEX's, every one of which the
+ * EXCLUDE's under its constraint, and each CREATE INDEX's, every one of which the
  * planner opens of a relation a statement scans or modifies (plancat.c get_relation_info); and `toast`, how many TOAST
  * relations a write of it may store a value in or delete one from (toastWritten): its TOAST table and its index, or
  * none. Each kept locked to the transaction's end (program/planned.ts lockedRelations).
@@ -2840,19 +2819,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				locks.add([relation(t)])
 			}
 			return
-		case "createLiveSecret":
+		case "createSecret":
+		case "createJudgeMarker":
 			locks.created(s.table)
-			return
-		case "createJudgeLog":
-			locks.created(s.table)
-			locks.constraint(s.table, judgeLogSlot(s), true)
-			return
-		case "createJudgeRows":
-			locks.created(s.table)
-			for (const side of s.sides) {
-				locks.add([target("arrayType", named(side.type))])
-				locks.composites(side.type, new Set())
-			}
 			return
 		case "swapCaptures":
 			for (const c of locks.swapped(s)) {

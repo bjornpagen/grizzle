@@ -107,12 +107,12 @@ export interface PlannedDelta {
 
 /**
  * What the graph decides the rule judge's and its captures' tests by (physical/ddl/rules.ts addRules): its delta arrays
- * (PlannedDelta), and the variables a capture reads its slot and its transaction's head into, whose tests its firing's
- * place among the transaction's decides (PlannedHolds `firing`).
+ * (PlannedDelta), and the variable a capture reads its transaction's armed nonce into, whose test its firing's place
+ * among the transaction's decides (PlannedHolds `firing`).
  */
 export interface PlannedJudge {
 	readonly deltas: ReadonlyArray<PlannedDelta>
-	readonly capture: { readonly slot: string; readonly head: string }
+	readonly capture: { readonly armed: string }
 	/**
 	 * The judge's parts' functions, by their printed names (physical/ddl/rules.ts, identity.ruleJudgePart): a part reads
 	 * its deltas as its tables' nettings deliver them, netted, so a delta of it holds rows only where the call's writes
@@ -135,9 +135,9 @@ export interface PlannedJudge {
 /**
  * A test of the judge's deltas as a call decides it: that a delta of `table` on `side` holds a row (deltas.ts
  * holdsRows, `cardinality(<array>) > 0`), which it may only where the call's writes reach the table; that a rule
- * capture's firing is at least the `atLeast`th of its transaction's, from 1 (physical/ddl/rules.ts, the capture's log
- * chaining): its first firing inserts the transaction's slot, its second finds the slot of no head and makes one,
- * every later one finds the head, so a call's walk takes a branch some firing among the call's reaches; that a
+ * capture's firing is at least the `atLeast`th of its transaction's, from 1 (physical/ddl/rules.ts, the capture's arm):
+ * its first firing finds no armed nonce and arms the judge, every later one finds the nonce, so a call's walk takes a
+ * branch some firing among the call's reaches; that a
  * netted delta of `table` on `side` holds a row (`standing`), a part's, which only an insert or an update of the
  * table leaves on the added side and only a delete or an update on the removed one, a removal's rows netting the
  * added side's away; that the call wrote `table` at all (`written`), a part's test of the table's tag among the
@@ -223,7 +223,7 @@ export interface PlannedRelation extends RelationLocks {
 /**
  * The installation's planned queries as data (see the header): every reach its functions, triggers, relations and
  * domains reach, once, by its key (PlannedReachKey); each function by its printed name, each relation a statement may
- * read or write by its printed name, the rule judge's log among them, and each domain by its printed name with the key of what its checks reach.
+ * read or write by its printed name, the rule judge's marker among them, and each domain by its printed name with the key of what its checks reach.
  */
 export interface PlannedGraph {
 	readonly reaches: Readonly<Record<string, PlannedReach>>
@@ -537,9 +537,8 @@ interface DeltasBranching {
 }
 
 /**
- * The firing a capture's test of its slot or its transaction's head decides (PlannedHolds `firing`), `num_nonnulls(x)
- * > 0` of the head, which only a third or later firing finds, and `num_nonnulls(x) = 0` of the slot, which only the
- * second finds, the first having inserted it and every later one finding it; none for any other test.
+ * The firing a capture's test of its transaction's armed nonce decides (PlannedHolds `firing`): `num_nonnulls(x) = 0`
+ * of the nonce, which only the first finds, every later one finding the nonce the first set; none for any other test.
  */
 const firingOf = (
 	condition: Extract<Expr, { readonly kind: "binary" }>,
@@ -550,6 +549,7 @@ const firingOf = (
 		tested.kind !== "call" ||
 		tested.fn.kind !== "builtin" ||
 		tested.fn.name !== "num_nonnulls" ||
+		condition.op !== "=" ||
 		condition.right.kind !== "literal" ||
 		condition.right.value.kind !== "int" ||
 		condition.right.value.value !== 0n
@@ -557,20 +557,15 @@ const firingOf = (
 		return undefined
 	}
 	const [x] = tested.args
-	const name = x?.kind === "plVar" ? x.name : undefined
-	if (name === capture.head && condition.op === ">") {
-		return { kind: "firing", atLeast: 3 }
-	}
-	if (name === capture.slot && condition.op === "=") {
-		return {
-			kind: "and",
-			of: [
-				{ kind: "firing", atLeast: 2 },
-				{ kind: "not", of: { kind: "firing", atLeast: 3 } }
-			]
-		}
-	}
-	return undefined
+	return x?.kind === "plVar" && x.name === capture.armed
+		? {
+				kind: "and",
+				of: [
+					{ kind: "firing", atLeast: 1 },
+					{ kind: "not", of: { kind: "firing", atLeast: 2 } }
+				]
+			}
+		: undefined
 }
 
 /** The key a delta array's type is known by (PlannedDelta `type`): its element type's schema and name; none for a type
@@ -584,8 +579,8 @@ export const deltaTypeKey = (type: TypeRef): string | undefined =>
  * tests; none for any other condition.
  */
 /**
- * Which of the judge's functions a body is, as its tests are decided (`holdsOf`): a rule capture's, whose tests of its
- * slot and head its firing decides; a part's, which reads its deltas netted and tests a table's tag among the
+ * Which of the judge's functions a body is, as its tests are decided (`holdsOf`): a rule capture's, whose test of its
+ * armed nonce its firing decides; a part's, which reads its deltas netted and tests a table's tag among the
  * transaction's in the variable `tags`, each tag the table of `tagged`; any other's, the judge's among them, whose loops
  * over the walked tags dispatch by `variable` (`dispatchedAt`), each tag walked where `walked` holds of it: a side of
  * its table holds rows, so its capture logged one.
@@ -1024,7 +1019,7 @@ interface TableShape {
 	readonly references: Array<ForeignKey>
 }
 
-/** A trigger the installation or a stand-up creates, before its function's body is walked for its events. */
+/** A trigger the installation creates, before its function's body is walked for its events. */
 interface TriggerShape {
 	/**
 	 * Which of grizzle's triggers it is: a rule capture (sql/ast.ts CreateTransitionTrigger) or an immutability guard
@@ -1161,8 +1156,7 @@ class Indexed {
 			case "createStoredTable":
 				this.shape(s.name)
 				return
-			case "createJudgeLog":
-			case "createJudgeRows":
+			case "createJudgeMarker":
 				this.shape(s.table)
 				return
 			case "createDomain":
@@ -1234,7 +1228,7 @@ class Indexed {
 			case "stubConstant":
 			case "createPublication":
 			case "dropPublication":
-			case "createLiveSecret":
+			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
 			case "createRole":
@@ -1385,7 +1379,7 @@ export const plannedGraph = (
 		{ readonly kind: "definer" | "invoker"; readonly walked: Walked }
 	>()
 	const outlines = new Map<string, Outline>()
-	/** The functions a rule capture runs, whose tests of its slot and head its firing decides (PlannedJudge `capture`). */
+	/** The functions a rule capture runs, whose test of its armed nonce its firing decides (PlannedJudge `capture`). */
 	const captured = new Set(
 		indexed.triggers.flatMap((t) => (t.kind === "capture" ? [printObjectName(t.function)] : []))
 	)

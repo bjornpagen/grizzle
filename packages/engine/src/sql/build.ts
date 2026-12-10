@@ -1421,7 +1421,7 @@ export const provedSelect = (
 
 /**
  * SELECT <fn>(): the call of the function `fn` of no argument as a statement of its own, its one row its result, as a
- * session calls a judged table's stand-up (physical/ddl/rules.ts addStandUps).
+ * data step's bracket calls a level's re-check (physical/ddl/immutable.ts dataStepBracket).
  */
 export const calledAlone = (fn: ObjectName): Select =>
 	provedSelect(

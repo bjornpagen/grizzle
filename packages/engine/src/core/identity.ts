@@ -1170,6 +1170,22 @@ export const liveSlotOf = (stem: Identifier<"liveSource">, database: string): st
 /** What the slot of the live source `stem` begins with in every database (liveSlotOf): the stem and `_`. */
 export const liveSlotLead = (stem: Identifier<"liveSource">): string => `${stem}${digestSeparator}`
 
+/**
+ * The rule judge's tag of the judged relation `relation` (physical/ddl/rules.ts JudgeSettings): its digest
+ * (`digestOf`), by its conversion as its captures are named, read as the number its base32 characters spell, below
+ * 2^50. So a relation's tag is its own: the same whatever other relations the judge holds, and a capture, a netting and
+ * a part of it print as they did where a migration adds or drops another judged relation. Two judged relations of one
+ * tag are refused where the judge is drafted, at the odds of the hashed names' collision arithmetic (`digestChars`).
+ */
+export const judgeTagOf = (relation: string): number => {
+	const digest = digestOf(`judgeTag(${encodePart(conversionOf(relation))})`)
+	let tag = 0
+	for (let at = 0; at < digest.length; at++) {
+		tag = tag * base32Alphabet.length + base32Alphabet.indexOf(digest.charAt(at))
+	}
+	return tag
+}
+
 /** What a hashed object's COMMENT holds: its identity spelled out. */
 export const displayOf = (identity: Identity<IdentityKind>): string => identity.display
 
@@ -2794,11 +2810,11 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * A delta of `relation`'s writes on one side of the rules that read it (physical/ddl/deltas.ts Delta): its row type,
-	 * its column of the judge's log and the variable that holds its rows, by its installation, the identity of its root
-	 * schema, by its relation's conversion, its table's name, and by its declaration's canonical text, its attributes and
-	 * their types, so a migration that changes it names another, whose log's column no capture of the old declaration
-	 * writes, and an alike spelling of the relation, which changes none of them, the same.
+	 * A delta of `relation`'s writes on one side of the rules that read it (physical/ddl/deltas.ts Delta): its row type
+	 * and the variable that holds its rows, by its installation, the identity of its root schema, by its relation's
+	 * conversion, its table's name, and by its declaration's canonical text, its attributes and their types, so a
+	 * migration that changes it names another, whose rows no capture of the old declaration writes, and an alike spelling
+	 * of the relation, which changes none of them, the same.
 	 */
 	ruleDelta: (
 		installation: Identity<"schema">,
@@ -2833,64 +2849,42 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * The rule judge's log of an installation, the identity of its root schema (physical/ddl/rules.ts addRules): the
-	 * UNLOGGED table of one row of each capture, which names its rows in its table's rows (`ruleRows`), and of each
-	 * transaction's head from its second capture on (sql/ast.ts CreateJudgeLog), named by its own columns (sql/ast.ts
-	 * judgeLogColumns) and every delta's identity in its order, so a migration that changes a delta, and with it the tags
-	 * the log's rows hold, or the log's own columns names another log, which no capture of the old declaration writes:
-	 * the migration drops the log it replaces and creates this one, never reading one's columns as the other's.
+	 * The rule judge's marker of an installation (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeMarker): the
+	 * UNLOGGED table a transaction's first capture inserts one row of and deletes again, whose deferred trigger runs the
+	 * judge. Its shape is fixed, one nonce, so one name serves every installation of the root.
 	 */
-	ruleLog: (
-		installation: Identity<"schema">,
-		columns: ReadonlyArray<string>,
-		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
-	): Identity<"ruleLog"> =>
+	judgeMarker: (): Identity<"judgeMarker"> =>
 		mint(
-			"ruleLog",
-			[installation, columns, ...deltas],
-			["judge", "log"],
-			`the rule judge's log of ${installation.display}`,
-			hashed
+			"judgeMarker",
+			[],
+			["judge", "marker"],
+			"the rule judge's marker",
+			readable("__judge_marker")
 		),
 	/**
-	 * A judged table's rows of the rule judge (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeRows): the UNLOGGED
-	 * table of its captures' arrays of the rows each statement wrote and its netting's netted arrays, one column for each
-	 * of its sides, named by its relation and its sides' deltas' identities in its columns' order, so a migration that
-	 * changes a side names other rows, which no capture of the old declaration writes.
+	 * The rule judge's secret (sql/ast.ts CreateSecret): the table of its one draw, which only the installation's owner
+	 * reads, from which the names of the judge's settings derive (`judgePrefix`).
 	 */
-	ruleRows: (
-		relation: string,
-		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
-	): Identity<"ruleRows"> =>
+	judgeSecret: (): Identity<"judgeSecret"> =>
 		mint(
-			"ruleRows",
-			deltas,
-			["judge", "rows", ...nameSegments(relation)],
-			`the rule judge's rows of ${relation}`,
-			hashed
+			"judgeSecret",
+			[],
+			["judge", "secret"],
+			"the rule judge's secret",
+			readable("__judge_secret")
 		),
 	/**
-	 * The clearing of a judged table's rows (`ruleRows`, physical/ddl/rules.ts addRules): the function the rule judge
-	 * calls, once phase B is done, for each table it walked, deleting the rows of it at the tuple ids it is given. Named
-	 * as the rows are.
+	 * The rule judge's prefix (physical/ddl/rules.ts judgePrefix): the STABLE function, revoked from PUBLIC, that
+	 * returns the prefix of the names of the judge's transaction-local settings, read off its secret.
 	 */
-	ruleRowsCleared: (
-		relation: string,
-		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
-	): Identity<"ruleRowsCleared"> =>
+	judgePrefix: (): Identity<"judgePrefix"> =>
 		mint(
-			"ruleRowsCleared",
-			deltas,
-			["judge", "clear", ...nameSegments(relation)],
-			`the clearing of the rule judge's rows of ${relation}`,
-			hashed
+			"judgePrefix",
+			[],
+			["judge", "prefix"],
+			"the rule judge's prefix",
+			readable("__judge_prefix")
 		),
-	/**
-	 * The rule judge's log's slot (`ruleLog`): its partial UNIQUE index over the transaction's 64-bit id, of the one row
-	 * of each transaction that holds it, through which ON CONFLICT reads that row and no other transaction's.
-	 */
-	ruleLogSlot: (log: Identity<"ruleLog">): Identity<"ruleLogSlot"> =>
-		mint("ruleLogSlot", [log], ["judge", "slot"], `the slot of ${log.display}`, hashed),
 	/** The name a migration sets a held object aside under. */
 	aside: (of: string): Identity<"aside"> =>
 		mint("aside", [of], [asideSegment, ...nameSegments(of)], `${of} set aside`, hashed),

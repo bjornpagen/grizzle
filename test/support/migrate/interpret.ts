@@ -5,15 +5,12 @@ import { type Action, actionOf } from "#compiler/deploy/diff/plan.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
 	type ColumnDef,
-	type CreateJudgeLog,
-	type CreateJudgeRows,
 	type Expr,
 	type FrameBound,
 	type FromItem,
 	type FromSource,
 	type FunctionCall,
 	type Insert,
-	judgeLogColumns,
 	levelConditions,
 	type ObjectName,
 	type OperandSelect,
@@ -26,6 +23,7 @@ import {
 	type SetOperand,
 	sourceQualifier,
 	type SqlStatement,
+	judgeMarkerColumn,
 	type TableConstraint,
 	tableConstraints,
 	type Update,
@@ -40,7 +38,6 @@ import {
 	transformQuery,
 	transformSelect
 } from "#compiler/sql/transform.ts"
-import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { textOfHex } from "#test/support/closed/bit-text.ts"
 import { fillPlaceholder, type Placeholder } from "#test/support/migrate/review.ts"
 import { tableOfSource, transformOperand, testTypeSchema } from "#test/support/sql.ts"
@@ -154,42 +151,6 @@ interface Column {
 interface Table {
 	readonly columns: ReadonlyArray<Column>
 	readonly rows: ReadonlyArray<ReadonlyMap<string, Cell>>
-}
-
-/**
- * The columns of the rule judge's log (sql/ast.ts CreateJudgeLog): a slot's transaction and whether its row moved out, a
- * head's newest row, a capture's row's link, its table's tag, its lock ids and its rows' tuple id; or of a judged
- * table's rows (CreateJudgeRows): each side's array, of its delta's row type.
- */
-const judgeLogColumnsOf = (s: CreateJudgeLog | CreateJudgeRows): ReadonlyArray<Column> => {
-	const column = (name: string, type: TypeRef): Column => ({
-		name,
-		type,
-		generation: { kind: "none" }
-	})
-	return s.kind === "createJudgeLog"
-		? [
-				column(judgeLogColumns.xact, types.xid8),
-				column(judgeLogColumns.moved, types.boolean),
-				column(judgeLogColumns.last, types.tid),
-				column(judgeLogColumns.prev, types.tid),
-				column(judgeLogColumns.of, s.tag),
-				column(judgeLogColumns.locks, {
-					kind: "builtin",
-					name: "bigint",
-					array: true
-				}),
-				column(judgeLogColumns.at, types.tid)
-			]
-		: Arr.map(s.sides, (side) =>
-				column(side.column, {
-					kind: "named",
-					schema: installedTypes(side.type.schema),
-					name: side.type.name,
-					typmod: [],
-					array: true
-				})
-			)
 }
 
 /** The tables of the schema by name. */
@@ -3730,7 +3691,7 @@ class Model {
 					this.#trigger(s.table, s.name, s.function, [], [])
 				}
 				return
-			case "createLiveSecret":
+			case "createSecret":
 				if (this.#ours(s.table)) {
 					this.#claimRelation(s.table.name, `the table ${printObjectName(s.table)}`)
 					this.#tables.set(s.table.name, {
@@ -3830,13 +3791,15 @@ class Model {
 				})
 				return
 			}
-			case "createJudgeLog":
-			case "createJudgeRows":
+			case "createJudgeMarker":
 				if (!this.#ours(s.table)) {
 					return
 				}
-				this.#claimRelation(s.table.name, `the judge's log ${printObjectName(s.table)}`)
-				this.#tables.set(s.table.name, { columns: [...judgeLogColumnsOf(s)], rows: [] })
+				this.#claimRelation(s.table.name, `the judge's marker ${printObjectName(s.table)}`)
+				this.#tables.set(s.table.name, {
+					columns: [{ name: judgeMarkerColumn, type: types.uuid, generation: { kind: "none" } }],
+					rows: []
+				})
 				return
 			case "createStoredTable":
 				if (!this.#ours(s.name)) {

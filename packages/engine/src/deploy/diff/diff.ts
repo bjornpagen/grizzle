@@ -373,10 +373,9 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	lawColumn: 12,
 	column: 13,
 	table: 14,
-	liveSecret: 14,
+	secret: 14,
 	founding: 14,
-	ruleLog: 14,
-	ruleRows: 14,
+	judgeMarker: 14,
 	domain: 15,
 	rowType: 15,
 	constant: 16,
@@ -2358,8 +2357,7 @@ class Differ {
 					])
 				}
 				return
-			case "ruleLog":
-			case "ruleRows":
+			case "judgeMarker":
 				if (before === "anew" || !sameRecord(before, o)) {
 					this.tablesCreated.set(nameKey(v.create.table), "validate")
 				}
@@ -2465,7 +2463,7 @@ class Differ {
 			case "lawTrigger":
 				this.trigger(o, v.create, before)
 				return
-			case "liveSecret":
+			case "secret":
 				if (before === "anew") {
 					this.sql("structure", o.ddl)
 				}
@@ -4062,8 +4060,7 @@ class Differ {
 				)
 				return
 			case "founding":
-			case "ruleLog":
-			case "ruleRows":
+			case "judgeMarker":
 				drop(
 					v.kind,
 					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
@@ -4157,7 +4154,7 @@ class Differ {
 			case "decoder":
 				dropRole(v.kind, v.create.name, v.create.attributes)
 				return
-			case "liveSecret":
+			case "secret":
 				drop(
 					v.kind,
 					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
@@ -5251,8 +5248,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "table":
 		case "ledger":
 		case "founding":
-		case "ruleLog":
-		case "ruleRows":
+		case "judgeMarker":
 			return [{ kind: "TABLE", name: v.create.table }]
 		case "head":
 		case "sessions":
@@ -5298,7 +5294,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "rowSecurity":
 		case "replicaIdentity":
 		case "heapFill":
-		case "liveSecret":
+		case "secret":
 		case "publication":
 		case "decoder":
 		case "lawColumn":

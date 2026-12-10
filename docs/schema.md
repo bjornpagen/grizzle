@@ -67,10 +67,9 @@ schema.
   A migration's data steps on such a table run with the guard dropped and create it again in the same transaction:
   a draft's and the data step you write at its place, over every table the previous version guards and this one keeps,
   and a custom migration's (`generate --custom`) transactional file, over every guard the database holds as it runs. A
-  `-- grizzle: no-transaction` file has no transaction to do that in, so it cannot write a guarded table. Every data
-  step also stands up the rule judge's session tables first ([Rules over queries](#rules-over-queries)): a draft's by
-  the previous version's stand-ups, a custom migration's file, a no-transaction one's too, by every stand-up the
-  database holds as it runs, so a step's write of a table a rule over a query reads is judged at its COMMIT; and a step
+  `-- grizzle: no-transaction` file has no transaction to do that in, so it cannot write a guarded table. A step's
+  write of a table a rule over a query reads is judged at its COMMIT, as every write is
+  ([Rules over queries](#rules-over-queries)); and a step
   that lifts the guards re-checks every rule and stored relation over an immutable relation before it commits
   ([Migrations](operations.md#migrations)).
   An open relation is `mutable(Post)` inside a unit whose heading its key leads with ([Units](#units)): its writers hold
@@ -954,7 +953,7 @@ definition too.
   lead, refusing only where the row still stands as it was written; and each row it deleted of its target, or updated
   at a column the side reads, its selection's among them, probes the source at the lost row's fields, through the
   source's index over its referencing columns, and the target again there. It installs no foreign key, UNIQUE or law
-  column, and the transaction no entry in the judge's log; each probe is one advised read of one index at the written
+  column, and the transaction no row of the judge's settings; each probe is one advised read of one index at the written
   row's keys, so a delete of a row twenty containments reference reads one descent of each referencing index and the
   row each held, an insert of one source row one descent of its target's, and a write that deletes or re-keys no target
   row runs no probe of its sources. A broken one is refused with 23503 naming the containment. A containment
@@ -1026,38 +1025,37 @@ definition too.
   its probe of the pause a later write adds judges it.
 - **What PostgreSQL gets.** A rule that reads only tables is a constraint, as above. A rule that reads a query is
   judged once per transaction, over the rows it wrote: a unit-local rule over the units of those rows, any other over
-  the rows themselves. On each table the query reads, an AFTER statement trigger for
-  each write that can break it copies the statement's rows into a temporary table of the session, `ON COMMIT PRESERVE
-  ROWS`, which the judge empties once it has read it, so no COMMIT truncates one. A session makes those tables once,
-  before its first write of the table, by the table's stand-up, a SECURITY DEFINER function every role that writes the
-  table may run ([Writes](reads-and-writes.md#writes): a served write's session calls it itself, for each table it writes that a rule of
-  any level of the installation reads, a level above its login's among them; a direct writer calls it, as in
-  [Direct SQL access](access.md#direct-sql-access)), so no write's transaction makes a relation, and the plans it makes outlive
-  it (PostgreSQL truncates every `ON COMMIT
-  DELETE ROWS` table of a session at each COMMIT that touched a temporary table, a lock and invalidations each): for a containment,
-  a write that adds rows to its source or takes rows from its target, and so also a delete from a table its source
-  negates and an insert into one its target negates. The rows a transaction adds are kept as its net write: a delete,
-  or an update of a column a rule reads, of a row it added cancels the row there, so the judge reads each added row as
-  the transaction leaves it and never reads it again from its table. The copy arms a deferred constraint trigger,
-  `DEFERRABLE INITIALLY DEFERRED`, whose function, the judge, runs at COMMIT: each rule's violation query, compiled by
-  grizzle's own query compiler, read once over every row the transaction wrote, a chain of index lookups from the set of
-  bindings those rows give it, each binding read once however many rows give it, or, for a unit-local rule, over the
-  set of the units those rows hold. It raises 23503 for a containment, 23505 for a key and 23514 for a check, naming the rule. A
-  transaction runs only the rules over the relations it wrote: the judge reads once which of its temporary tables the
-  session holds, a part of the judge reads once which of its own hold a row, and a rule runs where a table its
-  violation query reads holds one, over tables that hold none its region being empty. The rules stand in parts, a
-  function each, the classes of the rules that read a temporary table in common, and the judge runs a part only where
-  the session holds one of its tables, so a session compiles, plans and runs only the parts of the relations it writes:
-  a learner's answers never run or plan the rules of a content package. Each rule's
-  statement over a side is a function of its own, which its part calls where a table it reads holds a row, so a
-  session compiles the statements its writes run alone: a learner's save compiles its five, never the other seventy of
-  the learner's part. A stored relation's upkeep stands so too: a unit form's statements in one function, a delta form's
-  removal of the facts a write withdraws and its insert of those it gains in one each, the removal first, each called
-  where a table its own statements read holds a row, so a write that only adds rows never plans or runs the removal,
-  nor locks the stored table it seeks. After `SET
-  CONSTRAINTS ALL IMMEDIATE` the judge runs at the end of each statement. The functions are SECURITY DEFINER on a
-  pinned `search_path`, no role may run them but a table's stand-up, which each role that writes the table may, and a
-  temporary table another role made under the judge's names is refused.
+  the rows themselves. On each table the query reads, an AFTER statement trigger for each write that can break it
+  appends the statement's rows to a transaction-local setting of the table's: for a containment, a write that adds rows
+  to its source or takes rows from its target, and so also a delete from a table its source negates and an insert into
+  one its target negates. A setting writes no row, no catalog entry and no WAL, no two transactions meet on one, and
+  each ends with its transaction, a savepoint's with its rollback, so a capture costs the text of its own rows and
+  nothing else. The settings are named under a prefix drawn from the installation's secret, which only the judge's
+  definer reads: PostgreSQL lists no such setting in `pg_settings`, and no role but the definer may compute the
+  names, so no writer reads, sets or forges one. The rows a transaction adds are kept as its net write: a delete, or an
+  update of a column a rule reads, of a row it added cancels the row there, so the judge reads each added row as the
+  transaction leaves it and never reads it again from its table. The transaction's first such write arms the judge: it
+  inserts one row of the installation's marker table and deletes it again at once, so the marker never holds a row
+  past that statement, and its INSERT queues a deferred constraint trigger, `DEFERRABLE INITIALLY DEFERRED`, whose
+  function, the judge, runs at COMMIT: each rule's violation query, compiled by grizzle's own query compiler, read once
+  over every row the transaction wrote, a chain of index lookups from the set of bindings those rows give it, each
+  binding read once however many rows give it, or, for a unit-local rule, over the set of the units those rows hold.
+  It raises 23503 for a containment, 23505 for a key and 23514 for a check, naming the rule. A transaction that resets
+  its settings between a write and its COMMIT (`RESET ALL`, `DISCARD`) is refused at COMMIT, 55000, never judged over
+  less than it wrote. A transaction runs only the rules over the relations it wrote: the judge reads which tables the
+  transaction's writes reached, and a rule runs where a table its violation query reads holds a row, over tables that
+  hold none its region being empty. The rules stand in parts, a function each, the classes of the rules that read a
+  table's rows in common, and the judge runs a part only where the transaction wrote one of its tables, so a session
+  compiles, plans and runs only the parts of the relations it writes: a learner's answers never run or plan the rules
+  of a content package. Each rule's statement over a side is a function of its own, which its part calls where a table
+  it reads holds a row, so a session compiles the statements its writes run alone: a learner's save compiles its five,
+  never the other seventy of the learner's part. A stored relation's upkeep stands so too: a unit form's statements in
+  one function, a delta form's removal of the facts a write withdraws and its insert of those it gains in one each, the
+  removal first, each called where a table its own statements read holds a row, so a write that only adds rows never
+  plans or runs the removal, nor locks the stored table it seeks. After `SET CONSTRAINTS ALL IMMEDIATE` the judge runs
+  at the end of each statement. The functions are SECURITY DEFINER on a pinned `search_path`, and no role may run them.
+  A function that writes or reads the text of a row holding a float, a date, an interval or money also pins the
+  settings that text reads, so it names one value whatever the writing session set.
 - **Plans.** Each lookup of a judged statement's chain, a probe's after the rows the transaction wrote and a
   unit-local rule's within its unit, is a read of one table at the columns the steps before it bound, so no estimate
   turns a join the judge reads into a product it filters after.

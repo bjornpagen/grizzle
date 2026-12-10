@@ -409,8 +409,8 @@ export const baseTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => {
 
 /**
  * The type a value of `t` is held by between the statements of one transaction: a write's carrier column, its array's
- * element type (write/carriers), and an attribute of a rule judge's delta's row type, an array of which the judge's log
- * holds (physical/ddl/deltas.ts). It is the value's base type (baseTypeRef), but a set's: baseTypeRef reads a set as its
+ * element type (write/carriers), and an attribute of a rule judge's delta's row type, an array of which a judge's setting
+ * holds as its text (physical/ddl/deltas.ts). It is the value's base type (baseTypeRef), but a set's: baseTypeRef reads a set as its
  * roster's bits domain, and these hold it by the domain's own base, bit(n) of the roster's width, which a value of
  * another length entering it refuses (22026). So neither names an installation's domain: a cast into a domain judges its
  * CHECK again at every reader, and PostgreSQL refuses ALTER DOMAIN ... ADD CONSTRAINT over a domain an attribute of a

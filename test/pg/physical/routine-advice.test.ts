@@ -45,8 +45,8 @@ export const aRoutineIsPlannedUnderItsOwnAdviceInEveryCall = property.explore(ro
 	kills: [
 		{
 			file: "packages/engine/src/sql/print.ts",
-			original: `SET search_path = \${printedSearchPath}\${adviceClause(fn.advice)}\`\n`,
-			replacement: `SET search_path = \${printedSearchPath}\`\n`,
+			original: `\${fn.language === "plpgsql" ? settingsClause(fn.runsUnder) : ""}\${adviceClause(fn.advice)}\`\n`,
+			replacement: `\${fn.language === "plpgsql" ? settingsClause(fn.runsUnder) : ""}\`\n`,
 			why: "An installed routine carries no advice of its own, so every plan and replan of its statements is made under its caller's, a Db transaction's advice naming other relations, or none at all, the planner's costs alone; the property fails, the routine seeing its caller's advice."
 		}
 	]

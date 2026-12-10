@@ -820,9 +820,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
 				return ofTable(s.table, s.name)
-			case "createJudgeLog":
-				return ofTable(s.table, s.slot)
-			case "createJudgeRows":
+			case "createJudgeMarker":
 				return []
 			case "createDomain":
 				return installed(s.name)
@@ -846,7 +844,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			case "createImmutableGuardTrigger":
 			case "createPublication":
 			case "dropPublication":
-			case "createLiveSecret":
+			case "createSecret":
 			case "dropTrigger":
 			case "createDeclaredFunction":
 			case "handOverFunction":

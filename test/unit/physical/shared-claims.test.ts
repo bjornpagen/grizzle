@@ -1,7 +1,7 @@
 /**
  * A judge's part claims the deltas of every table two parts or more read in one statement, however many such tables it
- * reads (physical/ddl/rules.ts claimsOf): each delta the first netted row's at its table's tag, or the empty array where
- * the transaction logged none, read by one statement of scalar sub-queries. PL/pgSQL plans each statement and each
+ * reads (physical/ddl/rules.ts claimsOf): each delta its table's netted setting, or the empty array where the
+ * transaction wrote none, read by one statement. PL/pgSQL plans each statement and each
  * expression of a function at its first run in a session, so a part that stated three per table, the tuple id's
  * assignment, its test and the fetch, planned three per table at a session's first COMMIT: qti-pie's publish planned 258
  * assignments, 258 tests and 327 fetches over 159 parts, about 60 ms of its first call's planning.
@@ -19,6 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect } from "effect"
 import type { FromItem, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -31,14 +32,14 @@ import {
 	shapeGen
 } from "#test/unit/physical/netting-image.fixtures.ts"
 
-/** The PL/pgSQL variables `s` reads. */
-const variablesOf = (s: PlStatement): ReadonlyArray<string> => {
+/** The text literals `s` holds, at any depth. */
+const textsOf = (s: PlStatement): ReadonlyArray<string> => {
 	const read: Array<string> = []
 	new Transform({
 		...identityHooks,
 		expr: (e) => {
-			if (e.kind === "plVar") {
-				read.push(e.name)
+			if (e.kind === "literal" && e.value.kind === "text") {
+				read.push(e.value.value)
 			}
 			return e
 		}
@@ -46,9 +47,15 @@ const variablesOf = (s: PlStatement): ReadonlyArray<string> => {
 	return read
 }
 
-/** Whether `s` reads the netted rows, their tuple ids the judge passes each part or one of them (rules.ts judgeNames). */
+/** Whether `s` reads a netted setting, a `_n<tag>_<side>` its table's netting sets (rules.ts judgeSuffixes). */
 const readsNetted = (s: PlStatement): boolean =>
-	Arr.some(variablesOf(s), (name) => name === "__netted_tids" || name === "__netted")
+	Arr.some(textsOf(s), (text) => nettedSuffix.test(text))
+
+/** A netted setting's suffix (physical/ddl/rules.ts judgeSuffixes `side`). */
+const nettedSuffix = regex("^_n\\d+_[ar]$")
+
+/** A captured side's setting's suffix (physical/ddl/rules.ts judgeSuffixes `side`), which only a netting reads. */
+const capturedSuffix = regex("^_d\\d+_[ar]$")
 
 /** The statements of `body` that run on their own, an IF's branches' and its ELSE's in place of the IF. */
 const leaves = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
@@ -116,12 +123,12 @@ export const aJudgesPartClaimsTheDeltasOfEveryTableItSharesInOneStatement = prop
 )
 
 /**
- * Every statement of a part that reads the walked rows is a call of a netting: a part claims the deltas of a table it
- * alone reads through that table's netting, which returns them, never from the walked rows itself, so the statements
- * that read them, and their advice, stand in the netting's function, never the part's, whose every plan parses its
- * function's whole advice.
+ * No statement of a part reads a captured side's setting: a part claims the deltas of a table it alone reads through
+ * that table's netting, which returns them, never from its captures' settings itself, so the statements that read and
+ * net them, and their advice, stand in the netting's function, never the part's, whose every plan parses its function's
+ * whole advice; and each netting that returns its row is called by one statement of its one reader.
  */
-export const aPartReadsTheWalkedRowsOnlyThroughItsNettings = property.exhaust(finite(shapeGen), {
+export const aPartReadsTheCapturedRowsOnlyThroughItsNettings = property.exhaust(finite(shapeGen), {
 	needs: {},
 	situations: [
 		"two readers",
@@ -137,28 +144,25 @@ export const aPartReadsTheWalkedRowsOnlyThroughItsNettings = property.exhaust(fi
 			const nettings = new Set(nettingsOf(installation))
 			const parts = judgePartsOf(installation)
 			assert.ok(parts.length > 0, "the judge's parts")
-			const walking = Arr.flatMap(parts, (p) =>
-				Arr.filter(leaves(p.created.body.body), (s) =>
-					Arr.some(variablesOf(s), (name) => name === "__tids" || name === "__tags")
-				)
-			)
+			const statements = Arr.flatMap(parts, (p) => leaves(p.created.body.body))
 			assert.deepEqual(
-				Arr.filter(walking, (s) => {
-					const called = calledIn(s)
-					return called === undefined || !nettings.has(called)
-				}),
+				Arr.filter(statements, (s) => Arr.some(textsOf(s), (text) => capturedSuffix.test(text))),
 				[],
-				"no statement of a part reads the walked rows but a netting's call"
+				"no statement of a part reads a captured side's setting"
 			)
+			const calling = Arr.filter(statements, (s) => {
+				const called = calledIn(s)
+				return called !== undefined && nettings.has(called)
+			})
 			assert.equal(
-				walking.length,
+				calling.length,
 				returnedRowsOf(installation).length,
 				"each netting that returns its row is called by one statement of its one reader"
 			)
 		}),
 	oracle: {
 		kind: "specification",
-		name: "the statements of a part that read the walked rows: a netting's call each, one a netting that returns its row"
+		name: "the statements of a part: none reads a captured side's setting, and one calls each netting that returns its row"
 	},
 	box: "T, mutable, its removed side read by two or three readers' containments, its added side by checks of those or by no rule",
 	kept: [],
@@ -169,7 +173,7 @@ export const aPartReadsTheWalkedRowsOnlyThroughItsNettings = property.exhaust(fi
 				'\t\t\t\tnetting.delivery.kind === "returned" ? [returnedClaim(t, deltas, netting.fn)] : []\n',
 			replacement:
 				'\t\t\t\tnetting.delivery.kind === "returned" ? [...claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))] : []\n',
-			why: "A part that alone reads T claims and nets its deltas from the walked rows itself, its statements reading them in its own function: the property fails."
+			why: "A part that alone reads T claims and nets its deltas from its captures' settings itself, its statements reading them in its own function: the property fails."
 		}
 	]
 })

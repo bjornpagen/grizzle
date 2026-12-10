@@ -56,6 +56,13 @@ export type InstalledFunction =
 	| { readonly kind: "claims" }
 	| { readonly kind: "immutableGuard" }
 	| { readonly kind: "rule" }
+	| {
+			/**
+			 * The rule judge's prefix (physical/ddl/rules.ts addJudgePrefix): STABLE, so no plan folds the prefix it
+			 * returns, and executable by no one but its owner.
+			 */
+			readonly kind: "judgePrefix"
+	  }
 	| { readonly kind: "stamp" }
 	| { readonly kind: "names" }
 	| { readonly kind: "live"; readonly domains: ReadonlyArray<string> }
@@ -122,11 +129,11 @@ export interface ExpectedTrigger {
  * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
  * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
  * live source publishes, its folders' the one every login reads, or its head, which every login reads and nothing
- * publishes (LedgerPart); another of grizzle's bookkeeping tables
- * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function alone;
- * a sealed unit's founding table (physical/ddl/seal.ts),
- * written by its root's founding stamp and read by its members' seal guards; the rule judge's log's
- * (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or the live
+ * publishes (LedgerPart); another of grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables), the
+ * rule judge's secret among them (physical/ddl/rules.ts); a head's (physical/ddl/stamps.ts), written by its stamp
+ * function alone; a sealed unit's founding table (physical/ddl/seal.ts), written by its root's founding stamp and read
+ * by its members' seal guards; the rule judge's marker (physical/ddl/rules.ts addRules), written by its captures as
+ * their definer; or the live
  * source's secret (physical/ddl/live.ts), which the decoder login alone reads.
  */
 /**
@@ -147,7 +154,7 @@ export type InstalledTable =
 	| { readonly kind: "bookkeeping" }
 	| { readonly kind: "head" }
 	| { readonly kind: "founding" }
-	| { readonly kind: "judgeLog" }
+	| { readonly kind: "judgeMarker" }
 	| { readonly kind: "liveSecret" }
 
 export interface ErasureExpectation {
@@ -602,7 +609,7 @@ const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 		case "ledger":
 		case "bookkeeping":
 		case "founding":
-		case "judgeLog":
+		case "judgeMarker":
 		case "liveSecret":
 			return { table: allowed.none, column: allowed.none }
 	}
@@ -648,7 +655,7 @@ const sourcePublished = (table: InstalledTable): boolean => {
 		case "bookkeeping":
 		case "head":
 		case "founding":
-		case "judgeLog":
+		case "judgeMarker":
 		case "liveSecret":
 			return false
 	}
@@ -802,7 +809,8 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
  * and executable by one role; every other is VOLATILE, and is the refusal function, a retirable
  * unit's hold or retirement, the borrow function or a head's stamp function (EXECUTE to world roles alone), the
  * snapshot guard and the session seal (EXECUTE to every login and no role), the claims entry and reader (EXECUTE to every
- * login and world role), or a law function (EXECUTE to no one). A function the installation does not include is
+ * login and world role), or a law function (EXECUTE to no one); the rule judge's prefix is STABLE, EXECUTE to no
+ * one. A function the installation does not include is
  * foreign, and judged as one that grants EXECUTE to no one.
  */
 const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
@@ -910,6 +918,16 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		case "rule":
 		case "clock":
 			return [...definer, ...grantProblems(j, held, allowed.none, allowed.none)]
+		case "judgePrefix":
+			return [
+				...installed,
+				...unless(f.volatility === "s", {
+					kind: "volatility",
+					function: f.name,
+					required: "STABLE"
+				}),
+				...grantProblems(j, held, allowed.none, allowed.none)
+			]
 		case "names":
 		case "live":
 		case "closedConstant":
@@ -1337,8 +1355,8 @@ const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> 
  * The guards a table carries (physical/ddl/immutable.ts): an authored immutable relation's its rows' guard, which takes
  * no UPDATE or DELETE of a fact the laws read as never removed; every table a law, a capture, a row probe, the judge or
  * an upkeep reads the TRUNCATE guard, since a TRUNCATE fires none of them: an authored relation's, a stored relation's,
- * a head, a founding table and the judge's log; none on the ledger's, grizzle's bookkeeping or the live source's
- * secret.
+ * a head, a founding table and the judge's marker; none on the ledger's, grizzle's bookkeeping, the judge's secret
+ * among them, or the live source's secret.
  */
 const guarded = (table: InstalledTable): ReadonlyArray<"immutable rows" | "truncate"> => {
 	switch (table.kind) {
@@ -1347,7 +1365,7 @@ const guarded = (table: InstalledTable): ReadonlyArray<"immutable rows" | "trunc
 		case "stored":
 		case "head":
 		case "founding":
-		case "judgeLog":
+		case "judgeMarker":
 			return ["truncate"]
 		case "ledger":
 		case "bookkeeping":

@@ -332,6 +332,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 			kind: "createFunction",
 			advice: noAdvice,
 			language: "plpgsql",
+			runsUnder: "closedPath",
 			name: { schema, name: snapshotGuardName },
 			params: [{ name: "fingerprint", type: types.text }],
 			returns: "void",

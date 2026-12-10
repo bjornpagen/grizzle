@@ -2,13 +2,11 @@
  * A capture trigger compiles its own event's statements alone (physical/ddl/rules.ts addCapture): PL/pgSQL compiles a
  * trigger function once for each trigger that runs it (pl_comp.c plpgsql_compile keys a trigger function's compile by
  * the trigger's OID), so a table's three capture triggers running one function that branched on TG_OP compiled all three
- * events' statements three times, two of them never run: qti-pie's node table's capture compiled about 13 KB of log
- * chaining at every first firing of each event in a session. Each transition trigger now runs a function no other
+ * events' statements three times, two of them never run: qti-pie's node table's capture compiled about 13 KB of
+ * bookkeeping at every first firing of each event in a session. Each transition trigger now runs a function no other
  * trigger runs, and no IF of it tests TG_OP, so a session's first firing of an event compiles that event's statements,
- * once. And a capture writes its own table's sides alone (physical/ddl/rules.ts JudgeLog, sql/ast.ts CreateJudgeRows):
- * PostgreSQL plans an INSERT over every attribute of its relation (preptlist.c expand_insert_targetlist) and forms each
- * row over them, so a capture that wrote one log of every judged table's sides planned qti-pie's 794 columns at each of
- * its 157 INSERTs, 22 ms of a session's first publish, and formed 794-attribute rows at every call.
+ * once. And a capture sets its own table's sides alone (physical/ddl/rules.ts logged), the settings of the tag it
+ * appends to the tags', so no capture carries another table's rows into what the judge reads of its own.
  *
  * The box, exhausted: netting-image's, T keyed and mutable, its removed side read by two or three readers, its added side
  * read by checks or by no rule, so its captures stand for INSERT where a side of news does, and for UPDATE and DELETE. The
@@ -26,8 +24,8 @@ import {
 } from "#test/unit/physical/capture-events.fixtures.ts"
 import { shapeGen } from "#test/unit/physical/netting-image.fixtures.ts"
 
-/** Each capture trigger runs a function of its own, which tests no event and writes its own table's sides alone. */
-export const eachCaptureTriggerRunsAFunctionOfItsOwnThatTestsNoEventAndWritesItsOwnSidesAlone =
+/** Each capture trigger runs a function of its own, which tests no event and sets its own table's sides alone. */
+export const eachCaptureTriggerRunsAFunctionOfItsOwnThatTestsNoEventAndSetsItsOwnSidesAlone =
 	property.exhaust(finite(shapeGen), {
 		needs: {},
 		situations: [
@@ -39,7 +37,7 @@ export const eachCaptureTriggerRunsAFunctionOfItsOwnThatTestsNoEventAndWritesIts
 			Effect.sync(() => eventsCompiledAlone(shape, c.note)),
 		oracle: {
 			kind: "specification",
-			name: "every capture trigger runs a function no other trigger runs, no IF of it tests TG_OP, and every relation it writes holds the log's own columns and its table's sides alone"
+			name: "every capture trigger runs a function no other trigger runs, no IF of it tests TG_OP, and every side setting it sets is its own table's, the tag it appends"
 		},
 		box: "T's removed side read by two or three readers' containments in T's facts at a field each; its added side read by checks of those facts or by no rule",
 		kept: [],
@@ -54,10 +52,11 @@ export const eachCaptureTriggerRunsAFunctionOfItsOwnThatTestsNoEventAndWritesIts
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\tconst sidesInOrder = sortNonEmpty(t.sides, (x, y) =>\n",
+				original:
+					'\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n',
 				replacement:
-					"\t\t\tconst sidesInOrder = sortNonEmpty(mapNonEmpty([s0, ...ss], ({ s: side }) => side), (x, y) =>\n",
-				why: "Each table's rows hold every judged table's sides, the one wide log again, so a capture's INSERT plans the other tables' sides; the property fails."
+					'\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", 0, side.side)),\n',
+				why: "Every capture sets the first table's sides, whatever table it captures: a capture of any other judged table sets a side of a table not its own; the property fails."
 			}
 		]
 	})

@@ -167,6 +167,7 @@ const functionOf = (block: PlBlock): PlFunction => ({
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: { schema: "lines", name: "block" },
 	volatility: "VOLATILE",
 	parallel: "UNSAFE",

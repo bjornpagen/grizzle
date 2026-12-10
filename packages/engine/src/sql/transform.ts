@@ -29,7 +29,6 @@ import type {
 	CreateExtension,
 	CreateFunction,
 	CreateIndex,
-	CreateJudgeRows,
 	Cte,
 	CteBody,
 	Ddl,
@@ -1396,14 +1395,6 @@ export class Transform {
 		}
 	}
 
-	/** A judged table's rows' sides (CreateJudgeRows `sides`), each side's row type by its name. */
-	judgeSides(sides: CreateJudgeRows["sides"]): CreateJudgeRows["sides"] {
-		return mapNonEmptyKept(sides, (side) => {
-			const type = this.name(side.type, "type")
-			return type === side.type ? side : { ...side, type }
-		})
-	}
-
 	/** The statement of a PL/pgSQL INTO (PlStatement `into`), each kind by its own transform. */
 	intoStatement(
 		s: OperandSelect | Insert | Update | Delete
@@ -1663,14 +1654,10 @@ export class Transform {
 					? s
 					: { ...s, table, function: fn, twin }
 			}
-			case "createJudgeLog": {
+			case "createJudgeMarker":
+			case "createSecret": {
 				const table = this.name(s.table, "relation")
 				return table === s.table ? s : { ...s, table }
-			}
-			case "createJudgeRows": {
-				const table = this.name(s.table, "relation")
-				const sides = this.judgeSides(s.sides)
-				return table === s.table && sides === s.sides ? s : { ...s, table, sides }
 			}
 			case "createPublication": {
 				const tables = mapList(s.tables, (p) => {
@@ -1678,10 +1665,6 @@ export class Transform {
 					return table === p.table ? p : { ...p, table }
 				})
 				return tables === s.tables ? s : { ...s, tables }
-			}
-			case "createLiveSecret": {
-				const table = this.name(s.table, "relation")
-				return table === s.table ? s : { ...s, table }
 			}
 			case "dropPublication":
 				return s

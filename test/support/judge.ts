@@ -2,7 +2,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, Option, String as Str } from "effect"
 import {
 	type ExplainOptions,
 	explainServerStatement,
@@ -28,7 +28,6 @@ import {
 	type Expr,
 	type FromSource,
 	functionColumnNames,
-	judgeLogColumns,
 	type OperandSelect,
 	type PlDeclaration,
 	type PlFunction,
@@ -95,6 +94,21 @@ const functionsNamedBy = (
 export const judgePartsOf = (installation: Installation): ReadonlyArray<JudgeFunction> =>
 	functionsNamedBy(installation, (i) => i.kind === "ruleJudgePart")
 
+/**
+ * Every function of the judge's that names a setting of it (physical/ddl/rules.ts settingName): the judge, each capture
+ * and its held twin, each netting and each part.
+ */
+export const settingFunctionsOf = (installation: Installation): ReadonlyArray<JudgeFunction> =>
+	functionsNamedBy(
+		installation,
+		(i) =>
+			i.kind === "ruleJudge" ||
+			i.kind === "ruleCapture" ||
+			i.kind === "heldCapture" ||
+			i.kind === "ruleNetting" ||
+			i.kind === "ruleJudgePart"
+	)
+
 /** The judge's own function (identity.ruleJudge), which its arm's deferred trigger runs. */
 const judgeOf = (installation: Installation): JudgeFunction =>
 	defined(
@@ -102,6 +116,106 @@ const judgeOf = (installation: Installation): JudgeFunction =>
 			Option.getOrUndefined
 		),
 		"the judge"
+	)
+
+/** The rule judge's marker `installation` creates (sql/ast.ts CreateJudgeMarker), printed: its one table. */
+export const markerOf = (installation: Installation): string => {
+	const [marker, ...more] = Arr.flatMap(installation.statements, (s) =>
+		s.kind === "createJudgeMarker" ? [printObjectName(s.table)] : []
+	)
+	assert.ok(
+		marker !== undefined && more.length === 0,
+		"the installation creates the rule judge's one marker"
+	)
+	return marker
+}
+
+/**
+ * The rule judge's transaction-local settings `installation` names (physical/ddl/rules.ts JudgeSettings): the call of
+ * its prefix function, printed, and the suffix of every setting a function of the judge's sets, each a `set_config` of
+ * `<prefix call> || '<suffix>'`, in their order, each once.
+ */
+interface JudgeSettings {
+	readonly prefix: string
+	readonly suffixes: ReadonlyArray<string>
+}
+
+/** The variable each function of the judge's reads its prefix into (physical/ddl/rules.ts settingVariables). */
+const prefixVariable = "__prefix"
+
+/** The judge's prefix function `installation` creates (identity.judgePrefix). */
+const prefixOf = (installation: Installation) =>
+	defined(
+		Arr.head(functionsNamedBy(installation, (i) => i.kind === "judgePrefix")).pipe(
+			Option.getOrUndefined
+		),
+		"the judge's prefix"
+	).created.name
+
+/**
+ * Each setting of the judge's `body` sets, at any depth: each `set_config` of `__prefix || '<suffix>'`, the prefix the
+ * function read into its variable (physical/ddl/rules.ts settingName), by its suffix, with the value it sets.
+ */
+const settingsSetIn = (
+	body: ReadonlyArray<PlStatement>
+): ReadonlyArray<{ readonly suffix: string; readonly value: Expr }> => {
+	const set: Array<{ readonly suffix: string; readonly value: Expr }> = []
+	for (const st of statementsIn(body)) {
+		new Transform({
+			...identityHooks,
+			expr: (x) => {
+				if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === "set_config") {
+					const [name, value] = x.args
+					if (
+						name?.kind === "binary" &&
+						name.op === "||" &&
+						name.left.kind === "plVar" &&
+						name.left.name === prefixVariable &&
+						name.right.kind === "literal" &&
+						name.right.value.kind === "text" &&
+						value !== undefined
+					) {
+						set.push({ suffix: name.right.value.value, value })
+					}
+				}
+				return x
+			}
+		}).plStatement(st)
+	}
+	return set
+}
+
+export const judgeSettingsOf = (installation: Installation): JudgeSettings => {
+	const prefix = prefixOf(installation)
+	return {
+		prefix: `${printObjectName(prefix)}()`,
+		suffixes: Arr.dedupe(
+			Arr.flatMap(installation.statements, (s) =>
+				s.kind === "createFunction" && s.language === "plpgsql"
+					? Arr.map(settingsSetIn(s.body.body), (set) => set.suffix)
+					: []
+			)
+		)
+	}
+}
+
+/**
+ * The rule judge's settings the session's transaction holds a value in (`judgeSettingsOf`), each by its suffix with
+ * its text: none where no capture set one since the judge last ran, as each transaction ends and each judge's run
+ * leaves every setting it read empty. Read by the installation's owner, who alone may call the prefix.
+ */
+export const settingsHeld = (session: RawSession, settings: JudgeSettings) =>
+	Effect.map(
+		Arr.isReadonlyArrayNonEmpty(settings.suffixes)
+			? session.values(
+					`SELECT r.s, pg_catalog.current_setting(${settings.prefix} || r.s, true) FROM pg_catalog.unnest(ARRAY[${Arr.join(
+						Arr.map(settings.suffixes, (suffix) => `'${suffix}'`),
+						", "
+					)}]::text[]) AS r (s) WHERE COALESCE(pg_catalog.current_setting(${settings.prefix} || r.s, true), '') <> '' ORDER BY r.s`,
+					[]
+				)
+			: Effect.succeed([]),
+		(rows) => Arr.map(rows, (row) => ({ suffix: String(row[0]), value: String(row[1]) }))
 	)
 
 /**
@@ -150,16 +264,30 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 const statementsIn = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
 	Arr.flatMap(body, (s) => [s, ...statementsIn(childStatementsOf(s))])
 
-/** A column's line of a printed CREATE TABLE: its quoted name first. */
-const columnLine = regex('^\\s*"([^"]+)" ')
+/** The tag a judged table's side's setting names (physical/ddl/rules.ts judgeSuffixes `side`): `_d<tag>_<side>`. */
+const sideTag = regex("^_d(\\d+)_[ar]$")
+
+/** The integer literals of `e`, at any depth. */
+const intsIn = (e: Expr): ReadonlyArray<bigint> => {
+	const ints: Array<bigint> = []
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "literal" && x.value.kind === "int") {
+				ints.push(x.value.value)
+			}
+			return x
+		}
+	}).expr(e)
+	return ints
+}
 
 /**
  * What each capture trigger of `installation` compiles as it fires (physical/ddl/rules.ts addCapture): its event, the
  * function it runs, how many transition triggers run that function (PL/pgSQL compiles a trigger function once for each
  * trigger that runs it), the IFs of its body decided by the event alone, each a test of TG_OP: statements a firing
- * compiles and never runs; and the columns of the relations its INSERTs write that are neither the judge's log's own
- * (sql/ast.ts judgeLogColumns) nor a side of its own table, one some capture of the table writes, each of which
- * PostgreSQL plans and forms at every such INSERT (preptlist.c expand_insert_targetlist): another table's sides.
+ * compiles and never runs; and the side settings it sets of a table other than its own, the one whose tag it appends
+ * to the tags' setting (`foreign`), each of which would carry another table's rows into this table's judging.
  */
 export const captureFiringsOf = (
 	installation: Installation
@@ -174,27 +302,6 @@ export const captureFiringsOf = (
 		s.kind === "createTransitionTrigger" ? [s] : []
 	)
 	const captures = functionsNamedBy(installation, (i) => i.kind === "ruleCapture")
-	/**
-	 * Each judge table's columns as its printed CREATE UNLOGGED TABLE declares them, one a line, by its printed name: the
-	 * log's and each table's rows'.
-	 */
-	const columnsOf = new Map(
-		Arr.flatMap(
-			installation.statements,
-			(s): ReadonlyArray<readonly [string, ReadonlyArray<string>]> =>
-				s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
-					? [
-							[
-								printObjectName(s.table),
-								Arr.flatMap(Str.split(printStatement(s), "\n"), (line) => {
-									const declared = columnLine.exec(line)
-									return declared === null ? [] : [declared[1]]
-								})
-							]
-						]
-					: []
-		)
-	)
 	const bodyOf = (runs: string) =>
 		defined(
 			Arr.findFirst(captures, (f) => printObjectName(f.created.name) === runs).pipe(
@@ -202,28 +309,15 @@ export const captureFiringsOf = (
 			),
 			`the capture ${runs} a transition trigger runs`
 		).created.body.body
-	/** The INSERTs a capture's body makes, each its relation's printed name and the columns it names. */
-	const insertsOf = (runs: string) =>
-		Arr.flatMap(statementsIn(bodyOf(runs)), (st) =>
-			(st.kind === "into" || st.kind === "modify") && st.statement.kind === "insert"
-				? [{ relation: printObjectName(st.statement.table), named: st.statement.columns }]
-				: []
-		)
 	return Arr.map(triggers, (t) => {
 		const runs = printObjectName(t.function)
-		/** Every column some capture of the table names: its sides, and the log's own. */
-		const own = new Set([
-			...Rec.values(judgeLogColumns),
-			...Arr.flatMap(triggers, (u): ReadonlyArray<string> =>
-				printObjectName(u.table) === printObjectName(t.table)
-					? Arr.flatMap(insertsOf(printObjectName(u.function)), (i) => i.named)
-					: []
-			)
-		])
+		const set = settingsSetIn(bodyOf(runs))
+		const own = Arr.flatMap(set, (x) => (x.suffix === "_tags" ? intsIn(x.value) : []))
 		return {
-			foreign: Arr.flatMap(insertsOf(runs), (i) =>
-				Arr.filter(columnsOf.get(i.relation) ?? [], (c) => !own.has(c))
-			),
+			foreign: Arr.flatMap(set, (x) => {
+				const tag = sideTag.exec(x.suffix)
+				return tag !== null && !Arr.contains(own, BigInt(tag[1])) ? [x.suffix] : []
+			}),
 			event: t.event,
 			runs,
 			triggers: Arr.filter(triggers, (u) => printObjectName(u.function) === runs).length,
@@ -300,20 +394,37 @@ interface CapturedDelta {
 }
 
 /**
- * The deltas `body` logs, at any depth (`statementsIn`): each column of its INSERT into a judged table's rows (sql/ast.ts
- * CreateJudgeRows), one of `rows`, by its printed name.
+ * The deltas `body` sets, at any depth (`statementsIn`): each variable a `set_config` of one of its assignments appends
+ * to its setting that is a delta, one `deltas` holds a row type of (physical/ddl/rules.ts logged).
  */
 const loggedDeltas = (
 	body: ReadonlyArray<PlStatement>,
-	rows: ReadonlySet<string>
+	deltas: DeltaRowTypes
 ): ReadonlyArray<string> =>
-	Arr.flatMap(statementsIn(body), (s): ReadonlyArray<string> =>
-		s.kind === "into" &&
-		s.statement.kind === "insert" &&
-		rows.has(printObjectName(s.statement.table))
-			? s.statement.columns
-			: []
-	)
+	Arr.flatMap(statementsIn(body), (s): ReadonlyArray<string> => {
+		if (s.kind !== "assign") {
+			return []
+		}
+		const appended: Array<string> = []
+		new Transform({
+			...identityHooks,
+			expr: (x) => {
+				if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === "set_config") {
+					new Transform({
+						...identityHooks,
+						expr: (y) => {
+							if (y.kind === "plVar" && deltas.has(y.name)) {
+								appended.push(y.name)
+							}
+							return y
+						}
+					}).expr(x)
+				}
+				return x
+			}
+		}).plStatement(s)
+		return appended
+	})
 
 /** Each delta's row type's attributes, by the delta's name (physical/ddl/deltas.ts deltaRowTypeCreate). */
 type DeltaRowTypes = ReadonlyMap<string, ReadonlyArray<string>>
@@ -337,11 +448,6 @@ export const capturedDeltasOf = (
 	relation: string
 ): ReadonlyArray<CapturedDelta> => {
 	const attributes = deltaRowTypesOf(installation)
-	const rows = new Set(
-		Arr.flatMap(installation.statements, (s) =>
-			s.kind === "createJudgeRows" ? [printObjectName(s.table)] : []
-		)
-	)
 	const captures = new Set<string>(
 		Arr.map(transitionEvents, (event) => identifierOf(identity.ruleCapture(relation, event)))
 	)
@@ -352,7 +458,7 @@ export const capturedDeltasOf = (
 					installation,
 					(i) => i.kind === "ruleCapture" && captures.has(identifierOf(i))
 				),
-				(f) => loggedDeltas(f.created.body.body, rows)
+				(f) => loggedDeltas(f.created.body.body, attributes)
 			)
 		),
 		(name) => ({ name, columns: defined(attributes.get(name), `the row type of delta ${name}`) })
@@ -1133,33 +1239,37 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 })
 
 /**
- * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
- * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the slot's read among them,
- * run under the judge's advice and undone (`undoneRead`), so the harness reads the log only as the judge reads it, each
- * row at its tuple id.
- * The one IF among them, a freeing walk's move of the first capture's row out of the slot (rules.ts anchorMoved), is
- * left out: undone, it would leave the walk the tuple id of a row version its rollback removed, where the row stands
- * at the one it was logged at, which the walk then reads, the same row.
+ * The tags of the tables the transaction's captures wrote as the judge's first walk takes them, as text
+ * (physical/ddl/rules.ts walked): its body's statements up to the walk's append of the tags it read to `__tags`, run
+ * under the judge's advice and undone (`undoneRead`), so the harness reads the tags only as the judge reads them, and
+ * the walk's clearing of the tags' setting is undone with it. The one IF among them, the judge's refusal of a reset arm
+ * (rules.ts armedHeld), is left out: the harness reads the tags before any marker's trigger fires.
  */
 const walkedOf = (values: Values, judge: JudgeFunction) =>
 	Effect.gen(function* () {
 		const body = judge.created.body.body
-		const first = defined(
-			Arr.findFirstIndex(body, (s) => sets([s], judgeNames.tags)).pipe(Option.getOrUndefined),
-			"the judge's first walk"
+		const read = defined(
+			Arr.findFirstIndex(body, (s) => sets([s], judgeNames.walked)).pipe(Option.getOrUndefined),
+			"the judge's first walk's read of the tags"
 		)
-		const walk = Arr.filter(body.slice(0, first + 1), (s) => s.kind !== "if")
-		const read = [judgeNames.tids, judgeNames.tags] as const
+		const appended = defined(
+			Arr.findFirstIndex(body, (s, at) => at > read && sets([s], judgeNames.tags)).pipe(
+				Option.getOrUndefined
+			),
+			"the judge's first walk's append of the tags it read"
+		)
+		const walk = Arr.filter(body.slice(0, appended + 1), (s) => s.kind !== "if")
+		const tags = [judgeNames.tags] as const
 		yield* values(routineAdviceHeld(judge.created.name), [])
-		yield* values(undoneRead(judge.created, judge.created.body.declare, walk, read), [])
-		const [tids, tags] = yield* undoneValues(values, read)
-		return { tids: defined(tids, "the walked tuple ids"), tags: defined(tags, "the walked tags") }
+		yield* values(undoneRead(judge.created, judge.created.body.declare, walk, tags), [])
+		const [walkedTags] = yield* undoneValues(values, tags)
+		return { tags: defined(walkedTags, "the walked tags") }
 	})
 
 /**
  * A function of the judge's that sets its blocks' arguments (physical/ddl/rules.ts addRules's nettings, partBody): a
  * netting, which claims and nets a table's deltas from the walked rows, or a part, which claims them off the row its
- * netting logged and makes its selections.
+ * netting set and makes its selections.
  */
 interface Producer {
 	readonly kind: "netting" | "part"
@@ -1178,17 +1288,18 @@ const producersOf = (installation: Installation): ReadonlyArray<Producer> => [
 	)
 ]
 
-/** The walked rows the judge passes a producer (`walkedOf`): the tuple ids and tags of the log rows it walked, as text. */
+/** The walked tags the judge passes a part (`walkedOf`): the tags of the tables the transaction wrote, as text. */
 interface Walked {
-	readonly tids: string
 	readonly tags: string
 }
 
 /**
  * The block a producer's statements run in as the judge runs them (physical/ddl/rules.ts addRules's nettings,
  * partBody): its variables, its arguments' and declarations' and, for a part, the judge's own its dispatch sets; its
- * head, each argument given the value the judge passes it (`walked`) and, for a part, the judge's dispatch over the
- * walked tags (rules.ts markedDue, the FOR that marks each tag's parts due and runs its table's netting); and its body.
+ * head, for a part, its argument given the tags the judge passes it (`walked`), the judge's walked tags given them too,
+ * and the judge's dispatch over the walked tags (rules.ts markedDue, the FOR that marks each tag's parts due and runs
+ * its table's netting where it sets its netted settings); and its body. A netting takes no argument: it reads the
+ * transaction's settings.
  */
 const producerBlock = (
 	judge: JudgeFunction,
@@ -1237,25 +1348,22 @@ const producerBlock = (
 		)
 	return {
 		declared,
-		head: [
-			given(judgeNames.tids, walked.tids),
-			given(judgeNames.tags, walked.tags),
-			...(producer.kind === "part"
+		head:
+			producer.kind === "part"
 				? [
-						given(judgeNames.nettedTids, "{}"),
-						given(judgeNames.nettedTags, "{}"),
-						given(judgeNames.due, "{}")
+						given(judgeNames.tags, walked.tags),
+						given(judgeNames.walked, walked.tags),
+						given(judgeNames.due, "{}"),
+						...dispatch
 					]
-				: []),
-			...dispatch
-		],
+				: [],
 		body: created.body.body
 	}
 }
 
 /**
  * The values of `variables` as the statements `run` of a producer's block (`producerBlock`) leave them where the
- * transaction's log holds what it holds now, as text: run after the block's head, in one block, under the producer's
+ * transaction's settings hold what they hold now, as text: run after the block's head, in one block, under the producer's
  * advice, and undone (`undoneRead`).
  */
 const valuesAfter = (
@@ -1277,9 +1385,9 @@ const valuesAfter = (
 	})
 
 /**
- * The values of `variables`, each one `producer` sets, as it sets them where the transaction's log holds what it holds
- * now, as text (`valuesAfter`): its body up to the last statement that sets one of them, a netting's claim of its
- * deltas, each netted where it is a side of news (physical/ddl/deltas.ts loggedRows, netted), or a part's claims off the
+ * The values of `variables`, each one `producer` sets, as it sets them where the transaction's settings hold what they
+ * hold now, as text (`valuesAfter`): its body up to the last statement that sets one of them, a netting's claim of its
+ * deltas, each netted where it is a side of news (physical/ddl/deltas.ts netted), or a part's claims off the
  * netted rows and its making of its selections (deltas.ts selectionsMade), never a call of a block: each the rows it
  * holds, the empty array where none stands.
  */
@@ -1301,9 +1409,7 @@ const producedValues = (
 }
 
 /**
- * A statement of a producer the judge runs (`Producer`) that reads a stored table, the judge's log among them: a
- * netting's or a part's claim of a delta from the log's rows (physical/ddl/deltas.ts loggedRows, rules.ts claimsOf), an
- * INTO of a SELECT, `at` its place in its body (each index of the IF branch it stands in, then its own), the
+ * A statement of a producer the judge runs (`Producer`) that reads a stored table: an INTO of a SELECT, `at` its place in its body (each index of the IF branch it stands in, then its own), the
  * `order`-th producer of the installation's (`producersOf`), with the tables it reads.
  */
 interface ProducerStatement {
@@ -1337,13 +1443,13 @@ const producerStatementOf = (
 
 /**
  * Each statement of `producer`, the `order`-th of the installation's, that reads a stored table, as the judge runs it
- * where the transaction's log holds what it holds now (`ProducerStatement`), explained (EXPLAIN ANALYZE), each variable
+ * where the transaction's settings hold what they hold now (`ProducerStatement`), explained (EXPLAIN ANALYZE), each variable
  * it reads the value the producer's statements before it leave (`valuesAfter`), under the producer's advice: its body
  * before its first call of a block or its RETURN QUERY, walked as the producer runs it, an IF's branch the one whose
  * condition holds there, read as the IF reads it, or its ELSE. Every statement read this way that reads a stored table
  * is an INTO of a SELECT or an IF whose condition reads none: any other is refused, as one no measurement would explain.
  * The selections a part makes over a delta's array and the netting of a side read none, and the one INSERT a netting
- * logs its netted row by writes the log from its variables alone.
+ * sets its netted settings by reads none of them.
  */
 const producerRun = (
 	values: Values,
@@ -1372,7 +1478,7 @@ const producerRun = (
 		})
 	/**
 	 * Whether `condition` holds after the statements `before`, read in their block as the IF reads it, so a variable it
-	 * reads may be NULL (a netted row's tuple id where its table's netting logged none).
+	 * reads may be NULL.
 	 */
 	const holdsAfter = (before: ReadonlyArray<PlStatement>, condition: Expr) =>
 		Effect.gen(function* () {
@@ -1460,17 +1566,17 @@ const producerRun = (
 }
 
 /**
- * The values the judge's blocks' arguments hold where the transaction's log holds what it holds now, as text, each read
+ * The values the judge's blocks' arguments hold where the transaction's settings hold what they hold now, as text, each read
  * once by the producer that sets it (`producedValues`), the walk read once beside them, until `invalidate`: what a part
  * passes each block, read before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties
- * the log. A write that logs rows, an upkeep's, invalidates them.
+ * the judge's settings. A write that sets rows, an upkeep's, invalidates them.
  */
 const logValues = (values: Values, installation: Installation) => {
 	const judge = judgeOf(installation)
 	const producers = producersOf(installation)
 	let walked: Walked | undefined
 	const read = new Map<string, string>()
-	/** The producers whose values were read since the log last changed, and those of them measured (`producerRuns`). */
+	/** The producers whose values were read since the settings last changed, and those of them measured (`producerRuns`). */
 	const produced = new Set<Producer>()
 	const measured = new Set<Producer>()
 	/** The producer that sets `variable`: the first whose body sets it, its netting where it is a delta's. */
@@ -1504,7 +1610,7 @@ const logValues = (values: Values, installation: Installation) => {
 				return Arr.map(variables, (v) => defined(read.get(v), `the value of ${v}`))
 			}),
 		/**
-		 * Each statement that reads a stored table of every producer whose values were read since the log last changed
+		 * Each statement that reads a stored table of every producer whose values were read since the settings last changed
 		 * and not yet measured (`producerRun`), explained once, in the installation's order of producers: the claims the
 		 * judge runs before the blocks they feed.
 		 */
@@ -1579,7 +1685,7 @@ const statementCalls = (s: PlStatement): ReadonlyArray<string> => {
 }
 
 /**
- * Whether the judge calls the block of `statement` over the transaction's log as it holds it now: its part's condition
+ * Whether the judge calls the block of `statement` over the transaction's settings as they hold now: its part's condition
  * on the call (`blockCallOf`), read as the part reads it, each selection it reads the value the producers set it to
  * (`logValues`).
  */
@@ -1603,7 +1709,7 @@ const calledNow = (
 	})
 
 /**
- * The rows of the delta `delta` a part of the judge claims from the transaction's log as it holds them now, as text,
+ * The rows of the delta `delta` a part of the judge claims from the transaction's settings as they hold them now, as text,
  * netted where it is a side of news (`logValues`): what the part passes each block that reads the delta whole.
  */
 export const nettedValue = (
@@ -1616,10 +1722,10 @@ export const nettedValue = (
 	)
 
 /**
- * `query`, a query of the judge's routine `routine`, as a session sends it where the transaction's log holds what it
- * holds now: its text, each variable it reads a placeholder of its type, and each one's value as the judge would pass it
+ * `query`, a query of the judge's routine `routine`, as a session sends it where the transaction's settings hold what
+ * they hold now: its text, each variable it reads a placeholder of its type, and each one's value as the judge would pass it
  * (`logValues`), so a measurement runs the routine's query over the rows the judge would read, read before anything
- * runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log. The session is left under the
+ * runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, which empties the judge's settings. The session is left under the
  * routine's advice (test/support/advice-held.ts routineAdviceHeld), as the judge runs the query, whatever advice its
  * reads of the values ran under.
  */
@@ -1642,9 +1748,9 @@ export const boundQuery = (
 	})
 
 /**
- * Whether the judge runs the block of `statement` over the transaction's log as it holds it now: its part's own
+ * Whether the judge runs the block of `statement` over the transaction's settings as they hold now: its part's own
  * condition on the call (`calledNow`, physical/ddl/rules.ts partBody). Read before anything runs the judge, SET
- * CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log.
+ * CONSTRAINTS ALL IMMEDIATE or COMMIT, which empties the judge's settings.
  */
 export const runsNow = (
 	values: Values,
@@ -1655,7 +1761,7 @@ export const runsNow = (
 
 /**
  * The values `by`, a statement of the judge's block `routine`, sets its variables `variables` to where the transaction's
- * log and its tables hold what they hold now, as text, each variable it reads given its value (`given`): the statement
+ * settings and its tables hold what they hold now, as text, each variable it reads given its value (`given`): the statement
  * run in one block, under the routine's advice, and undone (`undoneRead`), so the judge's run of it after reads the
  * rows this read did and sets the values it read.
  */
@@ -1686,21 +1792,21 @@ const setValues = (
 /**
  * Each of `statements` the judge runs over the transaction's deltas, in their order, explained (EXPLAIN ANALYZE) as it
  * runs it: each statement whose block its part calls at its turn, by the part's own condition on the call (`calledNow`,
- * physical/ddl/rules.ts partBody), each argument its value as the judge would pass it over the log as it stands then
+ * physical/ddl/rules.ts partBody), each argument its value as the judge would pass it over the settings as they stand then
  * (`logValues`), the claims of the producers that set those values explained first, once a state of the log
  * (`ProducerStatement`, their plans beside the statements'), and each variable of its block it
  * reads the value a statement of the block before it set it to (`setValues`), read before that statement ran, under its
  * block's advice (test/support/advice-held.ts routineAdviceHeld). A rule's test under a guard runs as its block runs it:
  * the guard explained first (`GuardStatement`, its plan beside the statements'), and the test only where the guard's
  * query holds a row, read as the IF reads it. An upkeep's write runs, as EXPLAIN ANALYZE runs a write, an INTO's WITH's
- * among them, so its stored table's captures log the rows it writes into the deltas it `writes`, which the statements
+ * among them, so its stored table's captures set the rows it writes into the deltas it `writes`, which the statements
  * after it read, as phase A's writes do for phase B (rules.ts addRules); its writes stand after the measurement, as the
  * judge's would, so a case that measures again first ends the transaction or runs the judge, and measures over a write
  * of its own. Explained before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim deletes the
- * log's rows, so a statement explained after it reads no row. A case writes through the captures of `installation`,
+ * judge's settings, so a statement explained after it reads no row. A case writes through the captures of `installation`,
  * explains, and only then runs the judge, or defers it to a COMMIT it never reaches. The one measurement of the judge's
  * statements every property makes: one where no explained statement's arguments hold a row is refused, so no bound
- * over the judge's work holds over a log the judge claimed.
+ * over the judge's work holds over settings the judge emptied.
  */
 export const judgeRun = <S extends JudgeStatement>(
 	values: Values,
@@ -1756,16 +1862,16 @@ export const judgeRun = <S extends JudgeStatement>(
 		}
 		assert.ok(
 			Arr.isReadonlyArrayNonEmpty(plans),
-			"a judged statement reads a delta the transaction's captures logged a row into (explain before SET CONSTRAINTS ALL IMMEDIATE or COMMIT runs the judge, whose claim empties the log)"
+			"a judged statement reads a delta the transaction's captures logged a row into (explain before SET CONSTRAINTS ALL IMMEDIATE or COMMIT runs the judge, which empties the judge's settings)"
 		)
 		return plans
 	})
 
 /**
  * Each statement of the upkeep of stored relation `relation` (`upkeepRunsOf`) explained (EXPLAIN ANALYZE) over the
- * transaction's log as the judge would run it (`judgeRun`), in its body's order, the removal's effect before the INSERT,
+ * transaction's settings as the judge would run it (`judgeRun`), in its body's order, the removal's effect before the INSERT,
  * its writes standing after: what a case whose transaction rolls back whole explains itself, before anything runs the
- * judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log. Every upkeep phase A runs before it runs
+ * judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, which empties the judge's settings. Every upkeep phase A runs before it runs
  * first, as the judge runs it (`upkeepJudgeStatementsOf`): a stored relation it reads is kept by then, its delta
  * holding the rows its upkeep wrote, which decide whether a founded upkeep's part calls it (physical/ddl/rules.ts
  * partBody).

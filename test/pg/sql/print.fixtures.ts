@@ -64,6 +64,7 @@ export const booleanFunction = (
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: objectName(schema, name),
 	params: [],
 	returns: "boolean",

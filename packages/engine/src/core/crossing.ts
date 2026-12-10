@@ -479,6 +479,43 @@ const logWithoutSides = everyNode((node) => {
 })
 
 /**
+ * Each recorded object of the rule judge's log and of each judged table's rows, and the live secret, as the judge's
+ * transaction-local settings leave them: before, the judge held its deltas in an UNLOGGED log (object kind ruleLog, its
+ * CREATE CreateJudgeLog) and each judged table's rows (ruleRows, CreateJudgeRows), and the live secret's CREATE was a
+ * kind of its own (liveSecret, CreateLiveSecret), where one secret statement now makes the live secret and the judge's
+ * (sql/ast.ts CreateSecret). The log becomes a marker of its recorded name (judgeMarker, CreateJudgeMarker), its revoke
+ * and its trigger kept; each table's rows a secret of its recorded name, its revoke kept; the live secret a secret. This
+ * grizzle names no marker or secret so but the live secret, so the migration generate drafts from the crossed record
+ * drops the log and each table's rows by their names, DROP TABLE, and creates the marker, the judge's secret and its
+ * prefix anew: neither the log nor the rows hold a row past a COMMIT, so dropping them carries everything. Each
+ * recorded PL/pgSQL function, its CREATE or its header, ran under its search_path alone (sql/ast.ts FunctionSettings
+ * `closedPath`), which it states now; a capture, a netting or a part whose deltas' text reads a setting is replaced by
+ * the migration, as its header differs.
+ */
+const judgeSettings = everyNode((node) => {
+	const isObject = Object.hasOwn(node, "ident") && Object.hasOwn(node, "ddl")
+	switch (node["kind"]) {
+		case "createLiveSecret":
+			return { ...node, kind: "createSecret" }
+		case "createJudgeLog":
+			return { kind: "createJudgeMarker", table: node["table"] }
+		case "createJudgeRows":
+			return { kind: "createSecret", table: node["table"] }
+		case "liveSecret":
+		case "ruleRows":
+			return isObject ? { ...node, kind: "secret" } : node
+		case "ruleLog":
+			return isObject ? { ...node, kind: "judgeMarker" } : node
+		case "createFunction":
+			return node["language"] === "plpgsql" && !Object.hasOwn(node, "runsUnder")
+				? { ...node, runsUnder: "closedPath" }
+				: node
+		default:
+			return node
+	}
+})
+
+/**
  * Each recorded level over the one below it: before a level could stand over several bases, the snapshot's levels were
  * a chain, root first, each level over the one before it, and recorded no bases (deploy/snapshot/types.ts SnapshotLevel
  * `bases`), so each level's bases are its predecessor's name, the root's none.
@@ -1220,6 +1257,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-BUDGETS recorded the TOAST relations a write of each relation of the planned queries may lock (physical/planned/graph.ts PlannedRelation `toast`) and the other end of each foreign key's trigger (PlannedTrigger `locks`), which a call's count of the relations it locks reads (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "447ea6ef28b7f74079b8f5cd4fc65f68a2f5fe4b",
+		from: "14:1981368db9cd9f02a2429a2330f93ad658773815928b90843ff45e0392897cb9",
+		to: "14:2a0213cabfd8359a6226f93ebe222d18ffa36e7563582f2a50b8a3cd5a85f0af",
+		change:
+			"lane F-JUDGE held the rule judge's deltas in transaction-local settings: the log (object kind ruleLog, CreateJudgeLog) and each judged table's rows (ruleRows, CreateJudgeRows) are gone, a marker (judgeMarker, CreateJudgeMarker) arms the judge, and one secret statement (CreateSecret, object kind secret) makes the live secret and the judge's; a recorded log becomes a marker of its name, each table's rows and the live secret a secret, and the migration drops the log and the rows by their names and creates the marker, the judge's secret and its prefix anew; a PL/pgSQL function states the settings it runs under (FunctionSettings), each recorded one its search_path alone",
+		step: judgeSettings
 	}
 ]
 

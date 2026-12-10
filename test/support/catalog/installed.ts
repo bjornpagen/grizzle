@@ -73,10 +73,8 @@ const created = (
 const tableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createTable" ? Option.some(s.table.name) : Option.none()
 
-const judgeLogOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
-		? Option.some(s.table.name)
-		: Option.none()
+const judgeMarkerOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
+	s.kind === "createJudgeMarker" ? Option.some(s.table.name) : Option.none()
 
 const storedTableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createStoredTable" ? Option.some(s.name.name) : Option.none()
@@ -490,9 +488,12 @@ export const installedScope = (
 				...tablesOf("head", tableOf, () => ({ kind: "head" })),
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
 				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
-				...tablesOf("ruleLog", judgeLogOf, () => ({ kind: "judgeLog" })),
-				...tablesOf("ruleRows", judgeLogOf, () => ({ kind: "judgeLog" })),
-				...tablesOf("liveSecret", liveSecretOf, () => ({ kind: "liveSecret" }))
+				...tablesOf("judgeMarker", judgeMarkerOf, () => ({ kind: "judgeMarker" })),
+				...tablesOf("secret", secretOf, (table) =>
+					table === identifierOf(identity.liveSecret())
+						? { kind: "liveSecret" }
+						: { kind: "bookkeeping" }
+				)
 			]),
 			functions: new Map<string, InstalledFunction>([
 				...functionsOf("refusalFunction", { kind: "refusal" }),
@@ -500,7 +501,15 @@ export const installedScope = (
 				...functionsOf("clockNow", { kind: "clockReading" }),
 				...functionsOf("clockMoved", { kind: "clock" }),
 				...functionsOf("ruleJudge", { kind: "rule" }),
-				...functionsOf("lawFunction", { kind: "rule" }),
+				...Arr.map(
+					[...created(snapshot, "lawFunction", functionOf)],
+					(name): readonly [string, InstalledFunction] => [
+						name,
+						name === identifierOf(identity.judgePrefix())
+							? { kind: "judgePrefix" }
+							: { kind: "rule" }
+					]
+				),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
 				...functionsOf("snapshotGuard", { kind: "snapshotGuard" }),
 				...Arr.map(
@@ -563,9 +572,13 @@ export const installedScope = (
 	}
 }
 
-/** The live secret's table, by its CREATE TABLE ... AS. */
+/** A secret's table, by its CREATE TABLE ... AS: the live source's or the rule judge's. */
+const secretOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
+	s.kind === "createSecret" ? Option.some(s.table.name) : Option.none()
+
+/** The live secret's table, by its CREATE TABLE ... AS and its name. */
 const liveSecretOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createLiveSecret" ? Option.some(s.table.name) : Option.none()
+	Option.filter(secretOf(s), (table) => table === identifierOf(identity.liveSecret()))
 
 /**
  * The live source a snapshot installs (physical/ddl/live.ts): its decoder login, by its CREATE ROLE, and its
@@ -573,7 +586,7 @@ const liveSecretOf = (s: SqlStatement | RecordedStatement): Option.Option<string
  * manifest holds none of them, and a manifest holding some of the three and not all is grizzle's defect.
  */
 const liveSourceOf = (snapshot: DeploySnapshot): ErasureExpectation["liveSource"] => {
-	const secret = Arr.head([...created(snapshot, "liveSecret", liveSecretOf)])
+	const secret = Arr.head([...created(snapshot, "secret", liveSecretOf)])
 	const decoder = Arr.findFirst(
 		Arr.flatMap(snapshot.manifest.objects, (o) => (o.kind === "decoder" ? o.ddl : [])),
 		(s) => (s.kind === "createRole" ? Option.some(s.name) : Option.none())

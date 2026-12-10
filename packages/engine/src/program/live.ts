@@ -12,7 +12,7 @@ import {
 } from "#compiler/live/replication.ts"
 import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import type { LiveGap, ServedFootprint, ServedLive } from "#compiler/served/forms.ts"
-import { liveSecretColumn } from "#compiler/sql/ast.ts"
+import { secretColumn } from "#compiler/sql/ast.ts"
 import type { CatalogSelect } from "#compiler/sql/catalog.ts"
 import {
 	advisoryKey,
@@ -120,7 +120,7 @@ export const servedLiveOf = (
 		tables: source.tables,
 		listen: prepared(printedCatalog({ kind: "listen", channel: publication })),
 		secret: preparedRead(
-			query([catalogCall("encode", [secret.col(liveSecretColumn), text("hex")])], [secret.item], [])
+			query([catalogCall("encode", [secret.col(secretColumn), text("hex")])], [secret.item], [])
 		),
 		lock: emitCatalog(
 			query(

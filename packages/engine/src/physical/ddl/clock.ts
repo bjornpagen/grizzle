@@ -151,6 +151,7 @@ const movedFunction = (name: FunctionName, now: FunctionName): PlFunction => {
 		volatility: "VOLATILE",
 		parallel: "UNSAFE",
 		security: "DEFINER",
+		runsUnder: "closedPath",
 		body: {
 			declare: [],
 			body: [

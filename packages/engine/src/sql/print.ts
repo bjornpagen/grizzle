@@ -57,6 +57,7 @@ import {
 	fenceStated,
 	type WithClause,
 	type Delete,
+	deltaTextSettings,
 	type DomainConstraint,
 	type DrivenColumn,
 	type Expr,
@@ -69,16 +70,16 @@ import {
 	type FunctionName,
 	type FunctionParam,
 	type FunctionRef,
+	type FunctionSettings,
 	type Grantee,
 	type GrantObjects,
 	type HandOverFunction,
 	type IndexKey,
 	type Insert,
 	type JoinStep,
-	judgeLogColumns,
+	judgeMarkerColumn,
 	type KeyColumn,
 	levelConditions,
-	liveSecretColumn,
 	type Merge,
 	type MergeWhen,
 	type ObjectName,
@@ -99,6 +100,7 @@ import {
 	readConditions,
 	type RoleSetting,
 	type RoleAttributes,
+	secretColumn,
 	selectColumns,
 	type SelectCore,
 	type SqlStatement,
@@ -2792,6 +2794,21 @@ const parallelClause = (parallel: CreateFunction["parallel"]): string => {
 const adviceClause = (advice: RoutineAdvice): string =>
 	typeof advice === "string" ? ` SET ${adviceSettingName} = ${quoteString(advice)}` : ""
 
+/**
+ * The SET clauses a PL/pgSQL function's FunctionSettings add after its search_path's: none for `closedPath`; each of
+ * deltaTextSettings for `deltaText`, each name quoted as PostgreSQL folds none, each value a string.
+ */
+const settingsClause = (settings: FunctionSettings): string => {
+	switch (settings) {
+		case "closedPath":
+			return ""
+		case "deltaText":
+			return deltaTextSettings
+				.map((s) => ` SET ${quoteIdent(s.parameter)} = ${quoteString(s.value)}`)
+				.join("")
+	}
+}
+
 const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 	out.line(
 		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printReturns(fn.returns)}`
@@ -2803,7 +2820,7 @@ const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 		return out.line(`RETURN ${exprText(fn.body)}`)
 	}
 	out.line(
-		`LANGUAGE ${fn.language} ${fn.volatility}${parallelClause(fn.parallel)}${rowsClause(fn.returns)} SECURITY ${fn.security} SET search_path = ${printedSearchPath}${adviceClause(fn.advice)}`
+		`LANGUAGE ${fn.language} ${fn.volatility}${parallelClause(fn.parallel)}${rowsClause(fn.returns)} SECURITY ${fn.security} SET search_path = ${printedSearchPath}${fn.language === "plpgsql" ? settingsClause(fn.runsUnder) : ""}${adviceClause(fn.advice)}`
 	)
 	switch (fn.language) {
 		case "plpgsql":
@@ -3226,26 +3243,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
-		case "createJudgeLog":
-			out.line(`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (`)
-			listed(out.nested(), [
-				`${quoteIdent(judgeLogColumns.xact)} pg_catalog.xid8`,
-				`${quoteIdent(judgeLogColumns.moved)} boolean`,
-				`${quoteIdent(judgeLogColumns.last)} pg_catalog.tid`,
-				`${quoteIdent(judgeLogColumns.prev)} pg_catalog.tid`,
-				`${quoteIdent(judgeLogColumns.of)} ${printType(statement.tag)}`,
-				`${quoteIdent(judgeLogColumns.locks)} pg_catalog.int8[]`,
-				`${quoteIdent(judgeLogColumns.at)} pg_catalog.tid`,
-				`CONSTRAINT ${quoteIdent(statement.slot)} UNIQUE (${printIdentList([judgeLogColumns.xact, judgeLogColumns.moved])})`
-			])
-			return out.line(")")
-		case "createJudgeRows":
-			out.line(`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (`)
-			listed(
-				out.nested(),
-				statement.sides.map((side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`)
+		case "createJudgeMarker":
+			return out.line(
+				`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (${quoteIdent(judgeMarkerColumn)} pg_catalog.uuid NOT NULL) WITH (vacuum_truncate = false)`
 			)
-			return out.line(")")
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
 			const clauses = out.nested()
@@ -3268,10 +3269,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		}
 		case "dropPublication":
 			return out.line(`DROP PUBLICATION ${quoteIdent(statement.name)}`)
-		case "createLiveSecret": {
+		case "createSecret": {
 			const draw = `${inCatalog("uuid_send")}(${inCatalog("gen_random_uuid")}())`
 			return out.line(
-				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(liveSecretColumn)}) AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
+				`CREATE TABLE ${printObjectName(statement.table)} (${quoteIdent(secretColumn)}) AS SELECT ${inCatalog("sha256")}(${draw} || ${draw})`
 			)
 		}
 		case "guardBracket":
@@ -3399,12 +3400,11 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "swapCaptures":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createJudgeLog":
-		case "createJudgeRows":
+		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":
-		case "createLiveSecret":
+		case "createSecret":
 		case "createRole":
 		case "grantRole":
 		case "revokeRole":

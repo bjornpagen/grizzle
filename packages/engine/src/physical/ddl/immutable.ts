@@ -126,7 +126,7 @@ export const guardBracketTexts = (
  * fileSteps: a custom migration's file, and a reviewer's statements a draft brackets nowhere), over the installation's
  * schemas `schemas`: `before` its statements, every guard of the schemas lifted (guardBracket) and every capture
  * swapped for its twin (captureSwap), so a statement that writes a table the rule judge holds is captured into the
- * judge's log and judged at its COMMIT; `checks` after them, the re-check of each level `rechecks` names
+ * judge's settings and judged at its COMMIT; `checks` after them, the re-check of each level `rechecks` names
  * (physical/ddl/recheck.ts), each after SET CONSTRAINTS ALL IMMEDIATE, so the judge keeps every stored table the step's
  * writes reach before the re-check reads them and a rule the step breaks is refused in the step's own transaction,
  * naming its law; then `after`, each capture and guard created again, the bracket's own as `before` is. No schema,
@@ -330,16 +330,15 @@ const guardTrigger = (
 /**
  * The kinds of table a law, a capture, a row probe, the rule judge or an upkeep reads (addTruncateGuards): a relation's,
  * a stored relation's, a sealed unit's founding table (physical/ddl/seal.ts), a head (physical/ddl/stamps.ts), and the
- * judge's log and rows (physical/ddl/rules.ts). The ledger's tables, the sessions' and the live source's secret are
- * none: grizzle's own commands write them and no law reads them.
+ * judge's marker (physical/ddl/rules.ts). The ledger's tables, the sessions' and each secret are none: grizzle's own
+ * commands write them, no law reads them, and a secret emptied leaves the judge no prefix, so every judged write fails.
  */
 const judgedTables: ReadonlySet<PhysicalKind> = new Set<PhysicalKind>([
 	"table",
 	"storedTable",
 	"founding",
 	"head",
-	"ruleLog",
-	"ruleRows"
+	"judgeMarker"
 ])
 
 /**

@@ -231,6 +231,7 @@ const routineOf = (b: Block): PlFunction => ({
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: routineName,
 	params: [],
 	returns: "boolean",

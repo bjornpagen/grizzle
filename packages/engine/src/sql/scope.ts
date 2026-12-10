@@ -1598,12 +1598,11 @@ class ScopeWalk {
 			case "packConstant":
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
-			case "createJudgeLog":
-			case "createJudgeRows":
+			case "createJudgeMarker":
 			case "createTransitionTrigger":
 			case "createPublication":
 			case "dropPublication":
-			case "createLiveSecret":
+			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
 			case "createRole":
@@ -1731,12 +1730,11 @@ const headOf = (subject: Walked): string => {
 		case "packConstant":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createJudgeLog":
-		case "createJudgeRows":
+		case "createJudgeMarker":
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":
-		case "createLiveSecret":
+		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":
 		case "createRole":

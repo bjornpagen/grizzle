@@ -50,6 +50,7 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
+	judgeTagOf,
 	type JudgeRegion,
 	type UpkeepPart
 } from "#compiler/core/identity.ts"
@@ -85,7 +86,12 @@ import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
-import { definerTrigger, revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/definer.ts"
+import {
+	definerTrigger,
+	revokedFromPublic,
+	revokeExecute,
+	triggerRefusal
+} from "#compiler/physical/ddl/definer.ts"
 import {
 	type CapturedRead,
 	captured,
@@ -93,15 +99,14 @@ import {
 	deltaArrayType,
 	deltaOf,
 	deltaRelation,
-	deltaRowType,
 	deltaRowTypeCreate,
+	deltaTextRunsUnder,
 	type DeltaSelection,
 	DeltaSelections,
 	eventRow,
 	headed,
 	holdsRows,
 	type JudgedSide,
-	loggedRows,
 	nettable,
 	netted,
 	nettedRemoved,
@@ -117,7 +122,6 @@ import {
 } from "#compiler/physical/planned/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import {
-	type ConflictAction,
 	type CreateRowType,
 	type CreateTransitionTrigger,
 	type Delete,
@@ -125,7 +129,6 @@ import {
 	type FromSource,
 	type Insert,
 	type ObjectName,
-	type OnConflict,
 	type OperandSelect,
 	type PlBlock,
 	type PlDeclaration,
@@ -143,9 +146,10 @@ import {
 	type TriggerTwin
 } from "#compiler/sql/ast.ts"
 import {
-	judgeLogColumns,
+	judgeMarkerColumn,
 	type NameKey,
 	nameKey,
+	secretColumn,
 	selectColumns,
 	transitionTables,
 	ctesOfWith
@@ -186,10 +190,8 @@ import {
 	targetAs,
 	types,
 	whenExists,
-	whenFound,
-	groupArray
+	whenFound
 } from "#compiler/sql/build.ts"
-import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
@@ -1014,13 +1016,12 @@ const partsOf = (
 
 /**
  * A part's body, run where the transaction wrote a row of a table one of its deltas is a side of (`addRules`'s dispatch),
- * which takes the tuple ids of the transaction's log rows the judge walked and their tables' tags, and those of the
- * netted rows the judge's nettings logged and their tables' tags (`judgeNames`):
+ * which takes the tags of the tables the judge walked (`judgeNames`):
  *
- * - its claim of each delta it reads (`claims`): for each table one of them is a side of, where the transaction logged a
- *   row of it, each such delta claimed from the log and netted once by the table's netting (`addRules`'s nettings),
- *   read off the row it logged where two parts or more read the table, else the row it returns to the part, which calls
- *   it, so it holds delta.added; else each the empty array. A part claims only its own deltas, so a
+ * - its claim of each delta it reads (`claims`): for each table one of them is a side of, where the transaction wrote a
+ *   row of it, each such delta claimed from its captures' setting and netted once by the table's netting (`addRules`'s
+ *   nettings), read off the netted setting it sets where two parts or more read the table, else the row it returns to
+ *   the part, which calls it, so it holds delta.added; else each the empty array. A part claims only its own deltas, so a
  *   transaction's COMMIT
  *   reads and plans what its parts read of the tables it wrote and nothing of another's: no statement of the judge
  *   names every delta, as its one claim of every side did, the ledger's 466 KB of 932 aggregates planned in 2.2 to 6.1 s
@@ -1143,52 +1144,44 @@ export interface EveryRowCheck {
  *   (deltas.ts captured), every column of the relation's heading, typed by its base type, an UPDATE's only where it
  *   changed the row's image, its key or a column the side reads: into the side of olds, delta.removed, the rows as the
  *   statement found them; into the side of news, the transaction's change, each image the statement put counted 1 and
- *   each it removed -1. A statement that wrote none of them logs nothing. Otherwise it appends them to the transaction's
- *   log (`logged`): one INSERT of the arrays into its table's rows (sql/ast.ts CreateJudgeRows), a table of its sides
- *   alone, then one INSERT of its own row into the log, under its table's tag, naming that row by tuple id, with the lock
- *   ids its rows borrow where its table holds a stored relation's unit, offered to the transaction's slot, which the first capture's row
- *   takes; a later one's row goes beside it, linked to the transaction's newest row before it, whose tuple id the slot's
- *   head holds, and the head moves to it. No capture rewrites a row another wrote, but the second's one move of the
- *   first's row out of the slot, so a capture costs the rows it logs, however many captures came before it in the
- *   transaction.
- * - The log (sql/ast.ts CreateJudgeLog): one UNLOGGED table of the installation, and beside it each judged table's rows
- *   (CreateJudgeRows), made by its migration once, never by a session, so no connection writes the catalog to judge a
- *   write, whatever it writes: one row of each capture, linked to the one before it by tuple id, naming its rows in its
- *   table's rows by tuple id, so no statement over the log or a table's rows plans or forms another table's sides,
- *   tagged by its table: the judged table's dense ordinal in its relation's name
- *   order, the smallest integer type that holds their count, numbered at compile time; and, from a transaction's second
- *   capture, its head, holding no delta, the tuple id of its newest row. A transaction's slot, its one row keyed by its
- *   64-bit id under the log's UNIQUE constraint (`slotConflict`), holds its first capture's row, or its head from its second
- *   capture on, so a transaction of one capture writes one row. No row outlives its transaction, the judge deleting
- *   every row it walked and the slot. Every statement reads the log by tuple id or by the slot through ON CONFLICT
- *   (`slotRead`), so no read of it scans the log: a transaction reads its own rows and no other's, whatever the log
- *   holds of other transactions; a table's rows are read and deleted by tuple id alike. A capture's row moves only once,
- *   the first's out of the slot, before any walk reads it, so a row's tuple id stands for it, and only the judge deletes
- *   them, its rows of each table it walked beside the log's. No grant reaches them:
- *   only the judge's definer, which runs every capture and the judge, reads or writes it, so no login empties a delta
- *   before COMMIT, as one could a table of its session's own temporary schema or a setting of its transaction.
- * - Arming: the log's DEFERRABLE INITIALLY DEFERRED constraint trigger runs the judge, AFTER INSERT of a row that holds
- *   the slot and a delta (`anchored`), the transaction's first capture's row, once it is logged, and no later one: the
- *   judge runs once, at COMMIT, or at SET CONSTRAINTS ALL IMMEDIATE and after each statement from then on, at the end
- *   of the statement that armed it, one run for each capture that armed it.
- * - The judge: it walks the transaction's log (`walked`): the slot, then each capture's row from its head's newest
- *   back along their links, each row's tuple id, its table's tag and the tuple id of its rows in its table's rows; each
- *   tag's parts are marked due and, where two parts
- *   or more read the table, its netting run (`dispatched`, identity.ruleNetting, Delivery `logged`), which claims the
- *   table's deltas the parts read from its walked rows, nets each side of news and logs them as one row of its table's rows, once for each
- *   walk that walked a row of the table. Its rules and upkeeps stand in parts (`partsOf`), each a function of its own
- *   (identity.ruleJudgePart) that takes the walked and the netted rows: the classes of the blocks under reading a delta
- *   in common, so a part's blocks read only its deltas, which it claims itself, each off its table's netted row or, read
- *   by it alone, the row its table's netting returns it (Delivery `returned`), each side of news netted (`partBody`), so
- *   it holds delta.added; the judge
- *   runs a part only
- *   where the transaction logged a row of a table one of its deltas is a side
- *   of, by a binary search over the parts due (`dispatched`). Each block is a function of its own too
- *   (identity.ruleJudgeBlock), which takes the selections of the deltas its statements read and which its part calls
- *   where one of them holds a row, so a session compiles the statement of a block its transactions run alone. A
- *   transaction reads, judges, plans and compiles only the parts of the relations it wrote: no statement of the judge
- *   names a delta, a learner's write never reads a content package's rules, nor compiles their PL/pgSQL, and no COMMIT
- *   reads a catalog. For each rule in trigger-name
+ *   each it removed -1. A statement that wrote none of them sets nothing. Otherwise it appends them to the transaction's
+ *   settings (`logged`): each side's array to its table's setting of that side, the lock ids its rows borrow where its
+ *   table holds a stored relation's unit to the lock ids' setting, and its table's tag to the tags', so a capture costs
+ *   the text of the rows it sets, however many captures came before it in the transaction, and writes no row of any
+ *   table. A capture whose deltas hold a value whose text reads a setting runs under the delta text's settings
+ *   (sql/ast.ts FunctionSettings `deltaText`), as the netting and the parts that read the text back do, so the text names
+ *   one value whatever the writing session set.
+ * - The settings (JudgeSettings): transaction-local, PostgreSQL's placeholders, each named under the installation's
+ *   prefix, `grizzle.j` and 32 hex digits of the installation's secret (sql/ast.ts CreateSecret), which only the
+ *   judge's definer reads, through the prefix function (`addJudgePrefix`), STABLE, which each function of the judge's
+ *   that names a setting runs once a call into a variable, every name built from it by a simple expression, which no
+ *   plan holds. A placeholder is listed in neither pg_settings nor pg_show_all_settings, and no login may run the
+ *   prefix, so no login names, reads, sets or forges a setting of the judge's. Every value is the
+ *   text of an array: the tags (`_tags`), the lock ids (`_locks`), and each table's sides (`_d<tag>_<side>`) and their
+ *   netting's netted sides (`_n<tag>_<side>`). A setting writes no heap, no catalog and no WAL, no transaction meets
+ *   another's, and each reverts as its transaction ends, a savepoint's with its rollback.
+ * - Arming: the transaction's first capture, where its armed setting (`_armed`) holds no nonce, draws one, sets it, and
+ *   inserts one row of the installation's marker (sql/ast.ts CreateJudgeMarker) holding it, which it deletes at once by
+ *   tuple id, so the marker holds no row past that statement; the INSERT queues the marker's DEFERRABLE INITIALLY
+ *   DEFERRED constraint trigger, the judge, which runs once, at COMMIT, or at SET CONSTRAINTS ALL IMMEDIATE and after
+ *   each statement from then on, at the end of the statement that armed it, one run for each arm. No later capture arms
+ *   it until the judge has run and set the arm back to the empty text.
+ * - The judge: it first refuses a marker whose nonce the armed setting no longer holds (`armedHeld`, 55000): a RESET ALL
+ *   or DISCARD after a capture emptied every setting the transaction's captures set, so the judge refuses the write where
+ *   it would judge it over less than it wrote. It walks the tags its captures set (`walked`), each tag's parts marked
+ *   due and, where two parts or more read the table, its netting run (`dispatched`, identity.ruleNetting, Delivery
+ *   `logged`), which claims the table's deltas the parts read from its sides' settings, nets each side of news and sets
+ *   them in its netted settings, once for each walk that walked the table. Its rules and upkeeps stand in parts
+ *   (`partsOf`), each a function of its own (identity.ruleJudgePart) that takes the walked tags: the classes of the blocks
+ *   under reading a delta in common, so a part's blocks read only its deltas, which it claims itself, each off its
+ *   table's netted setting or, read by it alone, the row its table's netting returns it (Delivery `returned`), each side
+ *   of news netted (`partBody`), so it holds delta.added; the judge runs a part only where the transaction wrote a row of
+ *   a table one of its deltas is a side of, by a binary search over the parts due (`dispatched`). Each block is a
+ *   function of its own too (identity.ruleJudgeBlock), which takes the selections of the deltas its statements read and
+ *   which its part calls where one of them holds a row, so a session compiles the statement of a block its transactions
+ *   run alone. A transaction reads, judges, plans and compiles only the parts of the relations it wrote: no statement of
+ *   the judge names a delta, a learner's write never reads a content package's rules, nor compiles their PL/pgSQL, and
+ *   no COMMIT reads a catalog. For each rule in trigger-name
  *   order, each table it reads and each side it reads there, where that side's delta holds a row, it runs each probe of
  *   the side over its region (`compileProbe`), the delta's rows, and a whole rule's violation over its units where any
  *   delta its region reads holds one (`partBody`), each read whole as a PERFORM and raised where it found a row
@@ -1196,16 +1189,14 @@ export interface EveryRowCheck {
  *   first row a holding rule never returns: SQLSTATE 23503 for a containment, 23505 for a key and 23514 for a check,
  *   naming the rule's trigger name as its constraint and the rule's table, with no DETAIL, since the writer may not see
  *   the rows. Over deltas that hold no row a rule's region is empty, so a transaction runs exactly the rules over the
- *   relations it wrote. The upkeeps of phase A write their stored relations' tables, whose captures log their rows
- *   into the same transaction's log inside the judge, which walks them after each stratum, appended to the rows it
- *   walked, so the strata and rules above read every row the transaction logged of a stored relation, a data step's
- *   refill's and an upkeep's alike, a judge whose upkeeps write a judged table moving the first capture's row out of
- *   the slot before its first walk, so no row a part reads moves under it; once phase B is done it deletes every row it
- *   walked and the slot (`claimDeleted`), and of each table it walked the rows they name and its netting logged, so a
- *   later statement's capture arms it again. A judge that runs again after SET CONSTRAINTS ALL
- *   IMMEDIATE reads the rows the statements since its last run wrote: each statement's rows are judged once, on the
- *   state as it stood when they were, and a later statement that breaks a rule through them writes rows of its own the
- *   rule's other side reads, which that run judges.
+ *   relations it wrote. The upkeeps of phase A write their stored relations' tables, whose captures set their rows in
+ *   the same transaction's settings inside the judge, which walks their tags after each stratum, so the strata and
+ *   rules above read every row the transaction wrote of a stored relation, a data step's refill's and an upkeep's
+ *   alike; once phase B is done it sets every setting it read back to the empty text (`settingsCleared`), so a later
+ *   statement's capture arms it again. A judge that runs again after SET CONSTRAINTS ALL IMMEDIATE reads the rows the
+ *   statements since its last run wrote: each statement's rows are judged once, on the state as it stood when they
+ *   were, and a later statement that breaks a rule through them writes rows of its own the rule's other side reads,
+ *   which that run judges.
  *
  * The side of news is the transaction's net write so that a probe of the facts a row adds never reads that row from its
  * table, where without statistics PostgreSQL prices a read at the key's index the same as one at an index of a strict
@@ -1221,11 +1212,11 @@ export interface EveryRowCheck {
  * commits until the transaction ends.
  *
  * The judge lives as long as the installation: every installation holds it, one name (identity.ruleJudge), its rules
- * none or many, its body empty where no table is judged (no log stands to read, `judging`), and a migration replaces it
- * in place and never drops it, since the log's trigger names it and PostgreSQL refuses to drop a function a trigger
+ * none or many, its body empty where no table is judged (no marker stands to arm it, `judging`), and a migration
+ * replaces it in place and never drops it, since the marker's trigger names it and PostgreSQL refuses to drop a function a trigger
  * runs. A part, a block or a delta's row type whose deltas change is another object, the old one dropped. A migration
  * that adds an installation's first rule over a query or removes its last one changes the judge's body, its parts, the
- * captures and the log. Each function's bound plan states what each of its probes reads by index, which the
+ * captures, the marker, the secret and the prefix. Each function's bound plan states what each of its probes reads by index, which the
  * installation asks as law-maintenance requests of its rule (`requesters`, `routineRequests`), so a probe reads by index
  * and its cost follows the write.
  */
@@ -1240,7 +1231,7 @@ export const addRules = (
 	readonly requesters: ReadonlyMap<NameKey, Requester>
 	readonly checks: ReadonlyMap<LawId, EveryRowCheck>
 	/** What the planned graph decides the judge's and its captures' tests by (physical/planned/graph.ts PlannedJudge):
-	 * each judged table's delta arrays, a side's each, and the variables a capture reads its slot and head into. */
+	 * each judged table's delta arrays, a side's each, and the variable a capture reads its armed nonce into. */
 	readonly judge: PlannedJudge
 } => {
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
@@ -2397,7 +2388,7 @@ export const addRules = (
 	const tablesOf = (rules: ReadonlyArray<RuleTrigger>) =>
 		tablesNamed(rules.flatMap((rule) => [...rule.law.reads]))
 	/**
-	 * Each delta's row type (deltas.ts deltaRowType), by its delta's name: what every argument, variable and log column
+	 * Each delta's row type (deltas.ts deltaRowType), by its delta's name: what every argument, variable and setting's text
 	 * of the delta is an array of, its USAGE revoked from PUBLIC, so only the judge's definer names it.
 	 */
 	/** A delta's row type, made once (deltas.ts deltaRowType), its USAGE revoked from PUBLIC. */
@@ -2463,7 +2454,7 @@ export const addRules = (
 	 * written with (one seek of its primary key, after a probe that found it unmet), so a row written and then deleted or
 	 * rewritten in the same transaction refuses nothing at its old image, its later event judging its new one. A write
 	 * pays one fetch and one probe of each rule for each row its events wrote of a side the rule reads, the transaction
-	 * no entry, no capture and no log: every writer is held, a served write, direct SQL and a migration's data step
+	 * no entry, no capture and no marker: every writer is held, a served write, direct SQL and a migration's data step
 	 * alike, at COMMIT, or at the end of each statement once SET CONSTRAINTS ALL IMMEDIATE holds. An UPDATE that names a
 	 * column of the image but keeps it wrote no row of the side, so its event probes nothing. Each block's bound plan
 	 * states what its probe reads by index, which the installation asks as law-maintenance requests of its rule
@@ -2596,6 +2587,7 @@ export const addRules = (
 								kind: "createFunction",
 								advice: noAdvice,
 								language: "plpgsql",
+								runsUnder: "closedPath",
 								name: fn,
 								params: args,
 								returns: "void",
@@ -2807,6 +2799,7 @@ export const addRules = (
 			kind: "createFunction",
 			advice: noAdvice,
 			language: "plpgsql",
+			runsUnder: "closedPath",
 			name: fn,
 			params,
 			returns: "void",
@@ -2844,13 +2837,7 @@ export const addRules = (
 	 * run of ordinals (`passes`).
 	 */
 	const ordered = [...upkeepParts.flat(), ...partsOf(ruled, { kind: "rules" })]
-	const installation = headNonEmpty(b.names.levels)
-	/** Every side the judge holds, each with its table, in its delta's order (deltas.ts Delta `order`). */
-	const sides = tables
-		.flatMap((t) => t.sides.map((s) => ({ t, s })))
-		.toSorted((x, y) => compareStrings(x.s.delta.order, y.s.delta.order))
-	const [s0, ...ss] = sides
-	if (s0 === undefined) {
+	if (!isNonEmpty(tables)) {
 		if (isNonEmpty(ordered)) {
 			defect("a part of the judge over a delta, where no table is judged")
 		}
@@ -2869,109 +2856,33 @@ export const addRules = (
 		}
 	}
 	/**
-	 * Each judged table's tag (`JudgeLog`): its dense ordinal among the judged tables in its relation's name order, the
-	 * one every capture of it logs its rows under and every part's claim and the judge's dispatch read it by.
+	 * Each judged table's tag (JudgeSettings): its relation's own (identity.ts judgeTagOf), whatever other tables the
+	 * judge holds, the one every capture of it sets its rows under and every part's claim and the judge's dispatch read it
+	 * by. Two of one tag are refused here.
 	 */
-	const tagOf = new Map(
-		tables
-			.map((t) => t.relation.name)
-			.toSorted(compareStrings)
-			.map((name, at) => [name, at] as const)
-	)
-	const logIdent = identity.ruleLog(installation, Object.values(judgeLogColumns), [
-		s0.s.delta.ident,
-		...ss.map(({ s: side }) => side.delta.ident)
-	])
-	const log: JudgeLog = {
-		ident: logIdent,
-		table: objectName(b.schema, b.name(logIdent)),
-		slot: b.name(identity.ruleLogSlot(logIdent)),
-		tag: ordinalType(tables.length)
+	const tagOf = new Map(tables.map((t) => [t.relation.name, judgeTagOf(t.relation.name)] as const))
+	/** The judged tables' tags, ascending: the values the judge's dispatch searches (`dispatched`). */
+	const sortedTags = [...new Set(tagOf.values())].toSorted(compareNumbers)
+	if (sortedTags.length !== tables.length) {
+		defect(
+			`two judged tables of one tag among ${tables.map((t) => t.relation.name).join(", ")}: rename either one's relation`
+		)
 	}
-	/**
-	 * Each judged table's rows (sql/ast.ts CreateJudgeRows, identity.ruleRows), by its relation's name: the table of its
-	 * sides alone, in their deltas' order, which its captures and its netting write and its netting and parts read, so no
-	 * statement over a table's rows plans another table's sides.
-	 */
-	const rowsOf = new Map(
-		tables.map((t) => {
-			const sidesInOrder = sortNonEmpty(t.sides, (x, y) =>
-				compareStrings(x.delta.order, y.delta.order)
-			)
-			const ident = identity.ruleRows(
-				t.relation.name,
-				mapNonEmpty(sidesInOrder, (side) => side.delta.ident)
-			)
-			const table = objectName(b.schema, b.name(ident))
-			const node = b.add(
-				{
-					kind: "ruleRows",
-					ident: b.qualified("table", ident),
-					ddl: [
-						{
-							kind: "createJudgeRows",
-							table,
-							sides: mapNonEmpty(sidesInOrder, (side) => ({
-								column: side.delta.name,
-								type: deltaRowType(b.schema, side.delta)
-							}))
-						},
-						revokedFromPublic(["ALL"], { kind: "TABLE", names: [table] })
-					],
-					reasons: [enforcement(`the judged rows of ${t.relation.name}`)],
-					phase: "validate"
-				},
-				[b.schemaNode, ...typesOf(sidesInOrder.map((side) => side.delta))]
-			)
-			const clearedIdent = identity.ruleRowsCleared(
-				t.relation.name,
-				mapNonEmpty(sidesInOrder, (side) => side.delta.ident)
-			)
-			const cleared = objectName(b.schema, b.name(clearedIdent))
-			const clearedParams = [{ name: judgeNames.cleared, type: tidArray }]
-			const clearedDdl: readonly [PlFunction, Revoke] = [
-				{
-					kind: "createFunction",
-					advice: noAdvice,
-					language: "plpgsql",
-					name: cleared,
-					params: clearedParams,
-					returns: "void",
-					volatility: "VOLATILE",
-					parallel: "UNSAFE",
-					security: "DEFINER",
-					body: {
-						declare: [],
-						body: [deletedAtTids(table, variable(judgeNames.cleared))]
-					}
-				},
-				revokeExecute(
-					cleared,
-					clearedParams.map((p) => p.type)
-				)
-			]
-			const clearedNode = b.add(
-				{
-					kind: "lawFunction",
-					ident: b.qualified("function", clearedIdent),
-					ddl: clearedDdl,
-					reasons: [enforcement(`the judged rows of ${t.relation.name}`)],
-					phase: "validate"
-				},
-				[node]
-			)
-			return [t.relation.name, { table, node, cleared, clearedNode }] as const
-		})
-	)
-	/** The rows of the judged table `t` (`rowsOf`). */
-	const rowsOfTable = (t: JudgedTable): ObjectName =>
-		defined(rowsOf.get(t.relation.name), `the judged rows of ${t.relation.name}`).table
+	const judgePrefix = addJudgePrefix(b)
+	const settings: JudgeSettings = { prefix: judgePrefix.prefix }
+	const markerIdent = identity.judgeMarker()
+	const marker = objectName(b.schema, b.name(markerIdent))
 	/** The table `delta` is a side of, a judged table's. */
 	const tableOfDelta = (delta: RuleDelta): JudgedTable =>
 		defined(sideOf.get(delta.name), "a part's delta, a judged table's side").t
-	/** The tag of the judged table `t` (`tagOf`), a literal of the log's tag type. */
-	const tagLiteral = (t: JudgedTable): Expr =>
-		lit.int(defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`), types[log.tag])
+	/** The tag of the judged table `t` (`tagOf`). */
+	const tagNumber = (t: JudgedTable): number =>
+		defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`)
+	/** The tag of the judged table `t` (`tagOf`), a literal of the settings' tag type. */
+	const tagLiteral = (t: JudgedTable): Expr => lit.int(tagNumber(t), types[tagType])
+	/** The name of the judged table `t`'s setting of `side`, as its captures set it (`d`) or its netting (`n`). */
+	const sideSetting = (held: "d" | "n", t: JudgedTable, side: ProbeSide): Expr =>
+		settingName(settings, judgeSuffixes.side(held, tagNumber(t), side))
 	/** The side `delta` is of a judged table's (`sideOf`). */
 	const sideOfDelta = (delta: RuleDelta): JudgedSide =>
 		defined(sideOf.get(delta.name), "a part's delta, a judged table's side").s
@@ -2987,9 +2898,9 @@ export const addRules = (
 	)
 	/**
 	 * How the judged table `t`'s netted deltas reach the parts that read them (`nettings`): `logged` where two parts or
-	 * more read it, its netting logging them as one row each such part reads off the log (`claimsOf`), so they are
-	 * claimed and netted once a COMMIT however many parts read them; else `returned`, its netting returning them to the
-	 * one part that reads them as one row of its own type (identity.ruleNettedRow), which nothing stores.
+	 * more read it, its netting setting them in its netted settings, which each such part reads (`claimsOf`), so they
+	 * are netted once a COMMIT however many parts read them; else `returned`, its netting returning them to the one part
+	 * that reads them as one row of its own type (identity.ruleNettedRow), which nothing stores.
 	 */
 	const deliveryOf = (t: JudgedTable): Delivery["kind"] =>
 		(readersOf.get(t.relation.name)?.length ?? 0) >= 2 ? "logged" : "returned"
@@ -3007,17 +2918,14 @@ export const addRules = (
 			)
 		}))
 		.toSorted((x, y) => compareStrings(x.t.relation.name, y.t.relation.name))
-	const walkedParams = [
-		{ name: judgeNames.tids, type: tidArray },
-		{ name: judgeNames.tags, type: arrayOf(log.tag) }
-	]
 	/**
-	 * The claim of the judged table `t`'s sides `claimed` from the walked rows (`judgeNames`): each side's rows the log
-	 * holds (deltas.ts loggedRows), each side of olds then netted from news's weights where news's image holds its own
-	 * (deltas.ts nettedRemoved, nettable), so it holds the rows the transaction found and left absent, never one it put,
-	 * and each side of news then netted (deltas.ts netted), each where it holds a row:
+	 * The claim of the judged table `t`'s sides `claimed` from its captures' settings: each side's rows every capture of
+	 * the transaction set, each side of olds then netted from news's weights where news's image holds its own (deltas.ts
+	 * nettedRemoved, nettable), so it holds the rows the transaction found and left absent, never one it put, and each
+	 * side of news then netted (deltas.ts netted), each where it holds a row:
 	 *
-	 *   <delta> := <its logged rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
+	 *   <delta> := coalesce(nullif(current_setting(<its setting>, true), ''), '{}')::<row type>[]; ...;
+	 *   IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
 	 *   IF cardinality(<news>) > 0 THEN <news> := <netted> END IF;
 	 */
 	const claimedNetted = (
@@ -3025,16 +2933,12 @@ export const addRules = (
 		claimed: NonEmptyReadonlyArray<JudgedSide>
 	): NonEmptyReadonlyArray<PlStatement> => {
 		const news = claimed.find((side) => side.side === "added")
-		const walkedRows = {
-			tids: variable(judgeNames.tids),
-			tags: variable(judgeNames.tags),
-			tidType: types.tid,
-			tagType: types[log.tag]
-		}
 		return extendNonEmpty(
-			mapNonEmpty(claimed, (side) =>
-				loggedRows(b.schema, rowsOfTable(t), side, walkedRows, tagLiteral(t))
-			),
+			mapNonEmpty(claimed, (side): PlStatement => ({
+				kind: "assign",
+				target: side.delta.name,
+				value: settingArray(sideSetting("d", t, side.side), deltaArrayType(b.schema, side.delta))
+			})),
 			[
 				...(news === undefined
 					? []
@@ -3063,22 +2967,19 @@ export const addRules = (
 		)
 	}
 	/**
-	 * Each claimed table's netting (identity.ruleNetting, `claimedTables`), by its table's name: the function that takes
-	 * the walked rows (`judgeNames`) and claims each of the table's deltas a part reads from the rows its captures logged
-	 * (`claimedNetted`), each netted, and delivers them by the table's Delivery: `logged`, the function the judge runs
-	 * once for each walk that walked a row of the table, which logs them as one row of the table's tag, linked to no
-	 * other, so no walk reads it, which no trigger of the log's arms (`anchored`: it holds no slot), and returns its tuple
-	 * id, which every part that reads the table's deltas claims (`claimsOf`); `returned`, the function the one part that
-	 * reads them runs where the transaction logged a row of the table, which returns them as one row of the table's
-	 * netted row type and logs nothing. Every statement that reads the walked rows stands in a netting, a function of one
-	 * table's claim, whose advice names that claim's reads alone: PostgreSQL parses a function's whole advice at every
-	 * plan of every statement and expression it runs (pg_plan_advice's planner setup), so a part that claimed a table
-	 * itself paid that claim's advice at every plan of its selections and calls.
+	 * Each claimed table's netting (identity.ruleNetting, `claimedTables`), by its table's name: the function that claims
+	 * each of the table's deltas a part reads from its captures' settings (`claimedNetted`), each netted, and delivers
+	 * them by the table's Delivery: `logged`, the function the judge runs at each walk that walked the table, which sets
+	 * them in the table's netted settings, read by every part that reads the table's deltas (`claimsOf`); `returned`, the
+	 * function the one part that reads them runs where the transaction wrote the table, which returns them as one row of
+	 * the table's netted row type and sets nothing. Every statement that reads a table's captured rows stands in a
+	 * netting, a function of one table's claim, whose advice names that claim's reads alone: PostgreSQL parses a
+	 * function's whole advice at every plan of every statement and expression it runs (pg_plan_advice's planner setup),
+	 * so a part that claimed a table itself paid that claim's advice at every plan of its selections and calls.
 	 *
-	 *   <delta> := <its logged rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
+	 *   <delta> := <its captured rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
 	 *   IF cardinality(<news>) > 0 THEN <news> := <netted> END IF;
-	 *   logged:   INSERT INTO <log> AS r1 (__of, <delta>, ...) VALUES (<tag>, <delta>, ...) RETURNING r1.ctid INTO __netted;
-	 *             RETURN QUERY SELECT __netted;
+	 *   logged:   PERFORM set_config(<its netted setting>, <delta>::text, true), ...;
 	 *   returned: RETURN QUERY SELECT <delta>, ...;
 	 */
 	const nettings = new Map(
@@ -3095,7 +2996,7 @@ export const addRules = (
 			}))
 			const delivered = ((): {
 				readonly delivery: Delivery
-				readonly returns: SetOf
+				readonly returns: SetOf | "void"
 				readonly declare: ReadonlyArray<PlDeclaration>
 				readonly body: NonEmptyReadonlyArray<PlStatement>
 				readonly types: ReadonlyArray<Node<"setup">>
@@ -3104,36 +3005,16 @@ export const addRules = (
 					case "logged":
 						return {
 							delivery: { kind: "logged" },
-							returns: { setOf: types.tid, rows: { kind: "declared", rows: 1 } },
-							declare: [...deltaVariables, { name: judgeNames.netted, type: types.tid }],
-							body: [
-								{
-									kind: "into",
-									statement: {
-										kind: "insert",
-										with: { kind: "none" },
-										table: rowsOfTable(t),
-										alias: { kind: "as", name: "r1" },
-										onConflict: { kind: "none" },
-										returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
-										columns: mapNonEmpty(deltas, (d) => d.name),
-										source: {
-											kind: "values",
-											rows: [mapNonEmpty(deltas, (d) => variable(d.name))]
-										}
-									},
-									into: [judgeNames.netted]
-								},
-								{
-									kind: "returnQuery",
-									query: provedSelect(
-										"oneRow",
-										[{ expr: variable(judgeNames.netted), name: { kind: "derived" } }],
-										[],
-										[]
+							returns: "void",
+							declare: deltaVariables,
+							body: settingsSet(
+								mapNonEmpty(deltas, (d) =>
+									setTo(
+										sideSetting("n", t, sideOfDelta(d).side),
+										cast(variable(d.name), types.text)
 									)
-								}
-							],
+								)
+							),
 							types: []
 						}
 					case "returned": {
@@ -3205,21 +3086,19 @@ export const addRules = (
 					kind: "createFunction",
 					advice: noAdvice,
 					language: "plpgsql",
+					runsUnder: deltaTextRunsUnder(deltas),
 					name: fn,
-					params: walkedParams,
+					params: [],
 					returns: delivered.returns,
 					volatility: "VOLATILE",
 					parallel: "UNSAFE",
 					security: "DEFINER",
 					body: {
-						declare: delivered.declare,
-						body: concatNonEmpty(claims, delivered.body)
+						declare: [prefixDeclaration, setDeclaration, ...delivered.declare],
+						body: [prefixRead(settings), ...claims, ...delivered.body]
 					}
 				},
-				revokeExecute(
-					fn,
-					walkedParams.map((p) => p.type)
-				)
+				revokeExecute(fn, [])
 			]
 			const node = b.add(
 				{
@@ -3237,6 +3116,7 @@ export const addRules = (
 					fn,
 					node,
 					tag: defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`),
+					deltas,
 					delivery: delivered.delivery
 				}
 			] as const
@@ -3244,18 +3124,16 @@ export const addRules = (
 	)
 	/**
 	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and each of its deltas the part reads, by its
-	 * table's Delivery (`nettings`). Every delta of a `logged` table is read off the table's newest netted row, its tuple
-	 * id the first the netted rows' tags place at the table's tag, one heap fetch by tuple id of a row the transaction
-	 * wrote, which takes no predicate lock, and the empty array where the transaction logged no row of the table, whose
-	 * tuple id is NULL, so the fetch finds none; all of them in one statement, in tag order, so a part plans one statement
-	 * for its logged deltas however many tables it reads. A `returned` table's deltas are its netting's one row, the part
-	 * calling it where the transaction logged a row of the table; else each the empty array. So each delta is claimed and
-	 * netted once a COMMIT, by its table's netting, and no statement of a part reads the walked rows but a netting's call:
+	 * table's Delivery (`nettings`). Every delta of a `logged` table is read off its netted setting, which its netting set
+	 * at the judge's last walk of the table, the empty array where the transaction wrote no row of it, each by an
+	 * assignment, a simple expression, after the part's read of the prefix (`prefixRead`); a `returned` table's deltas
+	 * are its netting's one row, the part calling it where the transaction wrote the table; else each the empty array. So
+	 * each delta is claimed and netted once a COMMIT, by its table's netting:
 	 *
-	 *   SELECT COALESCE((SELECT r1.<delta> FROM <log> AS r1
-	 *       WHERE r1.ctid = __netted_tids[array_position(__netted_tags, <tag>)]), '{}'), ... INTO <delta>, ...;
+	 *   SELECT r1.c1 FROM <schema>.__judge_prefix() AS r1 (c1) INTO __prefix;
+	 *   <delta> := coalesce(nullif(current_setting(<its netted setting>, true), ''), '{}')::<row type>[]; ...
 	 *
-	 *   IF <tag> = ANY (__tags) THEN SELECT r1.c1, ... FROM <netting>(__tids, __tags) AS r1(c1, ...)
+	 *   IF <tag> = ANY (__tags) THEN SELECT r1.c1, ... FROM <netting>() AS r1(c1, ...)
 	 *       INTO <delta>, ...; ELSE <delta> := '{}'; ... END IF;
 	 */
 	const claimsOf = (part: JudgePart): PlBlock => {
@@ -3278,44 +3156,19 @@ export const addRules = (
 		const logged = byTable.flatMap(({ t, deltas, netting }) =>
 			netting.delivery.kind === "logged" ? deltas.map((d) => ({ t, d })) : []
 		)
-		const [first, ...rest] = logged
-		const loggedClaim: ReadonlyArray<PlStatement> =
-			first === undefined
-				? []
-				: [
-						{
-							kind: "into",
-							statement: provedSelect(
-								"oneRow",
-								[first, ...rest].map(({ t, d }, i) => ({
-									expr: firstNonNull([
-										{
-											kind: "subquery",
-											query: simpleSelect(
-												[{ expr: col(`r${i + 1}`, d.name), name: { kind: "derived" } }],
-												[{ kind: "table", table: rowsOfTable(t), alias: `r${i + 1}` }],
-												[
-													eq(col(`r${i + 1}`, "ctid"), {
-														kind: "subscript",
-														array: variable(judgeNames.nettedTids),
-														index: call("array_position", [
-															variable(judgeNames.nettedTags),
-															tagLiteral(t)
-														])
-													})
-												]
-											)
-										},
-										lit.text("{}", deltaArrayType(b.schema, d))
-									]),
-									name: { kind: "derived" }
-								})),
-								[],
-								[]
-							),
-							into: mapNonEmpty([first, ...rest], ({ d }) => d.name)
-						}
-					]
+		const loggedClaim: ReadonlyArray<PlStatement> = isNonEmpty(logged)
+			? [
+					prefixRead(settings),
+					...logged.map(({ t, d }): PlStatement => ({
+						kind: "assign",
+						target: d.name,
+						value: settingArray(
+							sideSetting("n", t, sideOfDelta(d).side),
+							deltaArrayType(b.schema, d)
+						)
+					}))
+				]
+			: []
 		const returnedClaim = (
 			t: JudgedTable,
 			deltas: NonEmptyReadonlyArray<RuleDelta>,
@@ -3349,7 +3202,7 @@ export const addRules = (
 												name: fn.name,
 												volatility: "VOLATILE"
 											},
-											[variable(judgeNames.tids), variable(judgeNames.tags)]
+											[]
 										),
 										alias: "r1",
 										columns: {
@@ -3377,16 +3230,15 @@ export const addRules = (
 			)
 		]
 		return {
-			declare: part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) })),
+			declare: [
+				...(isNonEmpty(logged) ? [prefixDeclaration] : []),
+				...part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) }))
+			],
 			body: [defined(c0, "a part's first claim"), ...cs]
 		}
 	}
-	/** A part's arguments: the walked rows, which its returned tables' nettings claim from, and the netted rows. */
-	const partParams = [
-		...walkedParams,
-		{ name: judgeNames.nettedTids, type: tidArray },
-		{ name: judgeNames.nettedTags, type: arrayOf(log.tag) }
-	]
+	/** A part's argument: the tags the judge walked, by which it calls each of its returned tables' nettings. */
+	const partParams = [{ name: judgeNames.tags, type: arrayOf(tagType) }]
 	/** The judge's parts' functions, by their printed names (PlannedJudge `parts`), each as it is made. */
 	const partNames: Array<string> = []
 	const parts = ordered.map((part) => {
@@ -3406,6 +3258,15 @@ export const addRules = (
 				kind: "createFunction",
 				advice: noAdvice,
 				language: "plpgsql",
+				runsUnder: deltaTextRunsUnder(
+					part.deltas.filter(
+						(d) =>
+							defined(
+								nettings.get(tableOfDelta(d).relation.name),
+								`the netting of ${tableOfDelta(d).relation.name}`
+							).delivery.kind === "logged"
+					)
+				),
 				name: fn,
 				params: partParams,
 				returns: "void",
@@ -3460,47 +3321,6 @@ export const addRules = (
 			}
 		}
 	}
-	/**
-	 * The netting of the table of tag `tag` (`nettings`) run over every row the judge walked, its row's tuple id put first
-	 * among the netted rows' and its tag first among their tags, so a part's claim, which reads the first the tags place
-	 * at a table's tag (`claimsOf`), reads the newest: a later walk that walked another row of the table nets it again
-	 * over all of them.
-	 *
-	 *   SELECT <netting>(__tids, __tags) INTO __netted; __netted_tids := __netted || __netted_tids;
-	 *   __netted_tags := <tag> || __netted_tags;
-	 */
-	const nettedAt = (fn: ObjectName, tag: number): ReadonlyArray<PlStatement> => [
-		{
-			kind: "into",
-			statement: select(
-				provedCore(
-					"oneRow",
-					[
-						{
-							expr: qualifiedCall(
-								{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
-								[variable(judgeNames.tids), variable(judgeNames.tags)]
-							),
-							name: { kind: "derived" }
-						}
-					],
-					[],
-					[]
-				)
-			),
-			into: [judgeNames.netted]
-		},
-		{
-			kind: "assign",
-			target: judgeNames.nettedTids,
-			value: binary("||", variable(judgeNames.netted), variable(judgeNames.nettedTids))
-		},
-		{
-			kind: "assign",
-			target: judgeNames.nettedTags,
-			value: binary("||", lit.int(tag, types[log.tag]), variable(judgeNames.nettedTags))
-		}
-	]
 	/** Each logged netting (Delivery `logged`), by its table's tag: the ones the judge runs, each where it walked its table. */
 	const loggedNettings = new Map(
 		[...nettings.values()].flatMap((n) =>
@@ -3509,10 +3329,10 @@ export const addRules = (
 	)
 	/**
 	 * Each walked tag's parts marked due (`dispatched` over the tags): the ordinals of its table's parts appended to
-	 * __due, as an array literal of the part type, at the leaf its tag reaches, and its table's netting run where it logs
-	 * its row (`loggedNettings`, `nettedAt`).
+	 * __due, as an array literal of the part type, at the leaf its tag reaches, and its table's netting run where it sets
+	 * its netted settings (`loggedNettings`).
 	 */
-	const markedDue = dispatched(judgeNames.tag, log.tag, 0, tables.length, (tag) => {
+	const markedDue = dispatched(judgeNames.tag, tagType, sortedTags, (tag) => {
 		const due = partsByTag.get(tag) ?? []
 		const netting = loggedNettings.get(tag)
 		return [
@@ -3529,7 +3349,7 @@ export const addRules = (
 						}
 					]
 				: []),
-			...(netting === undefined ? [] : nettedAt(netting.fn, tag))
+			...(netting === undefined ? [] : [performed(netting.fn, [])])
 		]
 	})
 	/** Each pass's run of ordinals among `ordered`: each stratum's upkeep parts, then the rules'. */
@@ -3587,7 +3407,7 @@ export const addRules = (
 		})
 		const walkedAgain: PlStatement = {
 			kind: "if",
-			branches: [{ condition: variable(judgeNames.again), body: walked(log, "again", markedDue) }],
+			branches: [{ condition: variable(judgeNames.again), body: walked(settings, markedDue) }],
 			else: []
 		}
 		return [
@@ -3667,14 +3487,14 @@ export const addRules = (
 							),
 							orderBy: [asc(col("r1", "c1"))]
 						},
-						body: dispatched(judgeNames.part, partType, 0, parts.length, (ordinal) => [
-							performed(defined(parts[ordinal], "a due part").fn, [
-								variable(judgeNames.tids),
-								variable(judgeNames.tags),
-								variable(judgeNames.nettedTids),
-								variable(judgeNames.nettedTags)
-							])
-						])
+						body: dispatched(
+							judgeNames.part,
+							partType,
+							parts.map((_, ordinal) => ordinal),
+							(ordinal) => [
+								performed(defined(parts[ordinal], "a due part").fn, [variable(judgeNames.tags)])
+							]
+						)
 					},
 					...(runs.some((r) => r.again) ? [walkedAgain] : [])
 				]
@@ -3683,13 +3503,13 @@ export const addRules = (
 	}
 	/**
 	 * The judge's borrow statement, the first of phase A, after its first walk, where any stored relation has a captured
-	 * holder: every lock its captures logged (`logged`, JudgeBorrow), each the lock id of a unit a stored relation is
+	 * holder: every lock id its captures set (`logged`, JudgeBorrow), each the lock id of a unit a stored relation is
 	 * kept under at the key of a row the transaction wrote to a holder of it, taken by the borrow function in the order of
 	 * the locks' ids (write/borrow/statement.ts borrowQuery), its value read whole:
 	 *
+	 *   __locks := coalesce(nullif(current_setting(<locks>, true), ''), '{}')::int8[];
 	 *   PERFORM r<n>.c<m> FROM (SELECT <schema>.__borrow(pg_catalog.array_agg(…), …)::text AS c<m>, … FROM (…
-	 *     SELECT r<k+2>.c1 AS c1, true AS c2 FROM unnest(__tids) AS r<k> (c1), <deltas> AS r<k+1>,
-	 *       unnest(r<k+1>.__locks) AS r<k+2> (c1) WHERE r<k+1>.ctid = r<k>.c1) GROUP BY …) AS r<n>
+	 *     SELECT r<k>.c1 AS c1, true AS c2 FROM unnest(__locks) AS r<k> (c1)) GROUP BY …) AS r<n>
 	 *
 	 * So no upkeep reads a stored relation's definition at a unit, or writes its rows there, while another transaction
 	 * that wrote the unit's holders is open: every writer's judge takes its units here before its upkeeps read anything,
@@ -3748,9 +3568,7 @@ export const addRules = (
 			return []
 		}
 		const names = new NameSupply(freshNames)
-		const walkedAlias = names.relation({ kind: "internal", purpose: "the walked rows" })
-		const rowAlias = names.relation({ kind: "internal", purpose: "a logged row" })
-		const idAlias = names.relation({ kind: "internal", purpose: "a logged lock id" })
+		const idAlias = names.relation({ kind: "internal", purpose: "a captured lock id" })
 		const taken = borrowQuery(
 			b.schema,
 			[
@@ -3761,23 +3579,14 @@ export const addRules = (
 						from: [
 							{
 								kind: "function",
-								call: call("unnest", [variable(judgeNames.links)]),
-								alias: walkedAlias,
+								call: call("unnest", [variable(judgeNames.locks)]),
+								alias: idAlias,
 								columns: { kind: "named", names: ["c1"], ordinality: false },
 								lateral: false,
 								rows: "operand"
-							},
-							{ kind: "table", table: log.table, alias: rowAlias },
-							{
-								kind: "function",
-								call: call("unnest", [col(rowAlias, judgeLogColumns.locks)]),
-								alias: idAlias,
-								columns: { kind: "named", names: ["c1"], ordinality: false },
-								lateral: true,
-								rows: "operand"
 							}
 						],
-						where: [eq(col(rowAlias, "ctid"), col(walkedAlias, "c1"))],
+						where: [],
 						id: col(idAlias, "c1"),
 						rank: loggedRank(col(idAlias, "c1"))
 					}
@@ -3791,6 +3600,11 @@ export const addRules = (
 		const alias = names.relation({ kind: "internal", purpose: "the judge's borrow" })
 		return [
 			readCommittedOnly,
+			{
+				kind: "assign",
+				target: judgeNames.locks,
+				value: settingArray(settingName(settings, judgeSuffixes.locks), lockIds)
+			},
 			{
 				kind: "perform",
 				query: core(
@@ -3806,127 +3620,89 @@ export const addRules = (
 			}
 		]
 	})()
-	/** Whether the upkeeps of `stratum` write a table the judge holds a side of, whose captures log rows inside it. */
+	/** Whether the upkeeps of `stratum` write a table the judge holds a side of, whose captures set rows inside it. */
 	const writesJudged = (stratum: number): boolean =>
 		upkept.some((x) => x.stratum === stratum && x.block.writes.length > 0)
 	/**
-	 * The judge's run (`addJudge`): its walk of the transaction's log (`walked`), each walked row's table's parts marked
-	 * due; the judge's borrow (`judgeBorrow`); phase A, stratum by stratum (`stratumOf`), each upkeep part the walked tags
-	 * made due run (`passesRun`), whose writes of a stored relation's table log that table's rows where a rule or an upkeep
-	 * a stratum up reads it, walked after the stratum, so the next stratum's parts run where the stored relations below
-	 * them changed, the first capture's row moved out of the slot before the first walk where an upkeep writes a judged
-	 * table (`walked` `first, freed`); phase B, each rule part due run likewise; and every walked row and the slot
-	 * deleted, each delta row judged once, so a later statement's capture arms the judge again. Its statements name no
-	 * delta: what a COMMIT plans is the walk, the borrow and the parts the tables it wrote reach, each claiming its own
-	 * deltas (`partBody`), however many tables the installation judges. It reads no catalog and no row of another
-	 * transaction's.
+	 * The judge's run (`addJudge`): its refusal of a marker its transaction's armed setting no longer names (`armedHeld`);
+	 * its walk of the tags its transaction's captures set (`walked`), each walked tag's table's parts marked due; the
+	 * judge's borrow (`judgeBorrow`); phase A, stratum by stratum (`stratumOf`), each upkeep part the walked tags made
+	 * due run (`passesRun`), whose writes of a stored relation's table set that table's rows where a rule or an upkeep a
+	 * stratum up reads it, walked after the stratum, so the next stratum's parts run where the stored relations below
+	 * them changed; phase B, each rule part due run likewise; and every setting it read set back to the empty text
+	 * (`settingsCleared`), each delta row judged once, so a later statement's capture arms the judge again. Its
+	 * statements name no delta: what a COMMIT plans is the walk, the borrow and the parts the tables it wrote reach, each
+	 * claiming its own deltas (`partBody`), however many tables the installation judges. It reads no catalog, no table but
+	 * a stored relation's its upkeeps read, and no row of another transaction's.
 	 */
-	/** The judged tables by their tags (`tagOf`): the ordinal of each its place. */
-	const byTag = tables.toSorted((x, y) => compareStrings(x.relation.name, y.relation.name))
+	/** The judged tables by their tags (`tagOf`). */
+	const byTag = new Map(tables.map((t) => [tagNumber(t), t] as const))
 	/**
-	 * Every row of each table's rows the transaction's captures logged or its netting logged (Delivery `logged`), deleted
-	 * once phase B is done, beside the log's (`claimDeleted`): for each tag the judge walked, its table's rows at the tuple
-	 * ids its walked and netted rows place at its tag, by a binary search over the tags (`dispatched`) to the call of its
-	 * table's own clearing function (identity.ruleRowsCleared), so a COMMIT deletes from the rows of the tables it wrote
-	 * alone, each in one statement, and the judge's own text and advice name no table's rows: PostgreSQL parses a
-	 * function's whole advice at every plan of its statements and expressions (pg_plan_advice's planner setup), so a
-	 * delete of each table's rows in the judge's own body cost every plan of the judge their advice.
+	 * Every setting the judge read set back to the empty text, once phase B is done: for each tag it walked, by a binary
+	 * search over the tags (`dispatched`), its table's sides and netted sides, then its arm and, where any capture sets a
+	 * lock id, the lock ids, so the transaction's next capture arms it again over its own rows alone, at the end of that
+	 * statement once SET CONSTRAINTS ALL IMMEDIATE holds:
 	 *
-	 *   FOR __tag, __cleared IN SELECT r1.c2, array_agg(r1.c1) FROM unnest(__tids || __netted_tids,
-	 *       __tags || __netted_tags) AS r1 (c1, c2) GROUP BY r1.c2 LOOP
-	 *     <at its tag> PERFORM <cleared>(__cleared);
-	 *   END LOOP
-	 *
-	 * A netted row's tag is a walked one's, as its netting runs only where the judge walked its table.
+	 *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__tags) AS r1 (c1) LOOP
+	 *     <at its tag> __set := set_config(<side>, '', true); ...
+	 *   END LOOP;
+	 *   __set := set_config(<armed>, '', true); [__set := set_config(<locks>, '', true);]
 	 */
-	const rowsDeleted: PlStatement = {
-		kind: "forQuery",
-		variables: [judgeNames.tag, judgeNames.cleared],
-		query: select(
-			grouped(
-				core(
-					[
-						targetAs(col("r1", "c2"), "c1"),
-						targetAs(groupArray(col("r1", "c1"), { kind: "unordered" }), "c2")
-					],
-					[
-						{
-							kind: "arrays",
-							source: {
-								kind: "carried",
-								columns: [
-									{
-										definition: { name: "c1", type: types.tid, collation: "default" },
-										array: binary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids))
-									},
-									{
-										definition: { name: "c2", type: types[log.tag], collation: "default" },
-										array: binary("||", variable(judgeNames.tags), variable(judgeNames.nettedTags))
-									}
-								]
-							},
-							alias: "r1"
-						}
-					],
-					[]
-				),
-				[col("r1", "c2")]
+	const clearedAtTag = dispatched(judgeNames.tag, tagType, sortedTags, (tag) => {
+		const t = defined(byTag.get(tag), "the judged table of a tag")
+		const netting = nettings.get(t.relation.name)
+		const nettedDeltas = netting?.delivery.kind === "logged" ? netting.deltas : []
+		return settingsSet(
+			extendNonEmpty(
+				mapNonEmpty(t.sides, (side) => clearedSetting(sideSetting("d", t, side.side))),
+				nettedDeltas.map((d) => clearedSetting(sideSetting("n", t, sideOfDelta(d).side)))
 			)
-		),
-		body: dispatched(judgeNames.tag, log.tag, 0, byTag.length, (at) => {
-			const t = defined(byTag[at], "the judged table of a tag")
-			return [
-				performed(
-					defined(rowsOf.get(t.relation.name), `the judged rows of ${t.relation.name}`).cleared,
-					[variable(judgeNames.cleared)]
-				)
-			]
-		})
-	}
+		)
+	})
+	const armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))
+	const settingsCleared: ReadonlyArray<PlStatement> = [
+		...(isNonEmpty(clearedAtTag) ? [eachTag(variable(judgeNames.tags), clearedAtTag)] : []),
+		...settingsSet(
+			isNonEmpty(judgeBorrows)
+				? [armedCleared, clearedSetting(settingName(settings, judgeSuffixes.locks))]
+				: [armedCleared]
+		)
+	]
 	const judging: ReadonlyArray<PlStatement> = [
+		prefixRead(settings),
+		armedHeld(settings),
 		{ kind: "assign", target: judgeNames.due, value: lit.text("{}", arrayOf(partType)) },
-		{ kind: "assign", target: judgeNames.nettedTids, value: lit.text("{}", tidArray) },
-		{ kind: "assign", target: judgeNames.nettedTags, value: lit.text("{}", arrayOf(log.tag)) },
-		...walked(
-			log,
-			passes.strata.some((pass) => writesJudged(pass.stratum)) ? "first, freed" : "first",
-			markedDue
-		),
+		{ kind: "assign", target: judgeNames.tags, value: lit.text("{}", arrayOf(tagType)) },
+		...walked(settings, markedDue),
 		...judgeBorrow,
 		...passesRun(),
-		claimDeleted(log),
-		rowsDeleted
+		...settingsCleared
 	]
 	const judgeNode = addJudge(
 		b,
 		judging,
-		[...judgeDeclarations(log.tag, partType)],
+		[...judgeDeclarations(tagType, partType)],
 		[
 			...tablesOf(judgeHeld),
+			judgePrefix.node,
 			...parts.map((p) => p.node),
 			...[...nettings.values()].map((n) => n.node),
-			...[...rowsOf.values()].map((r) => r.clearedNode),
-			...(isNonEmpty(judgeBorrow) ? [b.borrow] : [])
+			...(isNonEmpty(judgeBorrows) ? [b.borrow] : [])
 		]
 	)
-	const logNode = b.add(
+	const markerNode = b.add(
 		{
-			kind: "ruleLog",
-			ident: b.qualified("table", log.ident),
+			kind: "judgeMarker",
+			ident: b.qualified("table", markerIdent),
 			ddl: [
-				{
-					kind: "createJudgeLog",
-					table: log.table,
-					slot: log.slot,
-					tag: types[log.tag]
-				},
-				revokedFromPublic(["ALL"], { kind: "TABLE", names: [log.table] }),
+				{ kind: "createJudgeMarker", table: marker },
+				revokedFromPublic(["ALL"], { kind: "TABLE", names: [marker] }),
 				{
 					kind: "createConstraintTrigger",
 					name: identifierOf(identity.ruleJudge()),
-					table: log.table,
+					table: marker,
 					events: [{ kind: "insert" }],
-					when: [anchored],
+					when: [],
 					function: objectName(b.schema, b.name(identity.ruleJudge()))
 				}
 			],
@@ -3942,10 +3718,10 @@ export const addRules = (
 		addCapture(
 			b,
 			t,
-			log,
+			settings,
+			marker,
 			{
-				tag: tagLiteral(t),
-				rows: rowsOfTable(t),
+				tag: tagNumber(t),
 				locks:
 					j === undefined
 						? noLocks
@@ -3965,11 +3741,7 @@ export const addRules = (
 									)
 							}
 			},
-			[
-				logNode,
-				defined(rowsOf.get(t.relation.name), `the judged rows of ${t.relation.name}`).node,
-				...typesOf(t.sides.map((side) => side.delta))
-			],
+			[markerNode, judgePrefix.node, ...typesOf(t.sides.map((side) => side.delta))],
 			events
 		)
 	}
@@ -3994,20 +3766,127 @@ export const addRules = (
 }
 
 /**
- * The installation's log of the rule judge (sql/ast.ts CreateJudgeLog, `addRules`): its identity, its table, the name
- * of its slot's UNIQUE constraint (`slotConflict`), and the type of its tags, the smallest integer type that holds every
- * judged table's ordinal (`ordinalType`). It holds no side: each judged table's stand in its rows (CreateJudgeRows).
+ * The rule judge's transaction-local settings (`addRules`): their names' prefix, the call of the installation's
+ * prefix function (`addJudgePrefix`, identity.judgePrefix). The tags they hold are each judged table's own
+ * (identity.ts judgeTagOf), bigint (`tagType`), so a table's settings and every function that names them are one
+ * whatever other tables the judge holds. Each setting is `<prefix><suffix>`: the armed nonce
+ * (`_armed`), the tags of the tables the transaction's captures wrote since the judge walked last (`_tags`), the lock
+ * ids their rows borrow (`_locks`), and each judged table's sides' rows (`_d<tag>_<side>`) and their netting's netted
+ * rows (`_n<tag>_<side>`), each the text of its array.
  */
-interface JudgeLog {
-	readonly ident: Identity<"ruleLog">
-	readonly table: ObjectName
-	readonly slot: string
-	readonly tag: OrdinalType
+interface JudgeSettings {
+	readonly prefix: ObjectName
 }
 
+/** The type of the judge's tags (JudgeSettings): bigint, which holds every tag judgeTagOf reads, below 2^50. */
+const tagType = "bigint"
+
 /**
- * The smallest integer type that holds every ordinal below `count`, from 0: a judged table's tag (`JudgeLog`), a part's
- * ordinal in the judge's dispatch (`addRules`).
+ * The suffixes of the judge's settings (JudgeSettings): its arm, its tags and its lock ids, and of a table's side, by its
+ * tag and its side, as captured (`d`) or netted (`n`). None is a prefix of another, so no two settings share a name.
+ */
+const judgeSuffixes = {
+	armed: "_armed",
+	tags: "_tags",
+	locks: "_locks",
+	side: (held: "d" | "n", tag: number, side: ProbeSide): string =>
+		`_${held}${tag}_${side === "added" ? "a" : "r"}`
+} as const
+
+/**
+ * The variables every function that names a setting of the judge's holds: the prefix it read at its start
+ * (`prefixRead`), and the text each `set_config` it runs returns, which it discards (`settingsSet`).
+ */
+const settingVariables = { prefix: "__prefix", set: "__set" } as const
+
+/** The declarations of the setting variables (`settingVariables`): the prefix's alone, or with the discarded text. */
+const prefixDeclaration: PlDeclaration = { name: settingVariables.prefix, type: types.text }
+const setDeclaration: PlDeclaration = { name: settingVariables.set, type: types.text }
+
+/**
+ * The function's read of the judge's prefix into its variable (`settingVariables`), its first statement where it names
+ * a setting: `SELECT r1.c1 FROM <schema>.__judge_prefix() AS r1 (c1) INTO __prefix`, the call STABLE, so PostgreSQL
+ * runs it as the statement runs and folds it into no plan, which a session's debug_print_plan would print to its
+ * client. A statement PL/pgSQL runs under the executor, its call a scan of the function: an INTO of one simple
+ * expression PL/pgSQL evaluates outside it (REL_19_0 pl_exec.c exec_stmt_execsql), and the judge runs at COMMIT outside
+ * any statement, where the prefix's own query would then run at the top level, an entry of pg_stat_statements no call's
+ * bound states; under the statement's executor it is nested, as every other run of it is (physical/planned/graph.ts).
+ */
+const prefixRead = (settings: JudgeSettings): PlStatement => ({
+	kind: "into",
+	statement: provedSelect(
+		"oneRow",
+		[{ expr: col("r1", "c1"), name: { kind: "derived" } }],
+		[
+			{
+				kind: "function",
+				call: qualifiedCall(
+					{
+						kind: "qualified",
+						schema: settings.prefix.schema,
+						name: settings.prefix.name,
+						volatility: "STABLE"
+					},
+					[]
+				),
+				alias: "r1",
+				columns: { kind: "named", names: ["c1"], ordinality: false },
+				lateral: false,
+				rows: "set"
+			}
+		],
+		[]
+	),
+	into: [settingVariables.prefix]
+})
+
+/**
+ * The name of the judge's setting of `suffix` (JudgeSettings): `__prefix || '<suffix>'`, the prefix the function read
+ * (`prefixRead`). Every expression that names one is a simple expression of PL/pgSQL, an assignment or an IF's condition,
+ * which it plans generically, never with a variable's value, so no plan holds a setting's name.
+ */
+const settingName = (_settings: JudgeSettings, suffix: string): Expr =>
+	binary("||", variable(settingVariables.prefix), lit.text(suffix, types.text))
+
+/**
+ * The value of the judge's setting `name` as `type`, an array's: `coalesce(nullif(current_setting(<name>, true), ''),
+ * '{}')::<type>`, the empty array where the transaction set none, or set it back to the empty text, as each transaction
+ * ends with every setting it named and the judge sets each it read.
+ */
+const settingArray = (name: Expr, type: TypeRef): Expr =>
+	cast(
+		firstNonNull([
+			{
+				kind: "nullif",
+				expr: call("current_setting", [name, lit.bool(true)]),
+				absent: lit.text("", types.text)
+			},
+			lit.text("{}", types.text)
+		]),
+		type
+	)
+
+/** `set_config(<name>, <value>, true)`: the judge's setting `name` set to the text `value` until the transaction ends. */
+const setTo = (name: Expr, value: Expr): Expr => call("set_config", [name, value, lit.bool(true)])
+
+/** The judge's setting `name`, an array of `type`, set to its value with `more` appended (`settingArray`). */
+const appendedTo = (name: Expr, type: TypeRef, more: Expr): Expr =>
+	setTo(name, cast(binary("||", settingArray(name, type), more), types.text))
+
+/** The judge's setting `name` set back to the empty text. */
+const clearedSetting = (name: Expr): Expr => setTo(name, lit.text("", types.text))
+
+/**
+ * The judge's settings `values` sets, each a `set_config` (`setTo`), in its order, each an assignment of its own to
+ * `__set` (`settingVariables`): a simple expression, never a PERFORM, whose plan PostgreSQL may make with the prefix's
+ * value folded in.
+ */
+const settingsSet = (values: NonEmptyReadonlyArray<Expr>): NonEmptyReadonlyArray<PlStatement> =>
+	mapNonEmpty(values, (value) => ({ kind: "assign", target: settingVariables.set, value }))
+
+/**
+ * The smallest integer type that holds every ordinal below `count`, from 0: a judged table's tag (JudgeSettings), a
+ * part's ordinal in the judge's dispatch (`addRules`).
  */
 const ordinalType = (count: number): OrdinalType =>
 	count <= 2 ** 15 ? "smallint" : count <= 2 ** 31 ? "integer" : "bigint"
@@ -4015,481 +3894,205 @@ const ordinalType = (count: number): OrdinalType =>
 /** An integer type an ordinal is held in (`ordinalType`). */
 type OrdinalType = "smallint" | "integer" | "bigint"
 
-/** An array of the builtin type `name`'s values: of ordinals, tuple ids, lock ids or the judge's passes' flags. */
-const arrayOf = (name: OrdinalType | "tid" | "boolean"): TypeRef => ({
+/** An array of the builtin type `name`'s values: of ordinals, lock ids or the judge's passes' flags. */
+const arrayOf = (name: OrdinalType | "boolean"): TypeRef => ({
 	kind: "builtin",
 	name,
 	array: true
 })
 
-/** An array of tuple ids. */
-const tidArray = arrayOf("tid")
-
 /**
- * How a judged table's netting delivers the deltas it claimed and netted to the parts that read them (rules.ts
- * addRules's nettings): `logged`, as one row of the judge's log, which each of its readers claims by its tuple id, where
- * two parts or more read them; or `returned`, as one row of `row`, the table's netted row type (identity.ruleNettedRow),
- * to the one part that reads them, which calls the netting itself, so nothing logs them.
+ * How a judged table's netting delivers the deltas it netted to the parts that read them (rules.ts addRules's
+ * nettings): `logged`, as the table's netted settings (`_n<tag>_<side>`), which each of its readers reads, where two
+ * parts or more read them; or `returned`, as one row of `row`, the table's netted row type (identity.ruleNettedRow), to
+ * the one part that reads them, which calls the netting itself, so nothing sets them.
  */
 type Delivery =
 	| { readonly kind: "logged" }
 	| { readonly kind: "returned"; readonly row: ObjectName }
 
 /**
- * The judge's variables (`judgeDeclarations`), none a column of the log's (sql/ast.ts judgeLogColumns) nor a delta's: the
- * tuple id of the transaction's slot (`slotRead`); the row the judge walks back from, the slot's own where it holds the
- * transaction's one capture's row, the newest its head links where it holds a head; the head the judge walked last,
- * from which a later walk reads back no further; the tuple ids of every capture's row of the log it walked (`links`),
- * which its borrow reads and its claim deletes; the tuple ids of the rows those name in their tables' rows and their
- * tables' tags, at the same places, which each netting and part it calls takes (`partBody`); those of its latest walk
- * after the first; the tag a
- * dispatch reads; the ordinals of the parts the walked tags made due; the part a pass's dispatch calls; and the tuple
- * ids of the netted rows (`addRules`'s nettings) and their tables' tags, the newest first, which each part it calls takes
- * (`partBody`), and the one a netting returns; and the tuple ids of one table's rows its clearing deletes.
+ * The judge's variables (`judgeDeclarations`), none a delta's: the tags of every table its walks walked (`__tags`),
+ * which each part it calls takes (`partBody`) and its clearing reads; the tags its latest walk read; the tag a dispatch
+ * reads; the ordinals of the parts the walked tags made due; the part a pass's dispatch calls; a pass's bounds and
+ * whether a walk follows it; the lock ids its borrow takes (`judgeBorrow`); and the setting variables
+ * (`settingVariables`).
  */
 export const judgeNames = {
-	slot: "__slot",
-	head: "__head",
-	seen: "__seen",
-	links: "__links",
-	tids: "__tids",
 	tags: "__tags",
-	walkedLinks: "__walked_links",
-	walkedTids: "__walked_tids",
-	walkedTags: "__walked_tags",
+	walked: "__walked",
 	tag: "__tag",
 	due: "__due",
 	part: "__part",
 	lo: "__lo",
 	hi: "__hi",
 	again: "__again",
-	nettedTids: "__netted_tids",
-	nettedTags: "__netted_tags",
-	netted: "__netted",
-	cleared: "__cleared"
+	locks: "__locks"
 } as const
 
-/** The declarations of the judge's variables (`judgeNames`), its log's tags of `tag` and its parts' ordinals of `part`. */
+/** The declarations of the judge's variables (`judgeNames`), its tags of `tag` and its parts' ordinals of `part`. */
 const judgeDeclarations = (tag: OrdinalType, part: OrdinalType): ReadonlyArray<PlDeclaration> => [
-	{ name: judgeNames.slot, type: types.tid },
-	{ name: judgeNames.head, type: types.tid },
-	{ name: judgeNames.seen, type: types.tid },
-	{ name: judgeNames.links, type: tidArray },
-	{ name: judgeNames.tids, type: tidArray },
 	{ name: judgeNames.tags, type: arrayOf(tag) },
-	{ name: judgeNames.walkedLinks, type: tidArray },
-	{ name: judgeNames.walkedTids, type: tidArray },
-	{ name: judgeNames.walkedTags, type: arrayOf(tag) },
+	{ name: judgeNames.walked, type: arrayOf(tag) },
 	{ name: judgeNames.tag, type: types[tag] },
 	{ name: judgeNames.due, type: arrayOf(part) },
 	{ name: judgeNames.part, type: types[part] },
 	{ name: judgeNames.lo, type: types[part] },
 	{ name: judgeNames.hi, type: types[part] },
 	{ name: judgeNames.again, type: types.boolean },
-	{ name: judgeNames.nettedTids, type: tidArray },
-	{ name: judgeNames.nettedTags, type: arrayOf(tag) },
-	{ name: judgeNames.netted, type: types.tid },
-	{ name: judgeNames.cleared, type: tidArray }
+	{ name: judgeNames.locks, type: lockIds },
+	prefixDeclaration,
+	setDeclaration
 ]
 
 /** A PL/pgSQL variable's value. */
 const variable = (name: string): Expr => ({ kind: "plVar", name })
 
 /**
- * The statements of `leaf` at the value `of` holds, an integer of `type` in [lo, hi): a binary search over the range,
- * each IF halving it, so a value reaches its leaf by ⌈log2(hi − lo)⌉ comparisons however many values the range holds,
+ * The statements of `leaf` at the value `of` holds, an integer of `type` among `values`, ascending: a binary search over
+ * them, each IF halving them, so a value reaches its leaf by ⌈log2(n)⌉ comparisons however many values there are,
  * and PL/pgSQL plans only the comparisons on its path, each once in a session. The judge's dispatch of what its walked
- * rows reach (`addRules`): every IF of a chain over each table or part, each its own expression PL/pgSQL plans at its
+ * tags reach (`addRules`): every IF of a chain over each table or part, each its own expression PL/pgSQL plans at its
  * first run, cost a fresh session 20 to 96 ms at 932 of them where a tree of them cost 2 to 15 ms (PostgreSQL 19, at a
  * machine load of 500), its warm call 0.2 to 1 ms against 16 µs.
  *
- *   IF <of> < <mid> THEN <the tree of [lo, mid)> ELSE <the tree of [mid, hi)> END IF
+ *   IF <of> < <the middle value> THEN <the tree of the values below it> ELSE <the tree of the rest> END IF
  */
 const dispatched = (
 	of: string,
 	type: OrdinalType,
-	lo: number,
-	hi: number,
-	leaf: (at: number) => ReadonlyArray<PlStatement>
+	values: ReadonlyArray<number>,
+	leaf: (value: number) => ReadonlyArray<PlStatement>
 ): ReadonlyArray<PlStatement> => {
-	if (hi - lo <= 1) {
-		return leaf(lo)
-	}
-	const mid = lo + Math.floor((hi - lo) / 2)
-	return [
-		{
-			kind: "if",
-			branches: [
-				{
-					condition: lt(variable(of), lit.int(mid, types[type])),
-					body: dispatched(of, type, lo, mid, leaf)
-				}
-			],
-			else: dispatched(of, type, mid, hi, leaf)
+	const searched = (lo: number, hi: number): ReadonlyArray<PlStatement> => {
+		if (hi - lo <= 1) {
+			return lo < hi ? leaf(defined(values[lo], "a dispatched value")) : []
 		}
-	]
-}
-
-/**
- * The conflict target of the transaction's slot, its one row at (the transaction's 64-bit id, false), which the log's
- * UNIQUE constraint over (`__xact`, `__moved`) arbitrates (sql/ast.ts CreateJudgeLog `slot`), with `action`. The first
- * capture's row, moved out of the slot, stands at (the id, true), and every other row holds neither, NULL, which no
- * other row's equals (NULLS DISTINCT).
- */
-const slotConflict = (action: ConflictAction): OnConflict => ({
-	kind: "columns",
-	columns: [judgeLogColumns.xact, judgeLogColumns.moved],
-	action
-})
-
-/** The key of the transaction's slot (`slotConflict`): its 64-bit id, its top-level transaction's, and false. */
-const slotKey: readonly [Expr, Expr] = [call("pg_current_xact_id", []), lit.bool(false)]
-
-/**
- * The transaction's slot read through ON CONFLICT DO SELECT, its tuple id and the newest row it links, none where it
- * holds the transaction's one capture's row:
- *
- *   INSERT INTO <log> AS r1 (__xact, __moved) VALUES (pg_current_xact_id(), false)
- *     ON CONFLICT (__xact, __moved) DO SELECT
- *     RETURNING r1.ctid, r1.__last INTO __slot, __head
- *
- * The judge reads it, armed by the slot's making (`anchored`), so it stands. PostgreSQL reads the conflicting row under
- * a dirty snapshot (execIndexing.c check_exclusion_or_unique_constraint) and fetches it whatever snapshot
- * (nodeModifyTable.c ExecOnConflictSelect, SnapshotAny), so it reads the transaction's own slot row and no other
- * transaction's row of the log.
- */
-const slotRead = (log: JudgeLog): PlStatement => ({
-	kind: "into",
-	statement: {
-		kind: "insert",
-		with: { kind: "none" },
-		table: log.table,
-		alias: { kind: "as", name: "r1" },
-		onConflict: slotConflict({ kind: "doSelect", where: [] }),
-		returning: [
-			{ expr: col("r1", "ctid"), name: { kind: "derived" } },
-			{ expr: col("r1", judgeLogColumns.last), name: { kind: "derived" } }
-		],
-		columns: [judgeLogColumns.xact, judgeLogColumns.moved],
-		source: { kind: "values", rows: [[...slotKey]] }
-	},
-	into: [judgeNames.slot, judgeNames.head]
-})
-
-/**
- * The transaction's first capture's row moved out of its slot, read through ON CONFLICT, returning its tuple id after
- * the move (`moveInto`), where the slot holds it, its `__last` none; nothing where a head holds the slot:
- *
- *   INSERT INTO <log> AS r1 (__xact, __moved) VALUES (pg_current_xact_id(), false)
- *     ON CONFLICT (__xact, __moved) DO UPDATE SET __moved = true
- *     WHERE num_nonnulls(r1.__last) = 0 RETURNING r1.ctid INTO <moveInto>
- *
- * The row keeps every delta it holds and its link, none, at (the id, true), where no slot stands: it becomes the first row
- * of the chain the head takes over (`headMade`). A transaction moves it once, at its second capture or at its judge's first walk.
- */
-const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
-	kind: "into",
-	statement: {
-		kind: "insert",
-		with: { kind: "none" },
-		table: log.table,
-		alias: { kind: "as", name: "r1" },
-		onConflict: slotConflict({
-			kind: "doUpdate",
-			set: assignments(ungenerated, "r1", [
-				{ column: judgeLogColumns.moved, value: lit.bool(true) }
-			]),
-			where: [
-				eq(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer))
-			],
-			region: { kind: "rows", of: "the judge log's slot of the transaction" }
-		}),
-		returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
-		columns: [judgeLogColumns.xact, judgeLogColumns.moved],
-		source: { kind: "values", rows: [[...slotKey]] }
-	},
-	into: [moveInto]
-})
-
-/**
- * The transaction's head made in its slot, freed by the move of its first capture's row (`anchorMoved`), linking
- * `newest` as its newest row: `INSERT INTO <log> AS r1 (__xact, __moved, __last) VALUES (pg_current_xact_id(), false, <newest>)
- * [RETURNING r1.ctid INTO <into>]`. A head holds no delta, so its making queues no judge (`anchored`).
- */
-const headMade = (
-	log: JudgeLog,
-	newest: string,
-	into: readonly [] | readonly [string]
-): PlStatement => {
-	const insert: Insert = {
-		kind: "insert",
-		with: { kind: "none" },
-		table: log.table,
-		alias: { kind: "as", name: "r1" },
-		onConflict: { kind: "none" },
-		returning: into.map(() => ({ expr: col("r1", "ctid"), name: { kind: "derived" } })),
-		columns: [judgeLogColumns.xact, judgeLogColumns.moved, judgeLogColumns.last],
-		source: { kind: "values", rows: [[...slotKey, variable(newest)]] }
-	}
-	return isNonEmpty(into)
-		? { kind: "into", statement: insert, into }
-		: { kind: "modify", statement: insert }
-}
-
-/**
- * When the log's trigger queues the judge (sql/ast.ts CreateConstraintTrigger `when`): at the INSERT of a row that holds
- * its transaction's slot and a capture's delta, `num_nonnulls(NEW.__xact, NEW.__of) = 2`, its first capture's row, so
- * the judge it fires, at COMMIT or at the end of that statement once SET CONSTRAINTS ALL IMMEDIATE holds, finds the row
- * logged. No later capture's row holds the slot, and a head holds no delta, so one arming runs the judge once; once the
- * judge has claimed the transaction's rows, the slot among them, the next capture's row takes the slot and arms it
- * again.
- */
-const anchored: Expr = eq(
-	call("num_nonnulls", [
-		{ kind: "field", record: { kind: "plSpecial", name: "NEW" }, field: judgeLogColumns.xact },
-		{ kind: "field", record: { kind: "plSpecial", name: "NEW" }, field: judgeLogColumns.of }
-	]),
-	lit.int(2, types.integer)
-)
-
-/**
- * The judge's walk of the rows its transaction logged since it walked last (`addRules`), dispatched to the parts their
- * tables reach: the transaction's slot read (`slotRead`), with its tuple id; at a `first, freed` walk, the walk of a
- * judge whose upkeeps write a judged table, the first capture's row moved out of the slot where it holds it
- * (`anchorMoved`) and a head made there linking it (`headMade`), so no row a part reads moves while the judge runs,
- * its upkeeps' captures logging their rows beside it; the row walked back from, the newest the slot's head links, or
- * the slot itself where it holds the one capture's row; the tuple ids of the rows logged since the row walked last,
- * all of them at a first walk, each read from the one after it by its link, by tuple id, back to that row, each with its
- * table's tag and the tuple id of its rows in its table's rows; at the first walk into the walked rows, at a later one
- * appended to them; each distinct tag of the walk's
- * own rows marked due (`markedDue`, the parts of its table); the row walked from kept as the one walked last:
- *
- *   INSERT INTO <log> AS r1 (__xact, __moved) VALUES (pg_current_xact_id(), false)
- *     ON CONFLICT (__xact, __moved) DO SELECT RETURNING r1.ctid, r1.__last INTO __slot, __head;
- *   [IF num_nonnulls(__head) = 0 THEN <anchorMoved INTO __head>; <headMade INTO __slot>; END IF;]
- *   __head := coalesce(__head, __slot);
- *   WITH RECURSIVE r1 (c1, c2, c3, c4) AS (SELECT r2.ctid, r2.__of, r2.__prev, r2.__at FROM <log> AS r2
- *       WHERE r2.ctid = __head AND <__head past __seen>
- *     UNION ALL SELECT r4.ctid, r4.__of, r4.__prev, r4.__at FROM r1 AS r3, <log> AS r4
- *       WHERE r4.ctid = r3.c3 AND <r3.c3 past __seen>)
- *   SELECT coalesce(array_agg(r5.c1), '{}'), coalesce(array_agg(r5.c4), '{}'), coalesce(array_agg(r5.c2), '{}')
- *     FROM r1 AS r5 INTO __links, __tids, __tags;
- *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__tags) AS r1 (c1) LOOP <markedDue> END LOOP;
- *   __seen := __head;
- *
- * a later walk's rows into __walked_links, __walked_tids and __walked_tags, appended to __links, __tids and __tags, its
- * dispatch over its own tags. Each walked row's tuple id is a link (`__links`), its `__at` the tuple id of what it
- * captured in its table's rows (`__tids`).
- * Past the row walked last means past none at the first walk, a tuple id where one stands, and another than that row at
- * a later one, which the rows the transaction logged since then lead back to. Every read of the log is by tuple id, of
- * the transaction's own rows, or by its slot under ON CONFLICT, so each costs a heap fetch: a walk reads the rows it walks, however
- * many other transactions' rows the log holds. A capture's row's tuple id stands for its row: no statement moves one but
- * the first capture's row's one move out of the slot, before any walk reads it (`anchorMoved`), and only the judge
- * deletes them (`claimDeleted`).
- */
-const walked = (
-	log: JudgeLog,
-	pass: "first" | "first, freed" | "again",
-	markedDue: ReadonlyArray<PlStatement>
-): ReadonlyArray<PlStatement> => {
-	const past = (tid: Expr): Expr =>
-		pass !== "again"
-			? gt(call("num_nonnulls", [tid]), lit.int(0, types.integer))
-			: { kind: "binary", op: "<>", left: tid, right: variable(judgeNames.seen), schema: undefined }
-	const row = (alias: string) => [
-		targetAs(col(alias, "ctid"), "c1"),
-		targetAs(col(alias, judgeLogColumns.of), "c2"),
-		targetAs(col(alias, judgeLogColumns.prev), "c3"),
-		targetAs(col(alias, judgeLogColumns.at), "c4")
-	]
-	const into =
-		pass !== "again"
-			? { links: judgeNames.links, tids: judgeNames.tids, tags: judgeNames.tags }
-			: {
-					links: judgeNames.walkedLinks,
-					tids: judgeNames.walkedTids,
-					tags: judgeNames.walkedTags
-				}
-	const walk: Select = {
-		kind: "select",
-		with: {
-			kind: "ctes",
-			recursive: true,
-			ctes: [
-				{
-					name: "r1",
-					materialized: "planner",
-					query: {
-						kind: "select",
-						with: { kind: "none" },
-						body: {
-							kind: "setOp",
-							op: "UNION ALL",
-							rows: "disjoint",
-							arms: [
-								provedCore(
-									"oneRow",
-									row("r2"),
-									[{ kind: "table", table: log.table, alias: "r2" }],
-									[
-										eq(col("r2", "ctid"), variable(judgeNames.head)),
-										past(variable(judgeNames.head))
-									]
-								),
-								provedCore(
-									"keyed",
-									row("r4"),
-									[cteRefAs("r1", "r3"), { kind: "table", table: log.table, alias: "r4" }],
-									[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]
-								)
-							]
-						},
-						orderBy: [],
-						limit: { kind: "all" },
-						offset: { kind: "none" },
-						fence: "none"
+		const mid = lo + Math.floor((hi - lo) / 2)
+		return [
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: lt(
+							variable(of),
+							lit.int(defined(values[mid], "a dispatched value"), types[type])
+						),
+						body: searched(lo, mid)
 					}
-				}
-			]
-		},
-		body: provedCore(
-			"oneRow",
+				],
+				else: searched(mid, hi)
+			}
+		]
+	}
+	return searched(0, values.length)
+}
+
+/** `FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(<tags>) AS r1 (c1) LOOP <body> END LOOP`: `body` at each tag once. */
+const eachTag = (tags: Expr, body: NonEmptyReadonlyArray<PlStatement>): PlStatement => ({
+	kind: "forQuery",
+	variables: [judgeNames.tag],
+	query: select(
+		distinctCore(
+			[targetAs(col("r1", "c1"), "c1")],
 			[
 				{
-					expr: rowsArray(col("r5", "c1"), tidArray, { kind: "unordered" }),
-					name: { kind: "derived" }
-				},
-				{
-					expr: rowsArray(col("r5", "c4"), tidArray, { kind: "unordered" }),
-					name: { kind: "derived" }
-				},
-				{
-					expr: rowsArray(col("r5", "c2"), arrayOf(log.tag), { kind: "unordered" }),
-					name: { kind: "derived" }
+					kind: "function",
+					call: call("unnest", [tags]),
+					alias: "r1",
+					columns: { kind: "named", names: ["c1"], ordinality: false },
+					lateral: false,
+					rows: "operand"
 				}
 			],
-			[cteRefAs("r1", "r5")],
 			[]
-		),
-		orderBy: [],
-		limit: { kind: "all" },
-		offset: { kind: "none" },
-		fence: "none"
-	}
-	const appended = (onto: string, walkedOnes: string): PlStatement => ({
-		kind: "assign",
-		target: onto,
-		value: binary("||", variable(onto), variable(walkedOnes))
-	})
-	const freed: ReadonlyArray<PlStatement> =
-		pass === "first, freed"
-			? [
-					{
-						kind: "if",
-						branches: [
-							{
-								condition: eq(
-									call("num_nonnulls", [variable(judgeNames.head)]),
-									lit.int(0, types.integer)
-								),
-								body: [
-									anchorMoved(log, judgeNames.head),
-									headMade(log, judgeNames.head, [judgeNames.slot])
-								]
-							}
-						],
-						else: []
-					}
-				]
-			: []
+		)
+	),
+	body
+})
+
+/**
+ * The judge's walk of the tags its transaction's captures set since it walked last (`addRules`), dispatched to the
+ * parts their tables reach: the tags setting read into `__walked` and set back to the empty text, so the next walk reads
+ * only the tags its upkeeps' captures set after this one, appended to `__tags`, and each distinct walked tag's parts
+ * marked due (`markedDue`, the parts of its table and its table's netting):
+ *
+ *   __walked := coalesce(nullif(current_setting(<tags>, true), ''), '{}')::<tag>[];
+ *   __set := set_config(<tags>, '', true);
+ *   __tags := __tags || __walked;
+ *   FOR __tag IN SELECT DISTINCT r1.c1 FROM unnest(__walked) AS r1 (c1) LOOP <markedDue> END LOOP;
+ *
+ * Every walk is this one: a table's sides gather every capture's rows until the judge's end, so a netting run at a later
+ * walk nets them all, the rows a stratum's upkeeps wrote with those before them.
+ */
+const walked = (
+	settings: JudgeSettings,
+	markedDue: ReadonlyArray<PlStatement>
+): ReadonlyArray<PlStatement> => {
+	const tags = settingName(settings, judgeSuffixes.tags)
 	return [
-		slotRead(log),
-		...freed,
 		{
 			kind: "assign",
-			target: judgeNames.head,
-			value: firstNonNull([variable(judgeNames.head), variable(judgeNames.slot)])
+			target: judgeNames.walked,
+			value: settingArray(tags, arrayOf(tagType))
 		},
-		{ kind: "into", statement: walk, into: [into.links, into.tids, into.tags] },
-		...(pass !== "again"
-			? []
-			: [
-					appended(judgeNames.links, into.links),
-					appended(judgeNames.tids, into.tids),
-					appended(judgeNames.tags, into.tags)
-				]),
-		...(isNonEmpty(markedDue)
-			? [
-					{
-						kind: "forQuery" as const,
-						variables: [judgeNames.tag] as const,
-						query: select(
-							distinctCore(
-								[targetAs(col("r1", "c1"), "c1")],
-								[
-									{
-										kind: "function",
-										call: call("unnest", [variable(into.tags)]),
-										alias: "r1",
-										columns: { kind: "named", names: ["c1"], ordinality: false },
-										lateral: false,
-										rows: "operand"
-									}
-								],
-								[]
-							)
-						),
-						body: markedDue
-					}
-				]
-			: []),
-		{ kind: "assign", target: judgeNames.seen, value: variable(judgeNames.head) }
+		...settingsSet([clearedSetting(tags)]),
+		{
+			kind: "assign",
+			target: judgeNames.tags,
+			value: binary("||", variable(judgeNames.tags), variable(judgeNames.walked))
+		},
+		...(isNonEmpty(markedDue) ? [eachTag(variable(judgeNames.walked), markedDue)] : [])
 	]
 }
 
 /**
- * The rows of `table` at the tuple ids `tids` holds deleted, the one form of a delete at tuple ids the judge sends:
- * `DELETE FROM <table> AS r1 USING unnest(<tids>) AS r2 (c1) WHERE r1.ctid = r2.c1`, each row's tuple id equal to an
- * earlier item's column, which the binder reads as a TID scan (sql/bind.ts Binder `atTid`), one heap fetch a row,
- * never a read of the table whole, so its cost is the rows it deletes whatever else the table holds. A tuple id named
- * twice is deleted once.
+ * The judge's refusal of a marker whose nonce its transaction's armed setting no longer holds (`addRules`): RESET ALL,
+ * DISCARD or a reset of the setting after a capture set it, which also emptied every delta the transaction's captures
+ * set before it, so the judge refuses the write (SQLSTATE 55000) where it would judge it over less than it wrote. A
+ * capture after the reset arms again under a nonce of its own, which the first marker's never equals:
+ *
+ *   IF coalesce(current_setting(<armed>, true), '') <> NEW.nonce::text THEN RAISE ... USING ERRCODE = '55000' END IF;
  */
-const deletedAtTids = (table: ObjectName, tids: Expr): PlStatement => ({
-	kind: "modify",
-	statement: {
-		kind: "delete",
-		with: { kind: "none" },
-		table,
-		alias: "r1",
-		using: [
-			{
-				kind: "function",
-				call: call("unnest", [tids]),
-				alias: "r2",
-				columns: { kind: "named", names: ["c1"], ordinality: false },
-				lateral: false,
-				rows: "operand"
-			}
-		],
-		where: [eq(col("r1", "ctid"), col("r2", "c1"))],
-		returning: []
-	}
+const armedHeld = (settings: JudgeSettings): PlStatement => ({
+	kind: "if",
+	branches: [
+		{
+			condition: {
+				kind: "binary",
+				op: "<>",
+				left: firstNonNull([
+					call("current_setting", [settingName(settings, judgeSuffixes.armed), lit.bool(true)]),
+					lit.text("", types.text)
+				]),
+				right: cast(
+					{
+						kind: "field",
+						record: { kind: "plSpecial", name: "NEW" },
+						field: judgeMarkerColumn
+					},
+					types.text
+				),
+				schema: undefined
+			},
+			body: [
+				triggerRefusal({
+					errcode: "55000",
+					constraint: { kind: "none" },
+					message: "the rule judge's state of this transaction was reset before COMMIT",
+					hint: "a RESET ALL or DISCARD after a write discards what the rule judge reads of it at COMMIT; write again in a transaction that resets no setting"
+				})
+			]
+		}
+	],
+	else: []
 })
 
 /**
- * Every row of the log the judge walked and the transaction's slot deleted, by tuple id (`deletedAtTids`), once every
- * part that reads what they name ran, so no row is judged twice, the log holds none past its transaction's judge, and
- * the next capture's row takes the slot and arms the judge again (`anchored`): the slot named twice where it holds the
- * one capture's row. The rows they name in their tables' rows go beside it (`addRules` rowsDeleted), by the same form.
- */
-const claimDeleted = (log: JudgeLog): PlStatement =>
-	deletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.slot)))
-
-/**
- * The judge (`addRules`, identity.ruleJudge), created before its log, whose trigger names it: its body names the
- * log's tables in PL/pgSQL text alone, which PostgreSQL resolves where it runs it, never where it creates it. `judging`
- * its run, none where no table is judged, so no capture arms it, the judge an empty container every installation holds
- * that reads nothing and plans no query; its variables `declare`; created after `after`.
+ * The judge (`addRules`, identity.ruleJudge), created before its marker, whose trigger names it: its body names its
+ * settings and functions in PL/pgSQL text alone, which PostgreSQL resolves where it runs it, never where it creates
+ * it. `judging` its run, none where no table is judged, so no capture arms it, the judge an empty container every
+ * installation holds that reads nothing and plans no query; its variables `declare`; created after `after`.
  */
 const addJudge = (
 	b: InstallBuilder,
@@ -4517,39 +4120,141 @@ const addJudge = (
 }
 
 /**
- * A capture's variables (`addCapture`): each side's array, by its delta's name, its transaction's slot's tuple id, the
- * row it links its row to, its row's tuple id, the tuple id of its rows in its table's rows and the lock ids its rows
- * borrow, none a column of the log's (sql/ast.ts judgeLogColumns) or its table's rows'.
+ * The judge's secret and prefix (JudgeSettings): the secret table (sql/ast.ts CreateSecret, identity.judgeSecret), one
+ * draw of the installation's, owner-only; and the prefix function (identity.judgePrefix), STABLE, SECURITY DEFINER,
+ * EXECUTE revoked from PUBLIC, which returns `'grizzle.j'` and the hex of the secret's first 16 bytes:
+ *
+ *   CREATE FUNCTION <schema>.__judge_prefix() RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER ...
+ *     AS $$BEGIN RETURN (SELECT 'grizzle.j' || encode(substring(r1.secret, 1, 16), 'hex') FROM <secret> AS r1
+ *       WHERE r1.ctid = '(0,1)'); END$$
+ *
+ * It reads the secret's one row at its tuple id (`secretRow`), one heap fetch, never a scan of the table, once for
+ * each call of a function of the judge's that names a setting (`prefixRead`). STABLE, never IMMUTABLE: PostgreSQL
+ * folds an IMMUTABLE call into the plan of each expression that makes it, and a session's debug_print_plan prints the
+ * plans its statements make, its functions' among them, to its client, the prefix's bytes in them.
+ *
+ * So no login can name a setting of the judge: a placeholder setting is listed in neither pg_settings nor
+ * pg_show_all_settings, a login can neither read the secret nor run the function (42501), and no plan holds the
+ * prefix, which only a variable of a function of the judge's holds as it runs, every expression naming a setting a
+ * simple expression of PL/pgSQL, which it plans with no variable's value (`settingName`), so none reads, sets or
+ * forges one. The secret is drawn once, by the migration that first creates it, and never replaced (deploy/diff/diff.ts,
+ * `secret`), so the prefix is one for the installation's life.
  */
-const captureNames = {
-	slot: "__slot",
-	head: "__head",
-	row: "__row",
-	rows: "__rows",
-	locks: "__locks"
-} as const
+/**
+ * The tuple id of a secret's one row (sql/ast.ts CreateSecret): the first item of its table's first page, where its
+ * CREATE TABLE ... AS writes the one row it draws into the empty table, and where it stands for the table's life, since
+ * no statement updates or deletes it, and a rewrite of the table or a dump's COPY writes it there again, alone.
+ */
+const secretRow: Expr = lit.text("(0,1)", types.tid)
 
-/** The variables a capture reads its slot and its transaction's head into, as the planned graph decides its tests of
- * them (physical/planned/graph.ts PlannedJudge `capture`). */
-export const plannedCapture: PlannedJudge["capture"] = {
-	slot: captureNames.slot,
-	head: captureNames.head
+const addJudgePrefix = (
+	b: InstallBuilder
+): { readonly prefix: ObjectName; readonly node: Node<"validate"> } => {
+	const secretIdent = identity.judgeSecret()
+	const secret = objectName(b.schema, b.name(secretIdent))
+	const secretNode = b.add(
+		{
+			kind: "secret",
+			ident: b.qualified("table", secretIdent),
+			ddl: [
+				{ kind: "createSecret", table: secret },
+				revokedFromPublic(["ALL"], { kind: "TABLE", names: [secret] })
+			],
+			reasons: [enforcement("the names of the rule judge's settings")],
+			phase: "structure"
+		},
+		[b.schemaNode]
+	)
+	const prefixIdent = identity.judgePrefix()
+	const prefix = objectName(b.schema, b.name(prefixIdent))
+	const ddl: readonly [PlFunction, Revoke] = [
+		{
+			kind: "createFunction",
+			advice: noAdvice,
+			language: "plpgsql",
+			runsUnder: "closedPath",
+			name: prefix,
+			params: [],
+			returns: "text",
+			volatility: "STABLE",
+			parallel: "UNSAFE",
+			security: "DEFINER",
+			body: {
+				declare: [],
+				body: [
+					{
+						kind: "return",
+						value: {
+							kind: "subquery",
+							query: simpleSelect(
+								[
+									{
+										expr: binary(
+											"||",
+											lit.text("grizzle.j", types.text),
+											call("encode", [
+												call("substring", [
+													col("r1", secretColumn),
+													lit.int(1, types.integer),
+													lit.int(16, types.integer)
+												]),
+												lit.text("hex", types.text)
+											])
+										),
+										name: { kind: "derived" }
+									}
+								],
+								[{ kind: "table", table: secret, alias: "r1" }],
+								[eq(col("r1", "ctid"), secretRow)]
+							)
+						}
+					}
+				]
+			}
+		},
+		revokeExecute(prefix, [])
+	]
+	const node = b.add(
+		{
+			kind: "lawFunction",
+			ident: b.qualified("function", prefixIdent),
+			ddl,
+			reasons: [enforcement("the names of the rule judge's settings")],
+			phase: "validate"
+		},
+		[secretNode]
+	)
+	return { prefix, node }
 }
 
 /**
- * What a capture of one table logs beside its sides' rows (`logged`): its table's tag, its table's rows (sql/ast.ts
- * CreateJudgeRows), which hold its sides' rows, and, where it holds a stored relation's unit (JudgeBorrow), the lock id
- * of a row of it read under an alias, the unit at the row's key under its kind's rank, which the judge's borrow takes
- * (`addRules`).
+ * A capture's variables (`addCapture`): each side's array, by its delta's name, the nonce of its transaction's arm, the
+ * tuple id of the marker row its arming inserts, and the lock ids its rows borrow, none a delta's.
+ */
+const captureNames = {
+	armed: "__armed",
+	at: "__at",
+	locks: "__locks"
+} as const
+
+/** The variable a capture reads its transaction's armed nonce into, as the planned graph decides its test of it
+ * (physical/planned/graph.ts PlannedJudge `capture`). */
+export const plannedCapture: PlannedJudge["capture"] = {
+	armed: captureNames.armed
+}
+
+/**
+ * What a capture of one table sets beside its sides' rows (`logged`): its table's tag, and, where it holds a stored
+ * relation's unit (JudgeBorrow), the lock id of a row of it read under an alias, the unit at the row's key under its
+ * kind's rank, which the judge's borrow takes (`addRules`).
  */
 interface CaptureOwn {
-	readonly tag: Expr
-	readonly rows: ObjectName
+	readonly tag: number
 	readonly locks: LockLogging
 }
 
 /**
- * What a capture logs of the units its rows hold (CaptureOwn `locks`): no lock id (`none`), a table that holds no stored
+ * What a capture sets of the units its rows hold (CaptureOwn `locks`): no lock id (`none`), a table that holds no stored
  * relation's unit, or a holder's twin (`heldCapture`), which a data step's capture swap runs while its transaction holds
  * the table whole; or the lock id of each row read under an alias (`logged`), the unit at the row's key.
  */
@@ -4557,47 +4262,43 @@ type LockLogging =
 	| { readonly kind: "none" }
 	| { readonly kind: "logged"; readonly of: (alias: string) => Expr }
 
-/** A capture that logs no lock id (LockLogging `none`). */
+/** A capture that sets no lock id (LockLogging `none`). */
 const noLocks: LockLogging = { kind: "none" }
 
 /**
- * The rows a capture logs, `logging`, each side's array a variable of the capture's named by its delta, appended to the
- * transaction's log (`addRules`), where one of them holds a row: the arrays as one row of its table's rows, whose tuple
- * id its row of the log holds (`__at`), so its statements plan and form its own table's sides alone; the lock ids its
- * rows borrow, where its table holds a stored relation's unit, each once, of each side's rows; then the capture's own
- * row of the log, under its table's tag, offered to
- * the transaction's slot (`slotConflict`), which it takes where none stands, the transaction's first capture, its making
- * arming the judge (`anchored`). Where the slot stands, its ON CONFLICT reads it where it holds a head, and nothing
- * where it holds the first capture's row: under a head, the row goes beside it, linked to the head's newest, and the
- * head moves to it by tuple id; under the first capture's row, that row moves out of the slot (`anchorMoved`), the row
- * goes beside it, linked to it, and a head is made in the slot linking the row (`headMade`):
+ * What a capture sets of the rows its statement wrote, `logging`, each side's array a variable of the capture's named
+ * by its delta, where one of them holds a row: the judge's prefix read (`prefixRead`); its table's tag appended to the
+ * tags' setting, each side appended to its table's setting of that side (`_d<tag>_<side>`), and the lock ids its rows
+ * borrow appended to the lock ids' setting where its table holds a stored relation's unit, each once, of each side's
+ * rows, each by an assignment of its own (`settingsSet`);
+ * then, where the transaction's armed setting holds no nonce, the arm: a nonce drawn and set, and one row of the
+ * marker inserted with it and deleted at once by its tuple id, which queues the marker's deferred trigger, the judge:
  *
  *   IF cardinality(<side>) > 0 OR ... THEN
- *     INSERT INTO <rows> AS r1 (<side>, ...) VALUES (<side>, ...) RETURNING r1.ctid INTO __rows;
- *     SELECT coalesce(array_agg(r2.c1), '{}') FROM (SELECT <lock id over r1> FROM unnest(<side>) AS r1 UNION ...) AS r2 (c1)
- *       INTO __locks;
- *     INSERT INTO <log> AS r1 (__xact, __moved, __of, [__locks,] __at)
- *       VALUES (pg_current_xact_id(), false, <tag>, ..., __rows)
- *       ON CONFLICT (__xact, __moved) DO SELECT WHERE num_nonnulls(r1.__last) > 0
- *       RETURNING r1.ctid, r1.__last INTO __slot, __head;
- *     IF num_nonnulls(__head) > 0 THEN
- *       INSERT INTO <log> AS r1 (__prev, __of, ...) VALUES (__head, <tag>, ...) RETURNING r1.ctid INTO __row;
- *       UPDATE <log> AS r1 SET __last = __row WHERE r1.ctid = __slot;
- *     ELSIF num_nonnulls(__slot) = 0 THEN
- *       <anchorMoved INTO __head>;
- *       INSERT INTO <log> AS r1 (__prev, __of, ...) VALUES (__head, <tag>, ...) RETURNING r1.ctid INTO __row;
- *       INSERT INTO <log> AS r1 (__xact, __moved, __last) VALUES (pg_current_xact_id(), false, __row);
+ *     SELECT r1.c1 FROM <schema>.__judge_prefix() AS r1 (c1) INTO __prefix;
+ *     [SELECT coalesce(array_agg(r2.c1), '{}') FROM (SELECT <lock id over r1> FROM unnest(<side>) AS r1 UNION ...)
+ *       AS r2 (c1) INTO __locks;]
+ *     __set := set_config(<the tag's>, (coalesce(nullif(current_setting(<the tag's>, true), ''), '{}')::<tag>[]
+ *       || <tag>)::text, true); __set := <the same of each side>; [__set := <the same of __locks>;]
+ *     __armed := nullif(current_setting(<armed>, true), '')::uuid;
+ *     IF num_nonnulls(__armed) = 0 THEN
+ *       __armed := gen_random_uuid();
+ *       __set := set_config(<armed>, __armed::text, true);
+ *       INSERT INTO <marker> AS r1 (nonce) VALUES (__armed) RETURNING r1.ctid INTO __at;
+ *       DELETE FROM <marker> AS r1 WHERE r1.ctid = __at;
  *     END IF;
  *   END IF
  *
- * A transaction of one capture writes one row of the log and one of its table's rows, which its judge deletes. Each later
- * capture writes its own two
- * and moves its transaction's head, which holds no delta, and the second also moves the first capture's row once, so a
- * transaction's captures cost its rows, however many statements wrote them, never a rewrite of a row per capture. The
- * lock ids are a capture's to compute, where it holds its rows, so the judge's borrow names no holder (`addRules`).
+ * A transaction's captures write no row of any table but the marker's one, at its arm, and that row stands only until
+ * the statement after its INSERT: every capture's cost is its own rows' text, however many captures the transaction
+ * ran, and no two transactions meet on a row, an index or a page. A capture the judge's upkeeps run finds the arm the
+ * judge has not yet cleared, so it arms nothing: the judge's next walk reads what it set. The lock ids are a capture's
+ * to compute, where it holds its rows, so the judge's borrow names no holder (`addRules`).
  */
 const logged = (
-	log: JudgeLog,
+	schema: string,
+	settings: JudgeSettings,
+	marker: ObjectName,
 	own: CaptureOwn,
 	logging: NonEmptyReadonlyArray<JudgedSide>
 ): PlStatement => {
@@ -4618,15 +4319,14 @@ const logged = (
 			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], []))
 			: select(setOperation("UNION", [arm(l0), arm(l1), ...ls.map(arm)]))
 	}
-	/** The statements that read the rows' lock ids into `__locks`, and the log's column and value of them. */
-	const lockLog = ((): {
+	/** The statements that read the rows' lock ids into `__locks`, and their append to the lock ids' setting. */
+	const lockSet = ((): {
 		readonly statements: ReadonlyArray<PlStatement>
-		readonly columns: ReadonlyArray<string>
-		readonly values: ReadonlyArray<Expr>
+		readonly appended: ReadonlyArray<Expr>
 	} => {
 		switch (own.locks.kind) {
 			case "none":
-				return { statements: [], columns: [], values: [] }
+				return { statements: [], appended: [] }
 			case "logged":
 				return {
 					statements: [
@@ -4646,112 +4346,96 @@ const logged = (
 							into: [captureNames.locks]
 						}
 					],
-					columns: [judgeLogColumns.locks],
-					values: [variable(captureNames.locks)]
+					appended: [
+						appendedTo(
+							settingName(settings, judgeSuffixes.locks),
+							lockIds,
+							variable(captureNames.locks)
+						)
+					]
 				}
 		}
 	})()
-	const locks = lockLog.statements
-	/** The capture's sides' arrays as one row of its table's rows, its tuple id into `__rows`. */
-	const rowsLogged: PlStatement = {
-		kind: "into",
-		statement: {
-			kind: "insert",
-			with: { kind: "none" },
-			table: own.rows,
-			alias: { kind: "as", name: "r1" },
-			onConflict: { kind: "none" },
-			returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
-			columns: mapNonEmpty(logging, (side) => side.delta.name),
-			source: { kind: "values", rows: [mapNonEmpty(logging, (side) => variable(side.delta.name))] }
-		},
-		into: [captureNames.rows]
-	}
-	const ownColumns = [judgeLogColumns.of, ...lockLog.columns, judgeLogColumns.at]
-	const ownValues = [own.tag, ...lockLog.values, variable(captureNames.rows)]
-	/** The capture's own row beside the slot, linked to the row `__head` holds: its tuple id into `__row`. */
-	const beside: PlStatement = {
-		kind: "into",
-		statement: {
-			kind: "insert",
-			with: { kind: "none" },
-			table: log.table,
-			alias: { kind: "as", name: "r1" },
-			onConflict: { kind: "none" },
-			returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
-			columns: [judgeLogColumns.prev, ...ownColumns],
-			source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }
-		},
-		into: [captureNames.row]
-	}
-	const appended: NonEmptyReadonlyArray<PlStatement> = [
-		{
-			kind: "into",
-			statement: {
-				kind: "insert",
-				with: { kind: "none" },
-				table: log.table,
-				alias: { kind: "as", name: "r1" },
-				onConflict: slotConflict({
-					kind: "doSelect",
-					where: [
-						gt(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer))
-					]
-				}),
-				returning: [
-					{ expr: col("r1", "ctid"), name: { kind: "derived" } },
-					{ expr: col("r1", judgeLogColumns.last), name: { kind: "derived" } }
-				],
-				columns: [judgeLogColumns.xact, judgeLogColumns.moved, ...ownColumns],
-				source: { kind: "values", rows: [[...slotKey, ...ownValues]] }
-			},
-			into: [captureNames.slot, captureNames.head]
-		},
-		{
-			kind: "if",
-			branches: [
-				{
-					condition: gt(
-						call("num_nonnulls", [variable(captureNames.head)]),
-						lit.int(0, types.integer)
-					),
-					body: [
-						beside,
-						{
-							kind: "modify",
-							statement: {
-								kind: "update",
-								with: { kind: "none" },
-								table: log.table,
-								alias: "r1",
-								set: assignments(ungenerated, "r1", [
-									{ column: judgeLogColumns.last, value: variable(captureNames.row) }
-								]),
-								from: [],
-								where: [eq(col("r1", "ctid"), variable(captureNames.slot))],
-								returning: [],
-								region: { kind: "rows", of: "the judge log's slot of the transaction" }
-							}
+	const armed = settingName(settings, judgeSuffixes.armed)
+	const arm: PlStatement = {
+		kind: "if",
+		branches: [
+			{
+				condition: eq(
+					call("num_nonnulls", [variable(captureNames.armed)]),
+					lit.int(0, types.integer)
+				),
+				body: [
+					{ kind: "assign", target: captureNames.armed, value: call("gen_random_uuid", []) },
+					...settingsSet([setTo(armed, cast(variable(captureNames.armed), types.text))]),
+					{
+						kind: "into",
+						statement: {
+							kind: "insert",
+							with: { kind: "none" },
+							table: marker,
+							alias: { kind: "as", name: "r1" },
+							onConflict: { kind: "none" },
+							returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
+							columns: [judgeMarkerColumn],
+							source: { kind: "values", rows: [[variable(captureNames.armed)]] }
+						},
+						into: [captureNames.at]
+					},
+					{
+						kind: "modify",
+						statement: {
+							kind: "delete",
+							with: { kind: "none" },
+							table: marker,
+							alias: "r1",
+							using: [],
+							where: [eq(col("r1", "ctid"), variable(captureNames.at))],
+							returning: []
 						}
-					]
-				},
-				{
-					condition: eq(
-						call("num_nonnulls", [variable(captureNames.slot)]),
-						lit.int(0, types.integer)
-					),
-					body: [anchorMoved(log, captureNames.head), beside, headMade(log, captureNames.row, [])]
-				}
-			],
-			else: []
-		}
-	]
+					}
+				]
+			}
+		],
+		else: []
+	}
 	return {
 		kind: "if",
 		branches: [
 			{
 				condition: anyHolds(mapNonEmpty(logging, (side) => side.delta.name)),
-				body: [rowsLogged, ...locks, ...appended]
+				body: [
+					prefixRead(settings),
+					...lockSet.statements,
+					...settingsSet([
+						appendedTo(
+							settingName(settings, judgeSuffixes.tags),
+							arrayOf(tagType),
+							lit.int(own.tag, types[tagType])
+						),
+						...mapNonEmpty(logging, (side) =>
+							appendedTo(
+								settingName(settings, judgeSuffixes.side("d", own.tag, side.side)),
+								deltaArrayType(schema, side.delta),
+								variable(side.delta.name)
+							)
+						),
+						...lockSet.appended
+					]),
+					{
+						kind: "assign",
+						target: captureNames.armed,
+						value: cast(
+							{
+								kind: "nullif",
+								expr: call("current_setting", [armed, lit.bool(true)]),
+								absent: lit.text("", types.text)
+							},
+							types.uuid
+						)
+					},
+					arm
+				]
 			}
 		],
 		else: []
@@ -4781,7 +4465,8 @@ const lockIds = arrayOf("bigint")
 const addCapture = (
 	b: InstallBuilder,
 	t: JudgedTable,
-	log: JudgeLog,
+	settings: JudgeSettings,
+	marker: ObjectName,
 	own: CaptureOwn,
 	after: ReadonlyArray<Node<"setup" | "validate">>,
 	events: Set<TransitionEvent>
@@ -4823,7 +4508,7 @@ const addCapture = (
 			body: (logging) =>
 				appendNonEmpty(
 					writes.flatMap((w) => into(w.side, w.values)),
-					logged(log, logging, sides)
+					logged(b.schema, settings, marker, logging, sides)
 				)
 		}
 	}
@@ -4878,18 +4563,22 @@ const addCapture = (
 			logging: CaptureOwn
 		): { readonly node: Node<"setup" | "validate">; readonly fn: ObjectName } => {
 			const fn = objectName(b.schema, b.name(named))
-			const ddl: readonly [PlFunction, Revoke] = definerTrigger(
+			const [created, revoke] = definerTrigger(
 				fn,
 				[
 					...sides.map((s) => ({ name: s.delta.name, type: deltaArrayType(b.schema, s.delta) })),
-					{ name: captureNames.slot, type: types.tid },
-					{ name: captureNames.head, type: types.tid },
-					{ name: captureNames.row, type: types.tid },
-					{ name: captureNames.rows, type: types.tid },
+					{ name: captureNames.armed, type: types.uuid },
+					{ name: captureNames.at, type: types.tid },
+					prefixDeclaration,
+					setDeclaration,
 					...lockVariables(logging.locks)
 				],
 				body(logging)
 			)
+			const ddl: readonly [PlFunction, Revoke] = [
+				{ ...created, runsUnder: deltaTextRunsUnder(sides.map((s) => s.delta)) },
+				revoke
+			]
 			const node = b.add(
 				{
 					kind: "lawFunction",
@@ -4917,7 +4606,6 @@ const addCapture = (
 				case "logged": {
 					const held = captureFunction(identity.heldCapture(relation.name, event), {
 						tag: own.tag,
-						rows: own.rows,
 						locks: noLocks
 					})
 					return { twin: { kind: "twin", function: held.fn }, nodes: [held.node] }

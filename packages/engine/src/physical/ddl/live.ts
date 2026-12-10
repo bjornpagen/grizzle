@@ -24,7 +24,7 @@ import {
  * footprint tables and every migration the installation applies from, by logical decoding, where it serves any read
  * (live/notify.ts LivePlan), even reads of closed relations alone, whose footprint holds no table:
  *
- * - its secret, `<root>.__live_secret`, one AES-256 key drawn as the table is created (sql/ast.ts CreateLiveSecret),
+ * - its secret, `<root>.__live_secret`, one AES-256 key drawn as the table is created (sql/ast.ts CreateSecret),
  *   which the runtime's leader seals the fan-out channel's payloads with and its listeners open them with, each a
  *   session of the decoder login, which alone reads it: a login that held it could seal a payload every listener
  *   takes for its leader's;
@@ -55,10 +55,10 @@ const addLiveSecret = (
 	const table = objectName(b.schema, b.name(named))
 	const node = b.add(
 		{
-			kind: "liveSecret",
+			kind: "secret",
 			ident: b.qualified("table", named),
 			ddl: [
-				{ kind: "createLiveSecret", table },
+				{ kind: "createSecret", table },
 				revokedFromPublic(["ALL"], { kind: "TABLE", names: [table] })
 			],
 			reasons: [why],

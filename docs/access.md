@@ -307,7 +307,7 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | 23503               | a foreign key, a containment into a closed relation, between sides included: at COMMIT when deferred (below), at the statement otherwise                     |
 | 23503, 23505, 23514 | at COMMIT, a rule over a query, a containment into an open relation or another grizzle probes, a key or a check, named by the rule ([Rules over queries](schema.md#rules-over-queries)) |
 | 40P01               | a deadlock: run the transaction again                                                                                                                        |
-| 55Z03               | a write of a table a rule over a query reads, in a session that has not stood up the rule judge's tables: call the table's stand-up once in the session first, `SELECT <schema>.<stand-up>()`, which `grizzle names` lists (`__stand_<table>_…`), as a served write's session does |
+| 55000               | at COMMIT, a transaction that reset its settings (`RESET ALL`, `DISCARD`) after a write of a table a rule over a query reads: the rule judge refuses it rather than judge it over less than it wrote; write again in a transaction that resets nothing |
 
 ### Deferred foreign keys
 
@@ -417,19 +417,14 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   its writes. A query entry's view is a security-barrier view; a whole-table entry hides
   nothing, so its view is plain and PostgreSQL plans through it onto the table's indexes. On a table under row-level security, constraint messages
   omit row and key detail.
-- **The rule judge's session tables are its own.** A session holds the rows a transaction wrote of each table a rule
-  over a query reads in temporary tables the judge's definer makes, by the table's stand-up, before the session's first
-  write of it ([Rules over queries](schema.md#rules-over-queries)). PostgreSQL gives `PUBLIC` the `TEMPORARY` privilege on every
-  database, so any role could make a temporary table under one of the judge's names first, and empty it before COMMIT,
-  or make the table whose trigger runs the judge without the trigger, so the judge never ran. So the stand-up refuses a
-  table of the judge's names some other role made, and makes last a marker, a table of no column named by the set of
-  every table it made; every capture of a write reads, once per statement, that the sentinel and its table's marker
-  stand and are the definer's own, and refuses the write otherwise (55Z03, naming the table and its stand-up). No role
-  but the definer drops, alters or renames the definer's temporary tables, and `DISCARD TEMP` drops all of them at once,
-  the marker with them, so the marker standing proves every table the write can reach stands as the definer's own. A
-  table's write is so refused in a session that has not run the table's own stand-up, whatever other stand-ups made.
-  Neither reads more than one row of `pg_catalog.pg_class` a table, and neither makes or plans anything after the
-  session's first call.
+- **The rule judge's settings are its own.** A transaction holds the rows it wrote of each table a rule over a query
+  reads in transaction-local settings ([Rules over queries](schema.md#rules-over-queries)), each named under a prefix
+  drawn from the installation's secret, a table only the judge's definer reads, through a function no other role may
+  run. PostgreSQL lists no such setting in `pg_settings` or `pg_show_all_settings`, so no role reads, sets or forges
+  one. A reset empties them: `RESET ALL` or `DISCARD ALL` after a write, and the transaction's COMMIT is refused, 55000,
+  since the judge finds the nonce its marker row carries no longer the transaction's, where it would judge the write
+  over less than it wrote. The marker table is the definer's alone: no role but it reads or writes a row of it, and no
+  row of it outlives the statement that wrote it.
 - **What a role can learn.** Rules hold across the whole database. A delete refused by a comment you cannot see, or a
   limit that counts rows outside your view, tells you such rows exist; a collision at a key tells you a row exists at
   the key you submitted (one overlapping the range you submitted, for a no-overlap key), never any of its other columns.
@@ -482,8 +477,6 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
     default and index of a table it writes, a cast into a domain inside them included, and from its policies and its
     views; and the closed constants its queries read.
 - EXECUTE on the claims entry and the claims reader ([The claims](#the-claims)), never on the seal.
-- EXECUTE on the stand-up of each table it writes that a rule over a query reads, which makes the rule judge's
-  temporary tables of the session, as the judge's own definer ([Rules over queries](schema.md#rules-over-queries)).
 - Nothing else: no TRUNCATE, no sequence, and no other role's view or function.
 
 </details>

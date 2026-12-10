@@ -351,6 +351,7 @@ export const triggerFunction = (block: PlBlock): PlFunction => ({
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: objectName("audit", "law"),
 	params: [],
 	returns: "trigger",

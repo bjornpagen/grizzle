@@ -2241,11 +2241,10 @@ class StatementAuditor {
 			case "createImmutableGuardTrigger":
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
-			case "createJudgeLog":
-			case "createJudgeRows":
+			case "createJudgeMarker":
 			case "createPublication":
 			case "dropPublication":
-			case "createLiveSecret":
+			case "createSecret":
 			case "guardBracket":
 			case "swapCaptures":
 			case "createRole":
@@ -2622,22 +2621,9 @@ class StatementAuditor {
 			case "revokeConnect":
 				this.ident(statement.role, "role", "role")
 				return
-			case "createJudgeLog":
+			case "createJudgeMarker":
 				this.objectName(statement.table, "relation", "table")
-				this.ident(statement.slot, "constraint", "slot")
 				return
-			case "createJudgeRows": {
-				this.objectName(statement.table, "relation", "table")
-				this.at("sides", () => {
-					for (const [i, side] of statement.sides.entries()) {
-						this.at(i, () => {
-							this.ident(side.column, "column", "column")
-							this.objectName(side.type, "type", "type")
-						})
-					}
-				})
-				return
-			}
 			case "endHolders":
 				for (const [i, role] of statement.roles.entries()) {
 					this.ident(role, "role", "roles", i)
@@ -2718,7 +2704,7 @@ class StatementAuditor {
 			case "dropPublication":
 				this.ident(statement.name, "publication", "name")
 				return
-			case "createLiveSecret":
+			case "createSecret":
 				this.objectName(statement.table, "table", "table")
 				return
 			case "guardBracket":
@@ -3145,7 +3131,11 @@ const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "
 	if (w(0) === "CREATE" && w(1) === "TABLE") {
 		return "createTable"
 	}
-	if (w(0) === "CREATE" && (w(1) === "TEMPORARY" || w(1) === "TEMP") && w(2) === "TABLE") {
+	if (
+		w(0) === "CREATE" &&
+		(w(1) === "TEMPORARY" || w(1) === "TEMP" || w(1) === "UNLOGGED") &&
+		w(2) === "TABLE"
+	) {
 		return "createTable"
 	}
 	if (w(0) === "ALTER" && w(1) === "TABLE") {
@@ -3932,11 +3922,10 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
-		case "createJudgeLog":
-		case "createJudgeRows":
+		case "createJudgeMarker":
 		case "createPublication":
 		case "dropPublication":
-		case "createLiveSecret":
+		case "createSecret":
 		case "guardBracket":
 		case "swapCaptures":
 		case "createRole":

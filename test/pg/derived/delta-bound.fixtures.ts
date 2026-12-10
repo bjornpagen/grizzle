@@ -15,11 +15,18 @@ import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import { logOf, touched } from "#test/pg/laws/rule-log.fixtures.ts"
+import { touched } from "#test/pg/laws/rule-log.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
+import {
+	committedJudged,
+	judgeSettingsOf,
+	judgeWorkOf,
+	markerOf,
+	measuredWork,
+	settingsHeld
+} from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -1097,8 +1104,8 @@ export type InterleavedFeature =
  * One interleaved case on a fresh clone, as the owner's direct SQL: the package founded, then each transaction's moves,
  * each SET CONSTRAINTS ALL IMMEDIATE or DEFERRED where it draws one and then its step's statements (`stepped`), a data
  * step's bracket leaving its judge immediate; then the judge run by SET CONSTRAINTS ALL IMMEDIATE and the transaction's
- * log read before its COMMIT: each delta row its captures inserted deleted once by a claim, none rewritten and none
- * left. After each COMMIT every stored relation's table holds exactly the rows the model's definitions give: every row
+ * marker and the judge's settings read before its COMMIT: each row of the marker its arms inserted deleted once, none
+ * rewritten and none left, and every setting of the judge's empty. After each COMMIT every stored relation's table holds exactly the rows the model's definitions give: every row
  * a capture logged reached each part that reads its side, whichever claim took it.
  */
 export const runInterleaved = (
@@ -1108,7 +1115,8 @@ export const runInterleaved = (
 	reached: Case<InterleavedFeature>
 ) =>
 	Effect.gen(function* () {
-		const log = logOf(installed)
+		const marker = markerOf(installed.installation)
+		const settings = judgeSettingsOf(installed.installation)
 		yield* committedJudged(session, contentSql(installed))
 		const m = emptyModel()
 		let at = 0
@@ -1163,13 +1171,15 @@ export const runInterleaved = (
 			for (const sql of [...statements, "SET CONSTRAINTS ALL IMMEDIATE"]) {
 				yield* Effect.onError(session.query(sql, []), () => Effect.ignore(session.rollback))
 			}
-			const claimed = yield* touched(session, log.table)
-			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${log.table}`, [])
+			const armed = yield* touched(session, marker)
+			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${marker}`, [])
+			const held = yield* settingsHeld(session, settings)
 			yield* session.commit
 			assert.ok(
-				claimed.deleted === claimed.inserted && Number(left) === 0,
-				`after ${where}, its judge's claims delete each row its captures inserted once, and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
+				armed.deleted === armed.inserted && armed.updated === 0 && Number(left) === 0,
+				`after ${where}, each arm deletes its row of the marker once, and leaves none: ${Formatter.format({ ...armed, left: Number(left) })}`
 			)
+			assert.deepEqual(held, [], `after ${where}, its judge leaves every setting it read empty`)
 			const after = modelRows(m)
 			if (
 				processingRemoved &&

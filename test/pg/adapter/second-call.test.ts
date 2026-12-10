@@ -1,7 +1,8 @@
 /**
  * A served statement is planned once a session and is one statement in every session, on PostgreSQL 19, and no call
- * makes a relation, its session's first among them: the rule judge's log stands since the installation (physical/ddl/
- * rules.ts addRules), so no call's transaction writes a catalog row, which every backend of the database would read and
+ * makes a relation, its session's first among them: the rule judge's marker stands since the installation and its
+ * deltas travel in transaction-local settings (physical/ddl/rules.ts addRules), so no call's transaction writes a
+ * catalog row, which every backend of the database would read and
  * which made every plan over a session's relation again (metis's assign planned 28 statements and 70 in functions again
  * at its second call, when each session stood its write's deltas up as temporary tables; under connection churn,
  * METIS-PERFBAR's start read 12,659 pages where it reads about 2,000). A write's carriers are no session object: they
@@ -122,9 +123,9 @@ export const aLoginBelowARulesLevelHasEachWriteOfATableTheRuleReadsJudgedByIt = 
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: log.table,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: [anchored],\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
+					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: marker,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: [],\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
 				replacement: "",
-				why: "The log stands without its trigger: no judge fires for the login's write, so a fact past Bounded's bound is accepted; the property fails."
+				why: "The marker stands without its trigger: no judge fires for the login's write, so a fact past Bounded's bound is accepted; the property fails."
 			}
 		]
 	}

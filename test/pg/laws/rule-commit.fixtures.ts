@@ -1,11 +1,10 @@
-/** What rule-commit.test.ts reads: its space over rule-whole.fixtures.ts's judges, and each case's run. */
+/** What rule-commit.test.ts reads: its spaces over rule-whole.fixtures.ts's judges, and each case's run. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteString } from "#compiler/core/text.ts"
-import { type CreateJudgeLog, judgeLogColumns } from "#compiler/sql/ast.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
 import {
 	bracketOf,
 	type Judge,
@@ -15,6 +14,8 @@ import {
 	tablesOf
 } from "#test/pg/laws/rule-whole.fixtures.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
+import { judgeSettingsOf, markerOf, settingsHeld } from "#test/support/judge.ts"
+import { refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
 const judges = ["whole", "probed"] as const satisfies ReadonlyArray<Judge>
@@ -25,7 +26,7 @@ const docs = [1, 2] as const
  * documents written whole and lawful (rule-whole.fixtures.ts statementsOf `unit` at type 1, which keeps every rule; at
  * type 0 One type refuses it), the first the session's first transaction, then one of them dropped: on the probed judge
  * a served write; on the whole judge a data step, its relations closed (rule-whole.fixtures.ts bracketOf), whose
- * removals each capture logs on its side of news, each counted, which the judge its bracket runs nets away.
+ * removals each capture sets on its side of news, each counted, which the judge its bracket runs nets away.
  */
 interface Commits {
 	readonly judge: Judge
@@ -40,100 +41,35 @@ export const commitsGen: Gen<Commits> = (s) => ({
 })
 
 type CommitFeature =
-	| "a whole judge's log"
-	| "a probed judge's log"
+	| "a whole judge's marker"
+	| "a probed judge's marker"
 	| "a whole judge's data step, its removals netted away"
 
-class Logged extends Data.TaggedError("Logged")<{ readonly message: string }> {}
-
-/** The installation's log of the rule judge (sql/ast.ts CreateJudgeLog) and each judged table's rows (CreateJudgeRows), printed. */
-interface JudgeLog {
-	readonly table: string
-	readonly rows: ReadonlyArray<string>
-}
-
-/** The judge's log `installed` creates, by its one CREATE UNLOGGED TABLE (physical/ddl/rules.ts addRules). */
-const logOf = (installed: Installed) =>
-	Effect.gen(function* () {
-		const created = Arr.flatMap(
-			installed.installation.statements,
-			(st): ReadonlyArray<CreateJudgeLog> => (st.kind === "createJudgeLog" ? [st] : [])
-		)
-		const [log, ...more] = created
-		if (log === undefined || more.length > 0) {
-			return yield* new Logged({
-				message: `the installation creates ${created.length} judge logs, not one`
-			})
-		}
-		return {
-			table: printObjectName(log.table),
-			rows: Arr.flatMap(installed.installation.statements, (st) =>
-				st.kind === "createJudgeRows" ? [printObjectName(st.table)] : []
-			)
-		} satisfies JudgeLog
-	})
+class Judged extends Data.TaggedError("Judged")<{ readonly message: string }> {}
 
 /** One count `sql` reads. */
 const counted = (session: RawSession, sql: string) =>
 	Effect.map(session.values(sql, []), (rows) => Number(rows[0]?.[0]))
 
-/**
- * The rows the transaction sees in the log: its captures' rows, each holding a tag, and its heads, none; and in the
- * judged tables' rows: what its captures captured and its nettings netted.
- */
-const logRows = (session: RawSession, log: JudgeLog) =>
-	Effect.all({
-		captured: counted(
-			session,
-			`SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NOT NULL`
-		),
-		heads: counted(
-			session,
-			`SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NULL`
-		),
-		rows: Effect.map(
-			Effect.forEach(log.rows, (rows) => counted(session, `SELECT count(*) FROM ${rows}`)),
-			Arr.reduce(0, (n: number, k: number) => n + k)
-		)
-	})
+/** The rows the judge's marker holds, as the transaction sees it. */
+const markerRows = (session: RawSession, marker: string) =>
+	counted(session, `SELECT count(*) FROM ${marker}`)
 
 /**
- * The transaction's chain through the log: its slots' count, and the captures' rows its slot reaches, from the row its
- * head links, or the slot itself where it holds the one capture's row, each read from the one after it by its link, by
- * tuple id, as the judge's walk reads them (physical/ddl/rules.ts walked), counted with the distinct tuple ids among
- * them. A capture's row moves only once, the first's out of the slot before any walk, so its tuple id stands for it and
- * the chain reaches each of the transaction's rows once; a row rewritten would stand at another tuple id, and the link
- * to it would reach none.
+ * The predicate locks the session's transaction holds on the marker: none, since its one read of it is its arm's DELETE
+ * of the row it inserted, by tuple id (REL_19_0 src/backend/storage/lmgr/predicate.c PredicateLockTID, which returns
+ * before it locks a tuple its own transaction wrote), so no SERIALIZABLE transaction of another session conflicts with
+ * this one's arm.
  */
-const chainOf = (session: RawSession, log: JudgeLog) =>
-	Effect.map(
-		session.values(
-			`WITH RECURSIVE chain (t, prev) AS (SELECT d.ctid, d.${judgeLogColumns.prev} FROM ${log.table} AS s JOIN ${log.table} AS d ON d.ctid = COALESCE(s.${judgeLogColumns.last}, s.ctid) WHERE s.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id() AND NOT s.${judgeLogColumns.moved} UNION SELECT d.ctid, d.${judgeLogColumns.prev} FROM chain AS c JOIN ${log.table} AS d ON d.ctid = c.prev) SELECT (SELECT count(*) FROM ${log.table} AS s WHERE s.${judgeLogColumns.xact} = pg_catalog.pg_current_xact_id() AND NOT s.${judgeLogColumns.moved}), count(*), count(DISTINCT t) FROM chain`,
-			[]
-		),
-		(rows) => ({
-			slots: Number(rows[0]?.[0]),
-			reached: Number(rows[0]?.[1]),
-			distinct: Number(rows[0]?.[2])
-		})
-	)
-
-/**
- * The predicate locks the session's transaction holds on the log: none, since every read of it is by tuple id of the
- * transaction's own rows (REL_19_0 src/backend/storage/lmgr/predicate.c PredicateLockTID, which returns before it locks
- * a tuple its own transaction wrote) or an arbiter's check of a conflict, under a dirty snapshot, which takes none
- * (SerializationNeededForRead, an MVCC snapshot's alone), so no SERIALIZABLE transaction of another session conflicts
- * with a capture or a claim of this one's.
- */
-const predicateLocks = (session: RawSession, log: JudgeLog) =>
+const predicateLocks = (session: RawSession, marker: string) =>
 	counted(
 		session,
-		`SELECT count(*) FROM pg_catalog.pg_locks AS l WHERE l.mode = 'SIReadLock' AND l.pid = pg_catalog.pg_backend_pid() AND l.relation = pg_catalog.to_regclass(${quoteString(log.table)})`
+		`SELECT count(*) FROM pg_catalog.pg_locks AS l WHERE l.mode = 'SIReadLock' AND l.pid = pg_catalog.pg_backend_pid() AND l.relation = pg_catalog.to_regclass(${quoteString(marker)})`
 	)
 
 /**
  * The rows of the system catalogs the transaction inserted, updated or deleted so far (pg_stat_xact_sys_tables, its
- * counts not yet flushed): none, since a served transaction writes no catalog, the judge's log standing since its
+ * counts not yet flushed): none, since a served transaction writes no catalog, the judge's marker standing since its
  * install, where a session's first write stood up its temporary deltas, each a pg_class, pg_type, pg_attribute and
  * pg_depend row, whose invalidations every backend of the database reads.
  */
@@ -144,30 +80,35 @@ const catalogWrites = (session: RawSession) =>
 	)
 
 /**
- * The grantees of the log other than its owner, and whether that owner is the judge's definer, the owner of the log's
- * trigger's function: none, so no role but the judge's definer reads or writes the log (pg_class relacl, or its default
- * where none is set, acldefault, which grants a table's owner alone).
+ * The grantees of the marker other than its owner, whether that owner is the judge's definer, the owner of the
+ * marker's trigger's function, and the roles but the prefix function's owner that may execute it: none, none, so no
+ * role but the judge's definer writes the marker or names a setting of the judge's (pg_class relacl, pg_proc proacl, or
+ * their defaults where none is set, acldefault, which grants a table its owner alone and a function PUBLIC).
  */
-const closed = (session: RawSession, log: JudgeLog) =>
+const closed = (session: RawSession, marker: string, prefix: string) =>
 	Effect.map(
 		session.values(
-			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(log.table)}) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(log.table)}) AND c.oid = pg_catalog.to_regclass(${quoteString(log.table)}))`,
+			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(marker)}) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(marker)}) AND c.oid = pg_catalog.to_regclass(${quoteString(marker)})), (SELECT count(*) FROM pg_catalog.pg_proc AS p, pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS g WHERE p.oid = pg_catalog.to_regprocedure(${quoteString(prefix)}) AND g.grantee <> p.proowner)`,
 			[]
 		),
-		(rows) => ({ grantees: Number(rows[0]?.[0]), definers: rows[0]?.[1] === true })
+		(rows) => ({
+			grantees: Number(rows[0]?.[0]),
+			definers: rows[0]?.[1] === true,
+			callers: Number(rows[0]?.[2])
+		})
 	)
 
 /**
  * Writes the case's documents whole, one transaction each, in one fresh session, then drops one, then writes one again
- * in a transaction it rolls back, and reads what each leaves of the judge's log. The log is its owner's alone, the
- * judge's definer's. A served write's captures log its rows: its transaction's one slot, which reaches each of
- * its delta rows once, by tuple id, each at the tuple id it was inserted at. The whole judge's drop is a data step,
- * inside its bracket, whose captures log each removed row on its side of news, counted, and whose bracket's SET
- * CONSTRAINTS ALL IMMEDIATE runs the judge, which nets them away, before its re-check judges the step whole. Once the
- * judge has run, at SET CONSTRAINTS ALL IMMEDIATE, the log holds no row the transaction sees, its claims having deleted
- * each row and the slot; the transaction holds no predicate lock on the log after its captures or after its
- * judge, and a served one has written no catalog row, its first included, where a session's first write stood up its
- * deltas as temporary tables. After each COMMIT, and after the rollback, the log holds no row.
+ * in a transaction it rolls back, and reads what each leaves of the judge's marker and settings. The marker and the
+ * prefix are their owner's alone, the judge's definer's. A served write's captures set its rows and arm the judge once:
+ * the marker's row in and out, its nonce held. The whole judge's drop is a data step, inside its bracket, whose
+ * captures set each removed row on its side of news, counted, and whose bracket's SET CONSTRAINTS ALL IMMEDIATE runs
+ * the judge, which nets them away, before its re-check judges the step whole. Once the judge has run, at SET
+ * CONSTRAINTS ALL IMMEDIATE, the marker holds no row and every setting of the judge's is empty; the transaction holds no
+ * predicate lock on the marker after its captures or after its judge, and a served one has written no catalog row, its
+ * first included, where a session's first write stood up its deltas as temporary tables. After each COMMIT, and after
+ * the rollback, the marker holds no row and no setting of the judge's holds a value.
  */
 export const runCommits = (
 	installed: Installed,
@@ -177,14 +118,25 @@ export const runCommits = (
 ) =>
 	Effect.gen(function* () {
 		const tables = tablesOf(installed, k.shape)
-		const log = yield* logOf(installed)
-		c.note(k.judge === "whole" ? "a whole judge's log" : "a probed judge's log")
-		const owned = yield* closed(session, log)
-		if (owned.grantees > 0 || !owned.definers) {
-			return yield* new Logged({
-				message: `the log is readable beyond the judge's definer (${owned.grantees} other grantees, the definer's: ${String(owned.definers)}) in ${Formatter.format(k)}`
+		const marker = markerOf(installed.installation)
+		const settings = judgeSettingsOf(installed.installation)
+		c.note(k.judge === "whole" ? "a whole judge's marker" : "a probed judge's marker")
+		const owned = yield* closed(session, marker, settings.prefix)
+		if (owned.grantees > 0 || !owned.definers || owned.callers > 0) {
+			return yield* new Judged({
+				message: `the marker or the prefix reaches beyond the judge's definer (${owned.grantees} other grantees of the marker, its definer's: ${String(owned.definers)}, ${owned.callers} other callers of the prefix) in ${Formatter.format(k)}`
 			})
 		}
+		const empty = (after: string) =>
+			Effect.gen(function* () {
+				const rows = yield* markerRows(session, marker)
+				const held = yield* settingsHeld(session, settings)
+				if (rows > 0 || held.length > 0) {
+					return yield* new Judged({
+						message: `the marker holds ${rows} rows and the judge's settings ${Formatter.format(held)} ${after}`
+					})
+				}
+			})
 		const ops = [
 			...Arr.map(docs, (doc) => ({ kind: "unit", doc, type: 1 }) as const),
 			{ kind: "drop", doc: k.dropped } as const
@@ -199,67 +151,112 @@ export const runCommits = (
 			]) {
 				yield* session.query(sql, [])
 			}
-			const captured = yield* predicateLocks(session, log)
+			const captured = yield* predicateLocks(session, marker)
 			if (captured > 0) {
-				return yield* new Logged({
-					message: `the transaction holds ${captured} predicate locks on the log after its captures, ${where}`
+				return yield* new Judged({
+					message: `the transaction holds ${captured} predicate locks on the marker after its captures, ${where}`
 				})
 			}
 			if (Option.isSome(bracket)) {
-				for (const sql of bracket.value.after) {
+				for (const sql of [...bracket.value.checks, ...bracket.value.after]) {
 					yield* session.query(sql, [])
 				}
 				c.note("a whole judge's data step, its removals netted away")
 			} else {
 				yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
-				const judged = yield* predicateLocks(session, log)
+				const judged = yield* predicateLocks(session, marker)
 				if (judged > 0) {
-					return yield* new Logged({
-						message: `the transaction holds ${judged} predicate locks on the log after its judge, ${where}`
+					return yield* new Judged({
+						message: `the transaction holds ${judged} predicate locks on the marker after its judge, ${where}`
 					})
 				}
 				const written = yield* catalogWrites(session)
 				if (written > 0) {
-					return yield* new Logged({
+					return yield* new Judged({
 						message: `the served transaction wrote ${written} catalog rows, ${where}`
 					})
 				}
 			}
-			const left = yield* logRows(session, log)
-			if (left.captured + left.heads + left.rows > 0) {
-				return yield* new Logged({
-					message: `the judge left ${Formatter.format(left)} rows in the log, ${where}`
-				})
-			}
+			yield* empty(`after its judge, ${where}`)
 			yield* session.commit
-			const after = yield* logRows(session, log)
-			if (after.captured + after.heads + after.rows > 0) {
-				return yield* new Logged({
-					message: `the log holds ${Formatter.format(after)} rows after the COMMIT, ${where}`
-				})
-			}
+			yield* empty(`after the COMMIT, ${where}`)
 		}
 		yield* session.begin
 		for (const sql of statementsOf(tables, { kind: "unit", doc: k.dropped, type: 1 })) {
 			yield* session.query(sql, [])
 		}
-		const chain = yield* chainOf(session, log)
-		const logged = yield* logRows(session, log)
-		if (
-			chain.slots !== 1 ||
-			logged.captured === 0 ||
-			chain.reached !== logged.captured ||
-			chain.distinct !== logged.captured
-		) {
-			return yield* new Logged({
-				message: `the transaction's ${chain.slots} slots reach ${chain.reached} captured rows, ${chain.distinct} distinct, of the ${logged.captured} it logged, a unit of document ${k.dropped} in ${Formatter.format(k)}`
+		const rows = yield* markerRows(session, marker)
+		const held = yield* settingsHeld(session, settings)
+		const armed = Arr.filter(held, (h) => h.suffix === "_armed")
+		const tagged = Arr.filter(held, (h) => h.suffix === "_tags")
+		if (rows > 0 || armed.length !== 1 || tagged.length !== 1) {
+			return yield* new Judged({
+				message: `the transaction's arm leaves ${rows} rows of the marker and its settings hold ${Formatter.format(held)}, a unit of document ${k.dropped} in ${Formatter.format(k)}`
 			})
 		}
 		yield* session.rollback
-		const aborted = yield* logRows(session, log)
-		if (aborted.captured + aborted.heads + aborted.rows > 0) {
-			return yield* new Logged({
-				message: `the log holds ${Formatter.format(aborted)} rows after a rolled-back unit of document ${k.dropped} in ${Formatter.format(k)}`
+		yield* empty(`after a rolled-back unit of document ${k.dropped} in ${Formatter.format(k)}`)
+	})
+
+/** Where a case's RESET ALL stands among its write's statements: before its last, or after it, before its COMMIT. */
+const resets = ["between two writes", "after the last write"] as const
+export type ResetFeature = (typeof resets)[number]
+
+/** A case: the judge and the unit shape it runs on, and where its transaction's RESET ALL stands. */
+interface Resetting {
+	readonly judge: Judge
+	readonly shape: ShapeKey
+	readonly reset: ResetFeature
+}
+
+export const resettingGen: Gen<Resetting> = (s) => ({
+	judge: s.draw(element(judges)),
+	shape: s.draw(element(shapeKeys)),
+	reset: s.draw(element(resets))
+})
+
+/**
+ * Writes one document whole and lawful in a transaction of its own, a RESET ALL among its statements where the case
+ * draws it: before the last statement, which captures again under a nonce of its own, or after the last, before its
+ * COMMIT. The COMMIT is refused, SQLSTATE 55000: the reset emptied the judge's settings, the arm's nonce among them, so
+ * the marker's trigger finds its row's nonce no longer the transaction's and refuses the write rather than judge it
+ * over less than it wrote. The marker holds no row after the refusal.
+ */
+export const runResetting = (
+	installed: Installed,
+	session: RawSession,
+	k: Resetting,
+	c: Case<ResetFeature>
+) =>
+	Effect.gen(function* () {
+		const tables = tablesOf(installed, k.shape)
+		const marker = markerOf(installed.installation)
+		const where = Formatter.format(k)
+		c.note(k.reset)
+		const statements = statementsOf(tables, { kind: "unit", doc: 1, type: 1 })
+		const [last, ...before] = Arr.reverse(statements)
+		if (last === undefined || before.length === 0) {
+			return yield* new Judged({
+				message: `a unit of document 1 writes ${statements.length} statements, fewer than two, ${where}`
+			})
+		}
+		yield* session.begin
+		for (const sql of [
+			...Arr.reverse(before),
+			...(k.reset === "between two writes" ? ["RESET ALL", last] : [last, "RESET ALL"])
+		]) {
+			yield* session.query(sql, [])
+		}
+		const refused = yield* refusalOf(session.commit)
+		if (Option.isNone(refused) || refused.value.code !== sqlstates.objectNotInPrerequisiteState) {
+			return yield* new Judged({
+				message: `a write whose transaction reset the judge's settings before its COMMIT was not refused ${sqlstates.objectNotInPrerequisiteState}: ${Formatter.format(refused)}, ${where}`
+			})
+		}
+		const rows = yield* markerRows(session, marker)
+		if (rows > 0) {
+			return yield* new Judged({
+				message: `the marker holds ${rows} rows after a refused COMMIT, ${where}`
 			})
 		}
 	})

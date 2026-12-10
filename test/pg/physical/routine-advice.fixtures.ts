@@ -43,6 +43,7 @@ const caseSchema = "routine_advice"
 const routineOf = (own: Advice): PlFunction => ({
 	kind: "createFunction",
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: { schema: caseSchema, name: "own_advice" },
 	volatility: "VOLATILE",
 	parallel: "UNSAFE",

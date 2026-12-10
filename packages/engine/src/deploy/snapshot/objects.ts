@@ -21,7 +21,6 @@ import {
 	type CreateConstraintTrigger,
 	type CreateTransitionTrigger,
 	type CreateImmutableGuardTrigger,
-	type CreateLiveSecret,
 	type CreateIndex,
 	type CreateStoredTable,
 	type CreatePolicy,
@@ -29,8 +28,8 @@ import {
 	type CreateRole,
 	type CreateRowType,
 	type CreateSchema,
-	type CreateJudgeLog,
-	type CreateJudgeRows,
+	type CreateSecret,
+	type CreateJudgeMarker,
 	type CreateTable,
 	type CreateView,
 	type DomainConstraint,
@@ -166,9 +165,11 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly fillfactor: number
 	  }
 	| {
-			readonly kind: "liveSecret"
+			/** A secret table (sql/ast.ts CreateSecret), the live source's or the rule judge's: its CREATE TABLE ... AS and
+			 * its revokes. */
+			readonly kind: "secret"
 			readonly object: O
-			readonly create: CreateLiveSecret
+			readonly create: CreateSecret
 	  }
 	| {
 			readonly kind: "publication"
@@ -209,19 +210,12 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	  }
 	| {
 			/**
-			 * The rule judge's log (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE, its revoke and its deferred
-			 * trigger, which runs the judge; its slot's UNIQUE is an inline constraint of its CREATE UNLOGGED TABLE
-			 * (sql/ast.ts CreateJudgeLog `slot`), and its table is no relation's, so no snapshot table names it.
+			 * The rule judge's marker (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE, its revoke and its deferred
+			 * trigger, which runs the judge; its table is no relation's, so no snapshot table names it.
 			 */
-			readonly kind: "ruleLog"
+			readonly kind: "judgeMarker"
 			readonly object: O
-			readonly create: CreateJudgeLog
-	  }
-	| {
-			/** A judged table's rows of the rule judge (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE and its revoke. */
-			readonly kind: "ruleRows"
-			readonly object: O
-			readonly create: CreateJudgeRows
+			readonly create: CreateJudgeMarker
 	  }
 	| {
 			/** A keyed table (physical/ddl/context.ts KeyedTable), a head's (physical/ddl/stamps.ts) or the sealed sessions'
@@ -479,10 +473,10 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, table: s.table, fillfactor: action.fillfactor.percent }
 				: malformed("exactly one ALTER TABLE ... SET (fillfactor = <n>)")
 		}
-		case "liveSecret":
-			return s?.kind === "createLiveSecret" && o.ddl.slice(1).every((r) => r.kind === "revoke")
+		case "secret":
+			return s?.kind === "createSecret" && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s }
-				: malformed("the live secret's CREATE TABLE ... AS, then its revokes")
+				: malformed("a secret's CREATE TABLE ... AS, then its revokes")
 		case "publication":
 			return o.ddl.length === 1 && s?.kind === "createPublication"
 				? { kind: o.kind, object: o, create: s }
@@ -584,17 +578,13 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a founding table's CREATE TABLE and its revoke")
-		case "ruleLog":
-			return s?.kind === "createJudgeLog" &&
+		case "judgeMarker":
+			return s?.kind === "createJudgeMarker" &&
 				o.ddl.length === 3 &&
 				o.ddl[1]?.kind === "revoke" &&
 				o.ddl[2]?.kind === "createConstraintTrigger"
 				? { kind: o.kind, object: o, create: s }
-				: malformed("the rule judge's log, its revoke and its trigger")
-		case "ruleRows":
-			return s?.kind === "createJudgeRows" && o.ddl.length === 2 && o.ddl[1]?.kind === "revoke"
-				? { kind: o.kind, object: o, create: s }
-				: malformed("a judged table's rows of the rule judge and its revoke")
+				: malformed("the rule judge's marker, its revoke and its trigger")
 		case "head":
 		case "sessions":
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
@@ -623,8 +613,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "head":
 		case "sessions":
 		case "founding":
-		case "ruleLog":
-		case "ruleRows":
+		case "judgeMarker":
 			return v.create.table
 		case "storedTable":
 			return v.create.name
@@ -643,7 +632,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "heapFill":
 			return v.table
 		case "policy":
-		case "liveSecret":
+		case "secret":
 			return v.create.table
 		case "constant":
 		case "domain":
@@ -797,7 +786,7 @@ export const builtOver = <O extends AnyObject>(
 		case "rowSecurity":
 		case "replicaIdentity":
 		case "heapFill":
-		case "liveSecret":
+		case "secret":
 		case "publication":
 		case "decoder":
 		case "functionOwner":
@@ -810,8 +799,7 @@ export const builtOver = <O extends AnyObject>(
 		case "sessions":
 		case "headStamp":
 		case "founding":
-		case "ruleLog":
-		case "ruleRows":
+		case "judgeMarker":
 		case "validation":
 			return undefined
 	}
@@ -913,7 +901,7 @@ const objectParts = <O extends AnyObject>(
 		case "rowSecurity":
 		case "replicaIdentity":
 		case "heapFill":
-		case "liveSecret":
+		case "secret":
 		case "publication":
 		case "decoder":
 		case "functionOwner":
@@ -926,8 +914,7 @@ const objectParts = <O extends AnyObject>(
 		case "sessions":
 		case "headStamp":
 		case "founding":
-		case "ruleLog":
-		case "ruleRows":
+		case "judgeMarker":
 		case "validation":
 			return []
 	}

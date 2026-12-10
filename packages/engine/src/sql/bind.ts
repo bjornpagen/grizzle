@@ -7478,9 +7478,7 @@ class Binder {
 		/**
 		 * The read's tuple id its condition states equal to a value its level fixes (a PL variable, a parameter, an
 		 * enclosing level's column) or an earlier item's column, so the table is read at that tid, one heap fetch a row
-		 * before it by a TID condition of its scan, never through an index or whole: the rule judge's walk of its
-		 * transaction's delta rows, each read at the link the row after it holds (physical/ddl/rules.ts walked), and a
-		 * part's claim of its deltas, each walked row of its tables read at its tuple id (deltas.ts loggedRows).
+		 * before it by a TID condition of its scan, never through an index or whole.
 		 */
 		const atTid =
 			stored === undefined
@@ -7812,7 +7810,7 @@ class Binder {
 					this.#keyedWhole(table, pools.flat(), written, (q) => earlier(q) || enclosingIn(here)(q))
 					/**
 					 * A whole read of a predicate reads every row it admits and no other, through the partial B-tree of its
-					 * table's first key (AccessUse `predicate scan`); a table of no key, the judge's log, has none.
+					 * table's first key (AccessUse `predicate scan`); a table of no key, the judge's marker, has none.
 					 */
 					const key = table.keys.find(isNonEmpty)
 					return predicate === undefined || key === undefined

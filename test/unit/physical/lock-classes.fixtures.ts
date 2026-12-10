@@ -19,7 +19,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
 
-/** The units a history's judge keeps, each holding a table of its own, whose answers a stored tally counts. */
+/** The units a history's judges keep, each holding a table of its own, whose answers a stored tally counts. */
 const judgedNames = ["B", "D", "F"] as const
 
 /** The units and the plain relations a step may declare beside them, each named to sort among the judged ones. */
@@ -29,12 +29,13 @@ type JudgedName = (typeof judgedNames)[number]
 type LooseName = (typeof looseNames)[number]
 
 /**
- * One step of a history: the units its judge keeps, `judged`, the history's own, each `U<u>` over `c<u>` holding
+ * One step of a history: the units its judge keeps, `judged`, some of the history's, each `U<u>` over `c<u>` holding
  * `T<u>(c<u>, s, n)`, whose rows the stored relation `Tally<u>` counts by sitting, so the judge borrows `U<u>` at every key
  * a write of `T<u>` names and each capture of `T<u>` computes that lock's id; the units it declares beside them,
  * `loose`, each `U<l>` over `c<l>` holding `Q<l>`, which no stored relation reads; and the plain relations it
  * declares, `plain`, each `P<p>(x)`, in no unit, a derived unit's kind. A table's definition is one whatever step
- * declares it, and the judge's log is one in every step, so a capture changes only where the lock it computes does.
+ * declares it, the judge's marker is one in every step and a judged table's tag its own, so a capture or a netting
+ * changes only where the lock it computes does.
  */
 interface Step {
 	readonly judged: Arr.NonEmptyReadonlyArray<JudgedName>
@@ -48,14 +49,18 @@ const someOf =
 	(s) =>
 		Arr.dedupe(s.draw(array(element(names), { min: 0, max: names.length })))
 
-/** A history of two to five steps over one judge, each installed from the one before it. */
-export const historyGen: Gen<ReadonlyArray<Step>> = (s) => {
+/** Some of the judged units, at least one, each once. */
+const judgedGen: Gen<Arr.NonEmptyReadonlyArray<JudgedName>> = (s) => {
 	const [first, ...rest] = Arr.dedupe(s.draw(array(element(judgedNames), { min: 1, max: 3 })))
-	const judged: Arr.NonEmptyReadonlyArray<JudgedName> = [first ?? "B", ...rest]
-	return s.draw(
+	return [first ?? "B", ...rest]
+}
+
+/** A history of two to five steps over one judge, each installed from the one before it. */
+export const historyGen: Gen<ReadonlyArray<Step>> = (s) =>
+	s.draw(
 		array(
 			(t): Step => ({
-				judged,
+				judged: t.draw(judgedGen),
 				loose: t.draw(someOf(looseNames)),
 				plain: t.draw(someOf(looseNames))
 			}),
@@ -65,7 +70,6 @@ export const historyGen: Gen<ReadonlyArray<Step>> = (s) => {
 			}
 		)
 	)
-}
 
 /** Each unit's table, by the unit's letter: `T<u>` the judged ones', `Q<u>` the loose ones', each keyed by `c<u>`. */
 const TB = relation("TB", { cb: int4, s: int4, n: int4 }, ["cb", "s", "n"])
@@ -144,10 +148,15 @@ const installedStep = (step: Step, history: LockClasses): Installation => {
 	)
 }
 
-/** Each capture function of `installation` (physical/ddl/rules.ts addCapture), printed, by its name. */
+/**
+ * Each capture and netting function of `installation` (physical/ddl/rules.ts addCapture, nettings), printed, by its
+ * name.
+ */
 const capturesOf = (installation: Installation): ReadonlyMap<string, string> => {
 	const named = new Set<string>(
-		Arr.flatMap(installation.identities, (i) => (i.kind === "ruleCapture" ? [identifierOf(i)] : []))
+		Arr.flatMap(installation.identities, (i) =>
+			i.kind === "ruleCapture" || i.kind === "ruleNetting" ? [identifierOf(i)] : []
+		)
 	)
 	return new Map(
 		Arr.flatMap(installation.statements, (s) =>
@@ -163,6 +172,7 @@ export type ClassReached =
 	| "a kind dropped before a held one by name"
 	| "a held kind whose rank moved"
 	| "a kind dropped and declared again"
+	| "a judged table added before a held one by name"
 
 /** Each live class's kind, by its name, at its class. */
 const classesBy = (classes: LockClasses): ReadonlyMap<string, number> =>
@@ -181,8 +191,20 @@ export const classesKept = (
 	note: (r: ClassReached) => void
 ): void => {
 	let before: Installation | undefined
+	let judgedBefore: ReadonlyArray<JudgedName> = []
 	const everDeclared = new Set<string>()
 	for (const step of history) {
+		if (
+			before !== undefined &&
+			Arr.some(
+				step.judged,
+				(added) =>
+					!judgedBefore.includes(added) &&
+					Arr.some(step.judged, (held) => judgedBefore.includes(held) && added < held)
+			)
+		) {
+			note("a judged table added before a held one by name")
+		}
 		const installed = installedStep(step, before?.borrows.order.classes ?? noHistory.locks)
 		if (before !== undefined) {
 			const was = classesBy(before.borrows.order.classes)
@@ -229,7 +251,7 @@ export const classesKept = (
 					assert.equal(
 						text,
 						was,
-						`capture ${name}, of a table whose reads and writes are as they were, prints as it did`
+						`capture or netting ${name}, of a table whose reads and writes are as they were, prints as it did`
 					)
 				}
 			}
@@ -238,5 +260,6 @@ export const classesKept = (
 			everDeclared.add(name)
 		}
 		before = installed
+		judgedBefore = step.judged
 	}
 }

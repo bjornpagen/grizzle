@@ -86,6 +86,7 @@ export const plFunction = (name: string, body: ReadonlyArray<PlStatement>): PlFu
 	kind: "createFunction",
 	advice: noAdvice,
 	language: "plpgsql",
+	runsUnder: "closedPath",
 	name: { schema: "source_digests", name },
 	volatility: "VOLATILE",
 	parallel: "UNSAFE",

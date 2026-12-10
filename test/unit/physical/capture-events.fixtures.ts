@@ -18,7 +18,7 @@ const reachedBy = {
 
 /**
  * Every capture trigger of `shape`'s installation runs a function no other trigger runs, no IF of it tests TG_OP, and
- * every relation it writes holds the judge's log's own columns and its own table's sides alone.
+ * every side setting it sets is its own table's.
  */
 export const eventsCompiledAlone = (
 	shape: Shape,
@@ -36,6 +36,6 @@ export const eventsCompiledAlone = (
 	assert.deepEqual(
 		Arr.flatMap(firings, (f) => f.foreign),
 		[],
-		"a capture's INSERT plans another table's sides"
+		"a capture sets another table's sides"
 	)
 }

@@ -1,19 +1,17 @@
 /** What rule-log.test.ts reads: its space, over rule-delta-reads.fixtures.ts's installation, and each case's run. */
 
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Result, String as Str } from "effect"
 import { quoteString } from "#compiler/core/text.ts"
-import type { CreateJudgeLog, CreateJudgeRows } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { selectionRelations } from "#test/pg/laws/rule-delta-reads.fixtures.ts"
-import { heightsOf } from "#test/support/advice.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
+import { judgeSettingsOf, markerOf, settingsHeld } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
-import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
 
 /** The statements a case's transaction writes through: one, a few, and many, each a capture's one call. */
 const statementCounts = [1, 8, 64] as const
@@ -31,48 +29,6 @@ export const loggingGen: Gen<Logging> = (s) => ({
 
 export type LoggingFeature = "one statement" | "a few statements" | "many statements"
 
-/**
- * The installation's log of the rule judge, printed, the index of its slot's constraint, printed, and each judged
- * table's rows, printed, with the sides they hold (sql/ast.ts CreateJudgeLog, CreateJudgeRows).
- */
-export const logOf = (
-	installed: Installed
-): {
-	readonly table: string
-	readonly slot: string
-	readonly rows: ReadonlyArray<{ readonly table: string; readonly sides: ReadonlyArray<string> }>
-} => {
-	const [log, ...more] = Arr.flatMap(
-		installed.installation.statements,
-		(st): ReadonlyArray<CreateJudgeLog> => (st.kind === "createJudgeLog" ? [st] : [])
-	)
-	assert.ok(log !== undefined && more.length === 0, "the installation creates the judge's one log")
-	return {
-		table: printObjectName(log.table),
-		slot: printObjectName({ schema: log.table.schema, name: log.slot }),
-		rows: Arr.map(
-			Arr.flatMap(installed.installation.statements, (st): ReadonlyArray<CreateJudgeRows> =>
-				st.kind === "createJudgeRows" ? [st] : []
-			),
-			(rows) => ({
-				table: printObjectName(rows.table),
-				sides: Arr.map(rows.sides, (side) => side.column)
-			})
-		)
-	}
-}
-
-/** The rows the transaction inserted, updated and deleted of every judged table's rows so far (`touched`). */
-const rowsTouched = (session: RawSession, log: ReturnType<typeof logOf>) =>
-	Effect.map(
-		Effect.forEach(log.rows, (rows) => touched(session, rows.table)),
-		(each) => ({
-			inserted: Arr.reduce(each, 0, (n, t) => n + t.inserted),
-			updated: Arr.reduce(each, 0, (n, t) => n + t.updated),
-			deleted: Arr.reduce(each, 0, (n, t) => n + t.deleted)
-		})
-	)
-
 /** The rows the transaction inserted, updated and deleted of `table` so far (pg_stat_xact_user_tables). */
 export const touched = (session: RawSession, table: string) =>
 	Effect.map(
@@ -88,18 +44,54 @@ export const touched = (session: RawSession, table: string) =>
 	)
 
 /**
+ * Every table but a stored relation's of `stored` the transaction inserted, updated or deleted a row of so far
+ * (pg_stat_xact_user_tables), with its counts, each named by the printed name of `named` it is, its own name where it
+ * is none of them: the tables of the writes and the judge's own, not those its upkeeps keep.
+ */
+const tablesWritten = (
+	session: RawSession,
+	named: ReadonlyArray<string>,
+	stored: ReadonlyArray<string>
+) =>
+	Effect.map(
+		session.values(
+			`SELECT COALESCE(n.name, s.relname::text), s.n_tup_ins::int8, s.n_tup_upd::int8, s.n_tup_del::int8 FROM pg_catalog.pg_stat_xact_user_tables AS s LEFT JOIN pg_catalog.unnest(ARRAY[${Arr.join(
+				Arr.map(named, quoteString),
+				", "
+			)}]::text[]) AS n (name) ON pg_catalog.to_regclass(n.name) = s.relid WHERE s.n_tup_ins + s.n_tup_upd + s.n_tup_del > 0 AND s.relid <> ALL (ARRAY[${Arr.join(
+				Arr.map(stored, (table) => `pg_catalog.to_regclass(${quoteString(table)})`),
+				", "
+			)}]::pg_catalog.regclass[])`,
+			[]
+		),
+		(rows) =>
+			Arr.map(rows, (row) => ({
+				table: String(row[0]),
+				inserted: Number(row[1]),
+				updated: Number(row[2]),
+				deleted: Number(row[3])
+			}))
+	)
+
+/** The rows a setting of the judge's holds, by its suffix (`settingsHeld`): the elements of the array its text is. */
+const elementsOf = (session: RawSession, prefix: string, suffix: string) =>
+	Effect.map(
+		session.values(
+			`SELECT COALESCE(pg_catalog.cardinality(NULLIF(pg_catalog.current_setting(${prefix} || '${suffix}', true), '')::text[]), 0)::int8`,
+			[]
+		),
+		(rows) => Number(rows[0]?.[0] ?? 0)
+	)
+
+/**
  * One case on a fresh clone, in one session: its transaction's statements, each an INSERT of `rows` rows of T, each of
- * a judged kind, so T's capture logs each statement's rows on T's side of news (physical/ddl/rules.ts logged). Before
- * the judge runs, the log holds one row for each statement and the judged tables' rows one for each, across them each
- * row the statements wrote once, and,
- * past the first statement, the transaction's head; the transaction has updated the first capture's row once, moving
- * it out of the slot, and the head once for each statement past the second, and no other row, each capture's row
- * inserted where it stands until the judge claims it. Once the judge has run, at SET CONSTRAINTS ALL IMMEDIATE, the
- * transaction has deleted each row it inserted once, of the log and of the tables' rows, and updated no more: a
- * capture costs its own rows, never a
- * rewrite of a row another wrote but the first's one move, so the log's work over s statements of n rows is s rows and
- * s times n elements, where an append of each capture's rows to one row of the transaction's rewrote that row at each,
- * s times s times n elements over the transaction.
+ * a judged kind, so T's capture sets each statement's rows on T's side of news (physical/ddl/rules.ts logged). Before
+ * the judge runs, the transaction has written, of every table, T's rows and the judge's marker's one row, inserted and
+ * deleted by the first capture's arm alone, and nothing else: no capture writes a row of any other table, and none
+ * after the first arms again; the settings of T's sides hold each row the statements wrote once among their elements.
+ * Once the judge has run, at SET CONSTRAINTS ALL IMMEDIATE, the transaction has written nothing more of any table but
+ * the stored relations its upkeeps keep, and every setting of the judge's is empty again. So a capture costs its own rows' text, never a row of a table: the
+ * judge's bookkeeping over s statements writes one row in and out, whatever s is.
  */
 export const runLogging = (
 	installed: Installed,
@@ -108,7 +100,11 @@ export const runLogging = (
 	c: Case<LoggingFeature>
 ) =>
 	Effect.gen(function* () {
-		const log = logOf(installed)
+		const marker = markerOf(installed.installation)
+		const settings = judgeSettingsOf(installed.installation)
+		const stored = Arr.flatMap(installed.installation.statements, (s) =>
+			s.kind === "createStoredTable" ? [printObjectName(s.name)] : []
+		)
 		const [T] = selectionRelations
 		const table = namesOf(installed).table(T)
 		c.note(
@@ -119,8 +115,10 @@ export const runLogging = (
 					: "many statements"
 		)
 		const where = Formatter.format(k)
-		/** The rows past the statements' own: the transaction's head, from its second capture on. */
-		const heads = k.statements > 1 ? 1 : 0
+		const expected = multisetOf<unknown>([
+			{ table, inserted: k.statements * k.rows, updated: 0, deleted: 0 },
+			{ table: marker, inserted: 1, updated: 0, deleted: 1 }
+		])
 		yield* session.begin
 		for (const at of Array.from({ length: k.statements }, (_, i) => i)) {
 			const values = Array.from(
@@ -132,45 +130,31 @@ export const runLogging = (
 				[]
 			)
 		}
-		const logged = yield* touched(session, log.table)
-		assert.deepEqual(
-			logged,
-			{ inserted: k.statements + heads, updated: k.statements - 1, deleted: 0 },
-			`${where}: each capture inserts its one row, past the first the head, and moves the head; the second moves the first's row out of the slot; none rewrites another row`
+		const captured = yield* tablesWritten(session, [table, marker], stored)
+		assertThat(
+			captured,
+			expected,
+			`${where}: the transaction writes T's rows and the marker's one row in and out, by its first capture's arm, and no row of any other table`
 		)
-		const rowsLogged = yield* rowsTouched(session, log)
-		assert.deepEqual(
-			rowsLogged,
-			{ inserted: k.statements, updated: 0, deleted: 0 },
-			`${where}: each capture inserts its one row of its table's rows, and none rewrites one`
-		)
-		const counts = yield* Effect.forEach(log.rows, (rows) =>
-			session.values(
-				`SELECT COALESCE(sum(${Arr.join(
-					Arr.map(rows.sides, (side) => `COALESCE(pg_catalog.cardinality(d.${side}), 0)`),
-					" + "
-				)}), 0)::int8 FROM ${rows.table} AS d`,
-				[]
-			)
+		const held = yield* settingsHeld(session, settings)
+		const sides = Arr.filter(held, (h) => Str.startsWith("_d")(h.suffix))
+		const counts = yield* Effect.forEach(sides, (h) =>
+			elementsOf(session, settings.prefix, h.suffix)
 		)
 		assert.equal(
-			Arr.reduce(counts, 0, (n, rows) => n + Number(rows[0]?.[0] ?? 0)),
+			Num.sumAll(counts),
 			k.statements * k.rows,
-			`${where}: the judged tables' rows hold each row the statements wrote once`
+			`${where}: the settings of T's sides hold each row the statements wrote once`
 		)
 		yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
-		const claimed = yield* touched(session, log.table)
-		assert.deepEqual(
-			claimed,
-			{ inserted: k.statements + heads, updated: k.statements - 1, deleted: k.statements + heads },
-			`${where}: the judge's claim deletes each row of the log once, the head among them, and nothing rewrites one`
+		const judged = yield* tablesWritten(session, [table, marker], stored)
+		assertThat(
+			judged,
+			expected,
+			`${where}: the judge writes no row of any table but a stored relation's its upkeeps keep`
 		)
-		const rowsClaimed = yield* rowsTouched(session, log)
-		assert.deepEqual(
-			rowsClaimed,
-			{ inserted: k.statements, updated: 0, deleted: k.statements },
-			`${where}: the judge deletes each row of the judged tables' rows once, and nothing rewrites one`
-		)
+		const left = yield* settingsHeld(session, settings)
+		assert.deepEqual(left, [], `${where}: the judge leaves every setting it read empty`)
 		yield* session.commit
 	}).pipe(Effect.scoped)
 
@@ -189,12 +173,11 @@ export type TwoWritersFeature = "the first writer commits first" | "the second w
 
 /**
  * Two SERIALIZABLE writers of documents of their own, each in a session of its own, interleaved: each opens its
- * transaction and writes its rows of T, then each commits, in the drawn order, its judge claiming its own log rows at
- * its COMMIT. Both commit: no read of the log takes a predicate lock, every read of it by tuple id of the transaction's
- * own rows (predicate.c PredicateLockTID) or an arbiter's check under a dirty snapshot, so neither's capture or claim
- * conflicts with the other's, where a claim that read the log by an index range of its transaction's id took a
- * predicate lock on the index's page both transactions' rows share, and failed one of them 40001 at every
- * interleaving.
+ * transaction and writes its rows of T, then each commits, in the drawn order, its judge reading its own settings at
+ * its COMMIT. Both commit: no statement of a capture or of the judge reads the marker but its arm's DELETE of its own
+ * row by tuple id (predicate.c PredicateLockTID, which returns before it locks a tuple its own transaction wrote), so
+ * neither's arm conflicts with the other's, where a read of the marker by a scan would take a predicate lock on the
+ * relation both transactions write and fail one of them 40001.
  */
 export const runTwoWriters = (
 	installed: Installed,
@@ -229,7 +212,7 @@ export const runTwoWriters = (
 		}
 	})
 
-/** The rows a case's one statement writes, the transactions before it, and the log's history: none, or that many. */
+/** The rows a case's one statement writes, the transactions before it, and the marker's history: none, or that many. */
 const entryRows = [1, 10, 100] as const
 const entryAges = [0, 10_000] as const
 
@@ -244,36 +227,36 @@ export const entryGen: Gen<Entry> = (s) => ({
 	age: s.draw(element(entryAges))
 })
 
-export type EntryFeature = "a fresh log" | "a log of ten thousand transactions"
+export type EntryFeature = "a fresh marker" | "a marker of ten thousand transactions"
 
 /**
- * The pages the transaction read so far of the log's heap and of its slot's index, and the rows it inserted, updated
- * and deleted of the log (pg_stat_get_xact_blocks_fetched, pg_stat_xact_user_tables), the backend's pending counts,
- * which an earlier transaction of the session may have left unflushed: a reading is the difference of two.
+ * The pages the transaction read so far of the marker's heap, and the rows it inserted, updated and deleted of it
+ * (pg_stat_get_xact_blocks_fetched, pg_stat_xact_user_tables), the backend's pending counts, which an earlier
+ * transaction of the session may have left unflushed: a reading is the difference of two.
  */
-const entryReading = (session: RawSession, log: ReturnType<typeof logOf>) =>
+const entryReading = (session: RawSession, marker: string) =>
 	Effect.map(
 		session.values(
-			`SELECT pg_catalog.pg_stat_get_xact_blocks_fetched(pg_catalog.to_regclass(${quoteString(log.table)}))::int8, pg_catalog.pg_stat_get_xact_blocks_fetched(pg_catalog.to_regclass(${quoteString(log.slot)}))::int8, pg_catalog.pg_stat_get_xact_tuples_inserted(pg_catalog.to_regclass(${quoteString(log.table)}))::int8, pg_catalog.pg_stat_get_xact_tuples_updated(pg_catalog.to_regclass(${quoteString(log.table)}))::int8, pg_catalog.pg_stat_get_xact_tuples_deleted(pg_catalog.to_regclass(${quoteString(log.table)}))::int8`,
+			`SELECT pg_catalog.pg_stat_get_xact_blocks_fetched(pg_catalog.to_regclass(${quoteString(marker)}))::int8, pg_catalog.pg_stat_get_xact_tuples_inserted(pg_catalog.to_regclass(${quoteString(marker)}))::int8, pg_catalog.pg_stat_get_xact_tuples_updated(pg_catalog.to_regclass(${quoteString(marker)}))::int8, pg_catalog.pg_stat_get_xact_tuples_deleted(pg_catalog.to_regclass(${quoteString(marker)}))::int8`,
 			[]
 		),
 		(rows) => {
 			const at = (i: number): number => Number(rows[0]?.[i] ?? 0)
-			return { heap: at(0), slot: at(1), inserted: at(2), updated: at(3), deleted: at(4) }
+			return { heap: at(0), inserted: at(1), updated: at(2), deleted: at(3) }
 		}
 	)
 
-/** What one transaction of `rows` rows of T, its judge run at SET CONSTRAINTS ALL IMMEDIATE, read and wrote of the log. */
+/** What one transaction of `rows` rows of T, its judge run at SET CONSTRAINTS ALL IMMEDIATE, read and wrote of the marker. */
 const enteredOnce = (
 	session: RawSession,
-	log: ReturnType<typeof logOf>,
+	marker: string,
 	table: string,
 	rows: number,
 	from: number
 ) =>
 	Effect.gen(function* () {
 		yield* session.begin
-		const before = yield* entryReading(session, log)
+		const before = yield* entryReading(session, marker)
 		yield* session.query(
 			`INSERT INTO ${table} (doc, at, kind, b) VALUES ${Arr.join(
 				Array.from({ length: rows }, (_, i) => `(1, ${from + i}, ${(i % 3) + 1}, ${i})`),
@@ -282,41 +265,21 @@ const enteredOnce = (
 			[]
 		)
 		yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
-		const after = yield* entryReading(session, log)
+		const after = yield* entryReading(session, marker)
 		yield* session.commit
 		return {
 			heap: after.heap - before.heap,
-			slot: after.slot - before.slot,
 			inserted: after.inserted - before.inserted,
 			updated: after.updated - before.updated,
 			deleted: after.deleted - before.deleted
 		}
 	})
 
-/** The height of the log's slot's index as its metapage records it (test/support/advice.ts heightsOf). */
-const slotHeight = (substrate: SubstrateShape, log: ReturnType<typeof logOf>) =>
-	Effect.map(
-		substrate.superuserRead((rows) => heightsOf(rows, [log.slot])),
-		(heights) => defined(heights.get(log.slot), "the height of the slot's index")
-	)
-
 /**
- * The descents of the slot's index a transaction of one capture makes: its capture's INSERT, a speculative insertion,
- * descends to check for a conflicting row, then to insert its entry (nodeModifyTable.c ExecInsert, execIndexing.c
- * ExecCheckIndexConstraints then ExecInsertIndexTuples); the judge's read of its slot through ON CONFLICT descends once
- * (physical/ddl/rules.ts slotRead). Each reads the index's metapage once a session (nbtpage.c _bt_getroot caches it in
- * rd_amcache) and h pages.
- *
- * @limitKind derived
- * @derivation three descents of h pages, h the index's height from its metapage (heightsOf), and one metapage read
- */
-const slotDescents = 3
-
-/**
- * The most pages of the log's heap a transaction of one capture over T reads, past the fresh log's: the free space map's
- * descent the capture's INSERT reads to find a page with room once the log holds pages of dead rows, FSM_TREE_DEPTH
- * levels at BLCKSZ 8192 (freespace.c GetPageWithFreeSpace, fsm_internals.h), every other read of it by tuple id, of the
- * transaction's own rows, the same at any history.
+ * The most pages of the marker's heap a transaction of one capture over T reads, past the fresh marker's: the free
+ * space map's descent the arm's INSERT reads to find a page with room once the marker holds pages of dead rows,
+ * FSM_TREE_DEPTH levels at BLCKSZ 8192 (freespace.c GetPageWithFreeSpace, fsm_internals.h), its DELETE reading its own
+ * row by tuple id, the same at any history.
  *
  * @limitKind derived
  * @derivation FSM_TREE_DEPTH, 3 at 8 kB pages (PostgreSQL 19 src/include/storage/fsm_internals.h)
@@ -324,56 +287,45 @@ const slotDescents = 3
 const freeSpaceDescent = 3
 
 /**
- * One case on a fresh clone, in one session: the log's first transaction, of one row, whose capture makes its slot
- * index's root page, once an installation; a transaction of one statement of `rows` rows of T, its one capture, its
- * judge run at SET CONSTRAINTS ALL IMMEDIATE; then `age` transactions of one row each; then the same again. Each
- * transaction writes the log twice, its capture's row into its slot and the judge's claim of it, and nothing else, at
- * any history; reads its slot's index three descents of its height and a metapage (`slotDescents`), the height read off
- * the metapage as the index stands after it; and reads of the log's heap the pages the fresh transaction read, past them
- * at most the free space map's descent (`freeSpaceDescent`). Where each transaction entered the judge through an arm
- * row it inserted, moved and deleted beside its delta row, it wrote the log five times and read 25 pages of it, 30
- * after ten thousand transactions.
+ * One case on a fresh clone, in one session: the marker's first transaction, of one row; a transaction of one statement
+ * of `rows` rows of T, its one capture, its judge run at SET CONSTRAINTS ALL IMMEDIATE; then `age` transactions of one
+ * row each; then the same again. Each transaction writes the marker twice, its arm's row in and out, and nothing else,
+ * at any history, and reads of the marker's heap the pages the fresh transaction read, past them at most the free space
+ * map's descent (`freeSpaceDescent`): the arm's DELETE reads its own row by tuple id, never the marker's dead rows.
  */
 export const runEntry = (
 	installed: Installed,
-	substrate: SubstrateShape,
 	session: RawSession,
 	k: Entry,
 	c: Case<EntryFeature>
 ) =>
 	Effect.gen(function* () {
-		const log = logOf(installed)
+		const marker = markerOf(installed.installation)
 		const [T] = selectionRelations
 		const table = namesOf(installed).table(T)
-		c.note(k.age === 0 ? "a fresh log" : "a log of ten thousand transactions")
+		c.note(k.age === 0 ? "a fresh marker" : "a marker of ten thousand transactions")
 		const where = Formatter.format(k)
-		yield* enteredOnce(session, log, table, 1, 10_000)
-		const fresh = yield* enteredOnce(session, log, table, k.rows, 0)
-		const freshHeight = yield* slotHeight(substrate, log)
+		yield* enteredOnce(session, marker, table, 1, 10_000)
+		const fresh = yield* enteredOnce(session, marker, table, k.rows, 0)
 		if (k.age > 0) {
 			yield* session.query(
 				`DO $gz_age$ BEGIN FOR i IN 1..${String(k.age)} LOOP INSERT INTO ${table} (doc, at, kind, b) VALUES (2, i, 1, 0); COMMIT; END LOOP; END $gz_age$`,
 				[]
 			)
 		}
-		const aged = yield* enteredOnce(session, log, table, k.rows, 1000)
-		const agedHeight = yield* slotHeight(substrate, log)
-		for (const [state, m, height] of [
-			["fresh", fresh, freshHeight],
-			["aged", aged, agedHeight]
+		const aged = yield* enteredOnce(session, marker, table, k.rows, 1000)
+		for (const [state, m] of [
+			["fresh", fresh],
+			["aged", aged]
 		] as const) {
 			assert.deepEqual(
 				{ inserted: m.inserted, updated: m.updated, deleted: m.deleted },
 				{ inserted: 1, updated: 0, deleted: 1 },
-				`${where}, ${state}: the transaction writes the log twice, its one row in and out`
-			)
-			assert.ok(
-				m.slot <= slotDescents * height + 1,
-				`${where}, ${state}: the slot's index reads ${String(m.slot)} pages against ${String(slotDescents)} descents of height ${String(height)} and its metapage`
+				`${where}, ${state}: the transaction writes the marker twice, its arm's row in and out`
 			)
 		}
 		assert.ok(
 			aged.heap <= fresh.heap + freeSpaceDescent,
-			`${where}: the log's heap reads ${String(aged.heap)} pages after ${String(k.age)} transactions against ${String(fresh.heap)} fresh and the free space map's descent`
+			`${where}: the marker's heap reads ${String(aged.heap)} pages after ${String(k.age)} transactions against ${String(fresh.heap)} fresh and the free space map's descent`
 		)
 	}).pipe(Effect.scoped)

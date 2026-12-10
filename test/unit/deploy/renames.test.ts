@@ -175,10 +175,10 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 							st.kind === "createTransitionTrigger" ||
 							st.kind === "createImmutableGuardTrigger" ||
 							st.kind === "createRowType" ||
-							st.kind === "createJudgeLog"
+							st.kind === "createJudgeMarker"
 					),
 					[],
-					"a respelling creates no trigger, row type or log of the rule judge's, the row probes' or the immutability guards' anew"
+					"a respelling creates no trigger, row type or marker of the rule judge's, the row probes' or the immutability guards' anew"
 				)
 				const held = new Set(
 					Arr.flatMap(statementsOf(previous.success.plan.steps), (st) =>
@@ -221,20 +221,20 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				file: "packages/engine/src/core/identity.ts",
 				original: "\t\t\t[installation, conversionOf(relation), side, declaration],\n",
 				replacement: "\t\t\t[installation, relation, side, declaration],\n",
-				why: "A delta is named by its relation's spelling, so a respelled relation's news is another row type, created anew with the judge's log whose column is of it, and the old ones dropped."
+				why: "A delta is named by its relation's spelling, so a respelled relation's news is another row type, created anew with every capture, netting and part that holds it, and the old ones dropped."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original: `\t\torder: \`\${conversionOf(relation.name)}\\u0000\${deltaStem[side]}\`,\n`,
 				replacement: `\t\torder: \`\${relation.name}\\u0000\${deltaStem[side]}\`,\n`,
-				why: "The judge's deltas sort by their relations' spellings, so a relation respelled across the witness in code-unit order, HTTPRoute to http_route, reorders the judge's log's columns: the log is created anew, its trigger too, and the old one dropped."
+				why: "The judge's deltas sort by their relations' spellings, so a relation respelled across the witness in code-unit order, HTTPRoute to http_route, reorders the judge's deltas: the judge and its parts are drafted anew where nothing of theirs changed, and the old ones dropped."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original:
 					"\tconst columns = mapNonEmpty(deltaHeading(relation), (f): ColumnDefinition => {\n",
 				replacement: "\tconst columns = mapNonEmpty(relation.heading, (f): ColumnDefinition => {\n",
-				why: "A delta's columns stand in its relation's heading's order, so a field respelled across another, Note to note across id, reorders its attributes: its row type is another, created anew with the judge's log whose column is of it, and every function that takes it dropped and created anew."
+				why: "A delta's columns stand in its relation's heading's order, so a field respelled across another, Note to note across id, reorders its attributes: its row type is another, created anew, and every function that takes it dropped and created anew."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",

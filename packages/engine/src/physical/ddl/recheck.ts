@@ -292,6 +292,7 @@ export const addDataStepRecheck = (
 			kind: "createFunction",
 			advice: noAdvice,
 			language: "plpgsql",
+			runsUnder: "closedPath",
 			name: fn,
 			params: [],
 			returns: "void",

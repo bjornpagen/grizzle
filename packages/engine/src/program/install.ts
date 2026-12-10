@@ -161,7 +161,7 @@ export const installedIdentifiersOf = (schema: AnySchema): ReadonlyArray<Install
 /**
  * What an installed object is, by the identity it is named for (core/identity.ts): its kind, as the naming door mints
  * it (core/ids.ts IdentityKind: `table` for a relation's table, `head` and `unitHead` for a clock's or a unit's head,
- * `ruleLog` for the rule judge's log, `ruleJudge`, `ruleCapture`, `storedUpkeep`, `clockGuard` and so on), and what it
+ * `judgeMarker` for the rule judge's marker, `ruleJudge`, `ruleCapture`, `storedUpkeep`, `clockGuard` and so on), and what it
  * spells out (`display`: "relation Graded", "head table of unit Learner").
  */
 export interface MappedIdentity {
@@ -182,7 +182,7 @@ export interface MappedConstraint {
 }
 
 /**
- * An installed table, a stored derived relation's and the rule judge's log among them: its PostgreSQL schema and name,
+ * An installed table, a stored derived relation's and the rule judge's marker among them: its PostgreSQL schema and name,
  * which a measure and a plan name it by, what it is (MappedIdentity), and every constraint and constraint trigger the
  * law model and the installer give it, by name in code-unit order, with the laws each discharges.
  */
@@ -231,7 +231,7 @@ const adviceOf = (ddl: ReadonlyArray<ManifestStatement>): MappedFunction["advice
 /**
  * installationMapOf(schema): the fresh installation of a schema built by schema(...) or schema.extend as data, compiled
  * as installedIdentifiersOf compiles it: each table its statements create (a relation's, a stored derived relation's,
- * a head's, the rule judge's log, the live source's secret) and each of the deployment's bookkeeping tables in its root
+ * a head's, the rule judge's marker, a secret) and each of the deployment's bookkeeping tables in its root
  * schema (deploy/ledger/ledger.ts bookkeepingTables: the migrations ledger, its files and head, the drift proofs), with
  * what it is and the laws each of its constraints and constraint
  * triggers discharges (physical/install/plan.ts constraintLaws); and each function and constant, with what it is and its

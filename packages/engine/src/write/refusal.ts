@@ -89,6 +89,7 @@ export const refusalFunctionDdl = (schema: string): readonly [CreateFunction, Re
 			kind: "createFunction",
 			advice: noAdvice,
 			language: "plpgsql",
+			runsUnder: "closedPath",
 			name: { schema, name: refusalFunctionName },
 			params: refusalParams,
 			returns: "boolean",
