@@ -165,9 +165,9 @@ export const aRefusedDescribedActionsStatementIsJudgedOverItsOwnActionsFactsAlon
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/witness.ts",
-				original: '\t\t\t\tcase "described":\n\t\t\t\t\treturn []\n',
+				original: '\t\t\tcase "described":\n\t\t\t\treturn describedFacts\n',
 				replacement:
-					'\t\t\t\tcase "described":\n\t\t\t\t\treturn relationsFacts(w, stated, at.stratum, [action.relation])\n',
+					'\t\t\tcase "described":\n\t\t\t\treturn { rows: "some", facts: relationsFacts(w, stated, at.stratum, [action.relation]) }\n',
 				why: "A described action's statement is judged over every fact the ChangeSet states for its relation at the stratum, the put's among them, which its own statement writes, so the refusal of the described insert names the put's fact as its witness."
 			}
 		]

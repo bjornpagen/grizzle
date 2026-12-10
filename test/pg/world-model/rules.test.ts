@@ -77,6 +77,13 @@ export const rules = programProperty({
 	],
 	kills: [
 		{
+			file: "packages/engine/src/write/frontend/compile.ts",
+			original:
+				'\t\t\t\t\t\t\tstated:\n\t\t\t\t\t\t\t\treads.kind === "slot"\n\t\t\t\t\t\t\t\t\t? { kind: "slot", slot: reads.slot.slot }\n\t\t\t\t\t\t\t\t\t: { kind: "described" }\n',
+			replacement: '\t\t\t\t\t\t\tstated: { kind: "described" }\n',
+			why: "A query entry's action judged as a described one, the facts its slot states unheld, as every entry's action was from 00d94101: an entry whose filter is none has no precheck (4199d123), so a row check's or a domain's refusal of a fact written through it is raised by its write statement, which the host judged over no fact, and names no witness: the keeper's Rooms, over Room, never shows the submitted key of a room whose seats break Seated or Seats, and law:check:entry:shown and law:domain:entry:shown go unreached."
+		},
+		{
 			file: "packages/engine/src/sql/bind.ts",
 			original: "\t\tconst ownRange =\n\t\t\t!isNonEmpty(restricted) || table === undefined\n",
 			replacement: "\t\tconst ownRange =\n\t\t\ttrue\n",

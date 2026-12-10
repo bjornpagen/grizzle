@@ -412,17 +412,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   field names); and `runtime/write/witness.ts` `statedKey` (the first declared key a fact carries whole). Fix: a
   probe's refusal names every object the refused fact conflicts at, a DETAIL of several laws decoded at runtime into
   Refused's laws, and the oracle (`test/support/oracle`) states that set. It changes the SQL every consumer is served.
-- **CHECK-THROUGH-ENTRY.** A table CHECK that refuses an insert through a query entry is never judged on the host:
-  the front end lowers the entry's write to a described member of its target, so `write/program/decide.ts`
-  `witnessData` lists its action as `described`, and the refused statement states no fact the host holds
-  (`runtime/write/witness.ts` `actionsFacts`). Every CHECK refusal through an entry is `first` with an `unreported`
-  witness, where the same row written into its relation whole is `every` with its key (seen with Note(holder, id,
-  score) and a CHECK on score, written through MyNote(id, score) its holder fixed to a claim). The facts the entry's
-  slot states are its fill's rows exactly where its member reads that slot alone, a context the fill joins holding one
-  fact. Fix: that described action states its slot's facts, as `targetFact` reads them into its target, each field
-  the entry fixes to a claim filled from the Db's claims, which bind does not hold today (neon-r3 dup-witness#2). No
-  production write of qti-pie meets it: its roles write whole entries only (pantry's `Author` and `MediaAuthor` by
-  `wholeEntriesOf`, checks' `Loader` its relations), none through a query entry.
+- **CHECK-THROUGH-ENTRY.** A query entry's write states its slot's facts to the host (`write/frontend/compile.ts`
+  ActionInfo `stated`), read into its target by `targetFact`, so a table CHECK or a domain refusing a fact written
+  through it is judged on the host, its witness the key the caller wrote in the entry's words. A field the entry fixes
+  to a claim is not among them: bind does not hold the Db's claims, so a CHECK that reads such a field is unjudged, and
+  a fact whose target key holds one states no key whole and names no witness (`runtime/write/witness.ts` `statedKey`):
+  Note(holder, id, score) with a CHECK on score, written through MyNote(id, score) its holder fixed to a claim, names
+  an `unreported` witness. Fix: bind fills each claim-fixed field from the Db's claims, as the fill does
+  in SQL (neon-r3 dup-witness#2). No production write of qti-pie meets it: its roles write whole entries only
+  (pantry's `Author` and `MediaAuthor` by `wholeEntriesOf`, checks' `Loader` its relations), none through a query
+  entry.
 - **FAMILY-MEMBER-EMPTY-SELECTION.** `select(R, w => w.and([]))` as a family member is refused by the types and
   admitted by the engine, which reads the empty conjunction as the relation; and a tree over a selection may print the
   tree's refusal beside the member refusal, since `types/schema/statements.ts` `SideShowsKeyed` reads no selection.

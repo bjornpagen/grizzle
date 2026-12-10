@@ -223,12 +223,20 @@ export interface WitnessEntry extends EntryKey {
 	}>
 }
 
-/** An action of a stratum as the witness reads it: the relation it writes, and its source, described or a member slot. */
+/**
+ * The rows of an action the host holds (write/frontend/compile.ts ActionInfo `stated`): the facts its member slot
+ * states (`slot`), an enumerated or streamed member's, its relation's own, or a query entry's whose fill reads its slot
+ * alone, the entry's facts in its words (its slot group's `facts.stated`); or none (`described`), a described member's,
+ * whose rows only PostgreSQL computes.
+ */
+export type JudgedSource =
+	| { readonly kind: "described" }
+	| { readonly kind: "slot"; readonly slot: ParamId }
+
+/** An action of a stratum as the witness reads it: the relation it writes, and the rows of it the host holds. */
 export interface WitnessAction {
 	readonly relation: StoredRelationName
-	readonly source:
-		| { readonly kind: "described" }
-		| { readonly kind: "slot"; readonly slot: ParamId }
+	readonly source: JudgedSource
 }
 
 /**
@@ -668,46 +676,56 @@ const actionsAt = (
 	)
 
 /**
- * The facts the member slot an enumerated or streamed action of `stratum` reads states (slotFacts): none of a
- * deletion's, which writes no row a CHECK judges.
+ * What the host holds of the rows an action of `stratum` writes from the member slot it reads (StatementFacts): the
+ * facts its slot states (slotFacts), none of a deletion's, which writes no row a CHECK judges; `every` row it writes
+ * where they are its relation's own facts, and `some` where they are a query entry's, of which the entry's fill makes
+ * its rows, each named in the entry's words.
  */
 const actionSlotFacts = (
 	w: Witnessing,
 	stated: StatedRows,
 	stratum: StratumAt,
 	slot: ParamId
-): ReadonlyArray<StatedFact> => {
+): StatementFacts => {
 	const at = w.slots.get(slot)
 	if (at === undefined || at.group.stratum !== stratum) {
 		defect(`the slot group of the member slot ${slot} an action of stratum ${stratum} reads`)
 	}
-	return at.input.kind === "single" && at.input.act.op === "delete"
-		? []
-		: slotFacts(w, stated, at.group, at.input, at.slot, tableOf(w, at.group.relation))
+	return {
+		rows: at.group.facts.stated.kind === "relation" ? "every" : "some",
+		facts:
+			at.input.kind === "single" && at.input.act.op === "delete"
+				? []
+				: slotFacts(w, stated, at.group, at.input, at.slot, tableOf(w, at.group.relation))
+	}
 }
 
+/** What the host holds of a described action's rows: none, which only PostgreSQL computes. */
+const describedFacts: StatementFacts = Object.freeze({ rows: "some", facts: [] })
+
 /**
- * The facts the statement of a stratum's actions states (StatementFacts): each action's own, its member slot's facts
- * where it reads an enumerated or a streamed member, and none where it reads a described one, whose rows only
- * PostgreSQL computes; `every` row it writes where no action is described, and `some` where one is. No action reads
- * another statement's facts, which that statement writes.
+ * The facts the statement of a stratum's actions states (StatementFacts): each action's by its judged source
+ * (JudgedSource), its member slot's where it reads an enumerated or a streamed member or writes a query entry's
+ * (actionSlotFacts), and none where it reads a described one (describedFacts); `every` row it writes where each action's
+ * are its relation's own facts, and `some` where one is described or an entry's. No action reads another statement's
+ * facts, which that statement writes.
  */
 const actionsFacts = (
 	w: Witnessing,
 	stated: StatedRows,
 	at: Extract<StatementAt, { readonly kind: "actions" }>
 ): StatementFacts => {
-	const actions = actionsAt(w, at)
+	const held = actionsAt(w, at).map((action): StatementFacts => {
+		switch (action.source.kind) {
+			case "described":
+				return describedFacts
+			case "slot":
+				return actionSlotFacts(w, stated, at.stratum, action.source.slot)
+		}
+	})
 	return {
-		rows: actions.some((action) => action.source.kind === "described") ? "some" : "every",
-		facts: actions.flatMap((action) => {
-			switch (action.source.kind) {
-				case "described":
-					return []
-				case "slot":
-					return actionSlotFacts(w, stated, at.stratum, action.source.slot)
-			}
-		})
+		rows: held.every((h) => h.rows === "every") ? "every" : "some",
+		facts: held.flatMap((h) => h.facts)
 	}
 }
 

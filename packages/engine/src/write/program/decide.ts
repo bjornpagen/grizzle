@@ -1180,10 +1180,7 @@ const witnessData = (frontend: WriteFrontend): WitnessData => {
 		actions: frontend.ir.strata.map((stratum) =>
 			stratum.actions.map((action): WitnessAction => ({
 				relation: action.info.relation.name,
-				source:
-					action.source.kind === "described"
-						? { kind: "described" }
-						: { kind: "slot", slot: action.source.slot }
+				source: action.info.stated
 			}))
 		),
 		evaluation: witnessEvaluation(frontend, tables)

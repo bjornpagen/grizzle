@@ -132,7 +132,7 @@ import {
 } from "#compiler/write/frontend/entry.ts"
 
 import type { HostChecks, KeyGeneration, StartData } from "#compiler/runtime/write/normalize.ts"
-import type { WitnessEntry } from "#compiler/runtime/write/witness.ts"
+import type { JudgedSource, WitnessEntry } from "#compiler/runtime/write/witness.ts"
 import type {
 	FamilySource,
 	UnitDelete,
@@ -502,6 +502,8 @@ export interface ActionInfo {
 	readonly entry: Via
 	/** What its facts are held to beside its relation's laws and its entry's membership: the role's claims or nothing. */
 	readonly claims: ClaimsCheck
+	/** The rows of it the host holds, which a refusal of its statement is judged over (runtime/write/witness.ts JudgedSource). */
+	readonly stated: JudgedSource
 }
 
 /** How a role reaches a relation, a write writing it or a delta reading it: whole, or through the query entry the role
@@ -2774,6 +2776,7 @@ const compile = (
 					readonly source: ActionSource
 					readonly reads: SourceReads
 					readonly heading: Heading
+					readonly stated: JudgedSource
 				} => {
 					if (entry.kind === "entry") {
 						const name = entry.entry.entry
@@ -2785,7 +2788,11 @@ const compile = (
 						return {
 							source: { kind: "described", node },
 							reads: { kind: "described", node },
-							heading: node.heading
+							heading: node.heading,
+							stated:
+								reads.kind === "slot"
+									? { kind: "slot", slot: reads.slot.slot }
+									: { kind: "described" }
 						}
 					}
 					switch (reads.kind) {
@@ -2793,7 +2800,8 @@ const compile = (
 							return {
 								source: { kind: "enumerated", slot: reads.slot.slot },
 								reads,
-								heading: carried
+								heading: carried,
+								stated: { kind: "slot", slot: reads.slot.slot }
 							}
 						case "described": {
 							const [first, ...more] = reads.roots
@@ -2804,7 +2812,8 @@ const compile = (
 							return {
 								source: { kind: "described", node },
 								reads: { kind: "described", node },
-								heading: node.heading
+								heading: node.heading,
+								stated: { kind: "described" }
 							}
 						}
 					}
@@ -2822,7 +2831,8 @@ const compile = (
 					),
 					entry:
 						entry.kind === "entry" ? Object.freeze({ kind: "entry", entry: entry.entry }) : entry,
-					claims: heldClaims(claims, read.reads.kind === "described" ? read.reads.node : undefined)
+					claims: heldClaims(claims, read.reads.kind === "described" ? read.reads.node : undefined),
+					stated: read.stated
 				})
 				return { action: { ...act, relation: relation.name, source: read.source }, info, loc }
 			}
