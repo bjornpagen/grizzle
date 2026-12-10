@@ -95,9 +95,23 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 				reason:
 					"one member of one key and one value under a global key of its own, its key `k0` alone holding no field of Doc: its borrow site is learned, a lookup of the stored row at the written `k0`, whose placeholder the borrow statement binds beside the member's and the rank's, which wire-laws.ts borrowArrays bounded at the member's and the rank's alone; and the lookup is held under Doc's borrow, so its flight sends a guard after its borrow statement, a statement past the bound before wire-laws.ts guardCount counted it, and the guard, planned in observed.ts's frame where no borrow statement ran, read the locks it records unset, `''::text[]`, refused as malformed (SQLSTATE 22P02) before observed.ts's frame set them (runtime/explain.ts nothingRecorded)",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/statements-per-action.test.ts#aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding:3.0:0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"one mutable member of one key and one value: its borrow statement binds the member's key array and Doc's two lock facts, its class field and its rank (core/certificate.ts lockFactRoster), which wire-laws.ts borrowArrays bounded at the rank alone after f180b7432a gave each kind its class field's placeholder",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/core/certificate.ts",
+				original: 'export const lockFactRoster = ["prefix", "rank"] as const\n',
+				replacement: 'export const lockFactRoster = (["prefix", "rank"] as const).slice(1)\n',
+				why: "The roster counts a lock kind's rank alone: the bound of a borrow statement's placeholders falls below the class field's and the rank's every kind binds, so every write's borrow statement is past it."
+			},
 			{
 				file: "packages/engine/src/write/program/served.ts",
 				original:

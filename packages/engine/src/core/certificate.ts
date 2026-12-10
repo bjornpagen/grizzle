@@ -260,11 +260,17 @@ export const classPrefix = (lockClass: number): bigint => {
 }
 
 /**
- * A fact of a lock kind a statement reads of it: its class field, `prefix`, which its ids are named under
- * (`classPrefix`), or its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
- * locks are taken in.
+ * The facts of a lock kind a statement reads of it, each its own placeholder of a write that borrows the kind
+ * (lower/conservative/types.ts LockParamSlot): its class field, `prefix`, which its ids are named under
+ * (`classPrefix`), and its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
+ * locks are taken in. Each is a placeholder, never a literal, since a write's statement is compiled before
+ * certification numbers and orders the installation's kinds, so its text names neither and plans once whatever they
+ * are.
  */
-export type LockFact = "prefix" | "rank"
+export const lockFactRoster = ["prefix", "rank"] as const
+
+/** A fact of a lock kind a statement reads of it (lockFactRoster). */
+export type LockFact = (typeof lockFactRoster)[number]
 
 /**
  * Every lock kind of an installation in the one order every call takes them in (`ranked`), each kind's rank its place
