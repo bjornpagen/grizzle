@@ -768,7 +768,7 @@ call, so one installation connection serves every login and the decoder login al
 "iam" }`: `grizzle migrate` grants it `rds_iam` WITH INHERIT TRUE, SET FALSE and clears its password
 ([Login sign-in](#login-sign-in)). `grizzle drift` judges what a login can do, not
 how its memberships are spelled: a membership beyond the login's roles is no drift when it carries SET FALSE and no
-ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger).
+ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger and its head).
 `rds_iam` holds nothing in the installation, so it is no drift; a membership that would hand the login any privilege or
 ownership there is.
 

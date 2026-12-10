@@ -365,8 +365,8 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   over the field holds `-0` and `0` as one key (23505), and apart from it as a fact's identity. A vector component's
   `-0` is a spelling of `0`: grizzle reads it as `0`, no query result depends on the spelling stored, and `[-0,1]` and
   `[0,1]` in a vector key field collide (23505).
-- **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger, and EXECUTE on the snapshot
-  guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
+- **A login without `SET ROLE`** holds only USAGE on its schema, SELECT on the ledger and its head, and EXECUTE on
+  the snapshot guard, the lock and the check that every `Db` transaction takes, and on the session's seal, claims entry and claims
   reader ([The claims](#the-claims)).
 - **The owner and superusers bypass** every rule and role, and the owner is reserved for migrations.
 

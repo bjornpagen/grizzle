@@ -1052,7 +1052,7 @@ export const derivedFacts = (
  * Setup, after the digest domain the tables' digest columns name, the ledger's file name domain first, which their
  * names are typed by, then the tables, the migrations ledger's folders first, then its files and its head, then the
  * drift check's proofs; PUBLIC's privileges on the file name domain revoked among the installation's PUBLIC revokes
- * (fileNameDomainRevoke); every login's SELECT on the ledger's folders in Publish, and the ledger's folders and files
+ * (fileNameDomainRevoke); every login's SELECT on the ledger's folders and its head in Publish, and the ledger's folders and files
  * among the tables of the live source's publication (ledgerPublished), where the installation holds one. */
 export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
 	catchRefusal(() => {

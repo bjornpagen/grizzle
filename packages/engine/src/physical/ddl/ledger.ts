@@ -21,6 +21,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 
 import {
+	and,
 	call,
 	col,
 	digestOfHex,
@@ -31,6 +32,7 @@ import {
 	namedType,
 	ne,
 	not,
+	qualifiedCall,
 	simpleSelect,
 	table,
 	target,
@@ -253,6 +255,86 @@ const verdictText = (verdict: keyof typeof verdicts): Expr =>
 const verdictName = "verdict"
 
 /**
+ * The head's say of a Db at the fingerprint `fingerprint`, read whole as the reader of the statement holding it: whether
+ * the latest folder the ledger records is complete and its target is `fingerprint`'s digest, false where the ledger
+ * records no folder.
+ *
+ *   coalesce((SELECT h.complete AND h.target = decode(<fingerprint>, 'hex') FROM <ledger head> AS h), false)
+ */
+const headAdmits = (schema: string, fingerprint: Expr): Expr => {
+	const head = "r1"
+	return firstNonNull([
+		{
+			kind: "subquery",
+			query: simpleSelect(
+				[target(and([col(head, "complete"), eq(col(head, "target"), digestOfHex(fingerprint))]))],
+				[table(schema, ledgerHeadTableName, head)],
+				[]
+			)
+		},
+		lit.bool(false)
+	])
+}
+
+/**
+ * Whether a Db at `fingerprint` is admitted where an installation under `planAdvice` stands, as a Db transaction's entry
+ * reads it (deploy/ledger/ledger.ts enterQuery), the snapshot guard's rule (snapshotGuardDdl) as one plain expression:
+ * under `pinned`, the session's backend loaded pg_plan_advice (adviceLoaded) and the head admits it (headAdmits); under
+ * `absent`, the head admits it. Where it holds, nothing else of the guard runs; where it does not, the entry calls the
+ * guard, which says why.
+ */
+const admittedBy: { readonly [M in PlanAdvice]: (schema: string, fingerprint: Expr) => Expr } = {
+	pinned: (schema, fingerprint) => and([adviceLoaded("r2"), headAdmits(schema, fingerprint)]),
+	absent: headAdmits
+}
+
+/**
+ * A Db transaction's admission at `fingerprint` (deploy/ledger/ledger.ts enterQuery), its entry's first target, under
+ * an installation whose advice is `planAdvice`: true where the guard's rule holds (admittedBy), read as the login in the
+ * entry's own statement, else the guard's refusal, the guard called from a scalar sub-query that answers no row it
+ * returns, since the guard refuses wherever the rule fails:
+ *
+ *   CASE WHEN <admitted> THEN true ELSE (SELECT false FROM "<schema>".__require_snapshot(<fingerprint>) AS r3(c1)) END
+ *
+ * A CASE evaluates its ELSE only where no WHEN held (PostgreSQL 19 documentation, "Expression Evaluation Rules"), the
+ * sub-query is an InitPlan PostgreSQL runs only where its value is read, and the guard is VOLATILE, so no plan folds
+ * its call: a Db's every admitted transaction reads the backend's modules and the head's one row in its entry and calls
+ * no routine, and only a refused one enters the guard, as its owner, which says why. The guard keeps its definition,
+ * so an installation's migration replaces nothing of it.
+ */
+export const snapshotAdmission = (
+	schema: string,
+	planAdvice: PlanAdvice,
+	fingerprint: Expr
+): Expr => {
+	const guard = "r3"
+	return {
+		kind: "case",
+		whens: [{ when: admittedBy[planAdvice](schema, fingerprint), result: lit.bool(true) }],
+		else: {
+			kind: "subquery",
+			query: simpleSelect(
+				[target(lit.bool(false))],
+				[
+					{
+						kind: "function",
+						call: qualifiedCall(
+							{ kind: "qualified", schema, name: snapshotGuardName, volatility: "VOLATILE" },
+							[fingerprint]
+						),
+						alias: guard,
+						columns: { kind: "named", names: ["c1"], ordinality: false },
+						lateral: false,
+						rows: "operand"
+					}
+				],
+				[]
+			)
+		}
+	}
+}
+
+/**
  * The snapshot guard's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once, as the
  * refusal function's. Every login holds EXECUTE on it (physical/ddl/roles.ts), and no role does.
  *
@@ -262,8 +344,8 @@ const verdictName = "verdict"
  * - every transaction of a Db, right after BEGIN and before anything takes its snapshot, takes the ledger's ACCESS SHARE
  *   lock NOWAIT, as the login (`fence`): LOCK takes no snapshot, so it runs first, and it is refused at once (55P03)
  *   while a migration holds the ledger's ACCESS EXCLUSIVE lock or waits for it;
- * - its next statement (`enter`), the first that takes the transaction's snapshot, calls this guard, still as the login,
- *   then enters the role and sets the claims;
+ * - its next statement (`enter`), the first that takes the transaction's snapshot, reads the guard's rule as the login
+ *   (snapshotAdmission), calling this guard only where the rule fails, then enters the role and sets the claims;
  * - each transaction of a migration takes the ledger's ACCESS EXCLUSIVE lock before any statement of its file
  *   (`exclusive`), which waits for the Db transactions in flight: the operator's command waits, never the application.
  *   A no-transaction file's folder is recorded unfinished, under that lock, before its first statement runs.
@@ -291,8 +373,9 @@ const verdictName = "verdict"
  * session, where one form twice is one statement planned twice (test/pg/adapter/warm-pool). The read is one page
  * whatever the ledger holds, a whole read of a table of one row, bound and
  * advised as every routine's statement is (sql/bind.ts bindRoutine), where the rule read every folder row and counted
- * each one's files in every Db transaction. Admission (`guard`) and every Db transaction (`enter`) call this one
- * function behind the one fence, so they cannot disagree. The library comes first, under an installation whose advice is
+ * each one's files in every Db transaction. Every Db transaction (`enter`) reads the rule
+ * behind the one fence as one expression (snapshotAdmission), the guard's own rule, and calls the guard only where it
+ * fails, so the two cannot disagree: an admitted transaction runs no routine for it, and every refusal is the guard's. The library comes first, under an installation whose advice is
  * `pinned` (core/advice.ts PlanAdvice): a transaction of a session that did not load it runs nothing, and its every
  * statement would be planned, and replanned, by PostgreSQL's costs alone. Under `absent` the guard reads no library
  * (libraryRefusals), the database having none.

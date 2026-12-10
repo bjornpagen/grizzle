@@ -116,13 +116,21 @@ export interface ExpectedTrigger {
  * relation a non-owner role may UPDATE, which its family statements set on the member an append follows,
  * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
  * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
- * live source publishes, its folders' the one every login reads; another of grizzle's bookkeeping tables
+ * live source publishes, its folders' the one every login reads, or its head, which every login reads and nothing
+ * publishes (LedgerPart); another of grizzle's bookkeeping tables
  * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function alone;
  * a sealed unit's founding table (physical/ddl/seal.ts),
  * written by its root's founding stamp and read by its members' seal guards; the rule judge's log's
  * (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or the live
  * source's secret (physical/ddl/live.ts), which the decoder login alone reads.
  */
+/**
+ * A table of the migrations ledger: its folders', which the live source publishes and every login reads (the fence
+ * locks it); its files', which the live source publishes; its head, which every login reads (every Db transaction's
+ * entry, physical/ddl/ledger.ts snapshotAdmission) and nothing publishes.
+ */
+type LedgerPart = "folders" | "files" | "head"
+
 export type InstalledTable =
 	| {
 			readonly kind: "authored"
@@ -130,7 +138,7 @@ export type InstalledTable =
 			readonly successors: ReadonlySet<string>
 	  }
 	| { readonly kind: "stored" }
-	| { readonly kind: "ledger"; readonly part: "folders" | "files" }
+	| { readonly kind: "ledger"; readonly part: LedgerPart }
 	| { readonly kind: "bookkeeping" }
 	| { readonly kind: "head" }
 	| { readonly kind: "founding" }
@@ -483,8 +491,8 @@ interface Judging {
 
 /**
  * Every grant names the owner, a world role holding only what its object allows, or a login holding what admission and
- * a Db transaction take as the login (`forLogins`: USAGE on the schema, SELECT on the ledger, EXECUTE on the snapshot
- * guard, nothing elsewhere); PUBLIC holds nothing.
+ * a Db transaction take as the login (`forLogins`: USAGE on the schema, SELECT on the ledger and its head, EXECUTE on
+ * the snapshot guard, nothing elsewhere); PUBLIC holds nothing.
  */
 const grantProblems = (
 	j: Judging,
@@ -594,10 +602,55 @@ const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 	}
 }
 
-/** What a login may hold on a table: SELECT on the ledger's folders, which Db.open's admission locks, nothing on any
- * other. */
+/** Whether every login reads a table of the ledger (LedgerPart): its folders, which every Db transaction's fence locks,
+ * and its head, which every Db transaction's entry reads (physical/ddl/ledger.ts snapshotAdmission). */
+const loginsReadLedger = (part: LedgerPart): boolean => {
+	switch (part) {
+		case "folders":
+		case "head":
+			return true
+		case "files":
+			return false
+	}
+}
+
+/** Whether the live source publishes a table of the ledger (LedgerPart): its folders and its files, every migration's
+ * record, never its head. */
+const ledgerPublished = (part: LedgerPart): boolean => {
+	switch (part) {
+		case "folders":
+		case "files":
+			return true
+		case "head":
+			return false
+	}
+}
+
+/** Whether every login reads `table` (loginsReadLedger): a table of the ledger's alone. */
+const loginsRead = (table: InstalledTable): boolean =>
+	table.kind === "ledger" && loginsReadLedger(table.part)
+
+/** Whether the live source publishes `table` among the installation's: an authored table, a stored derived relation's,
+ * or a table of the ledger it publishes (ledgerPublished). */
+const sourcePublished = (table: InstalledTable): boolean => {
+	switch (table.kind) {
+		case "authored":
+		case "stored":
+			return true
+		case "ledger":
+			return ledgerPublished(table.part)
+		case "bookkeeping":
+		case "head":
+		case "founding":
+		case "judgeLog":
+		case "liveSecret":
+			return false
+	}
+}
+
+/** What a login may hold on a table: SELECT on a table every login reads (loginsRead), nothing on any other. */
 const loginPrivileges = (table: InstalledTable): ReadonlySet<string> =>
-	table.kind === "ledger" && table.part === "folders" ? allowed.ledger : allowed.none
+	loginsRead(table) ? allowed.ledger : allowed.none
 
 /**
  * What a non-owner's grant on a table or a column of it confers: no TRUNCATE, UPDATE only on an authored mutable
@@ -678,9 +731,7 @@ const installedTableProblems = (
 		...unless(!t.forceRowSecurity, { kind: "rowSecurityForced", table: t.name }),
 		...grantProblems(j, own, world.table, loginPrivileges(table)),
 		...grantProblems(j, columns, world.column, allowed.none),
-		...(table.kind === "ledger" && table.part === "folders"
-			? loginLacks(j, relation, t.grants, "SELECT")
-			: []),
+		...(loginsRead(table) ? loginLacks(j, relation, t.grants, "SELECT") : []),
 		...unless(table.kind !== "liveSecret" || Arr.some(held, (g) => decoderReads(j, table, g)), {
 			kind: "decoderLacks",
 			object: relation,
@@ -708,11 +759,7 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	const sourcePublishes = (p: CatalogPublishedTable): boolean =>
 		source.kind === "source" &&
 		p.publication === source.publication &&
-		publishesOf(
-			j,
-			p,
-			(table) => table.kind === "authored" || table.kind === "stored" || table.kind === "ledger"
-		)
+		publishesOf(j, p, sourcePublished)
 	const stranger = Arr.flatMap(j.catalog.publishedTables, (p) =>
 		unless(sourcePublishes(p), {
 			kind: "strangerPublished",
@@ -727,13 +774,16 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 		...stranger,
 		...Arr.flatMap(j.catalog.tables, (t) =>
 			unless(
-				!Option.exists(tableOf(j, t), (table) => table.kind === "ledger") ||
+				!Option.exists(
+					tableOf(j, t),
+					(table) => table.kind === "ledger" && ledgerPublished(table.part)
+				) ||
 					Arr.some(
 						j.catalog.publishedTables,
 						(p) =>
 							p.publication === source.publication &&
 							p.table === t.name &&
-							publishesOf(j, p, (table) => table.kind === "ledger")
+							publishesOf(j, p, (table) => table.kind === "ledger" && ledgerPublished(table.part))
 					),
 				{ kind: "ledgerUnpublished", publication: source.publication, table: t.name }
 			)

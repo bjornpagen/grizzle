@@ -39,7 +39,7 @@ import {
 	ledgerPublishedTables,
 	ledgerTableName,
 	proofsTableName,
-	snapshotGuardName
+	snapshotAdmission
 } from "#compiler/physical/ddl/ledger.ts"
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
@@ -535,10 +535,11 @@ const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef => ({
  * The apply runner writes it in every transaction that records a row of the ledger, a folder's or a file's
  * (recordHead): the folder that transaction records, its target, and whether the ledger then records every file of it,
  * so the head is the rule of the rows the transaction commits (ledgerState): only the latest folder can be partial,
- * since the runner records folders in name order and each whole before the next. So a Db's guard reads one row of one
- * page, whatever the ledger holds. No Db reads it but through the guard, which reads it as its owner, so no login holds
- * a privilege on it and no fence takes it, and the live source publishes nothing of it, the ledger's own rows saying
- * what a migration did. Its PUBLIC privileges are revoked at once.
+ * since the runner records folders in name order and each whole before the next. So a Db's entry reads one row of one
+ * page, whatever the ledger holds. Every Db transaction's entry reads it as the login (physical/ddl/ledger.ts
+ * snapshotAdmission), so every login holds SELECT on it beside the ledger's (ledgerPrivilegesObject), and no fence
+ * takes it; the live source publishes nothing of it, the ledger's own rows saying what a migration did. Its PUBLIC
+ * privileges are revoked at once.
  */
 export const headTable = (schema: string): CreateTable => ({
 	kind: "createTable",
@@ -610,8 +611,9 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 	bookkeepingTable(identity.proofs(), proofsTable, () => [], "the drift check's proofs")
 ]
 
-/** SELECT on the ledger for every login's role, in Publish, the grantees in the order given (login name order); none
- * when no login is installed. */
+/** SELECT on the ledger and its head for every login's role, in Publish, the grantees in the order given (login name
+ * order); none when no login is installed: the ledger's for the fence's lock, the head's for the read every Db
+ * transaction's entry admits it by (physical/ddl/ledger.ts snapshotAdmission). */
 export const ledgerPrivilegesObject = (
 	schema: string,
 	roles: ReadonlyArray<string>
@@ -622,14 +624,19 @@ export const ledgerPrivilegesObject = (
 	const grant: Grant = {
 		kind: "grant",
 		privileges: ["SELECT"],
-		on: { kind: "TABLE", names: [ledgerName(schema)] },
+		on: { kind: "TABLE", names: [ledgerName(schema), headName(schema)] },
 		to: mapNonEmpty(roles, (name) => ({ kind: "role", name }))
 	}
 	return {
 		kind: "privileges",
 		ident: ledgerPrivilegesIdent(schema),
 		ddl: [grant],
-		reasons: [{ kind: "enforcement", of: "the fence's lock every login takes" }],
+		reasons: [
+			{
+				kind: "enforcement",
+				of: "the fence's lock and the head's read every login's Db transactions take"
+			}
+		],
 		state: "needed",
 		phase: "publish"
 	}
@@ -974,13 +981,6 @@ const recordProofs = (schema: string): Insert => {
 	}
 }
 
-/** The guard of the fingerprint at the parameter $n. */
-const guardCall = (schema: string, n: number): Expr =>
-	qualifiedCall(
-		{ kind: "qualified", schema: schema, name: snapshotGuardName, volatility: "VOLATILE" },
-		[param(n, types.text)]
-	)
-
 /** A setting local to the transaction, `set_config('<name>', $n, true)`. */
 const localSetting = (name: string, index: number): Expr =>
 	call("set_config", [lit.text(name, types.text), param(index, types.text), lit.bool(true)])
@@ -1022,7 +1022,10 @@ export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
 	return provedSelect(
 		"oneRow",
 		[
-			targetAs(guardCall(schema, entered.number("snapshot")), "c1"),
+			targetAs(
+				snapshotAdmission(schema, planAdvice, param(entered.number("snapshot"), types.text)),
+				"c1"
+			),
 			targetAs(
 				sessionCall(schema, claimsEntryName, [
 					param(entered.number("secret"), types.uuid),

@@ -51,6 +51,7 @@ import { servedSession } from "#compiler/program/session.ts"
 
 import {
 	digestDomainDdl,
+	ledgerHeadTableName,
 	ledgerTableName,
 	snapshotGuardDdl,
 	snapshotGuardName
@@ -130,8 +131,8 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
  * deploy/ledger/ledger.ts fileNameDomainDdl); one complete folder of no file
  * whose target is `flightSnapshot`, recorded by the apply runner's own statements (ledgerStatements recordFolder,
  * recordHead); and what `grantee`,
- * the role the checked sessions log in as, needs to take the fence: USAGE on the schema, SELECT on the ledger and
- * EXECUTE on the guard.
+ * the role the checked sessions log in as, needs to take the fence: USAGE on the schema, SELECT on the ledger and its
+ * head and EXECUTE on the guard.
  */
 export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgStatement> => {
 	const [guard, revoke] = snapshotGuardDdl(schema, "pinned")
@@ -147,6 +148,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		throw new Error(`the ledger statements of ${schema}: ${statements.error.message}`)
 	}
 	const ledger = `${quoteIdent(schema)}.${quoteIdent(ledgerTableName)}`
+	const head = `${quoteIdent(schema)}.${quoteIdent(ledgerHeadTableName)}`
 	const role = quoteIdent(grantee)
 	const alone = (sql: string): PgStatement => ({ sql, params: [] })
 	return [
@@ -177,7 +179,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 			})
 		},
 		alone(`GRANT USAGE ON SCHEMA ${quoteIdent(schema)} TO ${role}`),
-		alone(`GRANT SELECT ON ${ledger} TO ${role}`),
+		alone(`GRANT SELECT ON ${ledger}, ${head} TO ${role}`),
 		alone(
 			`GRANT EXECUTE ON FUNCTION ${quoteIdent(schema)}.${quoteIdent(snapshotGuardName)}(text) TO ${role}`
 		),

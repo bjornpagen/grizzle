@@ -1101,7 +1101,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   installation its live source, once a login serves a read, creates its decoder login, which a reading login's served
   file names, `roleNameOf(served.decoder, connection.roleSpace)`; `signIn` is called for it too, and its
   password is the one the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
-  schema, SELECT on the ledger and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
+  schema, SELECT on the ledger and its head and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
   everything else it does as one of its roles, one per transaction. The drift check takes a membership beyond the
   login's roles as no drift only with SET FALSE and no ADMIN, and only while the login's effective privileges on the
   installation stay exactly those three: `rds_iam` holds nothing there, so it is no drift, and a membership handing the

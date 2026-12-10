@@ -8,7 +8,12 @@ import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { PhysicalKind } from "#compiler/ir/products.ts"
-import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
+import {
+	ledgerFilesTableName,
+	ledgerHeadTableName,
+	ledgerTableName,
+	proofsTableName
+} from "#compiler/physical/ddl/ledger.ts"
 import { roleView } from "#compiler/physical/ddl/names.ts"
 import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
@@ -82,6 +87,25 @@ const functionOf = (s: SqlStatement | RecordedStatement): Option.Option<string> 
 		: s.kind === "recordedFunction"
 			? Option.some(s.header.name.name)
 			: Option.none()
+
+/**
+ * Each table an installation's manifest creates as one of the ledger's (deploy/ledger/ledger.ts bookkeepingTables), as
+ * what it is: the ledger's folders, files and head (verify.ts LedgerPart), and the drift check's proofs, which no one
+ * but the owner touches. The roster is closed: a table of the ledger's kind outside it is the test's defect.
+ */
+const ledgerTables: ReadonlyMap<string, InstalledTable> = new Map<string, InstalledTable>([
+	[ledgerTableName, { kind: "ledger", part: "folders" }],
+	[ledgerFilesTableName, { kind: "ledger", part: "files" }],
+	[ledgerHeadTableName, { kind: "ledger", part: "head" }],
+	[proofsTableName, { kind: "bookkeeping" }]
+])
+
+/** A table of the ledger's kind the roster does not name (ledgerTables). */
+const unknownLedgerTable = (table: string): never => {
+	throw new Error(
+		`the manifest creates ${table} among the ledger's tables, which ledgerTables does not name`
+	)
+}
 
 /** A function owner's role, by its CREATE ROLE. */
 const roleOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
@@ -458,12 +482,10 @@ export const installedScope = (
 					successors: new Set(Arr.map(successors.get(table) ?? [], ([, column]) => column))
 				})),
 				...tablesOf("storedTable", storedTableOf, () => ({ kind: "stored" })),
-				...tablesOf("ledger", tableOf, (table) =>
-					table === ledgerTableName
-						? { kind: "ledger", part: "folders" }
-						: table === ledgerFilesTableName
-							? { kind: "ledger", part: "files" }
-							: { kind: "bookkeeping" }
+				...tablesOf(
+					"ledger",
+					tableOf,
+					(table) => ledgerTables.get(table) ?? unknownLedgerTable(table)
 				),
 				...tablesOf("head", tableOf, () => ({ kind: "head" })),
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),

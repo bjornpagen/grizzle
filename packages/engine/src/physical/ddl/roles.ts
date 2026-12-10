@@ -2034,9 +2034,9 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  * Publish phase emits:
  *
  * - `CREATE ROLE <login> LOGIN NOINHERIT`: the one credential of a pool, holding no privilege of its own but
- *   USAGE on the base schema, SELECT on the ledger and EXECUTE on the snapshot guard: the fence Db.open's admission and
- *   every transaction of its Dbs take as the login, the ledger's lock (deploy/ledger/ledger.ts) and the guard
- *   (physical/ddl/ledger.ts);
+ *   USAGE on the base schema, SELECT on the ledger and its head and EXECUTE on the snapshot guard: the fence every
+ *   transaction of its Dbs takes as the login, the ledger's lock (deploy/ledger/ledger.ts), the head's read its entry
+ *   admits it by, and the guard it calls where that read refuses (physical/ddl/ledger.ts snapshotAdmission);
  * - the login's defaults (`roleDefaultSettings`), as ALTER ROLE ... SET, which PostgreSQL applies at login and never on
  *   SET ROLE, over any default of the database's or the cluster's, and which every session of a login's pool sets
  *   again in its startup options (`loginStartupOptions`): `search_path = pg_catalog, pg_temp` (closedSearchPath), so
