@@ -191,33 +191,34 @@ export const aScopedRoleReadsAStoredTableOverASealedUnitsMembersByReferenceOverI
 		kills: [
 			{
 				file: "packages/engine/src/ir/derived.ts",
-				original: "\tconst beyond = world.tables(relation) ?? noRestrictions\n",
+				original:
+					'\tconst beyond = table.kind === "restricted" ? table.restrictions : noRestrictions\n',
 				replacement: "\tconst beyond = noRestrictions\n",
 				why: "The world reads a stored table under its own unit's restriction alone: Credit, each attempt with its item's maximum, stored at the learner, read by the scoped role whole, every package's maxima whatever its claims bind, and Tried, Scored, Copied, Passed and the query entry over Credit alike."
 			},
 			{
 				file: "packages/engine/src/ir/derived.ts",
-				original: "\trows.serves(relation) && rows.world.tables(relation) !== undefined\n",
+				original: '\trows.serves(relation) && rows.world.tables(relation).kind === "restricted"\n',
 				replacement: "\trows.serves(relation)\n",
 				why: "A table serves a read its world holds no restriction of: Open, each attempt at an item that is not adaptive, read by the scoped role from its table whole, an ungranted package's adaptive item's attempts dropped as though the role read its content, through a program and through the query entry's view alike."
 			},
 			{
 				file: "packages/engine/src/ir/derived.ts",
-				original: "\t\t\t\treturn right?.length === 0 ? left : undefined\n",
+				original: "\t\t\t\treturn holdsEveryRow(right) ? left : opaqueRows\n",
 				replacement: "\t\t\t\treturn left\n",
 				why: "A negation's restriction carried from its left alone: Open's table, whose negation of the content reads restricted items, read at the restrictions of the attempts it keeps, none, so whole, an ungranted package's adaptive item's attempts dropped."
 			},
 			{
 				file: "packages/engine/src/ir/derived.ts",
-				original: "\t\tif (lefts.includes(undefined)) {\n\t\t\treturn undefined\n\t\t}\n",
+				original: "\t\tif (lefts.includes(undefined)) {\n\t\t\treturn opaqueRows\n\t\t}\n",
 				replacement: "\t\tif (lefts.includes(undefined)) {\n\t\t\tcontinue\n\t\t}\n",
 				why: "A restriction whose field no column above holds dropped: Reached, each learner's item numbers and their maxima with the package projected away, read from its table whole, every package's maxima whatever the claims bind."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					'\t\t\t\t\t\t\tconst beyond = b.relationKind === "derived" ? tables(b.relation) : noRestrictions\n',
-				replacement: "\t\t\t\t\t\t\tconst beyond = noRestrictions\n",
+					'\t\t\t\t\t\t\tconst beyond = b.relationKind === "derived" ? tables(b.relation) : unrestrictedRows\n',
+				replacement: "\t\t\t\t\t\t\tconst beyond = unrestrictedRows\n",
 				why: "A stored table read under the restrictions of the relations its definition reads alone, never those of a stored table it reads: Passed, a filter of Credit, read whole, every package's attempts at an item of a maximum of 11 or more whatever the claims bind."
 			},
 			{

@@ -80,16 +80,39 @@ export interface DerivedRows {
  */
 export interface WorldRows {
 	readonly restricted: ReadonlyMap<string, Restriction>
-	readonly tables: (relation: string) => ReadonlyArray<Restriction> | undefined
+	readonly tables: (relation: string) => TableRows
 }
+
+/**
+ * What a world holds of the rows of a relation over every row (WorldRows `tables`, `carriedRestrictions`): those under
+ * `restrictions`, every row where there is none; or rows no restriction states, `opaque`, a stored derived relation's
+ * then read as its definition over the world's rows.
+ */
+export type TableRows =
+	| { readonly kind: "restricted"; readonly restrictions: ReadonlyArray<Restriction> }
+	| { readonly kind: "opaque" }
 
 /** No restriction: what reality reads every table under. */
 export const noRestrictions: ReadonlyArray<Restriction> = Object.freeze([])
 
+/** The rows under `restrictions`. */
+export const restrictedRows = (restrictions: ReadonlyArray<Restriction>): TableRows =>
+	Object.freeze({ kind: "restricted", restrictions })
+
+/** Every row: what no restriction bounds. */
+export const unrestrictedRows: TableRows = restrictedRows(noRestrictions)
+
+/** Rows no restriction states. */
+const opaqueRows: TableRows = Object.freeze({ kind: "opaque" })
+
+/** Whether rows are every row of their relation. */
+const holdsEveryRow = (rows: TableRows): boolean =>
+	rows.kind === "restricted" && rows.restrictions.length === 0
+
 /** Reality's rows: every row of every stored relation. */
 export const realityRows: WorldRows = Object.freeze({
 	restricted: new Map<string, Restriction>(),
-	tables: () => noRestrictions
+	tables: () => unrestrictedRows
 })
 
 /**
@@ -98,13 +121,14 @@ export const realityRows: WorldRows = Object.freeze({
  * restriction of its table's, a read of it reads its definition over the world's rows in its place (`servedDag`).
  */
 export const tableServes = (rows: DerivedRows, relation: string): boolean =>
-	rows.serves(relation) && rows.world.tables(relation) !== undefined
+	rows.serves(relation) && rows.world.tables(relation).kind === "restricted"
 
 /** The restrictions the world reads the stored relation `relation`'s rows under: its own, then its table's beyond it
  * (WorldRows). */
 const worldRestrictions = (world: WorldRows, relation: string): ReadonlyArray<Restriction> => {
 	const own = world.restricted.get(relation)
-	const beyond = world.tables(relation) ?? noRestrictions
+	const table = world.tables(relation)
+	const beyond = table.kind === "restricted" ? table.restrictions : noRestrictions
 	return own === undefined ? beyond : [own, ...beyond]
 }
 
@@ -129,20 +153,20 @@ const restrictionSet = (
 }
 
 /** `read` with every field it restricts at the column of the node above that `at` gives it, each restriction once;
- * undefined where `read` is, or where `at` gives a field none. A restriction is a unit at some of a relation's columns,
+ * opaque where `read` is, or where `at` gives a field none. A restriction is a unit at some of a relation's columns,
  * so the restrictions a node carries are bounded by the schema's units and their columns, and none is dropped. */
 const carriedThrough = (
-	read: ReadonlyArray<Restriction> | undefined,
+	read: TableRows,
 	at: (column: FieldName) => FieldName | undefined
-): ReadonlyArray<Restriction> | undefined => {
-	if (read === undefined) {
-		return undefined
+): TableRows => {
+	if (read.kind === "opaque") {
+		return read
 	}
 	const carried: Array<Restriction> = []
-	for (const r of read) {
+	for (const r of read.restrictions) {
 		const lefts = r.on.map((p) => at(p.left.name))
 		if (lefts.includes(undefined)) {
-			return undefined
+			return opaqueRows
 		}
 		carried.push({
 			owner: r.owner,
@@ -155,30 +179,28 @@ const carriedThrough = (
 			}))
 		})
 	}
-	return [...restrictionSet(carried).values()]
+	return restrictedRows([...restrictionSet(carried).values()])
 }
 
 /** The restrictions every one of `arms` carries alike, at the same columns: a union's rows over the world are each
- * arm's, so they are its rows under one set of restrictions exactly where every arm's set is that one; undefined
- * otherwise, or where an arm's is. */
-const carriedAlike = (
-	arms: NonEmptyReadonlyArray<ReadonlyArray<Restriction> | undefined>
-): ReadonlyArray<Restriction> | undefined => {
+ * arm's, so they are its rows under one set of restrictions exactly where every arm's set is that one; opaque
+ * otherwise, or where an arm's are. */
+const carriedAlike = (arms: NonEmptyReadonlyArray<TableRows>): TableRows => {
 	const [first, ...rest] = arms
-	if (first === undefined) {
-		return undefined
+	if (first.kind === "opaque") {
+		return first
 	}
-	const set = restrictionSet(first)
+	const set = restrictionSet(first.restrictions)
 	for (const arm of rest) {
-		if (arm === undefined) {
-			return undefined
+		if (arm.kind === "opaque") {
+			return arm
 		}
-		const other = restrictionSet(arm)
+		const other = restrictionSet(arm.restrictions)
 		if (other.size !== set.size || [...other.keys()].some((k) => !set.has(k))) {
-			return undefined
+			return opaqueRows
 		}
 	}
-	return [...set.values()]
+	return restrictedRows([...set.values()])
 }
 
 /**
@@ -200,10 +222,10 @@ export const carriedRestrictions = (
 	root: RelNode,
 	world: {
 		readonly definition: (base: NodeOf<"Base">) => RelNode | undefined
-		readonly rows: (base: NodeOf<"Base">) => ReadonlyArray<Restriction> | undefined
+		readonly rows: (base: NodeOf<"Base">) => TableRows
 	}
-): ReadonlyArray<Restriction> | undefined =>
-	new Fold<RelNode, ReadonlyArray<Restriction> | undefined>(function* (node) {
+): TableRows =>
+	new Fold<RelNode, TableRows>(function* (node) {
 		switch (node.kind) {
 			case "Base": {
 				const definition = world.definition(node)
@@ -225,19 +247,19 @@ export const carriedRestrictions = (
 						const v = bound.get(column)
 						return v === undefined ? undefined : columnOf.get(classOf(v))
 					})
-					if (carried === undefined) {
-						return undefined
+					if (carried.kind === "opaque") {
+						return carried
 					}
-					appendAll(read, carried)
+					appendAll(read, carried.restrictions)
 				}
-				return carriedThrough(read, (column) => column)
+				return carriedThrough(restrictedRows(read), (column) => column)
 			}
 			case "Union": {
-				const arms: Array<ReadonlyArray<Restriction> | undefined> = []
+				const arms: Array<TableRows> = []
 				for (const arm of unionArms(node.groups)) {
 					arms.push(yield arm)
 				}
-				return isNonEmpty(arms) ? carriedAlike(arms) : undefined
+				return isNonEmpty(arms) ? carriedAlike(arms) : opaqueRows
 			}
 			case "ProjectSet": {
 				const kept = new Map<FieldName, FieldName>()
@@ -264,7 +286,7 @@ export const carriedRestrictions = (
 			case "Difference": {
 				const left = yield node.left
 				const right = yield node.right
-				return right?.length === 0 ? left : undefined
+				return holdsEveryRow(right) ? left : opaqueRows
 			}
 			case "ApproximateNearest":
 			case "Attach":
@@ -284,12 +306,11 @@ export const carriedRestrictions = (
 			case "Take":
 			case "Window": {
 				for (const input of edgesOf(node)) {
-					const read = yield input
-					if (read?.length !== 0) {
-						return undefined
+					if (!holdsEveryRow(yield input)) {
+						return opaqueRows
 					}
 				}
-				return noRestrictions
+				return unrestrictedRows
 			}
 		}
 	}).of(root)

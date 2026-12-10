@@ -70,6 +70,7 @@ import {
 	type CanonicalForms,
 	carriedRestrictions,
 	type DerivedRows,
+	unrestrictedRows,
 	formShape,
 	noForms,
 	noneWritten,
@@ -77,7 +78,9 @@ import {
 	type Owning,
 	realityRows,
 	type Restriction,
+	restrictedRows,
 	type StoredForm,
+	type TableRows,
 	type WorldRows
 } from "#compiler/ir/derived.ts"
 import {
@@ -488,11 +491,12 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema<RealityWorld>): WorldR
 const worldTables = (
 	base: CheckedSchema,
 	restricted: ReadonlyMap<string, Restriction>
-): ((relation: string) => ReadonlyArray<Restriction> | undefined) => {
-	const known = new Map<string, ReadonlyArray<Restriction> | undefined>()
-	const tables = (relation: string): ReadonlyArray<Restriction> | undefined => {
-		if (known.has(relation)) {
-			return known.get(relation)
+): ((relation: string) => TableRows) => {
+	const known = new Map<string, TableRows>()
+	const tables = (relation: string): TableRows => {
+		const held = known.get(relation)
+		if (held !== undefined) {
+			return held
 		}
 		const holding = base.canonicalNamed(relation)?.holding
 		const own = restricted.get(relation)?.owner.unit
@@ -500,7 +504,7 @@ const worldTables = (
 		const holders = new Set(unit?.kind === "unit" ? unit.unit.holders.map((h) => h.relation) : [])
 		const read =
 			holding?.kind !== "stored" || restricted.size === 0
-				? noRestrictions
+				? unrestrictedRows
 				: carriedRestrictions(base.definition(relation).dag.roots[0], {
 						definition: (b) =>
 							b.relationKind === "derived" &&
@@ -513,8 +517,10 @@ const worldTables = (
 								by === undefined || (by.owner.unit === own && holders.has(b.relation))
 									? noRestrictions
 									: [by]
-							const beyond = b.relationKind === "derived" ? tables(b.relation) : noRestrictions
-							return beyond === undefined ? undefined : [...at, ...beyond]
+							const beyond = b.relationKind === "derived" ? tables(b.relation) : unrestrictedRows
+							return beyond.kind === "opaque"
+								? beyond
+								: restrictedRows([...at, ...beyond.restrictions])
 						}
 					})
 		known.set(relation, read)

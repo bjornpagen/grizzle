@@ -69,8 +69,8 @@ export const aScopedRoleReadsAStoredUnionFromItsTableExactlyWhereEveryArmCarries
 		kills: [
 			{
 				file: "packages/engine/src/ir/derived.ts",
-				original: "\t\t\t\treturn isNonEmpty(arms) ? carriedAlike(arms) : undefined\n",
-				replacement: "\t\t\t\treturn undefined\n",
+				original: "\t\t\t\treturn isNonEmpty(arms) ? carriedAlike(arms) : opaqueRows\n",
+				replacement: "\t\t\t\treturn opaqueRows\n",
 				why: "A union read through its definition whatever its arms carry: a stored relation of several rules under a scoped role reads its content's rows again at every call."
 			},
 			{
