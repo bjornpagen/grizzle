@@ -16,17 +16,18 @@
  *
  * Features: none; the box is exhausted.
  *
- * recordPaths over drawn trees of attachments, each level one to three children at most four levels deep, their names
- * repeating across levels and parents: the path of every attachment at any depth, each before those under it, and
- * records(...) given a name for each of them names every relation beside the root as stated, deriving none.
+ * The records of drawn trees of attachments, each level one to three children at most four levels deep, their names
+ * repeating across levels and parents, two siblings' one case apart, and two paths that spell one name: every relation
+ * beside the root is named by its path, the stem then each name capitalized, and a level listing them compiles; records
+ * two of whose names convert alike are refused where they are built.
  *
- * Oracle: the drawn tree's own paths, read off it in the order attached.
+ * Oracle: the drawn tree's own paths, read off it in the order attached, and the namespace's conversion.
  *
- * The dynamic door's records (public/dynamic.ts records) over the same drawn trees, their stem typed `string` and a
- * run-time record naming every path: every relation named as stated, a level listing them compiles (lawsOf), and every
- * relation and law is what records' builder declares of the same arguments, one Description by semantic identity.
+ * The dynamic door's records (public/dynamic.ts records) over the same drawn trees, their stem typed `string`: a level
+ * listing them compiles (lawsOf), and every relation and law is what records' builder declares of the same arguments,
+ * one Description by semantic identity.
  *
- * Oracle: a second implementation, records' builder of the same arguments, and the names stated.
+ * Oracle: a second implementation, records' builder of the same arguments.
  */
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -40,17 +41,19 @@ import {
 	type ColumnForm,
 	type DecoderForm
 } from "#compiler/core/decoder.ts"
+import { conversionOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
 import { recordsBuilder } from "#compiler/program/records.ts"
 import { records as dynamicRecords } from "#compiler/public/dynamic.ts"
 import { natural } from "#compiler/public/fields.ts"
-import { recordPaths, records, recordsQuery, schema } from "#compiler/public/schema.ts"
+import { records, recordsQuery, schema } from "#compiler/public/schema.ts"
 import { recordsReader } from "#compiler/runtime/read/record.ts"
 import { bindGroups } from "#compiler/schema/record.ts"
 import { describeDeclared, relationDescOf } from "#compiler/schema/relation.ts"
 import { statementTextsOf } from "#compiler/schema/statements.ts"
 import type { GeneratedRecords } from "#compiler/types/schema/records.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
 	attachmentsGen,
@@ -62,6 +65,7 @@ import {
 	Item,
 	literalKey,
 	oneLiteral,
+	nameOfPath,
 	pathsOfTree,
 	programOf,
 	Rec,
@@ -252,63 +256,108 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 		}
 	)
 
-/** What a drawn tree of attachments reaches: a path three levels deep, and a name repeated under another parent. */
-type PathsFeature = "a path three levels deep" | "a name repeated under another parent"
+/**
+ * What a drawn tree of attachments reaches: a path three levels deep, a name repeated under another parent, and its
+ * records admitted or refused for two paths whose relations' names convert alike.
+ */
+type PathsFeature =
+	| "a path three levels deep"
+	| "a name repeated under another parent"
+	| "admitted"
+	| "two paths' names convert alike"
+
+/** The names records give a drawn tree's relations under the stem `stem`, the root's first, each with its path. */
+const namesOfTree = (
+	stem: string,
+	tree: Attachments
+): ReadonlyArray<readonly [string, ReadonlyArray<string>]> => [
+	[`${stem}Row`, []],
+	...Arr.map(pathsOfTree(tree, []), (path) => [nameOfPath(stem, path), path] as const)
+]
+
+/** Whether two of the names convert alike, which a schema's namespace holds as one (core/identity.ts conversionOf). */
+const convertAlike = (names: ReadonlyArray<readonly [string, ReadonlyArray<string>]>): boolean => {
+	const conversions = Arr.map(names, ([name]) => conversionOf(name))
+	return Arr.dedupe(conversions).length < conversions.length
+}
+
+/** The depth and repetition features a drawn tree reaches. */
+const treeFeatures = (tree: Attachments): ReadonlyArray<PathsFeature> => {
+	const names = Arr.map(pathsOfTree(tree, []), (path) => Arr.lastNonEmpty(path))
+	return [
+		...(depthOf(tree) >= 3 ? ["a path three levels deep" as const] : []),
+		...(Arr.dedupe(names).length < names.length
+			? ["a name repeated under another parent" as const]
+			: [])
+	]
+}
 
 /**
- * recordPaths lists the path of every attachment of a query at any depth, each before those under it, and records(...)
- * given a name for each of them names every relation beside the root as stated.
+ * Every relation of a query's records is named by its attachment path, the root `${stem}Row`, and records two of whose
+ * relations' names convert alike, one name of a schema's namespace, are refused where they are built.
  */
-export const recordPathsListEveryAttachmentAtAnyDepthAndNameEveryRelationRecordsMake =
+export const everyRelationOfARecordsIsNamedByItsPathAndTwoThatConvertAlikeAreRefused =
 	property.explore(attachmentsGen, {
 		needs: {},
 		situations: [
 			"a path three levels deep",
-			"a name repeated under another parent"
+			"a name repeated under another parent",
+			"admitted",
+			"two paths' names convert alike"
 		] satisfies ReadonlyArray<Reached<PathsFeature>>,
 		check: (_, k: Case<PathsFeature>) => (tree: Attachments) =>
 			Effect.sync(() => {
-				const what = `the paths of ${Formatter.format(tree)}`
-				const q = treeQuery(tree)
-				const paths = recordPaths(q)
-				assert.deepEqual(paths, pathsOfTree(tree, []), what)
-				if (depthOf(tree) >= 3) {
-					k.note("a path three levels deep")
-				}
-				const names = Arr.map(paths, (path) => Arr.lastNonEmpty(Str.split(path, ".")))
-				if (Arr.dedupe(names).length < names.length) {
-					k.note("a name repeated under another parent")
-				}
-				const stated = Rcd.fromEntries(Arr.map(paths, (path, i) => [path, `Named${i}`] as const))
-				const made = recordsBuilder("Paths", q, { at: natural }, ["at"], [{ names: stated }])
-				assert.deepEqual<ReadonlyArray<string>>(
-					Arr.map(made.relations, (r) => r.name),
-					["PathsRow", ...Arr.map(paths, (_, i) => `Named${i}`)],
-					`${what}: every relation beside the root named as stated`
+				const what = `the records of ${Formatter.format(tree)}`
+				Arr.forEach(treeFeatures(tree), (f) => k.note(f))
+				const expected = namesOfTree("Paths", tree)
+				const made = catchCompileError(() =>
+					recordsBuilder("Paths", treeQuery(tree), { at: natural }, ["at"], [])
 				)
+				if (convertAlike(expected)) {
+					k.note("two paths' names convert alike")
+					assert.ok(
+						!made.ok && made.error.reason._tag === "MalformedDescription",
+						`${what}: refused, two of its names converting alike`
+					)
+					return
+				}
+				k.note("admitted")
+				const records = succeeded(made, `${what}: the records are built`)
+				assert.deepEqual<ReadonlyArray<string>>(
+					Arr.map(records.relations, (r) => r.name),
+					Arr.map(expected, ([name]) => name),
+					`${what}: each relation named by its path`
+				)
+				lawsOf(schema.extend([Rec], "Paths", records.relations, records.rules))
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the drawn tree's own paths, read off it in the order attached"
+			name: "the drawn tree's own paths, each relation the stem then its path's names capitalized, refused where two convert alike"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/program/records.ts",
-				original: '\t\treturn [at.join("."), ...attachmentPaths(a.child.attached, at)]',
-				replacement: '\t\treturn [at.join(".")]',
-				why: "The paths stop at the first level: an attachment under another has no path, so its relation is never named by a generator that names each path."
+				original: "\tdistinctNames(name, state.attached, label)\n",
+				replacement: "",
+				why: "Records two of whose names convert alike are built: a level listing them is refused only where the schema's namespace meets them, naming two relations and no path."
+			},
+			{
+				file: "packages/engine/src/program/records.ts",
+				original: `\t\`\${stem}\${path.map((name) => \`\${name.charAt(0).toUpperCase()}\${name.slice(1)}\`).join("")}\``,
+				replacement: `\t\`\${stem}\${path.map((name) => \`\${name.charAt(0).toUpperCase()}\${name.slice(1)}\`).at(-1) ?? ""}\``,
+				why: "An attachment's relation is named by its last name alone: two attachments of one name under two parents are one name, refused, and a nested one is named apart from its path."
 			}
 		]
 	})
 
 /**
- * The dynamic door's records, their stem typed `string` and a run-time record naming every path, name every relation as
- * stated, list in a level that compiles, and declare every relation and law records' builder declares of the same
- * arguments.
+ * The dynamic door's records, their stem typed `string`, list in a level that compiles and declare every relation and
+ * law records' builder declares of the same arguments.
  */
-export const theDynamicDoorsRecordsNameEveryRelationAsStatedAndDeclareWhatRecordsBuilderDeclares =
-	property.explore(attachmentsGen, {
+export const theDynamicDoorsRecordsDeclareWhatRecordsBuilderDeclares = property.explore(
+	attachmentsGen,
+	{
 		needs: {},
 		situations: [
 			"a path three levels deep",
@@ -317,33 +366,15 @@ export const theDynamicDoorsRecordsNameEveryRelationAsStatedAndDeclareWhatRecord
 		check: (_, k: Case<PathsFeature>) => (tree: Attachments) =>
 			Effect.sync(() => {
 				const what = `the dynamic records of ${Formatter.format(tree)}`
+				if (convertAlike(namesOfTree("Generated", tree))) {
+					return
+				}
+				Arr.forEach(treeFeatures(tree), (f) => k.note(f))
 				const q = treeQuery(tree)
-				const paths = recordPaths(q)
-				if (depthOf(tree) >= 3) {
-					k.note("a path three levels deep")
-				}
-				const last = Arr.map(paths, (path) => Arr.lastNonEmpty(Str.split(path, ".")))
-				if (Arr.dedupe(last).length < last.length) {
-					k.note("a name repeated under another parent")
-				}
-				const stem = `Generated${paths.length}`
-				const names: Readonly<Record<string, string>> = Rcd.fromEntries(
-					Arr.map(paths, (path, i) => [path, `Named${i}`] as const)
-				)
-				const generated = dynamicRecords(stem, q, { at: natural }, ["at"], { names })
-				assert.deepEqual<ReadonlyArray<string>>(
-					Arr.map(generated.relations, (r) => r.name),
-					[`${stem}Row`, ...Arr.map(paths, (_, i) => `Named${i}`)],
-					`${what}: every relation beside the root named as stated`
-				)
+				const stem = `Generated${pathsOfTree(tree, []).length}`
+				const generated = dynamicRecords(stem, q, { at: natural }, ["at"])
 				lawsOf(schema.extend([Rec], "Den", generated.relations, generated.rules))
-				const built: GeneratedRecords = recordsBuilder(
-					stem,
-					q,
-					{ at: natural },
-					["at"],
-					[{ names }]
-				)
+				const built: GeneratedRecords = recordsBuilder(stem, q, { at: natural }, ["at"], [])
 				assert.equal(
 					generated.relations.length,
 					built.relations.length,
@@ -368,18 +399,19 @@ export const theDynamicDoorsRecordsNameEveryRelationAsStatedAndDeclareWhatRecord
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "records' builder of the same arguments, one Description by semantic identity, and the names stated"
+			name: "records' builder of the same arguments, one Description by semantic identity"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/public/dynamic.ts",
-				original: "\t\t[options, ...extra]",
-				replacement: "\t\t[...extra]",
-				why: "The door drops its options: the names it is handed are never stated, so every relation's name is derived, none as stated."
+				original: "\t\tstem,\n\t\tquery,\n",
+				replacement: `\t\t\`\${stem}Door\`,\n\t\tquery,\n`,
+				why: "The door builds its records under another stem: every relation it declares is named apart from records' builder's, no one Description."
 			}
 		]
-	})
+	}
+)
 
 /**
  * Records of a query are refused where any level of it, the root or an attachment's child at any depth, is a union of
@@ -416,8 +448,7 @@ export const recordsRefuseAUnionOfSeveralHeadingsAtAnyDepth = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/program/records.ts",
-				original:
-					'\t\tif (field.kind === "attachment") {\n\t\t\trequireOneHeading(field.child, `${label} attachment ${name}`)\n\t\t}\n',
+				original: `\t\tif (field.kind === "attachment") {\n\t\t\trequireOneHeading(field.child, \`\${label} attachment \${name}\`)\n\t\t}\n`,
 				replacement: "",
 				why: "Only the root's headings are checked: a child that is a union of two headings is held by one relation of both arms' fields, each NOT NULL, whose rows each lack the other arm's field."
 			}

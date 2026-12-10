@@ -6,8 +6,8 @@
  * remarks, an array): every delivery, at depths one to three. A
  * book's head may hold its column `at`, the name an array's place takes first, and a head literal; its order is its
  * key's or its pages', descending. Each attachment's name is drawn from a dictionary of the names the records' naming
- * branches on: one that repeats elsewhere in the tree, `row`, the root's own, and `at`, so an attachment's relation is
- * qualified by its parent's name and a place moves to `at2`. The owner is a run, or a run and a step, keyed by both.
+ * reads: one that repeats elsewhere in the tree, `row`, the root's own, one holding an underscore, and `at`, so a place
+ * moves to `at2`. The owner is a run, or a run and a step, keyed by both.
  *
  * Each shape is built twice: as a query value, through the builder's runtime view (shapeQuery), and as the text of a
  * typed program (shapeText), which states the records' types against the runtime records the value makes.
@@ -76,8 +76,11 @@ export interface RecordsShape {
 	readonly books: BooksShape
 }
 
-/** The names an attachment is drawn under: each repeats elsewhere, `row` is the root's, `at` an array place's. */
-const names = ["notes", "items", "row", "at", "detail", "extra"] as const
+/**
+ * The names an attachment is drawn under: each repeats elsewhere, `row` is the root's, never a top attachment's here,
+ * whose relation's name would convert as the root's does, `at` an array place's, and `line_items` holds an underscore.
+ */
+const names = ["notes", "items", "line_items", "row", "at", "detail"] as const
 
 /** A name of the dictionary that none of `taken` is. */
 const nameApart =
@@ -151,7 +154,7 @@ const booksGen =
 			}))
 		)
 		return {
-			name: source.draw(nameApart(["id", "label"])),
+			name: source.draw(nameApart(["id", "label", "row"])),
 			descending: source.draw(boolean),
 			at,
 			literal,
@@ -215,47 +218,6 @@ export const shapeAt = (feature: ShapeFeature): Gen<RecordsShape> => {
 			return shaped("drawn", element(["runStep"] as const))
 	}
 }
-
-/**
- * A records case's shape with the name its author states, if any: for the books' path (true), or for the chapters'
- * (false), the books' where the shape attaches no chapters.
- */
-export interface StatedShape {
-	readonly shape: RecordsShape
-	readonly stated: Option.Option<boolean>
-}
-
-/** A records case's shape and the name its author states (StatedShape). */
-export const statedShapeGen: Gen<StatedShape> = (source) => ({
-	shape: source.draw(shapeGen),
-	stated: source.draw(option(boolean))
-})
-
-/** The name a stated shape's author states for its path. */
-const statedName = "Stated"
-
-/** The path a stated shape's name is stated for, if any: the books', or the chapters' below them. */
-export const statedPath = (stated: StatedShape): Option.Option<string> =>
-	Option.map(stated.stated, (books) =>
-		Option.match(books ? Option.none() : stated.shape.books.chapters, {
-			onNone: () => stated.shape.books.name,
-			onSome: (c) => `${stated.shape.books.name}.${c.name}`
-		})
-	)
-
-/** The names a stated shape's records state, by path, as records' options take them. */
-export const statedNames = (stated: StatedShape): Readonly<Record<string, string>> =>
-	Option.match(statedPath(stated), {
-		onNone: () => ({}),
-		onSome: (path) => ({ [path]: statedName })
-	})
-
-/** The text of a stated shape's options: none where no name is stated. */
-export const statedText = (stated: StatedShape): string =>
-	Option.match(statedPath(stated), {
-		onNone: () => "",
-		onSome: (path) => `, { names: { "${path}": "${statedName}" } }`
-	})
 
 /** An owner of records: its fields, and its key, a nonempty list of their names. */
 interface Owner {

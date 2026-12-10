@@ -17,21 +17,19 @@
  *   one literal at a key among them; head literals of several distinct values at one key, a union's, by their type's
  *   equality (scalar/values/convert.ts distinctLiterals), are a column whose values are exactly them (literalsField). A union of several
  *   headings or a column of a domain or a variant the schema does not declare is refused, each naming what it lacks.
- * - Each attachment's relation (types/schema/records.ts types each): the name its author states for the attachment's
- *   path in the options' `names` (its attachment names from the root joined by `.`), or `${stem}${Capitalize<name>}`,
- *   or its parent's name followed by `Capitalize<name>` where that name is another attachment's or the root's `Row`, so
- *   a parent's stated name leads its children's. A stated name is declared (ir/desc.ts RelationNaming `declared`), its
- *   table and whole view its conversion, refused past PostgreSQL's identifier (IdentifierTooLong) as every declared
- *   name is. A name records derive, the root's among them, is derived at its path (RelationNaming `derived`,
- *   ir/desc.ts derivedNaming): the schema type's key at any length, never cut short, its table and whole view hashed
- *   over the name and spelled after the stem and the path (core/identity.ts identity.derivedTable,
+ * - Each attachment's relation (types/schema/records.ts types each) is named by its path, its attachment names from the
+ *   root: the stem, then each name with its first character upper case (attachmentName), as TypeScript's Capitalize
+ *   spells it, so a query's `items` under its `notes` is `${stem}NotesItems`. A schema's namespace holds a name by its
+ *   conversion (core/identity.ts conversionOf), so records whose two relations' names convert alike, two paths that
+ *   spell one name (`line.items` and `lineItems`, or a top `row` beside the root's `Row`), are refused where they are
+ *   built, naming both (distinctNames). Each is derived at its path (RelationNaming `derived`, ir/desc.ts
+ *   derivedNaming), the root's among them: the schema type's key at any length, never cut short, its table and whole
+ *   view hashed over the name and spelled after the stem and the path (core/identity.ts identity.derivedTable,
  *   identity.derivedWholeView), so every records compile whatever their depth.
- *   Its fields its parent's key carried, each name fresh beside its own columns and attachments, its place `at` for an
+   Its fields its parent's key carried, each name fresh beside its own columns and attachments, its place `at` for an
  *   array, its stored columns and its arrays' counts; keyed by the carried key, then its place. Its law over its
  *   parent: an array is the parent's ordered family counted at its name, so an insert nests its members in order and
  *   its places are 0 … n − 1 by grizzle's family laws; one mirrors its parent, keyed by its parent's key alone.
- * - recordPaths(query): the path of each attachment, at any depth, as `names` keys it (recordPathsOf), the run time's
- *   reading of RecordPaths<Q>.
  * - recordsQuery(level, records): the rows stored at one value of the owner's key, each key field a parameter of its
  *   name, read by one rule over the root, each attachment attached as the query states its delivery, over its relation
  *   keyed by its parent's delivered key and an array ordered by its place, and delivered through the query's own
@@ -45,18 +43,13 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { orThrow } from "#compiler/core/canonical.ts"
-import {
-	type DecoderForm,
-	type Delivery,
-	decoderOf,
-	formFields
-} from "#compiler/core/decoder.ts"
+import { type DecoderForm, type Delivery, decoderOf, formFields } from "#compiler/core/decoder.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
-import { parseDerivedName, type HeldName } from "#compiler/core/identity.ts"
+import { conversionOf, type HeldName, parseDerivedName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
-import { declaredNaming, derivedNaming } from "#compiler/ir/desc.ts"
+import { derivedNaming } from "#compiler/ir/desc.ts"
 import type { Roster } from "#compiler/ir/scalar.ts"
 import {
 	decodedBy,
@@ -83,10 +76,8 @@ import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { literalsField } from "#compiler/schema/literals.ts"
 import {
 	builderLoc,
-	builderRefusal,
 	type HeadingTyping,
 	malformed,
-	requireDeclaredName,
 	requireName
 } from "#compiler/schema/protocol.ts"
 import { recordFields, recordsValue } from "#compiler/schema/record.ts"
@@ -299,12 +290,12 @@ const countsOf = (
 ): ReadonlyArray<readonly [string, FieldBase]> =>
 	attached.flatMap((a) => (a.delivery === "array" ? [[a.name, drawnNatural()] as const] : []))
 
-/** A name with its first character upper case, as TypeScript's Capitalize spells it. */
-const capitalized = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`
-
-/** Each attachment's capitalized name, at any depth, in the order attached. */
-const capitalizedNames = (attached: ReadonlyArray<AttachedChild>): ReadonlyArray<string> =>
-	attached.flatMap((a) => [capitalized(a.name), ...capitalizedNames(a.child.attached)])
+/**
+ * The name of the relation of records of the stem `stem` at the attachment path `path`: the stem, then each attachment
+ * name with its first character upper case, as TypeScript's Capitalize spells it (types/schema/records.ts PathName).
+ */
+const attachmentName = (stem: string, path: ReadonlyArray<string>): string =>
+	`${stem}${path.map((name) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`).join("")}`
 
 /** The first of `base`, `${base}2`, `${base}3`, … that `taken` does not hold (types/schema/records.ts Fresh). */
 const fresh = (base: string, taken: ReadonlySet<string>): string => {
@@ -317,72 +308,6 @@ const fresh = (base: string, taken: ReadonlySet<string>): string => {
 			return name
 		}
 	}
-}
-
-/** The path of each attachment of `attached` under `path`, at any depth: its names from the root, joined by `.`. */
-const attachmentPaths = (
-	attached: ReadonlyArray<AttachedChild>,
-	path: ReadonlyArray<string>
-): ReadonlyArray<string> =>
-	attached.flatMap((a) => {
-		const at = [...path, a.name]
-		return [at.join("."), ...attachmentPaths(a.child.attached, at)]
-	})
-
-/**
- * recordPaths(query), the public schema barrel's: the path of each of the query's attachments at any depth, its
- * attachment names from the root joined by `.`, each in the order attached and before those under it. It is the run
- * time's reading of RecordPaths<Q> (types/schema/records.ts), from the tree records' names are admitted by
- * (admitNames), so a generator that names every attachment's relation itself (den's lowering, whose names are its own
- * fixed form) states a name for each path and leaves records to derive none.
- */
-export const recordPathsOf = (query: RecordedQuery): ReadonlyArray<string> => {
-	const state = queryState(query)
-	if (state === undefined) {
-		throw malformed("recordPaths", "a query the builder made")
-	}
-	return attachmentPaths(state.attached, [])
-}
-
-/**
- * The relation names records' options state, by path (see the header): none where the options are left out, their
- * documented default; otherwise `{ names }`, each key the path of one of the query's attachments, each value a
- * relation's declared name, refused where PostgreSQL would cut it short (IdentifierTooLong) as every relation's is.
- */
-const admitNames = (
-	options: ReadonlyArray<unknown>,
-	attached: ReadonlyArray<AttachedChild>,
-	label: string
-): ReadonlyMap<string, string> => {
-	if (options.length > 1) {
-		throw malformed(label, "records(stem, query, owner, ownerKey, options): five arguments at most")
-	}
-	if (options.length === 0) {
-		return new Map()
-	}
-	const [given] = options
-	const names =
-		isRecord(given) && !isList(given) && Object.keys(given).length === 1
-			? given["names"]
-			: undefined
-	if (!isRecord(names) || isList(names)) {
-		throw malformed(
-			label,
-			"records' options: { names }, the relation names stated for the query's attachments, each by its path"
-		)
-	}
-	const paths = new Set(attachmentPaths(attached, []))
-	return new Map(
-		Object.entries(names).map(([path, name]) => {
-			if (!paths.has(path)) {
-				throw builderRefusal(
-					label,
-					"records' names name only the query's attachments, each by its path"
-				)
-			}
-			return [path, requireDeclaredName(name, label, "relation")] as const
-		})
-	)
 }
 
 /** How an attachment's relation holds its child's records, by its stated delivery, an array at its place. */
@@ -402,14 +327,9 @@ interface Built {
 	readonly apart: Array<RecordsRelation>
 }
 
-/**
- * What building the attachments' relations reads: the stem, how often each capitalized name occurs, the names stated
- * by path, the level.
- */
+/** What building the attachments' relations reads: the stem, the schema's declarations of its columns' types. */
 interface Building {
 	readonly stem: string
-	readonly occurrences: ReadonlyMap<string, number>
-	readonly names: ReadonlyMap<string, string>
 	readonly declared: Declarations
 	readonly label: string
 }
@@ -448,21 +368,12 @@ const attachmentRecords = (
 	const holding = holdingOf(a.delivery, () => fresh("at", taken))
 	const place: ReadonlyArray<readonly [string, FieldBase]> =
 		holding.kind === "array" ? [[holding.place, drawnNatural()]] : []
-	const occurs = building.occurrences.get(capitalized(a.name)) ?? 0
 	const path = [...parent.path, a.name]
-	const stated = building.names.get(path.join("."))
-	const [name, naming] =
-		stated === undefined
-			? [
-					`${occurs > 1 ? parent.relation.name : building.stem}${capitalized(a.name)}`,
-					derivedNaming(building.stem, path)
-				]
-			: [stated, declaredNaming]
 	const fields = [...carried, ...place, ...storedOf(columns), ...countsOf(a.child.attached)]
 	const keyNames = [...carried, ...place].map(([field]) => field)
 	const relation = namedRelationBuilder(
-		name,
-		naming,
+		attachmentName(building.stem, path),
+		derivedNaming(building.stem, path),
 		recordFields<RecordOwner>(fields),
 		keyNames,
 		[]
@@ -504,17 +415,13 @@ const attachmentRecords = (
 	}
 }
 
-/**
- * What records(...) admits: the stem, the query's state and columns, the owner's fields and key, and the names its
- * options state by path.
- */
+/** What records(...) admits: the stem, the query's state and columns, and the owner's fields and key. */
 interface Admitted {
 	readonly stem: string
 	readonly state: QueryState
 	readonly columns: ReadonlyArray<HeadColumn>
 	readonly owner: RecordOwner
 	readonly key: ReadonlyArray<string>
-	readonly names: ReadonlyMap<string, string>
 	readonly declared: Declarations
 	readonly label: string
 }
@@ -539,6 +446,41 @@ const requireOneHeading = (form: DecoderForm, label: string): void => {
 	}
 }
 
+/** The path of each attachment of `attached` under `path`, at any depth, each before those under it. */
+const attachmentPaths = (
+	attached: ReadonlyArray<AttachedChild>,
+	path: ReadonlyArray<string>
+): ReadonlyArray<ReadonlyArray<string>> =>
+	attached.flatMap((a) => {
+		const at = [...path, a.name]
+		return [at, ...attachmentPaths(a.child.attached, at)]
+	})
+
+/**
+ * Refuses records two of whose relations' names convert alike (core/identity.ts conversionOf), which a schema's
+ * namespace holds as one name: the root's `${stem}Row` and each attachment's, named by its path (attachmentName),
+ * naming the two paths that spell one name, the root's spelled `Row`.
+ */
+const distinctNames = (
+	stem: string,
+	attached: ReadonlyArray<AttachedChild>,
+	label: string
+): void => {
+	const seen = new Map<string, string>([[conversionOf(`${stem}Row`), "Row"]])
+	for (const path of attachmentPaths(attached, [])) {
+		const conversion = conversionOf(attachmentName(stem, path))
+		const other = seen.get(conversion)
+		const spelled = path.join(".")
+		if (other !== undefined) {
+			throw malformed(
+				label,
+				`records' relations named apart: the paths ${other} and ${spelled} both name ${conversion}`
+			)
+		}
+		seen.set(conversion, spelled)
+	}
+}
+
 /** The owner's descriptor of its key field `field`, which admission found among its fields. */
 const ownerField = (owner: RecordOwner, field: string): FieldBase =>
 	defined(owner[field], "an owner key field among the owner's fields")
@@ -546,23 +488,27 @@ const ownerField = (owner: RecordOwner, field: string): FieldBase =>
 /**
  * The admission core of records(...): the stem a name, the query one the builder made over typed sources, of one
  * heading, the owner a record of descriptors named apart from the query's columns and attachments, its key a nonempty
- * list of the owner's names, and the options' stated names (admitNames). Each relation's builder admits its name,
- * fields and key as relation's does (schema/relation.ts relationBuilder).
+ * list of the owner's names, and no argument after it. Each relation's builder admits its name, fields and key as
+ * relation's does (schema/relation.ts relationBuilder).
  */
 const admitRecords = (
 	stem: unknown,
 	query: RecordedQuery,
 	owner: unknown,
 	ownerKey: unknown,
-	options: ReadonlyArray<unknown>
+	extra: ReadonlyArray<unknown>
 ): Admitted => {
 	const label = `records ${typeof stem === "string" ? stem : "?"}`
+	if (extra.length > 0) {
+		throw malformed(label, "records(stem, query, owner, ownerKey): four arguments")
+	}
 	const name = requireName(stem, label, "a stem, the name its relations' names start with")
 	const state = queryState(query)
 	if (state === undefined) {
 		throw malformed(label, "a query the builder made")
 	}
 	requireOneHeading(query.rows.form, label)
+	distinctNames(name, state.attached, label)
 	if (!isRecord(owner) || isList(owner)) {
 		throw malformed(label, "an owner: a record of field descriptors")
 	}
@@ -594,28 +540,26 @@ const admitRecords = (
 		columns,
 		owner: recordFields<RecordOwner>(Object.entries(owner)),
 		key,
-		names: admitNames(options, state.attached, label),
 		declared,
 		label
 	}
 }
 
 /**
- * records(stem, query, owner, ownerKey, options), the public schema barrel's (see the header): the records of `query`,
+ * records(stem, query, owner, ownerKey), the public schema barrel's (see the header): the records of `query`,
  * its decoders the query's own, at the types its caller's construction states (types/schema/records.ts).
  */
 export const recordsBuilder = <
 	Stem extends string,
 	Q extends RecordedQuery,
 	Owner extends RecordOwner,
-	Key extends ReadonlyArray<keyof Owner & string>,
-	Names
+	Key extends ReadonlyArray<keyof Owner & string>
 >(
 	stem: Stem,
 	query: Q,
 	owner: Owner,
 	ownerKey: Key,
-	options: ReadonlyArray<unknown>
+	extra: ReadonlyArray<unknown>
 ): Records<
 	Stem,
 	HeadOf<Q>,
@@ -623,11 +567,11 @@ export const recordsBuilder = <
 	RecordFields<Owner, Q>,
 	Owner,
 	Key,
-	RecordChildren<Stem, Owner, Key, Q, Names>,
-	RecordLaws<Stem, Owner, Key, Q, Names>,
-	RecordApart<Stem, Owner, Key, Q, Names>
+	RecordChildren<Stem, Owner, Key, Q>,
+	RecordLaws<Stem, Owner, Key, Q>,
+	RecordApart<Stem, Owner, Key, Q>
 > => {
-	const admitted = admitRecords(stem, query, owner, ownerKey, options)
+	const admitted = admitRecords(stem, query, owner, ownerKey, extra)
 	const { state } = admitted
 	const row = namedRelationBuilder(
 		`${admitted.stem}Row`,
@@ -644,18 +588,12 @@ export const recordsBuilder = <
 		name: k,
 		carried: ownerField(admitted.owner, k)
 	}))
-	const occurrences = new Map<string, number>()
-	for (const n of ["Row", ...capitalizedNames(state.attached)]) {
-		occurrences.set(n, (occurrences.get(n) ?? 0) + 1)
-	}
 	const built: Built = { relations: [], laws: [], apart: [] }
 	const attachments = attachmentsUnder(
 		{ relation: row, key: rootKey, path: [] },
 		state.attached,
 		{
 			stem: admitted.stem,
-			occurrences,
-			names: admitted.names,
 			declared: admitted.declared,
 			label: admitted.label
 		},
@@ -669,9 +607,9 @@ export const recordsBuilder = <
 			RecordFields<Owner, Q>,
 			Owner,
 			Key,
-			RecordChildren<Stem, Owner, Key, Q, Names>,
-			RecordLaws<Stem, Owner, Key, Q, Names>,
-			RecordApart<Stem, Owner, Key, Q, Names>
+			RecordChildren<Stem, Owner, Key, Q>,
+			RecordLaws<Stem, Owner, Key, Q>,
+			RecordApart<Stem, Owner, Key, Q>
 		>
 	>([
 		["kind", "records"],

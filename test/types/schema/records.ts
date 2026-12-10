@@ -1,29 +1,24 @@
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import { recordPathsOf, recordsBuilder } from "#compiler/program/records.ts"
+import { recordsBuilder } from "#compiler/program/records.ts"
 import {
 	ownerOf,
 	ownerText,
 	type RecordsShape,
-	type StatedShape,
 	shapeQuery,
-	shapeText,
-	statedNames,
-	statedText
+	shapeText
 } from "#test/support/agreement/records.ts"
 import { Shelves } from "#test/support/fixtures/records/shelves.ts"
 import { identifiers, preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
 /**
- * The records program: for each drawn query over Shelves (test/support/agreement/records.ts), its attachments' paths as
- * RecordPaths types them, exactly the paths recordPaths lists at run time, and the records of it
- * (records(stem, query, owner, ownerKey, { names }), a name stated for the books' or the chapters' path or none) typed
- * as the engine builds them, a stray path among names written apart from the call refused by name, each relation's
- * name, key and fields the runtime records' own (the oracle, each case's records built by the engine as the program's
+ * The records program: for each drawn query over Shelves (test/support/agreement/records.ts), the records of it
+ * (records(stem, query, owner, ownerKey)) typed as the engine builds them, each relation's name, key and fields the
+ * runtime records' own (the oracle, each case's records built by the engine as the program's
  * are typed), the records
  * listed by a level over Shelves, as schema.extend takes their relations and laws, their read (recordsQuery) of the
  * query's own records under either reading, and their insert (recordsFacts) taken by insertAll over the level; and
- * their read served by a login, its workload a reader's of the level.
+ * their read served by a login, its workload a reader's of the level; an owner key that lists a field twice is refused.
  */
 
 /** A relation as the runtime records build it: its name, its key in order and its fields' names. */
@@ -35,13 +30,10 @@ interface Built {
 
 /** The relations of a shape's records as the engine builds them, and the names of those an insert states apart. */
 const builtOf = (
-	stated: StatedShape
+	shape: RecordsShape
 ): { readonly relations: ReadonlyArray<Built>; readonly apart: ReadonlyArray<string> } => {
-	const { shape } = stated
 	const owner = ownerOf(shape)
-	const kept = recordsBuilder("Kept", shapeQuery(Shelves, shape), owner.fields, owner.key, [
-		{ names: statedNames(stated) }
-	])
+	const kept = recordsBuilder("Kept", shapeQuery(Shelves, shape), owner.fields, owner.key, [])
 	/** The relations an insert states apart, as the runtime records hold them: a query built at run time types none. */
 	const apart: ReadonlyArray<{ readonly name: string }> = kept.apart
 	return {
@@ -168,15 +160,13 @@ const ownerValues = (shape: RecordsShape): string =>
 		: '{ run: toId("00000000-0000-4000-8000-000000000001"), step: 1 }'
 
 /** One case's lines: the query, its records, their relations against the engine's, their level, read and insert. */
-const caseLines = (stated: StatedShape, at: number): ReadonlyArray<string> => {
-	const { shape } = stated
-	const built = builtOf(stated)
+const caseLines = (shape: RecordsShape, at: number): ReadonlyArray<string> => {
+	const built = builtOf(shape)
 	const owner = ownerText(shape)
 	const rels = `Rels${at}`
 	return [
 		`export const q${at} = ${shapeText(shape)}`,
-		`export type Paths${at} = Expect<Equals<RecordPaths<typeof q${at}>, ${unionText(recordPathsOf(shapeQuery(Shelves, shape)))}>>`,
-		`export const kept${at} = records("Kept", q${at}, ${owner.fields}, ${owner.key}${statedText(stated)})`,
+		`export const kept${at} = records("Kept", q${at}, ${owner.fields}, ${owner.key})`,
 		`type ${rels} = (typeof kept${at})["relations"][number]`,
 		`export type Names${at} = Expect<Equals<${rels}["name"], ${unionText(Arr.map(built.relations, (r) => r.name))}>>`,
 		...Arr.flatMap(built.relations, (r, i) => [
@@ -200,9 +190,8 @@ const caseLines = (stated: StatedShape, at: number): ReadonlyArray<string> => {
 		`export const Writer${at} = role(level${at}, "writer", wholeEntriesOf(level${at}), { writes: writesUnder("insert", kept${at}.relations.map((r) => r.name)), contexts: [], scope: {} })`,
 		`export const written${at} = (rows: ReadonlyArray<HeadOf<typeof q${at}>>) => ChangeSet.empty(Writer${at}).insertAll(recordsFacts(level${at}, kept${at})(rows.map((row) => [${ownerValues(shape)}, row] as const)))`,
 		`export const App${at} = login(level${at}, "app", [Reader${at}], { workload: [workload(Reader${at}, { read: read${at} })] })`,
-		`const strayNames${at} = { "${shape.books.name}": "Okay", nowhere: "Stray" } as const`,
-		"// @ts-expect-error -- refusal: records' names name only the query's attachments, each by its path",
-		`export const stray${at} = records("Stray", q${at}, ${owner.fields}, ${owner.key}, { names: strayNames${at} })`,
+		"// @ts-expect-error -- refusal: a key lists each field once",
+		`export const twice${at} = records("Twice", q${at}, ${owner.fields}, ["run", "run"])`,
 		""
 	]
 }
@@ -211,7 +200,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/records
 
 /** The program over a batch's shapes, every name read from the records prelude. */
 export const recordsProgram = (
-	shapes: Arr.NonEmptyReadonlyArray<StatedShape>,
+	shapes: Arr.NonEmptyReadonlyArray<RecordsShape>,
 	entry: Entry
 ): Program => {
 	const cases = Arr.map(shapes, (shape, at) => caseLines(shape, at))

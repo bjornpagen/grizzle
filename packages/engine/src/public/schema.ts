@@ -1,5 +1,4 @@
 import {
-	recordPathsOf,
 	recordsBuilder,
 	recordsFactsOver,
 	recordsQueryOver
@@ -25,15 +24,12 @@ import type {
 	RecordedQuery,
 	RecordFields,
 	RecordLaws,
-	RecordNames,
 	RecordOwner,
 	Records,
 	RecordsInsert,
-	RecordsOptions,
-	RecordsQuery,
-	NoRecordNames
+	RecordsQuery
 } from "#compiler/types/schema/records.ts"
-import type { RelationName } from "#compiler/types/schema/relation.ts"
+import type { DistinctFields, KeyFieldOf, RelationName } from "#compiler/types/schema/relation.ts"
 
 export {
 	check,
@@ -93,13 +89,10 @@ export type { AnyDerived, Derived } from "#compiler/types/derived/derived.ts"
 export type {
 	AnyRecords,
 	GeneratedRecords,
-	NoRecordNames,
 	OwnerParams,
 	RecordedQuery,
 	RecordFields,
-	RecordNames,
 	RecordOwner,
-	RecordPaths,
 	Records,
 	RecordsQuery,
 	StoredField,
@@ -249,28 +242,26 @@ export const derived: DerivedConstructor = <const Name extends string, Q extends
 > => derivedBuilder<Name, Q>(name, definition, extra)
 
 /**
- * records(stem, query, owner, ownerKey, { names }): the relations that hold the rows `query` found, for a level over the
- * query's to list (program/records.ts): `${stem}Row`, the owner's fields then each column of the query's heading as the
- * query's own field, keyed by `ownerKey`, a nonempty list of the owner's field names, as relation's primary key; and
- * each attachment's, at any depth, keyed by its parent's key and, for an array, its place, held to its parent by the law
- * of its delivery, named as `names` states for its path (its attachment names from the root joined by `.`) or as records
- * derive it. The options are optional: left out, no name is stated. A stated name is a declared name, refused past
- * PostgreSQL's identifier; a derived name is the schema type's key at any length, its table and whole view hashed over
- * the stem and its path. Its `relations` and `rules` are what the level lists; `row` is the root, `apart` the relations
- * an insert states beside it.
+ * records(stem, query, owner, ownerKey): the relations that hold the rows `query` found, for a level over the query's to
+ * list (program/records.ts): `${stem}Row`, the owner's fields then each column of the query's heading as the query's own
+ * field, keyed by `ownerKey`, a nonempty list of the owner's field names, each once, as relation's primary key; and each
+ * attachment's, at any depth, keyed by its parent's key and, for an array, its place, held to its parent by the law of
+ * its delivery, named by its path: the stem, then each attachment name capitalized; records two of whose names
+ * convert alike are refused, naming both paths. Each name is derived, the schema type's key at any length, its table
+ * and whole view hashed over the stem and its path. Its `relations` and `rules` are what the level lists; `row` is the
+ * root, `apart` the relations an insert states beside it.
  */
 export const records = <
 	const Stem extends string,
 	Q extends RecordedQuery,
 	const Owner extends RecordOwner,
-	const Key extends readonly [keyof Owner & string, ...Array<keyof Owner & string>],
-	const Names extends RecordNames<Q> = NoRecordNames
+	const Key extends readonly [KeyFieldOf<Owner>, ...Array<KeyFieldOf<Owner>>]
 >(
 	stem: RelationName<Stem>,
 	query: Q,
 	owner: Owner,
-	ownerKey: Key,
-	...options: RecordsOptions<Q, Names>
+	ownerKey: Key & DistinctFields<Key>,
+	...extra: ReadonlyArray<never>
 ): Records<
 	Stem,
 	HeadOf<Q>,
@@ -278,17 +269,10 @@ export const records = <
 	RecordFields<Owner, Q>,
 	Owner,
 	readonly [...Key],
-	RecordChildren<Stem, Owner, readonly [...Key], Q, Names>,
-	RecordLaws<Stem, Owner, readonly [...Key], Q, Names>,
-	RecordApart<Stem, Owner, readonly [...Key], Q, Names>
-> => recordsBuilder<Stem, Q, Owner, readonly [...Key], Names>(stem, query, owner, ownerKey, options)
-
-/**
- * recordPaths(query): the path of each of the query's attachments at any depth, its attachment names from the root
- * joined by `.`, each before those under it, exactly the members of RecordPaths<Q>, which records' `names` are keyed by
- * (program/records.ts). A generator that names every relation records make states a name for each of them.
- */
-export const recordPaths = (query: RecordedQuery): ReadonlyArray<string> => recordPathsOf(query)
+	RecordChildren<Stem, Owner, readonly [...Key], Q>,
+	RecordLaws<Stem, Owner, readonly [...Key], Q>,
+	RecordApart<Stem, Owner, readonly [...Key], Q>
+> => recordsBuilder<Stem, Q, Owner, readonly [...Key]>(stem, query, owner, ownerKey, extra)
 
 /**
  * recordsQuery(level, records): the rows the records `stored` hold at one value of their owner's key, each key field a parameter

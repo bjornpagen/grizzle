@@ -1214,9 +1214,9 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   `derivedRoster(name, handles)` (the root's, or the dynamic door's for names read at run time), whose `relation` and
   `generated`, and the roster, type as the root's:
   each name readable at any length, what it installs hashed over it; its test holds every identifier
-  `installedIdentifiersOf(schema)` (`@bjornpagen/grizzle/compile`) lists to 63 bytes. A name stated in records' options,
-  `{ names: { "<path>": "<Name>" } }`, is a declared name, readable, refused past 63 bytes. Records' relations are
-  deleted as any relation's rows are. Two
+  `installedIdentifiersOf(schema)` (`@bjornpagen/grizzle/compile`) lists to 63 bytes. An attachment's relation is
+  named by its path, the stem then each attachment name capitalized; records whose two names convert alike are
+  refused, naming both paths. Records' relations are deleted as any relation's rows are. Two
   declared names that
   convert alike are one name (two fields of a relation, two head fields of a derived relation or a role's query, two
   relations of a role, two logins or roles of a schema, a domain a context names beside a relation, roster or

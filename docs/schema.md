@@ -1647,9 +1647,11 @@ own decoder: `HeadOf<typeof storedLessons>` is `HeadOf<typeof lessonsOf>`, value
 headings is refused with `UnsupportedOperation`, as is a column of a domain the level does not declare and a union's
 literals of another type than text or `bool`, which no field holds exactly.
 
-A query's attachments, at any depth, are stored too, each in a relation of its own: `${stem}${Name}`, the attachment's
-name capitalized, or, where that name is another attachment's anywhere in the tree or `Row`, its parent relation's name
-followed by it. Each holds its parent's key, every field under its own name unless the attachment's own columns or
+A query's attachments, at any depth, are stored too, each in a relation of its own, named by its path: the stem, then
+each attachment name from the root capitalized, so a query's `items` attached under its `notes` is
+`${stem}NotesItems`. A schema holds a name by its conversion, so records two of whose relations' names convert alike
+are refused where they are built, naming both paths: `line.items` beside `lineItems`, or a top attachment `row` beside
+the root's `${stem}Row`. Each holds its parent's key, every field under its own name unless the attachment's own columns or
 attachments take it, then the first free `<name>2`, `<name>3`, …; an array's place, `at` or the first of `at2`, … free;
 the attachment's stored columns; and a drawn count under the name of each array attachment of its own, the root's
 among them. Each is keyed by its parent's key, then an array's place, and held to its parent by the law its delivery
@@ -1667,11 +1669,6 @@ the relation's name in the schema's types, and no PostgreSQL identifier. The rel
 named `__<stem>_<digest>`, hashed over the relation's name and spelled after the records' stem and the relation's path
 (its attachment names from the root, none for the root), within PostgreSQL's 63 bytes, with a COMMENT naming the
 relation, and listed by `grizzle names`. Two derived names that convert alike are still one name, refused as any two are.
-`records(stem, query, owner, ownerKey, { names })` states a relation's name for an attachment's path, its attachment
-names from the root joined by `.`, as `{ names: { "stimuli.document": "Stimulus" } }`, in place of the derived one,
-and the derived names of the repeated attachments under it follow it. The options are optional: left out, no name is
-stated. A stated name is a relation's declared name: its table and whole view are its conversion, readable, and one
-past 63 bytes is `IdentifierTooLong`. A path no attachment has is refused.
 
 Records' relations are relations like any other: their rows go by deletes, under the unit their owner's key leads with,
 a reference to a row of them refusing its delete while it remains.

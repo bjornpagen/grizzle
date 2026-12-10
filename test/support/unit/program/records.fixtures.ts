@@ -7,7 +7,7 @@ import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
 import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { constant, element, type Gen, map, recursive, uniqueArray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Record as Rcd } from "effect"
+import { Array as Arr, Record as Rcd, String as Str } from "effect"
 import { readProgram } from "#adapter/reader/run.ts"
 import type { BindContext, Layout } from "#compiler/core/decoder.ts"
 import { codeNames } from "#compiler/ir/codes.ts"
@@ -390,10 +390,11 @@ export interface Attachments {
 }
 
 /**
- * The names an attachment is drawn under: few, so a name repeats at another depth and under another parent, where
- * records qualify a relation by its parent's name, `row` the root's own; none is `id`, the field every level heads.
+ * The names an attachment is drawn under: few, so a name repeats at another depth and under another parent; `row`,
+ * whose top relation's name converts as the root's `Row` does; `items` and `Items`, one case apart; and `lineItems`,
+ * which `line` and then `items` spell too; none is `id`, the field every level heads.
  */
-const attachmentNames = ["notes", "items", "row", "detail"] as const
+const attachmentNames = ["notes", "items", "Items", "line", "lineItems", "row"] as const
 
 /**
  * The most levels a drawn tree holds below its root: enough that a path passes through a level that is neither the
@@ -415,15 +416,19 @@ export const attachmentsGen: Gen<Attachments> = recursive<Attachments>(
 	attachmentDepth
 )
 
-/** Every path of a tree's attachments, its names from the root joined by `.`, each before those under it. */
+/** Every path of a tree's attachments, its names from the root, each before those under it. */
 export const pathsOfTree = (
 	tree: Attachments,
 	above: ReadonlyArray<string>
-): ReadonlyArray<string> =>
+): ReadonlyArray<Arr.NonEmptyReadonlyArray<string>> =>
 	Arr.flatMap(tree.children, (child) => {
-		const at = [...above, child.name]
-		return [Arr.join(at, "."), ...pathsOfTree(child.under, at)]
+		const at = Arr.append(above, child.name)
+		return [at, ...pathsOfTree(child.under, at)]
 	})
+
+/** The name records give the relation at an attachment path under the stem `stem`: the stem, then each name capitalized. */
+export const nameOfPath = (stem: string, path: ReadonlyArray<string>): string =>
+	`${stem}${Arr.join(Arr.map(path, Str.capitalize), "")}`
 
 /** How many levels a tree holds below its root. */
 export const depthOf = (tree: Attachments): number =>

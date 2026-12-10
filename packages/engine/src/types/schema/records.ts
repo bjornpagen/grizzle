@@ -9,14 +9,10 @@
  *
  * The relations of a query's attachments, at any depth (program/records.ts), are typed off its `attached` phantom
  * (types/query/query.ts Attachment) where records(...) is called:
- * - Each attachment's relation is the name its author states for its path in the options' names (RecordNames: its
- *   attachment names from the root joined by `.`), or `${Stem}${Capitalize<name>}`, or its parent relation's name
- *   followed by `Capitalize<name>` where that capitalized name is another attachment's anywhere in the tree, or the
- *   root's `Row` (AttachedName), so a parent's stated name leads its children's (NameAt). The rule reads no order, so a
- *   record of reads, whose attachments no type orders, names them as a chain of attach calls does. A name's length is
- *   no rule of the type's, which would read each name a character at a time: a derived name is admitted at any length
- *   and its installed objects hashed (program/records.ts), and a stated one is the engine's to judge as every declared
- *   name is.
+ * - Each attachment's relation is named by its path (PathName): the stem, then each attachment name capitalized, the
+ *   run time's spelling of it (program/records.ts attachmentName), which refuses records two of whose names convert
+ *   alike. A name's length is no rule of the type's, which would read each name a character at a time: a
+ *   derived name is admitted at any length and its installed objects hashed (program/records.ts).
  * - Its fields: its parent's key, each field under its parent's name unless the child's own columns or attachments take
  *   it, then under the first of `<name>2`, `<name>3`, … none takes (Fresh); for an array, its place `at`, fresh the same
  *   way, its ordered family's drawn index; the child's stored columns (StoredFieldsOf); and a drawn count under the
@@ -31,11 +27,9 @@ import type { AdditionIn } from "#compiler/types/changeset/changeset.ts"
 import type {
 	Carrier,
 	Carriers,
-	IsOneLiteral,
 	LiteralOrigin,
 	ParamType,
 	PhantomOf,
-	Refusal,
 	Simplify,
 	UnionToIntersection,
 	ValueOfTerm
@@ -107,30 +101,27 @@ export type RecordsRow<
  * The relations of a query Q's attachments, at any depth, under the root of records of the stem Stem, the owner Owner
  * and its key Key (AttachedRelations): what records(...) reads off Q's `attached` phantom once (RecordsHeld).
  */
-export type RecordChildren<Stem extends string, Owner, Key, Q, Names> = RecordsHeld<
+export type RecordChildren<Stem extends string, Owner, Key, Q> = RecordsHeld<
 	Stem,
 	Owner,
 	Key,
-	Q,
-	Names
+	Q
 >["children"]
 
 /** The laws of a query Q's attachments, at any depth (AttachedLaws), as RecordsHeld holds them. */
-export type RecordLaws<Stem extends string, Owner, Key, Q, Names> = RecordsHeld<
+export type RecordLaws<Stem extends string, Owner, Key, Q> = RecordsHeld<
 	Stem,
 	Owner,
 	Key,
-	Q,
-	Names
+	Q
 >["laws"]
 
 /** The relations of Q's attachments an insert states apart from the root (ApartRelations, RecordsHeld). */
-export type RecordApart<Stem extends string, Owner, Key, Q, Names> = RecordsHeld<
+export type RecordApart<Stem extends string, Owner, Key, Q> = RecordsHeld<
 	Stem,
 	Owner,
 	Key,
-	Q,
-	Names
+	Q
 >["apart"]
 
 /**
@@ -153,15 +144,9 @@ export type RecordApart<Stem extends string, Owner, Key, Q, Names> = RecordsHeld
  * Distributed again without boxes (`U extends unknown ? U : never`), a union maps to itself: the union the recursion
  * made, alias and all.
  */
-interface RecordsHeld<Stem extends string, Owner, Key, Q, Names> {
+interface RecordsHeld<Stem extends string, Owner, Key, Q> {
 	readonly children: Q extends unknown
-		? AttachedRelations<
-				Naming<Stem, RecordsPaths<AttachedOf<Q>>, Names>,
-				"",
-				`${Stem}Row`,
-				RootKey<Owner, Key>,
-				AttachedOf<Q>
-			> extends infer U
+		? AttachedRelations<Stem, RootKey<Owner, Key>, AttachedOf<Q>> extends infer U
 			? U extends Boxed<infer X>
 				? X
 				: never
@@ -169,8 +154,7 @@ interface RecordsHeld<Stem extends string, Owner, Key, Q, Names> {
 		: never
 	readonly laws: Q extends unknown
 		? AttachedLaws<
-				Naming<Stem, RecordsPaths<AttachedOf<Q>>, Names>,
-				"",
+				Stem,
 				RootOf<Stem, Owner, Key, Q>,
 				RootKey<Owner, Key>,
 				AttachedOf<Q>
@@ -181,13 +165,7 @@ interface RecordsHeld<Stem extends string, Owner, Key, Q, Names> {
 			: never
 		: never
 	readonly apart: Q extends unknown
-		? ApartRelations<
-				Naming<Stem, RecordsPaths<AttachedOf<Q>>, Names>,
-				"",
-				`${Stem}Row`,
-				RootKey<Owner, Key>,
-				AttachedOf<Q>
-			> extends infer U
+		? ApartRelations<Stem, RootKey<Owner, Key>, AttachedOf<Q>> extends infer U
 			? U extends Boxed<infer X>
 				? X
 				: never
@@ -255,7 +233,7 @@ export type AnyRecords = Records<
 >
 
 /**
- * The records of a generated schema (public/dynamic.ts records), their stem and stated names known only at run time:
+ * The records of a generated schema (public/dynamic.ts records), their stem known only at run time:
  * what their types keep of them is what any records hold, every relation one of any name, fields and key
  * (RecordsRelation) and every law a statement, so a level lists them as it lists the dynamic door's relations and no
  * typed query reads their fields. Their rows are unknown, as a query known only at run time states none.
@@ -380,114 +358,10 @@ type ArrayNames<At> = [At] extends [unknown]
 type CountsNamed<Ns extends string> = { readonly [N in Ns]: DrawnField }
 
 /**
- * The paths of the capitalized names of the attachments of At, at any depth, each segment after `Prefix`: `Items` at
- * the top, `Items.Notes` under it. A name holds no `.`, which no declared name holds.
+ * The name of the relation of the attachment named N under the path named Pn: Pn, the stem for an attachment of the
+ * root, then N capitalized (program/records.ts attachmentName).
  */
-type NamePaths<At, Prefix extends string> = {
-	[N in keyof At & string]:
-		| `${Prefix}${Capitalize<N>}`
-		| NamePaths<ChildrenOf<At[N]>, `${Prefix}${Capitalize<N>}.`>
-}[keyof At & string]
-
-/**
- * The paths of a query's attachments with the root's own, `.Row`, a path no attachment's is that ends in `Row`: what an
- * attachment's relation name must not repeat.
- */
-type RecordsPaths<At> = ".Row" | NamePaths<At, "">
-
-/**
- * The paths of the attachments of At, at any depth, each after `Prefix`: its name at the top, `stimuli.document` under
- * `stimuli`. A name holds no `.`, which no declared name holds. Each level is read once its attachments are known, so
- * over a query's type parameter, where records(...)'s signature constrains its names by these paths, the recursion
- * waits rather than unfolding a tree no level ends.
- */
-type AttachmentPaths<At, Prefix extends string> = At extends unknown
-	? {
-			[N in keyof At & string]:
-				| `${Prefix}${N}`
-				| AttachmentPaths<ChildrenOf<At[N]>, `${Prefix}${N}.`>
-		}[keyof At & string]
-	: never
-
-/**
- * The paths of a query Q's attachments (AttachmentPaths), read only once Q is a query (RecordsHeld): what records'
- * names are keyed by, and the members recordPaths(query) lists at run time (program/records.ts recordPathsOf).
- */
-export type RecordPaths<Q> = Q extends unknown ? AttachmentPaths<AttachedOf<Q>, ""> : never
-
-/**
- * What records(...) takes as its options' names: a relation name its author states for some of a query Q's
- * attachments, each by its path (RecordPaths); an attachment it leaves out keeps the name records derive.
- */
-export type RecordNames<Q> = { readonly [P in RecordPaths<Q>]?: string }
-
-/** The names of records that state none, records(...) called without its options: their documented default. */
-export type NoRecordNames = { readonly [P in never]?: string }
-
-/**
- * Refuses a key of Names that is no path of Q's attachments, and a stated name that is not one string literal, the key
- * a schema's types hold its relation under (RelationName).
- */
-type StatedNames<Q, Names> = {
-	readonly [P in keyof Names]: P extends RecordPaths<Q>
-		? IsOneLiteral<Names[P] & string> extends true
-			? Names[P]
-			: Refusal<"a relation's name is one string literal, the key its schema's types hold it under">
-		: Refusal<"records' names name only the query's attachments, each by its path">
-}
-
-/**
- * The arguments after records' owner key: none, its documented default, no name stated, or its options, `names` the
- * relation names its author states by path (RecordNames), each checked by StatedNames.
- */
-export type RecordsOptions<Q, Names> =
-	| readonly []
-	| readonly [options: { readonly names: Names & StatedNames<Q, Names> }]
-
-/**
- * How the relations of records of the stem Stem are named: the stem, the paths of the capitalized names an
- * attachment's relation must not repeat (RecordsPaths), and the names Names states by path.
- */
-interface Naming<Stem extends string, Paths, Names> {
-	readonly stem: Stem
-	readonly paths: Paths
-	readonly names: Names
-}
-
-/** Any naming of records' relations (Naming). */
-interface AnyNaming {
-	readonly stem: string
-	readonly paths: unknown
-	readonly names: unknown
-}
-
-/** Whether X is a union of several members. */
-type IsUnion<X, All = X> = X extends unknown ? ([All] extends [X] ? false : true) : never
-
-/** Whether the capitalized name C ends more than one of the paths. */
-type Repeats<Paths, C extends string> = IsUnion<Extract<Paths, C | `${string}.${C}`>>
-
-/**
- * The name of the relation of the attachment named N under the relation named Parent: `${Stem}${Capitalize<N>}`, or
- * `${Parent}${Capitalize<N>}` where another path ends in its capitalized name.
- */
-type AttachedName<Stem extends string, Paths, Parent extends string, N extends string> =
-	true extends Repeats<Paths, Capitalize<N>>
-		? `${Parent}${Capitalize<N>}`
-		: `${Stem}${Capitalize<N>}`
-
-/**
- * The name of the relation of the attachment named N at the path Path under the relation named Parent: the name the
- * naming states for Path, or the name records derive (AttachedName).
- */
-type NameAt<
-	Nm extends AnyNaming,
-	Path extends string,
-	Parent extends string,
-	N extends string
-> = Path extends keyof Nm["names"]
-	? Nm["names"][Path] & string
-	: AttachedName<Nm["stem"], Nm["paths"], Parent, N>
+type PathName<Pn extends string, N extends string> = `${Pn}${Capitalize<N>}`
 
 /**
  * The first of B, `${B}2`, `${B}3`, … that Taken does not hold: Count's length is the suffix tried, its first try B
@@ -561,39 +435,26 @@ type ChildFields<PK, A> = [A] extends [unknown]
 	: never
 
 /**
- * The relation of the attachment A named N under the relation named PN, of key PK: its name, fields and key read first,
+ * The relation of the attachment A named N under the path named Pn, of key PK: its name, fields and key read first,
  * so the relation is one type for one child (ChildFields), whichever copy of the attachment tree it was read from.
  */
-type ChildRelation<
-	Nm extends AnyNaming,
-	Prefix extends string,
-	PN extends string,
-	PK,
-	N extends string,
-	A
-> = [NameAt<Nm, `${Prefix}${N}`, PN, N>, ChildFields<PK, A>] extends [
-	infer Name extends string,
-	infer F
-]
+type ChildRelation<Pn extends string, PK, N extends string, A> = [
+	PathName<Pn, N>,
+	ChildFields<PK, A>
+] extends [infer Name extends string, infer F]
 	? PairNames<ChildKey<PK, A>> extends infer K extends ReadonlyArray<keyof F & string>
 		? Relation<Name, F, K>
 		: never
 	: never
 
 /**
- * The relations of the attachments At under the relation named PN, of key PK, at any depth: each attachment's own
+ * The relations of the attachments At under the path named Pn, of key PK, at any depth: each attachment's own
  * (ChildRelation), and those under it, each level typed off the key of the level above alone.
  */
-type AttachedRelations<Nm extends AnyNaming, Prefix extends string, PN extends string, PK, At> = {
+type AttachedRelations<Pn extends string, PK, At> = {
 	[N in keyof At & string]:
-		| Boxed<ChildRelation<Nm, Prefix, PN, PK, N, At[N]>>
-		| AttachedRelations<
-				Nm,
-				`${Prefix}${N}.`,
-				NameAt<Nm, `${Prefix}${N}`, PN, N>,
-				ChildKey<PK, At[N]>,
-				ChildrenOf<At[N]>
-		  >
+		| Boxed<ChildRelation<Pn, PK, N, At[N]>>
+		| AttachedRelations<PathName<Pn, N>, ChildKey<PK, At[N]>, ChildrenOf<At[N]>>
 }[keyof At & string]
 
 /**
@@ -601,18 +462,10 @@ type AttachedRelations<Nm extends AnyNaming, Prefix extends string, PN extends s
  * from their parent: every child but an array's, whose members an insert nests under their owner's count
  * (types/changeset AdditionIn).
  */
-type ApartRelations<Nm extends AnyNaming, Prefix extends string, PN extends string, PK, At> = {
+type ApartRelations<Pn extends string, PK, At> = {
 	[N in keyof At & string]:
-		| (DeliveryOf<At[N]> extends "array"
-				? never
-				: Boxed<ChildRelation<Nm, Prefix, PN, PK, N, At[N]>>)
-		| ApartRelations<
-				Nm,
-				`${Prefix}${N}.`,
-				NameAt<Nm, `${Prefix}${N}`, PN, N>,
-				ChildKey<PK, At[N]>,
-				ChildrenOf<At[N]>
-		  >
+		| (DeliveryOf<At[N]> extends "array" ? never : Boxed<ChildRelation<Pn, PK, N, At[N]>>)
+		| ApartRelations<PathName<Pn, N>, ChildKey<PK, At[N]>, ChildrenOf<At[N]>>
 }[keyof At & string]
 
 /** The law of the child relation C of a delivery D under P named N: its family or mirror of P. */
@@ -628,15 +481,12 @@ type DeliveryLaw<
 		: never
 
 /** The laws of the attachments At under P, of key PK, at any depth: each child's over its parent. */
-type AttachedLaws<Nm extends AnyNaming, Prefix extends string, P extends RecordsParent, PK, At> = {
+type AttachedLaws<Pn extends string, P extends RecordsParent, PK, At> = {
 	[N in keyof At & string]:
-		| Boxed<
-				DeliveryLaw<DeliveryOf<At[N]>, P, N, ChildRelation<Nm, Prefix, P["name"], PK, N, At[N]>>
-		  >
+		| Boxed<DeliveryLaw<DeliveryOf<At[N]>, P, N, ChildRelation<Pn, PK, N, At[N]>>>
 		| AttachedLaws<
-				Nm,
-				`${Prefix}${N}.`,
-				ChildRelation<Nm, Prefix, P["name"], PK, N, At[N]>,
+				PathName<Pn, N>,
+				ChildRelation<Pn, PK, N, At[N]>,
 				ChildKey<PK, At[N]>,
 				ChildrenOf<At[N]>
 		  >

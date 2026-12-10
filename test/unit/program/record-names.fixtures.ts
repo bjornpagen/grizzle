@@ -1,9 +1,8 @@
 /**
  * What the properties of record-names.test.ts read: a schema whose relations a query attaches as arrays at one and two
- * levels below its root, the positions a records relation's name is derived at (the root's, an attachment's of a name
- * the tree holds once, a repeated name's under its parent, and a repeated name's under a parent whose name is stated),
- * each built so its derived name's conversion takes a given count of bytes, and a name of as many bytes stated at its
- * path; and a document read in the shape metis reads an item's documents in (an item's scan and each stimulus's,
+ * levels below its root, the positions a records relation's name is derived at (the root's, an attachment's, and an
+ * attachment's under another, its name repeated beside it), each built so its derived name's conversion takes a given
+ * count of bytes; and a document read in the shape metis reads an item's documents in (an item's scan and each stimulus's,
  * pantry's documentScanOf below each) under a stem den derives (a flow's, a step's and a read's names).
  */
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
@@ -15,29 +14,9 @@ import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/quer
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 
 /** The positions a records relation's name is derived at (see the header). */
-export const positions = ["root", "attachment", "repeated", "under a stated parent"] as const
+export const positions = ["root", "attachment", "nested"] as const
 
 export type Position = (typeof positions)[number]
-
-/**
- * How a cell names the relation it measures: as records derive it, or by a name its author states at the relation's
- * path, which the root has none of.
- */
-export type CellNaming = "derived" | "stated"
-
-/** The namings a cell at `position` takes: the root's derived alone, an attachment's either. */
-export const namingsAt = (position: Position): readonly [CellNaming, ...Array<CellNaming>] =>
-	position === "root" ? ["derived"] : ["derived", "stated"]
-
-/** The faults of records' options a caller can write, each refused where the options are read. */
-export const optionFaults = [
-	"a stray path",
-	"an overlong stated name",
-	"options that are no record",
-	"a sixth argument"
-] as const
-
-export type OptionFault = (typeof optionFaults)[number]
 
 /** A parent's variables, as an attachment's callback receives them. */
 type Vars = Readonly<Record<string, unknown>>
@@ -82,9 +61,6 @@ const keyedChild = (rel: unknown, scope: string, p: unknown): QueryValue =>
 /** The identifier's bytes of a name: its conversion's, the declared-name rule's (core/identity.ts conversionOf). */
 export const identifierBytes = (name: string): number => utf8Length(conversionOf(name))
 
-/** A name with its first character upper case, as records capitalize an attachment's name. */
-const capitalized = (name: string): string => Str.capitalize(name)
-
 /**
  * `base` followed by as many `y`s as make the identifier of its name, by `named`, take exactly `bytes`: each `y` past a
  * base that ends in a lower case letter adds one byte.
@@ -93,24 +69,17 @@ const fitted = (base: string, named: (word: string) => string, bytes: number): s
 	`${base}${Str.repeat(bytes - identifierBytes(named(base)))("y")}`
 
 /**
- * One cell of the box: the records' stem, the query, the stated names, the path of the relation the cell measures, and
- * its name as records derive it (the README's rule: `${stem}Row`; `${stem}${Name}` for a name the tree holds once;
- * `${parent}${Name}` for a repeated one), whose identifier takes the cell's bytes. A repeated name's other relation, under
- * `tw`, takes a byte less than it under `one` and fits wherever the measured one does, or is one byte past.
+ * One cell of the box: the records' stem, the query, the path of the relation the cell measures, and its name as
+ * records derive it (the README's rule: `${stem}Row` for the root, and the stem then each attachment name of its path
+ * capitalized for an attachment's), whose identifier takes the cell's bytes. A nested name's twin, under `tw`,
+ * takes a byte less than it under `one` and fits wherever the measured one does, or is one byte past.
  */
 interface NamedCell {
 	readonly stem: string
 	readonly query: QueryValue
-	readonly names: Readonly<Record<string, string>>
 	readonly path: ReadonlyArray<string>
 	readonly derived: string
 }
-
-/** The name a parent states in the cell whose parent's name is stated. */
-const statedParent = "Stated"
-
-/** A name stated for a relation whose conversion takes exactly `bytes`: `Sx` and as many `y`s as make it. */
-export const statedOfBytes = (bytes: number): string => fitted("Sx", (word) => word, bytes)
 
 /** The cell of a position and a count of bytes (NamedCell). */
 export const namedCell = (position: Position, bytes: number): NamedCell => {
@@ -121,22 +90,19 @@ export const namedCell = (position: Position, bytes: number): NamedCell => {
 	switch (position) {
 		case "root": {
 			const stem = fitted("S", (word) => `${word}Row`, bytes)
-			return { stem, query: root, names: {}, path: [], derived: `${stem}Row` }
+			return { stem, query: root, path: [], derived: `${stem}Row` }
 		}
 		case "attachment": {
-			const name = fitted("xy", (word) => `S${capitalized(word)}`, bytes)
+			const name = fitted("xy", (word) => `S${Str.capitalize(word)}`, bytes)
 			return {
 				stem: "S",
 				query: root.attach(name, (p: Vars) => keyedChild(A1, "a1", p["id"]), "array"),
-				names: {},
 				path: [name],
-				derived: `S${capitalized(name)}`
+				derived: `S${Str.capitalize(name)}`
 			}
 		}
-		case "repeated":
-		case "under a stated parent": {
-			const parent = position === "repeated" ? "SOne" : statedParent
-			const name = fitted("xy", (word) => `${parent}${capitalized(word)}`, bytes)
+		case "nested": {
+			const name = fitted("xy", (word) => `SOne${Str.capitalize(word)}`, bytes)
 			const below = (rel: unknown, scope: string) => (o: Vars) => keyedChild(rel, scope, o["p"])
 			const query = root
 				.attach(
@@ -149,13 +115,7 @@ export const namedCell = (position: Position, bytes: number): NamedCell => {
 					(p: Vars) => keyedChild(A2, "a2", p["id"]).attach(name, below(B2, "b2"), "array"),
 					"array"
 				)
-			return {
-				stem: "S",
-				query,
-				names: position === "repeated" ? {} : { one: statedParent },
-				path: ["one", name],
-				derived: `${parent}${capitalized(name)}`
-			}
+			return { stem: "S", query, path: ["one", name], derived: `SOne${Str.capitalize(name)}` }
 		}
 	}
 }
@@ -232,7 +192,7 @@ const scanOf = (p: unknown): QueryValue => {
 /**
  * An item's documents as metis reads them in one step: the item's document, its scan attached as `item`, and each
  * stimulus it cites attached as `stimuli`, each with its document's scan attached as `document`, so every name of the
- * scan repeats and each is qualified by its parent's.
+ * scan repeats, each relation named by its whole path.
  */
 export const documentsRead: QueryValue = queryOver(Names)
 	.rule((r: RuleValue) => {

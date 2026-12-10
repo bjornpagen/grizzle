@@ -18,7 +18,7 @@ export {
 } from "#compiler/public/schema.ts"
 export { workload } from "#compiler/public/workload.ts"
 export { int4 } from "#compiler/public/fields.ts"
-export type { Fact, RecordPaths } from "#compiler/public/schema.ts"
+export type { Fact } from "#compiler/public/schema.ts"
 export {
 	Blurb,
 	Book,

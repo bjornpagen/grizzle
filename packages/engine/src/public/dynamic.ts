@@ -19,7 +19,6 @@ import {
 import type { FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
 import type {
 	GeneratedRecords,
-	NoRecordNames,
 	RecordedQuery,
 	RecordOwner
 } from "#compiler/types/schema/records.ts"
@@ -48,9 +47,9 @@ import type {
  *   root's.
  * - `closed.relation(name, fields, key, rows)`: a closed relation, as the root's; its value holds its facts, one per
  *   distinct row written, in `rows`.
- * - `records(stem, query, owner, ownerKey, { names })`: a query's records, as the root's (program/records.ts, its one
- *   builder), their stem any string and the names they state a run-time record of attachment paths to relation names,
- *   typed GeneratedRecords: every relation one of any name and every law a statement.
+ * - `records(stem, query, owner, ownerKey)`: a query's records, as the root's (program/records.ts, its one
+ *   builder), their stem any string, typed GeneratedRecords: every relation one of any name and every law a
+ *   statement.
  * - `derivedName({ stem, path })`: relation and relation.generated under a derived naming, as the root's derivedName,
  *   each typed as the door's own.
  * - `derivedRoster(name, handles)`: closed.unordered under the derived roster naming, as the root's derivedRoster.
@@ -143,26 +142,23 @@ export const closed: {
 })
 
 /**
- * records(stem, query, owner, ownerKey, { names }): the records of `query` (program/records.ts) for a generated schema,
- * their stem known only at run time and `names` a record, read at run time, of relation names by attachment path
- * (recordPaths lists them), an empty one stating none. Built by records' one builder as the root's records are, which
- * admits every argument at run time: the stem, each stated path one of the query's attachments and each stated name a
- * declared name.
+ * records(stem, query, owner, ownerKey): the records of `query` (program/records.ts) for a generated schema, their stem
+ * known only at run time. Built by records' one builder as the root's records are, which admits every argument at run
+ * time: the stem, the owner and its key, each key field once.
  */
 export const records = (
 	stem: string,
 	query: RecordedQuery,
 	owner: RecordOwner,
 	ownerKey: NonEmptyReadonlyArray<string>,
-	options: { readonly names: Readonly<Record<string, string>> },
 	...extra: ReadonlyArray<never>
 ): GeneratedRecords =>
-	recordsBuilder<string, RecordedQuery, RecordOwner, NonEmptyReadonlyArray<string>, NoRecordNames>(
+	recordsBuilder<string, RecordedQuery, RecordOwner, NonEmptyReadonlyArray<string>>(
 		stem,
 		query,
 		owner,
 		ownerKey,
-		[options, ...extra]
+		extra
 	)
 
 /**
