@@ -30,6 +30,7 @@ import {
 	type GuardScope,
 	type SwapCaptures,
 	type Insert,
+	type Merge,
 	judgeLogColumns,
 	nameKey,
 	type ObjectName,
@@ -39,6 +40,7 @@ import {
 	tableConstraints
 } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
+import type { Assignments } from "#compiler/sql/generation.ts"
 import {
 	blockNames,
 	dmlNames,
@@ -663,9 +665,109 @@ const learnDomainAction = (
 	}
 }
 
+/** One end of a foreign key (LockForeignKey): its table, by its key, and the columns the key joins there, each under
+ * every name a rename gave it. */
+interface ForeignKeyEnd {
+	readonly table: string
+	readonly columns: Set<string>
+}
+
+/** A foreign key: the table that holds it and the one it references, each an end (ForeignKeyEnd). */
+interface LockForeignKey {
+	readonly holder: ForeignKeyEnd
+	readonly target: ForeignKeyEnd
+}
+
+/** The ends of `fk` at the table `key`: one, or both for a table's foreign key into itself. */
+const endsAt = (fk: LockForeignKey, key: string): ReadonlyArray<ForeignKeyEnd> =>
+	[fk.holder, fk.target].filter((end) => end.table === key)
+
+/**
+ * The columns a write sets (RowEffect `sets`): those it names, or every one where no statement names them (a merge's, a
+ * body's, a data step's fill).
+ */
+type SetColumns =
+	| { readonly kind: "named"; readonly columns: ReadonlySet<string> }
+	| { readonly kind: "every" }
+
+/**
+ * One thing a write does to its table's rows, which its foreign keys' triggers tell apart (ri_triggers.c): it adds rows,
+ * each checked against the table each foreign key of it references (RI_FKey_check_ins); removes rows, whose referencers
+ * each foreign key into the table queries (RI_FKey_noaction_del and the other actions); or sets columns, which a foreign
+ * key checks where they hold one of its columns at either end (RI_FKey_fk_upd_check_required,
+ * RI_FKey_pk_upd_check_required: an update whose key values stay equal fires neither).
+ */
+type RowEffect =
+	| { readonly kind: "adds" }
+	| { readonly kind: "removes" }
+	| { readonly kind: "sets"; readonly columns: SetColumns }
+
+const adds: RowEffect = { kind: "adds" }
+const removes: RowEffect = { kind: "removes" }
+
+/** Every column of a row set: a data step's fill, whose set-aside columns its step names apart from no other. */
+const everyColumnSet: RowEffect = { kind: "sets", columns: { kind: "every" } }
+
+/** What a write whose effects nothing states does (a body's, FunctionReach): every effect, on every column. */
+const anyWrite: ReadonlyArray<RowEffect> = [adds, removes, everyColumnSet]
+
+/** The columns an UPDATE or an ON CONFLICT DO UPDATE assigns, as the effect it has (RowEffect `sets`). */
+const setsOf = (set: Assignments): RowEffect => ({
+	kind: "sets",
+	columns: { kind: "named", columns: new Set(set.map((a) => a.column)) }
+})
+
+/** What an INSERT's ON CONFLICT does to rows past adding them: a DO UPDATE sets its columns; nothing else does. */
+const conflictUpdates = (c: Insert["onConflict"]): ReadonlyArray<RowEffect> =>
+	c?.action.kind === "doUpdate" ? [setsOf(c.action.set)] : []
+
+/** What a MERGE's WHEN clause's action does to its target's rows. */
+const mergeEffects = (action: Merge["whens"][number]["action"]): ReadonlyArray<RowEffect> => {
+	switch (action.kind) {
+		case "update":
+			return [setsOf(action.set)]
+		case "insert":
+		case "insertDefault":
+			return [adds]
+		case "delete":
+			return [removes]
+		case "doNothing":
+			return []
+	}
+}
+
+/**
+ * Whether `effect`, on a row of the table at `end` of a foreign key, the end `at` (the key's holder or its target),
+ * fires the key's trigger, which queries the table at its other end: an added row a holder's, a removed row a
+ * target's, and columns set at either end that hold one of the key's there, `defaults` among them, the columns of the
+ * table PostgreSQL may compute anew as it writes a row (a stored generation).
+ */
+const fires = (
+	effect: RowEffect,
+	at: keyof LockForeignKey,
+	end: ForeignKeyEnd,
+	defaults: ReadonlySet<string>
+): boolean => {
+	switch (effect.kind) {
+		case "adds":
+			return at === "holder"
+		case "removes":
+			return at === "target"
+		case "sets": {
+			const set = effect.columns
+			switch (set.kind) {
+				case "every":
+					return true
+				case "named":
+					return [...end.columns].some((c) => set.columns.has(c) || defaults.has(c))
+			}
+		}
+	}
+}
+
 /** What a migration's statements know of the installation, before and after: each table's indexes, what each relation
- * holds of TOAST, each view's, stored table's and function's names, each table's triggers' functions and the
- * tables its foreign keys join, each domain's base and the tables whose columns it types, each composite type's
+ * holds of TOAST, each view's, stored table's and function's names, each table's triggers' functions and its foreign
+ * keys, each domain's base and the tables whose columns it types, each composite type's
  * attributes, each table's constraints, policies and defaults, each publication's tables. Built once from every
  * statement the previous and the target installation hold (lockCatalog), and grown by the statements of the
  * transaction as they are counted (learn), what each removes taken once it is (settle). */
@@ -715,7 +817,11 @@ export interface LockCatalog {
 	/** Each table's rule captures that name a twin (sql/ast.ts TriggerTwin), each trigger's name, the function it runs
 	 * and its twin, which a capture swap trades (SwapCaptures). */
 	readonly twins: Map<string, Map<string, Twinned>>
-	readonly references: Map<string, Set<string>>
+	/**
+	 * Each table's foreign keys, each held under the table at either end of it (LockForeignKey): those it holds and those
+	 * that reference it, which a write of it reaches by what it does to its rows (RowEffect).
+	 */
+	readonly foreignKeys: Map<string, Set<LockForeignKey>>
 	/** Each domain's base and the most octets a value of it holds (LockDomain). */
 	readonly domains: Map<string, LockDomain>
 	/**
@@ -757,7 +863,7 @@ const emptyCatalog = (): LockCatalog => ({
 	constraintTriggers: new Map(),
 	guards: new Map(),
 	twins: new Map(),
-	references: new Map(),
+	foreignKeys: new Map(),
 	domains: new Map(),
 	subdomains: new Map(),
 	domainColumns: new Map(),
@@ -903,9 +1009,15 @@ const addConstraint = (catalogOf: LockCatalog, table: ObjectName, c: TableConstr
 			indexesOf(catalogOf, key).set(c.name, new Set(c.elements.map((e) => e.column)))
 			return
 		case "foreignKey": {
-			const to = relationKey(catalogOf, c.references)
-			member(catalogOf.references, key).add(to)
-			member(catalogOf.references, to).add(key)
+			const fk: LockForeignKey = {
+				holder: { table: key, columns: new Set(c.columns.map((k) => k.column)) },
+				target: {
+					table: relationKey(catalogOf, c.references),
+					columns: new Set(c.referencedColumns.map((k) => k.column))
+				}
+			}
+			member(catalogOf.foreignKeys, fk.holder.table).add(fk)
+			member(catalogOf.foreignKeys, fk.target.table).add(fk)
 			return
 		}
 		case "check":
@@ -1182,6 +1294,17 @@ const learn = (
 					indexes?.set(index, new Set([...columns, s.to]))
 				}
 			}
+			const defaults = catalogOf.defaults.get(named(s.table))
+			if (defaults?.has(s.from) === true) {
+				defaults.add(s.to)
+			}
+			for (const fk of catalogOf.foreignKeys.get(named(s.table)) ?? []) {
+				for (const end of endsAt(fk, named(s.table))) {
+					if (end.columns.has(s.from)) {
+						end.columns.add(s.to)
+					}
+				}
+			}
 			return []
 		}
 		case "revokeConnect":
@@ -1317,17 +1440,23 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 	copy(catalogOf.constraintTriggers, (v) => new Set(v))
 	copy(catalogOf.guards, (v) => new Map(v))
 	copy(catalogOf.twins, (v) => new Map(v))
-	copy(catalogOf.references, (v) => new Set(v))
 	copy(catalogOf.columnTypes, (v) => new Map(v))
 	copy(catalogOf.constraints, (v) => new Map(v))
 	copy(catalogOf.notNull, (v) => new Set(v))
 	copy(catalogOf.policies, (v) => new Set(v))
 	copy(catalogOf.defaults, (v) => new Set(v))
 	copy(catalogOf.toast, (v) => v)
-	for (const tables of [...catalogOf.domainColumns.values(), ...catalogOf.references.values()]) {
+	for (const tables of catalogOf.domainColumns.values()) {
 		if (tables.has(was)) {
 			tables.add(now)
 		}
+	}
+	const moved = (end: ForeignKeyEnd): ForeignKeyEnd =>
+		end.table === was ? { ...end, table: now } : end
+	for (const fk of catalogOf.foreignKeys.get(was) ?? []) {
+		const renamed: LockForeignKey = { holder: moved(fk.holder), target: moved(fk.target) }
+		member(catalogOf.foreignKeys, renamed.holder.table).add(renamed)
+		member(catalogOf.foreignKeys, renamed.target.table).add(renamed)
 	}
 }
 
@@ -1665,47 +1794,61 @@ class Locks {
 	}
 
 	/**
-	 * A table a statement updates, deletes from or merges into, or a body writes, whose reach tells no insert apart
-	 * (FunctionReach): it read, and what its write takes (#written).
+	 * A table a statement updates, deletes from or merges into, or a body writes, its rows as `effects` says (a body's
+	 * reach tells none apart, FunctionReach, so any write): it read, and what its write takes (#written).
 	 */
-	write(name: ObjectName): void {
+	write(name: ObjectName, effects: ReadonlyArray<RowEffect>): void {
 		this.read(name)
-		this.#written(name)
+		this.#written(name, effects)
 	}
 
 	/**
 	 * A table an INSERT writes: it, with every index of it where its ON CONFLICT names an arbiter, whose inference keeps
 	 * each locked (plancat.c infer_arbiter_indexes), and none where it names none, the executor's locks of them released
 	 * at the statement's end (execIndexing.c ExecCloseIndices); a view's own reads (#opened); and what its write takes
-	 * (#written).
+	 * (#written), its rows added and, under an ON CONFLICT DO UPDATE, its `updated` columns set.
 	 */
-	inserted(name: ObjectName, arbiter: boolean): void {
+	inserted(name: ObjectName, arbiter: boolean, updated: ReadonlyArray<RowEffect>): void {
 		this.add([relation(name)])
 		if (arbiter) {
 			this.indexes(name)
 		}
 		this.#opened(name)
-		this.#written(name)
+		this.#written(name, [adds, ...updated])
 	}
 
 	/**
 	 * What a write of table `name` takes past the table: its TOAST relations where it may hold them (#toastHeld) and a
 	 * row of it may pass TOAST_TUPLE_THRESHOLD (#toastWritten), which a row stored with a value out of line, or a row
 	 * deleted or replaced that held one, keeps locked RowExclusive to the transaction's end (toast_internals.c
-	 * toast_save_datum and toast_delete_datum close both NoLock); every trigger on it run; and every table a foreign key
-	 * joins it to read.
+	 * toast_save_datum and toast_delete_datum close both NoLock); every trigger on it run; and the table at the other end
+	 * of each foreign key one of its `effects` fires (fires) read, whose trigger queries it: no other, so the runner's
+	 * update of its ledger's folder, which sets no folder's name, reads none of the ledger's files.
 	 */
-	#written(name: ObjectName): void {
+	#written(name: ObjectName, effects: ReadonlyArray<RowEffect>): void {
 		const key = named(name)
 		this.add(this.#toastWritten(key))
 		for (const fn of this.#catalog.triggers.get(key) ?? []) {
 			this.#ranBody(fn)
 		}
-		for (const other of this.#catalog.references.get(key) ?? []) {
-			const otherName = this.#catalog.names.get(other)
-			if (otherName !== undefined) {
-				this.read(otherName)
+		const defaults = this.#catalog.defaults.get(key) ?? new Set<string>()
+		for (const fk of this.#catalog.foreignKeys.get(key) ?? []) {
+			for (const [at, end, other] of [
+				["holder", fk.holder, fk.target],
+				["target", fk.target, fk.holder]
+			] as const) {
+				if (end.table === key && effects.some((e) => fires(e, at, end, defaults))) {
+					this.#readKey(other.table)
+				}
 			}
+		}
+	}
+
+	/** The relation of key `key` read (read), where the catalog knows its name. */
+	#readKey(key: string): void {
+		const name = this.#catalog.names.get(key)
+		if (name !== undefined) {
+			this.read(name)
 		}
 	}
 
@@ -1738,7 +1881,7 @@ class Locks {
 			this.read(read)
 		}
 		for (const w of r.writes) {
-			this.write(w)
+			this.write(w, anyWrite)
 		}
 		for (const f of r.functions) {
 			this.run(f)
@@ -2053,22 +2196,29 @@ class Locks {
 	 * RI_Initial_Check, then plancat.c get_relation_info), which its transaction keeps.
 	 */
 	joinedRead(table: ObjectName): void {
-		for (const other of this.#catalog.references.get(named(table)) ?? []) {
-			const otherName = this.#catalog.names.get(other)
-			if (otherName !== undefined) {
-				this.read(otherName)
-			}
+		for (const other of this.#joinedTo(table)) {
+			this.#readKey(other)
 		}
 	}
 
 	/** The tables a foreign key joins `table` to, either way, each locked. */
 	joined(table: ObjectName): void {
-		for (const other of this.#catalog.references.get(named(table)) ?? []) {
-			const otherName = this.#catalog.names.get(other)
-			if (otherName !== undefined) {
-				this.add([relation(otherName)])
+		for (const other of this.#joinedTo(table)) {
+			const name = this.#catalog.names.get(other)
+			if (name !== undefined) {
+				this.add([relation(name)])
 			}
 		}
+	}
+
+	/** The keys of the tables a foreign key joins `table` to, either way, each once. */
+	#joinedTo(table: ObjectName): ReadonlySet<string> {
+		const key = named(table)
+		return new Set(
+			[...(this.#catalog.foreignKeys.get(key) ?? [])].flatMap((fk) =>
+				[fk.holder, fk.target].flatMap((end) => (end.table === key ? [] : [end.table]))
+			)
+		)
 	}
 
 	/**
@@ -2711,20 +2861,26 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			return
 		case "insert":
 			locks.names(insertedNames(s), "run")
-			locks.inserted(s.table, s.onConflict !== undefined)
+			locks.inserted(s.table, s.onConflict !== undefined, conflictUpdates(s.onConflict))
 			return
 		case "update":
-		case "delete":
-		case "merge": {
 			locks.names(dmlNames(s), "run")
-			if (typeof s.table !== "string") {
-				locks.write(s.table)
-			}
+			locks.write(s.table, [setsOf(s.set)])
 			return
-		}
+		case "delete":
+			locks.names(dmlNames(s), "run")
+			locks.write(s.table, [removes])
+			return
+		case "merge":
+			locks.names(dmlNames(s), "run")
+			locks.write(
+				s.table,
+				s.whens.flatMap((w) => mergeEffects(w.action))
+			)
+			return
 		case "fillStored":
 			locks.names(queryNames(s.query), "run")
-			locks.inserted(s.table, false)
+			locks.inserted(s.table, false, [])
 			return
 		case "begin":
 		case "commit":
@@ -2869,7 +3025,7 @@ const transactionLocks = (
 				locks.settle(step.statement)
 				break
 			case "fill":
-				locks.write(step.table)
+				locks.write(step.table, [everyColumnSet])
 				break
 			case "check":
 				locks.names(queryNames(step.query), "run")
