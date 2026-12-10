@@ -326,24 +326,37 @@ export interface Restriction {
 }
 
 /**
- * Whether every row of `node`, a node of a checked DAG, holds at `column` a key of unit `unit` the world's claims bind:
- * the column is, through every node that keeps or renames its input's rows, a variable of a region some occurrence
- * binds at such a column, every arm of a union's, down to a Base over a relation the world restricts by `unit`'s owner
- * read at a field that holds the unit's key (`world` restricted), each of whose rows the world holds at the owner's keys
- * alone. A write whose every fact so stems from the world's rows states none outside it (write/frontend/compile.ts), so
- * its claims precheck is proven, and emitted nowhere.
+ * Whether every row of `node`, a node of a checked DAG, holds at `column` a key of unit `unit` the world's claims bind,
+ * as `rows` reads it: one-sided, each node proving it of its rows by its own shape. A Base over a relation the world
+ * reads at the owner's keys of `unit` at a field holding the unit's key (`worldRestrictions`: its own restriction and
+ * its table's beyond it), or over a derived relation whose table does not serve the read, through its definition, read
+ * in its place (`tableServes`); a region's variable some occurrence binds at such a column; a projection's kept column;
+ * a group's or an ordered-set aggregate's key, each group's rows the input's at it, a fold over groups only, since a
+ * total fold's row stands at its correlated keys whether or not its input holds a row; a window's input column, its
+ * rows the input's; an intersection's column where either side's is, its rows both sides'; a union's where every arm's
+ * is; the left's of a semi-join, an anti-join, a mark join (its mark aside) and a difference, the parent's of an
+ * attachment (its attached field aside), a producer's carried column; and the input's of a filter, a step, a take, an
+ * ordered result and a nearest-neighbour selection, each keeping rows of its input. A leaf no stored row reaches (a
+ * call, a closed relation, a context, an input set) and a recursion or a delta prove nothing. A write whose every fact so stems from
+ * the world's rows states none outside it (write/frontend/compile.ts), so its claims precheck is proven, and emitted
+ * nowhere.
  */
 export const claimedColumn = (
-	world: WorldRows,
+	rows: DerivedRows,
 	unit: string,
 	node: RelNode,
-	column: string
+	column: FieldName
 ): boolean => {
 	switch (node.kind) {
-		case "Base": {
-			const restriction = world.restricted.get(node.relation)
-			return restriction?.owner.unit === unit && restriction.on.some((p) => p.left.name === column)
-		}
+		case "Base":
+			return (
+				worldRestrictions(rows.world, node.relation).some(
+					(r) => r.owner.unit === unit && r.on.some((p) => p.left.name === column)
+				) ||
+				(node.relationKind === "derived" &&
+					!tableServes(rows, node.relation) &&
+					claimedColumn(rows, unit, rows.definition(node.relation).dag.root, column))
+			)
 		case "MatchRegion": {
 			const classOf = regionVarClasses(node)
 			const v = node.vars.find((x) => x.name === column)
@@ -351,7 +364,7 @@ export const claimedColumn = (
 				v !== undefined &&
 				node.occurrences.some((o) =>
 					o.bindings.some(
-						(b) => classOf(b.var) === classOf(v) && claimedColumn(world, unit, o.source, b.column)
+						(b) => classOf(b.var) === classOf(v) && claimedColumn(rows, unit, o.source, b.column)
 					)
 				)
 			)
@@ -361,37 +374,51 @@ export const claimedColumn = (
 			return (
 				e?.kind === "column" &&
 				e.column.node === node.input.id &&
-				claimedColumn(world, unit, node.input, e.column.name)
+				claimedColumn(rows, unit, node.input, e.column.name)
 			)
 		}
+		case "Group":
+			return (
+				node.over.kind === "groups" &&
+				node.keys.includes(column) &&
+				claimedColumn(rows, unit, node.input, column)
+			)
+		case "OrderedSetAggregate":
+			return node.keys.includes(column) && claimedColumn(rows, unit, node.input, column)
+		case "Window":
+			return column !== node.out && claimedColumn(rows, unit, node.input, column)
+		case "Intersect":
+			return (
+				claimedColumn(rows, unit, node.left, column) ||
+				claimedColumn(rows, unit, node.right, column)
+			)
 		case "Union":
-			return unionArms(node.groups).every((arm) => claimedColumn(world, unit, arm, column))
+			return unionArms(node.groups).every((arm) => claimedColumn(rows, unit, arm, column))
 		case "Filter":
 		case "Step":
 		case "Take":
 		case "OrderedResult":
-			return claimedColumn(world, unit, node.input, column)
+			return claimedColumn(rows, unit, node.input, column)
 		case "SemiJoin":
 		case "AntiJoin":
 		case "Difference":
-			return claimedColumn(world, unit, node.left, column)
+			return claimedColumn(rows, unit, node.left, column)
 		case "MarkJoin":
-			return column !== node.mark && claimedColumn(world, unit, node.left, column)
-		case "ApproximateNearest":
+			return column !== node.mark && claimedColumn(rows, unit, node.left, column)
 		case "Attach":
+			return column !== node.name && claimedColumn(rows, unit, node.parent, column)
+		case "ApproximateNearest":
+			return claimedColumn(rows, unit, node.source, column)
+		case "Produce":
+			return node.carried.includes(column) && claimedColumn(rows, unit, node.input, column)
 		case "Call":
 		case "Closed":
 		case "Context":
 		case "Delta":
 		case "Forbid":
-		case "Group":
 		case "InputSet":
-		case "Intersect":
-		case "OrderedSetAggregate":
-		case "Produce":
 		case "Recursive":
 		case "SelfRef":
-		case "Window":
 			return false
 	}
 }

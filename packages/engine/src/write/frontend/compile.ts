@@ -35,7 +35,7 @@ import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { rooted } from "#compiler/ir/dag.ts"
-import { claimedColumn, type DerivedRows, servedDag } from "#compiler/ir/derived.ts"
+import { claimedColumn, type DerivedRows, noneWritten, servedDag } from "#compiler/ir/derived.ts"
 import {
 	bindRelationParams,
 	boundRowsLoc,
@@ -1782,18 +1782,20 @@ const compile = (
 		const relation = writtenOf(name, loc)
 		return { relation, entry: wholeVia, claims, carried: carriedOf(relation) }
 	}
-	/** What the role's world holds of each relation: its claims bind the units it restricts (schema/scope.ts). */
-	const claimedWorld = checked.worldRows()
+	/** How a described source's rows are read, as a statement that writes nothing reads them (analysis/schema.ts
+	 * CheckedSchema rows): what the role's world holds of each relation, its claims binding the units it restricts
+	 * (schema/scope.ts), each derived relation whose table does not serve the read through its definition. */
+	const claimedReading = checked.rows(noneWritten)
 	/**
 	 * Whether every fact a described source states lies in the units the role's claims bind, whole or through a query
 	 * entry's fill alike: at each field of its relation the claims membership reads, the unit's key, a key the world's
 	 * rows hold (ir/derived.ts claimedColumn), so its precheck would refuse nothing and is emitted nowhere.
 	 */
 	const claimedRows = (root: RelNode, membership: ClaimsMembership): boolean => {
-		const restriction = claimedWorld.restricted.get(membership.target.name)
+		const restriction = claimedReading.world.restricted.get(membership.target.name)
 		return (
 			restriction?.on.every((p) =>
-				claimedColumn(claimedWorld, restriction.owner.unit, root, p.left.name)
+				claimedColumn(claimedReading, restriction.owner.unit, root, p.left.name)
 			) === true
 		)
 	}
