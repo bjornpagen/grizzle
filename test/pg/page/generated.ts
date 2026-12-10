@@ -95,7 +95,7 @@ import { strictReader } from "#test/support/kernel/strict.ts"
 import { correlatedChildUnderNestedAttachment } from "#test/support/key-sets.ts"
 import { mergeComparator } from "#test/support/merge.ts"
 import { messageOf } from "#test/support/message.ts"
-import { canonicalCell } from "#test/support/oracle/compare.ts"
+import { canonicalCell, keyCell } from "#test/support/oracle/compare.ts"
 import {
 	defaultGenConfig,
 	type GenConfig,
@@ -757,9 +757,20 @@ const valueRow = (heading: Heading, codes: Codebook): ((row: Row) => Row) => {
 }
 
 /**
- * Rows of an attachment statement on `heading`, each leading with a parent key `width` columns wide, as values
- * (`valueRow`): each parent key's rows, each row's text, in string order. Each row is read as a value and set by its key
- * as it is read, so the rows are held once, as their texts.
+ * A row of an attachment statement on `heading`, leading with its parent key `width` columns wide, as the shell stitches
+ * it: each parent key cell its key text (keyCell), its class under PostgreSQL's equality, a float's -0 and 0 one; each
+ * other cell its value (canonicalCell).
+ */
+const attachmentRow = (heading: Heading, width: number, codes: Codebook): ((row: Row) => Row) => {
+	const cells = Arr.map(heading, (c, i) => (i < width ? keyCell : canonicalCell)(c.type, codes))
+	return (row) =>
+		Arr.map(cells, (cell, i) => cell(defined(row[i], `column ${i} of an attachment row`)))
+}
+
+/**
+ * Rows of an attachment statement on `heading`, each leading with a parent key `width` columns wide, as the shell
+ * stitches them (`attachmentRow`): each parent key's rows, each row's text, in string order. Each row is read and set by
+ * its key as it is read, so the rows are held once, as their texts.
  */
 const childrenByKey = (
 	heading: Heading,
@@ -767,7 +778,7 @@ const childrenByKey = (
 	width: number,
 	codes: Codebook
 ): ReadonlyMap<string, ReadonlyArray<string>> => {
-	const value = valueRow(heading, codes)
+	const value = attachmentRow(heading, width, codes)
 	const positions = leading(width)
 	const out = new Map<string, Array<string>>()
 	for (const raw of rows) {
@@ -917,9 +928,9 @@ interface Windowed {
 /**
  * One attachment statement of one window: the parent keys its parent delivered in this window (the window's delivered
  * rows of a rows statement, or every row of a parent attachment), and the rows it read, each leading with its parent
- * key, all as values (valueRows): an attachment statement keeps each (parent key, child) once, so where two parents'
- * keys are one value spelled two ways (-0 and 0), D's statement and the window's may keep different spellings of that
- * row.
+ * key, as the shell stitches them (`attachmentRow`, `keyValue`): an attachment statement keeps each (parent key, child)
+ * once, so where two parents' keys are two values of one key class (a float's -0 and 0), D's statement and the window's
+ * may keep different ones, and both read as the class.
  */
 interface Attached {
 	readonly width: number
@@ -933,11 +944,11 @@ interface Attached {
 	readonly tail: string | undefined
 }
 
-/** The parent key text of an attachment row, or of a parent row, at the key's positions, of rows read as values. */
+/** The parent key text of an attachment row at the key's positions, of rows read as the shell stitches them. */
 const keyText = (row: Row, positions: ReadonlyArray<number>): string =>
 	Formatter.format(Arr.map(positions, (p) => row[p]))
 
-/** The parent key of a parent row as a value: each cell at the key's positions its column type's canonical text. */
+/** The parent key of a parent row as the shell stitches it: each cell at the key's positions its key text (keyCell). */
 const keyValue = (
 	row: Row,
 	positions: ReadonlyArray<number>,
@@ -946,7 +957,7 @@ const keyValue = (
 ): string =>
 	Formatter.format(
 		Arr.map(positions, (p, i) =>
-			canonicalCell(
+			keyCell(
 				defined(key[i], "a parent key column").type,
 				codes
 			)(defined(row[p], "a parent key cell"))
@@ -1081,6 +1092,11 @@ const windowReader = (
 								Arr.filter(rows, (row) => recordOf(row) === parentRecord),
 								(row) => outputRow(row.cells)
 							)
+				const childRow = attachmentRow(
+					statementOutput(record.part.role, record.part.heading, record.part.fused).heading,
+					parentKey.length,
+					codes
+				)
 				const edgeKey = (row: DeliveredRow | undefined): string | undefined =>
 					row !== undefined && recordOf(row) === parentRecord
 						? keyValue(outputRow(row.cells), positions, parentKey, codes)
@@ -1088,11 +1104,7 @@ const windowReader = (
 				attached.push({
 					width: parentKey.length,
 					parents: Arr.map(parentRows, (row) => keyValue(row, positions, parentKey, codes)),
-					rows: valueRows(
-						statementOutput(record.part.role, record.part.heading, record.part.fused).heading,
-						Arr.map(runOf(record, sent), outputRow),
-						codes
-					),
+					rows: Arr.map(runOf(record, sent), (row) => childRow(outputRow(row))),
 					head: edgeKey(rows[0]),
 					tail: edgeKey(rows.at(-1))
 				})
@@ -1111,8 +1123,8 @@ const windowReader = (
  * delivered in that window, never to a row past it or of another window, and each delivered parent's children are
  * exactly D's children of that parent key, with no duplicate and no omission. The attachment statement keeps each
  * (parent key, child) once (shapes/attach pipelinedAttachment), so a parent key's children are the same set of values
- * in a window as in D's attachment statement, keys and rows compared as values, as the reader matches a parent to its
- * children (codec/scalar.ts cellText).
+ * in a window as in D's attachment statement, keys compared by their key class and rows as values, as the shell matches
+ * a parent to its children (codec/read.ts cellText, keyText).
  */
 const checkAttachments = (label: string, w: Windowed, full: Full): void => {
 	for (const [a, attached] of w.attached.entries()) {

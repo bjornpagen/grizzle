@@ -116,9 +116,19 @@ export const canonicalCell = (type: ScalarType, codes: Codebook): ((cell: string
 }
 
 /**
- * The text a statement's column `i` is compared by: a parent key column's key text (values/identity.ts keyText of its
- * canonical text), its class under PostgreSQL's equality, a float's -0 and 0 one, as the shell stitches by it
- * (StatementRows.parentKeyWidth); any other column's canonical text (canonicalCell), its value.
+ * The key text of a parent key cell of `type`: its canonical text's (canonicalCell) key text (values/identity.ts
+ * keyText), its class under PostgreSQL's equality, a float's -0 and 0 one, the identity the shell stitches an
+ * attachment's children to their parents by (codec/read.ts cellText, keyText).
+ */
+export const keyCell = (type: ScalarType, codes: Codebook): ((cell: string) => string) => {
+	const canonical = canonicalCell(type, codes)
+	const spec = carrierSpecOf(type, codes)
+	return (cell) => keyText(spec, canonical(cell))
+}
+
+/**
+ * The text a statement's column `i` is compared by: a parent key column's key text (keyCell), as the shell stitches by
+ * it (StatementRows.parentKeyWidth); any other column's canonical text (canonicalCell), its value.
  */
 const comparedCell = <C extends RunCell>(
 	s: StatementRows<C>,
@@ -128,12 +138,10 @@ const comparedCell = <C extends RunCell>(
 	if (type === undefined) {
 		throw new Error(`${s.label}: no type for column ${i}`)
 	}
-	const canonical = canonicalCell(type, s.codes)
 	if (i >= s.parentKeyWidth) {
-		return canonical
+		return canonicalCell(type, s.codes)
 	}
-	const spec = carrierSpecOf(type, s.codes)
-	return (cell) => keyText(spec, canonical(cell))
+	return keyCell(type, s.codes)
 }
 
 /**

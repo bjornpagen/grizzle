@@ -98,6 +98,14 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				reason:
 					"page/generated-optimized, rotating seed 0xa9936268 case 364: a 5-way cross product of one relation's facts loaded twice, 7,776 rows walked 4 and 7 rows at a time and paged by position under forced parallel plans, held its answer and its window count each under the old request bound of 10,000 while its statements would read 39 million rows, so it spent its 60 s of CPU; a case is bounded by the rows its statements read (generated.ts caseReads) and is skipped",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/page/generated-optimized.test.ts#thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptimizedArtifact:-:0.3.0.1.7.0.4.1.0.0.0.0.0.0.0.3.0.0.0.j.0.0.0.1.0.3.2.0.0.e.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.8.8.1.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.1.5.2.3.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.1.1.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"page/generated-optimized, seed 0x375167da case 494: an attachment on a real's key over a relation holding its -0 and its 0, one key class under PostgreSQL's equality, whose D kept the parent key -0 where the window delivered the parent 0; the oracle read parent keys as values, so the window's children of 0 were none in D (generated.ts keyValue, attachmentRow)",
+				since: "2026-12-10"
 			}
 		],
 		[
