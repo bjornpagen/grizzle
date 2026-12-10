@@ -976,18 +976,37 @@ interface Subject {
 }
 
 /**
- * `pointer` is the parameter or media alternative; `field` is a body flag's RFC 6901 pointer
- * relative to the body root. A positional owns its metavar: `--describe` keys positionals and flags
- * in one object, so a metavar equal to a flag name collides (design 4.4, FU:CF).
+ * What a body owner writes: a body field at its RFC 6901 pointer relative to the body root (`field`), its collision
+ * resolvable by a rename (`renamable`) or split by a reason no field rename resolves (`split`, the refusal then hints
+ * only a skip); or a part, which names no field (`part`).
  */
-interface Owner {
-	readonly field?: string
-	readonly hint: string
-	/** Why no field rename can resolve this owner's collision; the refusal then hints only a skip. */
-	readonly split?: string
-	readonly kind: "body" | "parameter" | "positional"
-	readonly pointer: string
-}
+type OwnedField =
+	| { readonly kind: "field"; readonly pointer: string; readonly split: Split }
+	| { readonly kind: "part" }
+
+type Split = { readonly kind: "renamable" } | { readonly kind: "split"; readonly reason: string }
+
+/**
+ * `pointer` is the parameter or media alternative; a body owner also names what it writes. A positional owns its
+ * metavar: `--describe` keys positionals and flags in one object, so a metavar equal to a flag name collides
+ * (design 4.4, FU:CF).
+ */
+type Owner =
+	| { readonly hint: string; readonly kind: "parameter" | "positional"; readonly pointer: string }
+	| {
+			readonly field: OwnedField
+			readonly hint: string
+			readonly kind: "body"
+			readonly pointer: string
+	  }
+
+/** The owner of a body field at `field` a rename can separate. */
+const fieldOwner = (hint: string, pointer: string, field: string): Owner => ({
+	field: { kind: "field", pointer: field, split: { kind: "renamable" } },
+	hint,
+	kind: "body",
+	pointer
+})
 
 type Owners = Map<string, Owner[]>
 
@@ -1237,7 +1256,7 @@ const draftContentTypes = (
 			const known = drafted.get(name)
 			if (known === undefined) {
 				const hint = fieldHint(site, flag.pointer)
-				addOwner(owners, name, { field: flag.pointer, hint, kind: "body", pointer })
+				addOwner(owners, name, fieldOwner(hint, pointer, flag.pointer))
 				drafted.set(name, {
 					choices,
 					media: [alternative.mediaType],
@@ -1249,7 +1268,7 @@ const draftContentTypes = (
 				known.media.push(alternative.mediaType)
 			} else {
 				const hint = fieldHint(site, flag.pointer)
-				addOwner(owners, name, { field: flag.pointer, hint, kind: "body", pointer })
+				addOwner(owners, name, fieldOwner(hint, pointer, flag.pointer))
 			}
 		}
 	}
@@ -1338,7 +1357,7 @@ const draftPartHeaders = (
 
 				const name = `${flag.name}-${folded.success.name}`
 				const { pointer } = alternative.origin
-				const owner: Owner = { field: flag.pointer, hint, kind: "body", pointer }
+				const owner = fieldOwner(hint, pointer, flag.pointer)
 				const input = parameterInput(context.defs, context.line, { ...header, location: "header" })
 				const known = drafted.get(name)
 				if (
@@ -1464,10 +1483,19 @@ const draftBody = (
 				} else if (known.flag.pointer === flag.pointer) {
 					const split = splitReason(flag.pointer, known, flag, alternative.mediaType)
 					const hint = skipHint(site)
-					addOwner(owners, flag.name, { field: flag.pointer, hint, kind: "body", pointer, split })
+					addOwner(owners, flag.name, {
+						field: {
+							kind: "field",
+							pointer: flag.pointer,
+							split: { kind: "split", reason: split }
+						},
+						hint,
+						kind: "body",
+						pointer
+					})
 				} else {
 					const hint = fieldHint(site, flag.pointer)
-					addOwner(owners, flag.name, { field: flag.pointer, hint, kind: "body", pointer })
+					addOwner(owners, flag.name, fieldOwner(hint, pointer, flag.pointer))
 				}
 			}
 		}
@@ -1486,16 +1514,16 @@ const draftBody = (
 		const fieldFlags = Arr.map([...merged.values()], ({ flag, pointer, readings }): DraftFlag => {
 			const boolean = flag.kind === "boolean" && !flag.repeated
 			if (flag.kind === "part") {
-				addOwner(owners, flag.name, { hint: skipHint(site), kind: "body", pointer })
+				addOwner(owners, flag.name, {
+					field: { kind: "part" },
+					hint: skipHint(site),
+					kind: "body",
+					pointer
+				})
 			}
 
 			if (!isWholeBody(flag.kind)) {
-				const owner: Owner = {
-					field: flag.pointer,
-					hint: fieldHint(site, flag.pointer),
-					kind: "body",
-					pointer
-				}
+				const owner = fieldOwner(fieldHint(site, flag.pointer), pointer, flag.pointer)
 				addOwner(owners, flag.name, owner)
 				if (boolean) {
 					addOwner(owners, `no-${flag.name}`, owner)
@@ -1518,6 +1546,12 @@ const draftBody = (
 
 		return { constants, flags: [...fieldFlags, ...options, ...headers] }
 	})
+
+/** The body field an owner writes, none for a parameter, a positional or a part. */
+const ownedFieldOf = (owner: Owner): Option.Option<string> =>
+	owner.kind === "body" && owner.field.kind === "field"
+		? Option.some(owner.field.pointer)
+		: Option.none()
 
 const ownerRank: Readonly<Record<Owner["kind"], number>> = { body: 2, parameter: 1, positional: 0 }
 
@@ -1550,14 +1584,12 @@ const checkFlags = (subject: Subject, context: DraftContext, owners: Owners): vo
 			),
 			(pointer) => siteOf(operation, pointer)
 		)
-		const fields = [
-			...new Set(Arr.flatMap(list, (owner) => (owner.field === undefined ? [] : [owner.field])))
-		]
+		const fields = [...new Set(Arr.flatMap(list, (owner) => Option.toArray(ownedFieldOf(owner))))]
 		const named = fields.length === 0 ? "" : ` Body fields: ${Arr.join(fields, ", ")}.`
 		const split = Arr.findFirst(list, (owner) =>
-			owner.split === undefined
-				? Option.none()
-				: Option.some({ hint: owner.hint, reason: owner.split })
+			owner.kind === "body" && owner.field.kind === "field" && owner.field.split.kind === "split"
+				? Option.some({ hint: owner.hint, reason: owner.field.split.reason })
+				: Option.none()
 		)
 		context.collector.report(
 			operation,
