@@ -151,8 +151,8 @@ export const bodyFlags = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: 'type === "string" && (schema.format === "binary" || hasIdentityEncoding(schema))',
-			replacement: 'type === "string"',
+			original: 'declares(type, "string") && bytesStated',
+			replacement: 'declares(type, "string")',
 			why: "Every string part of a multipart body is a file part; the property fails (CATCH's evidence, mutant cf831b2dd6)."
 		},
 		{
@@ -164,9 +164,11 @@ export const bodyFlags = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: 'if (contentEncoding === "base64" || contentEncoding === "base64url") {',
-			replacement: 'if (contentEncoding === "base64" || contentEncoding !== "base64url") {',
-			why: "A base64url property stays text and every other contentEncoding makes a base64 file flag; the property fails (CATCH's evidence, mutant 0100a92670)."
+			original:
+				'if (contentEncoding === "base64" || contentEncoding === "base64url") {\n\t\treturn Option.some(contentEncoding)',
+			replacement:
+				'if (Predicate.isString(contentEncoding) && contentEncoding !== "base64url") {\n\t\treturn Option.some("base64")',
+			why: "A base64url property stays text and every other contentEncoding makes a base64 file flag; the property fails (CATCH's evidence, mutant 0100a92670, restated so it types now that the keyword is read as Json)."
 		}
 	]
 })

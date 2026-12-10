@@ -120,20 +120,54 @@ class UnresolvedBodyRef extends Data.TaggedError("UnresolvedBodyRef")<{ readonly
  */
 const maxDepth = 2
 
-interface SchemaNode extends JsonObject {
-	readonly $ref?: string
-	readonly additionalProperties?: Json
-	readonly allOf?: readonly Json[]
-	readonly anyOf?: Json
-	readonly contentEncoding?: Json
-	readonly contentMediaType?: Json
-	readonly format?: Json
-	readonly items?: Json
-	readonly oneOf?: Json
-	readonly properties?: JsonObject
-	readonly required?: Json
-	readonly type?: string | readonly string[]
-}
+/**
+ * The keyword `key` of a schema node, where the node states it. A node `decodeNode` answers has its `$ref`, `allOf`,
+ * `properties` and `type`, where stated, in the shapes this module reads.
+ */
+const keyword = (node: JsonObject, key: string): Option.Option<Json> => Record.get(node, key)
+
+/** A node's `$ref`, where it states one. */
+const refOf = (node: JsonObject): Option.Option<string> =>
+	Option.filter(keyword(node, "$ref"), Predicate.isString)
+
+/** A node's `allOf` members, where it states them. */
+const allOfOf = (node: JsonObject): Option.Option<readonly Json[]> =>
+	Option.filter(keyword(node, "allOf"), isArray)
+
+/** A node's `properties`, none where it states no object of them. */
+const propertiesOf = (node: JsonObject): JsonObject =>
+	keyword(node, "properties").pipe(
+		Option.filter(isObject),
+		Option.getOrElse(() => ({}))
+	)
+
+/** Whether a node's keyword `key` is the text `value`. */
+const keywordIs = (node: JsonObject, key: string, value: string): boolean =>
+	Option.contains(keyword(node, key), value)
+
+/**
+ * The types a node admits, as its `type` keyword states them: one type it names (`named`, `object` for a node with
+ * `properties` and no `type`), a list of types (`listed`), or every type, where it states none (`any`).
+ */
+type NodeType =
+	| { readonly kind: "any" }
+	| { readonly kind: "listed"; readonly types: readonly string[] }
+	| { readonly kind: "named"; readonly type: string }
+
+const nodeTypeOf = (node: JsonObject): NodeType =>
+	keyword(node, "type").pipe(
+		Option.filter(isTypeKeyword),
+		Option.match({
+			onNone: (): NodeType =>
+				Record.has(node, "properties") ? { kind: "named", type: "object" } : { kind: "any" },
+			onSome: (type): NodeType =>
+				Predicate.isString(type) ? { kind: "named", type } : { kind: "listed", types: type }
+		})
+	)
+
+/** Whether a node names the one type `name`. */
+const declares = (type: NodeType, name: string): boolean =>
+	type.kind === "named" && type.type === name
 
 const isTypeKeyword = (value: Json): value is string | readonly string[] =>
 	Predicate.isString(value) || (Arr.isArray(value) && Arr.every(value, Predicate.isString))
@@ -143,7 +177,7 @@ const isTypeKeyword = (value: Json): value is string | readonly string[] =>
  * one visit costs the keyword count, not the subtree size. A keyword of the wrong shape makes
  * the node opaque.
  */
-const decodeNode = (json: Json): Option.Option<SchemaNode> => {
+const decodeNode = (json: Json): Option.Option<JsonObject> => {
 	if (!isObject(json)) {
 		return Option.none()
 	}
@@ -278,7 +312,7 @@ export const isPasswordSchema = (defs: JsonObject, line: SpecLine, key: string):
 const scalarTypes = ["boolean", "integer", "number", "string"] as const
 
 /** A JSON Schema type a parameter value is given as one text of. */
-export type ScalarType = (typeof scalarTypes)[number]
+type ScalarType = (typeof scalarTypes)[number]
 
 /**
  * The one type a walk's declared types name beside `null` (which the line's `nullable` may add); none for a list of
@@ -290,20 +324,30 @@ const onlyTypeOf = (types: ReadonlyArray<string>): string | undefined => {
 	return more.length === 0 ? only : undefined
 }
 
-/** The scalar type a walk's declared types name, when their one type is a scalar type. */
-const scalarOf = (types: ReadonlyArray<string>): ScalarType | undefined => {
+/**
+ * The scalar type a walk declares, or `untyped` where its declared types name no one scalar type (several types, a
+ * structured type, or none).
+ */
+export type ValueType = ScalarType | "untyped"
+
+/** The scalar type a walk's declared types name, when their one type is a scalar type; `untyped` otherwise. */
+const scalarOf = (types: ReadonlyArray<string>): ValueType => {
 	const only = onlyTypeOf(types)
 
-	return Option.getOrUndefined(Arr.findFirst(scalarTypes, (type) => type === only))
+	return Option.getOrElse(
+		Arr.findFirst(scalarTypes, (type) => type === only),
+		(): ValueType => "untyped"
+	)
 }
 
 /**
  * What a stored parameter schema's walk declares (design 6.1): an array, with the scalar type its `items` declare (the
- * first `items` among the walk's schemas, walked in turn), or a scalar type; either is none when the walk names none.
+ * first `items` among the walk's schemas, walked in turn), or a scalar type; either is `untyped` when the walk names
+ * none.
  */
 type ValueShape =
-	| { readonly _tag: "Array"; readonly items: ScalarType | undefined }
-	| { readonly _tag: "Scalar"; readonly type: ScalarType | undefined }
+	| { readonly _tag: "Array"; readonly items: ValueType }
+	| { readonly _tag: "Scalar"; readonly type: ValueType }
 
 /**
  * The shape of the stored schema at `key`, read through its `$ref` and `allOf` walk under the line's rules, so a type
@@ -323,7 +367,7 @@ export const valueShapeOf = (defs: JsonObject, line: SpecLine, key: string): Val
 		_tag: "Array",
 		items:
 			items === undefined
-				? undefined
+				? "untyped"
 				: scalarOf(flattenSchema(graph, graph.child(items.at, "items")).types)
 	}
 }
@@ -510,8 +554,13 @@ const below = (site: Site, ...tokens: readonly string[]): Site => ({
 })
 
 /** The names a schema's own `required` array lists; a keyword of another shape lists none. */
-const requiredOf = (schema: SchemaNode): ReadonlySet<string> =>
-	new Set(Arr.isArray(schema.required) ? Arr.filter(schema.required, Predicate.isString) : [])
+const requiredOf = (schema: JsonObject): ReadonlySet<string> =>
+	new Set(
+		keyword(schema, "required").pipe(
+			Option.filter(isArray),
+			Option.match({ onNone: () => [], onSome: (names) => Arr.filter(names, Predicate.isString) })
+		)
+	)
 
 const propertiesAt = (properties: JsonObject, site: Site): Members =>
 	membersOf(
@@ -559,8 +608,11 @@ const annotationKeywords: ReadonlySet<string> = new Set([
 const identityEncodings: ReadonlySet<string> = new Set(["7bit", "8bit", "binary"])
 
 /** A `contentEncoding` that sends the bytes as they are: `binary`, `7bit` or `8bit`, any case. */
-const hasIdentityEncoding = ({ contentEncoding }: SchemaNode): boolean =>
-	Predicate.isString(contentEncoding) && identityEncodings.has(Str.toLowerCase(contentEncoding))
+const hasIdentityEncoding = (schema: JsonObject): boolean =>
+	keyword(schema, "contentEncoding").pipe(
+		Option.filter(Predicate.isString),
+		Option.exists((encoding) => identityEncodings.has(Str.toLowerCase(encoding)))
+	)
 
 /**
  * A binary part (design 6.3 Binary): 3.0 `format: binary` on a string, a string whose
@@ -568,21 +620,23 @@ const hasIdentityEncoding = ({ contentEncoding }: SchemaNode): boolean =>
  * `contentMediaType` without a `contentEncoding`, or a schema that asserts nothing (model/annotation.ts admitsEverything).
  * `format: byte`, any other `contentEncoding` and any other type are text.
  */
-const isBinary = (schema: SchemaNode, type: SchemaNode["type"]): boolean => {
-	if (type === "string" && (schema.format === "binary" || hasIdentityEncoding(schema))) {
+const isBinary = (schema: JsonObject, type: NodeType): boolean => {
+	const bytesStated = keywordIs(schema, "format", "binary") || hasIdentityEncoding(schema)
+	if (declares(type, "string") && bytesStated) {
 		return true
 	}
 
-	if (schema.format !== undefined || schema.contentEncoding !== undefined) {
+	if (Record.has(schema, "format") || Record.has(schema, "contentEncoding")) {
 		return false
 	}
 
-	if (type !== undefined && type !== "string") {
+	if (type.kind !== "any" && !declares(type, "string")) {
 		return false
 	}
 
 	return (
-		Predicate.isString(schema.contentMediaType) || (type === undefined && admitsEverything(schema))
+		Option.exists(keyword(schema, "contentMediaType"), Predicate.isString) ||
+		(type.kind === "any" && admitsEverything(schema))
 	)
 }
 
@@ -594,19 +648,19 @@ const isBinary = (schema: SchemaNode, type: SchemaNode["type"]): boolean => {
  */
 const base64Encoding = (
 	ctx: Ctx,
-	schema: SchemaNode,
-	type: SchemaNode["type"]
+	schema: JsonObject,
+	type: NodeType
 ): Option.Option<FieldEncoding> => {
-	if (type !== "string") {
+	if (!declares(type, "string")) {
 		return Option.none()
 	}
 
-	const { contentEncoding, format } = schema
+	const contentEncoding = Option.getOrUndefined(keyword(schema, "contentEncoding"))
 	if (contentEncoding === "base64" || contentEncoding === "base64url") {
 		return Option.some(contentEncoding)
 	}
 
-	return ctx.byteIsBase64 && contentEncoding === undefined && format === "byte"
+	return ctx.byteIsBase64 && contentEncoding === undefined && keywordIs(schema, "format", "byte")
 		? Option.some("base64")
 		: Option.none()
 }
@@ -753,7 +807,7 @@ const isPasswordString = (ctx: Ctx, site: Site): boolean => {
 	)
 }
 
-const leaf = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): Classified => {
+const leaf = (ctx: Ctx, schema: JsonObject, type: NodeType): Classified => {
 	if (ctx.fileParts && isBinary(schema, type)) {
 		return { _tag: "Scalar", encoding: verbatim, kind: "file", repeated: false }
 	}
@@ -768,8 +822,8 @@ const leaf = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): Classifie
 		}
 	}
 
-	return Predicate.isString(type) && isScalar(type)
-		? { _tag: "Scalar", encoding: verbatim, kind: type, repeated: false }
+	return type.kind === "named" && isScalar(type.type)
+		? { _tag: "Scalar", encoding: verbatim, kind: type.type, repeated: false }
 		: opaque
 }
 
@@ -797,8 +851,9 @@ const classify = (
 	}
 
 	const schema = node.value
-	if (schema.$ref !== undefined) {
-		const found = lookupRef(ctx, schema.$ref)
+	const ref = refOf(schema)
+	if (Option.isSome(ref)) {
+		const found = lookupRef(ctx, ref.value)
 		if (Result.isFailure(found)) {
 			return Result.fail(found.failure)
 		}
@@ -816,15 +871,16 @@ const classify = (
 		return resolved
 	}
 
-	if (schema.oneOf !== undefined || schema.anyOf !== undefined) {
+	if (Record.has(schema, "oneOf") || Record.has(schema, "anyOf")) {
 		return Result.succeed(opaque)
 	}
 
-	if (schema.allOf !== undefined) {
-		const { allOf, ...own } = schema
+	const allOf = allOfOf(schema)
+	if (Option.isSome(allOf)) {
+		const own = Record.remove(schema, "allOf")
 		const members = [
 			{ schema: own, site },
-			...Arr.map(allOf, (member, index) => ({
+			...Arr.map(allOf.value, (member, index) => ({
 				schema: member,
 				site: below(site, "allOf", String(index))
 			}))
@@ -849,24 +905,27 @@ const classify = (
 		)
 	}
 
-	const type = schema.type ?? (schema.properties === undefined ? undefined : "object")
-	if (type === "object") {
-		const closedOrFree =
-			schema.additionalProperties === undefined || Predicate.isBoolean(schema.additionalProperties)
+	const type = nodeTypeOf(schema)
+	if (declares(type, "object")) {
+		const closedOrFree = Option.match(keyword(schema, "additionalProperties"), {
+			onNone: () => true,
+			onSome: Predicate.isBoolean
+		})
 
 		return Result.succeed(
 			closedOrFree
 				? {
 						_tag: "Object",
-						properties: propertiesAt(schema.properties ?? {}, site),
+						properties: propertiesAt(propertiesOf(schema), site),
 						required: requiredOf(schema)
 					}
 				: opaque
 		)
 	}
 
-	if (type === "array" && schema.items !== undefined) {
-		return Result.map(classify(ctx, schema.items, below(site, "items")), (item) => {
+	const items = keyword(schema, "items")
+	if (declares(type, "array") && Option.isSome(items)) {
+		return Result.map(classify(ctx, items.value, below(site, "items")), (item) => {
 			if (item._tag !== "Scalar" || item.repeated) {
 				return opaque
 			}
@@ -957,21 +1016,19 @@ const oneValue = (
 	const node = decodeNode(json)
 	const shaped = Arr.every(
 		Record.keys<string, Json>(json),
-		(keyword) =>
-			closedObjectKeywords.has(keyword) ||
-			annotationKeywords.has(keyword) ||
-			Str.startsWith("x-")(keyword)
+		(key) =>
+			closedObjectKeywords.has(key) || annotationKeywords.has(key) || Str.startsWith("x-")(key)
 	)
 	if (
 		Option.isNone(node) ||
 		!shaped ||
-		node.value.type !== "object" ||
-		node.value.additionalProperties !== false
+		!keywordIs(node.value, "type", "object") ||
+		!Option.contains(keyword(node.value, "additionalProperties"), false)
 	) {
 		return Result.succeed(variable)
 	}
 
-	const properties = inKeyOrder(Record.toEntries(node.value.properties ?? {}))
+	const properties = inKeyOrder(Record.toEntries(propertiesOf(node.value)))
 	const required = requiredOf(node.value)
 	if (!Arr.every(properties, ([key]) => required.has(key))) {
 		return Result.succeed(variable)

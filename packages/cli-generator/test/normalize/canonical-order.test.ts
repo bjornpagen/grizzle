@@ -59,8 +59,8 @@ export const canonicalOrder = property.explore(canonicalSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: "\tconst properties = inKeyOrder(Record.toEntries(node.value.properties ?? {}))",
-			replacement: "\tconst properties = Record.toEntries(node.value.properties ?? {})",
+			original: "\tconst properties = inKeyOrder(Record.toEntries(propertiesOf(node.value)))",
+			replacement: "\tconst properties = Record.toEntries(propertiesOf(node.value))",
 			why: "A constant object's value is built in the order the document declares its members, so the twin prints the value with its members reversed; the steered constant object fails."
 		},
 		{

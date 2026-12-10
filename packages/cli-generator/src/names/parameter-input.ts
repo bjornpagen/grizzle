@@ -2,7 +2,7 @@ import type { ContentSerialization, Parameter, StyleSerialization } from "#model
 import type { JsonObject } from "#model/json-tree.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { valueShapeOf } from "#names/flatten.ts"
-import type { ScalarType } from "#names/flatten.ts"
+import type { ValueType } from "#names/flatten.ts"
 import type { NumericKind } from "#runtime-src/runtime/input.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
@@ -43,7 +43,7 @@ const takesJsonContent = (location: Parameter["location"], mediaType: string): b
 	isJsonMedia(mediaType) || (location === "querystring" && mediaEssence(mediaType) === formMedia)
 
 /** A value of scalar type `type`, given once or once per item: a number checked against its grammar, or a string. */
-const scalarInput = (type: ScalarType | undefined, repeated: boolean): ParameterInput => {
+const scalarInput = (type: ValueType, repeated: boolean): ParameterInput => {
 	switch (type) {
 		case "integer":
 		case "number": {
@@ -51,7 +51,7 @@ const scalarInput = (type: ScalarType | undefined, repeated: boolean): Parameter
 		}
 		case "boolean":
 		case "string":
-		case undefined: {
+		case "untyped": {
 			return { _tag: "String", repeated }
 		}
 	}
@@ -84,7 +84,7 @@ export const parameterInput = (
 	const shape = valueShapeOf(defs, line, schema.key)
 	switch (shape._tag) {
 		case "Array": {
-			return scalarInput(shape.items, shape.items !== undefined)
+			return scalarInput(shape.items, shape.items !== "untyped")
 		}
 		case "Scalar": {
 			return shape.type === "boolean" ? { _tag: "Boolean" } : scalarInput(shape.type, false)
