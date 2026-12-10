@@ -65,8 +65,8 @@ export const readme = property.explore(caseGen, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: '["cookie", "header", "path", "query", "querystring"]',
-			replacement: '["cookie", "header", "path", "querystring"]',
+			original: "Arr.some(locations, (location) => location === value)",
+			replacement: 'Arr.some(locations, (location) => location === value && location !== "query")',
 			why: "Normalize no longer knows query as a parameter location, so every query parameter's operation is refused and the README's refusal summary differs from the document; the property fails (CATCH's evidence, mutant 10046593fa)."
 		}
 	]
