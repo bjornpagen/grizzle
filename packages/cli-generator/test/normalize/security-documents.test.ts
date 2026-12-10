@@ -63,7 +63,8 @@ export const securityDocuments = property.exhaust(finite(schemeSpace), {
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original: "if (key.value.document === resolution.document && own !== undefined) {",
-			replacement: "if (false) {",
+			replacement:
+				"if (key.value.document === resolution.document && own !== undefined && own.length < 0) {",
 			why: "An entry component a URI names is modelled a second time under the URI, so the schemes list it twice; the property fails."
 		},
 		{
