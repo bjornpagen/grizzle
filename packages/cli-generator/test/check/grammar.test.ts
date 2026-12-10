@@ -400,9 +400,8 @@ export const discriminatorRules = property.explore(discriminatorSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: "Option.exists(mappingTarget(resolution, within, value), (key) =>",
-			replacement:
-				"Option.exists(Option.filter(mappingTarget(resolution, within, value), () => false), (key) =>",
+			original: "Option.exists(nodeOfKey(resolution, key), isObject)",
+			replacement: "Option.exists(nodeOfKey(resolution, key), () => false)",
 			why: "No mapping value resolves, so every one is refused; the property fails."
 		}
 	]
@@ -638,12 +637,16 @@ export const schemaKeywords = property.explore(schemasSpace, {
 	]
 })
 
-/** The check entry reports every structure and every grammar finding, in document order: by pointer, then by code. */
+/**
+ * The check entry reports every structure and every grammar finding, in document order: by pointer, then by code; the
+ * resolver reports a 3.2 Security Scheme component name that parses as a URI (SEC-10).
+ */
 export const specTextInOrder = property.exhaust(finite(entrySpace), {
 	box: "a document of either spec line holding any subset of the entry's defects",
 	needs: {},
 	situations: [
 		"a componentKey defect",
+		"a schemeName defect",
 		"a pathVariable defect",
 		"a contentKey defect",
 		"a pattern defect",
@@ -664,6 +667,12 @@ export const specTextInOrder = property.exhaust(finite(entrySpace), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/cli-generator/src/resolve/index.ts",
+			original: 'if (this.entry.line !== "3.2" || Option.isNone(schemes)',
+			replacement: "if (Option.isNone(schemes)",
+			why: "3.2's refusal of a Security Scheme name that parses as a URI is applied on every line, so a 3.0 or 3.1 document's such name is refused twice; the property fails (CATCH's evidence, mutant 46487dc2a4)."
+		},
 		{
 			file: "packages/cli-generator/src/check/index.ts",
 			original: "return sortDiagnostics([resolution.document], [...structure, ...grammar])",

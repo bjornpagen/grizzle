@@ -272,8 +272,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: "[member.document, member.value]",
-			replacement: "[member.value]",
+			original: "new Map(Arr.map(resolver.all, (member) => [member.document, member.value]))",
+			replacement:
+				"new Map(Arr.map(Arr.filter(resolver.all, () => false), (member) => [member.document, member.value]))",
 			why: "A document set's members lose their documents, so references between them do not resolve; the property fails (CATCH's evidence, mutant 65477481ca)."
 		},
 		{
@@ -282,19 +283,6 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 				'[\n\t\t\t\t{ pointer: formatPointer([...owner.tokens, "security"]), rows: ["SEC-01", "SEC-04"] },\n\t\t\t\trootList\n\t\t\t]',
 			replacement: "[rootList]",
 			why: "An operation's own security list is ignored for the document's, so an undeclared name in it is never reported; the property fails (CATCH's evidence, mutant 0d376bbffa)."
-		},
-		{
-			file: "packages/cli-generator/src/resolve/index.ts",
-			original:
-				'if (this.entry.line !== "3.2" || Option.isNone(schemes) || !isObject(schemes.value)) {\n\t\t\treturn\n\t\t}',
-			replacement: "{}",
-			why: "3.2's security scheme URIs are read on every line, so a 3.0 or 3.1 requirement name resolves where it must not; the property fails (CATCH's evidence, mutant 46487dc2a4)."
-		},
-		{
-			file: "packages/cli-generator/src/emit/api.ts",
-			original: '["deprecated", bool(operation.deprecated)],',
-			replacement: '["deprecated"],',
-			why: "A command's deprecated member loses its value, so the emitted api module is not TypeScript; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",

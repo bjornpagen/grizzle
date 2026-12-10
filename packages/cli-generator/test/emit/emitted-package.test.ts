@@ -157,6 +157,12 @@ export const emittedPackage = property.explore(packageSpace, {
 	caseDeadline: 300_000,
 	kills: [
 		{
+			file: "packages/cli-generator/src/emit/api.ts",
+			original: '["deprecated", bool(operation.deprecated)],',
+			replacement: '["deprecated", obj([])],',
+			why: "A command's deprecated member loses its boolean, so the emitted api module is not TypeScript; the property fails."
+		},
+		{
 			file: "packages/cli-generator/src/emit/package.ts",
 			original: '\tRecord.fromEntries(Arr.map(names, (name) => [name, "catalog:"] as const))',
 			replacement: '\tRecord.fromEntries(Arr.map(names, (name) => [name, "4.1.4"] as const))',
@@ -184,13 +190,14 @@ export const emittedPackage = property.explore(packageSpace, {
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original:
 				'\t\t\treturn mergedBody(command, alternative, required, context, "Input.structuredBody")',
-			replacement: '\t\t\treturn loadedBody(command, "Input.sequentialBody", [], required)',
+			replacement:
+				'\t\t\treturn Effect.succeed(loadedBody(command, "Input.sequentialBody", [], required))',
 			why: "A form body is taken for a verbatim stream, so it is emitted as raw bytes its builder's types refuse; the property fails (CATCH's evidence, mutant eda74e9a4e, which mutated the verbatim test this codec switch replaced)."
 		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original: '\t\tconst shape: RootShape = topLevel.length === 0 ? "whole" : "lazy"',
-			replacement: '\t\tconst shape: RootShape = "lazy"',
+			replacement: '\t\tconst shape: RootShape = topLevel.length < 0 ? "whole" : "lazy"',
 			why: "A package with no group to load gets a lazy root over an empty table, whose loaded groups infer unknown requirements, so tsc refuses its root module; the property fails at no group to load."
 		}
 	]

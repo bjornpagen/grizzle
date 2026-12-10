@@ -1886,11 +1886,13 @@ export const schemasFeatures = (sketch: SchemasSketch): ReadonlyArray<SchemasFea
 
 /**
  * The defects a document for the check entry carries: a structure defect (a component key outside the key grammar,
- * a path variable no parameter declares) or a value and grammar defect (a content key that is no media type, a
- * pattern that fails in Unicode mode, a header parameter name that is no token, a server URL with a query).
+ * a path variable no parameter declares, a Security Scheme component name that parses as a URI, which the resolver
+ * refuses as well in 3.2) or a value and grammar defect (a content key that is no media type, a pattern that fails in
+ * Unicode mode, a header parameter name that is no token, a server URL with a query).
  */
 const defects = [
 	"componentKey",
+	"schemeName",
 	"pathVariable",
 	"contentKey",
 	"pattern",
@@ -1920,6 +1922,9 @@ const entryDocument = (sketch: EntrySketch): Members => {
 	const path = has("pathVariable") ? "/a/{x}" : "/a"
 	return {
 		components: {
+			securitySchemes: {
+				[has("schemeName") ? "urn:key" : "Key"]: { in: "header", name: "X-Key", type: "apiKey" }
+			},
 			parameters: {
 				P: {
 					content: { [has("contentKey") ? "string" : "application/json"]: {} },
@@ -1944,14 +1949,18 @@ const entryDocument = (sketch: EntrySketch): Members => {
 /**
  * The check entry's findings: every structure and every grammar finding, in document order (design 3.7), by pointer
  * token by token and then by code: a component key outside `^[a-zA-Z0-9.\-_]+$` at the key (CMP-13), a path variable
- * no parameter declares at the operation (PTH-03), and the grammar rules' findings at theirs.
+ * no parameter declares at the operation (PTH-03), and the grammar rules' findings at theirs; then the resolver's: a
+ * Security Scheme component name that parses as a URI at the name in 3.2 alone (SEC-10), where 3.0 and 3.1 read a
+ * requirement name as a component name only.
  */
 export const entryExpected = (sketch: EntrySketch): ReadonlyArray<readonly [string, string]> => {
 	const has = (defect: Defect) => Arr.contains(sketch.defects, defect)
 	const schema = ["components", "schemas", has("componentKey") ? "bad key" : "Zip"]
 	const operation = ["paths", has("pathVariable") ? "/a/{x}" : "/a", "get"]
+	const scheme = pointerOf(["components", "securitySchemes", "urn:key"])
 	const found: ReadonlyArray<readonly [string, string]> = [
 		...(has("componentKey") ? [[pointerOf(schema), "CMP-13/invalid-key"] as const] : []),
+		...(has("schemeName") ? [[scheme, "CMP-13/invalid-key"] as const] : []),
 		...(has("pathVariable") ? [[pointerOf(operation), "PTH-03/missing-parameter"] as const] : []),
 		...(has("contentKey")
 			? [
@@ -1983,25 +1992,34 @@ export const entryExpected = (sketch: EntrySketch): ReadonlyArray<readonly [stri
 			? [[pointerOf([...operation, "servers", "0", "url"]), "SRV-18/query-or-fragment"] as const]
 			: [])
 	]
-	return Arr.sort(
-		found,
-		Order.combine(
-			Order.mapInput(pointerOrder, ([pointer]: readonly [string, string]) => pointer),
-			Order.mapInput(Order.String, ([, code]: readonly [string, string]) => code)
-		)
-	)
+	return [
+		...Arr.sort(
+			found,
+			Order.combine(
+				Order.mapInput(pointerOrder, ([pointer]: readonly [string, string]) => pointer),
+				Order.mapInput(Order.String, ([, code]: readonly [string, string]) => code)
+			)
+		),
+		...(has("schemeName") && sketch.line === "3.2"
+			? [[scheme, "SEC-10/uri-like-name"] as const]
+			: [])
+	]
 }
 
+/** The check entry's findings over the resolved document, then the resolver's own. */
 export const entryActual = (sketch: EntrySketch) =>
-	resolvedAt(sketch.line, documentAt(sketch.line, entryDocument(sketch)), []).pipe(
-		Effect.flatMap(checkSpecText),
-		Effect.map(
-			Arr.map((diagnostic): readonly [string, string] => [
-				String(diagnostic.pointer),
-				diagnostic.code
-			])
+	Effect.gen(function* () {
+		const resolution = yield* resolvedAt(
+			sketch.line,
+			documentAt(sketch.line, entryDocument(sketch)),
+			[]
 		)
-	)
+		const checked = yield* checkSpecText(resolution)
+		return Arr.map(
+			[...checked, ...resolution.diagnostics],
+			(diagnostic): readonly [string, string] => [String(diagnostic.pointer), diagnostic.code]
+		)
+	})
 
 export const entryFeatures = (sketch: EntrySketch): ReadonlyArray<EntryFeature> => [
 	...Arr.map(sketch.defects, (defect): EntryFeature => `a ${defect} defect`),
