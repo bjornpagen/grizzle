@@ -18,6 +18,7 @@ import {
 import {
 	type CompileError,
 	defect,
+	identifierOf,
 	type LoginDesc,
 	loginStem,
 	type CallerParamDecl,
@@ -523,7 +524,8 @@ export const servedFileOf = (
 		const schema = first.artifacts.names.schema
 		const [root] = snapshot.base
 		const ledger = yield* toResult(ledgerStatements(schema))
-		const role = yield* toResult(loginStem(login))
+		const fitted = yield* toResult(loginStem(login))
+		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
 			roleOf(first, compiled.footprints),
 			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints))

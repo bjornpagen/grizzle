@@ -14,7 +14,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
-import { recordStem } from "#compiler/core/stems.ts"
+import { recordLogin, recordRole } from "#compiler/core/stems.ts"
 import {
 	levelRelations,
 	admitLoginRoles,
@@ -60,7 +60,7 @@ import { record, roleRelations, wholeEntries } from "#compiler/schema/record.ts"
 import { valueTypeOf } from "#compiler/schema/relation.ts"
 import { ownersOf } from "#compiler/schema/scope.ts"
 import { expansionDescOf, statementDescOf } from "#compiler/schema/statements.ts"
-import { loginStem, roleStem } from "#compiler/schema/stem.ts"
+import { loginStem, theoryRole } from "#compiler/schema/stem.ts"
 import { attachesHeading, inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { InsertableNameOf } from "#compiler/types/changeset/changeset.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
@@ -802,7 +802,7 @@ export const roleBuilder = <
 		desc: admitted.desc,
 		content: admitted.level
 	})
-	recordStem(value, roleStem(admitted.desc))
+	recordRole(value, theoryRole(admitted.desc))
 	return value
 }
 
@@ -1087,7 +1087,7 @@ export const loginBuilder = <
 		desc: desc,
 		content: undefined
 	})
-	recordStem(value, loginStem(desc))
+	recordLogin(value, loginStem(desc))
 	for (const r of roles) {
 		const loginRole: AnyLoginRole = Object.freeze({
 			...builtMark,

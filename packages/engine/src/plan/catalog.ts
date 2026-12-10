@@ -8,6 +8,7 @@ export {
 	type DefaultPrivilegesExpectation,
 	defaultPrivilegesExpectations,
 	type ExpectedPolicy,
+	type ExpectedPrivilege,
 	installedExpectation,
 	judgedSchemas,
 	manifestRoles,
@@ -17,6 +18,7 @@ export {
 	roleExpectation,
 	type RoleExpectation
 } from "#compiler/deploy/admission/roles.ts"
+export type { ClusterRole } from "#compiler/core/identity.ts"
 export { missing } from "#compiler/ir/physical.ts"
 export { paramDomainsOf, structuralRegex } from "#compiler/physical/ddl/domains.ts"
 export type { InstallNames } from "#compiler/physical/ddl/names.ts"

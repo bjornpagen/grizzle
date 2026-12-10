@@ -46,7 +46,12 @@ import {
 	catalogRows,
 	outcomeRows
 } from "#adapter/wire/statement.ts"
-import type { AstHooks, PrivilegeFamily, RoleExpectation } from "#compiler/plan/catalog.ts"
+import type {
+	AstHooks,
+	ClusterRole,
+	PrivilegeFamily,
+	RoleExpectation
+} from "#compiler/plan/catalog.ts"
 import type {
 	CreatePublication,
 	EmittedText,
@@ -2302,14 +2307,14 @@ export const driftCheck = (
 		const createdExtensions = Arr.flatMap(statements, (s) =>
 			s.kind === "createExtension" ? [s] : []
 		)
-		const roles: Array<RoleExpectation> = []
+		const roles: Array<RoleExpectation<ClusterRole>> = []
 		const decoder = decoderLoginOf(snapshot.manifest.objects)
-		for (const stem of manifestRoles(statements)) {
-			const expected = roleExpectation(statements, schema, stem, decoder)
+		for (const created of manifestRoles(statements)) {
+			const expected = roleExpectation(statements, schema, created, decoder)
 			const installed = installedExpectation(expected, installation.roles)
 			if (!installed.ok) {
 				return yield* Result.fail(
-					roleTooLong(expected.login ? "login" : "role", stem, installed.error)
+					roleTooLong(expected.kind === "login" ? "login" : "role", created.name, installed.error)
 				)
 			}
 			roles.push(installed.value)
@@ -2433,7 +2438,7 @@ export const driftCheck = (
 						}
 					}
 					const members = yield* read.members.rows(first)
-					if (!adoptionHeld(members, r)) {
+					if (!adoptionHeld(members)) {
 						out.push({ kind: "missing", fact: { kind: "adoption", role: r.role } })
 					}
 					for (const d of memberDifferences(members, r)) {

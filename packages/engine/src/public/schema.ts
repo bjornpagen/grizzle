@@ -74,7 +74,12 @@ export {
 	nameFaultText,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-export { schemaNameOf, wholeSchemaNameOf } from "#compiler/program/names.ts"
+export {
+	roleSchemaNameOf,
+	type RoleViewSchema,
+	schemaNameOf,
+	wholeSchemaNameOf
+} from "#compiler/program/names.ts"
 export type { DerivedNamingInput } from "#compiler/schema/relation.ts"
 export type { LawNamed } from "#compiler/core/phantom.ts"
 export { login } from "#compiler/program/workload/login.ts"
@@ -213,8 +218,9 @@ export type {
  * builders of relations and rosters whose names it derives, readable at any length, hashed where installed), schema, fragment, the
  * statement constructors, the worlds: context (claims, claim, attested), role (with wholeEntriesOf, wholeWritesOf, writableNamesOf and writesUnder, a full
  * role's entries, its insert and write lists and the names they share out) and login, insertableNamesOf, the relations a ChangeSet over a schema inserts at its top level, and
- * schemaNameOf, the installed name of a schema's or a role's PostgreSQL schema, wholeSchemaNameOf, the installed name
- * of the schema of a schema's relations' whole views, and parseDeclaredName, the declared-name
+ * schemaNameOf, the installed name of a schema's PostgreSQL schema, roleSchemaNameOf, a role's schema of its query
+ * entries' views where it holds one (RoleViewSchema), wholeSchemaNameOf, the installed name of the schema of a
+ * schema's relations' whole views, and parseDeclaredName, the declared-name
  * rule every builder and ownership judge a name by (with its fault, NameFault, and nameFaultText, the fault as the rule
  * states it), for a generator that writes declared names to judge each where it derives it. A login's and a role's
  * PostgreSQL role is roleNameOf's, the runtime's one function, which the package root re-exports.

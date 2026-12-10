@@ -25,6 +25,7 @@ import {
 	login,
 	relation,
 	role,
+	roleSchemaNameOf,
 	schema,
 	schemaNameOf,
 	wholeSchemaNameOf,
@@ -243,6 +244,13 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				[wholeSchemaNameOf(world.schema)],
 				"its roles hold whole entries alone, so it holds no role's schema, and wholeSchemaNameOf names the schema of the whole views they read"
 			)
+			for (const r of world.roles) {
+				assert.deepEqual(
+					roleSchemaNameOf(r),
+					{ kind: "wholeOnly" },
+					"a role holding whole entries alone names no schema of views, which the installation creates none of"
+				)
+			}
 			const servedLogin = yield* servedFromFile(dir, allocated, world.login)
 			for (const r of Rec.values(servedLogin.login.roles)) {
 				yield* Effect.scoped(Db.open(r, {})).pipe(withLayer(servedLogin.layer))

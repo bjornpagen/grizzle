@@ -84,7 +84,7 @@ export {
 	siteText,
 	SourceLoc
 } from "#compiler/core/loc.ts"
-export { stemOf, type WorldStem } from "#compiler/core/stems.ts"
+export { worldStemOf, type WorldStem } from "#compiler/core/stems.ts"
 export { type Phase, type Phases, phased, silentPhases } from "#compiler/core/phase.ts"
 export { prepared, type Prepared } from "#compiler/core/prepared.ts"
 export { once } from "#compiler/core/lazy.ts"

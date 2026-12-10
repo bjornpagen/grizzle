@@ -161,11 +161,6 @@ export const equivalent: ReadonlyArray<Equivalent> = [
 	},
 	{
 		file: "packages/engine/src/deploy/admission/roles.ts",
-		mutant: "188714fde7",
-		why: "The tables whose row security an installation enables, which the drift check meets with a role's filtered tables (deploy/admission/roles.ts roleExpectation secured): an installation creates a policy only beside its table's ENABLE ROW LEVEL SECURITY (physical/ddl/roles.ts addRowSecurity), so every filtered table is among the tables whose row security is enabled, which are among the tables altered at all; met with the filtered tables, either set gives the filtered tables."
-	},
-	{
-		file: "packages/engine/src/deploy/admission/roles.ts",
 		mutant: "d6ba282dbd",
 		why: "Whether a default privilege's revoke names one of PostgreSQL's own defaults' grantees (deploy/admission/roles.ts sameGrantee): its second grantee is always a built-in default's, PUBLIC, so a revoke naming a role answers false whether or not the role's name is compared."
 	},

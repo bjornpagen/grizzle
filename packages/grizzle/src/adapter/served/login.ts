@@ -58,7 +58,7 @@ import {
 	type ServedTypes,
 	silentPhases,
 	SourceLoc,
-	stemOf,
+	worldStemOf,
 	type WorldStem
 } from "#compiler/plan/common.ts"
 import {
@@ -175,10 +175,10 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 	return base.ok && Arr.every(roles, (r) => r.ok) && workload !== undefined
 		? {
 				desc: entry.desc,
-				stem: stemOf(entry.value),
+				stem: worldStemOf(entry.value),
 				base: base.value,
 				roles: Arr.map(roles, (r) => r.value),
-				stems: Arr.map(listed, ([name, r]) => ({ name, stem: stemOf(r.role) })),
+				stems: Arr.map(listed, ([name, r]) => ({ name, stem: worldStemOf(r.role) })),
 				workload,
 				stated: noServedTypes,
 				relations: Rec.values(entry.value.base.relations)

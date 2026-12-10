@@ -25,7 +25,7 @@ import {
 	roleSpaceOf,
 	SourceLoc,
 	servedFile,
-	stemOf,
+	worldStemOf,
 	trusted
 } from "#compiler/plan/runtime.ts"
 import type { ServedFile, ServedLive } from "#compiler/plan/serve.ts"
@@ -179,7 +179,7 @@ const stemmed = <L>(named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin): 
 			of: "login"
 		}
 	}
-	const stem = stemOf(named)
+	const stem = worldStemOf(named)
 	if (!stem.ok) {
 		throw stem.error
 	}

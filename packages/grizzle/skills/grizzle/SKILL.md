@@ -1049,7 +1049,8 @@ and no fix line follows it.
   Parse a padded value as XML Schema reads it, collapsed first:
   `Logic.when(Text.matches(Text.collapse(x), float8Text), (x) => Text.parseFloat8(x), otherwise)`.
 - Each login is a PostgreSQL role, `roleNameOf(login, roleSpace(connection.rolePrefix))`, and each role a PostgreSQL role that cannot log
-  in, `roleNameOf(role, roleSpace(connection.rolePrefix))`, with its schema of views, `schemaNameOf(role)`; the schema's own is
+  in, `roleNameOf(role, roleSpace(connection.rolePrefix))`, with its schema of views, `roleSchemaNameOf(role)` (`{ kind: "views", schema }`, or `{ kind: "wholeOnly" }`
+  for a role that holds every entry whole); the schema's own is
   `schemaNameOf(schema)`. Take every one from there, never spell or rebuild one: each is the name the installation
   creates, and each throws CompileError for a name the installation refuses. A role is its stem, which `generate`
   commits, under the connection's `rolePrefix` (`{}` for none): two installations of one schema share a cluster, each
@@ -1142,7 +1143,7 @@ and no fix line follows it.
   a query or through a query entry.
 - A direct SQL writer logs in as a login's role, seals the session once, first (`SELECT <schema>.__seal_session()`,
   which returns its secret), runs `SET ROLE` to `roleNameOf(role, roleSpace(connection.rolePrefix))` for one of its roles, reads the role's
-  views in `schemaNameOf(role)`, and, for a role that declares contexts, enters the claims in each transaction:
+  views in `roleSchemaNameOf(role)`'s schema, and, for a role that declares contexts, enters the claims in each transaction:
   `SELECT <schema>.__enter_claims('<secret>', '{"Session":{"sub":"user_123"}}')`. No SQL of a sealed session states
   its claims, so a tool that runs SQL it does not trust seals the session and enters its claims itself; a login holder
   can still seal a session of its own and enter any claims there: the login is the boundary, so give each trust domain

@@ -5,7 +5,6 @@ import {
 	admitDeclaredName,
 	type DeclaredName,
 	type Fitted,
-	identifierOf,
 	loginIdentity,
 	roleIdentity
 } from "#compiler/core/identity.ts"
@@ -34,21 +33,21 @@ const worldName = (
  * pool logs in as and admission judges, at the stem; or its refusal, a name the naming door refuses or a role past
  * PostgreSQL's 63 bytes (IdentifierTooLong).
  */
-export const loginStem = (login: LoginDesc): Result.Result<string, CompileError> =>
+export const loginStem = (login: LoginDesc): Result.Result<Fitted<"login">, CompileError> =>
 	Result.flatMap(schemaInstallation(login.base.name, login.base.loc), (installation) =>
 		Result.flatMap(worldName(login.name, "login", login.loc), (name) =>
-			catchCompileError(() => identifierOf(loginIdentity(installation, name, login.loc)))
+			catchCompileError(() => loginIdentity(installation, name, login.loc))
 		)
 	)
 
-/** A role's theory role, minted as loginStem mints a login's (core/identity.ts roleIdentity), or its refusal. */
+/**
+ * A role's theory role, minted as loginStem mints a login's (core/identity.ts roleIdentity), or its refusal: the one
+ * derivation of a role's identity, which role(...) records once (core/stems.ts) and its stem, its schema of views and
+ * its served artifacts read.
+ */
 export const theoryRole = (role: RoleDesc): Result.Result<Fitted<"role">, CompileError> =>
 	Result.flatMap(schemaInstallation(role.base.name, role.base.loc), (installation) =>
 		Result.flatMap(worldName(role.name, "role", role.loc), (name) =>
 			catchCompileError(() => roleIdentity(installation, name, role.loc))
 		)
 	)
-
-/** A role's stem, its theory role's identifier (theoryRole), or its refusal. */
-export const roleStem = (role: RoleDesc): Result.Result<string, CompileError> =>
-	Result.map(theoryRole(role), identifierOf)

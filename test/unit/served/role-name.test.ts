@@ -74,11 +74,12 @@ export const theOneRoleNameOfNamesALoginsItsRolesItsServedFilesAndItsDecoderLogi
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/schema/stem.ts",
+				file: "packages/engine/src/core/stems.ts",
 				original:
-					"\t\t\tcatchCompileError(() => identifierOf(loginIdentity(installation, name, login.loc)))",
-				replacement: `\t\t\tcatchCompileError(() => \`\${login.base.name}__\${login.name}\`)`,
-				why: "login(...) computes its stem from the declared names as written, not their conversions (schema/stem.ts loginStem); the default oracle fails."
+					"\tstems.set(value, Result.map(identity, identifierOf))\n}\n\n/** Records the identity of `value`, a role",
+				replacement:
+					"\tstems.set(value, Result.map(identity, (i) => i.canonical))\n}\n\n/** Records the identity of `value`, a role",
+				why: "login(...) records its stem as its identity's canonical text, not the identifier the naming door mints (core/stems.ts recordLogin); the default oracle fails."
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",

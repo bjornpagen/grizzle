@@ -1,9 +1,11 @@
 import { Array as Arr, Option, String as Str } from "effect"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import type {
+	ClusterRole,
 	DefaultGrant,
 	DefaultPrivilegesExpectation,
 	ExpectedPolicy,
+	ExpectedPrivilege,
 	PrivilegeFamily,
 	RoleExpectation
 } from "#compiler/plan/catalog.ts"
@@ -161,11 +163,21 @@ const scopeDifferences = (
  */
 export const roleDifferences = (
 	stored: ReadonlyArray<StoredSetting>,
-	expectation: RoleExpectation
+	expectation: RoleExpectation<ClusterRole>
 ): ReadonlyArray<SettingDifference> => [
-	...scopeDifferences(stored, "role", expectation.settings),
+	...scopeDifferences(stored, "role", ownSettings(expectation)),
 	...scopeDifferences(stored, "roleInDatabase", new Map())
 ]
+
+/** A role's own defaults as the snapshot installs them: a login's, and a theory role's none. */
+const ownSettings = (expectation: RoleExpectation<ClusterRole>): ReadonlyMap<string, string> => {
+	switch (expectation.kind) {
+		case "login":
+			return expectation.settings
+		case "theoryRole":
+			return new Map()
+	}
+}
 
 /** A privilege the role should hold and does not, or holds and should not. */
 export interface PrivilegeDifference {
@@ -673,17 +685,45 @@ export const publicDatabaseQuery: CatalogQuery<PrivilegeDifference> = (() => {
 })()
 
 /** The privileges statement's parameters for `expectation`'s role. */
-export const privilegesParams = (expectation: RoleExpectation): ReadonlyArray<ParamText> => [
+export const privilegesParams = (
+	expectation: RoleExpectation<ClusterRole>
+): ReadonlyArray<ParamText> => [
 	textParam(expectation.role),
 	textArrayParam(expectation.schemas),
 	textArrayParam(expectation.otherSchemas),
 	textArrayParam(Arr.map(expectation.privileges, (p) => p.family)),
-	textArrayParam(Arr.map(expectation.privileges, (p) => p.object)),
-	textArrayParam(Arr.map(expectation.privileges, (p) => p.column)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => cellsOf(p).object)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => cellsOf(p).column)),
 	textArrayParam(Arr.map(expectation.privileges, (p) => p.privilege)),
-	textArrayParam(Arr.map(expectation.privileges, (p) => p.schema)),
-	textArrayParam(Arr.map(expectation.privileges, (p) => p.name))
+	textArrayParam(Arr.map(expectation.privileges, (p) => cellsOf(p).schema)),
+	textArrayParam(Arr.map(expectation.privileges, (p) => cellsOf(p).name))
 ]
+
+/**
+ * A privilege's coordinates as the privileges statement's arrays lower them (privilegesQuery): its object's text,
+ * schema and name, the current database's the empty text, which the statement reads as the database it runs in; and a
+ * column privilege's column, the empty text for every other family, which the statement reads as the whole object's.
+ */
+const cellsOf = (
+	p: ExpectedPrivilege
+): {
+	readonly object: string
+	readonly schema: string
+	readonly name: string
+	readonly column: string
+} => {
+	switch (p.family) {
+		case "database":
+			return { object: "", schema: "", name: "", column: "" }
+		case "column":
+			return { ...p.on, column: p.column }
+		case "schema":
+		case "table":
+		case "type":
+		case "function":
+			return { ...p.on, column: "" }
+	}
+}
 
 /**
  * One side of a membership, over every pg_auth_members row of the pair (PostgreSQL keeps one per grantor, so a second
@@ -821,9 +861,29 @@ const grantDifferences = (
  */
 export const membershipDifferences = (
 	held: ReadonlyArray<HeldGrant>,
-	expectation: RoleExpectation
+	expectation: RoleExpectation<ClusterRole>
 ): ReadonlyArray<MembershipDifference> =>
-	grantDifferences(held, expectation.memberships, (g) => !g.set && !g.admin)
+	grantDifferences(held, membershipsOf(expectation), (g) => !g.set && !g.admin)
+
+/** The roles a role is granted as the snapshot installs it: a login's theory roles, and a theory role's none. */
+const membershipsOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray<ClusterRole> => {
+	switch (expectation.kind) {
+		case "login":
+			return expectation.memberships
+		case "theoryRole":
+			return []
+	}
+}
+
+/** The roles granted a role as the snapshot installs it: a theory role's login, and a login's none. */
+const membersOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray<ClusterRole> => {
+	switch (expectation.kind) {
+		case "login":
+			return []
+		case "theoryRole":
+			return expectation.members
+	}
+}
 
 /**
  * The role's members against the expected ones: a theory role's login, a login's none. A member beyond them is
@@ -832,22 +892,20 @@ export const membershipDifferences = (
  */
 export const memberDifferences = (
 	held: ReadonlyArray<HeldMember>,
-	expectation: RoleExpectation
+	expectation: RoleExpectation<ClusterRole>
 ): ReadonlyArray<MembershipDifference> =>
 	grantDifferences(
 		Arr.filter(held, (h) => !h.identity),
-		expectation.members,
+		membersOf(expectation),
 		(g) => !g.inherit && !g.set && !g.admin
 	)
 
 /**
- * Whether the migration identity holds the role as the snapshot expects it to: inheriting it where the installation
- * adopts it (RoleExpectation adopted), any way at all where it does not.
+ * Whether the migration identity holds the role as the snapshot expects it to: inheriting it, as it adopts every role
+ * the installation creates (sql/ast.ts AdoptRole).
  */
-export const adoptionHeld = (
-	held: ReadonlyArray<HeldMember>,
-	expectation: RoleExpectation
-): boolean => !expectation.adopted || Arr.some(held, (h) => h.identity && h.inherit)
+export const adoptionHeld = (held: ReadonlyArray<HeldMember>): boolean =>
+	Arr.some(held, (h) => h.identity && h.inherit)
 
 /** A role's attributes as pg_roles holds them. */
 interface RoleAttributes {
@@ -924,7 +982,7 @@ export type AttributeDifference =
 
 export const attributeDifferences = (
 	held: ReadonlyArray<RoleAttributes>,
-	expectation: RoleExpectation
+	expectation: RoleExpectation<ClusterRole>
 ): ReadonlyArray<AttributeDifference> => {
 	const [a] = held
 	if (a === undefined) {
@@ -936,14 +994,20 @@ export const attributeDifferences = (
 			out.push({ kind: "attribute", attribute, expected })
 		}
 	}
-	want("LOGIN", a.login, expectation.login)
-	if (expectation.login) {
-		want("INHERIT", a.inherit, false)
+	switch (expectation.kind) {
+		case "login":
+			want("LOGIN", a.login, true)
+			want("INHERIT", a.inherit, false)
+			want("REPLICATION", a.replication, expectation.replication)
+			break
+		case "theoryRole":
+			want("LOGIN", a.login, false)
+			want("REPLICATION", a.replication, false)
+			break
 	}
 	want("SUPERUSER", a.superuser, false)
 	want("CREATEDB", a.createDb, false)
 	want("CREATEROLE", a.createRole, false)
-	want("REPLICATION", a.replication, expectation.replication)
 	want("BYPASSRLS", a.bypassRls, false)
 	return out
 }
@@ -980,17 +1044,30 @@ const samePolicy = (a: ExpectedPolicy, b: ExpectedPolicy): boolean =>
 
 export const policyDifferences = (
 	held: ReadonlyArray<ExpectedPolicy>,
-	expectation: RoleExpectation
-): ReadonlyArray<PolicyDifference> => [
-	...Arr.map(
-		Arr.filter(expectation.policies, (p) => !Arr.some(held, (h) => samePolicy(h, p))),
-		(policy): PolicyDifference => ({ kind: "missing", policy })
-	),
-	...Arr.map(
-		Arr.filter(held, (h) => !Arr.some(expectation.policies, (p) => samePolicy(h, p))),
-		(policy): PolicyDifference => ({ kind: "unexpected", policy })
-	)
-]
+	expectation: RoleExpectation<ClusterRole>
+): ReadonlyArray<PolicyDifference> => {
+	const expected = policiesOf(expectation)
+	return [
+		...Arr.map(
+			Arr.filter(expected, (p) => !Arr.some(held, (h) => samePolicy(h, p))),
+			(policy): PolicyDifference => ({ kind: "missing", policy })
+		),
+		...Arr.map(
+			Arr.filter(held, (h) => !Arr.some(expected, (p) => samePolicy(h, p))),
+			(policy): PolicyDifference => ({ kind: "unexpected", policy })
+		)
+	]
+}
+
+/** The policies naming a role as the snapshot installs it: a theory role's, and a login's none. */
+const policiesOf = (expectation: RoleExpectation<ClusterRole>): ReadonlyArray<ExpectedPolicy> => {
+	switch (expectation.kind) {
+		case "login":
+			return []
+		case "theoryRole":
+			return expectation.policies
+	}
+}
 
 /** pg_default_acl's letter of each kind of object a default privilege applies to. */
 const defaultObjectLetters = ["r", "S", "f", "T", "n", "L"] as const

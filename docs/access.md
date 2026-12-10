@@ -73,7 +73,8 @@ installation `connection` names: the one its pool logs in as, a password is set 
 role's stem, the name `grizzle generate` commits, under the role space `roleSpace(connection.rolePrefix)` parses from
 the connection's `rolePrefix`, `{ kind: "stems" }` for an installation without one, which `roleSpace` refuses where it is
 not a role prefix. `schemaNameOf(Blog)` is a schema's PostgreSQL schema, `wholeSchemaNameOf(Blog)` the schema
-of the whole views of its tables, `__blog_` and a digest, and `schemaNameOf(MemberBlog)` a role's schema of its query entries' views,
+of the whole views of its tables, `__blog_` and a digest, and `roleSchemaNameOf(MemberBlog)` a role's schema of its query entries' views (`{ kind: "views", schema }`, or
+`{ kind: "wholeOnly" }` for a role that holds every entry whole, which has none),
 which the installation creates only for a role holding one; each is the same in every installation. Each is the name the installation creates, minted by the same
 function, so take it from there and never spell one. Each throws `CompileError` for a value no builder made and for a
 name the installation refuses, as `grizzle generate` does.
@@ -281,7 +282,7 @@ as a login's role, `roleNameOf(login, roleSpace(connection.rolePrefix))`, seal t
 query text another statement of the session could read back from pg_stat_activity ([The claims](#the-claims)). The
 schema's tables are in `schemaNameOf(schema)`; a role reads a table it holds whole through the table's whole view, under
 the table's name in `wholeSchemaNameOf(schema)` of the schema that declares it, which every role holding it whole reads,
-and its query entries' views in `schemaNameOf(role)`.
+and its query entries' views in `roleSchemaNameOf(role)`'s schema.
 A readable name spells what it is, and `constraintNamesOf(schema)` gives a check's from its rule
 ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)); `grizzle names` lists each hashed one with its COMMENT, which says what
 it is, read offline from the committed snapshot. PostgreSQL answers:

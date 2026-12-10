@@ -444,8 +444,9 @@ A declared name is ASCII letters, digits and underscores, starting with a letter
 `TaskNote` becomes `task_note` for the schema, tables, derived tables, domains, rosters' domains, columns, row
 checks, a table's whole view and a role's query entries' views; a domain's CHECK is `check`; a schema's schema of
 whole views is hashed over its own, `__` and its own, `_` and a digest. A login's or role's PostgreSQL role joins its schema's conversion and its own, its
-stem, under the installation's role prefix: take it from `roleNameOf(login or role, roleSpace(connection.rolePrefix))`, a schema's or a
-role's schema from `schemaNameOf(schema or role)`, and a schema's schema of whole views from `wholeSchemaNameOf`,
+stem, under the installation's role prefix: take it from `roleNameOf(login or role, roleSpace(connection.rolePrefix))`, a schema's from
+`schemaNameOf(schema)`, a role's schema of views from `roleSchemaNameOf(role)` (none for a role that holds every entry
+whole), and a schema's schema of whole views from `wholeSchemaNameOf`,
 never spell one. A relation or roster whose name a library derives is the exception, records' own among them: its
 table or domain and its whole view are hashed over its name (Records of a query, `derivedName`, `derivedRoster`), whatever its
 length.

@@ -170,8 +170,8 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 			},
 			{
 				file: "packages/engine/src/deploy/admission/roles.ts",
-				original: "\t\tprivileges: logsIn\n\t\t\t? [...privilegesOf(statements, role), connects]\n",
-				replacement: "\t\tprivileges: logsIn\n\t\t\t? privilegesOf(statements, role)\n",
+				original: "\t\t\tprivileges: [...judged.privileges, connects],\n",
+				replacement: "\t\t\tprivileges: judged.privileges,\n",
 				why: "Drift never expects a login's CONNECT: a revoked one goes unseen."
 			}
 		]

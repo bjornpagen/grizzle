@@ -1,38 +1,32 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type InstalledRoleTooLong, roleInSpace, type RoleSpace } from "#compiler/core/identity.ts"
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import {
+	type ClusterRole,
+	type InstalledRoleTooLong,
+	roleInSpace,
+	type RoleSpace
+} from "#compiler/core/identity.ts"
 import { compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ManifestStatement } from "#compiler/sql/ast.ts"
 import type {
 	AlterDefaultPrivileges,
-	CreatePolicy,
+	CreateRole,
 	GrantObjects,
 	Grantee,
 	Privilege
 } from "#compiler/sql/ast.ts"
 import { printFunctionSignature, printObjectName, storedSettingValue } from "#compiler/sql/print.ts"
 
-/** The object families a privilege is held on: a column's is a privilege held on it beyond its table's; a database's is
- * the current database's. */
-export const privilegeFamilyNames = [
-	"schema",
-	"table",
-	"column",
-	"sequence",
-	"type",
-	"function",
-	"database"
-] as const
-export type PrivilegeFamily = (typeof privilegeFamilyNames)[number]
-
 /**
- * Each family's privilege types, as PostgreSQL defines them on it, but a database's: CONNECT, which each login holds by
- * a grant of its own and no theory role holds, and TEMPORARY, which no installation grants any role
- * (physical/ddl/roles.ts addWorlds: a write's carriers travel in its transaction's settings), both granted or revoked
- * by `grizzle migrate`'s sign-in (sql/catalog.ts signInBlock), which revokes both from PUBLIC; CREATE is the database
- * owner's, which no check judges.
+ * The object families a privilege is held on, each with its privilege types, as PostgreSQL defines them on it, the one
+ * roster of both: a column's is a privilege held on it beyond its table's; a database's is the current database's:
+ * CONNECT, which each login holds by a grant of its own and no theory role holds, and TEMPORARY, which no installation
+ * grants any role (physical/ddl/roles.ts addWorlds: a write's carriers travel in its transaction's settings), both
+ * granted or revoked by `grizzle migrate`'s sign-in (sql/catalog.ts signInBlock), which revokes both from PUBLIC;
+ * CREATE is the database owner's, which no check judges.
  */
-export const privilegeFamilies: Readonly<Record<PrivilegeFamily, ReadonlyArray<string>>> = {
+export const privilegeFamilies = {
 	schema: ["USAGE", "CREATE"],
 	table: ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"],
 	column: ["SELECT", "INSERT", "UPDATE", "REFERENCES"],
@@ -40,29 +34,57 @@ export const privilegeFamilies: Readonly<Record<PrivilegeFamily, ReadonlyArray<s
 	type: ["USAGE"],
 	function: ["EXECUTE"],
 	database: ["CONNECT", "TEMPORARY"]
-}
+} as const
+export type PrivilegeFamily = keyof typeof privilegeFamilies
 
-/** A privilege the role must hold: its family, its object as SQL text PostgreSQL resolves, where the catalog holds the
- * object (its schema and its name; a schema's own name twice), the column of a column privilege (empty for every other
- * family), and its type. Admission reads a role's privileges as its login, which holds no USAGE on the role's schema,
+/** The families, in the roster's order. */
+export const privilegeFamilyNames: ReadonlyArray<PrivilegeFamily> = [
+	"schema",
+	"table",
+	"column",
+	"sequence",
+	"type",
+	"function",
+	"database"
+]
+
+/** A privilege type of the family `F`, one of its roster's (privilegeFamilies). */
+export type PrivilegeOf<F extends PrivilegeFamily> = (typeof privilegeFamilies)[F][number]
+
+/**
+ * An object a grant names: as SQL text PostgreSQL resolves, and where the catalog holds it (its schema and its name; a
+ * schema's own name twice). Admission reads a role's privileges as its login, which holds no USAGE on the role's schema,
  * where PostgreSQL refuses a lookup by qualified name, so a relation is found through the catalog by schema and name.
- * The current database, which no manifest names, has its object, schema and name empty, and is found as the
- * database the check reads. */
-export interface ExpectedPrivilege {
-	readonly family: PrivilegeFamily
+ */
+export interface GrantedObject {
 	readonly object: string
 	readonly schema: string
 	readonly name: string
-	readonly column: string
-	readonly privilege: string
 }
 
-/** An object a grant names: as SQL text, and where the catalog holds it. */
-interface GrantedObject {
-	readonly object: string
-	readonly schema: string
-	readonly name: string
-}
+/** The families a grant gives a privilege on the whole of an object of: a schema, a table, a type or a function. */
+type ObjectFamily = "schema" | "table" | "type" | "function"
+
+/** A privilege on the whole of an object of the family `F`: the object, and a privilege of its family's roster. */
+type ObjectPrivilege<F extends ObjectFamily> = F extends ObjectFamily
+	? { readonly family: F; readonly on: GrantedObject; readonly privilege: PrivilegeOf<F> }
+	: never
+
+/**
+ * A privilege the role must hold, by its family, each arm with exactly its own coordinates: on the whole of a schema,
+ * table, type or function; on a column of a table beyond its table's, by the column's name; or on the current
+ * database, which no manifest names and the check finds as the database it reads: a login's own CONNECT. The manifest
+ * grants no sequence's privilege, which the check holds each role to none of.
+ */
+export type ExpectedPrivilege =
+	| ObjectPrivilege<ObjectFamily>
+	| { readonly family: "database"; readonly privilege: PrivilegeOf<"database"> }
+	| {
+			readonly family: "column"
+			readonly on: GrantedObject
+			readonly column: string
+			readonly privilege: PrivilegeOf<"column">
+	  }
 
 /** A policy naming a role: its table's name in the installed schema and its own. */
 export interface ExpectedPolicy {
@@ -87,7 +109,8 @@ export interface ExpectedPolicy {
  *   its kin), so the comparison is by catalog identity, never by a spelling of a name. On the current database, the
  *   role's own CONNECT and TEMPORARY grants exactly: a login's CONNECT, which migrate's sign-in grants it, and no
  *   TEMPORARY; PUBLIC's, which the drift check judges once for the database, none.
- * - Attributes: a login logs in and inherits nothing; a theory role does not log in; neither is a superuser, creates
+ * - Kind: a login or a theory role (LoginExpectation, TheoryRoleExpectation), each holding only what its kind is judged
+ *   by. * - Attributes: a login logs in and inherits nothing; a theory role does not log in; neither is a superuser, creates
  *   databases or roles, replicates or bypasses row security.
  * - Memberships, judged over every grant of a pair (one per grantor): the roles a login is granted, each WITH INHERIT
  *   FALSE, SET TRUE and no ADMIN, exactly; a theory role is granted none. A role granted beyond them is tolerated only
@@ -96,44 +119,53 @@ export interface ExpectedPolicy {
  * - Members: the roles granted this one: a theory role's exactly its login, WITH INHERIT FALSE, SET TRUE and no ADMIN;
  *   a login's none. A member beyond them is tolerated only WITH INHERIT FALSE, SET FALSE and no ADMIN, so nothing acts
  *   through the role but its login.
- * - Policies: the policies naming the role, on the installed schema's tables, exactly, by table and name; and row
- *   security, enabled and not forced, on every table the role writes through a query entry (the tables of its policies
- *   that filter rows, every one but a whole entry's `true`, that the manifest enables row security on).
- * The policies' predicates and the views' definitions are the drift check's, which compares them as PostgreSQL deparses
- * them. */
-export interface RoleExpectation {
-	readonly role: string
-	/** Whether it may log in: a login, or a theory role. */
-	readonly login: boolean
-	/**
-	 * Whether it holds the replication right: the installation's decoder login, by the name its snapshot gives it
-	 * (deploy/snapshot/objects.ts decoderLoginOf), which reads its live source's slot, and no other role.
-	 */
-	readonly replication: boolean
-	/** Its own defaults, by parameter. */
-	readonly settings: ReadonlyMap<string, string>
+ * - Policies: the policies naming the role, on the installed schema's tables, exactly, by table and name.
+ * The policies' predicates, the tables' row security and the views' definitions are the drift check's, which compares
+ * them as PostgreSQL deparses them. */
+export type RoleExpectation<R extends string> = LoginExpectation<R> | TheoryRoleExpectation<R>
+
+/**
+ * What both kinds of role are judged by, `R` the type of its roles' names: the manifest's stems (string), or the
+ * cluster's roles of one role space (ClusterRole, installedExpectation). Every role the manifest creates the migration
+ * identity adopts (sql/ast.ts AdoptRole), inheriting it, so it holds the role's privileges and terminates its backends.
+ */
+interface JudgedRole<R extends string> {
+	readonly role: R
 	/** Each privilege once, by family, object, column and type. */
 	readonly privileges: ReadonlyArray<ExpectedPrivilege>
 	/** The schemas whose objects' privileges are judged (judgedSchemas). */
 	readonly schemas: ReadonlyArray<string>
 	/** The other schemas its privileges name, whose own privileges are read. */
 	readonly otherSchemas: ReadonlyArray<string>
-	/** The roles it is granted, sorted. */
-	readonly memberships: ReadonlyArray<string>
-	/** The roles granted it, sorted: a theory role's login. */
-	readonly members: ReadonlyArray<string>
-	/**
-	 * Whether the migration identity inherits it: every role the installation creates, which the identity adopts
-	 * (sql/ast.ts AdoptRole), so it holds the role's privileges and terminates the role's backends.
-	 */
-	readonly adopted: boolean
-	/** The policies naming it, sorted by table and name. */
-	readonly policies: ReadonlyArray<ExpectedPolicy>
-	/** The tables of the installed schema it writes through a query entry, whose row security must stand, sorted. */
-	readonly secured: ReadonlyArray<string>
 }
 
-const familyOf = (on: GrantObjects): PrivilegeFamily => {
+/** A login: LOGIN NOINHERIT, its own defaults, and the theory roles it is granted; granted to no role. */
+export interface LoginExpectation<R extends string> extends JudgedRole<R> {
+	readonly kind: "login"
+	/**
+	 * Whether it holds the replication right: the installation's decoder login, by the name its snapshot gives it
+	 * (deploy/snapshot/objects.ts decoderLoginOf), which reads its live source's slot, and no other login.
+	 */
+	readonly replication: boolean
+	/** Its own defaults, by parameter. */
+	readonly settings: ReadonlyMap<string, string>
+	/** The roles it is granted, sorted. */
+	readonly memberships: ReadonlyArray<R>
+}
+
+/**
+ * A theory role: NOLOGIN, with no defaults of its own and granted no role; granted to its login, and named by its
+ * policies.
+ */
+export interface TheoryRoleExpectation<R extends string> extends JudgedRole<R> {
+	readonly kind: "theoryRole"
+	/** The roles granted it, sorted: its login. */
+	readonly members: ReadonlyArray<R>
+	/** The policies naming it, sorted by table and name. */
+	readonly policies: ReadonlyArray<ExpectedPolicy>
+}
+
+const familyOf = (on: GrantObjects): ObjectFamily => {
 	switch (on.kind) {
 		case "SCHEMA":
 			return "schema"
@@ -166,12 +198,20 @@ const objectsOf = (on: GrantObjects): ReadonlyArray<GrantedObject> => {
 	}
 }
 
-/** The privilege types a grant of `privilege` gives on an object of `family`: ALL is every type the family has. */
-const typesOf = (family: PrivilegeFamily, privilege: Privilege): ReadonlyArray<string> =>
-	privilege === "ALL" ? privilegeFamilies[family] : [privilege]
+/**
+ * The privilege types of `family`'s roster a grant of `privilege` gives on an object of it: ALL is every type the family
+ * has, and any other its one type, read against the roster, so a privilege is typed by its family.
+ */
+const typesOf = <F extends PrivilegeFamily>(
+	family: F,
+	privilege: Privilege
+): ReadonlyArray<PrivilegeOf<F>> => {
+	const roster: ReadonlyArray<PrivilegeOf<F>> = privilegeFamilies[family]
+	return privilege === "ALL" ? roster : roster.filter((p) => p === privilege)
+}
 
-const privilegeKey = (p: ExpectedPrivilege): string =>
-	`${p.family}\u0000${p.object}\u0000${p.column}\u0000${p.privilege}`
+/** A privilege's identity, the text of its whole value (core/canonical.ts), the one key a set of them is held by. */
+const privilegeKey = (p: ExpectedPrivilege): string => canonicalTextOf(p)
 
 /**
  * The schemas the installation's objects are judged in, and every role's privileges on them: the installed schema, every
@@ -205,10 +245,29 @@ const privilegesOn = (
 ): ReadonlyArray<ExpectedPrivilege> => {
 	const family = familyOf(on)
 	return objectsOf(on).flatMap((o) =>
-		privileges.flatMap((privilege) =>
-			typesOf(family, privilege).map((type) => ({ family, ...o, column: "", privilege: type }))
-		)
+		privileges.flatMap((privilege) => objectPrivileges(family, o, privilege))
 	)
+}
+
+/** The CONNECT on the current database every login holds by a grant of its own (privilegeFamilies). */
+const connects: ExpectedPrivilege = { family: "database", privilege: "CONNECT" }
+
+/** The privileges a grant of `privilege` on the object `on` of `family` gives, each typed by its family. */
+const objectPrivileges = (
+	family: ObjectFamily,
+	on: GrantedObject,
+	privilege: Privilege
+): ReadonlyArray<ExpectedPrivilege> => {
+	switch (family) {
+		case "schema":
+			return typesOf(family, privilege).map((type) => ({ family, on, privilege: type }))
+		case "table":
+			return typesOf(family, privilege).map((type) => ({ family, on, privilege: type }))
+		case "type":
+			return typesOf(family, privilege).map((type) => ({ family, on, privilege: type }))
+		case "function":
+			return typesOf(family, privilege).map((type) => ({ family, on, privilege: type }))
+	}
 }
 
 /** The privileges `s` grants `role`: a table-wide grant's, a column grant's on each of its columns, and EXECUTE on a
@@ -223,11 +282,10 @@ const grantedTo = (s: ManifestStatement, role: string): ReadonlyArray<ExpectedPr
 	if (s.kind !== "grantColumns" || s.to !== role) {
 		return []
 	}
+	const on = { object: printObjectName(s.table), schema: s.table.schema, name: s.table.name }
 	return s.columns.map((column): ExpectedPrivilege => ({
 		family: "column",
-		object: printObjectName(s.table),
-		schema: s.table.schema,
-		name: s.table.name,
+		on,
 		column,
 		privilege: s.privilege
 	}))
@@ -255,98 +313,74 @@ const privilegesOf = (
 	return [...privileges.values()]
 }
 
-/** The CONNECT on the current database every login holds by a grant of its own (privilegeFamilies). */
-const connects: ExpectedPrivilege = {
-	family: "database",
-	object: "",
-	schema: "",
-	name: "",
-	column: "",
-	privilege: "CONNECT"
-}
-
-/** Whether a policy's filter admits every row (`true`), as a whole entry's does: row security is a query entry's to
- * need. */
-const admitsEveryRow = (p: CreatePolicy): boolean =>
-	p.filter.kind === "literal" && p.filter.value.kind === "bool" && p.filter.value.value
-
 /** The expectation of `role` in the installed schema `schema`, from the manifest's statements in order: a grant to the
  * role adds its privileges, a revoke from it removes them, a membership granted to it is one of its memberships, a
  * policy naming it one of its policies, and a stored default of the role one of its settings. The manifest grants
- * PUBLIC nothing, so no grant to PUBLIC adds to a role's. The replication right is the decoder login's, `decoder`, the
- * name the snapshot's decoder object gives it (deploy/snapshot/objects.ts decoderLoginOf), none where it installs no
- * live source. */
+ * PUBLIC nothing, so no grant to PUBLIC adds to a role's. `role` is the manifest's CREATE ROLE of it, which says whether
+ * it is a login or a theory role (manifestRoles). The replication right is the decoder login's, `decoder`, the name the
+ * snapshot's decoder object gives it (deploy/snapshot/objects.ts decoderLoginOf), none where it installs no live
+ * source. */
 export const roleExpectation = (
 	statements: ReadonlyArray<ManifestStatement>,
 	schema: string,
-	role: string,
+	role: CreateRole,
 	decoder: string | undefined
-): RoleExpectation => {
+): RoleExpectation<string> => {
+	const name = role.name
 	const schemas = judgedSchemas(statements, schema)
-	const otherSchemas = new Set(
-		statements.flatMap((s) =>
-			s.kind === "grant" && s.on.kind === "SCHEMA" && namesRole(s.to, role)
-				? s.on.names.filter((n) => !schemas.includes(n))
-				: []
-		)
-	)
-	const memberships = new Set(
-		statements.flatMap((s) => (s.kind === "grantRole" && s.to === role ? [s.role] : []))
-	)
-	const members = new Set(
-		statements.flatMap((s) => (s.kind === "grantRole" && s.role === role ? [s.to] : []))
-	)
-	const namingPolicies = statements.flatMap((s) =>
-		s.kind === "createPolicy" && s.role === role ? [s] : []
-	)
-	const filtered = new Set(
-		namingPolicies.filter((p) => !admitsEveryRow(p)).map((p) => p.table.name)
-	)
-	const rowSecure = new Set(
-		statements.flatMap((s) =>
-			s.kind === "alterTable" &&
-			s.actions.some((a) => a.kind === "enableRowSecurity") &&
-			schemas.includes(s.table.schema)
-				? [s.table.name]
-				: []
-		)
-	)
-	const logins = statements.flatMap((s) =>
-		s.kind === "createRole" && s.name === role ? [s.login] : []
-	)
-	/** A role the manifest does not create logs in nowhere. */
-	const logsIn = logins.at(-1) === true
-	return {
-		role,
-		login: logsIn,
-		replication: logins.length > 0 && role === decoder,
-		settings: new Map(
-			statements.flatMap((s) =>
-				s.kind === "alterRole" && s.name === role
-					? [[s.action.setting.parameter, storedSettingValue(s.action.setting)] as const]
-					: []
-			)
-		),
-		privileges: logsIn
-			? [...privilegesOf(statements, role), connects]
-			: privilegesOf(statements, role),
+	const judged: JudgedRole<string> = {
+		role: name,
+		privileges: privilegesOf(statements, name),
 		schemas,
-		otherSchemas: [...otherSchemas].toSorted(compareStrings),
-		memberships: [...memberships].toSorted(compareStrings),
-		members: [...members].toSorted(compareStrings),
-		adopted: statements.some((s) => s.kind === "adoptRole" && s.role === role),
+		otherSchemas: [
+			...new Set(
+				statements.flatMap((s) =>
+					s.kind === "grant" && s.on.kind === "SCHEMA" && namesRole(s.to, name)
+						? s.on.names.filter((n) => !schemas.includes(n))
+						: []
+				)
+			)
+		].toSorted(compareStrings)
+	}
+	if (role.login) {
+		return {
+			kind: "login",
+			...judged,
+			privileges: [...judged.privileges, connects],
+			replication: name === decoder,
+			settings: new Map(
+				statements.flatMap((s) =>
+					s.kind === "alterRole" && s.name === name
+						? [[s.action.setting.parameter, storedSettingValue(s.action.setting)] as const]
+						: []
+				)
+			),
+			memberships: [
+				...new Set(
+					statements.flatMap((s) => (s.kind === "grantRole" && s.to === name ? [s.role] : []))
+				)
+			].toSorted(compareStrings)
+		}
+	}
+	const namingPolicies = statements.flatMap((s) =>
+		s.kind === "createPolicy" && s.role === name ? [s] : []
+	)
+	return {
+		kind: "theoryRole",
+		...judged,
+		members: [
+			...new Set(
+				statements.flatMap((s) => (s.kind === "grantRole" && s.role === name ? [s.to] : []))
+			)
+		].toSorted(compareStrings),
 		policies: namingPolicies
 			.map((p) => ({ table: p.table.name, name: p.name }))
 			.toSorted(
 				thenBy(
-					mapInput(
-						compareStrings,
-						(p: { readonly table: string; readonly name: string }) => p.table
-					),
-					mapInput(compareStrings, (p: { readonly table: string; readonly name: string }) => p.name)
+					mapInput(compareStrings, (p: ExpectedPolicy) => p.table),
+					mapInput(compareStrings, (p: ExpectedPolicy) => p.name)
 				)
-			),
-		secured: [...filtered].filter((t) => rowSecure.has(t)).toSorted(compareStrings)
+			)
 	}
 }
 
@@ -354,8 +388,8 @@ export const roleExpectation = (
 const installedAll = (
 	space: RoleSpace,
 	stems: ReadonlyArray<string>
-): Result.Result<ReadonlyArray<string>, InstalledRoleTooLong> => {
-	const out: Array<string> = []
+): Result.Result<ReadonlyArray<ClusterRole>, InstalledRoleTooLong> => {
+	const out: Array<ClusterRole> = []
 	for (const stem of stems) {
 		const role = roleInSpace(space, stem)
 		if (!role.ok) {
@@ -368,29 +402,37 @@ const installedAll = (
 
 /**
  * `expectation`, which names the manifest's roles by their stems, as the installation of role space `space` installs
- * it: the role, each role it is granted and each granted it, under the space, as the cluster names them; its
- * privileges, schemas and policies are the database's, named as the manifest names them. A prefix keeps the stems'
- * order. The first role past PostgreSQL's longest identifier refuses it.
+ * it: the role, each role it is granted and each granted it, under the space, as the cluster names them
+ * (ClusterRole); its privileges, schemas and policies are the database's, named as the manifest names them. A prefix
+ * keeps the stems' order. The first role past PostgreSQL's longest identifier refuses it. Admission takes only an
+ * installed expectation, so a stem's is never judged against the cluster.
  */
 export const installedExpectation = (
-	expectation: RoleExpectation,
+	expectation: RoleExpectation<string>,
 	space: RoleSpace
-): Result.Result<RoleExpectation, InstalledRoleTooLong> =>
-	Result.flatMap(roleInSpace(space, expectation.role), (role) =>
-		Result.flatMap(installedAll(space, expectation.memberships), (memberships) =>
-			Result.map(installedAll(space, expectation.members), (members) => ({
-				...expectation,
-				role,
-				memberships,
-				members
-			}))
-		)
+): Result.Result<RoleExpectation<ClusterRole>, InstalledRoleTooLong> =>
+	Result.flatMap(
+		roleInSpace(space, expectation.role),
+		(role): Result.Result<RoleExpectation<ClusterRole>, InstalledRoleTooLong> => {
+			switch (expectation.kind) {
+				case "login":
+					return Result.map(
+						installedAll(space, expectation.memberships),
+						(memberships): RoleExpectation<ClusterRole> => ({ ...expectation, role, memberships })
+					)
+				case "theoryRole":
+					return Result.map(
+						installedAll(space, expectation.members),
+						(members): RoleExpectation<ClusterRole> => ({ ...expectation, role, members })
+					)
+			}
+		}
 	)
 
-/** The logins and roles the manifest creates, in its order. */
+/** The logins and roles the manifest creates, each its CREATE ROLE, in its order. */
 export const manifestRoles = (
 	statements: ReadonlyArray<ManifestStatement>
-): ReadonlyArray<string> => statements.flatMap((s) => (s.kind === "createRole" ? [s.name] : []))
+): ReadonlyArray<CreateRole> => statements.flatMap((s) => (s.kind === "createRole" ? [s] : []))
 
 /** Where a default privilege applies: to the owner's future objects in every schema, or in one. */
 export type DefaultScope =
