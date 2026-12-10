@@ -30,10 +30,8 @@ import {
 	binary,
 	col,
 	cteRefAs,
-	distinctCore,
 	exists,
 	lit,
-	select,
 	simpleSelect,
 	target,
 	types
@@ -350,7 +348,8 @@ export const joinedAtKey = (
 
 /**
  * The stored rows a write statement joins, `stored` read of each, among the values the rows of its CTE `held` give,
- * `value` reading a held row under the alias it is given: `stored = ANY (ARRAY(SELECT DISTINCT <value> FROM <held>))`,
+ * `value` reading a held row under the alias it is given, a membership (sql/ast.ts Expr `among`), printed
+ * `stored = ANY (ARRAY(SELECT DISTINCT <value> FROM <held>))`,
  * at the operator of `schema` (none for a row's tid). One condition an index on `stored`'s column serves, a TID scan
  * where it is a row's tid, its array read once, so PostgreSQL reaches the stored rows by it however many rows it
  * estimates the held CTE at, a never-analyzed carrier's ten pages among them, and never reads the relation whole, so
@@ -368,13 +367,12 @@ export const amongHeld = (
 ): Expr => {
 	const h = w.cx.supply.relation(internal("held key"))
 	return {
-		kind: "equalsAny",
-		expr: stored,
-		array: {
-			kind: "array",
-			query: select(distinctCore([target(value(h))], [cteRefAs(held, h)], []))
-		},
-		schema
+		kind: "among",
+		among: {
+			columns: [{ expr: stored, key: value(h), schema }],
+			from: [cteRefAs(held, h)],
+			where: []
+		}
 	}
 }
 

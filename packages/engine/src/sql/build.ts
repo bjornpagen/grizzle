@@ -17,6 +17,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import type {
 	AccessTag,
 	Among,
+	AmongOne,
 	ArrayCheck,
 	ArraysSource,
 	BinaryOperator,
@@ -153,6 +154,7 @@ export const typeAsWritten = (
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "exists":
 		case "subquery":
 		case "array":
@@ -941,6 +943,25 @@ export const amongColumnsMapped = (among: Among, f: (e: Expr) => Expr): Among =>
 	columns: mapNonEmpty(among.columns, (c) => ({ ...c, expr: f(c.expr) }))
 })
 
+/** Each membership's rows as an array (`amongArray`), stated once per membership, as its query is (`amongQueries`). */
+const amongArrays = new WeakMap<Among, Expr>()
+
+/**
+ * A membership's rows as the array of its one column's values, `ARRAY(<rows>)` (`amongRows`), one per membership, so
+ * every reader of its value reads the same one.
+ */
+export const amongArray = (among: Among): Expr =>
+	amongArrays.getOrInsertComputed(among, (a) => ({ kind: "array", query: amongRows(a) }))
+
+/**
+ * A membership of one column (sql/ast.ts AmongOne) where `among` is one, its columns its one; none for one of several,
+ * which only its level states (CoreFrame `among`).
+ */
+export const amongOne = (among: Among): AmongOne | undefined => {
+	const [only, ...more] = among.columns
+	return more.length === 0 ? { ...among, columns: [only] } : undefined
+}
+
 /** Each membership's rows as a query (`amongRows`), stated once per membership, which no pass alters. */
 const amongQueries = new WeakMap<Among, Select>()
 
@@ -972,20 +993,16 @@ export const amongRows = (among: Among): Select =>
  *   PostgreSQL plans as a semi-join. Only a statement no advice holds (sql/emit.ts Emitting `costChosen`) prints this
  *   form.
  *
- * A bound statement holds no membership (sql/bind.ts Binder `core`). The binding states one of one column as this
- * `= ANY`, a binding of the read's index where one serves it. It states one of several as its level's driving item,
+ * A bound statement holds no membership (sql/bind.ts Binder `core`). The binding states one of one column as its
+ * condition (sql/ast.ts Expr `among`), a binding of the read's index where one serves it, which its renamer lowers to
+ * this `= ANY`, as the printer does. It states one of several as its level's driving item,
  * `(<rows>) AS <alias>` equal to the row at each column, which its advice states, the index searched once per distinct
  * row of its rows.
  */
 export const amongCondition = (among: Among): Expr => {
 	const [only, ...more] = among.columns
 	if (more.length === 0) {
-		return {
-			kind: "equalsAny",
-			expr: only.expr,
-			array: { kind: "array", query: amongRows(among) },
-			schema: only.schema
-		}
+		return { kind: "equalsAny", expr: only.expr, array: amongArray(among), schema: only.schema }
 	}
 	const matched = mapNonEmpty(among.columns, (c): Expr => ({
 		kind: "binary",

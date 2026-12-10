@@ -110,9 +110,9 @@ export const anAppendToAStoredFamilyOfNReadsAtMostCTimesLogNPagesAndUpdatesOneSt
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t(c.array.kind === "array" || !opaque(c.array)) &&\n',
-				replacement: "\t\t\t!opaque(c.array) &&\n",
-				why: "An `= ANY` of an array sublink is opaque again, no binding: a put's read of its stored rows among the keys the write holds (write/probe.ts amongHeld) is a whole read, a Seq Scan of Line returning its every row; the sequence's rows fail at every size past the first."
+				original: "\t\treturn key !== undefined && !freeQualifiersOf(value).has(alias)\n",
+				replacement: "\t\treturn key !== undefined && false\n",
+				why: "A membership is opaque again, no binding: a put's read of its stored rows among the keys the write holds (write/probe.ts amongHeld) is a whole read, a Seq Scan of Line returning its every row; the sequence's rows fail at every size past the first."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

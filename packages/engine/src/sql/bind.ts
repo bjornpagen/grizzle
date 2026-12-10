@@ -78,6 +78,7 @@ import {
 	clauseFree,
 	type AccessTag,
 	type Among,
+	type AmongOne,
 	type BinaryOperator,
 	closedSearchPath,
 	bodyPositionNames,
@@ -136,7 +137,9 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	accessed,
+	amongArray,
 	amongCondition,
+	amongOne,
 	amongRows,
 	and,
 	binary,
@@ -799,6 +802,13 @@ const asCompared = (e: Expr): Expr => {
 	if (e.kind === "inList" || e.kind === "equalsAny") {
 		return { ...e, expr: comparedOperand(e.expr) }
 	}
+	if (e.kind === "among") {
+		const [column] = e.among.columns
+		return {
+			...e,
+			among: { ...e.among, columns: [{ ...column, expr: comparedOperand(column.expr) }] }
+		}
+	}
 	return e.kind !== "binary" || e.schema !== undefined || negators[e.op] === undefined
 		? e
 		: { ...e, left: comparedOperand(e.left), right: comparedOperand(e.right) }
@@ -1266,7 +1276,8 @@ const walkedFacts = (e: Expr): ExprFacts => {
 			if (x.kind === "column" && x.table !== undefined) {
 				columns.push({ table: x.table, column: x.column })
 			}
-			sublinked ||= x.kind === "exists" || x.kind === "subquery" || x.kind === "array"
+			sublinked ||=
+				x.kind === "exists" || x.kind === "subquery" || x.kind === "array" || x.kind === "among"
 			volatile ||= x.kind === "call" && !x.star && isVolatileCall(x)
 		},
 		fromItem: (item) => {
@@ -1513,6 +1524,7 @@ type Binding = SideKey & {
 		| { readonly op: "="; readonly value: Expr }
 		| { readonly op: "in"; readonly list: Extract<Expr, { readonly kind: "inList" }>["list"] }
 		| { readonly op: "any"; readonly value: Expr }
+		| { readonly op: "among"; readonly value: Expr; readonly among: AmongOne }
 	)
 
 /** A binding of a key by its equality with one value (Binding `=`), what a row equality and a tuple id bind. */
@@ -1559,9 +1571,10 @@ const keyOf = (
 
 /**
  * A conjunct as a binding of the read of `alias`: an equality of one of its keys (`keyOf`, its columns alone for
- * `columns`, its computed keys too for `keys`), an IN list, or an `= ANY` of an array, a sublink's ARRAY(...) among them,
- * whose value its level fixes where the sublink reads nothing of the level (`freeQualifiersOf`), so a seek reads the
- * rows at the array's values; none for a conjunct holding any other sublink or a VOLATILE call (`opaque`).
+ * `columns`, its computed keys too for `keys`), an IN list, an `= ANY` of an array, a sublink's ARRAY(...) among them,
+ * or a membership (Expr `among`), whose value its level fixes where the sublink or the rows read nothing of the level
+ * (`freeQualifiersOf`), an InitPlan PostgreSQL runs once, so a seek reads the rows at the array's values; none for a
+ * conjunct holding any other sublink or a VOLATILE call (`opaque`).
  */
 const bindingBy = (
 	c: Expr,
@@ -1575,6 +1588,24 @@ const bindingBy = (
 			(c.array.kind === "array" || !opaque(c.array)) &&
 			!freeQualifiersOf(c.array).has(alias)
 			? { conjunct: c, ...key, side: c.expr, value: c.array, schema: c.schema, op: "any" }
+			: undefined
+	}
+	if (c.kind === "among") {
+		const [column] = c.among.columns
+		const key = opaque(column.expr)
+			? undefined
+			: keyOf(column.expr, alias, table, column.schema, keys)
+		const value = amongArray(c.among)
+		return key !== undefined && !freeQualifiersOf(value).has(alias)
+			? {
+					conjunct: c,
+					...key,
+					side: column.expr,
+					value,
+					schema: column.schema,
+					op: "among",
+					among: c.among
+				}
 			: undefined
 	}
 	if (opaque(c)) {
@@ -1736,9 +1767,11 @@ const undecomposedEquality = (
 					]
 				: c.kind === "equalsAny"
 					? [[c.expr, [c.array]]]
-					: c.kind === "inList" && !c.not
-						? [[c.expr, c.list]]
-						: []
+					: c.kind === "among"
+						? [[c.among.columns[0].expr, [amongArray(c.among)]]]
+						: c.kind === "inList" && !c.not
+							? [[c.expr, c.list]]
+							: []
 		return sides.some(
 			([own, values]) =>
 				indexHeld(own, alias, table) &&
@@ -1754,58 +1787,41 @@ const isBareColumn = (e: Expr, alias: string, column: string): boolean =>
 
 /**
  * Whether the binding `by` of the read `written` implies its binding `b`, so a read at `by`'s value reads only rows `b`
- * admits: `b` the membership of a column, bare, in the array of a sublink that reads one column of a CTE, bare, out of
- * every row of it, `x.k = ANY (ARRAY(SELECT DISTINCT h.c FROM n AS h))`; `by` the equality of the same column, bare, at
- * the same operator, with the same column of a relation `here` sees as a read of the same CTE, one its statement
- * computes once (Declared `cte`), `x.k = d.c`. Each row `d` delivers is a row of `n`, so a value of `x.k` equal to its
- * `c` is among `n`'s values of `c`, at the operator and collation of the same two columns: the membership is a fact the
- * equality implies (write/probe.ts amongHeld states it beside the equality so a set join reaches the stored rows by
- * index). A read the equality drives or fixes reaches its rows at the equality's value, once a row, where the membership
- * an index condition or filter beside it would read the array's every element again at each (btree preprocessing an
- * `= ANY` array at each rescan, nbtutils.c _bt_preprocess_array_keys): its work the product of the read's rows and the
- * CTE's, where the equality's is the read's alone. So the binding states no implied membership (`impliedBy`). Any other
- * pair: false.
+ * admits: `b` the membership (Expr `among`) of a column, bare, among one column, bare, of every row of a CTE,
+ * `x.k = ANY (ARRAY(SELECT DISTINCT h.c FROM n AS h))`; `by` the equality of the same column, bare, at the same
+ * operator, with the same column of a relation `here` sees as a read of the same CTE, one its statement computes once
+ * (Declared `cte`), `x.k = d.c`. Each row `d` delivers is a row of `n`, so a value of `x.k` equal to its `c` is among
+ * `n`'s values of `c`, at the operator and collation of the same two columns: the membership is a fact the equality
+ * implies (write/probe.ts amongHeld states it beside the equality so a set join reaches the stored rows by index). A
+ * read the equality drives or fixes reaches its rows at the equality's value, once a row, where the membership an index
+ * condition or filter beside it would read the array's every element again at each (btree preprocessing an `= ANY`
+ * array at each rescan, nbtutils.c _bt_preprocess_array_keys): its work the product of the read's rows and the CTE's,
+ * where the equality's is the read's alone. So the binding states no implied membership (`impliedBy`). Any other pair:
+ * false.
  */
 const impliedMembership = (b: Binding, by: Binding, written: string, here: Env): boolean => {
 	if (
-		b.op !== "any" ||
+		b.op !== "among" ||
 		by.op !== "=" ||
 		b.column !== by.column ||
 		b.schema !== by.schema ||
 		!isBareColumn(b.side, written, b.column) ||
-		b.value.kind !== "array" ||
+		!isBareColumn(by.side, written, by.column) ||
 		by.value.kind !== "column" ||
 		by.value.table === undefined
 	) {
 		return false
 	}
 	const reads = here.relations.get(by.value.table)?.reads
-	const q = b.value.query
-	const body = q.body
-	if (
-		!isBareColumn(by.side, written, by.column) ||
-		reads?.kind !== "onceCte" ||
-		!clauseFree(q) ||
-		body.kind !== "core" ||
-		(body.distinct !== true && body.distinct !== false) ||
-		body.where.length > 0 ||
-		body.among.length > 0 ||
-		body.groupBy.length > 0 ||
-		body.having.length > 0
-	) {
-		return false
-	}
-	const [from, ...froms] = body.from
-	const [selected, ...more] = body.targets
-	if (
-		from?.kind !== "cte" ||
-		froms.length > 0 ||
-		more.length > 0 ||
-		here.ctes.get(from.name) !== reads.cte
-	) {
-		return false
-	}
-	return isBareColumn(selected.expr, from.alias ?? from.name, by.value.column)
+	const [from, ...froms] = b.among.from
+	return (
+		reads?.kind === "onceCte" &&
+		b.among.where.length === 0 &&
+		from?.kind === "cte" &&
+		froms.length === 0 &&
+		here.ctes.get(from.name) === reads.cte &&
+		isBareColumn(b.among.columns[0].key, from.alias ?? from.name, by.value.column)
+	)
 }
 
 /**
@@ -2479,8 +2495,17 @@ const outsideRange = (
  * values (`valuesOf`), but an array's element where its value is an array, as the array's unnest under `elements`
  * delivers it.
  */
-const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> =>
-	b.op === "any" ? [col(elements, "e")] : valuesOf(b)
+const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> => {
+	switch (b.op) {
+		case "any":
+			return [col(elements, "e")]
+		case "among":
+			return [b.among.columns[0].key]
+		case "=":
+		case "in":
+			return valuesOf(b)
+	}
+}
 
 /**
  * Whether a condition admits the rows of the read that states it, as the binding folds it (`foldedConstant`): it folds
@@ -2583,6 +2608,10 @@ const gatedBinding = (
 				value,
 				conjunct: { kind: "equalsAny", expr: b.side, array: value, schema: b.schema }
 			}
+		}
+		case "among": {
+			const among = { ...b.among, where: [...b.among.where, ...gate(b.among.columns[0].key)] }
+			return { ...b, among, value: amongArray(among), conjunct: { kind: "among", among } }
 		}
 	}
 }
@@ -3329,8 +3358,9 @@ const amongEntries = (
 	const items: Array<Entry> = []
 	const minted = new Map<string, Alias>()
 	for (const a of among) {
-		if (a.columns.length === 1) {
-			where.push(amongCondition(a))
+		const one = amongOne(a)
+		if (one !== undefined) {
+			where.push({ kind: "among", among: one })
 			continue
 		}
 		const bound = mint()
@@ -5608,6 +5638,7 @@ const foldedConstant = (e: Expr): Fold => {
 		case "composite":
 		case "domainValue":
 		case "equalsAny":
+		case "among":
 		case "excluded":
 		case "exists":
 		case "field":
@@ -5866,7 +5897,9 @@ const boundKey = (e: ColumnExpr): string => `${e.table ?? ""}.${e.column}`
 
 /**
  * The renamer under one env of a binding (Binder `renamer`): each column reference read at its relation's new alias,
- * each sublink's query bound by `binding` in place of a walk of it. One class, so every renamer shares its shape, where
+ * each sublink's query bound by `binding` in place of a walk of it, and each membership (Expr `among`) lowered to the
+ * `= ANY` of its rows' array it prints as (sql/build.ts amongCondition), the rows bound as an array's, so a bound
+ * statement holds none. One class, so every renamer shares its shape, where
  * each was a class of its own, made at each call, whose every field's store met a shape no other renamer had.
  */
 class Renamer extends Transform {
@@ -5906,6 +5939,15 @@ class Renamer extends Transform {
 		}
 		if (x.kind === "array") {
 			return { ...x, query: this.#binding.array(x.query) }
+		}
+		if (x.kind === "among") {
+			const [column] = x.among.columns
+			return {
+				kind: "equalsAny",
+				expr: this.expr(column.expr),
+				array: { kind: "array", query: this.#binding.array(amongRows(x.among)) },
+				schema: column.schema
+			}
 		}
 		return this.exprChildren(x)
 	}

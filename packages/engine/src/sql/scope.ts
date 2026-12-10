@@ -588,6 +588,9 @@ class ScopeWalk {
 					this.#expr(e.array, reach)
 				})
 				return
+			case "among":
+				this.#expr(amongCondition(e.among), reach)
+				return
 			case "exists":
 			case "subquery":
 			case "array":

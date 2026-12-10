@@ -299,6 +299,7 @@ export class Tracer {
 			case "between":
 			case "inList":
 			case "equalsAny":
+			case "among":
 			case "exists":
 			case "array":
 			case "rowCompare":

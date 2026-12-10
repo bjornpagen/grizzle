@@ -592,6 +592,18 @@ export type Expr =
 			readonly array: Expr
 			readonly schema: string | undefined
 	  }
+	| {
+			/**
+			 * A value's membership among the values of one column of a set of rows (AmongOne): `<expr> = ANY
+			 * (ARRAY(<rows>))`, its rows SELECT DISTINCT <key> FROM <from> [WHERE <where>] (sql/build.ts amongRows,
+			 * amongCondition, the one place its SQL is spelled). A level's membership of one column is this condition
+			 * once bound (sql/bind.ts amongEntries), and a write restricts the stored rows it joins to the values a CTE it
+			 * holds gives by it (write/probe.ts amongHeld): its rows stated as rows, never as an array whose provenance a
+			 * reader recovers from its syntax.
+			 */
+			readonly kind: "among"
+			readonly among: AmongOne
+	  }
 	| { readonly kind: "exists"; readonly query: OperandSelect; readonly not: boolean }
 	| { readonly kind: "subquery"; readonly query: OperandSelect }
 	| { readonly kind: "array"; readonly query: Select }
@@ -1290,6 +1302,9 @@ export interface Among {
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: ReadonlyArray<Expr>
 }
+
+/** A membership of one column (Among), what a condition states (Expr `among`). */
+export type AmongOne = Among & { readonly columns: readonly [AmongColumn] }
 
 /**
  * A core whose rows are a set (SELECT DISTINCT, DISTINCT ON, or a plain core carrying its RowsProof), which may stand

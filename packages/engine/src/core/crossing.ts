@@ -676,6 +676,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL2 named every object grizzle names by its definition, a library function, a row function, a domain and a row type, by the digest of its printed definition (sql/definition.ts DefinitionDigest), where a domain's was the digest of its AST (DomainDigest), which moved the record's type and no record: a recorded parameter domain's digest is the text it was, the name of the domain the installation holds, and the next generate names each such object by its printed definition, renaming it once",
 		step: unchanged
+	},
+	{
+		pin: "805f774c57aa1bf6c424383bd0d60a3bc08624bb",
+		from: "14:f2edf1aca64e31ed93569206500ef6352d7a428f7814f8b8ff731bb6413ef490",
+		to: "14:02941baefca36e13d90391c856ee433acbf6c0e639104e5bd616a61d9c6052cc",
+		change:
+			"lane R2-SQL-BIND-2 (neon-r2 sql-bind#19) made a membership of one column a condition of its own (sql/ast.ts Expr `among`), which moved the record's type and no record: the binding lowers each to the `= ANY` of its rows' array it prints as, so a recorded statement holds none and each recorded `= ANY` is the one it was",
+		step: unchanged
 	}
 ]
 

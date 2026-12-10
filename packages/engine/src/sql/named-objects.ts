@@ -94,6 +94,8 @@ const collector = (into: Names): Transform =>
 				appendAll(into.operators, extensionOperator(e.schema, e.op))
 			} else if (e.kind === "equalsAny") {
 				appendAll(into.operators, extensionOperator(e.schema, "="))
+			} else if (e.kind === "among") {
+				appendAll(into.operators, extensionOperator(e.among.columns[0].schema, "="))
 			} else if (e.kind === "regclass") {
 				into.regclasses.push(e.relation)
 			}

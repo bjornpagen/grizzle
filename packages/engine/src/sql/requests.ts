@@ -443,6 +443,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "rowCompare":
 			return typing.builtin("bool")
 		case "binary": {
@@ -679,6 +680,7 @@ export const unhashedValue = (
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "exists":
 		case "subquery":
 		case "array":

@@ -384,6 +384,10 @@ export class Transform {
 				const array = this.expr(e.array)
 				return expr === e.expr && array === e.array ? e : { ...e, expr, array }
 			}
+			case "among": {
+				const among = this.among(e.among)
+				return among === e.among ? e : { ...e, among: { ...among, columns: [among.columns[0]] } }
+			}
 			case "and":
 			case "or": {
 				const args = mapNonEmptyKept(e.args, (a) => this.expr(a))
@@ -2322,6 +2326,11 @@ class Visit {
 			case "equalsAny": {
 				this.expr(e.expr)
 				this.expr(e.array)
+				return
+			}
+			case "among": {
+				this.expr(e.among.columns[0].expr)
+				this.#amongRows(e.among)
 				return
 			}
 			case "and":

@@ -212,7 +212,7 @@ const uncastHooks = (
 	}
 	return {
 		...identityHooks,
-		/** A membership's columns (sql/ast.ts Among), each compared bare as an `= ANY`'s is. */
+		/** A membership's columns (sql/ast.ts Among), each compared bare as an `= ANY`'s is, a condition's (Expr `among`) too. */
 		core: (c) => {
 			const among = c.among.map((a) => {
 				const columns = mapNonEmpty(a.columns, (column) => {
@@ -231,6 +231,13 @@ const uncastHooks = (
 			if (e.kind === "equalsAny") {
 				const expr = side(e.expr, undefined)
 				return expr === e.expr ? e : { ...e, expr }
+			}
+			if (e.kind === "among") {
+				const [column] = e.among.columns
+				const expr = side(column.expr, undefined)
+				return expr === column.expr
+					? e
+					: { ...e, among: { ...e.among, columns: [{ ...column, expr }] } }
 			}
 			if (e.kind !== "binary" || e.schema !== undefined || !comparisons.has(e.op)) {
 				return e

@@ -469,6 +469,7 @@ const evaluate = (e: Expr, value: HostValue, constants: Constants, schema: strin
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "exists":
 		case "subquery":
 		case "array":

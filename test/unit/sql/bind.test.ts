@@ -3575,6 +3575,12 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t(c.array.kind === "array" || !opaque(c.array)) &&\n',
+					replacement: "\t\t\t!opaque(c.array) &&\n",
+					why: "An `= ANY` of an ARRAY sublink is opaque, no binding: the arrayed arm, b among S's k, binds nothing, so the OR is a filter of T read whole where each arm seeks b's index."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\t\t\t.filter(wholly(conjuncts))\n",
 					replacement: "\t\t\t\t\t.filter(throughIndex)\n",
 					why: "An arm its index serves in part is served: T read at (b = $1 AND d = $2) OR b = $3 is two index scans of b's index, the first of which reads every row at b = $1 that d = $2 then removes, rows no page bound holds. Btrecordcmp's Allen mask, two arms an `A <@ B` search beside its filters and a third `A << B`, was read so through a BitmapOr: 132 pages, past the 14 of its bound, with every table skewed, the `<<` arm alone 17781 of its 20000 TIDs over 126 index pages."

@@ -990,6 +990,8 @@ const expr = (e: Expr): Printed => {
 			const op = e.schema !== undefined ? `OPERATOR(${quoteIdent(e.schema)}.=)` : "="
 			return printedOf(`${wrapTighter(expr(e.expr), self)} ${op} ANY (${exprText(e.array)})`, self)
 		}
+		case "among":
+			return expr(amongCondition(e.among))
 		case "negate":
 			return negated(expr(e.expr))
 		case "and":

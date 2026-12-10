@@ -1087,6 +1087,7 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 		case "greatest":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "least":
 		case "param":
 		case "plSpecial":
@@ -1163,6 +1164,8 @@ const callsAggregate = (e: Expr): boolean => {
 			return callsAggregate(e.array) || callsAggregate(e.index)
 		case "equalsAny":
 			return callsAggregate(e.expr) || callsAggregate(e.array)
+		case "among":
+			return callsAggregate(e.among.columns[0].expr)
 		case "array":
 		case "column":
 		case "domainValue":

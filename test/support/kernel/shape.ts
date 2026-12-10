@@ -15,6 +15,7 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { functionColumnNames } from "#compiler/sql/ast.ts"
+import { amongArray } from "#compiler/sql/build.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 
 /**
@@ -142,6 +143,7 @@ const roleOf = (e: Expr): Role => {
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "exists":
 		case "array":
 		case "rowCompare":
@@ -257,6 +259,11 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 			return [e.not ? "not exists" : "exists"]
 		case "equalsAny":
 			return [`predicate = ${roleOf(e.expr)} ${roleOf(e.array)}`]
+		case "among":
+			return [
+				`predicate = ${roleOf(e.among.columns[0].expr)} ${roleOf(amongArray(e.among))}`,
+				"array subquery"
+			]
 		case "inList":
 			return [e.not ? "not in list" : "in list"]
 		case "subquery":

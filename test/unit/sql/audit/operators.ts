@@ -39,6 +39,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { functionColumnNames, isSetQuery, presentItems } from "#compiler/sql/ast.ts"
 import {
+	amongArray,
 	and,
 	asc,
 	cUtf8Collation,
@@ -592,6 +593,8 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 			return any([e.left, e.right])
 		case "equalsAny":
 			return any([e.expr, e.array])
+		case "among":
+			return any([e.among.columns[0].expr, amongArray(e.among)])
 		case "nullif":
 			return any([e.expr, e.absent])
 		case "subscript":

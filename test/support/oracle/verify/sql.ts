@@ -57,7 +57,13 @@ import {
 	clauseFree
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
-import { amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
+import {
+	amongArray,
+	amongCondition,
+	amongRows,
+	domainPredicate,
+	types
+} from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
@@ -751,6 +757,9 @@ class StatementAuditor {
 					this.expr(e.expr, ctx)
 				})
 				this.exprs(e.list, ctx, "list")
+				return
+			case "among":
+				this.expr(amongCondition(e.among), ctx)
 				return
 			case "equalsAny":
 				this.at("expr", () => {
@@ -2862,6 +2871,9 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 			return
 		case "equalsAny":
 			all([e.expr, e.array])
+			return
+		case "among":
+			all([e.among.columns[0].expr, amongArray(e.among)])
 			return
 		case "inList":
 			all([e.expr, ...e.list])

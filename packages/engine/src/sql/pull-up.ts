@@ -319,7 +319,8 @@ const anchored = (e: Expr, own: ReadonlySet<string>): boolean => {
 export const holdsSubquery = (e: Expr): boolean => {
 	let holds = false
 	visitLevelExpr(e, (x) => {
-		holds ||= x.kind === "exists" || x.kind === "subquery" || x.kind === "array"
+		holds ||=
+			x.kind === "exists" || x.kind === "subquery" || x.kind === "array" || x.kind === "among"
 	})
 	return holds
 }

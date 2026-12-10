@@ -207,6 +207,13 @@ class CoreBinder {
 				const array = at(e.array)
 				return expr === e.expr && array === e.array ? e : { ...e, expr, array }
 			}
+			case "among": {
+				const [column] = e.among.columns
+				const expr = at(column.expr)
+				return expr === column.expr
+					? e
+					: { ...e, among: { ...e.among, columns: [{ ...column, expr }] } }
+			}
 			case "rowCompare":
 			case "imageDiffers": {
 				const pairs = mapNonEmpty(e.pairs, (pair) => {

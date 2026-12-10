@@ -975,6 +975,7 @@ const overDelta = (
 			case "returning":
 			case "param":
 			case "clock":
+			case "among":
 			case "exists":
 			case "subquery":
 			case "array":

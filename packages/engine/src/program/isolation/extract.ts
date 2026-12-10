@@ -824,6 +824,8 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 			return [e.expr, ...e.list]
 		case "equalsAny":
 			return [e.expr, e.array]
+		case "among":
+			return [e.among.columns[0].expr]
 		case "rowCompare":
 		case "imageDiffers":
 			return e.pairs.flat()
@@ -1182,6 +1184,7 @@ const callValue = (e: Expr, own: ReadonlySet<string>): boolean => {
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "rowCompare":
 		case "composite":
 		case "imageDiffers":
@@ -1619,6 +1622,13 @@ const amongElement = (i: number): string => (i === 0 ? "?element" : `?element:${
  * columns' equalities are amongStated's, one row of its rows for them all.
  */
 const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
+	if (e.kind === "among") {
+		const among = statement.membership(e.among, ctes, scope)
+		return {
+			equalities: [[e.among.columns[0].expr, col(among.alias, amongElement(0))]],
+			named: [[among.alias, among.rows]]
+		}
+	}
 	if (e.kind === "equalsAny") {
 		const among = statement.among(e, ctes, scope)
 		return among === undefined
@@ -3690,6 +3700,10 @@ export class Walk<Top extends Arrival> {
 	 * An expression's reads: a sublink's query, and a call of a function that may read tables as an opaque read.
 	 */
 	expr(e: Expr, c: Context<Top>): void {
+		if (e.kind === "among") {
+			this.#among(e.among, c)
+			return
+		}
 		if (e.kind === "exists") {
 			this.query(
 				e.query,

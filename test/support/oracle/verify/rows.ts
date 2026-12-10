@@ -100,6 +100,8 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 			return any([e.left, e.right])
 		case "equalsAny":
 			return any([e.expr, e.array])
+		case "among":
+			return any([e.among.columns[0].expr])
 		case "and":
 		case "or":
 		case "greatest":

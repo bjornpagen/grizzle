@@ -217,6 +217,7 @@ export const evaluate = (
 		case "greatest":
 		case "inList":
 		case "equalsAny":
+		case "among":
 		case "isTrue":
 		case "least":
 		case "negate":

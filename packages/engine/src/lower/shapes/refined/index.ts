@@ -108,6 +108,7 @@ const refineFused = (
 			case "between":
 			case "inList":
 			case "equalsAny":
+			case "among":
 			case "exists":
 			case "subquery":
 			case "array":

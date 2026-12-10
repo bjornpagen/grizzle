@@ -23,7 +23,14 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import { ctesOfWith, presentItems, readConditions } from "#compiler/sql/ast.ts"
-import { amongRows, and, setQueryOf, withArms } from "#compiler/sql/build.ts"
+import {
+	amongArray,
+	amongCondition,
+	amongRows,
+	and,
+	setQueryOf,
+	withArms
+} from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 
 /** The node each relation alias of a statement names. */
@@ -243,6 +250,8 @@ class Rewriter {
 				const array = this.expr(e.array, ctx)
 				return expr === e.expr && array === e.array ? e : { ...e, expr, array }
 			}
+			case "among":
+				return this.expr(amongCondition(e.among), ctx)
 			case "and":
 			case "or": {
 				const args = mapNonEmptyArray(e.args, (a) => this.expr(a, ctx))
@@ -365,6 +374,8 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 			return readsAlias(e.left, alias) || readsAlias(e.right, alias)
 		case "equalsAny":
 			return readsAlias(e.expr, alias) || readsAlias(e.array, alias)
+		case "among":
+			return readsAlias(e.among.columns[0].expr, alias) || readsAlias(amongArray(e.among), alias)
 		case "and":
 		case "or":
 		case "greatest":
