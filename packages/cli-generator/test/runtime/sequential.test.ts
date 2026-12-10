@@ -94,8 +94,9 @@ export const sequentialRecords = property.explore(bodies, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",
 			original:
-				'{\n\tif (char < firstRawStringCharacter) {\n\t\treturn false\n\t}\n\n\tscan.inString = scan.escaped || char !== \'"\'\n\tscan.escaped = !scan.escaped && char === "\\\\"\n\tscan.afterValue = !scan.inString\n\n\treturn true\n}',
-			replacement: "{ return true }",
+				'const scanString = (scan: Scan, char: string): boolean => {\n\tif (char < firstRawStringCharacter) {\n\t\treturn false\n\t}\n\n\tscan.inString = scan.escaped || char !== \'"\'\n\tscan.escaped = !scan.escaped && char === "\\\\"\n\tscan.afterValue = !scan.inString\n\n\treturn true\n}',
+			replacement:
+				"const scanString = (scan: Scan, char: string): boolean => scan === scan || char === char",
 			why: "A string's characters are not scanned, so a raw control character in a string passes and a string's end is never seen; the property fails (CATCH's evidence, mutant 7e756d706b)."
 		},
 		{
