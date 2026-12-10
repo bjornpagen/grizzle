@@ -210,7 +210,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 		roles,
 		footprint,
 		footprints,
-		records: servedRecordsOf(login.login.relations, footprint)
+		records: servedRecordsOf(login.login.base.content, footprint)
 	}
 }, Effect.mapError(atPlace))
 

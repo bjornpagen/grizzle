@@ -66,10 +66,16 @@ import type {
 	DerivedDraft,
 	OrdinaryRelationDesc
 } from "#compiler/schema/relation.ts"
-import type { FragmentContent, FragmentDesc } from "#compiler/schema/schema.ts"
+import type {
+	FragmentContent,
+	FragmentDesc,
+	RecordsContent,
+	RecordsDesc
+} from "#compiler/schema/schema.ts"
 import type { ExpansionDesc, SelectedDesc } from "#compiler/schema/statements.ts"
 import type { BuiltRoleLevel, WorldDraft } from "#compiler/schema/world.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
+import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type {
 	AnyFunction,
 	AnyRow,
@@ -77,6 +83,7 @@ import type {
 	FunctionBody,
 	BodySpelling
 } from "#compiler/types/schema/function.ts"
+import type { AnyRecords } from "#compiler/types/schema/records.ts"
 import type { AnyClosedRelation, AnyRelation, AnyRoster } from "#compiler/types/schema/relation.ts"
 import type { AnyFragment, AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
@@ -146,6 +153,13 @@ export const requireDerivedName = (value: unknown, label: string, kind: string):
 export const describedField = (value: unknown, label: string): Described =>
 	orThrow(registeredField(value) ?? refusedField(value, builderLoc(label, [])))
 
+/**
+ * Whether `value` is a field descriptor a builder made, its registry entry read (registeredField): every such value is
+ * a field, its brand, column, SQL type and phantoms its builder's.
+ */
+export const isFieldDescriptor = (value: unknown): value is FieldBase =>
+	registeredField(value)?.ok === true
+
 /** The FieldDesc of a field descriptor a builder made. */
 export const describedDesc = (value: unknown, label: string): FieldDesc =>
 	describedField(value, label).desc
@@ -205,7 +219,8 @@ export const querySchemaOf = (value: unknown): object | undefined =>
  * closedBuilder), a statement's canonical form and text (own.ts CanonicalStatement) and the meaning of each relation it
  * was built over (statements.ts relationsOver), a mirrors' its two containments' and its relations, a schema's content
  * (levels.ts SchemaContent) and the schema owned once, at its build (BuiltSchemaContent), a fragment's content with its
- * declarations and statements (schema.ts FragmentContent), a role's level and the role owned once, at its build
+ * declarations and statements (schema.ts FragmentContent), a query's records' relations' declarations and laws
+ * (schema.ts RecordsContent), a role's level and the role owned once, at its build
  * (world.ts BuiltRoleLevel), and no content member for any other kind: a relation's identity
  * is its Description, compared by structure (core/canonical.ts sameContent). A mirrors is sugar, owned as an expansion,
  * the two containments it states, never as a statement.
@@ -258,6 +273,11 @@ interface OwnedKinds {
 		readonly value: AnyFragment
 		readonly desc: FragmentDesc
 		readonly content: FragmentContent
+	}
+	readonly records: {
+		readonly value: AnyRecords
+		readonly desc: RecordsDesc
+		readonly content: RecordsContent
 	}
 	readonly context: {
 		readonly value: AnyContext

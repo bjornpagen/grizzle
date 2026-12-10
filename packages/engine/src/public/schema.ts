@@ -245,8 +245,8 @@ export const derived: DerivedConstructor = <const Name extends string, Q extends
  * attachment's, at any depth, keyed by its parent's key and, for an array, its place, held to its parent by the law of
  * its delivery, named by its path: the stem, then each attachment name capitalized; records two of whose names
  * convert alike are refused, naming both paths. Each name is derived, the schema type's key at any length, its table
- * and whole view hashed over the stem and its path. Its `relations` and `rules` are what the level lists; `row` is the
- * root, `apart` the relations an insert states beside it.
+ * and whole view hashed over the stem and its path. Its `relations` and `rules` are what the level lists, every one of
+ * each (schema/schema.ts recordsListed); `row` is the root, `apart` the relations an insert states beside it.
  */
 export const records = <
 	const Stem extends string,

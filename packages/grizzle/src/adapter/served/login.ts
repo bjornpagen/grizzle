@@ -132,7 +132,6 @@ export interface LoginInput {
 	 * checked DAG, which no workload value holds (test/support/oracle/install/drafted.ts oraclePlanUnder).
 	 */
 	readonly stated: ServedTypes
-	readonly relations: ReadonlyArray<unknown>
 }
 
 /**
@@ -173,8 +172,7 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 				roles: Arr.map(roles, (r) => r.value),
 				stems: Arr.map(listed, ([name, r]) => ({ name, stem: worldStemOf(r.role) })),
 				workload,
-				stated: noServedTypes,
-				relations: Rec.values(entry.value.base.relations)
+				stated: noServedTypes
 			}
 		: undefined
 }

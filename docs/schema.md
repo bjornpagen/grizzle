@@ -1630,7 +1630,8 @@ drawn again; a computed numeric is stored as numeric within its bound (`numeric.
 a head literal is stored nowhere, its read writing it again, but a union's rules that write literals of
 several values at one key (`kind: "draft"` in one, `kind: "final"` in the other) store that key as a column whose values
 are exactly them: a text of the pattern of just those texts, or a `bool`. List `R.relations` in the level and
-`R.rules` among its rules.
+`R.rules` among its rules, every one of each: a level or a fragment that lists some of a records' relations, or states
+some of its laws, without all of both is refused (`MalformedDescription`), naming the records and what it lacks.
 
 ```ts
 import { Array } from "effect"
@@ -1649,7 +1650,9 @@ export const storedLessons = g.recordsQuery(Audit, found)
 
 `recordsFacts(level, records)(entries)` is the insert of found rows as `insertAll` takes it, each entry a row beside
 its owner's values, each fact the owner's values then the row's columns; an owner of several rows is entries that share
-it. `recordsQuery(level, records)` is an ordinary query over the level whose
+it. Both are over a level that lists the records, at the level itself, a level below it or a fragment one of those
+lists, and refuse any other level when they are built. `recordsQuery(level, records)` is an ordinary
+query over the level whose
 parameters are the owner's key fields and whose rows are the stored rows at that owner, delivered through the query's
 own decoder: `HeadOf<typeof storedLessons>` is `HeadOf<typeof lessonsOf>`, value for value. A union of several
 headings is refused with `UnsupportedOperation`, as is a column of a domain the level does not declare and a union's

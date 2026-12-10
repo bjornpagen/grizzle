@@ -3,6 +3,12 @@
  * attachment, at any depth, a relation of its own, and the query that reads them back through the query's own decoder
  * (records, recordsQuery and recordsFacts, the public schema barrel's, typed by types/schema/records.ts).
  *
+ * A level lists the records whole, every relation and every law (schema/schema.ts recordsListed, refused otherwise),
+ * so their relations never install without their laws, and its content records them (levels.ts SchemaContent
+ * `records`), which is how a read, an insert and a served file find them: their read and their insert over a level
+ * refuse a level that does not list them (stateOf), and a login's served file carries the records its base's levels
+ * list (servedRecordsOf).
+ *
  * - records(stem, query, owner, ownerKey): the root relation `${stem}Row`, the owner's fields, then one stored field per
  *   column of the query's heading, then a drawn count under the name of each array attachment, keyed by the owner's
  *   key. A column's field is its type's (schema/field-desc.ts fieldDescOf over the column's ScalarType, the one reading of a
@@ -30,12 +36,12 @@
  *   array, its stored columns and its arrays' counts; keyed by the carried key, then its place. Its law over its
  *   parent: an array is the parent's ordered family counted at its name, so an insert nests its members in order and
  *   its places are 0 … n − 1 by grizzle's family laws; one mirrors its parent, keyed by its parent's key alone.
- * - recordsQuery(level, records): the rows stored at one value of the owner's key, each key field a parameter of its
+ * - recordsQuery(level, records), over a level that lists the records: the rows stored at one value of the owner's key, each key field a parameter of its
  *   name, read by one rule over the root, each attachment attached as the query states its delivery, over its relation
  *   keyed by its parent's delivered key and an array ordered by its place, and delivered through the query's own
  *   decoders (query/build/query.ts decodedBy): the one decoder, whose form is the query's, so its rows are the query's
  *   under either reading.
- * - recordsFacts(level, records): the insert of found rows, each beside its owner's values, as insertAll takes it:
+ * - recordsFacts(level, records), over a level that lists the records: the insert of found rows, each beside its owner's values, as insertAll takes it:
  *   under the root's name each row's fact, its owner's values then its stored columns, each array's members nested at
  *   its count with theirs; under each other attachment's relation its facts, its carried key's values then its own.
  */
@@ -78,17 +84,20 @@ import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
 import { distinctLiterals } from "#compiler/scalar/values/convert.ts"
 import { type Declarations, fieldDescOf } from "#compiler/schema/field-desc.ts"
-import type { Level } from "#compiler/schema/level.ts"
-import type { SchemaContent } from "#compiler/schema/levels.ts"
+import { levelsOfContent } from "#compiler/schema/level-walk.ts"
+import { type Level, levelOf } from "#compiler/schema/level.ts"
+import { listsRecords, type SchemaContent } from "#compiler/schema/levels.ts"
 import { literalsField } from "#compiler/schema/literals.ts"
 import {
 	builderLoc,
 	type HeadingTyping,
+	isFieldDescriptor,
 	malformed,
 	requireName
 } from "#compiler/schema/protocol.ts"
-import { recordFields, recordsValue } from "#compiler/schema/record.ts"
+import { recordsValue } from "#compiler/schema/record.ts"
 import { drawnField, namedRelationBuilder } from "#compiler/schema/relation.ts"
+import { ownRecords } from "#compiler/schema/schema.ts"
 import {
 	finBuilder,
 	mirrorsBuilder,
@@ -179,12 +188,6 @@ interface RecordsState {
 
 /** Each records value's state, by the value: a WeakMap, so it holds nothing alive and is never enumerated. */
 const states = new WeakMap<object, RecordsState>()
-
-/**
- * Each records' state by its root relation's value, which a level lists among its relations: how generate finds the
- * records a login's base lists (servedRecordsOf). A WeakMap, so it holds nothing alive.
- */
-const rooted = new WeakMap<object, RecordsState>()
 
 /**
  * The domains and the variants a query's level declares, by name, which its domain and variant columns are declared
@@ -381,7 +384,7 @@ const attachmentRecords = (
 	const relation = namedRelationBuilder(
 		attachmentName(building.stem, path),
 		derivedNaming(building.stem, path),
-		recordFields<RecordOwner>(fields),
+		Object.fromEntries(fields),
 		keyNames,
 		[]
 	)
@@ -532,7 +535,16 @@ const admitRecords = (
 	if (read.key === undefined || read.key.length === 0) {
 		throw malformed(label, "an owner key: a nonempty list of the owner's field names")
 	}
-	const ownerFields = recordFields<RecordOwner>(read.owner)
+	const ownerFields: RecordOwner = Object.freeze(
+		Object.fromEntries(
+			read.owner.map(([field, descriptor]) => {
+				if (!isFieldDescriptor(descriptor)) {
+					throw malformed(`${label} owner field ${field}`, "a field descriptor")
+				}
+				return [field, descriptor] as const
+			})
+		)
+	)
 	const key = Object.freeze(
 		read.key.map((k) => {
 			if (typeof k !== "string" || !Object.hasOwn(ownerFields, k)) {
@@ -596,7 +608,7 @@ export const recordsBuilder = <
 	const row = namedRelationBuilder(
 		`${admitted.stem}Row`,
 		derivedNaming(admitted.stem, []),
-		recordFields<RecordOwner>([
+		Object.fromEntries([
 			...Object.entries(admitted.owner),
 			...storedOf(admitted.columns),
 			...countsOf(state.attached)
@@ -619,6 +631,7 @@ export const recordsBuilder = <
 		},
 		built
 	)
+	const relations = Object.freeze([row, ...built.relations] as const)
 	const value = recordsValue<
 		Records<
 			Stem,
@@ -631,18 +644,18 @@ export const recordsBuilder = <
 			RecordLaws<Stem, Owner, Key, Q>,
 			RecordApart<Stem, Owner, Key, Q>
 		>
-	>([
-		["kind", "records"],
-		["name", stem],
-		["row", row],
-		["relations", Object.freeze([row, ...built.relations])],
-		["rules", Object.freeze([...built.laws])],
-		["apart", Object.freeze([...built.apart])],
-		["owner", admitted.owner],
-		["ownerKey", admitted.key],
-		["rows", decoderOf<HeadOf<Q>>(query.rows.form)],
-		["immediate", decoderOf<ImmediateHeadOf<Q>>(query.immediate.form)]
-	])
+	>({
+		kind: "records",
+		name: admitted.stem,
+		row,
+		relations,
+		rules: Object.freeze([...built.laws]),
+		apart: Object.freeze([...built.apart]),
+		owner: admitted.owner,
+		ownerKey: admitted.key,
+		rows: decoderOf<HeadOf<Q>>(query.rows.form),
+		immediate: decoderOf<ImmediateHeadOf<Q>>(query.immediate.form)
+	})
 	const root: Holder = {
 		relation: row,
 		key: rootKey,
@@ -661,17 +674,41 @@ export const recordsBuilder = <
 		roster: (name) => state.schema.env.roster(name)
 	}
 	states.set(value, recorded)
-	rooted.set(row, recorded)
-	return value
+	return ownRecords(
+		value,
+		{ name: admitted.stem, loc: builderLoc(admitted.label, []) },
+		relations,
+		built.laws
+	)
 }
 
-/** The state of a records value records(...) made; any other value is refused. */
-const stateOf = (records: unknown, label: string): RecordsState => {
-	const state = isRecord(records) ? states.get(records) : undefined
+/**
+ * The state of a records value records(...) made, which `level` lists: one of its levels, or a fragment one of them
+ * lists, lists the records (levels.ts listsRecords), so their relations and laws are its own. Any other value is
+ * refused, and so are records `level` does not list, whose read or insert over it would name relations it does not
+ * declare.
+ */
+const stateOf = (level: unknown, records: AnyRecords, label: string): RecordsState => {
+	const state = states.get(records)
 	if (state === undefined) {
 		throw malformed(label, "records that records(...) made")
 	}
+	const at = levelOf(level)
+	if (at === undefined || !listsRecords(contentOfLevel(at), records)) {
+		throw malformed(label, `a level that lists the records ${state.stem}`)
+	}
 	return state
+}
+
+/** The content a level's records are listed in: a schema's or a fragment's own, a role's its base's. */
+const contentOfLevel = (level: Level): SchemaContent => {
+	switch (level.kind) {
+		case "schema":
+		case "fragment":
+			return level.content
+		case "role":
+			return level.base
+	}
 }
 
 /** The delivery an attachment's read states: an array's or the one child's. */
@@ -744,7 +781,7 @@ export const recordsQueryOver = <L, R extends AnyRecords>(
 	if (extra.length > 0) {
 		throw malformed(label, "recordsQuery(level, records): two arguments")
 	}
-	const state = stateOf(records, label)
+	const state = stateOf(level, records, label)
 	const { root } = state
 	const built = queryOver(level).rule((r: RuleValue) => {
 		const { match } = r
@@ -801,7 +838,7 @@ const layoutOf = (state: RecordsState): RecordsLayout => ({
  * over the records' layout, as a served login's recordedOf works it out over the layout its file carries).
  */
 export const recordsFactsOver = <L, R extends AnyRecords>(
-	_level: L,
+	level: L,
 	records: R,
 	extra: ReadonlyArray<unknown>
 ): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) => {
@@ -809,7 +846,7 @@ export const recordsFactsOver = <L, R extends AnyRecords>(
 	if (extra.length > 0) {
 		throw malformed(label, "recordsFacts(level, records): two arguments")
 	}
-	return recordsFacts<RecordsInsert<L, R>>(layoutOf(stateOf(records, label)), (what) => {
+	return recordsFacts<RecordsInsert<L, R>>(layoutOf(stateOf(level, records, label)), (what) => {
 		throw malformed(label, what)
 	})
 }
@@ -830,23 +867,26 @@ const servedRecords = (recorded: RecordsState): ServedRecords => ({
 })
 
 /**
- * The records a served file carries (served/forms.ts ServedFile records): each records whose root relation is among
- * `relations`, a login's base's relation values (its schema value's `relations`), and among `footprint`, the relations
- * the login's statements read and write, by its stem, in stem order.
+ * The records a served file carries (served/forms.ts ServedFile records): each records a login's base, of content
+ * `base`, lists, read off its own levels (each level of it and the fragments each lists, levels.ts SchemaContent
+ * `records`), whose root relation is among `footprint`, the relations the login's statements read and write, by its
+ * stem, in stem order, each once.
  */
 export const servedRecordsOf = (
-	relations: Iterable<unknown>,
+	base: SchemaContent,
 	footprint: ReadonlySet<string>
 ): ReadonlyMap<string, ServedRecords> => {
-	const carried: Array<RecordsState> = []
-	for (const relation of relations) {
-		const recorded = isRecord(relation) ? rooted.get(relation) : undefined
-		if (recorded !== undefined && footprint.has(recorded.root.relation.name)) {
-			carried.push(recorded)
+	const carried = new Set<RecordsState>()
+	for (const at of levelsOfContent(base)) {
+		for (const records of [at, ...at.fragments].flatMap((level) => level.records)) {
+			const recorded = states.get(records)
+			if (recorded !== undefined && footprint.has(recorded.root.relation.name)) {
+				carried.add(recorded)
+			}
 		}
 	}
 	return new Map(
-		carried
+		[...carried]
 			.toSorted((a, b) => compareStrings(a.stem, b.stem))
 			.map((recorded) => [recorded.stem, servedRecords(recorded)] as const)
 	)

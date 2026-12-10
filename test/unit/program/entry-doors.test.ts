@@ -210,8 +210,8 @@ export const noDoorAdmitsAForgedCheckAndRecordsHoldTheOwnerAndKeyTheyRead = prop
 		kills: [
 			{
 				file: "packages/engine/src/program/records.ts",
-				original: '\t\t["ownerKey", admitted.key],',
-				replacement: '\t\t["ownerKey", ownerKey],',
+				original: "\t\townerKey: admitted.key,",
+				replacement: "\t\townerKey: ownerKey,",
 				why: "records hold the caller's own owner key list, as they did: the caller's later push shows through."
 			}
 		]

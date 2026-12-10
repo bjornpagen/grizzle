@@ -23,6 +23,7 @@ import type { RoleLevel } from "#compiler/schema/world.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnyFunction } from "#compiler/types/schema/function.ts"
+import type { AnyRecords } from "#compiler/types/schema/records.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { AnyFragment, AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
@@ -67,6 +68,13 @@ export interface SchemaContent {
 	 * a fragment's own content none.
 	 */
 	readonly fragments: ReadonlyArray<SchemaContent>
+	/**
+	 * The records the level lists whole (program/records.ts records), every relation in its list and every law among its
+	 * statements (schema.ts recordsListed), in list order, each by its value, its identity: how a read or an insert of
+	 * them finds the level lists them (listsRecords), and a login's served file the records its base lists. It is no
+	 * part of the level's identity (sameLevel), as its fragments are not; a level read from its description lists none.
+	 */
+	readonly records: ReadonlyArray<AnyRecords>
 	/**
 	 * Every domain a relation of the level or of a level below declares a field by, by name, natural's in every level's:
 	 * its descriptor (own.ts visitDeclaredFields, the walk ownership collects a schema's domains by), the one ownership
@@ -195,8 +203,8 @@ const declarationsOver = (
 
 /**
  * The content of a level that declares `relations`, lists `variants` and writes `statements`, each in canonical form with its text
- * (own.ts CanonicalStatement), over the levels `bases`, its list holding the fragments of content `fragments`; a
- * fragment's own content is a root level's that lists none.
+ * (own.ts CanonicalStatement), over the levels `bases`, its list holding the fragments of content `fragments` and the
+ * records `records`; a fragment's own content is a root level's that lists no fragment.
  */
 export const levelContent = (
 	relations: ReadonlyArray<LevelRelation>,
@@ -204,6 +212,7 @@ export const levelContent = (
 	statements: ReadonlyArray<CanonicalStatement>,
 	bases: ReadonlyArray<SchemaContent>,
 	fragments: ReadonlyArray<SchemaContent>,
+	records: ReadonlyArray<AnyRecords>,
 	entries: DeclaredEntries
 ): SchemaContent => {
 	const own = new Map(relations.map((r) => [r.name, r.desc] as const))
@@ -214,6 +223,7 @@ export const levelContent = (
 		canonical: Object.freeze(statements),
 		bases: Object.freeze([...bases]),
 		fragments: Object.freeze([...fragments]),
+		records: Object.freeze([...records]),
 		entries,
 		...declarationsOver(relations, variants, bases)
 	})
@@ -234,6 +244,7 @@ export const contentOfDesc = (desc: SchemaDesc): SchemaContent =>
 			desc.variants ?? [],
 			desc.statements.map(canonicalStatementOf),
 			desc.bases.map(contentOfDesc),
+			[],
 			[],
 			noDeclaredEntries
 		)
@@ -294,7 +305,7 @@ export const sameRoleLevel = (a: RoleLevel, b: RoleLevel): boolean =>
  * RoleLevel whole), vacuously, so a program over it, a read of no relation, runs on every role and reads nothing the
  * role does not hold. Every level of its content is it, whatever name a schema of no relation places it under.
  */
-export const emptyLevel: SchemaContent = levelContent([], [], [], [], [], noDeclaredEntries)
+export const emptyLevel: SchemaContent = levelContent([], [], [], [], [], [], noDeclaredEntries)
 
 /**
  * Whether `lower` is one of the levels of `higher`, higher itself, a level its extends chain reaches, a fragment one of
@@ -314,3 +325,13 @@ export const isLevelOf = (lower: SchemaContent, higher: SchemaContent): boolean 
 	levelsOfContent(higher).some(
 		(at) => sameLevel(at, lower) || at.fragments.some((f) => sameLevel(f, lower))
 	) || sameLevel(emptyLevel, lower)
+
+/**
+ * Whether the level `level` lists the records `records`: one of its levels (isLevelOf's, levelsOfContent) or a fragment
+ * one of them lists holds them among its records, by identity. What a read and an insert of records require of the
+ * level they are over (program/records.ts stateOf).
+ */
+export const listsRecords = (level: SchemaContent, records: AnyRecords): boolean =>
+	levelsOfContent(level).some(
+		(at) => at.records.includes(records) || at.fragments.some((f) => f.records.includes(records))
+	)

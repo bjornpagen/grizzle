@@ -73,6 +73,7 @@ import {
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnyFunction } from "#compiler/types/schema/function.ts"
+import type { AnyRecords } from "#compiler/types/schema/records.ts"
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type {
 	AnyFragment,
@@ -476,6 +477,110 @@ interface AdmittedLevel {
 }
 
 /**
+ * A query's records' Description: its stem, which names it in diagnostics, and where records(...) was called
+ * (program/records.ts records).
+ */
+export interface RecordsDesc {
+	readonly name: string
+	readonly loc: SourceLoc
+}
+
+/**
+ * What a query's records were built with, read once at their build (ownRecords): their relations, root first, and
+ * their laws, each attachment's over its parent, the values a level lists and states them by.
+ */
+export interface RecordsContent {
+	readonly relations: ReadonlyArray<object>
+	readonly laws: ReadonlyArray<object>
+}
+
+/**
+ * The records each records' relation and each records' law belongs to (ownRecords), by the value: what a level's list
+ * and statements are read against (recordsListed). WeakMaps, so they hold nothing alive.
+ */
+const recordsOfRelation = new WeakMap<object, AnyRecords>()
+const recordsOfLaw = new WeakMap<object, AnyRecords>()
+
+/**
+ * Owns `value`, a query's records (program/records.ts records), of `relations`, root first, and `laws`, as kind
+ * "records" with its Description and content, each relation and law held as the records', which a level lists whole
+ * or not at all (recordsListed).
+ */
+export const ownRecords = <R extends AnyRecords>(
+	value: R,
+	desc: RecordsDesc,
+	relations: ReadonlyArray<object>,
+	laws: ReadonlyArray<object>
+): R => {
+	for (const relation of relations) {
+		recordsOfRelation.set(relation, value)
+	}
+	for (const law of laws) {
+		recordsOfLaw.set(law, value)
+	}
+	ownValue({
+		kind: "records",
+		value,
+		desc,
+		content: Object.freeze({
+			relations: Object.freeze([...relations]),
+			laws: Object.freeze([...laws])
+		})
+	})
+	return value
+}
+
+/**
+ * The records a level's or a fragment's list and statements state, in list order, each whole: a level that lists any
+ * of a records' relations or states any of its laws lists every relation of it (`...R.relations`) and states every law
+ * (`...R.rules`), or is refused (MalformedDescription), naming the records and what it lacks, so no records' relations
+ * install without their laws, nor its laws without their relations. The level's content records the records it states
+ * (levels.ts SchemaContent `records`), which their read, their insert and a served file read.
+ */
+const recordsListed = (
+	values: ReadonlyArray<unknown>,
+	statements: ReadonlyArray<unknown>,
+	label: string
+): ReadonlyArray<AnyRecords> => {
+	const listed = new Set(values)
+	const stated = new Set(statements)
+	const touched = new Set<AnyRecords>()
+	for (const value of values) {
+		const records = hasProperties(value) ? recordsOfRelation.get(value) : undefined
+		if (records !== undefined) {
+			touched.add(records)
+		}
+	}
+	for (const statement of statements) {
+		const records = hasProperties(statement) ? recordsOfLaw.get(statement) : undefined
+		if (records !== undefined) {
+			touched.add(records)
+		}
+	}
+	for (const records of touched) {
+		const content = ownedEntry(records, "records")?.content
+		if (content === undefined) {
+			continue
+		}
+		const missing = [
+			...content.relations.flatMap((r) =>
+				listed.has(r) ? [] : [`its relation ${relationDescOf(r, label).name}`]
+			),
+			...content.laws.flatMap((law, i) =>
+				stated.has(law) ? [] : [`its law ${i + 1} of ${content.laws.length}`]
+			)
+		]
+		if (missing.length > 0) {
+			throw malformed(
+				label,
+				`the records ${records.name} whole, every relation of them listed (...${records.name}.relations) and every law stated (...${records.name}.rules); it lacks ${missing.join(", ")}`
+			)
+		}
+	}
+	return [...touched]
+}
+
+/**
  * A fragment's Description: its name in diagnostics, which its relations give it (fragment.ts fragmentName), since it
  * declares none, and where it was built.
  */
@@ -793,7 +898,9 @@ const admitLevel = (
 		list.declared.values(),
 		new Map([...below, ...relations.map((d) => [d.name, d] as const)])
 	)
-	const own = statementList(statementValues(statements, label), label)
+	const written = statementValues(statements, label)
+	const records = recordsListed(values, written, label)
+	const own = statementList(written, label)
 	statementsDeclared(own, list.declared, below)
 	const listedContent = list.fragments.map((f) => f.content)
 	const stmts = [...own.flatMap((s) => s.stated), ...listedContent.flatMap((f) => f.statements)]
@@ -817,6 +924,7 @@ const admitLevel = (
 			stmts.map((s) => s.canonical),
 			baseContents,
 			listedContent.map((f) => f.level),
+			records,
 			levelEntries(values, listedContent, label)
 		),
 		names: namesOf(list.declared),
@@ -1146,7 +1254,9 @@ const admitFragment = (
 		declarations,
 		new Map(declarations.map((d) => [d.desc.name, d.desc] as const))
 	)
-	const written = statementList(statementValues(statements, label), label)
+	const stated = statementValues(statements, label)
+	const records = recordsListed(values, stated, label)
+	const written = statementList(stated, label)
 	statementsDeclared(written, list.declared, noRelations)
 	const stmts = written.flatMap((s) => s.stated)
 	const level = levelContent(
@@ -1155,6 +1265,7 @@ const admitFragment = (
 		stmts.map((s) => s.canonical),
 		[],
 		[],
+		records,
 		levelEntries(values, [], label)
 	)
 	return {

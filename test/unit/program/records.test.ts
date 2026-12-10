@@ -44,10 +44,10 @@ import {
 import { conversionOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
-import { recordsBuilder } from "#compiler/program/records.ts"
+import { recordsBuilder, recordsFactsOver, recordsQueryOver } from "#compiler/program/records.ts"
 import { records as dynamicRecords } from "#compiler/public/dynamic.ts"
 import { natural } from "#compiler/public/fields.ts"
-import { records, recordsQuery, schema } from "#compiler/public/schema.ts"
+import { records, recordsQuery, schema, unit } from "#compiler/public/schema.ts"
 import { recordsReader } from "#compiler/runtime/read/record.ts"
 import { bindGroups } from "#compiler/schema/record.ts"
 import { describeDeclared, relationDescOf } from "#compiler/schema/relation.ts"
@@ -373,7 +373,8 @@ export const theDynamicDoorsRecordsDeclareWhatRecordsBuilderDeclares = property.
 				const q = treeQuery(tree)
 				const stem = `Generated${pathsOfTree(tree, []).length}`
 				const generated = dynamicRecords(stem, q, { at: natural }, ["at"])
-				lawsOf(schema.extend([Rec], "Den", generated.relations, generated.rules))
+				const level = schema.extend([Rec], "Den", generated.relations, generated.rules)
+				lawsOf(level)
 				const built: GeneratedRecords = recordsBuilder(stem, q, { at: natural }, ["at"], [])
 				assert.equal(
 					generated.relations.length,
@@ -387,8 +388,11 @@ export const theDynamicDoorsRecordsDeclareWhatRecordsBuilderDeclares = property.
 					)
 				}
 				assert.deepEqual(
-					Arr.map(generated.rules, statementTextsOf),
-					Arr.map(built.rules, statementTextsOf),
+					Arr.map(level.statements, statementTextsOf),
+					Arr.map(
+						schema.extend([Rec], "Den", built.relations, built.rules).statements,
+						statementTextsOf
+					),
 					`${what}: every law is records' builder's`
 				)
 				assert.deepEqual(
@@ -451,6 +455,151 @@ export const recordsRefuseAUnionOfSeveralHeadingsAtAnyDepth = property.exhaust(
 				original: `\t\tif (field.kind === "attachment") {\n\t\t\trequireOneHeading(field.child, \`\${label} attachment \${name}\`)\n\t\t}\n`,
 				replacement: "",
 				why: "Only the root's headings are checked: a child that is a union of two headings is held by one relation of both arms' fields, each NOT NULL, whose rows each lack the other arm's field."
+			}
+		]
+	}
+)
+
+/** Where a records' read and insert are over: the level that lists them, the base below it, or a level of other records. */
+const listings = ["listing", "base", "other"] as const
+
+type Listing = (typeof listings)[number]
+
+/**
+ * A records' read and insert are over a level that lists the records, a fragment its level holds whole: over the level
+ * listing them they build, and over the base below it or a level listing other records they are refused, naming the
+ * records, where an insert over a level not listing them was built and named relations the level does not declare.
+ */
+export const aRecordsReadAndInsertAreOverALevelThatListsThem = property.exhaust(
+	finite((source) => source.draw(element(listings))),
+	{
+		needs: {},
+		situations: ["listing", "base", "other"] satisfies ReadonlyArray<Listing>,
+		check: (_, k: Case<Listing>) => (listing) =>
+			Effect.sync(() => {
+				k.note(listing)
+				const found = records("Listed", treeQuery({ children: [] }), { at: natural }, ["at"])
+				const other = records("Other", treeQuery({ children: [] }), { at: natural }, ["at"])
+				const level =
+					listing === "listing"
+						? schema.extend([Rec], "Listing", found.relations, found.rules)
+						: listing === "base"
+							? Rec
+							: schema.extend([Rec], "Elsewhere", other.relations, other.rules)
+				const read = catchCompileError(() => recordsQueryOver(level, found, []))
+				const insert = catchCompileError(() => recordsFactsOver(level, found, [])([]))
+				if (listing === "listing") {
+					assert.ok(read.ok && insert.ok, "the read and the insert over the level that lists them")
+					return
+				}
+				assert.ok(
+					!read.ok && read.error.reason._tag === "MalformedDescription",
+					`the read over the ${listing} is refused`
+				)
+				assert.ok(
+					!insert.ok && insert.error.reason._tag === "MalformedDescription",
+					`the insert over the ${listing} is refused`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a records' read and insert build exactly over a level that lists the records"
+		},
+		box: "the level listing the records, the base below it, and a level listing other records",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/records.ts",
+				original: "\tif (at === undefined || !listsRecords(contentOfLevel(at), records)) {\n",
+				replacement: "\tif (at === undefined) {\n",
+				why: "A records' read and insert are built over any level: an insert over the base names the records' relations, which the base does not declare."
+			}
+		]
+	}
+)
+
+/** How a level lists a query's records: whole, whole beside a unit over their owner's key, or in part. */
+const listedAs = [
+	"whole",
+	"beside a unit",
+	"a relation missing",
+	"a law missing",
+	"laws alone"
+] as const
+
+type ListedAs = (typeof listedAs)[number]
+
+/**
+ * A level lists a query's records whole or not at all: every relation of them (`...R.relations`) and every law
+ * (`...R.rules`), beside a unit over the records' owner key as beside any statement of its own, and its output is the
+ * spread's; a level missing one of their relations or one of their laws, or stating their laws without their
+ * relations, is refused, naming the records and what it lacks, where it installed relations with no law over them.
+ */
+export const aLevelListsARecordsWholeOrIsRefused = property.exhaust(
+	finite((source) => source.draw(element(listedAs))),
+	{
+		needs: {},
+		situations: [
+			"whole",
+			"beside a unit",
+			"a relation missing",
+			"a law missing",
+			"laws alone"
+		] satisfies ReadonlyArray<ListedAs>,
+		check: (_, k: Case<ListedAs>) => (listed) =>
+			Effect.sync(() => {
+				k.note(listed)
+				const found = records(
+					"Whole",
+					treeQuery({ children: [{ name: "subs", under: { children: [] } }] }),
+					{ at: natural },
+					["at"]
+				)
+				const built = catchCompileError(() => {
+					switch (listed) {
+						case "whole":
+							return schema.extend([Rec], "Whole", found.relations, found.rules)
+						case "beside a unit":
+							return schema.extend([Rec], "Whole", found.relations, [
+								unit("Org", { at: natural }),
+								...found.rules
+							])
+						case "a relation missing":
+							return schema.extend([Rec], "Whole", [found.row], found.rules)
+						case "a law missing":
+							return schema.extend([Rec], "Whole", found.relations, [])
+						case "laws alone":
+							return schema.extend([Rec], "Whole", [], found.rules)
+					}
+				})
+				if (listed !== "whole" && listed !== "beside a unit") {
+					assert.ok(
+						!built.ok &&
+							built.error.reason._tag === "MalformedDescription" &&
+							Str.includes("the records Whole whole")(built.error.message),
+						`the level with ${listed} is refused, naming the records`
+					)
+					return
+				}
+				const level = succeeded(built, `the level listing the records ${listed} is built`)
+				lawsOf(level)
+				assert.ok(
+					catchCompileError(() => recordsQueryOver(level, found, [])).ok,
+					`the records' read is over the level listing them ${listed}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a level lists records whole, every relation and every law, or is refused"
+		},
+		box: "records listed whole, whole beside a unit over their owner key, missing a relation, missing a law, and laws alone",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/schema.ts",
+				original: "\t\tif (missing.length > 0) {\n",
+				replacement: "\t\tif (missing.length > 0 && missing.length < 0) {\n",
+				why: "A level listing records in part is admitted: relations install with no law over them, or laws over relations it does not list."
 			}
 		]
 	}
