@@ -6,7 +6,6 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { isList } from "#compiler/core/record.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { PageFill } from "#compiler/ir/products.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
@@ -19,6 +18,7 @@ import type {
 import type { PageVariant } from "#compiler/lower/shapes/page/seek.ts"
 import { sentSpec } from "#compiler/lower/template.ts"
 import type { QueryTemplate } from "#compiler/program/compile.ts"
+import type { CompiledTemplate } from "#compiler/program/template.ts"
 import { pageStatementSlotOf } from "#compiler/runtime/lower/slots.ts"
 import type {
 	ServedFootprint,
@@ -44,15 +44,14 @@ import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
- * A query compiled for a role's rows, served as one call reads it (served/forms.ts ServedRead): the declared parameters
- * a call supplies (QueryTemplate params), its artifact and delivered spine
- * (served/read.ts), its records' decoder, the key its rows are delivered under (`key`: its own, templateKey, or its
+ * A query compiled for a role's rows, `compiled`, served as one call reads it (served/forms.ts ServedRead): the declared
+ * parameters a call supplies (QueryTemplate params), its template's artifact and its Description's delivered spine
+ * (served/read.ts), each read off the one compiled template, its records' decoder, the key its rows are delivered under (`key`: its own, templateKey, or its
  * page's, pageKey), and how it is called (`live`): answered, or what wakes its watch, from its footprint, the workload
  * plan's (program/workload/compile.ts WorkloadFootprints), its tables named as installed (servedReadLive).
  */
 export const servedRead = (
-	template: QueryTemplate,
-	desc: QueryDesc,
+	{ template, desc }: CompiledTemplate,
 	decoder: RowDecoder<unknown>,
 	key: ServedKey,
 	live: ServedReadLive,

@@ -132,7 +132,7 @@ const tablesOf = (installed: SnapshotTables, readable: ReadonlySet<string>): Ser
 }
 
 /**
- * A rows form's read, served: its template, its Description's spine, its decoder's form, the key its rows are delivered
+ * A rows form's read, served: its compiled template (its template and its Description's spine), its decoder's form, the key its rows are delivered
  * under, its template's own (templateKey) unless a page's is given, and how it is called, `live` (served/forms.ts
  * ServedReadLive), refused as UninstalledIndex where its advice reads through an index the installation `resolve`
  * resolves by does not hold.
@@ -145,14 +145,7 @@ const readOf = (
 ): Result.Result<ServedRead, CompileError> => {
 	const { compiled } = form
 	return Result.map(toResult(readAdvice(compiled.template, resolve)), (advice) =>
-		servedRead(
-			compiled.template,
-			compiled.desc,
-			form.decoder(),
-			key(compiled.template),
-			live,
-			advice
-		)
+		servedRead(compiled, form.decoder(), key(compiled.template), live, advice)
 	)
 }
 
