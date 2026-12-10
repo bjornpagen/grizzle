@@ -1,5 +1,6 @@
+import { type HeadOnly, headOnlyText } from "#compiler/core/causes.ts"
 import type { Column } from "#compiler/core/decoder.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import { malformedBy } from "#compiler/core/errors.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import { type Built, built, builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties } from "#compiler/core/record.ts"
@@ -153,15 +154,14 @@ export const headOf = (
  * Why a head-only value stands nowhere a term does, the refusal `wanted` names: an aggregate or a producer is a find
  * head's own column, never an operand. A computation over its result reads it from an interior stage that finds it.
  */
-export const headOnlyOperand = (wanted: string, head: OpenHead): string => {
-	const named =
-		head.kind === "aggregate"
-			? `r.${head.fn}(...) is an aggregate`
-			: head.kind === "producer"
-				? `r.${head.fn}(...) is a producer`
-				: "a head term"
-	return `${wanted}: ${named}, which stands only as a column of a find head; to compute with its result, find it in an interior stage (r.interior) and compute over the variable that matches that column`
-}
+export const headOnlyOperand = (wanted: string, head: OpenHead): string =>
+	headOnlyText(wanted, headOnlyOf(head))
+
+/** What a head-only value is, as its refusal names it (HeadOnly): an aggregate's or a producer's call, or a head term. */
+export const headOnlyOf = (head: OpenHead): HeadOnly =>
+	head.kind === "aggregate" || head.kind === "producer"
+		? { kind: head.kind, fn: head.fn }
+		: { kind: "term" }
 
 /** Registers `value`, a frozen predicate a builder made over `expr`, and returns it. */
 export const registerPredicate = <V extends Built>(value: V, expr: OpenExpr): V => {
@@ -217,10 +217,7 @@ const registeredOf = (value: unknown): Registered | undefined => {
 	}
 	const entry = registered.get(value)
 	if (entry === undefined && built in value && "expr" in value) {
-		throw malformedDescription(
-			captureLoc("term", []),
-			"a term or predicate a builder made: a copy of one (an object spread) is neither, because a term's phantom types are its builder's"
-		)
+		throw malformedBy(captureLoc("term", []), { kind: "builder", fault: { kind: "termCopy" } })
 	}
 	return entry
 }

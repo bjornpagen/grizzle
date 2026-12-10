@@ -278,8 +278,8 @@ export const aJavaScriptCallersOperandsBuildFromADescriptorAndAnInt8LiteralAndRe
 			},
 			{
 				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: `\t\tif (typeof scale !== "number" || !Number.isSafeInteger(scale)) {\n\t\t\treturn malformed(call.loc, \`an integer scale for \${fn}\`)\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale }\n\t\t)`,
-				replacement: `\t\tconst digits = scale ?? 0\n\t\tif (typeof digits !== "number" || !Number.isSafeInteger(digits)) {\n\t\t\treturn malformed(call.loc, \`an integer scale for \${fn}\`)\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale: digits },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale: digits }\n\t\t)`,
+				original: `\t\tif (typeof scale !== "number" || !Number.isSafeInteger(scale)) {\n\t\t\treturn malformed(call.loc, { kind: "integerScale", fn })\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale }\n\t\t)`,
+				replacement: `\t\tconst digits = scale ?? 0\n\t\tif (typeof digits !== "number" || !Number.isSafeInteger(digits)) {\n\t\t\treturn malformed(call.loc, { kind: "integerScale", fn })\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale: digits },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale: digits }\n\t\t)`,
 				why: "An absent scale is read as 0, round(x) and round(x, 0) two spellings of one rounding: the wild undefined at a rounding's scale builds where the boundary refuses it."
 			}
 		]

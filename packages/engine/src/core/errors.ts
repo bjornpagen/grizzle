@@ -1853,6 +1853,10 @@ export const malformedDescription = (at: SourceLoc, what: string): CompileError 
 export const malformedBy = (at: SourceLoc, what: Malformation): CompileError =>
 	CompileError.make({ _tag: "MalformedDescription", at, what })
 
+/** A capability the compiler does not have, refused at `at` by its facts (UnsupportedCapability). */
+export const unsupportedBy = (at: SourceLoc, capability: UnsupportedCapability): CompileError =>
+	CompileError.make({ _tag: "UnsupportedOperation", at, capability })
+
 /** What grizzle reads back, `artifact`, malformed at the path `at`: `what` is the rule it breaks. */
 export const malformedArtifact = (artifact: Artifact, at: Path, what: string): CompileError =>
 	new CompileError({ _tag: "MalformedArtifact", artifact, at, what })

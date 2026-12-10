@@ -3,7 +3,7 @@ import { dictionary, word } from "@bjornpagen/testing/dictionary"
 import { finite } from "@bjornpagen/testing/gen"
 import { refusalArms } from "#test/unit/core/refusal-texts.fixtures.ts"
 
-/** Every arm of TermFault, TermGap, a box: each named on every run. */
+/** Every arm of TermFault, TermGap, BuilderFault, a box: each named on every run. */
 export const refusalArmWords = finite(
 	word(dictionary(nonEmpty(refusalArms, "the closed causes hold arms")))
 )

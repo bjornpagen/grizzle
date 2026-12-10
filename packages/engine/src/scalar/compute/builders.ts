@@ -4,6 +4,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { replaceMap } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
+import type { BuilderFault, TermFault } from "#compiler/core/causes.ts"
 import { bitsColumn, type Column, codeColumn, hostColumn } from "#compiler/core/decoder.ts"
 import {
 	CompileError,
@@ -12,7 +13,7 @@ import {
 	prose,
 	resourceBound,
 	ruleRefused,
-	unsupported
+	unsupportedBy
 } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
@@ -84,7 +85,7 @@ import {
 	guarded,
 	guardOf,
 	headOf,
-	headOnlyOperand,
+	headOnlyOf,
 	type PredicateValue,
 	predicateExpr,
 	predicateValue,
@@ -126,8 +127,14 @@ import type { TextQueryValue as TextQuery } from "#compiler/scalar/search.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
 
-const malformed = (loc: SourceLoc, capability: string): never => {
-	throw malformedDescription(loc, capability)
+/** A builder's call refused at `loc` as malformed, by its facts (BuilderFault). */
+const malformed = (loc: SourceLoc, fault: BuilderFault): never => {
+	throw malformedBy(loc, { kind: "builder", fault })
+}
+
+/** A builder's term refused at `loc` as malformed, by the facts its typing names (TermFault). */
+const malformedTerm = (loc: SourceLoc, fault: TermFault): never => {
+	throw malformedBy(loc, { kind: "term", fault })
 }
 
 /**
@@ -228,11 +235,7 @@ const readField = (value: unknown): FieldReading => {
 const describedField = (value: unknown, loc: SourceLoc): DescribedField => {
 	const reading = orThrow(
 		hostRead(
-			() =>
-				malformedDescription(
-					loc,
-					"a field descriptor whose properties can be read: no refusing proxy"
-				),
+			() => malformedBy(loc, { kind: "builder", fault: { kind: "unreadableDescriptor" } }),
 			() => Result.ok(readField(value))
 		)
 	)
@@ -256,10 +259,7 @@ const describedField = (value: unknown, loc: SourceLoc): DescribedField => {
 			}
 		}
 		case "none":
-			return malformed(
-				loc,
-				"a field descriptor: int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, uuid, str.regex, domain, range, closedId or vector"
-			)
+			return malformed(loc, { kind: "fieldDescriptor" })
 	}
 }
 
@@ -323,13 +323,17 @@ class Call {
 		const term = typedTermOf(value)
 		if (term === undefined) {
 			if (predicateExpr(value) !== undefined) {
-				return malformed(this.loc, `a term as ${what}, not a predicate`)
+				return malformed(this.loc, { kind: "termAs", what, how: { kind: "predicate" } })
 			}
 			const head = headOf(value)
 			if (head !== undefined) {
-				return malformed(this.loc, headOnlyOperand(`a term as ${what}`, head.desc))
+				return malformed(this.loc, {
+					kind: "termAs",
+					what,
+					how: { kind: "headOnly", head: headOnlyOf(head.desc) }
+				})
 			}
-			return malformed(this.loc, `a term as ${what}: a literal never stands first`)
+			return malformed(this.loc, { kind: "termAs", what, how: { kind: "leadingLiteral" } })
 		}
 		return {
 			real: term.expr,
@@ -360,17 +364,18 @@ class Call {
 		const term = termOf(value)
 		if (term?.typing.kind === "typed") {
 			if (baseOf(term.typing.type).carrier !== "bool") {
-				return malformed(
-					this.loc,
-					`a predicate as ${what}, or a boolean term: this term is ${typeLabel(term.typing.type)}`
-				)
+				return malformed(this.loc, {
+					kind: "predicateAs",
+					what,
+					given: { kind: "typed", type: typeLabel(term.typing.type) }
+				})
 			}
 			return {
 				real: termHolds(term.expr, !negated),
 				ph: booleanHolds(this.placeholder(term.typing.type), !negated)
 			}
 		}
-		return malformed(this.loc, `a predicate as ${what}`)
+		return malformed(this.loc, { kind: "predicateAs", what, given: { kind: "untyped" } })
 	}
 
 	/**
@@ -381,11 +386,11 @@ class Call {
 	literal(value: unknown, anchor: ScalarType): LiteralDesc {
 		const literal = literalDescFor(anchor, value)
 		if (!literal.ok) {
-			return malformed(this.loc, describeFault(literal.error))
+			throw malformedDescription(this.loc, describeFault(literal.error))
 		}
 		const carried = irLiteral(literal.value, adoptedType(anchor, "operand"))
 		if (!carried.ok) {
-			return malformed(this.loc, carried.error)
+			throw malformedDescription(this.loc, carried.error)
 		}
 		return literal.value
 	}
@@ -408,10 +413,10 @@ class Call {
 			return { real: term.expr, ph: this.placeholder(term.typing.type) }
 		}
 		if (predicateExpr(value) !== undefined) {
-			return malformed(this.loc, "a scalar operand, not a predicate")
+			return malformed(this.loc, { kind: "scalarOperand" })
 		}
 		if (literals === "term") {
-			return malformed(this.loc, "a term or a parameter here, never a literal")
+			return malformed(this.loc, { kind: "literalOperand" })
 		}
 		const literal: LiteralExpr = {
 			kind: "literal",
@@ -456,7 +461,9 @@ class Call {
 					desc.kind === "var" && desc.var.startsWith("#") ? Number(desc.var.slice(1)) : undefined
 				const type = index === undefined ? undefined : this.types[index]
 				if (type === undefined) {
-					return Result.err(malformedDescription(this.loc, "an operand"))
+					return Result.err(
+						malformedBy(this.loc, { kind: "builder", fault: { kind: "unknownOperand" } })
+					)
 				}
 				return Result.ok({ kind: "value", args: [], type, nonNull: "storage" })
 			},
@@ -464,7 +471,9 @@ class Call {
 			fieldType: (desc) => {
 				const type = this.fields.get(desc)
 				return type === undefined
-					? Result.err(malformedDescription(this.loc, "a field descriptor"))
+					? Result.err(
+							malformedBy(this.loc, { kind: "builder", fault: { kind: "undescribedField" } })
+						)
 					: Result.ok(type)
 			},
 			held: [],
@@ -499,7 +508,7 @@ class Call {
 			carrier === "bytes" ||
 			carrier === "variant"
 		) {
-			return malformed(this.loc, `a value of a plain SQL type, not ${typeLabel(checked.type)}`)
+			return malformed(this.loc, { kind: "plainValue", type: typeLabel(checked.type) })
 		}
 		return { ...checked, sql: carrierSql[carrier] }
 	}
@@ -557,7 +566,7 @@ const inList = (a: unknown, values: unknown): PredicateValue => {
 	const call = new Call(spelling.in)
 	const x = call.term(a, "in's operand")
 	if (!isList(values)) {
-		return malformed(call.loc, "a finite list of literals")
+		return malformed(call.loc, { kind: "literalList" })
 	}
 	booleanLiteral(call.loc, values)
 	const list: ReadonlyArray<unknown> = values
@@ -611,7 +620,7 @@ const unary =
 	(a: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
 		if (extra.length > 0) {
-			return malformed(call.loc, `one operand for ${fn}`)
+			return malformed(call.loc, { kind: "operands", count: "one", fn })
 		}
 		const x = call.term(a, `${fn}'s operand`)
 		return call.finishPlain(
@@ -624,7 +633,7 @@ const binary =
 	(fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>, literals: "literal" | "term") =>
 	(a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PlainChecked => {
 		if (extra.length > 0) {
-			return malformed(captureLoc(spelling[fn], []), `two operands for ${fn}`)
+			return malformed(captureLoc(spelling[fn], []), { kind: "operands", count: "two", fn })
 		}
 		const { call, real, ph } = computeCall(fn, literals, [a, b])
 		return call.finishPlain(real, ph)
@@ -634,7 +643,7 @@ const ternary =
 	(fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>, literals: "literal" | "term") =>
 	(a: unknown, b: unknown, c: unknown, ...extra: ReadonlyArray<unknown>): PlainChecked => {
 		if (extra.length > 0) {
-			return malformed(captureLoc(spelling[fn], []), `three operands for ${fn}`)
+			return malformed(captureLoc(spelling[fn], []), { kind: "operands", count: "three", fn })
 		}
 		const { call, real, ph } = computeCall(fn, literals, [a, b, c])
 		return call.finishPlain(real, ph)
@@ -647,10 +656,10 @@ const scaled =
 		const call = new Call(spelling[fn])
 		const x = call.term(a, `${fn}'s operand`)
 		if (extra.length > 0) {
-			return malformed(call.loc, `${fn}(x, scale)`)
+			return malformed(call.loc, { kind: "scale", fn })
 		}
 		if (typeof scale !== "number" || !Number.isSafeInteger(scale)) {
-			return malformed(call.loc, `an integer scale for ${fn}`)
+			return malformed(call.loc, { kind: "integerScale", fn })
 		}
 		return call.finishPlain(
 			{ kind: "compute", fn, args: [x.real], scale },
@@ -662,7 +671,7 @@ const variadic =
 	(fn: "least" | "greatest") =>
 	(xs: ReadonlyArray<unknown>): CarriedChecked => {
 		if (xs.length === 0) {
-			return malformed(captureLoc(spelling[fn], []), `at least one term for ${fn}`)
+			return malformed(captureLoc(spelling[fn], []), { kind: "terms", fn })
 		}
 		const { call, real, ph, carrier } = computeCall(fn, "term", xs)
 		return call.finishCarried(real, ph, carrier)
@@ -677,7 +686,7 @@ const setOperation =
 	(fn: "union" | "intersection" | "difference") =>
 	(a: unknown, b: unknown, extra: ReadonlyArray<unknown>): CarriedChecked => {
 		if (extra.length > 0) {
-			return malformed(captureLoc(spelling[fn], []), `two sets for ${fn}`)
+			return malformed(captureLoc(spelling[fn], []), { kind: "sets", fn })
 		}
 		const { call, real, ph, carrier } = computeCall(fn, "literal", [a, b])
 		return call.finishCarried(real, ph, carrier)
@@ -695,7 +704,7 @@ interface SetChecked extends Checked {
 const singleton = (id: unknown, extra: ReadonlyArray<unknown>): SetChecked => {
 	const call = new Call(spelling.singleton)
 	if (extra.length > 0) {
-		return malformed(call.loc, "one closed id for singleton")
+		return malformed(call.loc, { kind: "singleton" })
 	}
 	const x = call.term(id, "singleton's operand")
 	const checked = call.finish(
@@ -713,7 +722,7 @@ const boolean =
 	(ps: unknown): PredicateValue => {
 		const call = new Call(spelling[kind])
 		if (!isList(ps)) {
-			return malformed(call.loc, `one list of predicates: ${spelling[kind]}([p, q])`)
+			return malformed(call.loc, { kind: "predicates", spelled: spelling[kind] })
 		}
 		const operands = ps.map((p, i) => call.predicate(p, `${kind}'s operand ${i + 1}`, "holds"))
 		return call.finishPredicate(
@@ -761,7 +770,7 @@ const cases = (
 	const s = call.term(subject, "the subject of a cases")
 	const first = arms.map(([, branch]) => typedTermOf(branch)).find((t) => t !== undefined)
 	if (first === undefined) {
-		return malformed(label, "a term in some branch of a cases, which its type is read from")
+		return malformedTerm(label, { kind: "casesTerm" })
 	}
 	const branches = mapNonEmpty(
 		arms,
@@ -808,7 +817,7 @@ const factGuard =
 		const call = new Call(constantGuardNames[kind])
 		const s = call.term(subject, `${constantGuardNames[kind]}'s subject`)
 		if (!hasProperties(subject)) {
-			return malformed(call.loc, "a term as a guard's subject")
+			return malformed(call.loc, { kind: "guardSubject" })
 		}
 		const tests = constantGuardTests(kind, baseOf(s.type))
 		if (!tests.ok) {
@@ -850,10 +859,14 @@ const within = (subject: unknown, low: unknown, high: unknown): GuardParts => {
 	const call = new Call(spelling.within)
 	const s = call.term(subject, "Num.within's subject")
 	if (!hasProperties(subject)) {
-		return malformed(call.loc, "a term as a guard's subject")
+		return malformed(call.loc, { kind: "guardSubject" })
 	}
 	if (!withinGuards(baseOf(s.type).carrier)) {
-		return malformed(call.loc, `Num.within over a number, not ${typeLabel(s.type)}`)
+		return malformedTerm(call.loc, {
+			kind: "wanted",
+			want: { kind: "within" },
+			got: typeLabel(s.type)
+		})
 	}
 	const lo = call.literal(low, s.type)
 	const hi = call.literal(high, s.type)
@@ -898,7 +911,7 @@ const admittedPattern = <S extends string>(source: S): Pattern<S> => {
 const xsdAdmittedPattern = (source: unknown): Pattern => {
 	const loc = captureLoc(spelling.xsdPattern, [])
 	if (typeof source !== "string") {
-		return malformed(loc, "an XML Schema pattern source string")
+		return malformed(loc, { kind: "xsdPatternSource" })
 	}
 	const read = xsdPattern(source)
 	if (!read.ok) {
@@ -912,10 +925,10 @@ const xsdAdmittedPattern = (source: unknown): Pattern => {
 		)
 	}
 	if (read.value.kind === "never") {
-		throw unsupported(
-			childLoc(loc, "pattern"),
-			`a pattern some text matches: the XML Schema pattern ${source} matches no text value, so the match could never hold`
-		)
+		throw unsupportedBy(childLoc(loc, "pattern"), {
+			kind: "term",
+			gap: { kind: "neverMatches", source }
+		})
 	}
 	const past = pastRawSpace(read.value)
 	if (past !== undefined) {
@@ -935,7 +948,7 @@ const xsdAdmittedPattern = (source: unknown): Pattern => {
 /** A JavaScript caller's Text.pattern source the types forbid: a malformed argument, thrown synchronously. */
 const refuseNonString = (source: unknown): void => {
 	if (typeof source !== "string") {
-		malformed(captureLoc(spelling.pattern, []), "a pattern source string")
+		malformed(captureLoc(spelling.pattern, []), { kind: "patternSource" })
 	}
 }
 
@@ -952,13 +965,10 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	const call = new Call(spelling.matches)
 	const s = call.term(subject, "matches's subject")
 	if (!hasProperties(subject)) {
-		return malformed(call.loc, "a term as matches's subject")
+		return malformed(call.loc, { kind: "matchesSubject" })
 	}
 	if (typeof pattern === "string") {
-		return malformed(
-			call.loc,
-			"a Pattern as matches's pattern, Text.pattern(source), or a text term: a string is no pattern"
-		)
+		return malformed(call.loc, { kind: "patternOperand" })
 	}
 	const read: {
 		readonly operand: { readonly real: OpenExpr; readonly ph: ExprDesc }
@@ -1020,13 +1030,10 @@ const translate = (
 ): PlainChecked => {
 	const call = new Call(spelling.translate)
 	if (extra.length > 0) {
-		return malformed(call.loc, "three operands for translate: a text term, from and to")
+		return malformed(call.loc, { kind: "translateOperands" })
 	}
 	if (typeof from !== "string" || typeof to !== "string") {
-		return malformed(
-			call.loc,
-			"strings as translate's from and to, which state its map where the call is written"
-		)
+		return malformed(call.loc, { kind: "translateStrings" })
 	}
 	return translation(call, "translate's subject", x, from, to)
 }
@@ -1043,10 +1050,7 @@ const textQueryOf =
 	(parser: TextQueryParser) =>
 	(text: unknown, extra: ReadonlyArray<unknown>): TextQuery => {
 		if (extra.length > 0) {
-			return malformed(
-				captureLoc(spelling[`${parser}Query`], []),
-				`one operand for ${parser}Query: its text`
-			)
+			return malformed(captureLoc(spelling[`${parser}Query`], []), { kind: "queryOperand", parser })
 		}
 		const query: TextQuery = Object.freeze({ ...builtMark, parser })
 		textQueries.set(query, { query, text })
@@ -1075,14 +1079,11 @@ const textSearchCall = (
 ): { readonly call: Call; readonly real: OpenExpr; readonly ph: ExprDesc } => {
 	const call = new Call(spelling[name])
 	if (extra.length > 0) {
-		return malformed(call.loc, `two operands for ${name}: a search document and a query`)
+		return malformed(call.loc, { kind: "searchOperands", fn: name })
 	}
 	const made = typeof query === "object" && query !== null ? textQueries.get(query) : undefined
 	if (made === undefined) {
-		return malformed(
-			call.loc,
-			`a query Search.websearch or Search.plain made as ${name}'s second operand`
-		)
+		return malformed(call.loc, { kind: "searchQuery", fn: name })
 	}
 	const fn = textSearchFns[made.query.parser][read]
 	const d = call.term(document, `${name}'s document`)
@@ -1113,7 +1114,11 @@ const netContainment =
 	(fn: NetFn) =>
 	(a: unknown, b: unknown, extra: ReadonlyArray<unknown>): PredicateValue => {
 		if (extra.length > 0) {
-			return malformed(captureLoc(spelling[fn], []), `two operands for ${spelling[fn]}`)
+			return malformed(captureLoc(spelling[fn], []), {
+				kind: "operands",
+				count: "two",
+				fn: spelling[fn]
+			})
 		}
 		const { call, real, ph } = computeCall(fn, "literal", [a, b])
 		return call.finishPredicate(real, ph)
@@ -1126,7 +1131,7 @@ const netContainment =
 const wall = (t: unknown, zone: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 	const call = new Call(spelling.wall)
 	if (extra.length > 0) {
-		return malformed(call.loc, "two operands for Time.wall: an instant and a zone")
+		return malformed(call.loc, { kind: "wallOperands" })
 	}
 	const x = call.term(t, "Time.wall's instant")
 	const z = call.term(zone, "Time.wall's zone")
@@ -1156,21 +1161,18 @@ export const searchDocumentTerm = <T>(
 ): ScalarTerm<T, "tsvector"> => {
 	const call = new Call("searchDocument")
 	if (parts.length === 0) {
-		return malformed(call.loc, "a search document of at least one part, each [weight, text]")
+		return malformed(call.loc, { kind: "emptySearchDocument" })
 	}
 	const configuration: LiteralExpr = { kind: "literal", value: descriptor.configuration }
 	const real: Array<OpenExpr> = [configuration]
 	const ph: Array<ExprDesc> = [configuration]
 	for (const part of parts) {
 		if (!isList(part) || part.length !== 2) {
-			return malformed(
-				call.loc,
-				"a search document's part, [weight, text]: a weight label and a text term"
-			)
+			return malformed(call.loc, { kind: "searchPart" })
 		}
 		const [weight, text] = part
 		if (!isTextSearchWeight(weight)) {
-			return malformed(call.loc, "a search document's part's weight, one of A, B, C and D")
+			return malformed(call.loc, { kind: "searchWeight" })
 		}
 		const label: LiteralExpr = { kind: "literal", value: weight }
 		const t = call.term(text, "a search document's part's text")
@@ -1191,7 +1193,7 @@ export const searchDocumentTerm = <T>(
 const replaceWhitespace = (x: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 	const call = new Call(spelling.replaceWhitespace)
 	if (extra.length > 0) {
-		return malformed(call.loc, "one operand for replaceWhitespace: a text term")
+		return malformed(call.loc, { kind: "replaceWhitespaceOperand" })
 	}
 	return translation(call, "replaceWhitespace's subject", x, replaceMap.from, replaceMap.to)
 }
@@ -1222,9 +1224,6 @@ const guardValue = <T, S extends SqlTag>(
 	)
 }
 
-const guardRequired =
-	"a guard a scalar guard builder made: Num.nonzero, Num.nonnegative, Num.positive, Num.isFinite, Num.within or Text.matches of a literal pattern"
-
 /**
  * Logic.when: the one guard of a partial operation, over the branch its function built from the guard's parameter,
  * the one term the guard refines; CASE WHEN <guard> THEN <branch> ELSE <otherwise> END, so the branch is computed only
@@ -1234,7 +1233,7 @@ const when = (guard: unknown, branch: unknown, otherwise: unknown): CarriedCheck
 	const call = new Call(spelling.when)
 	const g = guardOf(guard)
 	if (g === undefined) {
-		return malformed(call.loc, guardRequired)
+		return malformed(call.loc, { kind: "guard" })
 	}
 	if (g.guardTest.kind === "tests") {
 		return cond(guard, branch, otherwise)
@@ -1258,7 +1257,7 @@ const whenHolds = (guard: unknown, branch: unknown, otherwise: unknown): Predica
 	const call = new Call(spelling.whenHolds)
 	const g = guardOf(guard)
 	if (g === undefined) {
-		return malformed(call.loc, guardRequired)
+		return malformed(call.loc, { kind: "guard" })
 	}
 	const s = call.term(g.subject, "whenHolds's subject")
 	const t = call.predicate(branch, "whenHolds's branch", "holds")
@@ -1294,10 +1293,7 @@ const literal = (type: unknown, value: unknown): Checked => {
 	const call = new Call(spelling.literal)
 	const field = call.field(type, "the literal's type")
 	if (field.desc.kind === "closedId") {
-		return malformed(
-			call.loc,
-			`a descriptor that is no roster's: a member of roster ${field.desc.roster} is ${field.desc.roster}.handle(member)`
-		)
+		return malformed(call.loc, { kind: "rosterMember", roster: field.desc.roster })
 	}
 	return typedLiteral(call, field, value)
 }
@@ -1373,7 +1369,7 @@ const rangePart =
 	(s: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
 		if (extra.length > 0) {
-			return malformed(call.loc, `${fn}(range)`)
+			return malformed(call.loc, { kind: "rangeOperand", fn })
 		}
 		const x = call.term(s, `${fn}'s range`)
 		return call.finishPlain(
@@ -1529,18 +1525,19 @@ export const variantMake = <V>(
 	call.fields.set(variant.desc, variant.scalar)
 	const carried = baseOf(variant.scalar)
 	if (carried.carrier !== "variant") {
-		return malformed(call.loc, "a variant's descriptor as make's variant")
+		return malformed(call.loc, { kind: "makeVariant" })
 	}
 	const arm = carried.variant.arms.find((a) => a.handle === handle)
 	if (typeof handle !== "string" || arm === undefined) {
-		return malformed(
-			call.loc,
-			`a handle of an arm of variant ${carried.variant.name} as make's arm (${carried.variant.arms.map((a) => a.handle).join(", ")})`
-		)
+		return malformed(call.loc, {
+			kind: "makeArm",
+			variant: carried.variant.name,
+			handles: carried.variant.arms.map((a) => a.handle)
+		})
 	}
 	const stated = orThrow(
 		hostRead(
-			() => malformedDescription(call.loc, "make's fields whose properties can be read"),
+			() => malformedBy(call.loc, { kind: "builder", fault: { kind: "makeFields" } }),
 			(): Result.Result<Readonly<Record<string, unknown>>, CompileError> =>
 				hasProperties(fields) &&
 				!isList(fields) &&
@@ -1548,10 +1545,10 @@ export const variantMake = <V>(
 				arm.fields.every((f) => Object.hasOwn(fields, f.name))
 					? Result.ok(fields)
 					: Result.err(
-							malformedDescription(
-								call.loc,
-								`make's fields, exactly the arm ${handle}'s: ${arm.fields.map((f) => f.name).join(", ")}`
-							)
+							malformedBy(call.loc, {
+								kind: "builder",
+								fault: { kind: "makeFieldNames", handle, fields: arm.fields.map((f) => f.name) }
+							})
 						)
 		)
 	)
@@ -1849,13 +1846,10 @@ export const computeCore = Object.freeze({
 	when: (guard: unknown, then: unknown, otherwise: unknown): ScalarTerm => {
 		const parameter = guardOf(guard)?.parameter
 		if (parameter === undefined) {
-			return malformed(captureLoc(spelling.when, []), guardRequired)
+			return malformed(captureLoc(spelling.when, []), { kind: "guard" })
 		}
 		if (typeof then !== "function") {
-			return malformed(
-				captureLoc(spelling.when, []),
-				"a function of the guarded subject as when's branch"
-			)
+			return malformed(captureLoc(spelling.when, []), { kind: "whenBranch", fn: "when" })
 		}
 		const branch: unknown = Reflect.apply(then, undefined, [parameter])
 		const checked = checks.when(guard, branch, otherwise)
@@ -1865,13 +1859,10 @@ export const computeCore = Object.freeze({
 	whenHolds: (guard: unknown, then: unknown, otherwise: unknown): PredicateValue => {
 		const parameter = guardOf(guard)?.parameter
 		if (parameter === undefined) {
-			return malformed(captureLoc(spelling.whenHolds, []), guardRequired)
+			return malformed(captureLoc(spelling.whenHolds, []), { kind: "guard" })
 		}
 		if (typeof then !== "function") {
-			return malformed(
-				captureLoc(spelling.whenHolds, []),
-				"a function of the guarded subject as whenHolds's branch"
-			)
+			return malformed(captureLoc(spelling.whenHolds, []), { kind: "whenBranch", fn: "whenHolds" })
 		}
 		return checks.whenHolds(guard, Reflect.apply(then, undefined, [parameter]), otherwise)
 	},
@@ -1917,7 +1908,7 @@ export const computeCore = Object.freeze({
 	pattern: (source: unknown): Pattern =>
 		typeof source === "string"
 			? admittedPattern(source)
-			: malformed(captureLoc(spelling.pattern, []), "a pattern source string"),
+			: malformed(captureLoc(spelling.pattern, []), { kind: "patternSource" }),
 	xsdPattern: xsdAdmittedPattern,
 	matches: (subject: unknown, pattern: unknown) => guardBy(checks.matches(subject, pattern)),
 	cosineDistance: (a: unknown, b: unknown) => plainBy(checks.cosineDistance(a, b)),

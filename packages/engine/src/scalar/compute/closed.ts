@@ -1,5 +1,6 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import type { BuilderFault } from "#compiler/core/causes.ts"
+import { malformedBy, malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
@@ -42,8 +43,8 @@ export interface ClosedReadTyping {
 }
 
 /** A refusal at the read's own location, which names the relation it reads. */
-function refuse(loc: SourceLoc, what: string): never {
-	throw malformedDescription(loc, what)
+function refuse(loc: SourceLoc, fault: BuilderFault): never {
+	throw malformedBy(loc, { kind: "builder", fault })
 }
 
 /**
@@ -58,23 +59,23 @@ const keyArgument = (
 	const term = typedTermOf(value)
 	if (term !== undefined) {
 		if (!meets(term.type, position.type)) {
-			return refuse(loc, `a key value of ${position.field}'s type at its position`)
+			return refuse(loc, { kind: "keyValueType", field: position.field })
 		}
 		return term.expr
 	}
 	if (predicateExpr(value) !== undefined) {
-		return refuse(loc, `a key value of ${position.field}, not a predicate`)
+		return refuse(loc, { kind: "keyValuePredicate", field: position.field })
 	}
 	const literal = literalDescFor(position.type, value)
 	if (!literal.ok) {
-		return refuse(loc, `${position.field}: ${describeFault(literal.error)}`)
+		throw malformedDescription(loc, `${position.field}: ${describeFault(literal.error)}`)
 	}
 	return { kind: "literal", value: literal.value }
 }
 
 /** A read whose arguments are not one per key position it reads, refused with the count it needs. */
 const miscounted = (loc: SourceLoc, what: string, positions: number): never =>
-	refuse(loc, `${what}: ${positions} key value(s), one per key field in key order`)
+	refuse(loc, { kind: "keyValues", read: what, count: positions })
 
 /** C.row's arguments, its key prefix: one per key field but the last, in key order (keyArgument). */
 const prefixArguments = (
@@ -111,10 +112,11 @@ export const closedAtKey = (
 ): NonEmptyReadonlyArray<OpenExpr> => {
 	const loc = captureLoc(`${closed.relation}.at`, [])
 	if (typeof field !== "string" || !closed.payload.has(field)) {
-		return refuse(
-			loc,
-			`a payload field of ${closed.relation}, a field beside its key, first; ${JSON.stringify(field)} is none`
-		)
+		return refuse(loc, {
+			kind: "closedPayload",
+			relation: closed.relation,
+			given: JSON.stringify(field)
+		})
 	}
 	return fullKey(closed, args, loc, `${closed.relation}.at`)
 }
@@ -157,10 +159,11 @@ export const closedAtTerm = <A, S extends SqlTag>(
 ): ScalarTerm<A, S> => {
 	const type = closed.types.get(field)
 	if (type === undefined) {
-		return refuse(
-			captureLoc(`${closed.relation}.at`, []),
-			`a field of ${closed.relation}; ${field} is none`
-		)
+		return refuse(captureLoc(`${closed.relation}.at`, []), {
+			kind: "closedField",
+			relation: closed.relation,
+			field
+		})
 	}
 	return scalarTerm(
 		{ kind: "closedAt", relation: closed.relation, field, args: key },

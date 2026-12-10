@@ -1,5 +1,5 @@
 /**
- * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap),
+ * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
  * their types (refusal-texts.fixtures.ts), so an arm added to a cause is a compile error there until it is listed, and
@@ -24,7 +24,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault and TermGap",
+		box: "every arm of TermFault, TermGap and BuilderFault",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -64,6 +64,12 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: 'bound.kind === "unbounded" ? none : bounded(bound.bytes)',
 				replacement: 'bound.kind === "bounded" ? none : bounded(0)',
 				why: "An allocation names the wrong bound: every query allocation's sentence swaps its two branches."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`\${f.count} operand\${f.count === "one" ? "" : "s"} for \${f.fn}\``,
+				replacement: `return \`\${f.count} operand for \${f.fn}\``,
+				why: "A builder's count of operands loses its plural: two operands read as two operand."
 			}
 		]
 	}

@@ -2,6 +2,7 @@
 
 import { Array as Arr, Record as Rec } from "effect"
 import type {
+	BuilderFault,
 	TermFault,
 	TermGap,
 	Malformation,
@@ -23,6 +24,7 @@ interface RefusalText {
 type RefusalArm =
 	| { readonly family: "term"; readonly kind: TermFault["kind"] }
 	| { readonly family: "termGap"; readonly kind: TermGap["kind"] }
+	| { readonly family: "builder"; readonly kind: BuilderFault["kind"] }
 
 /** Every arm of TermFault (MalformedDescription term), complete by its type. */
 const termFaultKinds: { readonly [K in TermFault["kind"]]: K } = {
@@ -63,7 +65,9 @@ const termFaultKinds: { readonly [K in TermFault["kind"]]: K } = {
 	bareLiteral: "bareLiteral",
 	literalArgument: "literalArgument",
 	payloadPattern: "payloadPattern",
-	instantInput: "instantInput"
+	instantInput: "instantInput",
+	predicateLeaf: "predicateLeaf",
+	unprovedFact: "unprovedFact"
 }
 
 /** Every arm of TermGap (UnsupportedOperation term), complete by its type. */
@@ -91,6 +95,7 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	cosine: "cosine",
 	allocation: "allocation",
 	emptyPattern: "emptyPattern",
+	neverMatches: "neverMatches",
 	unseenPattern: "unseenPattern",
 	ownPackage: "ownPackage",
 	textFunctionQuery: "textFunctionQuery",
@@ -99,10 +104,61 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	checkOperation: "checkOperation"
 }
 
+/** Every arm of BuilderFault (MalformedDescription builder), complete by its type. */
+const builderFaultKinds: { readonly [K in BuilderFault["kind"]]: K } = {
+	fieldDescriptor: "fieldDescriptor",
+	unreadableDescriptor: "unreadableDescriptor",
+	undescribedField: "undescribedField",
+	termAs: "termAs",
+	predicateAs: "predicateAs",
+	guardSubject: "guardSubject",
+	matchesSubject: "matchesSubject",
+	scalarOperand: "scalarOperand",
+	literalOperand: "literalOperand",
+	unknownOperand: "unknownOperand",
+	plainValue: "plainValue",
+	literalList: "literalList",
+	operands: "operands",
+	scale: "scale",
+	integerScale: "integerScale",
+	terms: "terms",
+	sets: "sets",
+	singleton: "singleton",
+	predicates: "predicates",
+	patternSource: "patternSource",
+	xsdPatternSource: "xsdPatternSource",
+	patternOperand: "patternOperand",
+	translateOperands: "translateOperands",
+	translateStrings: "translateStrings",
+	queryOperand: "queryOperand",
+	searchOperands: "searchOperands",
+	searchQuery: "searchQuery",
+	wallOperands: "wallOperands",
+	replaceWhitespaceOperand: "replaceWhitespaceOperand",
+	emptySearchDocument: "emptySearchDocument",
+	searchPart: "searchPart",
+	searchWeight: "searchWeight",
+	guard: "guard",
+	whenBranch: "whenBranch",
+	rosterMember: "rosterMember",
+	rangeOperand: "rangeOperand",
+	makeVariant: "makeVariant",
+	makeArm: "makeArm",
+	makeFields: "makeFields",
+	makeFieldNames: "makeFieldNames",
+	termCopy: "termCopy",
+	keyValueType: "keyValueType",
+	keyValuePredicate: "keyValuePredicate",
+	keyValues: "keyValues",
+	closedPayload: "closedPayload",
+	closedField: "closedField"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
-	...Arr.map(Rec.values(termGapKinds), (kind): RefusalArm => ({ family: "termGap", kind }))
+	...Arr.map(Rec.values(termGapKinds), (kind): RefusalArm => ({ family: "termGap", kind })),
+	...Arr.map(Rec.values(builderFaultKinds), (kind): RefusalArm => ({ family: "builder", kind }))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
@@ -115,6 +171,9 @@ export const armKey = (reason: RefusalCause): string => {
 	const what = reason.what
 	if (what.kind === "term") {
 		return `term:${what.fault.kind}`
+	}
+	if (what.kind === "builder") {
+		return `builder:${what.fault.kind}`
 	}
 	return what.kind
 }
@@ -1074,5 +1133,398 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			}
 		},
 		sentence: "Num.nonzero over a number, not text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "unreadableDescriptor" } }
+		},
+		sentence: "a field descriptor whose properties can be read: no refusing proxy"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "fieldDescriptor" } } },
+		sentence:
+			"a field descriptor: int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, uuid, str.regex, domain, range, closedId or vector"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: { kind: "termAs", what: "x's operand", how: { kind: "predicate" } }
+			}
+		},
+		sentence: "a term as x's operand, not a predicate"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: {
+					kind: "termAs",
+					what: "w",
+					how: { kind: "headOnly", head: { kind: "aggregate", fn: "count" } }
+				}
+			}
+		},
+		sentence:
+			"a term as w: r.count(...) is an aggregate, which stands only as a column of a find head; to compute with its result, find it in an interior stage (r.interior) and compute over the variable that matches that column"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: {
+					kind: "termAs",
+					what: "w",
+					how: { kind: "headOnly", head: { kind: "producer", fn: "unnest" } }
+				}
+			}
+		},
+		sentence:
+			"a term as w: r.unnest(...) is a producer, which stands only as a column of a find head; to compute with its result, find it in an interior stage (r.interior) and compute over the variable that matches that column"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: { kind: "termAs", what: "w", how: { kind: "headOnly", head: { kind: "term" } } }
+			}
+		},
+		sentence:
+			"a term as w: a head term, which stands only as a column of a find head; to compute with its result, find it in an interior stage (r.interior) and compute over the variable that matches that column"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: { kind: "termAs", what: "w", how: { kind: "leadingLiteral" } }
+			}
+		},
+		sentence: "a term as w: a literal never stands first"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: { kind: "predicateAs", what: "w", given: { kind: "typed", type: "int4" } }
+			}
+		},
+		sentence: "a predicate as w, or a boolean term: this term is int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "builder",
+				fault: { kind: "predicateAs", what: "w", given: { kind: "untyped" } }
+			}
+		},
+		sentence: "a predicate as w"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "scalarOperand" } } },
+		sentence: "a scalar operand, not a predicate"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "literalOperand" } } },
+		sentence: "a term or a parameter here, never a literal"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "unknownOperand" } } },
+		sentence: "an operand"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "undescribedField" } }
+		},
+		sentence: "a field descriptor"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "plainValue", type: "R" } }
+		},
+		sentence: "a value of a plain SQL type, not R"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "literalList" } } },
+		sentence: "a finite list of literals"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "operands", count: "one", fn: "abs" } }
+		},
+		sentence: "one operand for abs"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "operands", count: "two", fn: "gcd" } }
+		},
+		sentence: "two operands for gcd"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "operands", count: "three", fn: "between" } }
+		},
+		sentence: "three operands for between"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "operands", count: "two", fn: "Net.within" } }
+		},
+		sentence: "two operands for Net.within"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "scale", fn: "round" } }
+		},
+		sentence: "round(x, scale)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "integerScale", fn: "round" } }
+		},
+		sentence: "an integer scale for round"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "terms", fn: "greatest" } }
+		},
+		sentence: "at least one term for greatest"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "sets", fn: "union" } }
+		},
+		sentence: "two sets for union"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "singleton" } } },
+		sentence: "one closed id for singleton"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "predicates", spelled: "Logic.and" } }
+		},
+		sentence: "one list of predicates: Logic.and([p, q])"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "xsdPatternSource" } }
+		},
+		sentence: "an XML Schema pattern source string"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "neverMatches", source: "[a-z]" } }
+		},
+		sentence:
+			"a pattern some text matches: the XML Schema pattern [a-z] matches no text value, so the match could never hold"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "matchesSubject" } } },
+		sentence: "a term as matches's subject"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "patternOperand" } } },
+		sentence:
+			"a Pattern as matches's pattern, Text.pattern(source), or a text term: a string is no pattern"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "translateOperands" } }
+		},
+		sentence: "three operands for translate: a text term, from and to"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "translateStrings" } }
+		},
+		sentence: "strings as translate's from and to, which state its map where the call is written"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "queryOperand", parser: "plain" } }
+		},
+		sentence: "one operand for plainQuery: its text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "searchOperands", fn: "rank" } }
+		},
+		sentence: "two operands for rank: a search document and a query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "searchQuery", fn: "rank" } }
+		},
+		sentence: "a query Search.websearch or Search.plain made as rank's second operand"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "wallOperands" } } },
+		sentence: "two operands for Time.wall: an instant and a zone"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "emptySearchDocument" } }
+		},
+		sentence: "a search document of at least one part, each [weight, text]"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "searchPart" } } },
+		sentence: "a search document's part, [weight, text]: a weight label and a text term"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "searchWeight" } } },
+		sentence: "a search document's part's weight, one of A, B, C and D"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "replaceWhitespaceOperand" } }
+		},
+		sentence: "one operand for replaceWhitespace: a text term"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "rosterMember", roster: "Grade" } }
+		},
+		sentence: "a descriptor that is no roster's: a member of roster Grade is Grade.handle(member)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "rangeOperand", fn: "lower" } }
+		},
+		sentence: "lower(range)"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "makeVariant" } } },
+		sentence: "a variant's descriptor as make's variant"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "makeArm", variant: "V", handles: ["a", "b"] } }
+		},
+		sentence: "a handle of an arm of variant V as make's arm (a, b)"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "makeFields" } } },
+		sentence: "make's fields whose properties can be read"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "makeFieldNames", handle: "a", fields: ["x", "y"] } }
+		},
+		sentence: "make's fields, exactly the arm a's: x, y"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "whenBranch", fn: "when" } }
+		},
+		sentence: "a function of the guarded subject as when's branch"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "keyValueType", field: "k" } }
+		},
+		sentence: "a key value of k's type at its position"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "keyValuePredicate", field: "k" } }
+		},
+		sentence: "a key value of k, not a predicate"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "keyValues", read: "R.at", count: 2 } }
+		},
+		sentence: "R.at: 2 key value(s), one per key field in key order"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "closedPayload", relation: "R", given: '"p"' } }
+		},
+		sentence: 'a payload field of R, a field beside its key, first; "p" is none'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "closedField", relation: "R", field: "p" } }
+		},
+		sentence: "a field of R; p is none"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "termCopy" } } },
+		sentence:
+			"a term or predicate a builder made: a copy of one (an object spread) is neither, because a term's phantom types are its builder's"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "term", fault: { kind: "predicateLeaf", leaf: "column" } }
+		},
+		sentence: "a domain predicate reads only its VALUE, not a column reference"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "term", fault: { kind: "unprovedFact", fact: "nonzero", domain: "Pos" } }
+		},
+		sentence:
+			"a predicate that proves the declared fact nonzero (VALUE <> 0, VALUE > 0, or a bound that excludes zero): domain Pos declares it, and its predicate does not state it"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "guard" } } },
+		sentence:
+			"a guard a scalar guard builder made: Num.nonzero, Num.nonnegative, Num.positive, Num.isFinite, Num.within or Text.matches of a literal pattern"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "patternSource" } } },
+		sentence: "a pattern source string"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "builder", fault: { kind: "guardSubject" } } },
+		sentence: "a term as a guard's subject"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "builder", fault: { kind: "whenBranch", fn: "whenHolds" } }
+		},
+		sentence: "a function of the guarded subject as whenHolds's branch"
 	}
 ]

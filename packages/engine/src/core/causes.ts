@@ -1701,7 +1701,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row,
  *   every term a value on every row (query/build/self-comparison.ts selfComparison, read where query/build/walk.ts
  *   spellExpr spells what its author wrote, so of none grizzle writes);
- * - `term`: a term's description malformed as its typing reads it (TermFault).
+ * - `term`: a term's description malformed as its typing reads it (TermFault);
+ * - `builder`: a public scalar builder's call malformed (BuilderFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1742,6 +1743,7 @@ export type Malformation =
 			readonly comparison: SelfComparison
 	  }
 	| { readonly kind: "term"; readonly fault: TermFault }
+	| { readonly kind: "builder"; readonly fault: BuilderFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1814,6 +1816,8 @@ export const malformationText = (m: Malformation): string => {
 			return selfComparisonText(m.term, m.comparison)
 		case "term":
 			return termFaultText(m.fault)
+		case "builder":
+			return builderFaultText(m.fault)
 	}
 }
 
@@ -2149,7 +2153,9 @@ const charMapFaultText = (f: CharMapFault): string => {
  * - `arity`: `got` arguments for `fn`, which takes `expected`; `widthBucketArity`: widthBucket's, which takes 4;
  * - `bareLiteral`, `literalArgument`: `fn` given a bare literal, where it takes terms or parameters;
  * - `payloadPattern`: matches's pattern read from `relation`.`field` of `type`, no str.pattern payload;
- * - `instantInput`: an instant stated as a caller's `what` (ir/instant.ts instantInputText).
+ * - `instantInput`: an instant stated as a caller's `what` (ir/instant.ts instantInputText);
+ * - `predicateLeaf`: a domain predicate reading a `leaf` reference, not its VALUE; `unprovedFact`: a domain's declared
+ *   fact `fact`, which its predicate does not state (scalar/compute/total.ts).
  */
 export type TermFault =
 	| { readonly kind: "wanted"; readonly want: TermWant; readonly got: string }
@@ -2226,6 +2232,12 @@ export type TermFault =
 			readonly type: string
 	  }
 	| { readonly kind: "instantInput"; readonly what: "literal" | "value a query carries" }
+	| { readonly kind: "predicateLeaf"; readonly leaf: string }
+	| {
+			readonly kind: "unprovedFact"
+			readonly fact: "nonzero" | "nonnegative" | "finite"
+			readonly domain: string
+	  }
 
 /** A term's malformation, as its refusal names it. */
 const termFaultText = (f: TermFault): string => {
@@ -2304,9 +2316,20 @@ const termFaultText = (f: TermFault): string => {
 			return `${f.fn} takes a term or a parameter, never a literal`
 		case "payloadPattern":
 			return `a str.pattern payload as matches's pattern, whose values the schema admits as patterns: ${f.relation}.${f.field} is ${f.type}`
+		case "predicateLeaf":
+			return `a domain predicate reads only its VALUE, not a ${f.leaf} reference`
+		case "unprovedFact":
+			return `a predicate that proves the declared fact ${f.fact} (${factPredicate[f.fact]}): domain ${f.domain} declares it, and its predicate does not state it`
 		case "instantInput":
 			return `a ${f.what} of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states`
 	}
+}
+
+/** A predicate conjunct that proves each fact, as a refused declaration names it. */
+const factPredicate: { readonly [F in "nonzero" | "nonnegative" | "finite"]: string } = {
+	nonzero: "VALUE <> 0, VALUE > 0, or a bound that excludes zero",
+	nonnegative: "VALUE >= 0, or a low bound at or above zero",
+	finite: "VALUE BETWEEN two finite bounds, or VALUE above and below finite bounds"
 }
 
 /**
@@ -2387,6 +2410,7 @@ const allocationText = (a: Allocation, limit: number, bound: ConcatBound): strin
  * - `cosine`: cosine distance over another than a vector;
  * - `allocation`: a query's allocation past `limit` at `bound` (Allocation);
  * - `emptyPattern`, `unseenPattern`: a matches pattern of no value, or of a part `what` that can be any text;
+ *   `neverMatches`: the XML Schema pattern `source`, which matches no text;
  * - `ownPackage`: a predicate `kind` its own package lowers, in a check;
  * - `textFunctionQuery`, `textDocumentQuery`: charLength or utf16Length, or textDocument, in a query;
  * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check.
@@ -2434,6 +2458,7 @@ export type TermGap =
 			readonly bound: ConcatBound
 	  }
 	| { readonly kind: "emptyPattern" }
+	| { readonly kind: "neverMatches"; readonly source: string }
 	| { readonly kind: "unseenPattern"; readonly what: string }
 	| { readonly kind: "ownPackage"; readonly predicate: string }
 	| { readonly kind: "textFunctionQuery"; readonly fn: "charLength" | "utf16Length" }
@@ -2490,6 +2515,8 @@ const termGapText = (g: TermGap): string => {
 			return allocationText(g.allocation, g.limit, g.bound)
 		case "emptyPattern":
 			return "a pattern of at least one value: the closed relation it reads holds no row, so the match could never be stated"
+		case "neverMatches":
+			return `a pattern some text matches: the XML Schema pattern ${g.source} matches no text value, so the match could never hold`
 		case "unseenPattern":
 			return `a pattern whose every value is seen when the schema compiles: matches's pattern is a text literal, a closed relation's str.pattern payload (C.at) or a Logic.cond of them, each value admitted inside PostgreSQL's regex compile space; a ${g.what} can be any text, so no measure bounds it`
 		case "ownPackage":
@@ -2502,6 +2529,246 @@ const termGapText = (g: TermGap): string => {
 			return `${g.fn} over ${g.type} in a domain predicate or row check: float arithmetic renders through a scalar subquery and money arithmetic through money's STABLE cast to numeric, and a CHECK holds neither`
 		case "checkOperation":
 			return `${g.fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
+	}
+}
+
+/** A head term a builder's operand refuses, as headOnlyOperand names it: an aggregate or a producer `fn`, or a head term. */
+export type HeadOnly =
+	| { readonly kind: "aggregate"; readonly fn: string }
+	| { readonly kind: "producer"; readonly fn: string }
+	| { readonly kind: "term" }
+
+/**
+ * A public scalar builder's call malformed (Malformation `builder`, scalar/compute/builders.ts), each with the facts its
+ * sentence names; a type is its label (typeLabel):
+ * - `fieldDescriptor`, `unreadableDescriptor`, `undescribedField`: no field descriptor of the kinds a builder takes,
+ *   one whose properties a refusing proxy hides, or one the builder's typing never met;
+ * - `termAs`: no term as `what`, `how` a predicate, a literal standing first, or a head term (`head`);
+ *   `guardSubject`, `matchesSubject`: no term as a guard's or matches's subject;
+ * - `predicateAs`: `what` not a predicate, a term of `type` (`typed`) or none (`untyped`);
+ * - `scalarOperand`, `literalOperand`, `unknownOperand`: a predicate as a scalar operand, a literal where a term or a
+ *   parameter stands, or an operand the typing never met;
+ * - `plainValue`: a value of `type`, no plain SQL type;
+ * - `literalList`: no finite list of literals;
+ * - `operands`: `count` operands for `fn` it does not take; `scale`, `integerScale`: `fn`'s scale missing or no
+ *   integer; `terms`, `sets`: no term, or not two sets, for `fn`; `singleton`: no one closed id; `predicates`: no list
+ *   of predicates for `spelled`;
+ * - `patternSource`, `xsdPatternSource`, `patternOperand`: no pattern source string, no XML Schema one, or a string as
+ *   matches's pattern;
+ * - `translateOperands`, `translateStrings`: translate's three operands, or its from and to strings;
+ * - `queryOperand`, `searchOperands`, `searchQuery`: `parser`Query's text, `fn`'s two operands, or its query made by
+ *   another;
+ * - `wallOperands`, `replaceWhitespaceOperand`: Time.wall's two operands, replaceWhitespace's one;
+ * - `emptySearchDocument`, `searchPart`, `searchWeight`: a search document of no part, a part not [weight, text], or
+ *   its weight none of A, B, C and D;
+ * - `guard`, `whenBranch`: no guard a guard builder made, or `fn`'s branch (when, whenHolds) no function of the
+ *   guarded subject;
+ * - `rosterMember`: the descriptor of roster `roster`, no member of it;
+ * - `rangeOperand`: `fn` over no range;
+ * - `makeVariant`, `makeArm`, `makeFields`, `makeFieldNames`: make's variant no variant's descriptor, its arm no handle
+ *   of `variant`'s arms (`handles`), its fields unreadable, or not exactly the arm `handle`'s `fields`;
+ * - `termCopy`: a copy of a term or predicate a builder made, an object spread of one (scalar/compute/term.ts);
+ * - `keyValueType`, `keyValuePredicate`: a closed read's key value at `field` of another type, or a predicate;
+ *   `keyValues`: the read `read` of other than `count` key values; `closedPayload`: no payload field of the closed
+ *   relation `relation`, `given` the JSON of what names it; `closedField`: no field `field` of it
+ *   (scalar/compute/closed.ts).
+ */
+export type BuilderFault =
+	| { readonly kind: "fieldDescriptor" }
+	| { readonly kind: "unreadableDescriptor" }
+	| { readonly kind: "undescribedField" }
+	| {
+			readonly kind: "termAs"
+			readonly what: string
+			readonly how:
+				| { readonly kind: "predicate" }
+				| { readonly kind: "leadingLiteral" }
+				| { readonly kind: "headOnly"; readonly head: HeadOnly }
+	  }
+	| {
+			readonly kind: "predicateAs"
+			readonly what: string
+			readonly given:
+				| { readonly kind: "typed"; readonly type: string }
+				| { readonly kind: "untyped" }
+	  }
+	| { readonly kind: "guardSubject" }
+	| { readonly kind: "matchesSubject" }
+	| { readonly kind: "scalarOperand" }
+	| { readonly kind: "literalOperand" }
+	| { readonly kind: "unknownOperand" }
+	| { readonly kind: "plainValue"; readonly type: string }
+	| { readonly kind: "literalList" }
+	| { readonly kind: "operands"; readonly count: "one" | "two" | "three"; readonly fn: string }
+	| { readonly kind: "scale"; readonly fn: string }
+	| { readonly kind: "integerScale"; readonly fn: string }
+	| { readonly kind: "terms"; readonly fn: string }
+	| { readonly kind: "sets"; readonly fn: string }
+	| { readonly kind: "singleton" }
+	| { readonly kind: "predicates"; readonly spelled: string }
+	| { readonly kind: "patternSource" }
+	| { readonly kind: "xsdPatternSource" }
+	| { readonly kind: "patternOperand" }
+	| { readonly kind: "translateOperands" }
+	| { readonly kind: "translateStrings" }
+	| { readonly kind: "queryOperand"; readonly parser: string }
+	| { readonly kind: "searchOperands"; readonly fn: string }
+	| { readonly kind: "searchQuery"; readonly fn: string }
+	| { readonly kind: "wallOperands" }
+	| { readonly kind: "replaceWhitespaceOperand" }
+	| { readonly kind: "emptySearchDocument" }
+	| { readonly kind: "searchPart" }
+	| { readonly kind: "searchWeight" }
+	| { readonly kind: "guard" }
+	| { readonly kind: "whenBranch"; readonly fn: "when" | "whenHolds" }
+	| { readonly kind: "rosterMember"; readonly roster: string }
+	| { readonly kind: "rangeOperand"; readonly fn: string }
+	| { readonly kind: "makeVariant" }
+	| { readonly kind: "makeArm"; readonly variant: string; readonly handles: ReadonlyArray<string> }
+	| { readonly kind: "makeFields" }
+	| {
+			readonly kind: "makeFieldNames"
+			readonly handle: string
+			readonly fields: ReadonlyArray<string>
+	  }
+	| { readonly kind: "termCopy" }
+	| { readonly kind: "keyValueType"; readonly field: string }
+	| { readonly kind: "keyValuePredicate"; readonly field: string }
+	| { readonly kind: "keyValues"; readonly read: string; readonly count: number }
+	| { readonly kind: "closedPayload"; readonly relation: string; readonly given: string }
+	| { readonly kind: "closedField"; readonly relation: string; readonly field: string }
+
+/**
+ * The refusal of a head term where an operand stands (scalar/compute/term.ts headOnlyOperand): `wanted`, then what
+ * the head term is.
+ */
+export const headOnlyText = (wanted: string, head: HeadOnly): string => {
+	const named =
+		head.kind === "aggregate"
+			? `r.${head.fn}(...) is an aggregate`
+			: head.kind === "producer"
+				? `r.${head.fn}(...) is a producer`
+				: "a head term"
+	return `${wanted}: ${named}, which stands only as a column of a find head; to compute with its result, find it in an interior stage (r.interior) and compute over the variable that matches that column`
+}
+
+/** A builder's operand that is not the term it wants, `how`, as its refusal names it. */
+const termAsText = (
+	what: string,
+	how: Extract<BuilderFault, { readonly kind: "termAs" }>["how"]
+): string => {
+	const wanted = `a term as ${what}`
+	switch (how.kind) {
+		case "predicate":
+			return `${wanted}, not a predicate`
+		case "leadingLiteral":
+			return `${wanted}: a literal never stands first`
+		case "headOnly":
+			return headOnlyText(wanted, how.head)
+	}
+}
+
+/** The guard a Logic.when takes, as its refusal names it. */
+const guardText =
+	"a guard a scalar guard builder made: Num.nonzero, Num.nonnegative, Num.positive, Num.isFinite, Num.within or Text.matches of a literal pattern"
+
+/** A builder's malformed call, as its refusal names it. */
+const builderFaultText = (f: BuilderFault): string => {
+	switch (f.kind) {
+		case "fieldDescriptor":
+			return "a field descriptor: int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, uuid, str.regex, domain, range, closedId or vector"
+		case "unreadableDescriptor":
+			return "a field descriptor whose properties can be read: no refusing proxy"
+		case "undescribedField":
+			return "a field descriptor"
+		case "termAs":
+			return termAsText(f.what, f.how)
+		case "guardSubject":
+			return "a term as a guard's subject"
+		case "matchesSubject":
+			return "a term as matches's subject"
+		case "predicateAs":
+			return f.given.kind === "typed"
+				? `a predicate as ${f.what}, or a boolean term: this term is ${f.given.type}`
+				: `a predicate as ${f.what}`
+		case "scalarOperand":
+			return "a scalar operand, not a predicate"
+		case "literalOperand":
+			return "a term or a parameter here, never a literal"
+		case "unknownOperand":
+			return "an operand"
+		case "plainValue":
+			return `a value of a plain SQL type, not ${f.type}`
+		case "literalList":
+			return "a finite list of literals"
+		case "operands":
+			return `${f.count} operand${f.count === "one" ? "" : "s"} for ${f.fn}`
+		case "scale":
+			return `${f.fn}(x, scale)`
+		case "integerScale":
+			return `an integer scale for ${f.fn}`
+		case "terms":
+			return `at least one term for ${f.fn}`
+		case "sets":
+			return `two sets for ${f.fn}`
+		case "singleton":
+			return "one closed id for singleton"
+		case "predicates":
+			return `one list of predicates: ${f.spelled}([p, q])`
+		case "patternSource":
+			return "a pattern source string"
+		case "xsdPatternSource":
+			return "an XML Schema pattern source string"
+		case "patternOperand":
+			return "a Pattern as matches's pattern, Text.pattern(source), or a text term: a string is no pattern"
+		case "translateOperands":
+			return "three operands for translate: a text term, from and to"
+		case "translateStrings":
+			return "strings as translate's from and to, which state its map where the call is written"
+		case "queryOperand":
+			return `one operand for ${f.parser}Query: its text`
+		case "searchOperands":
+			return `two operands for ${f.fn}: a search document and a query`
+		case "searchQuery":
+			return `a query Search.websearch or Search.plain made as ${f.fn}'s second operand`
+		case "wallOperands":
+			return "two operands for Time.wall: an instant and a zone"
+		case "replaceWhitespaceOperand":
+			return "one operand for replaceWhitespace: a text term"
+		case "emptySearchDocument":
+			return "a search document of at least one part, each [weight, text]"
+		case "searchPart":
+			return "a search document's part, [weight, text]: a weight label and a text term"
+		case "searchWeight":
+			return "a search document's part's weight, one of A, B, C and D"
+		case "guard":
+			return guardText
+		case "whenBranch":
+			return `a function of the guarded subject as ${f.fn}'s branch`
+		case "rosterMember":
+			return `a descriptor that is no roster's: a member of roster ${f.roster} is ${f.roster}.handle(member)`
+		case "rangeOperand":
+			return `${f.fn}(range)`
+		case "makeVariant":
+			return "a variant's descriptor as make's variant"
+		case "makeArm":
+			return `a handle of an arm of variant ${f.variant} as make's arm (${f.handles.join(", ")})`
+		case "makeFields":
+			return "make's fields whose properties can be read"
+		case "makeFieldNames":
+			return `make's fields, exactly the arm ${f.handle}'s: ${f.fields.join(", ")}`
+		case "keyValueType":
+			return `a key value of ${f.field}'s type at its position`
+		case "keyValuePredicate":
+			return `a key value of ${f.field}, not a predicate`
+		case "keyValues":
+			return `${f.read}: ${f.count} key value(s), one per key field in key order`
+		case "closedPayload":
+			return `a payload field of ${f.relation}, a field beside its key, first; ${f.given} is none`
+		case "closedField":
+			return `a field of ${f.relation}; ${f.field} is none`
+		case "termCopy":
+			return "a term or predicate a builder made: a copy of one (an object spread) is neither, because a term's phantom types are its builder's"
 	}
 }
 

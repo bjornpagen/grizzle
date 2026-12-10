@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy, malformedDescription } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
 import type { ExprDesc, FieldDesc } from "#compiler/ir/desc.ts"
@@ -28,15 +28,8 @@ interface TotalOptions {
 	readonly patterns: PatternAutomata
 }
 
-/** A predicate conjunct that proves each fact, as a refused declaration names it. */
-const factPredicate: { readonly [F in Fact]: string } = {
-	nonzero: "VALUE <> 0, VALUE > 0, or a bound that excludes zero",
-	nonnegative: "VALUE >= 0, or a low bound at or above zero",
-	finite: "VALUE BETWEEN two finite bounds, or VALUE above and below finite bounds"
-}
-
-const refuseLeaf = (what: string) => (desc: LeafDesc, loc: SourceLoc) =>
-	Result.err(malformedDescription(loc, `${what}, not a ${desc.kind} reference`))
+const refuseLeaf = (desc: LeafDesc, loc: SourceLoc) =>
+	Result.err(malformedBy(loc, { kind: "term", fault: { kind: "predicateLeaf", leaf: desc.kind } }))
 
 /**
  * Domain predicates.
@@ -72,7 +65,7 @@ export const domainPredicateTable = (
 		leaf: (desc, at) =>
 			desc.kind === "value"
 				? Result.ok({ kind: "value", args: [], type: base, nonNull: "storage" })
-				: refuseLeaf("a domain predicate reads only its VALUE")(desc, at),
+				: refuseLeaf(desc, at),
 		params: noParams,
 		fieldType: options.fieldType,
 		closed: noClosedRelations("domainPredicate"),
@@ -89,10 +82,10 @@ export const domainPredicateTable = (
 		return unproved === undefined
 			? Result.ok(owned)
 			: Result.err(
-					malformedDescription(
-						childLoc(options.loc, "proves"),
-						`a predicate that proves the declared fact ${unproved} (${factPredicate[unproved]}): domain ${domain} declares it, and its predicate does not state it`
-					)
+					malformedBy(childLoc(options.loc, "proves"), {
+						kind: "term",
+						fault: { kind: "unprovedFact", fact: unproved, domain }
+					})
 				)
 	})
 }
