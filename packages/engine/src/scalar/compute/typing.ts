@@ -60,7 +60,14 @@ import {
 } from "#compiler/ir/expr.ts"
 import { instantInputText, isInstantType } from "#compiler/ir/instant.ts"
 import { matchFlags, type PatternValue } from "#compiler/ir/pattern.ts"
-import type { Exact, Fact, NativeProof, OperationProof, Precondition } from "#compiler/ir/proof.ts"
+import type {
+	Exact,
+	Fact,
+	FactSource,
+	NativeProof,
+	OperationProof,
+	Precondition
+} from "#compiler/ir/proof.ts"
 import {
 	type Carrier,
 	type DomainInfo,
@@ -1070,20 +1077,20 @@ const carrierFacts = (t: ScalarType): FactSet => {
 		: noFacts
 }
 
-const finiteByType: FactSet = Object.freeze({ finite: { kind: "type" } })
+const finiteByType: FactSet = new Map([["finite", { kind: "type" }]])
 
 /**
  * The facts every value of `t` has: its SQL type's (carrierFacts), and each domain level's declared facts, which its
  * build proved from its predicate (scalar/domain.ts).
  */
 export const factsOfType = (t: ScalarType): FactSet => {
-	const facts: { [F in Fact]?: FactSet[F] } = { ...carrierFacts(t) }
+	const facts = new Map(carrierFacts(t))
 	for (const c of domainLevels(t)) {
 		for (const f of c.facts) {
-			facts[f] = facts[f] ?? { kind: "domain", name: c.name }
+			facts.getOrInsert(f, { kind: "domain", name: c.name })
 		}
 	}
-	return Object.freeze(facts)
+	return facts
 }
 
 /**
@@ -1094,7 +1101,7 @@ export const factsOfType = (t: ScalarType): FactSet => {
 export const excludesZero = (t: ScalarType): boolean => {
 	const bounds = boundsOfType(t)
 	return (
-		factsOfType(t).nonzero !== undefined ||
+		factsOfType(t).has("nonzero") ||
 		(bounds !== undefined && boundsHave(bounds, "nonzero")) ||
 		domainLevels(t).some(
 			(c) =>
@@ -1109,16 +1116,19 @@ const factsOfValue = (value: Exact | "nan" | "infinity" | "-infinity"): FactSet 
 	switch (value) {
 		case "nan":
 		case "infinity":
-			return Object.freeze({ nonzero: literal, nonnegative: literal })
+			return new Map([
+				["nonzero", literal],
+				["nonnegative", literal]
+			])
 		case "-infinity":
-			return Object.freeze({ nonzero: literal })
+			return new Map([["nonzero", literal]])
 		default: {
 			const sign = value.units < 0n ? -1 : value.units > 0n ? 1 : 0
-			return Object.freeze({
-				finite: literal,
-				...(sign !== 0 ? { nonzero: literal } : {}),
-				...(sign >= 0 ? { nonnegative: literal } : {})
-			})
+			return new Map<Fact, FactSource>([
+				["finite", literal],
+				...(sign !== 0 ? [["nonzero", literal] as const] : []),
+				...(sign >= 0 ? [["nonnegative", literal] as const] : [])
+			])
 		}
 	}
 }
@@ -1278,7 +1288,7 @@ export const unprovedFact = (
 	const had = factsOfType(base)
 	return facts.find(
 		(f) =>
-			had[f] === undefined &&
+			!had.has(f) &&
 			!(f === "nonzero" && atoms.some((a) => a.kind === "nonzero")) &&
 			!(refined !== undefined && boundsHave(refined, f))
 	)
@@ -2005,7 +2015,7 @@ class Typing<R extends Refs> {
 		let facts: FactSet =
 			proved === undefined
 				? factsOfType(nominal)
-				: Object.freeze({ ...carrierFacts(nominal), ...proved.facts })
+				: new Map([...carrierFacts(nominal), ...proved.facts])
 		for (const scope of this.#scope) {
 			if (scope.kind === "held") {
 				continue
@@ -2021,11 +2031,11 @@ class Typing<R extends Refs> {
 				continue
 			}
 			bounds = bounds === undefined ? undefined : refine(bounds, g.refinement)
-			const added: { [F in Fact]?: FactSet[F] } = { ...facts }
+			const added = new Map(facts)
 			for (const f of g.facts) {
-				added[f] = { kind: "guard" }
+				added.set(f, { kind: "guard" })
 			}
-			facts = Object.freeze(added)
+			facts = added
 		}
 		if (bounds !== undefined && bounds.digits > numericMaxIntegerDigits) {
 			this.#tape.push({ kind: "digits", at: this.env.loc, needed: bounds.digits })
@@ -2249,7 +2259,7 @@ class Typing<R extends Refs> {
 			},
 			type,
 			value.bounds,
-			{ ...value.facts, ...factsOfType(to) }
+			new Map([...value.facts, ...factsOfType(to)])
 		)
 	}
 
@@ -2288,9 +2298,7 @@ class Typing<R extends Refs> {
 			{
 				bounds: point,
 				facts:
-					date === undefined
-						? Object.freeze({ ...factsOfType(at), ...factsOfValue(n) })
-						: factsOfType(at)
+					date === undefined ? new Map([...factsOfType(at), ...factsOfValue(n)]) : factsOfType(at)
 			},
 			[]
 		)
@@ -2424,7 +2432,7 @@ class Typing<R extends Refs> {
 				`a retype within one base carrier: ${typeLabel(arg.nominal)} is of another than ${typeLabel(to)}`
 			)
 		}
-		return this.restate(arg, to, arg.actual, Object.freeze({ ...arg.facts, ...factsOfType(to) }))
+		return this.restate(arg, to, arg.actual, new Map([...arg.facts, ...factsOfType(to)]))
 	}
 
 	/**
@@ -5246,7 +5254,7 @@ class Typing<R extends Refs> {
 					result,
 					type,
 					result.actual,
-					Object.freeze({ ...negationFacts(a.facts), ...result.facts })
+					new Map([...negationFacts(a.facts), ...result.facts])
 				)
 			: result
 	}
@@ -5646,10 +5654,8 @@ const isInfinite = (b: Bounds): boolean => b.low.kind === "infinite" || b.high.k
  * The facts a negation keeps of its operand's, each from its source: -x is finite where x is, and zero only where x is;
  * x never below zero makes -x never above it, which no fact states, so that one is not kept.
  */
-const negationFacts = (facts: FactSet): FactSet => {
-	const { nonnegative: _flipped, ...kept } = facts
-	return Object.freeze(kept)
-}
+const negationFacts = (facts: FactSet): FactSet =>
+	new Map([...facts].filter(([fact]) => fact !== "nonnegative"))
 
 /**
  * The facts a cast keeps: one that moves no value keeps every one; one that rounds keeps all but nonzero, which
@@ -5663,8 +5669,11 @@ const keptFacts = (
 	if (conversion.kind === "intoFloat") {
 		return noFacts
 	}
-	const { nonzero: _lost, ...rest } = arg.facts
-	return Object.freeze({ ...(conversion.kind === "exact" ? arg.facts : rest), ...factsOfType(to) })
+	const kept =
+		conversion.kind === "exact"
+			? [...arg.facts]
+			: [...arg.facts].filter(([fact]) => fact !== "nonzero")
+	return new Map([...kept, ...factsOfType(to)])
 }
 
 /**
@@ -5791,7 +5800,7 @@ const finiteTests = (
 ): NonEmptyReadonlyArray<readonly [CompareOp, LiteralDesc]> | undefined => {
 	const specials = specialsOf(baseOf(value).carrier)
 	const bounds = carrierBounds(baseOf(value))
-	if (specials === undefined || bounds === undefined || carrierFacts(value).finite !== undefined) {
+	if (specials === undefined || bounds === undefined || carrierFacts(value).has("finite")) {
 		return undefined
 	}
 	return isInfinite(bounds)

@@ -551,7 +551,7 @@ const hasTypeFacts = (node: TypedNode): boolean => {
  * or where no level's predicate implies it.
  */
 const undeclaredBy = (t: ScalarType, fact: Fact): DomainInfo | undefined =>
-	factsOfType(t)[fact] === undefined
+	!factsOfType(t).has(fact)
 		? domainLevels(t).find(
 				(c) => c.predicate !== undefined && unprovedFact(c.base, c.predicate, [fact]) === undefined
 			)

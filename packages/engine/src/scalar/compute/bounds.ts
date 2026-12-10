@@ -643,9 +643,9 @@ export const insideRange = (low: Exact, high: Exact, min: Exact, max: Exact): bo
  * a guarded subject's from its guard, and an integer's, money's and an exact value's finiteness from its type. An
  * operation's result has its type's finiteness alone, a conditional's, LEAST's and GREATEST's whatever their operands'.
  */
-export type FactSet = { readonly [F in Fact]?: FactSource }
+export type FactSet = ReadonlyMap<Fact, FactSource>
 
-export const noFacts: FactSet = Object.freeze({})
+export const noFacts: FactSet = new Map()
 
 /** The fact premise of `fact` on operand `operand`, where its facts hold it. */
 export const factPremise = (
@@ -653,6 +653,6 @@ export const factPremise = (
 	fact: Fact,
 	facts: FactSet
 ): Extract<OperandPremise, { readonly kind: "fact" }> | undefined => {
-	const source = facts[fact]
+	const source = facts.get(fact)
 	return source === undefined ? undefined : { kind: "fact", operand, fact, source }
 }

@@ -90,7 +90,7 @@ export const containmentsAcrossRefiningTypesOfOneBaseCarrierAreInstalledAndCommi
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original:
-					"\t\treturn this.restate(arg, to, arg.actual, Object.freeze({ ...arg.facts, ...factsOfType(to) }))",
+					"\t\treturn this.restate(arg, to, arg.actual, new Map([...arg.facts, ...factsOfType(to)]))",
 				replacement: "\t\treturn this.castTo(arg, to, at)",
 				why: "A retype prints as a runtime cast into its target's domain, which no bound proves where only the equality does: the cast is refused as a partial operation, so the template installs nothing and no case runs."
 			},
