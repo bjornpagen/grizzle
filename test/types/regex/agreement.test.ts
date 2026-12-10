@@ -52,9 +52,21 @@ export const regex = agreement(
 				reason:
 					'str.regex("^[ab]{3}$", "u"), eight strings, which the types inferred as aa, ab, ba or bb followed by any text: ArkRegex 0.0.21 writes a union atom\'s members twice and widens the rest (quantify.d.ts isUnionString), so the host type was no exact union (seed 0xaf4f867d at 1036c5e9, its shrink)',
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken("test/types/regex/agreement.test.ts#regex:-:6.0.0.0.0.0.0"),
+				reason:
+					'str.regex("^(?:a){256}$", "u"), a counted repetition of a one-member group, which the engine admits: the types raised TS2589, since the unrolling read a group\'s `?:` as two atoms, its `?` a quantifier, so it counted the group as two members and wrote its 256 repetitions out as a run of 256 groups, past ArkRegex\'s depth (types/fields/source.ts GroupOpening; the census at main e43dc511, first bad b260f280, which admitted counts past 255)',
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/types/fields/source.ts",
+				original: "type GroupOpening<R extends string> = R extends `?:",
+				replacement: "type GroupOpening<R extends string> = R extends `?=",
+				why: 'A group\'s `?:` is read as two atoms of its body, the `?` quantifying the first, so a one-member group counts two members and its counted repetition is written out as a run of groups: str.regex("^(?:a){256}$") is TS2589, which the engine admits; the kept case fails.'
+			},
 			{
 				file: "packages/engine/src/types/fields/source.ts",
 				original:

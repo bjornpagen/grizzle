@@ -565,23 +565,29 @@ interface Counted<Text extends string, Rest extends string, Widens extends boole
 
 /**
  * The most repetitions of one atom ArkRegex's inference writes out: its quantify loops write a repetition a step, each
- * a tail call of a conditional type, which TypeScript evaluates at most 1,000 times in one instantiation before it
- * reports TS2589 ("Type instantiation is excessively deep and possibly infinite"), and the scan's own writing out of a
- * repetition (Times, Optional) steps alike. A count past it is read as `?` and the inference widens (Counted), so no
- * count reaches either loop: the grammar takes any count (scalar/regex/parse.ts), and only the ARE grizzle prints
- * spells one in pieces (print.ts areMaxRepeat).
+ * a tail call of a conditional type in one chain, which TypeScript evaluates at most 1,000 times before it reports
+ * TS2589 ("Type instantiation is excessively deep and possibly infinite"), and the scan's own writing out of a
+ * repetition (Times, Optional) steps alike, a step a copy. A count past it is read as `?` and the inference widens
+ * (Counted), so no count reaches either loop: the grammar takes any count (scalar/regex/parse.ts), and only the ARE
+ * grizzle prints spells one in pieces (print.ts areMaxRepeat). Widening is sound: the host type it gives holds every
+ * text the pattern's does, and the engine judges the pattern itself (text/refinement.ts), refusing it with its own
+ * refusal wherever it refuses it, so a widened type never admits a pattern the engine reads otherwise.
  *
- * @limitKind published
- * @owner TypeScript 7.1's checker (tsgo), its tail-recursion limit on conditional types
+ * @limitKind derived
+ * @owner TypeScript 7.1's checker (tsgo), its tail-recursion limit on conditional types, and ArkRegex 0.0.21's quantify
  * @unit repetitions of one atom
  * @scope one counted repetition of a str.regex or Text.pattern source read at the type level
- * @source https://github.com/microsoft/TypeScript/blob/main/src/compiler/checker.ts (getConditionalType: tailCount ===
- *   1000, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite)
- * @quote if (tailCount === 1000) { error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
- * @verified 2026-12-09
+ * @derivation 1,000 tail evaluations, "if (tailCount === 1000) { error(currentNode,
+ *   Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);"
+ *   (https://github.com/microsoft/TypeScript/blob/main/src/compiler/checker.ts getConditionalType, verified
+ *   2026-12-10), less the evaluations ArkRegex's quantify spends on an exact count {m} beside its m repetitions
+ *   (quantify.d.ts): tryFastPath's one, loopUntilMin's last at `repetitions["length"] extends min`, and
+ *   loopUntilMax's one at `repetitions["length"] extends max`, so m + 3 <= 1000; a range {m,n} spends n + 2 (tryFastPath
+ *   and loopFromZero's n + 1, or loopUntilMin's and loopUntilMax's together), so n <= 998, which 997 bounds. tsgo
+ *   confirms both edges for a character and a group alike: {997} and {0,998} infer, {998} is TS2589.
  */
 interface ArkRepetitions {
-	readonly most: "999"
+	readonly most: "997"
 }
 
 /**
@@ -1449,13 +1455,14 @@ type WrittenOut<
 			: `${Times<A, M>}${Optional<A, SubtractReversed<Reversed<StripZeros<X>>, Reversed<StripZeros<M>>, 0, "">>}`
 		: `${A}{${Body}}`
 
-/** What follows `(` in a rewritten source: its prefix, `(` with `?:` or the like, and the group's body. */
-type GroupOpening<R extends string> =
-	R extends `${infer P extends "?:" | "?=" | "?!" | "?<=" | "?<!"}${infer B}`
-		? [`(${P}`, B]
-		: R extends `?<${infer Name}>${infer B}`
-			? [`(?<${Name}>`, B]
-			: ["(", R]
+/**
+ * What follows `(` in a rewritten source: its opening, `(?:` or `(`, and the group's body. A rewritten source holds no
+ * other group: the scan refuses a lookaround and a named group (GroupRejected), so `?` after `(` opens a non-capturing
+ * group, whose `?:` is no atom of the body: read as atoms, its `?` would quantify the group's first atom and count a
+ * one-member group as two, which writes its counted repetition out as a run of groups (WrittenOut), past ArkRegex's
+ * depth from about thirty.
+ */
+type GroupOpening<R extends string> = R extends `?:${infer B}` ? ["(?:", B] : ["(", R]
 
 /** A class's text after its `[`, to its closing `]`, and what follows it. */
 type ClassText<R extends string, Out extends string> = R extends `\\${infer E}${infer Rest}`

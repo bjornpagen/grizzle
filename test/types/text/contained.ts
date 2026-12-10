@@ -257,7 +257,12 @@ export const keptPatternsItems: Arr.NonEmptyReadonlyArray<KeptPattern> = [
 	{ pattern: { source: "^(?:a|\\d)+$", flags: "u" }, members: ["1a"] },
 	{ pattern: { source: "\u200B", flags: "su" }, members: ["\u200B"] },
 	{ pattern: { source: "[a\u200B]b", flags: "u" }, members: ["ab", "\u200Bb"] },
-	{ pattern: { source: "a<\u200B\\^\u200B>b", flags: "u" }, members: ["a<\u200B^\u200B>b"] }
+	{ pattern: { source: "a<\u200B\\^\u200B>b", flags: "u" }, members: ["a<\u200B^\u200B>b"] },
+	{ pattern: { source: "^(?:a){40}$", flags: "u" }, members: [Str.repeat(40)("a")] },
+	{ pattern: { source: "^(?:ab){0,20}$", flags: "u" }, members: ["", Str.repeat(20)("ab")] },
+	{ pattern: { source: "^(?:ab){256}$", flags: "u" }, members: [Str.repeat(256)("ab")] },
+	{ pattern: { source: "^(?:a){997}$", flags: "u" }, members: [Str.repeat(997)("a")] },
+	{ pattern: { source: "^(?:a){0,998}$", flags: "u" }, members: ["", Str.repeat(998)("a")] }
 ]
 
 /** A kept pattern's lines, each member checked accepted by ECMAScript first: one it refuses is the box's own defect. */
