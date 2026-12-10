@@ -23,8 +23,10 @@ import {
 	argumentZeros,
 	countOf,
 	groupAggregateOverload,
+	type FoldAt,
 	foldedValue,
 	groupingOf,
+	groupMembers,
 	groupRead,
 	repeatsOf
 } from "#compiler/lower/conservative/group/index.ts"
@@ -173,11 +175,12 @@ export const keyedGroup = (
 	node: NodeOf<"Group">,
 	cx: LowerContext,
 	env: Env,
-	restriction: ColumnEqualities
+	restriction: ColumnEqualities,
+	foldAt: FoldAt
 ): OperandSelect => {
 	const at = nodeLabel(node)
 	const input = cx.source(node.input, env)
-	const read = groupRead(node, cx, env, input)
+	const read = groupRead(node, cx, env, input, foldAt)
 	const bound = read.bound
 	/** The aggregates read the bound tuple only (valid DAG), through the input's node id. */
 	const scope = extendEnv(env, [[node.input.id, bound]])
@@ -196,7 +199,7 @@ export const keyedGroup = (
 		const native = nativeResultType(cx, overload, shape)
 		return target(
 			castTo(
-				foldedValue(cx, node, c, aggregateCall(cx, agg, overload, shape, scope, repeats)),
+				foldedValue(cx, node, read, c, aggregateCall(cx, agg, overload, shape, scope, repeats)),
 				native,
 				cx.typeRef(c.type)
 			)
@@ -220,7 +223,7 @@ export const keyedGroup = (
 			core(
 				targets.length === 0 ? [target(lit.bool(true))] : targets,
 				[read.from],
-				restricted.conditions
+				[...groupMembers(read), ...restricted.conditions]
 			),
 			restricted.among
 		),
@@ -235,4 +238,4 @@ export const keyedGroup = (
 export const aggregateLowerer =
 	(facts: ShapeFacts): NodeLowerer<"Group"> =>
 	(node, cx, env) =>
-		keyedGroup(facts, node, cx, env, env.restricted.get(node) ?? noRestriction)
+		keyedGroup(facts, node, cx, env, env.restricted.get(node) ?? noRestriction, "evaluation")

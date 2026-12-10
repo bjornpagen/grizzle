@@ -364,8 +364,8 @@ export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKe
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t: outerOf(attach.child).length > 0 || keyed || keyHeld(rows, correlated)\n",
-				replacement: "\t\t: outerOf(attach.child).length > 0 || keyed\n",
+				original: "\tif (keyed || keyHeld(rows, correlated)) {\n",
+				replacement: "\tif (keyed) {\n",
 				why: "A child whose correlation holds a key of a relation it reads beside a match no key prefix binds is derived whole: its key's binding is a hash join's outside it, and the lookup of its text alone is refused."
 			},
 			{

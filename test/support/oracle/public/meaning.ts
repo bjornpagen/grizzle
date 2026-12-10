@@ -758,20 +758,11 @@ class Translation {
 			}
 			matches.push({ source: m.source, node, bound })
 		}
-		/** A total fold's region correlates each parent binding's variable to the parent's column (#parentColumn). */
-		const region = this.region(
-			matches,
-			decls,
-			fold.kind === "total"
-				? [
-						...correlated,
-						...Arr.map(parents, (p) => ({
-							var: p.decl,
-							expr: this.#parentColumn(fold.parent, statedFieldName(p.column.name))
-						}))
-					]
-				: correlated
-		)
+		/**
+		 * The region correlates no parent binding's variable, a total fold's as any other's: a total fold reads its group at
+		 * the parent's columns itself (#foldOver).
+		 */
+		const region = this.region(matches, decls, correlated)
 		const regionNode = region.node
 		if (regionNode.kind !== "MatchRegion") {
 			throw new Error("a rule's region is a MatchRegion")
@@ -1071,7 +1062,7 @@ class Translation {
 				loc: undefined,
 				meta: conservativeMeta,
 				kind: "Group",
-				over: this.#foldOver(fold, correlation, identities),
+				over: this.#foldOver(fold, parents, identities),
 				input: grouped.node,
 				bound: foldInputOf(
 					grouped.node,
@@ -1134,12 +1125,12 @@ class Translation {
 	}
 
 	/**
-	 * The FoldOver of a head fold: a total one's keys, each correlation column at its parent column's value, and its
-	 * aggregates' identities.
+	 * The FoldOver of a head fold: a total one's keys, each parent binding's group column at its parent column's value,
+	 * and its aggregates' identities.
 	 */
 	#foldOver(
 		fold: HeadFold,
-		correlation: BuiltRule["correlation"],
+		parents: ReadonlyArray<{ readonly decl: VarDecl; readonly column: Column }>,
 		identities: ReadonlyArray<AggregateIdentity>
 	): FoldOver {
 		switch (fold.kind) {
@@ -1148,9 +1139,9 @@ class Translation {
 			case "total":
 				return {
 					kind: "total",
-					keys: Arr.map(correlation, (c) => ({
-						column: c.child,
-						expr: this.#parentColumn(fold.parent, c.parent)
+					keys: Arr.map(parents, (p) => ({
+						column: declColumn(p.decl).name,
+						expr: this.#parentColumn(fold.parent, statedFieldName(p.column.name))
 					})),
 					identities: nonEmptyList(identities, "the identities of a total fold")
 				}

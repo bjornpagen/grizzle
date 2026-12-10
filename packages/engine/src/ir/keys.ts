@@ -95,7 +95,7 @@ export const isHidden = (attribute: FieldName): boolean => attribute.includes("\
 export type FixedWitness =
 	| { readonly kind: "conjunct"; readonly expr: ExprId }
 	| { readonly kind: "closedValue" }
-	| { readonly kind: "takeCorrelation"; readonly index: number }
+	| { readonly kind: "correlation"; readonly index: number }
 	| { readonly kind: "attachCorrelation"; readonly attach: NodeId; readonly index: number }
 
 /**

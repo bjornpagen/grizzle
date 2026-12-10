@@ -35,7 +35,8 @@ import {
 	type NodeOf,
 	type RelDag,
 	type RelNode,
-	deltaRowKeys
+	deltaRowKeys,
+	correlationOf
 } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
@@ -1184,13 +1185,13 @@ export class KeyKernel {
 				)
 				return values.size === 1 ? [] : ["a column of several values"]
 			}
-			case "takeCorrelation": {
-				const c = n.kind === "Take" ? n.correlation[w.index] : undefined
-				return n.kind === "Take" &&
+			case "correlation": {
+				const c = correlationOf(n)[w.index]
+				return (n.kind === "Take" || n.kind === "Group") &&
 					c?.column === column &&
 					!this.#reads(c.expr, new Set([n.input.id]))
 					? []
-					: ["no take correlation fixing the column"]
+					: ["no correlation fixing the column"]
 			}
 			case "attachCorrelation": {
 				const attach = this.#node(w.attach)
@@ -1744,8 +1745,8 @@ export class KeyKernel {
 					? { kind: "opaque" }
 					: { kind: "literal", key: nativeEqualityKey(literal) }
 			}
-			case "takeCorrelation": {
-				const c = n.kind === "Take" ? n.correlation[w.index] : undefined
+			case "correlation": {
+				const c = correlationOf(n)[w.index]
 				return c === undefined ? { kind: "opaque" } : this.#classify(n, c.expr)
 			}
 			case "attachCorrelation": {

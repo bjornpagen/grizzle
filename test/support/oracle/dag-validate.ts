@@ -2552,7 +2552,7 @@ const viewKeyShape: S.Shape<ViewKey> = S.struct({
 const fixedWitnessShape: S.Shape<FixedWitness> = S.tagged<FixedWitness>()("kind", {
 	conjunct: S.struct({ expr: exprIdShape }),
 	closedValue: S.struct({}),
-	takeCorrelation: S.struct({ index: S.nonNegativeInteger }),
+	correlation: S.struct({ index: S.nonNegativeInteger }),
 	attachCorrelation: S.struct({ attach: nodeIdShape, index: S.nonNegativeInteger })
 })
 

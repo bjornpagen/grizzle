@@ -50,7 +50,7 @@
  * Features: each pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	runLane,
@@ -73,7 +73,9 @@ const states = [
 
 /**
  * Every task with how many share its state plans as its advice carries, its child derived whole and hashed, and the
- * plan laws hold over it, in any pg_class state.
+ * plan laws hold over it, in any pg_class state. The count is a total fold, one row at every task (ir/rel.ts FoldOver),
+ * every state's group derived at once, each state no group holds given the count 0, and joined to the tasks by a hash
+ * (lower/optimize/cte-policy WholeChild `total`, lower/shapes/attach filledGroups).
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -92,13 +94,30 @@ export const anAttachmentNoKeyPrefixBindsIsDerivedWholeAndHashedAndThePlanLawsHo
 			kind: "specification",
 			name: "the plan laws over the read's plan in each pg_class state, its child derived whole and joined by a hash, no binding lost to it (Law 2)"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/attachment-whole.test.ts#anAttachmentNoKeyPrefixBindsIsDerivedWholeAndHashedAndThePlanLawsHold:1f.0:0.0"
+				),
+				reason:
+					"CUTOVER-REDS's importer run at 548a0131, red from aee57c48 (first bad by bisection, its parent 0c3d1730 green): 2 tasks never vacuumed, the count of the tasks sharing a task's state a total fold whose region read every parent slot, bound ones among them, so attachmentRead read it at each distinct done, a LATERAL probe of Task, joined by no hash. A total fold's region now reads no bound parent slot, and its groups are derived whole, each parent key with none given the identities, and joined by a hash",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
-				file: "test/support/advice.ts",
-				original: "\tderived: derivedWhole(plan)\n",
-				replacement: "\tderived: []\n",
-				why: "The laws read no level the plan derives whole: the child's Task, hashed on the Hash Join's inner side and paired with its task's done, reads as a keyed read bound as a set join, and Law 2 refuses the policy's own choice (lane S-ATTACH's probe at main 4995fc8f)."
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: '\t\t? { kind: "whole", child: total }\n',
+				replacement: '\t\t? { kind: "perKey" }\n',
+				why: "A total fold is read at each parent key (attachmentRead): the count of the tasks sharing a task's state, a LATERAL probe of Task at each distinct done, joined by no hash, as every count was from aee57c48."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original:
+					'\t\t\t\ts.kind === "param" || (s.kind === "parent" && !this.#parentBindings.has(s.id))\n',
+				replacement:
+					'\t\t\t\ts.kind === "param" ||\n\t\t\t\t(s.kind === "parent" && (this.#headFold.kind === "total" || !this.#parentBindings.has(s.id)))\n',
+				why: "A total fold's region correlates every parent slot, a bound one among them, as at aee57c48: the count's region reads each task's done, so its child reads a parent value beside its keys, is read at each parent key and joined by no hash."
 			}
 		]
 	})
@@ -129,9 +148,15 @@ export const aChildAPullUpWouldMergeIsDerivedWholeApartAndHashedNeverProbedAtEac
 		kept: [],
 		kills: [
 			{
+				file: "test/support/advice.ts",
+				original: "\tderived: derivedWhole(plan)\n",
+				replacement: "\tderived: []\n",
+				why: "The laws read no level the plan derives whole: the peers' Task, hashed on the Hash Join's inner side and paired with its task's done, reads as a keyed read bound as a set join, and Law 2 refuses the policy's own choice (lane S-ATTACH's probe at main 4995fc8f). The count's groups, a derived table the hash pairs by its own columns, pair no stored read."
+			},
+			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
-				original: "\t\t\t\tconst source = cx.apart(child, env)\n",
-				replacement: "\t\t\t\tconst source = cx.source(child, env)\n",
+				original: "\t\t\t\t\t\tconst source = cx.apart(child, env)\n",
+				replacement: "\t\t\t\t\t\tconst source = cx.source(child, env)\n",
 				why: "A child derived whole is read unfenced: each task's peers, a plain read of Task, is pulled up into the tasks' level, and the binding probes Task at each task's `done` through its key, no Hash Join, every peer of a state read again for each task (G-SERVE2's fuzz-c7b1-hang, 13,333 parents probing OnPs)."
 			}
 		]

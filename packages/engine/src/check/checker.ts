@@ -5482,9 +5482,7 @@ class RuleCheck {
 		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = []
 		for (const s of slots) {
 			const outer =
-				s.kind === "param" ||
-				(s.kind === "parent" &&
-					(this.#headFold.kind === "total" || !this.#parentBindings.has(s.id)))
+				s.kind === "param" || (s.kind === "parent" && !this.#parentBindings.has(s.id))
 					? s.outer
 					: undefined
 			if (outer !== undefined) {
@@ -6160,8 +6158,11 @@ class RuleCheck {
 	 * reads it (#defineRegion): every slot is typed by then, so each aggregate's overload is resolved over the reserved
 	 * region, as the where's filters are lowered there (#stateDigests). Total in an attachment's child whose head folds
 	 * aggregates, each with an identity (ir/monoid.ts aggregateIdentity), and whose every other term is a constant or the
-	 * parent's: every key is a parent slot, which the region then correlates, bound ones among them, so each is fixed at
-	 * every evaluation, and the fold is one row at each parent, its identities where the parent has no child row.
+	 * parent's: every key is a parent slot, its value at each evaluation the parent's column (#foldOverOf), so the fold
+	 * is one row at each parent, its group there or its identities where the parent has no child row. The region
+	 * correlates a parent slot as it does under any fold, only where no match binds it: a slot a match binds is the
+	 * region's column, so the region reads no parent value through it and the fold is derived whole wherever no key
+	 * prefix binds its correlation (lower/optimize/cte-policy attachmentRead).
 	 */
 	#foldOver(): HeadFold {
 		const groups = { kind: "groups" } as const
@@ -6282,8 +6283,8 @@ class RuleCheck {
 
 	/**
 	 * The head's fold (#headFold) keyed by `keyColumns` over its aggregates `aggs`: a total one's outer value of each
-	 * key, the parent column its region correlates the key's parent slot to (#defineRegion), and its identity of each
-	 * aggregate under its result column.
+	 * key, the parent column of the key's parent slot, at which it reads its group of its input, and its identity of
+	 * each aggregate under its result column.
 	 */
 	#foldOverOf(
 		keyColumns: ReadonlyArray<HeadingColumn>,

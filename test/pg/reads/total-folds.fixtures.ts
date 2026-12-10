@@ -14,11 +14,18 @@ const P = relation("P", { k: int4 }, ["k"])
 /** A parent's children, at its k, each with an integer, a float and an amount to sum. */
 const C = relation("C", { k: int4, i: int4, x: int4, f: float8, m: money }, ["k", "i"])
 
+/**
+ * C's rows again, keyed by i before k, so no prefix of its key binds k: a fold of its rows at a parent's k is derived
+ * whole, every k's group at once, and joined to the parents (lower/optimize/cte-policy attachmentRead `whole`), a
+ * parent with no group given the fold's identities, where C's are read at each parent's k.
+ */
+const D = relation("D", { k: int4, i: int4, x: int4, f: float8, m: money }, ["i", "k"])
+
 /** A closed relation of no row, keyed by a roster's id: a child that matches it is proved empty (ir/rel.ts emptiedBy). */
 const Mark = closed.ordered("Mark", ["mark"])
 const None = closed.relation("None", { mark: closedId(Mark) }, ["mark"], [])
 
-export const TotalFolds = schema("TotalFolds", [Mark, P, C, None], [])
+export const TotalFolds = schema("TotalFolds", [Mark, P, C, D, None], [])
 
 const parents = query(TotalFolds).rule((r) => {
 	const { k } = v(P, "parent")
@@ -32,7 +39,8 @@ const parents = query(TotalFolds).rule((r) => {
  * one under a filter beside the parent's k, whose region the simplifier empties beneath the filter; a count beside
  * the parent's k under a filter fixing that k (equal to 2) or bounding it (at least 2), the fold's key restricted where
  * a parent fails it, so its child is the count 0 at its own k, never no row and never another parent's; and,
- * stated an array, two rules, each a count beside its own arm's literal, the second's beside None's.
+ * stated an array, two rules, each a count beside its own arm's literal, the second's beside None's; and, over D, whose
+ * key binds no k, a count, a sum of an integer and of a float, and a count beside the parent's k, each derived whole.
  */
 const readsOf = {
 	counted: parents.attach(
@@ -146,6 +154,42 @@ const readsOf = {
 			}),
 		"one"
 	),
+	wholeCounted: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(D, "d")
+				return r.match(D, { k: p.k, i, x, f, m }).find({ n: r.count() })
+			}),
+		"one"
+	),
+	wholeSummed: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(D, "d")
+				return r.match(D, { k: p.k, i, x, f, m }).find({ s: r.sum(x) })
+			}),
+		"one"
+	),
+	wholeFloated: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(D, "d")
+				return r.match(D, { k: p.k, i, x, f, m }).find({ s: r.sum(f) })
+			}),
+		"one"
+	),
+	wholeKeyed: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(D, "d")
+				return r.match(D, { k: p.k, i, x, f, m }).find({ k: p.k, n: r.count() })
+			}),
+		"one"
+	),
 	united: parents.attach(
 		"n",
 		(p) =>
@@ -233,6 +277,10 @@ export const expected = (read: Read, facts: Facts): ReadonlyArray<readonly [numb
 			emptiedFiltered: { k: String(k), n: "0" },
 			keyFixed: { k: String(k), n: counted(k === 2 ? rows : []) },
 			keyBounded: { k: String(k), n: counted(k >= 2 ? rows : []) },
+			wholeCounted: { n: counted(rows) },
+			wholeSummed: { s: summed(rows) },
+			wholeFloated: { s: floatText(Arr.reduce(rows, -0, (t, c) => t + (c.x - 1))) },
+			wholeKeyed: { k: String(k), n: counted(rows) },
 			united: { "1": counted(rows), "2": "0" }
 		}
 		return [k, children[read]] as const

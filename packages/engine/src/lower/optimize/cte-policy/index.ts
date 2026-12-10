@@ -1,6 +1,10 @@
 import { immediateDominators, postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { analyzeDemand, noPins } from "#compiler/analysis/demand/demand.ts"
 import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
@@ -1591,26 +1595,86 @@ const attachedRows = (child: RelNode): RelNode => {
  *   1,000 sessions' keys, 12,870 buffers where derived whole they read 8,033).
  * - `whole`: no declared-key prefix binds the correlated columns (keyPrefixBound), nor can the child be stated only at
  *   each key, so a read at one key would read other keys' rows: the child derived once, whole, and joined
- *   to the parent keys at its correlation, a set join its binding hashes (lower/shapes/attach pipelinedAttachment). A
- *   child that reads its parent row's values itself is read per key, whatever binds it: no derivation of it holds for
- *   every parent at once.
+ *   to the parent keys at its correlation, a set join its binding hashes (lower/shapes/attach pipelinedAttachment), its
+ *   rows (WholeChild `rows`); or, for a total fold (ir/rel.ts FoldOver `total`, WholeChild `total`), every group the
+ *   fold's input holds, derived once and joined to the parent keys, each parent with none given the fold's identities
+ *   (wholeTotal). A child that reads its parent row's values itself is read per key, whatever binds it: no derivation
+ *   of it holds for every parent at once; a total fold's keys, its group's values at each parent, are no such read.
  * - `take`: a take no declared-key prefix binds at its partition, read as its probe per parent (R20,
  *   lower/shapes/take takeShape), beside.
  */
 export type AttachmentRead =
 	| { readonly kind: "perKey" }
-	| { readonly kind: "whole" }
+	| { readonly kind: "whole"; readonly child: WholeChild }
 	| { readonly kind: "take" }
+
+/**
+ * What a child read whole derives (AttachmentRead `whole`): its rows, each paired with its parents at the correlation;
+ * or a total fold's groups (`fold`), each parent with no group given the fold's identities.
+ */
+export type WholeChild =
+	| { readonly kind: "rows" }
+	| {
+			readonly kind: "total"
+			readonly fold: NodeOf<"Group">
+			/** Each key column of the fold with the parent column whose value it holds at each parent. */
+			readonly keys: NonEmptyReadonlyArray<{
+				readonly column: FieldName
+				readonly parent: FieldName
+			}>
+	  }
+
+/**
+ * The total fold an attachment's child is (ir/rel.ts FoldOver `total`), where it reads no parent value but its keys'
+ * (outerOf) and the attachment correlates each key's column to the parent column its value is, once, and no other
+ * column: its groups, derived at once, are its value at every parent, a parent with no group given its identities
+ * (WholeChild `total`). Undefined for any other child, a union of total folds among them, whose arms' values at a
+ * parent are one row each.
+ */
+const wholeTotal = (
+	attach: NodeOf<"Attach">
+): Extract<WholeChild, { readonly kind: "total" }> | undefined => {
+	const fold = attach.child
+	if (fold.kind !== "Group" || fold.over.kind !== "total") {
+		return undefined
+	}
+	const keys = fold.over.keys.flatMap(({ column, expr }) => {
+		if (expr.kind !== "column") {
+			return []
+		}
+		const at = expr.column
+		return attach.correlation.some((c) => c.child === column && c.parent === at.name)
+			? [{ column, parent: at.name, read: at }]
+			: []
+	})
+	return isNonEmpty(keys) &&
+		keys.length === fold.over.keys.length &&
+		attach.correlation.length === keys.length &&
+		outerOf(fold).every((o) => keys.some((k) => k.read.node === o.node && k.read.name === o.column))
+		? {
+				kind: "total",
+				fold,
+				keys: mapNonEmpty(keys, ({ column, parent }) => ({ column, parent }))
+			}
+		: undefined
+}
 
 export const attachmentRead = (attach: NodeOf<"Attach">): AttachmentRead => {
 	const rows = attachedRows(attach.child)
 	const correlated = attach.correlation.map((c) => c.child)
 	const keyed = keyPrefixBound(rows, correlated)
-	return rows.kind === "Take" && !keyed
-		? { kind: "take" }
-		: outerOf(attach.child).length > 0 || keyed || keyHeld(rows, correlated)
+	if (rows.kind === "Take" && !keyed) {
+		return { kind: "take" }
+	}
+	if (keyed || keyHeld(rows, correlated)) {
+		return { kind: "perKey" }
+	}
+	const total = wholeTotal(attach)
+	return total !== undefined
+		? { kind: "whole", child: total }
+		: outerOf(attach.child).length > 0
 			? { kind: "perKey" }
-			: { kind: "whole" }
+			: { kind: "whole", child: { kind: "rows" } }
 }
 
 /**

@@ -6,7 +6,9 @@
  * a count beside a closed relation of no row, an input proved empty, and one under a filter beside the parent's k; a
  * count beside the parent's k under a filter on that k (equal to 2, at least 2), which a parent fails, its count 0; and,
  * stated an array, a union of two such counts, each beside its arm's literal, whose arm over the empty input is still
- * one row.
+ * one row; and the same rows in D, keyed by i before k, a count, two sums and a count beside the parent's k, each a fold
+ * no key prefix binds at k, so every k's group is derived at once and joined to the parents, each parent with none given
+ * the identities (lower/shapes/attach pipelinedAttachment `whole`).
  *
  * - Property: every read delivers exactly the model's parents, each with exactly the model's one child.
  * - Oracle: the folds restated over the facts on the host, each parent's rows of C at its k, none its identities.
@@ -102,7 +104,8 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 								TotalFolds,
 								{
 									P: Arr.map(facts.parents, (k) => ({ k })),
-									C: Arr.map(facts.children, storedOf)
+									C: Arr.map(facts.children, storedOf),
+									D: Arr.map(facts.children, storedOf)
 								},
 								totalInstall,
 								taken
@@ -153,9 +156,8 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 			},
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
-				original:
-					'\t\t\treturn {\n\t\t\t\tkind: "coalesce",\n\t\t\t\targs: [value, lowerLiteral(cx.names, identity.value, column.type)]\n\t\t\t}\n',
-				replacement: "\t\t\treturn value\n",
+				original: '\t\t? { kind: "coalesce", args: [value, foldIdentity(cx, node, column)] }\n',
+				replacement: "\t\t? value\n",
 				why: "A total fold's sum over no row is NULL without its identity (foldedValue): a parent with no child row delivers no sum of x, of f or of m."
 			},
 			{
@@ -166,17 +168,16 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 			},
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
-				original:
-					"\t\t\tkeys: new Map(node.over.keys.map((k) => [k.column, lowerExpr(cx, k.expr, env)]))\n",
-				replacement: "\t\t\tkeys: input.map\n",
+				original: "\t\t\tkeys: new Map(keys.map((k) => [k.column, k.value])),\n",
+				replacement: "\t\t\tkeys: input.map,\n",
 				why: "A total fold's keys read from its input, not their outer values (GroupRead keys): its select reads the child's k beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
 			},
 			{
 				file: "packages/engine/src/ir/rel.ts",
 				original:
-					'\t\tcase "Group":\n\t\t\treturn n.over.kind === "total" ? n.over.keys.map((k) => k.expr) : noScopeExprs\n',
-				replacement: "",
-				why: "A total fold's keys no scope expressions (scopeExprs): its outer values read the parent from a scope the DAG's scope rule does not give it."
+					'\t\t: n.kind === "Group" && n.over.kind === "total"\n\t\t\t? n.over.keys\n\t\t\t: []\n',
+				replacement: "\t\t: []\n",
+				why: "A total fold's keys no correlation of it (correlationOf): its outer values read the parent from a scope the DAG's scope rule does not give it, and no key is fixed at an evaluation, so every attachment proves an array."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -186,17 +187,33 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 				why: "A total fold is no row per evaluation the analysis proves: every attachment proves an array, which each read's stated one is refused under."
 			},
 			{
-				file: "packages/engine/src/check/checker.ts",
-				original:
-					'\t\t\t\t\t(this.#headFold.kind === "total" || !this.#parentBindings.has(s.id)))\n',
-				replacement: "\t\t\t\t\t!this.#parentBindings.has(s.id))\n",
-				why: "A total fold's bound parent slots uncorrelated: the keyed read's k is the child's own column, read beside its count with no GROUP BY, which PostgreSQL refuses (42803)."
-			},
-			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t!aggregatesAll(b) &&\n",
 				replacement: '\t\t\t\t!b.targets.some((t) => overRowsOf(t.expr) === "aggregate") &&\n',
 				why: "An arm aggregating under a coalesce is proved empty by its empty input (emptyArm): the count beside None's, coalesce(sum(...), 0) over no row, loses its part, and every parent its one child."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/attach/index.ts",
+				original:
+					'\t\tquery: namedQuery(select(unionAll("disjoint", [found, missing])), filledColumns)\n',
+				replacement:
+					'\t\tquery: namedQuery(select(unionAll("disjoint", [found])), filledColumns)\n',
+				why: "A total fold derived whole is its groups alone (filledGroups): a parent with no group of D has no child, where its one child is its identities."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/attach/index.ts",
+				original:
+					"\t\t\t\t\t\t\t\t\ttotal.keys.map((k) => ({ column: k.column, value: columnIn(keys.map, k.parent) }))\n",
+				replacement: "\t\t\t\t\t\t\t\t\t[]\n",
+				why: "A total fold derived whole gives its identities at a parent key whatever groups there are (filledGroups): no parent key is missing once a group stands, so every parent with a group of D gets its identities too, or none does."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/attach/index.ts",
+				original:
+					"\t\t\t\t\t\tparent === undefined ? foldIdentity(cx, total.fold, h) : columnIn(missingKeys, parent)\n",
+				replacement:
+					"\t\t\t\t\t\tparent === undefined ? lit.int(1, types.integer) : columnIn(missingKeys, parent)\n",
+				why: "A total fold derived whole gives a parent with no group a value other than its identity (filledGroups): its count of D is 1 there, where it is 0."
 			},
 			{
 				file: "packages/engine/src/ir/monoid.ts",

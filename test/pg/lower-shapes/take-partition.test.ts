@@ -82,8 +82,8 @@ export const aTakeRankedPerParentKeyReadsItsInputAtThatKeyAlone = property.explo
 		},
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-			original: '\treturn rows.kind === "Take" && !keyed\n',
-			replacement: '\treturn rows.kind === "Take"\n',
+			original: '\tif (rows.kind === "Take" && !keyed) {\n',
+			replacement: '\tif (rows.kind === "Take") {\n',
 			why: "Every attachment's take is read beside its parents, as the take policy reads it: its input derived at the sitting's keys and read beside each session, a CTE no index reads, the stage's every attempt once for each session."
 		}
 	]

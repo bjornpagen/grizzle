@@ -113,18 +113,17 @@ export const aWorkloadReadDerivesEachDerivedRelationOncePerStatementSoNoScanRead
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: '\t\t\t? { kind: "perKey" }\n\t\t\t: { kind: "whole" }\n',
-				replacement: '\t\t\t? { kind: "perKey" }\n\t\t\t: { kind: "perKey" }\n',
-				why: "A child no declared-key prefix binds is read per parent key: the items attachment reads each term's ItemSet through its purpose's value, which no key of Node leads with, every package's node scanned again for each term."
+				original: '\t\t? { kind: "whole", child: total }\n',
+				replacement: '\t\t? { kind: "perKey" }\n',
+				why: "A count no declared-key prefix binds is read per parent key (attachmentRead): the items attachment, a total fold, reads each term's ItemSet through its purpose's value, which no key of Node leads with, every package's node scanned again for each term, as from aee57c48 to this change."
 			},
 
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
-				original:
-					"\t\t\t\tconst source = cx.apart(child, env)\n\t\t\t\treturn {\n\t\t\t\t\tfrom: [parent.item, source.item],\n\t\t\t\t\tchild: source.map,\n\t\t\t\t\twhere: correlationEqualities(cx, attach, child.heading, source.map, parentMap)\n\t\t\t\t}\n",
+				original: '\t\t\t\t\tcase "total": {\n',
 				replacement:
-					"\t\t\t\tconst source = cx.wrapAs(keyedRows(cx, attach, env, parentMap, attach.correlation), child.heading, origin, true)\n\t\t\t\treturn { from: [parent.item, source.item], child: source.map, where: [] }\n",
-				why: "A child no declared-key prefix binds is read with its correlation pushed in, LATERAL at each parent key: the items attachment derives each term's ItemSet again for every term, through its purpose's value, which no key of Node leads with, every package's node scanned again for each."
+					'\t\t\t\t\tcase "total": {\n\t\t\t\t\t\tif (read.child.kind === "total") {\n\t\t\t\t\t\t\tconst source = cx.wrapAs(keyedRows(cx, attach, env, parentMap, attach.correlation), child.heading, origin, true)\n\t\t\t\t\t\t\treturn { from: [parent.item, source.item], child: source.map, where: [] }\n\t\t\t\t\t\t}\n',
+				why: "A total fold no declared-key prefix binds read with its correlation pushed in, LATERAL at each parent key: the items attachment counts each term's ItemSet again for every term, through its purpose's value, which no key of Node leads with, every package's node scanned again for each."
 			}
 		]
 	})

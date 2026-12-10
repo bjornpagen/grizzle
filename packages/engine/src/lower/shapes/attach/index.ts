@@ -21,6 +21,7 @@ import {
 	headingTargets,
 	holdsInside,
 	type LowerContext,
+	noRestriction,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 
@@ -29,6 +30,7 @@ import {
 	parentColumnsOf,
 	parentKeysSource
 } from "#compiler/lower/conservative/deliver.ts"
+import { foldIdentity } from "#compiler/lower/conservative/group/index.ts"
 import {
 	orderItemsIn,
 	orderItemsOf,
@@ -39,7 +41,12 @@ import {
 } from "#compiler/lower/conservative/take/order.ts"
 import type { DeliveredBreach } from "#compiler/lower/conservative/types.ts"
 import { resultCast } from "#compiler/lower/delivery.ts"
-import { attachmentPrefix, attachmentRead } from "#compiler/lower/optimize/cte-policy/index.ts"
+import {
+	attachmentPrefix,
+	attachmentRead,
+	type WholeChild
+} from "#compiler/lower/optimize/cte-policy/index.ts"
+import { keyedGroup } from "#compiler/lower/shapes/aggregate/index.ts"
 import { atRowWalk } from "#compiler/lower/shapes/semi-join/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
@@ -50,6 +57,7 @@ import type {
 	Cte,
 	Expr,
 	FromItem,
+	FromSource,
 	OperandSelect,
 	OrderItem,
 	Select,
@@ -64,12 +72,14 @@ import {
 	gt,
 	keyedSet,
 	lit,
+	notExists,
 	provedCore,
 	rowJson,
 	select,
 	simpleSelect,
 	target,
 	types,
+	unionAll,
 	withOf
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
@@ -357,6 +367,113 @@ const keyedRows = (
 }
 
 /**
+ * A total fold's value at every parent key, derived once (cte-policy WholeChild `total`), each part a MATERIALIZED CTE
+ * of the part's query: every group its input holds, read at no parent's values (aggregate keyedGroup at `whole`); the
+ * parent keys no group holds, by a NOT EXISTS of the groups at each key's values, an anti join the binding hashes; and
+ * the two beside each other, the groups and each missing key with the fold's identities (group foldIdentity), disjoint
+ * by that test: one row at every parent key, the fold's value there as read at each parent it is, which the part joins
+ * to the parent keys at the correlation, as it joins a child read at a key prefix's values. A group of no parent key
+ * is joined to none. O(N + P) for N input rows and P parent keys, where read at each key it descended an index for
+ * every key; and no row is padded, as no read's is.
+ */
+const filledGroups = (
+	cx: LowerContext,
+	attach: NodeOf<"Attach">,
+	total: Extract<WholeChild, { readonly kind: "total" }>,
+	env: Env,
+	rows: ParentRows,
+	parentColumns: Heading,
+	facts: ShapeFacts,
+	ctes: Array<Cte>
+): { readonly item: FromSource; readonly map: ColumnMap } => {
+	const child = attach.child
+	const origin = { kind: "node", node: child.id } as const
+	const groupsName = cx.relationAlias(origin)
+	const groupColumns = cx.supply.columns(child.heading.map(() => origin))
+	ctes.push({
+		name: groupsName,
+		materialized: "MATERIALIZED",
+		query: namedQuery(keyedGroup(facts, total.fold, cx, env, noRestriction, "whole"), groupColumns)
+	})
+	/** A CTE's columns read under `alias`, by the names of `heading`. */
+	const readAt = (alias: string, heading: Heading, columns: ReadonlyArray<string>): ColumnMap =>
+		new Map(
+			heading.map((h, i) => [h.name, col(alias, defined(columns[i], "a CTE's column"))] as const)
+		)
+	/** The parent keys no group holds: each key's values, where no group stands at them (an anti join). */
+	const keysOrigin = { kind: "node", node: attach.id } as const
+	const keys = cx.wrap(rows.keys(parentColumns), parentColumns, keysOrigin)
+	const probeAlias = cx.relationAlias(origin)
+	const probed = readAt(probeAlias, child.heading, groupColumns)
+	const missingName = cx.relationAlias(keysOrigin)
+	const missingColumns = cx.supply.columns(parentColumns.map(() => keysOrigin))
+	ctes.push({
+		name: missingName,
+		materialized: "MATERIALIZED",
+		query: namedQuery(
+			select(
+				provedCore(
+					"certified",
+					headingTargets(parentColumns, keys.map),
+					[keys.item],
+					[
+						notExists(
+							simpleSelect(
+								[target(lit.bool(true))],
+								[cteRefAs(groupsName, probeAlias)],
+								equalitiesTo(
+									cx,
+									child.heading,
+									probed,
+									total.keys.map((k) => ({ column: k.column, value: columnIn(keys.map, k.parent) }))
+								)
+							)
+						)
+					]
+				)
+			),
+			missingColumns
+		)
+	})
+	const everyAlias = cx.relationAlias(origin)
+	const found = provedCore(
+		"certified",
+		headingTargets(child.heading, readAt(everyAlias, child.heading, groupColumns)),
+		[cteRefAs(groupsName, everyAlias)],
+		[]
+	)
+	const missingAlias = cx.relationAlias(keysOrigin)
+	const missingKeys = readAt(missingAlias, parentColumns, missingColumns)
+	const parentOf = new Map(total.keys.map((k) => [k.column, k.parent] as const))
+	const missing = provedCore(
+		"certified",
+		headingTargets(
+			child.heading,
+			new Map(
+				child.heading.map((h) => {
+					const parent = parentOf.get(h.name)
+					return [
+						h.name,
+						parent === undefined ? foldIdentity(cx, total.fold, h) : columnIn(missingKeys, parent)
+					] as const
+				})
+			)
+		),
+		[cteRefAs(missingName, missingAlias)],
+		[]
+	)
+	const filledName = cx.relationAlias(origin)
+	const filledColumns = cx.supply.columns(child.heading.map(() => origin))
+	ctes.push({
+		name: filledName,
+		materialized: "MATERIALIZED",
+		query: namedQuery(select(unionAll("disjoint", [found, missing])), filledColumns)
+	})
+	const alias = cx.relationAlias(origin)
+	return { item: cteRefAs(filledName, alias), map: readAt(alias, child.heading, filledColumns) }
+}
+
+/**
  * The pipelined attachment's part:
  *
  *   SELECT [DISTINCT] r1.c1, r3.c5, r3.c6 FROM (<the parent key's values>) AS r1(c1),
@@ -386,6 +503,8 @@ const keyedRows = (
  *   the take reads of its parents its correlation alone, every parent column the child reads (check/checker.ts take),
  *   each a column of the parent key. No cache of PostgreSQL's stands between them (a memoized loop, a bet on its
  *   statistics and its cache's size), which would meet every key new.
+ * - `whole`: the child derived once and joined to the parent keys at its correlation: its rows, read apart (WholeChild
+ *   `rows`), or a total fold's value at every parent key (WholeChild `total`, filledGroups).
  */
 export const pipelinedAttachment = (
 	cx: LowerContext,
@@ -508,25 +627,46 @@ export const pipelinedAttachment = (
 				}
 			}
 			case "whole": {
-				/**
-				 * The child derived once for every parent, a derived table of its level no row before it correlates, read apart
-				 * (LowerContext apart, its query fenced by OFFSET 0 where PostgreSQL would pull it up), joined to the parent
-				 * keys at its correlation, which the binding decides alone (sql/bind.ts derivedEntry): a set join, the child
-				 * the hash's inner read once (`#method`), so the join is O(N + P) whatever PostgreSQL estimates, where read per
-				 * key it read every key's rows of an unkeyed range again for each; or the child read per parent where the
-				 * parent rows bound the work (EntryRows): one row each, rows an index search reached where every stored read of
-				 * the child's level reaches its rows through its own indexes (`#reaches` at `many`), or rows read whole where
-				 * the correlation binds a whole key of each (`#reaches` at `key`), one row a key. Unfenced, a child as simple
-				 * as a region's chain was pulled up into the parent keys' level, its stored reads joined to each key there:
-				 * OnPs read whole, then again by its key at each row, was probed at every parent key on a column of three
-				 * values, 4,444 rows for each of 13,333 keys (fuzz-c7b1-hang, 2026-12-08). Read through a level of its own, the
-				 * child hid its stored reads from that rule.
-				 */
-				const source = cx.apart(child, env)
-				return {
-					from: [parent.item, source.item],
-					child: source.map,
-					where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+				switch (read.child.kind) {
+					case "rows": {
+						/**
+						 * The child derived once for every parent, a derived table of its level no row before it correlates, read apart
+						 * (LowerContext apart, its query fenced by OFFSET 0 where PostgreSQL would pull it up), joined to the parent
+						 * keys at its correlation, which the binding decides alone (sql/bind.ts derivedEntry): a set join, the child
+						 * the hash's inner read once (`#method`), so the join is O(N + P) whatever PostgreSQL estimates, where read per
+						 * key it read every key's rows of an unkeyed range again for each; or the child read per parent where the
+						 * parent rows bound the work (EntryRows): one row each, rows an index search reached where every stored read of
+						 * the child's level reaches its rows through its own indexes (`#reaches` at `many`), or rows read whole where
+						 * the correlation binds a whole key of each (`#reaches` at `key`), one row a key. Unfenced, a child as simple
+						 * as a region's chain was pulled up into the parent keys' level, its stored reads joined to each key there:
+						 * OnPs read whole, then again by its key at each row, was probed at every parent key on a column of three
+						 * values, 4,444 rows for each of 13,333 keys (fuzz-c7b1-hang, 2026-12-08). Read through a level of its own, the
+						 * child hid its stored reads from that rule.
+						 */
+						const source = cx.apart(child, env)
+						return {
+							from: [parent.item, source.item],
+							child: source.map,
+							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+						}
+					}
+					case "total": {
+						const source = filledGroups(
+							cx,
+							attach,
+							read.child,
+							env,
+							rows,
+							parentColumns,
+							facts,
+							ctes
+						)
+						return {
+							from: [source.item, parent.item],
+							child: source.map,
+							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+						}
+					}
 				}
 			}
 		}

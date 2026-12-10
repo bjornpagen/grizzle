@@ -2229,7 +2229,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 				case "Union":
 					return keyedUnion(placed.facts, node, cx, env, restriction)
 				case "Group":
-					return keyedGroup(placed.facts, node, cx, env, restriction)
+					return keyedGroup(placed.facts, node, cx, env, restriction, "evaluation")
 			}
 		},
 		placed.facts

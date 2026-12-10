@@ -785,7 +785,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 		(node, cx, env, restriction) =>
 			node.kind === "Union"
 				? keyedUnion(facts, node, cx, env, restriction)
-				: keyedGroup(facts, node, cx, env, restriction),
+				: keyedGroup(facts, node, cx, env, restriction, "evaluation"),
 		(node) => node.id,
 		facts.keyedBy
 	)

@@ -2347,10 +2347,34 @@ export class Reference {
 		const boundLayout = layoutOf(heading)
 		const keyHeading: Heading = Arr.map(node.keys, (k) => columnNamed(boundLayout, k, node.id))
 		const keyIndexes = Arr.map(node.keys, (k) => columnIndex(boundLayout, k, node.id))
-		/** A total fold (ir/rel.ts FoldOver) is one group of every tuple at its keys' outer values, none or many. */
+		/**
+		 * A total fold (ir/rel.ts FoldOver) is one group at its keys' outer values, of every tuple whose key columns hold
+		 * them, none or many.
+		 */
+		const total = (
+			keys: ReadonlyArray<{ readonly column: FieldName; readonly expr: ScalarExpr }>
+		) => {
+			const key = Arr.map(keys, (k) => this.expr(k.expr, scope))
+			const at = Arr.map(keys, (k) => columnIndex(boundLayout, k.column, node.id))
+			const types = Arr.map(keys, (k) => columnNamed(boundLayout, k.column, node.id).type)
+			return [
+				{
+					key,
+					members: Arr.filter(tuples, (t) =>
+						Arr.every(at, (i, n) =>
+							equal(
+								defined(key[n], `${node.id}: a key value`),
+								valueAt(t, i),
+								defined(types[n], `${node.id}: a key type`)
+							)
+						)
+					)
+				}
+			]
+		}
 		const groups =
 			node.over.kind === "total"
-				? [{ key: Arr.map(node.over.keys, (k) => this.expr(k.expr, scope)), members: tuples }]
+				? total(node.over.keys)
 				: groupedRows(
 						tuples,
 						(t) => Arr.map(keyIndexes, (i) => valueAt(t, i)),

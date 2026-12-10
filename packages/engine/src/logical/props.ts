@@ -108,7 +108,8 @@ import {
 	unchosen,
 	unionArms,
 	type ValueRefs,
-	deltaRowKeys
+	deltaRowKeys,
+	correlationOf
 } from "#compiler/ir/rel.ts"
 
 import { equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -1517,13 +1518,13 @@ const fixedWitnessValue = (props: Steps, witness: FixedWitness, column: FieldNam
 			)
 			return { kind: "literal", literal, key: nativeEqualityKey(literal) }
 		}
-		case "takeCorrelation": {
-			if (node.kind !== "Take") {
-				defect("a take's correlation fixes a column of its take")
+		case "correlation": {
+			if (node.kind !== "Take" && node.kind !== "Group") {
+				defect("a correlation fixes a column of its take or its total fold")
 			}
 			const corr = defined(
-				node.correlation[witness.index],
-				"a take correlation's index names one of its take's"
+				correlationOf(node)[witness.index],
+				"a correlation's index names one of its node's"
 			)
 			return valueAt(corr.expr, new Set([node.input.node.id]))
 		}
@@ -3400,7 +3401,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 				...carried(input, sameName, rowsKeep),
 				...reading.correlation.flatMap((c, index) =>
 					valueAt(c.expr, locals).kind !== "local"
-						? [fixedColumn(c.column, { kind: "takeCorrelation", index })]
+						? [fixedColumn(c.column, { kind: "correlation", index })]
 						: []
 				)
 			]
@@ -3421,7 +3422,16 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 			 * that is not a key, and carries none of its facts.
 			 */
 			const nameOf = hiddenUnless(input, (c) => groupKeys.includes(c))
-			const deps = [...carried(input, nameOf, groupKeeps), groupKey(groupKeys, all)]
+			/** A total fold's keys (ir/rel.ts FoldOver) hold its group's outer values, fixed at every evaluation. */
+			const deps = [
+				...carried(input, nameOf, groupKeeps),
+				groupKey(groupKeys, all),
+				...(reading.kind === "Group"
+					? correlationOf(reading).map((k, index) =>
+							fixedColumn(k.column, { kind: "correlation", index })
+						)
+					: [])
+			]
 			return finish(
 				subject,
 				deps,

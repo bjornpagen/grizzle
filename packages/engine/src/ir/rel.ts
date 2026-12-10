@@ -1091,12 +1091,15 @@ export interface AggregateIdentity {
 
 /**
  * The rows a fold delivers: one for each group its input holds (`groups`), so none over no row; or exactly one each
- * time it is evaluated (`total`): every key its outer value (`keys`, one per key column, in the fold's key order), the
- * parent's column its region correlates the key's variable to (check/checker.ts #foldOver), so fixed at each
- * evaluation and read from the scope the fold stands in, never from its input, which may hold no row; and each aggregate
- * its fold over the input or, over no row, its identity, which the arm states for every aggregate. A total fold is an
- * attachment's child's, so a count or a sum of a parent's child rows is one row at each parent, its zero where the
- * parent has none, whatever a rewrite makes of its input.
+ * time it is evaluated (`total`): its group at its keys' outer values (`keys`, one per key column, in the fold's key
+ * order, each the parent's column of the key's parent slot, check/checker.ts #foldOver), every key that value, so
+ * fixed at each evaluation and read from the scope the fold stands in, never from its input, which may hold no row
+ * there; and each aggregate its fold over the input's rows whose key columns hold those values or, over none, its
+ * identity, which the arm states for every aggregate. A total fold is an attachment's child's, so a count or a sum of
+ * a parent's child rows is one row at each parent, its zero where the parent has none, whatever a rewrite makes of its
+ * input. Its input reads no parent value through its keys: it holds every key's rows, the group at a key read from it
+ * at each evaluation, or every group derived at once and joined to the parents, each parent with none given the
+ * identities there (lower/shapes/attach pipelinedAttachment `whole`).
  */
 export type FoldOverOf<E> =
 	| { readonly kind: "groups" }
@@ -2398,6 +2401,17 @@ export const fieldParams = (n: NodeOver<RefKinds>): ReadonlyArray<ParamId> => {
 }
 
 /**
+ * The columns a node holds at an outer value for each evaluation, each with that value: a take's correlation, the rows
+ * it ranks; a total fold's keys (FoldOver), its group's; none for any other node.
+ */
+export const correlationOf = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<CorrelationOver<E>> =>
+	n.kind === "Take"
+		? n.correlation
+		: n.kind === "Group" && n.over.kind === "total"
+			? n.over.keys
+			: []
+
+/**
  * The expressions a node evaluates in its own scope, the only ones outer values enter it through: a region's constants
  * and correlated variables, evaluated with the whole region in scope, a take's correlation and a total fold's keys
  * (FoldOver). A column reference one
@@ -2411,9 +2425,10 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 		case "MatchRegion":
 			return regionExprs(n)
 		case "Take":
-			return n.correlation.length === 0 ? noScopeExprs : n.correlation.map((c) => c.expr)
-		case "Group":
-			return n.over.kind === "total" ? n.over.keys.map((k) => k.expr) : noScopeExprs
+		case "Group": {
+			const correlation = correlationOf(n)
+			return correlation.length === 0 ? noScopeExprs : correlation.map((c) => c.expr)
+		}
 		case "Call":
 			return callValues(callArgs(n.function))
 		case "Base":

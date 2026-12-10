@@ -172,9 +172,24 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				reason:
 					"lane O-PROOF8's rotating-stream red at seed 0xda965431 case 573, not shrunk: an attached child counting the parent's Rel0x0 rows whose fixed0 is in [0], at a parent with none, which grizzle delivers its count 0, a total fold's one row, and the public oracle's meaning, which built every child fold as one row a group, delivered no child (red at main 6cd4df78; meaning.ts headFoldOf)",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.2.1.0.1.0.1.0.1.0.1.0.0.0.1.0.1.0.1.0.1.2.1.2.0.1.0.0.1.0.1.2.1.2.0.1.0.1.2.1.2.1.2.1.2.1.0.1.0.1.0.1.2.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.18y7.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0"
+				),
+				reason:
+					"lane ATTACH-WHOLE's red, shrunk: an attached count of the parent's Rel0x0 rows at its key Bool, a vector, no key prefix binding it, so its groups are derived whole (cte-policy WholeChild total): a total fold's group read at its key by a bare = (GroupRead members, filledGroups' NOT EXISTS), which PostgreSQL refuses for a vector (operator does not exist: vector_ext.vector = vector_ext.vector), where the type's own equality (LowerContext equal) reads it",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/conservative/group/index.ts",
+				original:
+					"\t\t\tmembers: keys.map((k) =>\n\t\t\t\tcx.equal(columnType(node.heading, k.column), columnIn(input.map, k.column), k.value)\n\t\t\t)\n",
+				replacement: "\t\t\tmembers: []\n",
+				why: "A total fold read at an evaluation folds every row of its input (GroupRead members), every key's: the conservative lowering's child count, read beside each parent row, counts every parent's rows, where the reference counts the parent's own."
+			},
 			{
 				file: "test/support/oracle/public/meaning.ts",
 				original: '\t\t? { kind: "total", parent: outer.parent }\n',
