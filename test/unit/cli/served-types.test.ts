@@ -10,20 +10,28 @@
  *
  * A case takes the first draft of the served shop (served.fixtures.ts baseNeed) and one way a program's compiler
  * options resolve modules, and lists the files of an application of one module, `app.ts`, importing the login's
- * served module under the repository's compiler options (tsgo --listFilesOnly). The oracle is TypeScript's resolution
- * of a written specifier alone: the program holds the module and the loader's declaration, and neither the loader nor
- * the served file.
+ * served module under the toolchain's shared base, the configuration every consumer extends (tsgo --listFilesOnly).
+ * The oracle is TypeScript's resolution of a written specifier alone: the program holds the module and the loader's
+ * declaration, and neither the loader nor the served file. Every file grizzle generate wrote then typechecks clean in it,
+ * Effect's diagnostics included, so every line it writes is one a consumer's typecheck admits.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem } from "effect"
 import { moduleReadings } from "#test/unit/cli/served-types.dictionary.ts"
-import { applicationFiles, servedEntry } from "#test/unit/cli/served-types.fixtures.ts"
+import {
+	applicationFiles,
+	generatedDiagnostics,
+	servedEntry
+} from "#test/unit/cli/served-types.fixtures.ts"
 import { baseNeed } from "#test/unit/cli/served.fixtures.ts"
 
-/** An application of a login's served module reads the module, never its served file. */
-export const anApplicationImportingALoginsServedModuleReadsTheModuleAndNeverItsServedFile =
+/**
+ * An application of a login's served module reads the module, never its served file, and typechecks clean under the
+ * toolchain's shared base.
+ */
+export const anApplicationImportingALoginsServedModuleReadsTheModuleNeverItsServedFileAndTypechecksUnderTheSharedBase =
 	property.exhaust(moduleReadings, {
 		box: "every way a program's compiler options resolve modules: Node's, a bundler's",
 		needs: { baseNeed, checkout: Checkout.dir },
@@ -51,10 +59,16 @@ export const anApplicationImportingALoginsServedModuleReadsTheModuleAndNeverItsS
 							`the program holds ${servedEntry(extension)}: ${Arr.join(files, ", ")}`
 						)
 					}
+					const diagnostics = yield* generatedDiagnostics(root, base, reading)
+					assert.deepEqual(
+						diagnostics,
+						[],
+						"every file grizzle generate wrote typechecks under the shared base"
+					)
 				}),
 		oracle: {
 			kind: "specification",
-			name: "TypeScript's resolution of a written module specifier alone"
+			name: "TypeScript's resolution of a written module specifier alone, and its typecheck under the toolchain's shared base"
 		},
 		show: (reading) => reading,
 		kept: [],
@@ -64,6 +78,12 @@ export const anApplicationImportingALoginsServedModuleReadsTheModuleAndNeverItsS
 				original: `\t\t\t\t\t\`import file from \${jsonText(\`./\${besideName("loader", login)}\`)}\`,`,
 				replacement: `\t\t\t\t\t\`import file from \${jsonText(\`./\${besideName("served", login)}\`)} with { type: "json" }\`,`,
 				why: "The served module imports its served file as JSON itself, past its loader's declaration, so every program that holds the module parses the file's JSON and makes its whole type."
+			},
+			{
+				file: "packages/grizzle/src/cli/generate.ts",
+				original: `\t\t\t\t\t'import { Result } from "effect"',`,
+				replacement: `\t\t\t\t\t'import * as Result from "effect/Result"',`,
+				why: "The served module imports Result from its own module, past the effect barrel that exports it, which the shared base refuses (preferBarrelImport, TS377148): every consumer's typecheck fails on the module grizzle generate wrote."
 			}
 		]
 	})

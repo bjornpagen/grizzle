@@ -1142,7 +1142,7 @@ export const servedModuleText = (login: string, configModule: string): TextChunk
 					" * grizzle check holds it to the compile.",
 					" */",
 					'import * as gRuntime from "@bjornpagen/grizzle/runtime"',
-					'import * as Result from "effect/Result"',
+					'import { Result } from "effect"',
 					`import type config from ${jsonText(configModule)}`,
 					`import file from ${jsonText(`./${besideName("loader", login)}`)}`,
 					"",
