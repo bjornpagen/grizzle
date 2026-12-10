@@ -177,6 +177,17 @@ const literalValue = (e: Extract<Expr, { readonly kind: "literal" }>): Value =>
 				? { kind: "bool", value: e.value.value }
 				: assert.fail(`a literal of ${e.value.kind}`)
 
+/** The host's value of a CASE: the result of its first when `holds` of, else its ELSE's. */
+const taken = (
+	whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
+	otherwise: Expr,
+	holds: (when: Value) => boolean
+): Value =>
+	Arr.findFirst(whens, (w) => holds(evaluated(w.when))).pipe(
+		Option.match({ onNone: () => otherwise, onSome: (w) => w.result }),
+		evaluated
+	)
+
 /** The host's value of `e`, an expression of the range's SQL over literals. */
 const evaluated = (e: Expr): Value => {
 	if (e.kind === "literal") {
@@ -201,19 +212,14 @@ const evaluated = (e: Expr): Value => {
 		return apply(evaluated(e.left), evaluated(e.right))
 	}
 	if (e.kind === "case") {
-		const operand = e.operand === undefined ? undefined : evaluated(e.operand)
-		const taken = Arr.findFirst(e.whens, (w) => {
-			const when = evaluated(w.when)
-			return operand === undefined
-				? when.kind === "bool" && when.value
-				: operand.kind === "int" && when.kind === "int" && operand.value === when.value
-		})
-		return taken.pipe(
-			Option.match({
-				onNone: () => e.else ?? assert.fail("a range's CASE states its ELSE"),
-				onSome: (w) => w.result
-			}),
-			evaluated
+		return taken(e.whens, e.else, (when) => when.kind === "bool" && when.value)
+	}
+	if (e.kind === "simpleCase") {
+		const operand = evaluated(e.operand)
+		return taken(
+			e.whens,
+			e.else,
+			(when) => operand.kind === "int" && when.kind === "int" && operand.value === when.value
 		)
 	}
 	return assert.fail(`the range holds no ${e.kind}`)

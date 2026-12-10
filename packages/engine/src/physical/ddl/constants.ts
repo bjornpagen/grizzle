@@ -1371,7 +1371,6 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 						name: b.name(identity.domainCheck(domainNamed)),
 						predicate: {
 							kind: "case",
-							operand: undefined,
 							whens: [
 								{
 									when: and([ge(value, int(0)), lt(value, int(codec.width))]),

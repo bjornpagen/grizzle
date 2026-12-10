@@ -625,7 +625,6 @@ export const unitSql = (
 							"max",
 							{
 								kind: "case",
-								operand: undefined,
 								whens: [{ when: col(n, local), result: col(n, end) }],
 								else: col(n, start)
 							},

@@ -243,7 +243,6 @@ const guarded = (checks: ReadonlyArray<Expr>, index: Expr, cells: bigint): Expr 
 	isNonEmpty(checks)
 		? {
 				kind: "case",
-				operand: undefined,
 				whens: [{ when: and(checks), result: index }],
 				else: big(cells)
 			}
@@ -281,7 +280,6 @@ const withinChecks = (checks: ReadonlyArray<Expr>, first: Expr): Expr =>
 	isNonEmpty(checks)
 		? {
 				kind: "case",
-				operand: undefined,
 				whens: [{ when: { kind: "not", expr: and(checks) }, result: big(-1) }],
 				else: first
 			}

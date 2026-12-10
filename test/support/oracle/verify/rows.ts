@@ -60,6 +60,9 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 	const any = (list: ReadonlyArray<Expr>): boolean => Arr.some(list, (x) => anyCall(x, test))
 	const ordered = (items: ReadonlyArray<OrderItem>): boolean =>
 		any(Arr.map(items, (item) => item.expr))
+	const whens = (
+		branches: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+	): boolean => Arr.some(branches, (branch) => any([branch.when, branch.result]))
 	switch (e.kind) {
 		case "column":
 		case "excluded":
@@ -111,11 +114,11 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 		case "rowJson":
 			return any(e.items)
 		case "case":
-			return (
-				(e.operand !== undefined && anyCall(e.operand, test)) ||
-				Arr.some(e.whens, (branch) => any([branch.when, branch.result])) ||
-				(e.else !== undefined && anyCall(e.else, test))
-			)
+			return whens(e.whens) || anyCall(e.else, test)
+		case "simpleCase":
+			return anyCall(e.operand, test) || whens(e.whens) || anyCall(e.else, test)
+		case "exhaustiveCase":
+			return anyCall(e.operand, test) || whens(e.whens)
 		case "call":
 			return (
 				test(e) ||

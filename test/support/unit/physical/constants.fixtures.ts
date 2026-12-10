@@ -398,7 +398,7 @@ const evaluate = (e: Expr, value: HostValue, constants: Constants, schema: strin
 					return recur(w.result)
 				}
 			}
-			return recur(e.else ?? assert.fail("a constant's CASE states its ELSE"))
+			return recur(e.else)
 		}
 		case "and": {
 			const args: ReadonlyArray<HostValue> = Arr.map(e.args, recur)
@@ -477,6 +477,8 @@ const evaluate = (e: Expr, value: HostValue, constants: Constants, schema: strin
 		case "composite":
 		case "imageDiffers":
 		case "rowJson":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "greatest":
 		case "least":
 		case "coalesce":

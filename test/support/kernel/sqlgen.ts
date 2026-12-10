@@ -884,8 +884,7 @@ const formOf = (d: Draw, env: Env, type: SqlColumnType, depth: number): Expr => 
 			return {
 				kind: "case",
 				whens: [{ when: sub("boolean"), result: sub(type) }],
-				else: sub(type),
-				operand: undefined
+				else: sub(type)
 			}
 		case "greatest":
 			return { kind: d.from(["greatest", "least"] as const), args: [sub(type), sub(type)] }

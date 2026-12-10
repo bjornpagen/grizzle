@@ -115,6 +115,8 @@ const refineFused = (
 			case "composite":
 			case "imageDiffers":
 			case "case":
+			case "simpleCase":
+			case "exhaustiveCase":
 			case "greatest":
 			case "least":
 			case "coalesce":

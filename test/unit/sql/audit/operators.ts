@@ -558,6 +558,11 @@ const nullOnEmpty: ReadonlySet<string> = new Set([
 
 const any = (list: ReadonlyArray<Expr>): boolean => Arr.some(list, holdsNullOnEmpty)
 
+/** Whether a CASE's whens hold an unwindowed NULL-on-empty aggregate (holdsNullOnEmpty), in a when or a result. */
+const whensHoldNull = (
+	whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+): boolean => Arr.some(whens, (w) => holdsNullOnEmpty(w.when) || holdsNullOnEmpty(w.result))
+
 /**
  * Whether an expression holds an unwindowed NULL-on-empty aggregate outside a nested query, which is a core of its own.
  */
@@ -605,11 +610,11 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 		case "rowJson":
 			return any(e.items)
 		case "case":
-			return (
-				(e.operand !== undefined && holdsNullOnEmpty(e.operand)) ||
-				Arr.some(e.whens, (w) => holdsNullOnEmpty(w.when) || holdsNullOnEmpty(w.result)) ||
-				(e.else !== undefined && holdsNullOnEmpty(e.else))
-			)
+			return whensHoldNull(e.whens) || holdsNullOnEmpty(e.else)
+		case "simpleCase":
+			return holdsNullOnEmpty(e.operand) || whensHoldNull(e.whens) || holdsNullOnEmpty(e.else)
+		case "exhaustiveCase":
+			return holdsNullOnEmpty(e.operand) || whensHoldNull(e.whens)
 		case "exists":
 		case "subquery":
 		case "array":

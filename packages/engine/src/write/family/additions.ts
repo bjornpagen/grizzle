@@ -1456,7 +1456,6 @@ const drawnCount = (
 	])
 	return {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: le(count, lit.int(narrowing.greatest, types.bigint)), result: count },
 			{ when: refuse, result: count }
@@ -3171,7 +3170,6 @@ const recountOf = (
 				)
 				return {
 					kind: "case",
-					operand: undefined,
 					whens: [
 						{
 							when: col(row, j.present),

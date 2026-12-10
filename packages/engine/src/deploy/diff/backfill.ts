@@ -1134,7 +1134,6 @@ const treeDerivation = (
 						drawIndex
 							? {
 									kind: "case",
-									operand: undefined,
 									whens: [{ when: col("w", rootName), result: lit.int(0n, types.bigint) }],
 									else: binary(
 										"-",
@@ -1380,7 +1379,6 @@ const parentDerivation = (
 						cast(
 							{
 								kind: "case",
-								operand: undefined,
 								whens: [{ when: eq(col("r", "__run"), int(0n)), result: col("r", start) }],
 								else: over(
 									"min",
@@ -2139,7 +2137,6 @@ const staged = (
 				)
 				return {
 					kind: "case",
-					operand: undefined,
 					whens: [{ when: col(aliasOf(p.by), hitName), result: col(aliasOf(p.by), drawn.value) }],
 					else: p.before
 				}

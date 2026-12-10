@@ -982,6 +982,8 @@ const overDelta = (
 			case "imageDiffers":
 			case "rowJson":
 			case "case":
+			case "simpleCase":
+			case "exhaustiveCase":
 			case "call":
 			case "domainValue":
 			case "user":

@@ -152,6 +152,8 @@ class Delivered {
 			case "imageDiffers":
 			case "rowJson":
 			case "case":
+			case "simpleCase":
+			case "exhaustiveCase":
 			case "greatest":
 			case "least":
 			case "coalesce":

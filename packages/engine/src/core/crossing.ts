@@ -292,6 +292,49 @@ const approxTakeIsBound = (record: CrossedRecord): Result.Result<CrossedRecord, 
 			)
 }
 
+/** Whether a recorded node is an expression's CASE (sql/ast.ts Expr), whose whens are conditions and results, where a
+ * PL/pgSQL CASE statement's (PlStatement `case`) are values and bodies. */
+const expressionCase = (node: Readonly<Record<string, unknown>>): boolean => {
+	const whens = node["whens"]
+	return (
+		node["kind"] === "case" &&
+		isList(whens) &&
+		whens.every((w) => isPlainRecord(w) && Object.hasOwn(w, "when") && Object.hasOwn(w, "result"))
+	)
+}
+
+/**
+ * Each recorded expression CASE over an operand, one kind `case` beside the searched CASE before each state was its own
+ * (sql/ast.ts Expr `simpleCase`, `exhaustiveCase`), by the members it held: an ELSE, a simple CASE; none, an exhaustive
+ * one (a cases' over a closed id). A searched CASE, of no operand and an ELSE, is recorded as it stands; one of neither
+ * operand nor ELSE is none a grizzle wrote, refused.
+ */
+const casesByKind = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<Readonly<Record<string, unknown>>> = []
+	const stepped = everyNode((node) => {
+		if (!expressionCase(node)) {
+			return node
+		}
+		const otherwise = Object.hasOwn(node, "else")
+		if (Object.hasOwn(node, "operand")) {
+			return { ...node, kind: otherwise ? "simpleCase" : "exhaustiveCase" }
+		}
+		if (!otherwise) {
+			refused.push(node)
+		}
+		return node
+	})(record)
+	return refused.length > 0
+		? Result.err(
+				malformedArtifact(
+					"snapshot",
+					["case"],
+					"an expression CASE with an operand, an ELSE or both, as every grizzle wrote one"
+				)
+			)
+		: stepped
+}
+
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
@@ -437,6 +480,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-INSTALL branded a login's and a role's names (core/ids.ts LoginName, RoleName), which the snapshot's roles of logins (RoleOfLogin) hold, moving the record's type and no record: a brand has no runtime form, so every recorded login and role name is the same text it was",
 		step: unchanged
+	},
+	{
+		pin: "1be090199249fc93c77a06924b394b296a381f6d",
+		from: "14:b15725d6fdc25f9823f497ba8a1138e68906664e4eab4fd910a4ff8cf52f42c2",
+		to: "14:5fbc6c1dfbb31a754123b89f6cd5991bb85b950686a5e85472f89beaff58a598",
+		change:
+			"lane O-PURGE3-CASE split the SQL expression CASE (sql/ast.ts Expr `case`, its operand and its ELSE each undefined where absent) into its three states, a searched CASE with its ELSE (`case`), a simple CASE with its ELSE (`simpleCase`) and an exhaustive simple CASE with none (`exhaustiveCase`), each recorded CASE over an operand now the kind its ELSE states",
+		step: casesByKind
 	}
 ]
 

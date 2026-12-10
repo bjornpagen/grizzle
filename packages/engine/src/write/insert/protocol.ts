@@ -605,9 +605,7 @@ export const buildInsert = <T extends StatementText>(
 					: []
 			const whens = [...first, ...repeat]
 			const otherwise = integer(isNonEmpty(repeat) ? differing : verdictClass.met)
-			return isNonEmpty(whens)
-				? { kind: "case", operand: undefined, whens, else: otherwise }
-				: otherwise
+			return isNonEmpty(whens) ? { kind: "case", whens, else: otherwise } : otherwise
 		}
 		/**
 		 * A placeholder proposal withholds each requested fact stored at its key (statement.ts Proposal `unstored`), so

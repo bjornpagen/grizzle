@@ -134,7 +134,7 @@ const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: Physical
 			if (first === undefined) {
 				defect("a roster holds a live handle")
 			}
-			return { kind: "case", operand: x, whens: [first, ...rest], else: elseBytes(x) }
+			return { kind: "simpleCase", operand: x, whens: [first, ...rest], else: elseBytes(x) }
 		}
 		case "decimal":
 			return qualifiedCall(names.library("textDigest"), [cast(call("trim_scale", [x]), types.text)])
@@ -169,7 +169,6 @@ const membersImage = (x: Expr, type: ScalarType, names: PhysicalNames): Expr => 
 			(acc, handle) =>
 				binary("||", acc, {
 					kind: "case",
-					operand: undefined,
 					whens: [
 						{
 							when: eq(
@@ -221,7 +220,7 @@ const variantDigest = (variant: VariantInfo, x: Expr, names: PhysicalNames): Exp
 	}
 	const tag: Expr = { kind: "attribute", record: x, attribute: variantTagAttribute }
 	return call("sha256", [
-		{ kind: "case", operand: tag, whens: [first, ...rest], else: elseBytes(tag) }
+		{ kind: "simpleCase", operand: tag, whens: [first, ...rest], else: elseBytes(tag) }
 	])
 }
 

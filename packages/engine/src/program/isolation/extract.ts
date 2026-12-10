@@ -829,11 +829,11 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 		case "rowJson":
 			return e.items
 		case "case":
-			return [
-				...(e.operand === undefined ? [] : [e.operand]),
-				...e.whens.flatMap((w) => [w.when, w.result]),
-				...(e.else === undefined ? [] : [e.else])
-			]
+			return [...e.whens.flatMap((w) => [w.when, w.result]), e.else]
+		case "simpleCase":
+			return [e.operand, ...e.whens.flatMap((w) => [w.when, w.result]), e.else]
+		case "exhaustiveCase":
+			return [e.operand, ...e.whens.flatMap((w) => [w.when, w.result])]
 		case "call":
 			return callOperands(e)
 		case "exists":
@@ -1184,6 +1184,8 @@ const callValue = (e: Expr, own: ReadonlySet<string>): boolean => {
 		case "imageDiffers":
 		case "rowJson":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 			return operandsOf(e).every((o) => callValue(o, own))
 		case "exists":
 		case "subquery":

@@ -373,7 +373,6 @@ const runningAfter = (
 			? value
 			: {
 					kind: "case",
-					operand: undefined,
 					whens: [{ when: selected, result: value }],
 					else: neutral
 				}
@@ -633,7 +632,6 @@ const columnOf = (
 	/** A predecessor copy's value at the group's first drawn slot: its base at slot 0, else the seed's column. */
 	const firstBefore = (to: NativeColumn, base: Expr): Expr => ({
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: eq(col(at, layout.first), lit.int(0, types.bigint)), result: base }],
 		else: col(at, defined(layout.seed.get(columnKey(to)), "a seed column"))
 	})
@@ -649,7 +647,6 @@ const columnOf = (
 			const after = binary("+", col(at, layout.slot), lit.int(1, types.bigint))
 			return built({
 				kind: "case",
-				operand: undefined,
 				whens: [{ when: gt(col(at, layout.count), after), result: after }],
 				else: col(at, layout.slot)
 			})
@@ -670,7 +667,6 @@ const columnOf = (
 			const later = before(columnKey(rule.to))
 			return built({
 				kind: "case",
-				operand: undefined,
 				whens: [{ when: atFirst, result: firstBefore(rule.to, base) }],
 				else: later
 			})
@@ -920,7 +916,7 @@ const steppedAfter = (
 	)
 	return selected === undefined
 		? after
-		: { kind: "case", operand: undefined, whens: [{ when: selected, result: after }], else: before }
+		: { kind: "case", whens: [{ when: selected, result: after }], else: before }
 }
 
 /**
@@ -978,7 +974,6 @@ const chainLayer = (
 						return before === undefined
 							? {
 									kind: "case",
-									operand: undefined,
 									whens: [
 										{
 											when: eq(col(at, layout.first), lit.int(0, types.bigint)),

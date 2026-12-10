@@ -746,8 +746,7 @@ export const sqlOf = (root: ScalarExpr, options: RenderOptions): Expr => {
 				return {
 					kind: "case",
 					whens: [{ when: arg(0), result: arg(1) }],
-					else: arg(2),
-					operand: undefined
+					else: arg(2)
 				}
 			case "cases": {
 				const [subject, ...branches] = e.args
@@ -765,13 +764,12 @@ export const sqlOf = (root: ScalarExpr, options: RenderOptions): Expr => {
 					(a, b) => a.code - b.code
 				)
 				return {
-					kind: "case",
+					kind: "exhaustiveCase",
 					operand: go(subject),
 					whens: mapNonEmpty(arms, (a) => ({
 						when: literalExpr({ kind: "handle", handle: a.handle }, subject.type, options),
 						result: go(a.branch)
-					})),
-					else: undefined
+					}))
 				}
 			}
 			case "op": {

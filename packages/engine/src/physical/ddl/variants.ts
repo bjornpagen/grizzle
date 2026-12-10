@@ -139,7 +139,7 @@ const armCheck = (cx: ValueCheckContext, variant: VariantInfo): Expr => {
 		}
 	)
 	return {
-		kind: "case",
+		kind: "simpleCase",
 		operand: valueAttribute(variantTagAttribute),
 		whens,
 		else: lit.bool(false)

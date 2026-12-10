@@ -272,6 +272,8 @@ class Rewriter {
 			case "between":
 			case "call":
 			case "case":
+			case "simpleCase":
+			case "exhaustiveCase":
 			case "collate":
 			case "column":
 			case "domainValue":
@@ -343,6 +345,12 @@ export const withoutDistinct = (query: OperandSelect): OperandSelect | undefined
 export const conjuncts = (where: Expr | undefined): ReadonlyArray<Expr> =>
 	where === undefined ? [] : where.kind === "and" ? where.args : [where]
 
+/** Whether a CASE's whens read a column of `alias` (readsAlias), in a when or a result. */
+const whensRead = (
+	whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
+	alias: string
+): boolean => Arr.some(whens, (w) => readsAlias(w.when, alias) || readsAlias(w.result, alias))
+
 /** Whether an expression reads a column of `alias`, at any depth, subqueries included. */
 export const readsAlias = (e: Expr, alias: string): boolean => {
 	switch (e.kind) {
@@ -391,11 +399,11 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 		case "rowJson":
 			return Arr.some(e.items, (a) => readsAlias(a, alias))
 		case "case":
-			return (
-				(e.operand !== undefined && readsAlias(e.operand, alias)) ||
-				(e.else !== undefined && readsAlias(e.else, alias)) ||
-				Arr.some(e.whens, (w) => readsAlias(w.when, alias) || readsAlias(w.result, alias))
-			)
+			return readsAlias(e.else, alias) || whensRead(e.whens, alias)
+		case "simpleCase":
+			return readsAlias(e.operand, alias) || readsAlias(e.else, alias) || whensRead(e.whens, alias)
+		case "exhaustiveCase":
+			return readsAlias(e.operand, alias) || whensRead(e.whens, alias)
 		case "domainValue":
 		case "excluded":
 		case "field":

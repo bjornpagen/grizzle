@@ -973,17 +973,17 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 			return same?.kind === "bool" && same.value ? undefined : value
 		}
 		case "case": {
-			if (e.operand !== undefined) {
-				return unevaluable("a simple CASE")
-			}
 			for (const w of e.whens) {
 				const v = evaluate(w.when, scope)
 				if (v?.kind === "bool" && v.value) {
 					return evaluate(w.result, scope)
 				}
 			}
-			return e.else === undefined ? undefined : evaluate(e.else, scope)
+			return evaluate(e.else, scope)
 		}
+		case "simpleCase":
+		case "exhaustiveCase":
+			return unevaluable("a simple CASE")
 		case "column":
 			return scope.columns.has(`${e.table ?? ""}.${e.column}`)
 				? scope.columns.get(`${e.table ?? ""}.${e.column}`)
@@ -1111,6 +1111,11 @@ const aggregateNames: ReadonlySet<string> = new Set(["count", "sum", "max", "min
 const isAggregate = (call: FunctionCall): boolean =>
 	call.star || (call.fn.kind === "builtin" && aggregateNames.has(call.fn.name))
 
+/** Whether a CASE's whens call an aggregate (callsAggregate), in a when or a result. */
+const whensCallAggregate = (
+	whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+): boolean => Arr.some(whens, (w) => callsAggregate(w.when) || callsAggregate(w.result))
+
 /** Whether an expression calls an aggregate outside any window and any subquery, as a grouped query's target does. */
 const callsAggregate = (e: Expr): boolean => {
 	switch (e.kind) {
@@ -1136,11 +1141,11 @@ const callsAggregate = (e: Expr): boolean => {
 		case "coalesce":
 			return Arr.some(e.args, callsAggregate)
 		case "case":
-			return (
-				(e.operand !== undefined && callsAggregate(e.operand)) ||
-				Arr.some(e.whens, (w) => callsAggregate(w.when) || callsAggregate(w.result)) ||
-				(e.else !== undefined && callsAggregate(e.else))
-			)
+			return whensCallAggregate(e.whens) || callsAggregate(e.else)
+		case "simpleCase":
+			return callsAggregate(e.operand) || whensCallAggregate(e.whens) || callsAggregate(e.else)
+		case "exhaustiveCase":
+			return callsAggregate(e.operand) || whensCallAggregate(e.whens)
 		case "between":
 			return callsAggregate(e.expr) || callsAggregate(e.low) || callsAggregate(e.high)
 		case "inList":

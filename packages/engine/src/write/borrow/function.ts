@@ -75,7 +75,6 @@ const lockAt = (): PlStatement => ({
 		[
 			target({
 				kind: "case",
-				operand: undefined,
 				whens: [
 					{
 						when: atWalk(exclusiveParam),

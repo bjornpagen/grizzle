@@ -224,13 +224,40 @@ export type CatalogExpr =
 			readonly query: CatalogSelect
 	  }
 	| {
+			/** CASE WHEN <when> THEN <result> … ELSE <else> END. */
 			readonly kind: "case"
-			readonly operand: CatalogExpr | undefined
 			readonly whens: NonEmptyReadonlyArray<{
 				readonly when: CatalogExpr
 				readonly result: CatalogExpr
 			}>
-			readonly else: CatalogExpr | undefined
+			readonly else: CatalogExpr
+	  }
+	| {
+			/** CASE <operand> WHEN <when> THEN <result> … ELSE <else> END. */
+			readonly kind: "simpleCase"
+			readonly operand: CatalogExpr
+			readonly whens: NonEmptyReadonlyArray<{
+				readonly when: CatalogExpr
+				readonly result: CatalogExpr
+			}>
+			readonly else: CatalogExpr
+	  }
+	| {
+			/** CASE WHEN <when> THEN <result> … END: NULL where no when holds. */
+			readonly kind: "caseOrNull"
+			readonly whens: NonEmptyReadonlyArray<{
+				readonly when: CatalogExpr
+				readonly result: CatalogExpr
+			}>
+	  }
+	| {
+			/** CASE <operand> WHEN <when> THEN <result> … END: NULL where no when equals it. */
+			readonly kind: "simpleCaseOrNull"
+			readonly operand: CatalogExpr
+			readonly whens: NonEmptyReadonlyArray<{
+				readonly when: CatalogExpr
+				readonly result: CatalogExpr
+			}>
 	  }
 	| { readonly kind: "coalesce"; readonly args: NonEmptyReadonlyArray<CatalogExpr> }
 	| {
@@ -957,18 +984,29 @@ export const pinnedScalar = (names: Levels, core: CatalogCore, armPlan: ArmPlan)
 /** ARRAY(<query>): the values `query`, a read of one column, reads, as an array. */
 export const arrayRead = (query: CatalogSelect): CatalogExpr => ({ kind: "arrayRead", query })
 
-/** CASE WHEN ... END, NULL where no WHEN holds and `otherwise` is undefined. */
+/** CASE WHEN ... ELSE `otherwise` END. */
 export const caseWhen = (
 	whens: NonEmptyReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>,
-	otherwise: CatalogExpr | undefined
-): CatalogExpr => ({ kind: "case", operand: undefined, whens, else: otherwise })
+	otherwise: CatalogExpr
+): CatalogExpr => ({ kind: "case", whens, else: otherwise })
 
-/** CASE <operand> WHEN ... END, NULL where no WHEN matches and `otherwise` is undefined. */
+/** CASE <operand> WHEN ... ELSE `otherwise` END. */
 export const caseOf = (
 	operand: CatalogExpr,
 	whens: NonEmptyReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>,
-	otherwise: CatalogExpr | undefined
-): CatalogExpr => ({ kind: "case", operand, whens, else: otherwise })
+	otherwise: CatalogExpr
+): CatalogExpr => ({ kind: "simpleCase", operand, whens, else: otherwise })
+
+/** CASE WHEN ... END, NULL where no WHEN holds. */
+export const caseWhenOrNull = (
+	whens: NonEmptyReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>
+): CatalogExpr => ({ kind: "caseOrNull", whens })
+
+/** CASE <operand> WHEN ... END, NULL where no WHEN matches. */
+export const caseOfOrNull = (
+	operand: CatalogExpr,
+	whens: NonEmptyReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>
+): CatalogExpr => ({ kind: "simpleCaseOrNull", operand, whens })
 
 export const coalesce = (args: NonEmptyReadonlyArray<CatalogExpr>): CatalogExpr => ({
 	kind: "coalesce",
@@ -1777,6 +1815,12 @@ const unpinnedSublinks = (kind: string, read: CatalogSelect): ReadonlyArray<Pinn
 	)
 ]
 
+/** The pinned scalar reads a CASE's whens hold (sublinksOf), each when's before its result's. */
+const whensSublinks = (
+	whens: ReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>
+): ReadonlyArray<PinnedScalar> =>
+	whens.flatMap((w) => [...sublinksOf(w.when), ...sublinksOf(w.result)])
+
 /**
  * The pinned scalar reads an expression holds (pinnedScalar), outermost first, each read apart at its own level, and
  * those of each sublink no plan pins (unpinnedSublinks).
@@ -1820,11 +1864,13 @@ const sublinksOf = (e: CatalogExpr): ReadonlyArray<PinnedScalar> => {
 		case "any":
 			return [...sublinksOf(e.expr), ...sublinksOf(e.array)]
 		case "case":
-			return [
-				...(e.operand === undefined ? [] : sublinksOf(e.operand)),
-				...e.whens.flatMap((w) => [...sublinksOf(w.when), ...sublinksOf(w.result)]),
-				...(e.else === undefined ? [] : sublinksOf(e.else))
-			]
+			return [...whensSublinks(e.whens), ...sublinksOf(e.else)]
+		case "simpleCase":
+			return [...sublinksOf(e.operand), ...whensSublinks(e.whens), ...sublinksOf(e.else)]
+		case "caseOrNull":
+			return whensSublinks(e.whens)
+		case "simpleCaseOrNull":
+			return [...sublinksOf(e.operand), ...whensSublinks(e.whens)]
 		case "array":
 			return e.items.flatMap(sublinksOf)
 	}

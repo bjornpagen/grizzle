@@ -194,7 +194,6 @@ export const deliveredRows = (
 	const first = eq(chunk, lit.int(0, types.integer))
 	const onFirst = (e: Expr): Expr => ({
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: first, result: e }],
 		else: lit.text("", types.text)
 	})

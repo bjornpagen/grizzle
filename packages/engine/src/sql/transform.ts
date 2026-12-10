@@ -298,6 +298,17 @@ export class Transform {
 		}
 	}
 
+	/** A CASE's whens, each rebuilt; the same array where none moved. */
+	caseWhens(
+		whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+	): NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }> {
+		return mapNonEmptyKept(whens, (w) => {
+			const when = this.expr(w.when)
+			const result = this.expr(w.result)
+			return when === w.when && result === w.result ? w : { ...w, when, result }
+		})
+	}
+
 	exprChildren(e: Expr): Expr {
 		switch (e.kind) {
 			case "column":
@@ -421,17 +432,22 @@ export class Transform {
 				return items === e.items ? e : { ...e, items }
 			}
 			case "case": {
-				const operand = e.operand === undefined ? undefined : this.expr(e.operand)
-				const whens = mapNonEmptyKept(e.whens, (w) => {
-					const when = this.expr(w.when)
-					const result = this.expr(w.result)
-					return when === w.when && result === w.result ? w : { ...w, when, result }
-				})
-				const otherwise = e.else === undefined ? undefined : this.expr(e.else)
-				if (operand === e.operand && whens === e.whens && otherwise === e.else) {
-					return e
-				}
-				return { ...e, operand, whens, else: otherwise }
+				const whens = this.caseWhens(e.whens)
+				const otherwise = this.expr(e.else)
+				return whens === e.whens && otherwise === e.else ? e : { ...e, whens, else: otherwise }
+			}
+			case "simpleCase": {
+				const operand = this.expr(e.operand)
+				const whens = this.caseWhens(e.whens)
+				const otherwise = this.expr(e.else)
+				return operand === e.operand && whens === e.whens && otherwise === e.else
+					? e
+					: { ...e, operand, whens, else: otherwise }
+			}
+			case "exhaustiveCase": {
+				const operand = this.expr(e.operand)
+				const whens = this.caseWhens(e.whens)
+				return operand === e.operand && whens === e.whens ? e : { ...e, operand, whens }
 			}
 			case "call":
 				return this.call(e)
@@ -2225,6 +2241,14 @@ class Visit {
 		}
 	}
 
+	/** A CASE's whens, each when and its result. */
+	#whens(whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>): undefined {
+		for (const w of whens) {
+			this.expr(w.when)
+			this.expr(w.result)
+		}
+	}
+
 	/** An expression a node may hold, none where it is undefined. */
 	#maybe(e: Expr | undefined): undefined {
 		if (e !== undefined) {
@@ -2309,12 +2333,19 @@ class Visit {
 				return
 			}
 			case "case": {
-				this.#maybe(e.operand)
-				for (const w of e.whens) {
-					this.expr(w.when)
-					this.expr(w.result)
-				}
-				this.#maybe(e.else)
+				this.#whens(e.whens)
+				this.expr(e.else)
+				return
+			}
+			case "simpleCase": {
+				this.expr(e.operand)
+				this.#whens(e.whens)
+				this.expr(e.else)
+				return
+			}
+			case "exhaustiveCase": {
+				this.expr(e.operand)
+				this.#whens(e.whens)
 				return
 			}
 			case "call": {

@@ -103,7 +103,6 @@ const rangeWidthPredicate = (value: Expr, width: bigint, carrier: RangeCarrier):
 	const { finite, difference, type } = rangeWidths[carrier]
 	return {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{
 				when: finite(value),

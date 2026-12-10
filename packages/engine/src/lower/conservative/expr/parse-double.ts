@@ -55,7 +55,6 @@ const double = (value: number): Expr => lit.float(value, types.double)
 
 const caseWhen = (when: Expr, result: Expr, otherwise: Expr): Expr => ({
 	kind: "case",
-	operand: undefined,
 	whens: [{ when, result }],
 	else: otherwise
 })
@@ -123,7 +122,7 @@ export const parseDoubleForm = (x: Expr): Expr => {
 		types.numeric
 	)
 	const magnitude: Expr = {
-		kind: "case",
+		kind: "simpleCase",
 		operand: signless,
 		whens: [
 			{ when: text("INF"), result: double(Number.POSITIVE_INFINITY) },

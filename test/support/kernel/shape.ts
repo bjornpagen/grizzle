@@ -149,6 +149,8 @@ const roleOf = (e: Expr): Role => {
 		case "imageDiffers":
 		case "rowJson":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "call":
 		case "greatest":
 		case "least":
@@ -264,6 +266,8 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 		case "between":
 			return [e.not ? "not between" : "between"]
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 			return ["case"]
 		case "greatest":
 		case "least":

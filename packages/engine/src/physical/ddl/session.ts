@@ -479,7 +479,6 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 								[
 									target({
 										kind: "case",
-										operand: undefined,
 										whens: [
 											{
 												when: eq(

@@ -169,6 +169,8 @@ export const typeAsWritten = (
 		case "imageDiffers":
 		case "rowJson":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "greatest":
 		case "least":
 		case "coalesce":
@@ -713,7 +715,6 @@ const fractionField = (x: Expr): Expr => {
 /** The value of a finite double's sign: -1 below zero, else 1 (-0 is zero, whose exact value has no sign). */
 const signOf = (x: Expr): Expr => ({
 	kind: "case",
-	operand: undefined,
 	whens: [{ when: lt(x, lit.float(0, types.double)), result: integer(-1) }],
 	else: integer(1)
 })
@@ -736,7 +737,6 @@ export const exactNumericOfDouble = (x: Expr): Expr => {
 	const exponent = exponentField(x)
 	const implicit: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: eq(exponent, integer(0)), result: lit.int(0, types.bigint) }],
 		else: lit.int(2n ** 52n, types.bigint)
 	}
@@ -762,7 +762,6 @@ export const exactNumericOfDouble = (x: Expr): Expr => {
 	])
 	return {
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: special, result: cast(x, types.numeric) }],
 		else: cast(written, types.numeric)
 	}

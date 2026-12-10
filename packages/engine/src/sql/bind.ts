@@ -2518,7 +2518,6 @@ const gatedBinding = (
 			? item
 			: {
 					kind: "case",
-					operand: undefined,
 					whens: [{ when, result: item }],
 					else: { kind: "nullif", expr: item, absent: item }
 				}
@@ -2640,7 +2639,6 @@ const ranked = (values: NonEmptyReadonlyArray<Expr>, at: number): Expr => {
 					: [
 							{
 								kind: "case",
-								operand: undefined,
 								whens: [{ when: binary(k < j ? "<=" : "<", w, v), result: one }],
 								else: none
 							}
@@ -2651,7 +2649,6 @@ const ranked = (values: NonEmptyReadonlyArray<Expr>, at: number): Expr => {
 		kind: "least",
 		args: mapNonEmpty(values, (v, j) => ({
 			kind: "case",
-			operand: undefined,
 			whens: [{ when: and([present, eq(rankOf(j, v), lit.int(at, types.integer))]), result: v }],
 			else: { kind: "nullif", expr: v, absent: v }
 		}))
@@ -5575,6 +5572,8 @@ const foldedConstant = (e: Expr): Fold => {
 		case "attribute":
 		case "call":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "clock":
 		case "coalesce":
 		case "column":

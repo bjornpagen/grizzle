@@ -403,7 +403,6 @@ const floatLit = (value: number, carrier: "float4" | "float8"): Expr =>
 
 const caseOf = (whens: NonEmptyReadonlyArray<readonly [Expr, Expr]>, otherwise: Expr): Expr => ({
 	kind: "case",
-	operand: undefined,
 	whens: mapNonEmpty(whens, ([when, result]) => ({ when, result })),
 	else: otherwise
 })

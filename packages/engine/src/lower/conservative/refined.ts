@@ -275,10 +275,13 @@ export class Tracer {
 			case "coalesce":
 				return e.args.flatMap((a) => this.expr(a, scope, claim))
 			case "case":
+			case "simpleCase":
 				return [
 					...e.whens.flatMap((w) => this.expr(w.result, scope, claim)),
-					...(e.else === undefined ? [] : this.expr(e.else, scope, claim))
+					...this.expr(e.else, scope, claim)
 				]
+			case "exhaustiveCase":
+				return e.whens.flatMap((w) => this.expr(w.result, scope, claim))
 			case "subquery":
 				return this.select(e.query, 0, scope, claim)
 			case "access":

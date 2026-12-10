@@ -615,15 +615,27 @@ export type Expr =
 			readonly items: NonEmptyReadonlyArray<Expr>
 	  }
 	| {
-			/**
-			 * A CASE: simple over `operand`, or searched where it is undefined; `else` undefined where the whens are
-			 * exhaustive of every value but NULL, a cases' over a closed id (lower/conservative/expr/index.ts casesSql),
-			 * whose NULL subject is NULL.
-			 */
+			/** A searched CASE, `CASE WHEN <when> THEN <result> … ELSE <else> END`: the result of the first when that holds. */
 			readonly kind: "case"
-			readonly operand: Expr | undefined
 			readonly whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
-			readonly else: Expr | undefined
+			readonly else: Expr
+	  }
+	| {
+			/** A simple CASE, `CASE <operand> WHEN <when> THEN <result> … ELSE <else> END`: the result of the first when equal to it. */
+			readonly kind: "simpleCase"
+			readonly operand: Expr
+			readonly whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+			readonly else: Expr
+	  }
+	| {
+			/**
+			 * A simple CASE whose whens are exhaustive of every value of its operand but NULL, printed with no ELSE,
+			 * `CASE <operand> WHEN <when> THEN <result> … END`, so a NULL operand is NULL: a cases' over a closed id
+			 * (lower/conservative/expr/index.ts casesSql).
+			 */
+			readonly kind: "exhaustiveCase"
+			readonly operand: Expr
+			readonly whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
 	  }
 	| FunctionCall
 	| { readonly kind: "greatest" | "least"; readonly args: NonEmptyReadonlyArray<Expr> }

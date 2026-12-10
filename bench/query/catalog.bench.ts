@@ -159,12 +159,15 @@ const callsOf = (statement: Select): ReadonlyArray<FunctionCall> => {
 }
 
 /** Every CASE of a query, nested queries included. */
-const casesIn = (query: OperandSelect): ReadonlyArray<Extract<Expr, { readonly kind: "case" }>> => {
-	const cases: Array<Extract<Expr, { readonly kind: "case" }>> = []
+const casesIn = (
+	query: OperandSelect
+): ReadonlyArray<Extract<Expr, { readonly kind: "case" | "simpleCase" | "exhaustiveCase" }>> => {
+	const cases: Array<Extract<Expr, { readonly kind: "case" | "simpleCase" | "exhaustiveCase" }>> =
+		[]
 	visitSelect(query, {
 		...inertVisitor,
 		expr: (x) => {
-			if (x.kind === "case") {
+			if (x.kind === "case" || x.kind === "simpleCase" || x.kind === "exhaustiveCase") {
 				cases.push(x)
 			}
 		}

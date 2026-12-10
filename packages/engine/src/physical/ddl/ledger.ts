@@ -291,7 +291,6 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 				[
 					target({
 						kind: "case",
-						operand: undefined,
 						whens: [
 							{ when: not(col(head, "complete")), result: verdictText("migrating") },
 							{

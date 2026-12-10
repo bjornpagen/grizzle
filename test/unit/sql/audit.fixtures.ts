@@ -449,7 +449,10 @@ interface TextBreakView {
 
 /** Whether `e` is a CASE of one WHEN, seen through a cast. */
 const oneWhenCase = (e: Expr): boolean =>
-	e.kind === "cast" ? oneWhenCase(e.expr) : e.kind === "case" && e.whens.length === 1
+	e.kind === "cast"
+		? oneWhenCase(e.expr)
+		: (e.kind === "case" || e.kind === "simpleCase" || e.kind === "exhaustiveCase") &&
+			e.whens.length === 1
 
 /**
  * Whether a CREATE TABLE holds a stored generation of a CASE of one WHEN beside a partial generation: that CASE with

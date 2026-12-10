@@ -1010,20 +1010,27 @@ const expr = (e: Expr): Printed => {
 			return printedOf(`${inCatalog("record_image_ne")}(${printRows(e.pairs).join(", ")})`, "atom")
 		case "rowJson":
 			return printedOf(`${inCatalog("to_jsonb")}(${printRow(e.items)})`, "atom")
-		case "case": {
-			const parts = ["CASE"]
-			if (e.operand !== undefined) {
-				parts.push(exprText(e.operand))
-			}
-			for (const branch of e.whens) {
-				parts.push(`WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
-			}
-			if (e.else !== undefined) {
-				parts.push(`ELSE ${exprText(e.else)}`)
-			}
-			parts.push("END")
-			return printedOf(parts.join(" "), "atom")
-		}
+		case "case":
+			return printedOf(
+				["CASE", ...printWhens(e.whens), `ELSE ${exprText(e.else)}`, "END"].join(" "),
+				"atom"
+			)
+		case "simpleCase":
+			return printedOf(
+				[
+					"CASE",
+					exprText(e.operand),
+					...printWhens(e.whens),
+					`ELSE ${exprText(e.else)}`,
+					"END"
+				].join(" "),
+				"atom"
+			)
+		case "exhaustiveCase":
+			return printedOf(
+				["CASE", exprText(e.operand), ...printWhens(e.whens), "END"].join(" "),
+				"atom"
+			)
 		case "call":
 			return printCall(e)
 		case "greatest":
@@ -1068,6 +1075,12 @@ const regclassText = (relation: ObjectName): string =>
 
 /** An expression's text, its placeholders marked (`placeholder`), as every block of the printer holds it. */
 const exprText = (e: Expr): string => expr(e).text
+
+/** A CASE's whens, each `WHEN <when> THEN <result>`. */
+const printWhens = (
+	whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>
+): ReadonlyArray<string> =>
+	whens.map((branch) => `WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
 
 /** An expression's text, as PostgreSQL reads it. */
 export const printExpr = (e: Expr): string => spelledText(exprText(e))
@@ -3184,6 +3197,14 @@ const catalogCall = (call: CatalogCall): string =>
 const catalogExprs = (list: ReadonlyArray<CatalogExpr>): string =>
 	list.map((e) => catalogExpr(e).text).join(", ")
 
+/** A catalog CASE's whens, each `WHEN <when> THEN <result>`. */
+const catalogWhens = (
+	whens: ReadonlyArray<{ readonly when: CatalogExpr; readonly result: CatalogExpr }>
+): ReadonlyArray<string> =>
+	whens.map(
+		(branch) => `WHEN ${catalogExpr(branch.when).text} THEN ${catalogExpr(branch.result).text}`
+	)
+
 /** A catalog expression, parenthesized by the precedence levels grizzle's value SQL prints by. */
 export const catalogExpr = (e: CatalogExpr): Printed => {
 	switch (e.kind) {
@@ -3255,20 +3276,29 @@ export const catalogExpr = (e: CatalogExpr): Printed => {
 			)
 		case "arrayRead":
 			return printedOf(`ARRAY(${catalogSelectText(e.query)})`, "atom")
-		case "case": {
-			const parts = ["CASE"]
-			if (e.operand !== undefined) {
-				parts.push(catalogExpr(e.operand).text)
-			}
-			for (const branch of e.whens) {
-				parts.push(`WHEN ${catalogExpr(branch.when).text} THEN ${catalogExpr(branch.result).text}`)
-			}
-			if (e.else !== undefined) {
-				parts.push(`ELSE ${catalogExpr(e.else).text}`)
-			}
-			parts.push("END")
-			return printedOf(parts.join(" "), "atom")
-		}
+		case "case":
+			return printedOf(
+				["CASE", ...catalogWhens(e.whens), `ELSE ${catalogExpr(e.else).text}`, "END"].join(" "),
+				"atom"
+			)
+		case "simpleCase":
+			return printedOf(
+				[
+					"CASE",
+					catalogExpr(e.operand).text,
+					...catalogWhens(e.whens),
+					`ELSE ${catalogExpr(e.else).text}`,
+					"END"
+				].join(" "),
+				"atom"
+			)
+		case "caseOrNull":
+			return printedOf(["CASE", ...catalogWhens(e.whens), "END"].join(" "), "atom")
+		case "simpleCaseOrNull":
+			return printedOf(
+				["CASE", catalogExpr(e.operand).text, ...catalogWhens(e.whens), "END"].join(" "),
+				"atom"
+			)
 		case "coalesce":
 			return printedOf(`COALESCE(${catalogExprs(e.args)})`, "atom")
 		case "array":

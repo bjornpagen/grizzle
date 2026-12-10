@@ -51,7 +51,7 @@ const suffixHigh = (suffix: Expr): Expr => {
 		call("left", [q, lit.int(-1, types.integer)]),
 		call("chr", [
 			{
-				kind: "case",
+				kind: "simpleCase",
 				operand: last,
 				whens: [
 					{

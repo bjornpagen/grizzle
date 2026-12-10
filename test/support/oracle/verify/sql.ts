@@ -787,30 +787,25 @@ class StatementAuditor {
 				this.exprs(e.items, ctx, "items")
 				return
 			case "case":
-				if (e.operand !== undefined) {
-					const operand = e.operand
-					this.at("operand", () => {
-						this.expr(operand, ctx)
-					})
-				}
-				for (const [i, branch] of e.whens.entries()) {
-					this.at("whens", () => {
-						this.at(i, () => {
-							this.at("when", () => {
-								this.expr(branch.when, ctx)
-							})
-							this.at("result", () => {
-								this.expr(branch.result, ctx)
-							})
-						})
-					})
-				}
-				if (e.else !== undefined) {
-					const otherwise = e.else
-					this.at("else", () => {
-						this.expr(otherwise, ctx)
-					})
-				}
+				this.whens(e.whens, ctx)
+				this.at("else", () => {
+					this.expr(e.else, ctx)
+				})
+				return
+			case "simpleCase":
+				this.at("operand", () => {
+					this.expr(e.operand, ctx)
+				})
+				this.whens(e.whens, ctx)
+				this.at("else", () => {
+					this.expr(e.else, ctx)
+				})
+				return
+			case "exhaustiveCase":
+				this.at("operand", () => {
+					this.expr(e.operand, ctx)
+				})
+				this.whens(e.whens, ctx)
 				return
 			case "call":
 				this.call(e, ctx)
@@ -855,6 +850,25 @@ class StatementAuditor {
 			this.report("identifier", `a ${what} is empty`)
 		} else if (Str.includes("\u0000")(key) || !isWellFormed(key)) {
 			this.report("identifier", `a ${what} is not well-formed text`)
+		}
+	}
+
+	/** A CASE's whens, each when and its result at its place among them. */
+	whens(
+		whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
+		ctx: ExprContext
+	): void {
+		for (const [i, branch] of whens.entries()) {
+			this.at("whens", () => {
+				this.at(i, () => {
+					this.at("when", () => {
+						this.expr(branch.when, ctx)
+					})
+					this.at("result", () => {
+						this.expr(branch.result, ctx)
+					})
+				})
+			})
 		}
 	}
 
@@ -2783,6 +2797,11 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 	const ordered = (items: ReadonlyArray<OrderItem>): void => {
 		all(Arr.map(items, (item) => item.expr))
 	}
+	const whens = (branches: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>): void => {
+		for (const branch of branches) {
+			all([branch.when, branch.result])
+		}
+	}
 	switch (e.kind) {
 		case "column":
 		case "excluded":
@@ -2849,15 +2868,17 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 			all(e.items)
 			return
 		case "case":
-			if (e.operand !== undefined) {
-				forEachAggregateCall(e.operand, f)
-			}
-			for (const branch of e.whens) {
-				all([branch.when, branch.result])
-			}
-			if (e.else !== undefined) {
-				forEachAggregateCall(e.else, f)
-			}
+			whens(e.whens)
+			forEachAggregateCall(e.else, f)
+			return
+		case "simpleCase":
+			forEachAggregateCall(e.operand, f)
+			whens(e.whens)
+			forEachAggregateCall(e.else, f)
+			return
+		case "exhaustiveCase":
+			forEachAggregateCall(e.operand, f)
+			whens(e.whens)
 			return
 		case "call":
 			if (e.over === undefined) {

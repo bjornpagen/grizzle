@@ -105,7 +105,6 @@ const sumOf = ([first, ...rest]: NonEmptyReadonlyArray<Expr>): Expr =>
 	rest.reduce((sum, next) => binary("+", sum, next), first)
 const when = (condition: Expr, then: Expr, otherwise: Expr): Expr => ({
 	kind: "case",
-	operand: undefined,
 	whens: [{ when: condition, result: then }],
 	else: otherwise
 })
@@ -306,7 +305,6 @@ const dotSegmentWalk = (names: NameSupply, input: Expr): Table => {
 	const l = led.read
 	const push: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: not(l("dot")), result: integer(1) },
 			{ when: l("lead"), result: integer(0) },
@@ -323,7 +321,6 @@ const dotSegmentWalk = (names: NameSupply, input: Expr): Table => {
 				"unit",
 				{
 					kind: "case",
-					operand: undefined,
 					whens: [
 						{ when: l("lead"), result: l("t") },
 						{ when: l("dot"), result: text("/") }
@@ -802,7 +799,6 @@ const decodedPathDefinition = (): LibraryBody => {
 	const shifted = (x: Expr, by: number): Expr => binary("*", x, integer(by))
 	const point: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: within(a("b"), 0, 0x7f), result: a("b") },
 			{
@@ -862,7 +858,6 @@ const decodedPathDefinition = (): LibraryBody => {
 	])
 	const stands: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: eq(x("n"), integer(1)), result: lit.bool(true) },
 			{ when: or([eq(b, integer(0)), eq(b, integer(0x2f))]), result: lit.bool(false) },
@@ -887,7 +882,6 @@ const decodedPathDefinition = (): LibraryBody => {
 	const scalar = and([within(x("cp"), 1, 0x10ffff), not(within(x("cp"), 0xd800, 0xdfff))])
 	const piece: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: eq(x("n"), integer(1)), result: x("p") },
 			{ when: scalar, result: concat(call("chr", [x("cp")]), from(x("p"), integer(3))) }
@@ -1357,7 +1351,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 	const next = moveNames.read("next")
 	/** A move's effect on one register: its value under each op that sets it, the register as it was under any other. */
 	const register = (kept: Expr, set: NonEmptyReadonlyArray<readonly [XsdOp, Expr]>): Expr => ({
-		kind: "case",
+		kind: "simpleCase",
 		operand: moved,
 		whens: mapNonEmpty(set, ([o, value]) => ({ when: op(o), result: value })),
 		else: kept
@@ -1365,7 +1359,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 	/** The state a move leads to, or refused where its check fails. */
 	const unless = (holds: Expr): Expr => when(holds, next, state("refused"))
 	const escaped: Expr = {
-		kind: "case",
+		kind: "simpleCase",
 		operand: c,
 		whens: [
 			{ when: integer(cp("n")), result: integer(0x0a) },
@@ -1613,7 +1607,6 @@ const wallDefinition = (): LibraryBody => {
 	const day = bigint(millisPerDay)
 	const shift: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{ when: lt(instant, bigint(wallCycle.below)), result: bigint(wallCycle.millis) },
 			{ when: gt(instant, bigint(wallCycle.above)), result: bigint(-wallCycle.millis) }

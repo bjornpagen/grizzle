@@ -741,7 +741,6 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 			kind: "isTrue",
 			expr: {
 				kind: "case",
-				operand: undefined,
 				whens: [{ when: eq(at("r1", "label"), text("a")), result: lit.bool(true) }],
 				else: lit.bool(false)
 			}

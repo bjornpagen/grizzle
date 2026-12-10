@@ -174,6 +174,8 @@ const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
 	"inList",
 	"equalsAny",
 	"case",
+	"simpleCase",
+	"exhaustiveCase",
 	"greatest",
 	"least",
 	"coalesce",
@@ -474,6 +476,8 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "array":
 		case "attribute":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "clock":
 		case "coalesce":
 		case "collate":
@@ -651,7 +655,10 @@ export const unhashedValue = (
 					? of(e.left)
 					: e.op === "/" && of(e.left) && !of(e.right)
 		case "case":
-			return e.whens.some((w) => of(w.result)) || (e.else !== undefined && of(e.else))
+		case "simpleCase":
+			return e.whens.some((w) => of(w.result)) || of(e.else)
+		case "exhaustiveCase":
+			return e.whens.some((w) => of(w.result))
 		case "coalesce":
 		case "greatest":
 		case "least":

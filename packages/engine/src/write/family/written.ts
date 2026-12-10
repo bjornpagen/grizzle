@@ -461,7 +461,6 @@ export const seamParts = (
 				w,
 				{
 					kind: "case",
-					operand: undefined,
 					whens: [{ when: gt(col(g, s.groups.count), after), result: after }],
 					else: at(m)
 				},

@@ -594,13 +594,13 @@ export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource
 						)
 						return
 					}
-					if (at.kind !== "case" || at.operand !== undefined) {
+					if (at.kind !== "case") {
 						return assert.fail(`a conditional's searched CASE, not ${at.kind}`)
 					}
 					const [arm, ...more] = at.whens
 					assert.equal(more.length, 0, "one condition")
 					expected(desc.onTrue, defined(arm, "the condition's arm").result)
-					expected(desc.onFalse, at.else ?? assert.fail("a conditional's CASE states its ELSE"))
+					expected(desc.onFalse, at.else)
 				}
 				expected(spelling.desc, sql.right)
 			}),

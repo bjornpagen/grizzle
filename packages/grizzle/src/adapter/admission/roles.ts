@@ -393,28 +393,24 @@ const relationOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr => {
  * schema and a function of it resolve by their quoted qualified names, which needs no USAGE on a role's schema.
  */
 const resolvedOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr =>
-	C.caseOf(
-		e.col("family"),
-		[
-			{
-				when: C.text("schema"),
-				result: C.cast(C.catalogCall("to_regnamespace", [e.col("object")]), "oid")
-			},
-			{ when: C.text("table"), result: relationOid(names, e) },
-			{ when: C.text("column"), result: relationOid(names, e) },
-			{ when: C.text("sequence"), result: relationOid(names, e) },
-			{
-				when: C.text("type"),
-				result: C.cast(C.catalogCall("to_regtype", [e.col("object")]), "oid")
-			},
-			{
-				when: C.text("function"),
-				result: C.cast(C.catalogCall("to_regprocedure", [e.col("object")]), "oid")
-			},
-			{ when: C.text("database"), result: C.currentDatabaseOid(names) }
-		],
-		undefined
-	)
+	C.caseOfOrNull(e.col("family"), [
+		{
+			when: C.text("schema"),
+			result: C.cast(C.catalogCall("to_regnamespace", [e.col("object")]), "oid")
+		},
+		{ when: C.text("table"), result: relationOid(names, e) },
+		{ when: C.text("column"), result: relationOid(names, e) },
+		{ when: C.text("sequence"), result: relationOid(names, e) },
+		{
+			when: C.text("type"),
+			result: C.cast(C.catalogCall("to_regtype", [e.col("object")]), "oid")
+		},
+		{
+			when: C.text("function"),
+			result: C.cast(C.catalogCall("to_regprocedure", [e.col("object")]), "oid")
+		},
+		{ when: C.text("database"), result: C.currentDatabaseOid(names) }
+	])
 
 /** The current database's name, quoted as an identifier where it needs it, as a privilege difference names it. */
 const databaseName: C.CatalogExpr = C.catalogCall("quote_ident", [
@@ -483,18 +479,14 @@ const heldWhere = (names: C.Levels, h: C.CatalogSource, part: "schema" | "name")
 	const schema = (): C.CatalogExpr => namespaceName(h.col("oid"))
 	const relation = (): C.CatalogExpr => of("pg_class", "relnamespace", "relname")
 	return C.coalesce([
-		C.caseOf(
-			h.col("family"),
-			[
-				{ when: C.text("schema"), result: schema() },
-				{ when: C.text("table"), result: relation() },
-				{ when: C.text("column"), result: relation() },
-				{ when: C.text("sequence"), result: relation() },
-				{ when: C.text("type"), result: of("pg_type", "typnamespace", "typname") },
-				{ when: C.text("function"), result: of("pg_proc", "pronamespace", "proname") }
-			],
-			undefined
-		),
+		C.caseOfOrNull(h.col("family"), [
+			{ when: C.text("schema"), result: schema() },
+			{ when: C.text("table"), result: relation() },
+			{ when: C.text("column"), result: relation() },
+			{ when: C.text("sequence"), result: relation() },
+			{ when: C.text("type"), result: of("pg_type", "typnamespace", "typname") },
+			{ when: C.text("function"), result: of("pg_proc", "pronamespace", "proname") }
+		]),
 		C.text("")
 	])
 }

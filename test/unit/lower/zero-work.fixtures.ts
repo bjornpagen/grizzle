@@ -62,8 +62,7 @@ const workOf = (e: Expr): Work | undefined => {
 		const [summed] = e.args
 		if (
 			e.fn.name === "sum" &&
-			summed?.kind === "case" &&
-			summed.else !== undefined &&
+			(summed?.kind === "case" || summed?.kind === "simpleCase") &&
 			floatZero(summed.else)
 		) {
 			return "zero sum"

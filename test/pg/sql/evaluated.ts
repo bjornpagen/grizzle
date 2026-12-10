@@ -237,8 +237,7 @@ class Expressions {
 					expr: {
 						kind: "case",
 						whens: [{ when: p.expr, result: a.expr }],
-						else: b.expr,
-						operand: undefined
+						else: b.expr
 					},
 					value: p.value ? a.value : b.value
 				}

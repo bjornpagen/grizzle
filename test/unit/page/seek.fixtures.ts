@@ -203,6 +203,8 @@ export const evaluate = (
 		case "between":
 		case "call":
 		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
 		case "cast":
 		case "clock":
 		case "coalesce":

@@ -234,8 +234,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 			return {
 				kind: "case",
 				whens: [{ when: lower(when), result: lower(result) }],
-				else: lower(otherwise),
-				operand: undefined
+				else: lower(otherwise)
 			}
 		}
 		case "cases":
@@ -403,7 +402,7 @@ const simpleCase = (
 	})
 	return plain
 		? {
-				kind: "case",
+				kind: "simpleCase",
 				operand: lower(chain.subject),
 				whens: [when(first), ...rest.map(when)],
 				else: lower(chain.otherwise)
@@ -431,7 +430,7 @@ const casesSql = (
 		branch: defined(branches[at], "a cases' branch for each of its handles")
 	}))
 	return {
-		kind: "case",
+		kind: "exhaustiveCase",
 		operand: lower(subject),
 		whens: mapNonEmpty(
 			sortNonEmpty(arms, (a, b) => a.code - b.code),
@@ -439,8 +438,7 @@ const casesSql = (
 				when: lowerLiteral(names, { kind: "handle", handle: arm.handle }, subject.type),
 				result: lower(arm.branch)
 			})
-		),
-		else: undefined
+		)
 	}
 }
 
@@ -499,8 +497,7 @@ const patternAre = (pattern: ScalarExpr, lowering: PatternLowering): Expr => {
 			return {
 				kind: "case",
 				whens: [{ when: lowering.lower(when), result: patternAre(result, lowering) }],
-				else: patternAre(otherwise, lowering),
-				operand: undefined
+				else: patternAre(otherwise, lowering)
 			}
 		}
 		case "column":
@@ -575,7 +572,7 @@ const declaredCall = (
 	return cast(
 		{
 			kind: "coalesce",
-			args: [value, { kind: "case", operand: undefined, whens, else: value }]
+			args: [value, { kind: "case", whens, else: value }]
 		},
 		fieldColumnType(site.names, expr.type).type
 	)

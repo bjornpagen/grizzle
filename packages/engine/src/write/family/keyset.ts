@@ -678,7 +678,6 @@ export const firstOfTags = (value: Expr, tag: Expr, tags: NonEmptyReadonlyArray<
 		orderBy: [
 			asc({
 				kind: "case",
-				operand: undefined,
 				whens: mapNonEmpty(tags, (t, j) => ({
 					when: eq(tag, lit.int(t, types.integer)),
 					result: lit.int(j, types.integer)

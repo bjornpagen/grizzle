@@ -107,7 +107,6 @@ const zerosSum = (
 	...call("sum", [
 		{
 			kind: "case",
-			operand: undefined,
 			whens: [{ when: eq(arg, zeroOf(float, false)), result: zero }],
 			else: other
 		}
@@ -154,7 +153,6 @@ const signedExtremeOf = (
 			: negated(zerosSum(float, arg, negated(arg), zeroOf(float, true), window))
 	return {
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: eq(native, zeroOf(float, false)), result: zero }],
 		else: native
 	}
@@ -231,7 +229,6 @@ export const countOf = (
 			? weight
 			: {
 					kind: "case",
-					operand: undefined,
 					whens: [{ when: filter, result: weight }],
 					else: lit.int(0, types.numeric)
 				}

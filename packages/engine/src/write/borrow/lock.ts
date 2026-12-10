@@ -92,7 +92,12 @@ const variantImage = (
 	if (first === undefined) {
 		return defect("a variant holds at least one arm")
 	}
-	return { kind: "case", operand: tag, whens: [first, ...rest], else: lit.text("", types.text) }
+	return {
+		kind: "simpleCase",
+		operand: tag,
+		whens: [first, ...rest],
+		else: lit.text("", types.text)
+	}
 }
 
 /** A value's image under its type's equality, by its base's carrier (see the module's header). */

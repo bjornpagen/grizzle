@@ -1,4 +1,4 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isOperandBinding } from "#compiler/lower/conservative/expr/total.ts"
 import {
 	type Among,
@@ -42,6 +42,14 @@ const overRows: ReadonlySet<OverRows> = new Set(["aggregate", "window"])
  * aggregate's direct arguments (`group`), where no row of the FROM is but the group's key is.
  */
 type Place = "row" | "key" | "some" | "group"
+
+/** Where a CASE evaluates its later whens and its results, by where it is evaluated: some of the rows it is evaluated for. */
+const branchPlaces: Readonly<Record<Place, Place>> = {
+	row: "some",
+	key: "some",
+	some: "some",
+	group: "group"
+}
 
 const bindingOrigin: NameOrigin = { kind: "internal", purpose: "an operand binding read laterally" }
 
@@ -123,6 +131,22 @@ class CoreBinder {
 	#keyRead(query: OperandSelect): Expr | undefined {
 		const original = this.#originals.get(query) ?? query
 		return this.#keys.has(original) ? this.#bound.get(original) : undefined
+	}
+
+	/**
+	 * A CASE's whens: the first when at the CASE's own place, as every row evaluates it, and every later when and every
+	 * result at its branch's (branchPlaces); the same array where none moved.
+	 */
+	#whens(
+		whens: NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }>,
+		place: Place
+	): NonEmptyReadonlyArray<{ readonly when: Expr; readonly result: Expr }> {
+		const moved = mapNonEmpty(whens, (w, i) => {
+			const when = this.expr(w.when, i === 0 ? place : branchPlaces[place])
+			const result = this.expr(w.result, branchPlaces[place])
+			return when === w.when && result === w.result ? w : { when, result }
+		})
+		return moved.every((w, i) => w === whens[i]) ? whens : moved
 	}
 
 	readonly expr = (e: Expr, place: Place): Expr => {
@@ -213,20 +237,22 @@ class CoreBinder {
 				return record === e.record ? e : { ...e, record }
 			}
 			case "case": {
-				const branch = (x: Expr): Expr =>
-					this.expr(x, place === "row" || place === "key" ? "some" : place)
-				const operand = e.operand === undefined ? undefined : at(e.operand)
-				const whens = mapNonEmpty(e.whens, (w, i) => {
-					const when = i === 0 ? at(w.when) : branch(w.when)
-					const result = branch(w.result)
-					return when === w.when && result === w.result ? w : { when, result }
-				})
-				const otherwise = e.else === undefined ? undefined : branch(e.else)
-				return operand === e.operand &&
-					whens.every((w, i) => w === e.whens[i]) &&
-					otherwise === e.else
+				const whens = this.#whens(e.whens, place)
+				const otherwise = this.expr(e.else, branchPlaces[place])
+				return whens === e.whens && otherwise === e.else ? e : { ...e, whens, else: otherwise }
+			}
+			case "simpleCase": {
+				const operand = at(e.operand)
+				const whens = this.#whens(e.whens, place)
+				const otherwise = this.expr(e.else, branchPlaces[place])
+				return operand === e.operand && whens === e.whens && otherwise === e.else
 					? e
 					: { ...e, operand, whens, else: otherwise }
+			}
+			case "exhaustiveCase": {
+				const operand = at(e.operand)
+				const whens = this.#whens(e.whens, place)
+				return operand === e.operand && whens === e.whens ? e : { ...e, operand, whens }
 			}
 			case "call": {
 				const inner = this.#arguments(e, place)

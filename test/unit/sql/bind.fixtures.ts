@@ -3,7 +3,7 @@
  * them, each read of T stated where the binding meets it, and the read the specification says each binds.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, boolean, element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
 import { exactParts } from "#compiler/core/decimal.ts"
@@ -1774,11 +1774,11 @@ export const evaluated = (
 						: Math.max(acc, v)
 		)
 	}
-	if (e.kind === "case" && e.operand === undefined) {
+	if (e.kind === "case") {
 		return Option.match(
 			Arr.findFirst(e.whens, (w) => value(w.when) === true),
 			{
-				onNone: () => value(e.else ?? assert.fail("a searched CASE states its ELSE")),
+				onNone: () => value(e.else),
 				onSome: (w) => value(w.result)
 			}
 		)
@@ -1946,11 +1946,11 @@ export const armHeld = (
 	if (e.kind === "cast") {
 		return value(e.expr)
 	}
-	if (e.kind === "case" && e.operand === undefined) {
+	if (e.kind === "case") {
 		return Option.match(
 			Arr.findFirst(e.whens, (w) => value(w.when) === true),
 			{
-				onNone: () => value(e.else ?? assert.fail("a searched CASE states its ELSE")),
+				onNone: () => value(e.else),
 				onSome: (w) => value(w.result)
 			}
 		)

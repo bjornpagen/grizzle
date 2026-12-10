@@ -206,7 +206,6 @@ const floatBitsForm = (from: "float4" | "float8", args: ReadonlyArray<Expr>): Ex
 	const encoded = call("encode", [call("float8send", [double]), lit.text("hex", types.text)])
 	return {
 		kind: "case",
-		operand: undefined,
 		whens: [
 			{
 				when: binary("=", double, lit.float(Number.NaN, types.double)),

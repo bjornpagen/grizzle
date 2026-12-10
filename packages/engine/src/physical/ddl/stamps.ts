@@ -343,7 +343,6 @@ const stampFunction = (
 	/** The head as it stands where the call's own transaction stamped it, one stamp per key a call, else stepped. */
 	const advanced: Expr = {
 		kind: "case",
-		operand: undefined,
 		whens: [{ when: binary("=", col(held, headStamper), thisTransaction), result: col(held, at) }],
 		else: stepped
 	}

@@ -614,35 +614,46 @@ class ScopeWalk {
 				this.#exprs(e.items, reach, "items")
 				return
 			case "case":
-				if (e.operand !== undefined) {
-					const operand = e.operand
-					this.#at("operand", () => {
-						this.#expr(operand, reach)
-					})
-				}
-				this.#at("whens", () => {
-					for (const [i, branch] of e.whens.entries()) {
-						this.#at(i, () => {
-							this.#at("when", () => {
-								this.#expr(branch.when, reach)
-							})
-							this.#at("result", () => {
-								this.#expr(branch.result, reach)
-							})
-						})
-					}
+				this.#whens(e.whens, reach)
+				this.#at("else", () => {
+					this.#expr(e.else, reach)
 				})
-				if (e.else !== undefined) {
-					const otherwise = e.else
-					this.#at("else", () => {
-						this.#expr(otherwise, reach)
-					})
-				}
+				return
+			case "simpleCase":
+				this.#at("operand", () => {
+					this.#expr(e.operand, reach)
+				})
+				this.#whens(e.whens, reach)
+				this.#at("else", () => {
+					this.#expr(e.else, reach)
+				})
+				return
+			case "exhaustiveCase":
+				this.#at("operand", () => {
+					this.#expr(e.operand, reach)
+				})
+				this.#whens(e.whens, reach)
 				return
 			case "call":
 				this.#call(e, reach)
 				return
 		}
+	}
+
+	/** A CASE's whens, each when and its result, at its place among them. */
+	#whens(whens: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>, reach: Reach): void {
+		this.#at("whens", () => {
+			for (const [i, branch] of whens.entries()) {
+				this.#at(i, () => {
+					this.#at("when", () => {
+						this.#expr(branch.when, reach)
+					})
+					this.#at("result", () => {
+						this.#expr(branch.result, reach)
+					})
+				})
+			}
+		})
 	}
 
 	#call(call: FunctionCall, reach: Reach): void {
