@@ -91,8 +91,8 @@ export const documentRead = property.explore(deliveries, {
 		},
 		{
 			file: "packages/cli-generator/src/load/read.ts",
-			original: "onSome: (chunk): Page => [[chunk], Option.some(handle)]",
-			replacement: "onSome: (chunk): Page => [[chunk], Option.none()]",
+			original: "\t\t\t\t\t\t[chunk],\n\t\t\t\t\t\tOption.some(handle)",
+			replacement: "\t\t\t\t\t\t[chunk],\n\t\t\t\t\t\tOption.none()",
 			why: "A file is read in one read of the size its handle reported, so a file that grew past it loads cut short; the property fails."
 		}
 	]

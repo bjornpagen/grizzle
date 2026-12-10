@@ -511,16 +511,20 @@ export const actualOf = (place: Place, tree: Tree) =>
 		const entryUri = yield* urlOf(path, entryFile)
 		const entry =
 			tree.hazard.kind === "pairs beside the root" && tree.hazard.entry
-				? { document: fixedDocumentUri(entryUri), file: Option.some(entryFile) }
+				? {
+						document: fixedDocumentUri(entryUri),
+						source: { kind: "file" as const, path: entryFile }
+					}
 				: {
 						document: fixedDocumentUri("https://entry.example.net/openapi.json"),
-						file: Option.none()
+						source: { kind: "stdin" as const }
 					}
 		const exit = yield* Effect.exit(
 			tree.hazard.kind === "a ../ path"
 				? Effect.as(resolveUnderRoot(place.root, "../outside/secret.json"), [])
-				: Effect.map(makeDocumentSet(pairs, { entry, refRoot: Option.some(place.root) }), (made) =>
-						Arr.map(Arr.fromIterable(made.documents.keys()), String)
+				: Effect.map(
+						makeDocumentSet(pairs, { entry, refRoot: { directory: place.root, kind: "rooted" } }),
+						(made) => Arr.map(Arr.fromIterable(made.documents.keys()), String)
 					)
 		).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
 		return Exit.match(exit, {
@@ -612,8 +616,8 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 			}
 		})()
 		const exit = yield* makeDocumentSet([{ path: memberPath, uri }], {
-			entry: { document: fixedDocumentUri(entryUri), file: Option.some(entryPath) },
-			refRoot: Option.none()
+			entry: { document: fixedDocumentUri(entryUri), source: { kind: "file", path: entryPath } },
+			refRoot: { kind: "unrooted" }
 		}).pipe(
 			Effect.map((set) => Arr.fromIterable(set.documents.keys())),
 			Effect.exit

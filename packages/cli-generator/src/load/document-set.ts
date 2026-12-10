@@ -120,20 +120,38 @@ const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, Load
 
 const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal, path)
 
+/** Where the entry is read from: a file, by its path, or standard input, which is no file. */
+export type EntrySource =
+	| { readonly kind: "file"; readonly path: string }
+	| { readonly kind: "stdin" }
+
 /**
- * The entry the set is made beside: its retrieval URI, and the file it is read from, none when it is read from
- * standard input.
+ * The entry the set is made beside: its retrieval URI, and where it is read from.
  */
 interface SetEntry {
 	readonly document: DocumentUri
-	readonly file: Option.Option<string>
+	readonly source: EntrySource
 }
 
-/** The members loaded so far, and the entry by its retrieval URI and the real path of its file. */
+/**
+ * Where the entry stands on disk, which a member's own file is compared with: the real path of its file, or nowhere,
+ * read from standard input or from a path that resolves to no real one.
+ */
+type EntryPlace = { readonly kind: "real"; readonly path: string } | { readonly kind: "nowhere" }
+
+/** The members loaded so far, and the entry by its retrieval URI and where it stands on disk. */
 interface Loading {
 	readonly documents: Map<DocumentUri, SetMember>
-	readonly entry: Readonly<{ document: DocumentUri; real: Option.Option<string> }>
+	readonly entry: Readonly<{ document: DocumentUri; place: EntryPlace }>
 }
+
+/**
+ * The directory whose JSON and YAML files are preloaded into the set (`--ref-root`, design 3.3, P10), or none, the set
+ * holding only the documents given.
+ */
+export type RefRoot =
+	| { readonly directory: string; readonly kind: "rooted" }
+	| { readonly kind: "unrooted" }
 
 /**
  * Whether `uri` names the resource `known` names, in the resolver's normal form, so that two
@@ -157,8 +175,8 @@ const standing = Effect.fnUntraced(function* standing(
 
 	if (sameResource(uri, entry.document)) {
 		const real = yield* Effect.option(fs.realPath(path))
-		const own =
-			uri === entry.document && Option.isSome(entry.real) && Option.contains(real, entry.real.value)
+		const { place } = entry
+		const own = uri === entry.document && place.kind === "real" && Option.contains(real, place.path)
 
 		return own ? "entry" : "duplicate"
 	}
@@ -236,8 +254,8 @@ const loadPair = Effect.fnUntraced(function* loadPair(
 interface DocumentSetOptions {
 	/** The entry the set is made beside (SetEntry); the set never holds it. */
 	readonly entry: SetEntry
-	/** A directory whose JSON and YAML files are preloaded (`--ref-root`, design 3.3, P10), or none. */
-	readonly refRoot: Option.Option<string>
+	/** The directory whose files are preloaded, or none (RefRoot). */
+	readonly refRoot: RefRoot
 }
 
 const refRootExtensions: ReadonlySet<string> = new Set([".json", ".yaml", ".yml"])
@@ -385,21 +403,17 @@ const preloadRoot = Effect.fnUntraced(function* preloadRoot(
 				Effect.flatMap((consider) =>
 					consider
 						? resolveUnderRoot(realRoot, path.relative(realRoot, entry)).pipe(
-								Effect.asSome,
-								Effect.catchIf(
-									(refusal) => !specNamed && refusal.diagnostic.code === "REF-16/outside-root",
-									() => Effect.succeedNone
-								),
-								Effect.flatMap((resolved: Option.Option<string>) =>
-									Option.match(resolved, {
-										onNone: () => Effect.void,
-										onSome: (real) =>
-											fs.stat(real).pipe(
-												Effect.catchTag("PlatformError", () => unreadable(real)),
-												Effect.flatMap((info) => settle(real, info, specNamed))
-											)
-									})
-								)
+								Effect.matchEffect({
+									onFailure: (refusal) =>
+										!specNamed && refusal.diagnostic.code === "REF-16/outside-root"
+											? Effect.void
+											: Effect.fail(refusal),
+									onSuccess: (real) =>
+										fs.stat(real).pipe(
+											Effect.catchTag("PlatformError", () => unreadable(real)),
+											Effect.flatMap((info) => settle(real, info, specNamed))
+										)
+								})
 							)
 						: Effect.void
 				)
@@ -429,23 +443,26 @@ export const makeDocumentSet = Effect.fnUntraced(function* makeDocumentSet(
 	options: DocumentSetOptions
 ): Effect.fn.Return<DocumentSet, LoadRefusal, FileSystem.FileSystem | Path.Path | Digest.Digest> {
 	const fs = yield* FileSystem.FileSystem
-	const real = yield* Option.match(options.entry.file, {
-		onNone: () => Effect.succeedNone,
-		onSome: (file) => Effect.option(fs.realPath(file))
-	})
+	const nowhere: EntryPlace = { kind: "nowhere" }
+	const place =
+		options.entry.source.kind === "stdin"
+			? nowhere
+			: yield* fs.realPath(options.entry.source.path).pipe(
+					Effect.map((path): EntryPlace => ({ kind: "real", path })),
+					Effect.orElseSucceed(() => nowhere)
+				)
 	const loading: Loading = {
 		documents: new Map(),
-		entry: { document: options.entry.document, real }
+		entry: { document: options.entry.document, place }
 	}
 
 	for (const pair of pairs) {
 		yield* loadPair(loading, pair, readOperatorPair)
 	}
 
-	yield* Option.match(options.refRoot, {
-		onNone: () => Effect.void,
-		onSome: (root) => preloadRoot(loading, root)
-	})
+	if (options.refRoot.kind === "rooted") {
+		yield* preloadRoot(loading, options.refRoot.directory)
+	}
 
 	return { documents: loading.documents }
 })

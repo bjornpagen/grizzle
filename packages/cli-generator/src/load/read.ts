@@ -38,18 +38,17 @@ export interface Position {
 }
 
 /**
- * Where a refusal points: the pointer of the value refused, and its place in the input when the
- * parser knows one.
+ * Where a refusal points: the pointer of the value refused, placed at its position in the input where the parser knows
+ * one, unplaced where it does not.
  */
-interface RefusalSite {
-	readonly pointer: string
-	readonly position: Option.Option<Position>
-}
+type RefusalSite =
+	| { readonly kind: "placed"; readonly pointer: string; readonly position: Position }
+	| { readonly kind: "unplaced"; readonly pointer: string }
 
 /**
  * The site of a refusal of the input as a whole.
  */
-export const wholeInput: RefusalSite = { pointer: "", position: Option.none() }
+export const wholeInput: RefusalSite = { kind: "unplaced", pointer: "" }
 
 const diagnosticFields = (
 	document: DocumentUri,
@@ -77,18 +76,21 @@ export const refuse = (
 ): Effect.Effect<never, LoadRefusal> => {
 	const fields = diagnosticFields(document, code, site.pointer)
 
-	return Option.match(site.position, {
-		onNone: () =>
-			makeDiagnostic(fields).pipe(
+	switch (site.kind) {
+		case "unplaced":
+			return makeDiagnostic(fields).pipe(
 				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic })))
-			),
-		onSome: (position) =>
-			makeDiagnostic({ ...fields, column: position.column, line: position.line }).pipe(
+			)
+		case "placed": {
+			const { position } = site
+
+			return makeDiagnostic({ ...fields, column: position.column, line: position.line }).pipe(
 				Effect.flatMap((diagnostic) =>
 					Effect.fail(new LoadRefusal({ diagnostic, offset: position.offset }))
 				)
 			)
-	})
+		}
+	}
 }
 
 /**
@@ -113,11 +115,6 @@ export type VerifyOpened = (
 ) => Effect.Effect<void, LoadRefusal, FileSystem.FileSystem>
 
 /**
- * One read of a handle: the chunks it yields, and the handle again while bytes remain.
- */
-type Page = readonly [chunks: readonly Uint8Array[], next: Option.Option<FileSystem.File>]
-
-/**
  * The handle's bytes until end of file, each read as large as the file the opened handle's `stat` reports, so a file
  * that holds what it reports is read in one read, and one that grew since is read on to its end. A file that reports
  * no bytes reads nothing: a read of none answers end of file at once.
@@ -130,8 +127,14 @@ const handleStream = (
 		handle.readAlloc(size).pipe(
 			Effect.map(
 				Option.match({
-					onNone: (): Page => [[], Option.none()],
-					onSome: (chunk): Page => [[chunk], Option.some(handle)]
+					onNone: (): readonly [readonly Uint8Array[], Option.Option<FileSystem.File>] => [
+						[],
+						Option.none()
+					],
+					onSome: (chunk): readonly [readonly Uint8Array[], Option.Option<FileSystem.File>] => [
+						[chunk],
+						Option.some(handle)
+					]
 				})
 			)
 		)

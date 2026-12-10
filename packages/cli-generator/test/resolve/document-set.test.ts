@@ -79,8 +79,8 @@ export const documentChains = property.explore(aimedChains, {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: 'onSome: (target) => relatedFailure("REF-18/unresolvable", site, target)',
-			replacement: 'onSome: () => failure("REF-18/unresolvable", site)',
+			original: ': relatedFailure("REF-18/unresolvable", site, outcome.target)',
+			replacement: ': failure("REF-18/unresolvable", site)',
 			why: "A missing target no longer names the member and pointer it is missing from; the property fails."
 		},
 		{

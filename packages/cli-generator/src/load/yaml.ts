@@ -348,12 +348,13 @@ export const parseStrictYaml = (
 
 				const { code, index, pointer } = outcome.failure
 
-				return refuse(document, code, {
-					pointer,
-					position: Option.map(Option.fromUndefinedOr(index), (at) =>
-						locate(text, lineCounter, at, byteBase)
-					)
-				})
+				return refuse(
+					document,
+					code,
+					index === undefined
+						? { kind: "unplaced", pointer }
+						: { kind: "placed", pointer, position: locate(text, lineCounter, index, byteBase) }
+				)
 			}
 		})
 	)

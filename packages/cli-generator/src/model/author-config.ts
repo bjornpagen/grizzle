@@ -32,7 +32,7 @@ import {
 	string,
 	struct
 } from "#runtime/read.ts"
-import type { Reader, ReadIssue, ReadIssues, Refusal } from "#runtime/read.ts"
+import type { Members, Reader, ReadIssue, ReadIssues, Refusal } from "#runtime/read.ts"
 
 const binNamePattern = regex("^[a-z][a-z0-9-]*$", "u")
 
@@ -303,13 +303,21 @@ const refusedFor = (rule: Rule): Result.Result<never, ReadIssues> =>
 	Result.fail([{ path: [], refusal: { _tag: "Keyword", reason: because(rule) } }])
 
 /**
- * A member that is present only when it was read: `{ [key]: value }`, or no member.
+ * The member `key` of `object`, read by `reader`, as the author config's shape holds it: `{ [key]: value }` where the
+ * object states it, no member where it leaves the key out.
  */
-const present = <K extends string, A>(
+const stated = <K extends string, A>(
+	object: Members,
 	key: K,
-	value: Option.Option<A>
-): { readonly [Key in K]?: A } =>
-	Option.match(value, { onNone: () => ({}), onSome: (read) => Record.singleton(key, read) })
+	reader: Reader<A>
+): Result.Result<{ readonly [Key in K]?: A }, ReadIssues> =>
+	Result.map(
+		optionalMember(object, key, reader),
+		Option.match({
+			onNone: (): { readonly [Key in K]?: A } => ({}),
+			onSome: (read) => Record.singleton(key, read)
+		})
+	)
 
 const nonEmptyText = check(string, Str.isNonEmpty, because("invalid-value"))
 
@@ -361,7 +369,14 @@ const configAlias: Reader<ConfigAlias> = (value) =>
 							onNone: () => refusedFor("invalid-value"),
 							onSome: (named) => Result.succeed({ method: named })
 						}),
-					onSome: (grouped) => Result.succeed({ group: grouped, ...present("method", method) })
+					onSome: (grouped) =>
+						Result.succeed({
+							group: grouped,
+							...Option.match(method, {
+								onNone: () => ({}),
+								onSome: (named) => ({ method: named })
+							})
+						})
 				})
 		)
 	)
@@ -378,8 +393,8 @@ const fieldOverride: Reader<FieldOverride> = (value) =>
 const parameterOverride: Reader<ParameterOverride> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		Result.map(
-			struct(object, { flag: optionalMember(object, "flag", nonEmptyText) }, false),
-			(read) => present("flag", read.flag)
+			struct(object, { flag: stated(object, "flag", nonEmptyText) }, false),
+			(read) => read.flag
 		)
 	)
 
@@ -389,9 +404,9 @@ const operationOverride: Reader<OperationOverride> = (value) =>
 			struct(
 				object,
 				{
-					aliases: optionalMember(object, "aliases", array(configAlias)),
-					command: optionalMember(object, "command", nonEmptyText),
-					fields: optionalMember(
+					aliases: stated(object, "aliases", array(configAlias)),
+					command: stated(object, "command", nonEmptyText),
+					fields: stated(
 						object,
 						"fields",
 						record(
@@ -399,8 +414,8 @@ const operationOverride: Reader<OperationOverride> = (value) =>
 							fieldOverride
 						)
 					),
-					group: optionalMember(object, "group", nonEmptyText),
-					parameters: optionalMember(
+					group: stated(object, "group", nonEmptyText),
+					parameters: stated(
 						object,
 						"parameters",
 						record(
@@ -408,17 +423,17 @@ const operationOverride: Reader<OperationOverride> = (value) =>
 							parameterOverride
 						)
 					),
-					skip: optionalMember(object, "skip", boolean)
+					skip: stated(object, "skip", boolean)
 				},
 				false
 			),
 			(read) => ({
-				...present("aliases", read.aliases),
-				...present("command", read.command),
-				...present("fields", read.fields),
-				...present("group", read.group),
-				...present("parameters", read.parameters),
-				...present("skip", read.skip)
+				...read.aliases,
+				...read.command,
+				...read.fields,
+				...read.group,
+				...read.parameters,
+				...read.skip
 			})
 		)
 	)
@@ -429,12 +444,12 @@ const naming: Reader<NonNullable<AuthorConfig["naming"]>> = (value) =>
 			struct(
 				object,
 				{
-					byPointer: optionalMember(
+					byPointer: stated(
 						object,
 						"byPointer",
 						record(keyWhere(isJsonPointer, "unknown-key"), operationOverride)
 					),
-					operations: optionalMember(
+					operations: stated(
 						object,
 						"operations",
 						record(keyWhere(Str.isNonEmpty, "unknown-key"), operationOverride)
@@ -443,8 +458,8 @@ const naming: Reader<NonNullable<AuthorConfig["naming"]>> = (value) =>
 				false
 			),
 			(read) => ({
-				...present("byPointer", read.byPointer),
-				...present("operations", read.operations)
+				...read.byPointer,
+				...read.operations
 			})
 		)
 	)
@@ -455,21 +470,21 @@ const addedScheme: Reader<AddedScheme> = (value) =>
 			struct(
 				object,
 				{
-					deprecated: optionalMember(object, "deprecated", boolean),
-					flows: optionalMember(object, "flows", record(string, json)),
-					in: optionalMember(object, "in", string),
-					name: optionalMember(object, "name", string),
-					scheme: optionalMember(object, "scheme", string),
+					deprecated: stated(object, "deprecated", boolean),
+					flows: stated(object, "flows", record(string, json)),
+					in: stated(object, "in", string),
+					name: stated(object, "name", string),
+					scheme: stated(object, "scheme", string),
 					type: member(object, "type", string)
 				},
 				false
 			),
 			(read) => ({
-				...present("deprecated", read.deprecated),
-				...present("flows", read.flows),
-				...present("in", read.in),
-				...present("name", read.name),
-				...present("scheme", read.scheme),
+				...read.deprecated,
+				...read.flows,
+				...read.in,
+				...read.name,
+				...read.scheme,
 				type: read.type
 			})
 		)
@@ -503,13 +518,13 @@ const security: Reader<AuthorSecurity> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		Result.map(
 			all({
-				add: optionalMember(object, "add", addedSecurity),
+				add: stated(object, "add", addedSecurity),
 				credentials: record(
 					keyWhere(Str.isNonEmpty, "unknown-key"),
 					credentialVariable
 				)(Record.remove(object, "add"))
 			}),
-			(read) => ({ ...present("add", read.add), credentials: read.credentials })
+			(read) => ({ ...read.add, credentials: read.credentials })
 		)
 	)
 
@@ -535,14 +550,14 @@ const nonStandard: Reader<NonNullable<AuthorConfig["nonStandard"]>> = (value) =>
 			struct(
 				object,
 				{
-					deepObjectBrackets: optionalMember(object, "deepObjectBrackets", boolean),
-					deepObjectScalars: optionalMember(object, "deepObjectScalars", boolean)
+					deepObjectBrackets: stated(object, "deepObjectBrackets", boolean),
+					deepObjectScalars: stated(object, "deepObjectScalars", boolean)
 				},
 				false
 			),
 			(read) => ({
-				...present("deepObjectBrackets", read.deepObjectBrackets),
-				...present("deepObjectScalars", read.deepObjectScalars)
+				...read.deepObjectBrackets,
+				...read.deepObjectScalars
 			})
 		)
 	)
@@ -603,34 +618,34 @@ const authorConfig: Reader<AuthorConfig> = (value) =>
 			struct(
 				object,
 				{
-					acceptedOrigins: optionalMember(object, "acceptedOrigins", array(documentUri)),
-					allowInsecure: optionalMember(object, "allowInsecure", boolean),
+					acceptedOrigins: stated(object, "acceptedOrigins", array(documentUri)),
+					allowInsecure: stated(object, "allowInsecure", boolean),
 					assertPatterns: optionalMember(object, "assertPatterns", unsupported),
 					binName: binNameOf(object),
-					commands: optionalMember(object, "commands", commands),
-					envPrefix: optionalMember(object, "envPrefix", environmentName),
-					naming: optionalMember(object, "naming", naming),
-					nonStandard: optionalMember(object, "nonStandard", nonStandard),
+					commands: stated(object, "commands", commands),
+					envPrefix: stated(object, "envPrefix", environmentName),
+					naming: stated(object, "naming", naming),
+					nonStandard: stated(object, "nonStandard", nonStandard),
 					package: member(object, "package", authorPackage),
-					retrievalUri: optionalMember(object, "retrievalUri", documentUri),
-					security: optionalMember(object, "security", security),
-					servers: optionalMember(object, "servers", servers),
+					retrievalUri: stated(object, "retrievalUri", documentUri),
+					security: stated(object, "security", security),
+					servers: stated(object, "servers", servers),
 					tsconfig: member(object, "tsconfig", tsconfig)
 				},
 				false
 			),
 			(read) => ({
-				...present("acceptedOrigins", read.acceptedOrigins),
-				...present("allowInsecure", read.allowInsecure),
+				...read.acceptedOrigins,
+				...read.allowInsecure,
 				binName: read.binName,
-				...present("commands", read.commands),
-				...present("envPrefix", read.envPrefix),
-				...present("naming", read.naming),
-				...present("nonStandard", read.nonStandard),
+				...read.commands,
+				...read.envPrefix,
+				...read.naming,
+				...read.nonStandard,
 				package: read.package,
-				...present("retrievalUri", read.retrievalUri),
-				...present("security", read.security),
-				...present("servers", read.servers),
+				...read.retrievalUri,
+				...read.security,
+				...read.servers,
 				tsconfig: read.tsconfig
 			})
 		)

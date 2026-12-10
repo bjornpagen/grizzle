@@ -753,4 +753,13 @@ export const askedFields = (asked: Asked): RefusalFields => ({
 })
 
 export const askedOf = (asked: Asked) =>
-	Effect.flip(refuse(document, asked.code, { pointer: asked.pointer, position: asked.position }))
+	Effect.flip(
+		refuse(
+			document,
+			asked.code,
+			Option.match(asked.position, {
+				onNone: () => ({ kind: "unplaced" as const, pointer: asked.pointer }),
+				onSome: (position) => ({ kind: "placed" as const, pointer: asked.pointer, position })
+			})
+		)
+	)

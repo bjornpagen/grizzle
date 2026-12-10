@@ -713,10 +713,14 @@ const keyAt = (place: Place): CanonicalKey => ({
 const samePlace = (left: Place, right: Place): boolean =>
 	left.member === right.member && left.pointer === right.pointer
 
-/** Why a reference names no node: its resource is outside the set, or nothing in it answers (its target, if a node). */
+/**
+ * Why a reference names no node: its resource is outside the set, nothing in it answers, or its target is a place whose
+ * value is no object a reference stands for (nor, for a schema after 3.0, a boolean).
+ */
 type Missing =
 	| Readonly<{ missing: "outside" }>
-	| Readonly<{ missing: "unresolvable"; target: Option.Option<CanonicalKey> }>
+	| Readonly<{ missing: "unresolvable" }>
+	| Readonly<{ missing: "unfit"; target: CanonicalKey }>
 
 /** A schema site waiting on a resource, in the order it was found, and why it is unresolved so far. */
 interface Waiting {
@@ -728,19 +732,15 @@ interface Waiting {
 const byOrder = Order.mapInput(Order.Number, (entry: Waiting) => entry.order)
 
 /**
- * A lookup's answer: the node found, with the innermost schema with its own $id a pointer fragment enters (REF-14),
- * or why none was, with the resource whose later $id or $anchor could still answer it.
+ * A lookup's answer: the node found, or found by a pointer fragment that crosses `crosses`, the innermost schema with
+ * its own $id it enters (REF-14); or why none was, for good, or waiting `on` the resource whose later $id or $anchor
+ * could still answer it.
  */
 type Lookup =
-	| Readonly<{ crosses: Option.Option<CanonicalKey>; found: Located; kind: "found" }>
-	| Readonly<{ kind: "missing"; missing: Missing; waitOn: Option.Option<string> }>
-
-/** A lookup that found nothing, waiting on `waitOn` or on nothing. */
-const missingLookup = (missing: Missing, waitOn: Option.Option<string>): Lookup => ({
-	kind: "missing",
-	missing,
-	waitOn
-})
+	| Readonly<{ found: Located; kind: "found" }>
+	| Readonly<{ crosses: CanonicalKey; found: Located; kind: "crossed" }>
+	| Readonly<{ kind: "missing"; missing: Missing }>
+	| Readonly<{ kind: "waiting"; missing: Missing; on: string }>
 
 /** What one reference site came to: settled, refused, or waiting on a resource with why it is unresolved so far. */
 type SiteOutcome =
@@ -757,10 +757,9 @@ const lookupFailure = (site: Site, outcome: Missing): Failure => {
 		return failure(remoteUri.test(site.ref) ? "REF-16/outside-set" : "REF-15/outside-set", site)
 	}
 
-	return Option.match(outcome.target, {
-		onNone: () => failure("REF-18/unresolvable", site),
-		onSome: (target) => relatedFailure("REF-18/unresolvable", site, target)
-	})
+	return outcome.missing === "unresolvable"
+		? failure("REF-18/unresolvable", site)
+		: relatedFailure("REF-18/unresolvable", site, outcome.target)
 }
 
 /**
@@ -1213,7 +1212,8 @@ class Resolver {
 
 		const outcome = this.lookup(value, member.base, false, member.line)
 
-		return outcome.kind === "found" && !isDocumentRoot(outcome.found)
+		return (outcome.kind === "found" || outcome.kind === "crossed") &&
+			!isDocumentRoot(outcome.found)
 			? Option.some(outcome.found)
 			: Option.none()
 	}
@@ -1241,20 +1241,21 @@ class Resolver {
 		const resource = resolved.pipe(Option.map(stripFragment), Option.getOrUndefined)
 		const root = resource === undefined ? undefined : this.resourceRoot(resource, isSchema)
 		if (resource === undefined) {
-			return missingLookup({ missing: "outside" }, Option.none())
+			return { kind: "missing", missing: { missing: "outside" } }
 		}
 
 		if (root === undefined) {
-			return missingLookup({ missing: "outside" }, isSchema ? Option.some(resource) : Option.none())
+			return isSchema
+				? { kind: "waiting", missing: { missing: "outside" }, on: resource }
+				: { kind: "missing", missing: { missing: "outside" } }
 		}
 
 		const target = this.fragmentTarget(resource, root, fragment, isSchema, line)
 		const byAnchor = isSchema && line !== "3.0" && fragment !== "" && !Str.startsWith("/")(fragment)
 		if (target === undefined) {
-			return missingLookup(
-				{ missing: "unresolvable", target: Option.none() },
-				byAnchor ? Option.some(resource) : Option.none()
-			)
+			return byAnchor
+				? { kind: "waiting", missing: { missing: "unresolvable" }, on: resource }
+				: { kind: "missing", missing: { missing: "unresolvable" } }
 		}
 
 		const booleanSchemas = isSchema && target.member.line !== "3.0"
@@ -1262,11 +1263,10 @@ class Resolver {
 		return nodeAt(target.member.value, target.pointer).pipe(
 			Option.filter((node) => isObject(node) || (booleanSchemas && Predicate.isBoolean(node))),
 			Option.match({
-				onNone: (): Lookup =>
-					missingLookup(
-						{ missing: "unresolvable", target: Option.some(keyAt(target)) },
-						Option.none()
-					),
+				onNone: (): Lookup => ({
+					kind: "missing",
+					missing: { missing: "unfit", target: keyAt(target) }
+				}),
 				onSome: (node) =>
 					this.foundAt(root, target, node, isSchema && Str.startsWith("/")(fragment))
 			})
@@ -1303,11 +1303,9 @@ class Resolver {
 	 */
 	foundAt(root: Place, target: Place, node: Json, byPointer: boolean): Lookup {
 		const found = { member: target.member, node, pointer: target.pointer }
-		const crosses = byPointer
-			? Option.fromUndefinedOr(this.crossedId(root, target))
-			: Option.none<CanonicalKey>()
+		const crosses = byPointer ? this.crossedId(root, target) : undefined
 
-		return { crosses, found, kind: "found" }
+		return crosses === undefined ? { found, kind: "found" } : { crosses, found, kind: "crossed" }
 	}
 
 	/**
@@ -1336,21 +1334,18 @@ class Resolver {
 	schemaSite(site: Site): SiteOutcome {
 		const outcome = this.lookup(site.ref, site.base, true, site.member.line)
 		if (outcome.kind === "missing") {
-			return Option.match(outcome.waitOn, {
-				onNone: () => refusedSite(lookupFailure(site, outcome.missing)),
-				onSome: (on): SiteOutcome => ({ kind: "waiting", missing: outcome.missing, on })
-			})
+			return refusedSite(lookupFailure(site, outcome.missing))
+		}
+
+		if (outcome.kind === "waiting") {
+			return { kind: "waiting", missing: outcome.missing, on: outcome.on }
 		}
 
 		const { found } = outcome
 		const siteKey = keyAt(site)
 		const target = keyAt(found)
-		if (Option.isSome(outcome.crosses)) {
-			this.findings.push({
-				at: site,
-				code: "REF-14/pointer-crosses-id",
-				related: outcome.crosses.value
-			})
+		if (outcome.kind === "crossed") {
+			this.findings.push({ at: site, code: "REF-14/pointer-crosses-id", related: outcome.crosses })
 		}
 
 		if (site.position === "allOfMember") {
@@ -1402,7 +1397,7 @@ class Resolver {
 		let { member, ref } = site
 		for (;;) {
 			const outcome = this.lookup(ref, member.base, false, member.line)
-			if (outcome.kind === "missing") {
+			if (outcome.kind === "missing" || outcome.kind === "waiting") {
 				return refusedSite(lookupFailure({ ...site, ref }, outcome.missing))
 			}
 

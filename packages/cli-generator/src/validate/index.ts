@@ -224,12 +224,11 @@ const isFixedMethodKey = (group: ErrorGroup): boolean =>
 	)
 
 /**
- * An error group with the known disagreement that explains it, if any.
+ * An error group, explained by the known disagreement that accounts for it, or unexplained.
  */
-interface Matched {
-	readonly entry: Option.Option<Disagreement>
-	readonly group: ErrorGroup
-}
+type Matched =
+	| { readonly entry: Disagreement; readonly group: ErrorGroup; readonly kind: "explained" }
+	| { readonly group: ErrorGroup; readonly kind: "unexplained" }
 
 /**
  * Validates a document (design 3.2) and sorts the verdict into notices and refusals, beside the
@@ -264,16 +263,14 @@ export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function*
 		noticeFor(dialectRewrite, where, pointer, "the schema pins the dated dialect id instead")
 	)
 	const { line } = version
-	const matched = Arr.map(groups, (group): Matched => ({
-		entry: matchDisagreement(line, group),
-		group
-	}))
+	const matched = Arr.map(groups, (group) =>
+		Option.match(matchDisagreement(line, group), {
+			onNone: (): Matched => ({ group, kind: "unexplained" }),
+			onSome: (entry): Matched => ({ entry, group, kind: "explained" })
+		})
+	)
 	const tableNotices = yield* Effect.forEach(
-		Arr.getSomes(
-			Arr.map(matched, ({ entry, group }) =>
-				Option.map(entry, (found) => ({ entry: found, group }))
-			)
-		),
+		Arr.flatMap(matched, (one) => (one.kind === "explained" ? [one] : [])),
 		({ entry, group }) =>
 			noticeFor(
 				entry,
@@ -283,7 +280,7 @@ export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function*
 			)
 	)
 	const refusals = yield* Effect.forEach(
-		Arr.filter(matched, ({ entry }) => Option.isNone(entry)),
+		Arr.filter(matched, (one) => one.kind === "unexplained"),
 		({ group }) => refusalFor(where, group)
 	)
 

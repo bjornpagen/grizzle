@@ -8,12 +8,19 @@ import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-secti
 import type { SpecLine } from "#model/spec-section.ts"
 
 /**
- * The document has no `openapi` string, or names a line other than 3.0, 3.1 or 3.2: `openapi` is the
- * string it declares, `None` when it declares none. A run reports it as the `DOC-02` refusal
- * `versionRefusal` builds.
+ * What a document declares of its version where it declares no supported one: no `openapi` string, or one naming a
+ * line other than 3.0, 3.1 or 3.2.
+ */
+type Unsupported =
+	| { readonly kind: "undeclared" }
+	| { readonly kind: "unsupported"; readonly openapi: string }
+
+/**
+ * The document has no `openapi` string, or names a line other than 3.0, 3.1 or 3.2 (`declared`). A run reports it as
+ * the `DOC-02` refusal `versionRefusal` builds.
  */
 export class UnsupportedOpenApiVersion extends Data.TaggedError("UnsupportedOpenApiVersion")<{
-	readonly openapi: Option.Option<string>
+	readonly declared: Unsupported
 }> {}
 
 /**
@@ -46,17 +53,18 @@ export interface DeclaredVersion {
  */
 export const versionOf = (
 	document: Json
-): Effect.Effect<DeclaredVersion, UnsupportedOpenApiVersion> => {
-	const declared = declaredOpenapi(document)
-
-	return declared.pipe(
-		Option.flatMap((openapi) =>
-			Option.map(lineOfVersion(openapi), (line): DeclaredVersion => ({ line, openapi }))
-		),
-		Effect.fromOption,
-		Effect.mapError(() => new UnsupportedOpenApiVersion({ openapi: declared }))
-	)
-}
+): Effect.Effect<DeclaredVersion, UnsupportedOpenApiVersion> =>
+	Option.match(declaredOpenapi(document), {
+		onNone: () => Effect.fail(new UnsupportedOpenApiVersion({ declared: { kind: "undeclared" } })),
+		onSome: (openapi) =>
+			Option.match(lineOfVersion(openapi), {
+				onNone: () =>
+					Effect.fail(
+						new UnsupportedOpenApiVersion({ declared: { kind: "unsupported", openapi } })
+					),
+				onSome: (line) => Effect.succeed<DeclaredVersion>({ line, openapi })
+			})
+	})
 
 const knownLine = regex("^(?<line>3\\.[012])(?![0-9])", "u")
 
@@ -71,21 +79,21 @@ export const versionRefusal = (
 	error: UnsupportedOpenApiVersion,
 	document: DocumentUri
 ): Effect.Effect<Diagnostic> => {
-	const declared = error.openapi
-	const line = declared.pipe(
-		Option.flatMap((openapi) => Option.fromUndefinedOr(knownLine.exec(openapi)?.groups.line)),
-		Option.getOrElse((): SpecLine => "3.2")
-	)
+	const { declared } = error
+	const line: SpecLine =
+		declared.kind === "unsupported"
+			? (knownLine.exec(declared.openapi)?.groups.line ?? "3.2")
+			: "3.2"
 
 	return makeDiagnostic({
-		code: Option.isNone(declared) ? "DOC-02/missing-version" : "DOC-02/unsupported-version",
+		code: declared.kind === "undeclared" ? "DOC-02/missing-version" : "DOC-02/unsupported-version",
 		document,
 		element: "openapi",
-		message: Option.match(declared, {
-			onNone: () => `The document declares no openapi version. ${declare}`,
-			onSome: (openapi) => `The openapi version ${jsonText(openapi)} is not supported. ${declare}`
-		}),
-		openapi: Option.getOrElse(declared, () => patchVersion[line]),
+		message:
+			declared.kind === "undeclared"
+				? `The document declares no openapi version. ${declare}`
+				: `The openapi version ${jsonText(declared.openapi)} is not supported. ${declare}`,
+		openapi: declared.kind === "undeclared" ? patchVersion[line] : declared.openapi,
 		pointer: "/openapi",
 		scope: "document",
 		severity: "refusal",

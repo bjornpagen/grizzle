@@ -218,8 +218,9 @@ export const parseStrictJson: (
 
 	if (finding !== undefined) {
 		return yield* refuse(document, finding.code, {
+			kind: "placed",
 			pointer: finding.pointer,
-			position: Option.some(locate(text, finding.index, byteBase))
+			position: locate(text, finding.index, byteBase)
 		})
 	}
 

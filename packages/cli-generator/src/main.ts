@@ -16,7 +16,7 @@ import { Argument, CliError, Command, Flag } from "effect/cli"
 import { checkGeneration, frontEnd, generate, readSpec } from "#generate.ts"
 import type { GenerateError, GenerateInput, GenerateResult, SpecSource } from "#generate.ts"
 import { makeDocumentSet, parseDocumentPair } from "#load/document-set.ts"
-import type { DocumentSet } from "#load/document-set.ts"
+import type { DocumentSet, EntrySource, RefRoot } from "#load/document-set.ts"
 import type { LoadRefusal } from "#load/index.ts"
 import { fixedDocumentUri, isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
@@ -197,6 +197,12 @@ const documentFlag = Flag.String("document").pipe(
 const refRootFlag = Flag.String("ref-root").pipe(
 	Flag.withMetavar("dir"),
 	Flag.optional,
+	Flag.map(
+		Option.match({
+			onNone: (): RefRoot => ({ kind: "unrooted" }),
+			onSome: (directory): RefRoot => ({ directory, kind: "rooted" })
+		})
+	),
 	Flag.withDescription(
 		"Add every .json, .yaml and .yml file under this directory to the document set, each under the file: URL of its real path. Links out of the directory are refused."
 	)
@@ -209,17 +215,16 @@ const loadRefused = (refusal: LoadRefusal) => exit([humanLine(refusal.diagnostic
  * stops the run before anything is read, and a member under the entry's resource is the entry's own file or refused
  * at load (load/document-set.ts makeDocumentSet).
  */
-const documentSetOf = (spec: Spec, documents: readonly string[], refRoot: Option.Option<string>) =>
+const documentSetOf = (spec: Spec, documents: readonly string[], refRoot: RefRoot) =>
 	Effect.gen(function* set() {
 		const pairs = yield* Effect.forEach(documents, (value) =>
 			Effect.fromResult(parseDocumentPair(value)).pipe(
 				Effect.catch(setupFailed(`--document takes <uri>=<path>, not ${jsonText(value)}`))
 			)
 		)
-		const entry = {
-			document: spec.document,
-			file: spec.source._tag === "File" ? Option.some(spec.source.path) : Option.none()
-		}
+		const source: EntrySource =
+			spec.source._tag === "File" ? { kind: "file", path: spec.source.path } : { kind: "stdin" }
+		const entry = { document: spec.document, source }
 
 		return yield* makeDocumentSet(pairs, { entry, refRoot }).pipe(Effect.catch(loadRefused))
 	})

@@ -70,7 +70,7 @@ export const plantedDiagnosis = property.exhaust(plantedSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: "Arr.filter(matched, ({ entry }) => Option.isNone(entry)),",
+			original: 'Arr.filter(matched, (one) => one.kind === "unexplained"),',
 			replacement: "matched,",
 			why: "Every error group is a refusal, a known disagreement too, so each notice comes with a refusal at its pointer; the property fails."
 		},

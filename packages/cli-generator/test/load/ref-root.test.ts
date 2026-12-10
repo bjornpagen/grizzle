@@ -125,8 +125,8 @@ export const entryMembers = property.explore(entryCases, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/document-set.ts",
-			original: "uri === entry.document && Option.isSome(entry.real)",
-			replacement: "Option.isSome(entry.real)",
+			original: 'uri === entry.document && place.kind === "real"',
+			replacement: 'place.kind === "real"',
 			why: "A member spelling the entry's URI differently over the entry's own file is taken as the entry instead of refused; the property fails (CATCH's evidence, mutant 63b3374ef1)."
 		}
 	]

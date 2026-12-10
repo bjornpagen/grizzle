@@ -220,11 +220,7 @@ const noKeywords: SchemaKeywords = {
  * The keywords of the schema at `at`, or the stop it is: the `false` schema, and a missing node or
  * one of no schema's shape, none of which a walk can read as declaring less.
  */
-const keywordsAt = <K>(
-	at: K,
-	value: Option.Option<Json>
-): Result.Result<SchemaKeywords, Stop<K>> => {
-	const node = Option.getOrUndefined(value)
+const keywordsAt = <K>(at: K, node: Json): Result.Result<SchemaKeywords, Stop<K>> => {
 	if (node === true) {
 		return Result.succeed(noKeywords)
 	}
@@ -233,8 +229,8 @@ const keywordsAt = <K>(
 		return Result.fail(Stop.False({ at }))
 	}
 
-	return value.pipe(
-		Option.flatMap((json) => Option.flatMap(object(json), keywordsOf)),
+	return object(node).pipe(
+		Option.flatMap(keywordsOf),
 		Result.fromOption(() => Stop.Unread({ at }))
 	)
 }
@@ -268,7 +264,11 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 
 		done.add(key)
 
-		const found = keywordsAt(frame.at, graph.node(frame.at))
+		const found = Option.match(graph.node(frame.at), {
+			onNone: (): Result.Result<SchemaKeywords, Stop<K>> =>
+				Result.fail(Stop.Unread({ at: frame.at })),
+			onSome: (node) => keywordsAt(frame.at, node)
+		})
 		if (Result.isFailure(found)) {
 			stops.push(found.failure)
 			continue

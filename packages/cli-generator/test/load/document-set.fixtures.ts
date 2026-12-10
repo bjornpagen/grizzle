@@ -255,9 +255,9 @@ export const actualSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 			document: fixedDocumentUri(
 				load.entry.kind === "named" ? uriText(load.entry.uri) : unnamedEntry
 			),
-			file: Option.none()
+			source: { kind: "stdin" }
 		},
-		refRoot: Option.none()
+		refRoot: { kind: "unrooted" }
 	}).pipe(
 		Effect.exit,
 		Effect.map((exit): Made =>

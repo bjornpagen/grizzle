@@ -11,7 +11,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Effect, Option, Result } from "effect"
 import { Digest } from "effect/crypto"
 import { digestService } from "#test/support/digest.ts"
 import {
@@ -174,7 +174,13 @@ export const versionGate = property.explore(declaredSpace, {
 					Result.isFailure(validated) && validated.failure._tag === "UnsupportedOpenApiVersion",
 					"an unsupported version is not refused as one"
 				)
-				assert.deepEqual(validated.failure.openapi, expected.declared)
+				assert.deepEqual(
+					validated.failure.declared,
+					Option.match(expected.declared, {
+						onNone: () => ({ kind: "undeclared" }),
+						onSome: (openapi) => ({ kind: "unsupported", openapi })
+					})
+				)
 				const refusal = yield* versionRefusal(validated.failure, specUri)
 				assert.deepEqual(
 					{
@@ -223,21 +229,20 @@ export const versionGate = property.explore(declaredSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/dispatch.ts",
-			original: 'Option.isNone(declared) ? "DOC-02/missing-version" : "DOC-02/unsupported-version"',
-			replacement:
-				'Option.isNone(declared) ? "DOC-02/unsupported-version" : "DOC-02/missing-version"',
+			original: '"DOC-02/missing-version" : "DOC-02/unsupported-version",',
+			replacement: '"DOC-02/unsupported-version" : "DOC-02/missing-version",',
 			why: "A missing version is reported as unsupported and a declared one as missing; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/dispatch.ts",
-			original: "openapi: Option.getOrElse(declared, () => patchVersion[line])",
-			replacement: "openapi: patchVersion[line]",
+			original: 'openapi: declared.kind === "undeclared" ? patchVersion[line] : declared.openapi,',
+			replacement: "openapi: patchVersion[line],",
 			why: "A refusal states the release it cites as the document's version, not the value the document declared; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/dispatch.ts",
-			original: "new UnsupportedOpenApiVersion({ openapi: declared })",
-			replacement: "new UnsupportedOpenApiVersion({ openapi: Option.none() })",
+			original: 'new UnsupportedOpenApiVersion({ declared: { kind: "unsupported", openapi } })',
+			replacement: 'new UnsupportedOpenApiVersion({ declared: { kind: "undeclared" } })',
 			why: "A refused version loses the value it declared, so the document is reported as declaring none; the property fails."
 		}
 	]
