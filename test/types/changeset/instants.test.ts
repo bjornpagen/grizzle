@@ -32,10 +32,16 @@ export const instants = boxAgreement(finite(word(instantsBox)), {
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
 			original:
-				"\treadonly [K in InsertableNameOf<S>]: ReadonlyArray<\n\t\tHostRowsOf<AdditionIn<S, InsertedRelation<S, K>>, InsertedRelation<S, K>>\n\t>",
+				"\treadonly [K in InsertableNameOf<S>]: ReadonlyArray<HostRowOf<S, InsertedRelation<S, K>>>",
 			replacement:
 				"\treadonly [K in InsertableNameOf<S>]: ReadonlyArray<AdditionIn<S, InsertedRelation<S, K>>>",
-			why: "insertAll's record of rows, which factsDecoder decodes, types a row as an addition, its instant optional, a second spelling of a host row where every insert of host rows leaves it out (HostRowsOf), so the decoded rows of a relation with a clock are refused by its own insert, insertAll and served facts, and the program fails."
+			why: "insertAll's record of rows, which factsDecoder decodes, types a row as an addition, its instant optional, a second spelling of a host row where every insert of host rows leaves it out (HostRowOf), so the decoded rows of a relation with a clock are refused by its own insert, insertAll and served facts, and the program fails."
+		},
+		{
+			file: "packages/engine/src/types/changeset/changeset.ts",
+			original: "export type HostRowOf<S, R> = HostRowsOf<AdditionIn<S, R>, R>",
+			replacement: "export type HostRowOf<S, R> = AdditionIn<S, R>",
+			why: "The public host row is an addition, its instant optional, a row no host insert takes: an insert of a row HostRowOf types is refused by the insert's own check, and its admitted cell fails."
 		},
 		{
 			file: "packages/engine/src/types/fields/field.ts",

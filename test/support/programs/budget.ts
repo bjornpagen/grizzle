@@ -22,12 +22,8 @@ export {
 	Type,
 	Xml
 } from "#compiler/public/compute.ts"
-export type {
-	Addition,
-	AdditionIn,
-	InsertableNameOf,
-	InsertAllRowsOf
-} from "#compiler/public/changeset.ts"
+export type { Addition, InsertableNameOf, InsertAllRowsOf } from "#compiler/public/changeset.ts"
+export type { AdditionIn } from "#compiler/types/changeset/changeset.ts"
 export {
 	accumulated,
 	Bit,

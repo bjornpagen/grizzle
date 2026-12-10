@@ -5,7 +5,7 @@
 export { Result } from "effect"
 export type { DbOf } from "#adapter/types/db.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
-export type { FactsDecoder, InsertAllRowsOf } from "#compiler/public/changeset.ts"
+export type { FactsDecoder, HostRowOf, InsertAllRowsOf } from "#compiler/public/changeset.ts"
 export {
 	Crypto,
 	Distance,

@@ -717,7 +717,7 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   schema's order, every table a ChangeSet over it inserts at the top level: all that `writableNamesOf` names but an
   ordered family's members, which are nested under their owner; a counted family's members and a tree's table are
   among them. `InsertableNameOf<S>` is their type, and `InsertAllRowsOf<S>` is the record `insertAll` takes over all
-  of them, each table's rows an array of its `AdditionIn<S, R>`, so `ChangeSet.empty(Credits).insertAll(rows)` with
+  of them, each table's rows an array of its `HostRowOf<S, R>`, so `ChangeSet.empty(Credits).insertAll(rows)` with
   `rows: InsertAllRowsOf<typeof Credits>` writes grants and debits at once.
 - **`deleteWhere`** removes, of each table the record names by its key, the rows whose named fields equal the given
   values, each a parameter, `param(name, descriptor)`, or a literal of the field's type: `DELETE FROM t WHERE post = $1`,

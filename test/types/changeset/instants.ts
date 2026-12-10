@@ -60,6 +60,17 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 		verdict: admitted
 	},
 	{
+		what: "an insert of a host row its public type names",
+		statement:
+			"(row: HostRowOf<typeof S, typeof Decision>) => ChangeSet.empty(S).insert(Decision, [row])",
+		verdict: admitted
+	},
+	{
+		what: "a clock's instant read off a host row its public type names",
+		statement: "(row: HostRowOf<typeof S, typeof Decision>): bigint => row.at",
+		verdict: { kind: "refused", why: "a host row holds no instant, which its insert stamps" }
+	},
+	{
 		what: "an insertAll of the record of rows it types",
 		statement: "ChangeSet.empty(S).insertAll({ Decision: decided })",
 		verdict: admitted

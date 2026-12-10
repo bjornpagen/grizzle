@@ -327,7 +327,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
 ### How a field is written
 
 Every field has one writer. An insert or a put takes exactly the fields its caller writes, `Written<R>`.
-`AdditionIn<S, R>` is R's addition in S, its sequences' members nested at their count fields.
+`HostRowOf<S, R>` is the row of R in S a host inserts: every field its caller writes but an instant, which the insert
+stamps, its sequences' members nested at their count fields.
 
 - **The caller**, the default: a field declared by its type alone, `title: Title`. A value a read delivered is
   stored so whatever its type, so a read's rows can be kept as rows of their own: `instant.stored`, an instant as it

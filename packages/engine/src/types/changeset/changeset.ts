@@ -504,15 +504,20 @@ export type InsertableNameOf<S extends AnySchema> = {
 }[WritableNameOf<S>]
 
 /**
+ * The row of R in S a host writes: R's addition in S (AdditionIn) as a host holds it (HostRowsOf), every instant left
+ * out, which its insert stamps, with its sequences' members nested in order at its count fields. It is the one row type
+ * of a host's insert: the rows insert, insertAll (InsertAllRowsOf) and a served workload's member take, and those
+ * factsDecoder decodes.
+ */
+export type HostRowOf<S, R> = HostRowsOf<AdditionIn<S, R>, R>
+
+/**
  * The record insertAll takes over S's every top-level relation (InsertableNameOf): under each one's name its rows, an
- * array of its additions in S (AdditionIn) as a host holds them (HostRowsOf), every instant left out, each with its
- * sequences' members nested in order at its count fields, as insert takes them. A caller types the rows it inserts at
- * once by it, and factsDecoder decodes them.
+ * array of its host rows in S (HostRowOf), as insert takes them. A caller types the rows it inserts at once by it, and
+ * factsDecoder decodes them.
  */
 export type InsertAllRowsOf<S extends AnySchema> = {
-	readonly [K in InsertableNameOf<S>]: ReadonlyArray<
-		HostRowsOf<AdditionIn<S, InsertedRelation<S, K>>, InsertedRelation<S, K>>
-	>
+	readonly [K in InsertableNameOf<S>]: ReadonlyArray<HostRowOf<S, InsertedRelation<S, K>>>
 }
 
 /** What insert requires of the relation it writes, as one type: unknown where it writes R. */
