@@ -41,7 +41,6 @@ import {
 	uncarriedKeyGenerations,
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
-import { placeReleases } from "#compiler/write/insert/stamp.ts"
 import { type HeldKey, joinedAtKey, keyedAmong } from "#compiler/write/probe.ts"
 
 import {
@@ -97,8 +96,7 @@ interface DeleteMatch {
 }
 
 /** The deletion statement: the DELETE of `relation` under alias `r3` as the data-modifying CTE `r2`, after the CTEs
- * it reads, returning the complete facts it removed into `returned`, the heads of the place groups it removed deleted
- * beside it, and the outer SELECT of their result texts. */
+ * it reads, returning the complete facts it removed into `returned`, and the outer SELECT of their result texts. */
 const deletion = (
 	w: WriteContext,
 	relation: RelationInfo,
@@ -134,13 +132,7 @@ const deletion = (
 		fields: fieldNames(outFields),
 		key: keyFieldNames(relation.primary)
 	}
-	/** The heads of the place groups it removed, which go with them (write/insert/stamp.ts placeReleases). */
-	const releases = placeReleases(w, relation, {
-		cte: r2,
-		column: (f) => returned.of(f)
-	})
-	const [first, ...rest] = appendNonEmpty(match.leading, cte(r2, del))
-	const ctes: NonEmptyReadonlyArray<Cte> = [first, ...rest, ...releases]
+	const ctes: NonEmptyReadonlyArray<Cte> = appendNonEmpty(match.leading, cte(r2, del))
 	return {
 		ast: {
 			...outer,

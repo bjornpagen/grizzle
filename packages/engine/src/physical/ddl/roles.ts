@@ -50,7 +50,6 @@ import { noneWritten } from "#compiler/ir/derived.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { type Family, isCopy } from "#compiler/ir/family.ts"
-import { headText, type Instants } from "#compiler/ir/instant.ts"
 import type {
 	ClosedTheoryRelation,
 	LawField,
@@ -155,13 +154,11 @@ import { refusalFunction } from "#compiler/write/refusal.ts"
 type CalledFunction = StampFunction | InstalledFunction
 
 /**
- * What a role holds beside its statements' own objects: EXECUTE on each function it calls, and SELECT and DELETE on the
- * head table of each place of a relation it deletes from, whose deletes delete the heads of the groups they remove
- * (write/insert/stamp.ts placeReleases).
+ * What a role holds beside its statements' own objects: EXECUTE on each function it calls, each once. No role holds
+ * any privilege on a head's table (physical/ddl/stamps.ts).
  */
 interface Held {
 	readonly called: ReadonlyArray<CalledFunction>
-	readonly released: ReadonlyArray<{ readonly node: Node<"structure">; readonly table: ObjectName }>
 }
 
 /**
@@ -1358,46 +1355,11 @@ const roleTableGrants = (
 	return [...base, ...copyGrants(model, base)]
 }
 
-/** Every grant a role's installation states on its base's tables (`roleTableGrants`), folded. */
-const baseRoleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
+/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
+ * its installation states on its base's tables (`roleTableGrants`), folded. */
+export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 	const written = [...world.writes.values()]
 	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written)))
-}
-
-/** A privilege on a table (TableHeld `table`): every column and every system column. */
-const wholeTable: TableHeld = { kind: "table" }
-
-/**
- * The privileges a role holding `base` on its base's tables holds on head tables, each by its head's spelling
- * (ir/instant.ts headText), the relation every catalog binds the table as (physical/access/catalog.ts headTable):
- * SELECT and DELETE on the table of the head of each place of a relation `base` holds DELETE on, whose deletes,
- * removing whole groups, delete the groups' heads (write/insert/stamp.ts placeReleases), as its installation grants
- * them (`addWorlds`), and no privilege on any other head's.
- */
-const releasedHeads = (
-	instants: Instants,
-	base: RoleGrants
-): ReadonlyArray<readonly [string, ReadonlyMap<TablePrivilege, TableHeld>]> =>
-	[...instants.places.values()].flatMap((place) =>
-		base.get(place.relation)?.has("DELETE") === true
-			? [
-					[
-						headText(place),
-						new Map<TablePrivilege, TableHeld>([
-							["SELECT", wholeTable],
-							["DELETE", wholeTable]
-						])
-					] as const
-				]
-			: []
-	)
-
-/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
- * its installation states on its base's tables (`roleTableGrants`), folded, and on the heads its deletes release
- * (`releasedHeads`). */
-export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
-	const base = baseRoleGrants(model, world)
-	return new Map([...base, ...releasedHeads(model.theory.instants, base)])
 }
 
 /** The installed identifier of a native column: a field's column, a law column's own. */
@@ -1413,15 +1375,15 @@ export const roleUpdates = (
 ): ((relation: string, column: string) => boolean) => updatesOf(roleGrants(model, world))
 
 /**
- * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`, the heads its
- * deletes release aside), a column privilege counting as its table's. What the borrow rules read
+ * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`), a column
+ * privilege counting as its table's. What the borrow rules read
  * (program/isolation/borrows.ts installationWrites), and a relation's guard with it.
  */
 export const grantedPrivileges = (
 	model: LawModel,
 	checked: CheckedSchema<RoleWorld>
 ): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
-	privilegesOf(baseRoleGrants(model, checked.world))
+	privilegesOf(roleGrants(model, checked.world))
 
 /** The table privileges `grants` hold on each relation, a column privilege counting as its table's (`grantedPrivileges`). */
 const privilegesOf = (grants: RoleGrants): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
@@ -1622,7 +1584,7 @@ const addRole = (
 	whole: ReadonlyMap<string, WholeViewObject>,
 	login: { readonly role: string; readonly object: Node<"publish"> },
 	reached: Pick<Reach, "calls" | "types">,
-	{ called: held, released }: Held,
+	{ called: held }: Held,
 	{ views: worldViews, instances: instancesRead }: Pick<RoleWorldViews, "views" | "instances">
 ): RoleOutcome => {
 	const instances = new Set(instancesRead.map(nameKey))
@@ -1868,14 +1830,6 @@ const addRole = (
 			grant(["EXECUTE"], { kind: "FUNCTION", names: mapNonEmpty(held, (h) => h.name) })
 		)
 	}
-	if (isNonEmpty(released)) {
-		privileges.push(
-			grant(["SELECT", "DELETE"], {
-				kind: "TABLE",
-				names: mapNonEmpty(released, (r) => r.table)
-			})
-		)
-	}
 	b.add(
 		{
 			kind: "privileges",
@@ -1884,13 +1838,7 @@ const addRole = (
 			reasons: why,
 			phase: "publish"
 		},
-		[
-			...after,
-			...usedNodes(use),
-			...executes.map((e) => e.node),
-			...held.map((h) => h.node),
-			...released.map((r) => r.node)
-		]
+		[...after, ...usedNodes(use), ...executes.map((e) => e.node), ...held.map((h) => h.node)]
 	)
 	return {
 		installed: {
@@ -2171,9 +2119,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   TEMPORARY, and PUBLIC's, which PostgreSQL gives every database, migrate's sign-in revokes (sql/catalog.ts
  *   signInBlock). EXECUTE on the stamp
  *   function of each head of a relation it holds INSERT on (physical/ddl/stamps.ts addStamps), which each of its inserts
- *   that stamps the head calls; SELECT and DELETE on the head table of each place of a relation it holds DELETE on, which
- *   each of its deletes, removing whole groups, deletes the groups' heads of (write/insert/stamp.ts placeReleases); no
- *   role holds any other privilege on a head's table.
+ *   that stamps the head calls, each function named once; no role holds any privilege on a head's table.
  *
  * Row security is enabled on exactly the tables some role writes through a query entry with a filter, once their
  * policies stand, `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`; its owner, the migration identity, bypasses it, and FORCE
@@ -2217,15 +2163,14 @@ export const addWorlds = (
 	const views = [...whole.values()].map((v) => v.create.name)
 	const writers: Array<Writer> = []
 	for (const login of logins) {
-		/** The functions a role calls: the stamp function of each head of a relation its grants let it insert into
-		 * (grantedPrivileges), which every insert of the relation that stamps the head calls, and each declared function
-		 * its served programs reach; and the head of each place of a relation its grants let it delete from, which its
-		 * deletes delete the removed groups' heads of. */
+		/** The functions a role calls, each once, by its object: the stamp function of each head of a relation its
+		 * grants let it insert into (grantedPrivileges), which every insert of the relation that stamps the head calls,
+		 * a scope's once however many of its clocks the role inserts, and each declared function its served programs
+		 * reach. */
 		const held = ({ checked }: CheckedRole): Held => {
 			const role = checked.world.role
-			const granted = [...grantedPrivileges(b.model, checked)]
 			const called = [
-				...granted.flatMap(([relation, privileges]) =>
+				...[...grantedPrivileges(b.model, checked)].flatMap(([relation, privileges]) =>
 					privileges.has("INSERT") ? (stamps.get(relation) ?? []) : []
 				),
 				...calls.calls.flatMap((c) =>
@@ -2234,14 +2179,7 @@ export const addWorlds = (
 						: []
 				)
 			]
-			const released = granted.flatMap(([relation, privileges]) =>
-				privileges.has("DELETE")
-					? (stamps.get(relation) ?? []).flatMap((f) =>
-							f.released.kind === "nothing" ? [] : [{ node: f.node, table: f.released.table }]
-						)
-					: []
-			)
-			return { called, released }
+			return { called: [...new Map(called.map((f) => [f.node, f] as const)).values()] }
 		}
 		/** A role's world views and the instances of them its workload reads: the ones its compile computed, which an
 		 * extension hands over, else its views computed here by the one function of the role's world

@@ -160,7 +160,6 @@ import {
 	unproved,
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
-import { placeReleases } from "#compiler/write/insert/stamp.ts"
 import {
 	keyFirst,
 	beginStatement,
@@ -1229,18 +1228,6 @@ export const unitSql = (
 				returning: returned.map((x) => targetAs(stored(t, relation, x.field), x.alias))
 			})
 		)
-		/** The heads of the place groups it removed, which go with them (write/insert/stamp.ts placeReleases). */
-		const releases = placeReleases(w, relation, {
-			cte: del,
-			column: (f) =>
-				defined(
-					returned.find((x) => x.field === f),
-					`the returned column of ${relation.name}.${f.name}`
-				).alias
-		})
-		for (const release of releases) {
-			ctes.push(release)
-		}
 		return {
 			cte: del,
 			columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),

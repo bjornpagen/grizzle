@@ -2249,7 +2249,6 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 			share,
 			generation: generations(options.laws, options.world),
 			copies: options.laws.copies,
-			places: options.laws.theory.instants.places,
 			templates,
 			bound: (param) => bound.get(param),
 			binding

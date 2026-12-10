@@ -443,18 +443,6 @@ export const installedScope = (
 		),
 		([table]) => table
 	)
-	/** The heads of places (InstalledTable `head`, `released`). */
-	const released = new Set(
-		Arr.flatMap(Rec.toEntries(snapshot.theory.relations), ([name, r]) =>
-			r.kind === "relation"
-				? Arr.flatMap(r.fields, (f) =>
-						f.writing.kind === "place"
-							? [installation.names.head({ kind: "field", relation: name, field: f.name }).name]
-							: []
-					)
-				: []
-		)
-	)
 	/** Each table the manifest's objects of `kind` create, as `what`. */
 	const tablesOf = (
 		kind: PhysicalKind,
@@ -477,7 +465,7 @@ export const installedScope = (
 							? { kind: "ledger", part: "files" }
 							: { kind: "bookkeeping" }
 				),
-				...tablesOf("head", tableOf, (table) => ({ kind: "head", released: released.has(table) })),
+				...tablesOf("head", tableOf, () => ({ kind: "head" })),
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
 				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
 				...tablesOf("ruleLog", judgeLogOf, () => ({ kind: "judgeLog" })),

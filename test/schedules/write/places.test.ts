@@ -9,8 +9,9 @@
  * held call inserts last. The role `writer` inserts all three, and its workload is `stamp`, an insertion of Session's
  * rows with their marks nested, reading back the sessions it added, and `held`, an insertion of Session's rows and then,
  * in a later stratum, of a Gate row. Each call states its rows as an array of `{ child, item, stage, marks }`, which
- * leaves `n` out, so every session is stamped with its group's next place, `coalesce(h + 1, 0)`, h the group's head,
- * which the place's stamp function advances, locking the group's head row until the call ends (physical/ddl/stamps.ts),
+ * leaves `n` out, so every session is stamped with its group's next place, `coalesce(h + 1, 0)`, h the greatest place
+ * the group holds, which the place's stamp function reads once it locked the group's head row, held until the call ends
+ * (physical/ddl/stamps.ts),
  * and its marks carry that one stamp, the session and its marks written by one family statement that stamps the head
  * once at each group and returns the sessions it inserted to the read-back riding it (write/family/additions.ts
  * stampedSources, write/program/compile.ts ridingFamily). The schema and its logins are installed and served as
@@ -309,15 +310,17 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\treturn lit.int(0, types.bigint)\n",
-				replacement: "\t\t\t\treturn lit.int(1, types.bigint)\n",
-				why: "A place's first stamp at a group with no head is 1, not 0: an item over no place starts its places at 1, a gap below its first."
+				original:
+					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {\n',
+				replacement:
+					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(1, types.bigint)]), {\n',
+				why: "A place's first stamp at a group that holds none is 1, not 0: an item over no place starts its places at 1, a gap below its first."
 			}
 		]
 	})
 
-/** A delete of a place's whole groups deletes their heads with them, so each group it cleared stamps its first place, 0, again, and every other group goes on from its head. */
-export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStampsItsFirstPlaceAgain =
+/** A delete of a place's whole groups leaves each group it cleared holding no place, so it stamps its first place, 0, again, and every other group goes on from its greatest. */
+export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPlaceAgain =
 	property.exhaust(finite(clearingGen), {
 		needs: { rigged: Substrate.fresh(clearedRig) },
 		situations: [
@@ -442,16 +445,16 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 				),
 		oracle: {
 			kind: "specification",
-			name: `docs/reads-and-writes.md "Places": a delete of a place's relation removes whole groups and their heads, so a cleared group's next place is 0, as a group never stamped's`
+			name: `docs/reads-and-writes.md "Places": a delete of a place's relation removes whole groups, and a place is one past the greatest its group holds, so a cleared group's next place is 0, as a group never stamped's`
 		},
 		box: "Session, an owner of its marks, or Note, which owns no family: items 1 and 2 of child 1, each over one or two stored places, one or both cleared by deleteWhere at the place's group, then one row stamped at each",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/write/insert/stamp.ts",
-				original: '\treturn [cte(w.cx.supply.relation(internal("place release")), release)]\n',
-				replacement: "\treturn []\n",
-				why: "A delete of whole groups leaves their heads, so a cleared group's next insert stamps one past its old head, not 0, and the cleared item's place departs."
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: "\t\t\t\t\t\telse: proposed\n",
+				replacement: "\t\t\t\t\t\telse: next\n",
+				why: "A place stamped one past its group's head rather than one past the greatest place its group holds: a cleared group's next insert stamps one past its old head, not 0, and the cleared item's place departs."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",

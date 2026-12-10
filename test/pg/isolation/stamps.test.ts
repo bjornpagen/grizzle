@@ -92,16 +92,14 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original:
-					'\t\t\t\treturn { kind: "greatest", args: [{ kind: "excluded", column: at }, next] }',
-				replacement:
-					'\t\t\t\treturn { kind: "greatest", args: [{ kind: "excluded", column: at }, col(held, at)] }',
+				original: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, next] }\n',
+				replacement: '\t\t\t\t\t\t\telse: { kind: "greatest", args: [proposed, col(held, at)] }\n',
 				why: "A clock's head advances to the greater of the call's clock and the head itself, not one past it: a later-begun call that stamps first leaves the next call at the head, which stamps the same instant again."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: '\t\t\tcase "place":\n\t\t\t\treturn next\n',
-				replacement: '\t\t\tcase "place":\n\t\t\t\treturn col(held, at)\n',
+				original: '\t\t\t\t\t\t\t\t[target(call("max", [col(stored, head.field.column)]))],\n',
+				replacement: "\t\t\t\t\t\t\t\t[target(lit.int(-1, types.bigint))],\n",
 				why: "A place's head stays where it is on every call after the first: the second committed call at a child takes place 0 again."
 			},
 			{
@@ -234,9 +232,8 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original:
-					'\t\twhens: [{ when: binary("=", col(held, headStamper), thisTransaction), result: col(held, at) }],\n',
-				replacement: "\t\twhens: [{ when: lit.bool(false), result: col(held, at) }],\n",
+				original: "\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: col(held, at) }],\n",
+				replacement: "\t\t\t\t\t\t\twhens: [{ when: lit.bool(false), result: col(held, at) }],\n",
 				why: "Every call of the stamp function steps its head on, one stamp a call no more: the served Mark's statement stamps Mark one instant and Event the next, so Mark's guard finds its rows below the head its transaction stamped and refuses the served write."
 			}
 		]

@@ -22,13 +22,13 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Option } from "effect"
-import { scanOf } from "#test/unit/physical/head-releases.fixtures.ts"
 import {
 	type Lead,
 	type MembershipCase,
 	membershipGen,
 	servedOf
 } from "#test/unit/physical/key-membership.fixtures.ts"
+import { scanOf } from "#test/unit/physical/place-deletes.fixtures.ts"
 
 type Feature = `${Lead} of ${"one" | "two"}`
 

@@ -112,9 +112,8 @@ export interface ExpectedTrigger {
  * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
  * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
  * live source publishes, its folders' the one every login reads; another of grizzle's bookkeeping tables
- * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function, a
- * place's (`released`) by the deletes of its whole groups too, a role that deletes from the place's relation holding
- * SELECT and DELETE on it (write/insert/stamp.ts placeReleases); a sealed unit's founding table (physical/ddl/seal.ts),
+ * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function alone;
+ * a sealed unit's founding table (physical/ddl/seal.ts),
  * written by its root's founding stamp and read by its members' seal guards; the rule judge's log's
  * (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or the live
  * source's secret (physical/ddl/live.ts), which the decoder login alone reads.
@@ -128,7 +127,7 @@ export type InstalledTable =
 	| { readonly kind: "stored" }
 	| { readonly kind: "ledger"; readonly part: "folders" | "files" }
 	| { readonly kind: "bookkeeping" }
-	| { readonly kind: "head"; readonly released: boolean }
+	| { readonly kind: "head" }
 	| { readonly kind: "founding" }
 	| { readonly kind: "judgeLog" }
 	| { readonly kind: "liveSecret" }
@@ -414,7 +413,6 @@ const allowed = {
 	usage: new Set(["USAGE"]),
 	function: new Set(["EXECUTE"]),
 	ledger: new Set(["SELECT"]),
-	releasedHead: new Set(["SELECT", "DELETE"]),
 	none: new Set<string>()
 } as const
 
@@ -572,8 +570,8 @@ const tableOf = (j: Judging, t: Table): Option.Option<InstalledTable> =>
 
 /**
  * What a world role may hold on a table, and on a column of it, by what the table is (InstalledTable), the one reading
- * of a world's grants on a relation: a table's privileges on an authored relation's; SELECT and DELETE on a place's
- * head's, and nothing on its columns; nothing on any other, which only grizzle's own functions, its migrations or the
+ * of a world's grants on a relation: a table's privileges on an authored relation's; nothing on any other, a head's
+ * among them, which only grizzle's own functions, its migrations or the
  * judge write and only the owner, its views, the logins (the ledger) or the decoder (the secret) read.
  */
 const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
@@ -581,9 +579,6 @@ const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 		case "authored":
 			return { table: allowed.table, column: allowed.column }
 		case "head":
-			return table.released
-				? { table: allowed.releasedHead, column: allowed.none }
-				: { table: allowed.none, column: allowed.none }
 		case "stored":
 		case "ledger":
 		case "bookkeeping":

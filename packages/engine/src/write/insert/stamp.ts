@@ -50,14 +50,13 @@ import {
 	type Stamped,
 	stampAt
 } from "#compiler/ir/instant.ts"
-import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
+import type { LawField } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { emptyEnv } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import type {
 	Cte,
-	Delete,
 	Expr,
 	FromItem,
 	FunctionParam,
@@ -72,9 +71,7 @@ import {
 	cast,
 	col,
 	core,
-	cte,
 	cteRef,
-	cteRefAs,
 	derived,
 	distinctCore,
 	eq,
@@ -406,66 +403,4 @@ export const stampedInput = (
 		materialized: "planner",
 		query: namedBody(whole, out.columns.columns)
 	})
-}
-
-/**
- * The CTE that deletes the heads of the place groups the rows a delete removed belong to (physical/ddl/stamps.ts), none
- * for a relation with no place: a delete of a place's relation removes whole groups (write/frontend/instants.ts
- * Removal), so every group the delete reaches is gone, and its head goes with it, the next insert into the group
- * stamping its first place, 0, again. `removed` is the delete's own CTE, its RETURNING each removed row's fields under
- * `column`; a data-modifying CTE runs whether or not the statement reads it.
- *
- *   "<name>" AS (DELETE FROM "<level>"."<head>" AS "<h>"
- *     USING (SELECT DISTINCT "<removed>"."<g1>", … FROM "<removed>") AS "<d>"("<c1>", …)
- *     WHERE "<h>"."<g1>" = "<d>"."<c1>" AND …)
- */
-export const placeReleases = (
-	w: WriteContext,
-	relation: RelationInfo,
-	removed: { readonly cte: string; readonly column: (field: LawField) => string }
-): ReadonlyArray<Cte> => {
-	const place = w.places.get(relation.name)
-	if (place === undefined) {
-		return []
-	}
-	/** Each group is named by the place's child, the primary fields before it (ir/instant.ts PlaceHead). */
-	const group = place.child
-	const held = w.cx.supply.relation(internal("released head"))
-	const groups = w.cx.supply.relation(internal("released groups"))
-	const from = w.cx.supply.relation(internal("removed row"))
-	const columns = mapNonEmpty(group, () => w.cx.supply.column(internal("released group")))
-	const release: Delete = {
-		kind: "delete",
-		with: { kind: "none" },
-		table: w.names.head(headNameOf(place)),
-		alias: held,
-		using: [
-			derived(
-				namedQuery(
-					operandSelect(
-						distinctCore(
-							mapNonEmpty(group, (f) => target(col(from, removed.column(f)))),
-							[cteRefAs(removed.cte, from)],
-							[]
-						)
-					),
-					columns
-				),
-				groups,
-				false
-			)
-		],
-		where: [
-			and(
-				mapNonEmpty(group, (f, i) =>
-					eq(
-						col(held, w.names.column(relation.name, f.name)),
-						col(groups, defined(columns[i], "a released group's column"))
-					)
-				)
-			)
-		],
-		returning: []
-	}
-	return [cte(w.cx.supply.relation(internal("place release")), release)]
 }

@@ -3,7 +3,6 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { holdsColumn } from "#compiler/core/privilege.ts"
-import { headNameOf } from "#compiler/ir/instant.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { CteBody, MergeWhen, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { ctesOfWith } from "#compiler/sql/ast.ts"
@@ -18,12 +17,6 @@ type Modified =
 			readonly columns: ReadonlyArray<string>
 	  }
 	| { readonly table: ObjectName; readonly operation: "DELETE" }
-
-/** The relation a stored table a write may modify belongs to, and whether it is the head of one of its places. */
-interface Owned {
-	readonly relation: string
-	readonly head: boolean
-}
 
 /** The data-modifying statements of a statement: itself and its WITH's CTEs, the only place PostgreSQL admits one. */
 const bodiesOf = (statement: SqlStatement): ReadonlyArray<CteBody> =>
@@ -85,10 +78,9 @@ const modifiedBy = (body: CteBody): ReadonlyArray<Modified> => {
  * its refusal, never the law's internal compiler error. Every statement counts, a member's and grizzle's own alike: the
  * artifact places a family's edits, recounts and refills among them (compile.ts familyProgram). Its first UPDATE,
  * DELETE, INSERT ON CONFLICT DO UPDATE or MERGE WHEN that updates or deletes, of a column or a stored table its role's
- * grants do not hold, is refused, named by the relation of `laws` the table is or whose place's head it is, a head
- * judged by that relation's privilege (a place's release deletes its head's rows of the groups a delete of the relation removes,
- * write/insert/stamp.ts placeReleases); a carrier is the program's own temporary table, no relation's. No statement
- * names a clock's head, which its stamp function alone writes. A program of reality passes.
+ * grants do not hold, is refused, named by the relation of `laws` the table is; a carrier is the program's own
+ * temporary table, no relation's. No statement names a head's table, which its stamp function alone writes
+ * (physical/ddl/stamps.ts). A program of reality passes.
  */
 export const insertOnly = (
 	schema: CheckedSchema,
@@ -100,33 +92,23 @@ export const insertOnly = (
 	if (checked.kind === "reality" || world.kind === "reality") {
 		return () => Result.ok(undefined)
 	}
-	/** Each stored table a write may modify, by schema and name: a relation's own, or the head of a place of one. */
-	const tables = new Map<string, Map<string, Owned>>()
-	const owned = (table: ObjectName, owner: Owned): void => {
-		tables.getOrInsertComputed(table.schema, () => new Map<string, Owned>()).set(table.name, owner)
-	}
+	/** Each stored table a write may modify, its relation's, by schema and name. */
+	const tables = new Map<string, Map<string, string>>()
 	for (const relation of laws.relations.keys()) {
-		owned(names.relation(relation), { relation, head: false })
-	}
-	for (const place of laws.theory.instants.places.values()) {
-		owned(names.head(headNameOf(place)), { relation: place.relation, head: true })
+		const table = names.relation(relation)
+		tables
+			.getOrInsertComputed(table.schema, () => new Map<string, string>())
+			.set(table.name, relation)
 	}
 	const grants = world.grants
-	/** Whether the role's grants hold what `modified` does to the table of `owner`: on a relation's own table an
-	 * UPDATE of each column it sets, a column grant counting for its column alone, and the table's DELETE; on a head, the
-	 * place's relation's privilege of that kind. */
-	const held = (owner: Owned, modified: Modified): boolean => {
-		const privileges = grants.get(owner.relation)
-		if (owner.head) {
-			return privileges?.has(modified.operation) === true
-		}
+	/** Whether the role's grants hold what `modified` does to the table of `relation`: an UPDATE of each column it
+	 * sets, a column grant counting for its column alone, and the table's DELETE. */
+	const held = (relation: string, modified: Modified): boolean => {
 		switch (modified.operation) {
 			case "UPDATE":
-				return modified.columns.every((column) =>
-					holdsColumn(grants, owner.relation, "UPDATE", column)
-				)
+				return modified.columns.every((column) => holdsColumn(grants, relation, "UPDATE", column))
 			case "DELETE":
-				return privileges?.get("DELETE")?.kind === "table"
+				return grants.get(relation)?.get("DELETE")?.kind === "table"
 		}
 	}
 	return (statement) => {
@@ -135,17 +117,17 @@ export const insertOnly = (
 			if (typeof table === "string") {
 				continue
 			}
-			const owner = defined(
+			const relation = defined(
 				tables.get(table.schema)?.get(table.name),
 				`the relation of ${table.schema}.${table.name}, a stored table a write program modifies`
 			)
-			if (!held(owner, modified)) {
+			if (!held(relation, modified)) {
 				return Result.err(
 					CompileError.make({
 						_tag: "OutsideRole",
 						at: checked.role.loc,
 						role: checked.role.name,
-						access: { kind: "insert", relation: owner.relation, operation: modified.operation }
+						access: { kind: "insert", relation, operation: modified.operation }
 					})
 				)
 			}

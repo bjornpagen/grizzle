@@ -1180,10 +1180,11 @@ and no count for a write to read.
   place (`written`). A delete removes whole groups, and leaves every group gapless: a delete by a query that matches the
   relation once and only equates fields of the group to parameters or literals, as `deleteWhere({ Claim: { root } })`
   builds over `root` of a group `(root, step)`, or a delete whose rows state only fields of the group, so each group it
-  reaches goes whole, a family owner's members with it, and its statement deletes each removed group's head with it,
-  so an insert into the group again stamps 0; a delete whose rows state any other field, a row of a group rather than
-  the group, is refused (`written`). A role that deletes from a place's relation holds SELECT and DELETE on the place's
-  head table for it, and no other privilege on a head's table: no more than its DELETE on the relation lets it do.
+  reaches goes whole, a family owner's members with it, so an insert into the group again stamps 0; a delete whose rows
+  state any other field, a row of a group rather than the group, is refused (`written`).
+- **Its group's own.** A stamp's place is one past the greatest place its group holds, read once its group's head is
+  locked, the head keeping only the place its own transaction took; so a stamp no row took, whoever made it and at
+  whatever group, leaves no gap, and no role holds any privilege on a head's table.
 - **Its order is the migration's.** A place's declaration says nothing a write reads beyond the place itself; it states
   only how a migration that adds the place to a table holding rows numbers them. `place` states no order: a relation
   created with it numbers nothing, and a migration that adds it to stored rows gives every one place 0, which keeps them

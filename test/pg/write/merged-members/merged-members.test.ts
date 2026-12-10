@@ -229,10 +229,9 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original:
-					'\t\twhens: [{ when: binary("=", col(held, headStamper), thisTransaction), result: col(held, at) }],\n',
+				original: "\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: col(held, at) }],\n",
 				replacement:
-					'\t\twhens: [{ when: binary("=", col(held, headStamper), thisTransaction), result: stepped }],\n',
+					'\t\t\t\t\t\t\twhens: [{ when: ownStamp, result: { kind: "greatest", args: [proposed, next] } }],\n',
 				why: "A head its own call already advanced is advanced again (physical/ddl/stamps.ts): the statement's two stamps of Moment's clock, Moment's own and Budget's reference to it, take two instants, so each budget names no moment of its child and Budget's containment in Moment refuses the call."
 			}
 		]

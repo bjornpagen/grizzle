@@ -23,6 +23,17 @@
  *     SELECT "r1"."c1", …, "r1"."c<n>" FROM "r1"; END $$
  *   REVOKE EXECUTE ON FUNCTION "<schema>"."<stamp>"(…) FROM PUBLIC
  *
+ * A place's function locks its groups' heads first, and only then advances them, each from its group's rows:
+ *
+ *     INSERT INTO "<schema>"."<head>" AS "r2" (…) SELECT DISTINCT …, 0, pg_current_xact_id() FROM unnest(…) …
+ *       ON CONFLICT ("<k1>", …) DO UPDATE SET "__stamper" = "r2"."__stamper" WHERE FALSE;
+ *     RETURN QUERY WITH "r1" AS (INSERT INTO "<schema>"."<head>" AS "r2" (…)
+ *       SELECT DISTINCT …, coalesce((SELECT max("r4"."<place>") FROM <relation> AS "r4"
+ *         WHERE "r4"."<g1>" = "r3"."c1" AND … GROUP BY "r4"."<g1>", …) + 1, 0), pg_current_xact_id() FROM unnest(…) …
+ *       ON CONFLICT ("<k1>", …) DO UPDATE SET "<at>" = CASE WHEN "r2"."__stamper" = pg_current_xact_id()
+ *         AND EXCLUDED."<at>" = "r2"."<at>" + 1 THEN "r2"."<at>" ELSE EXCLUDED."<at>" END, "__stamper" = …
+ *       RETURNING …) SELECT … FROM "r1"
+ *
  * The table's key columns are its key's fields' (ir/instant.ts headKey), by their names and types, every clock's of the
  * scope alike; then a clock head's `__instant` (identity.headInstant), every clock's type, or a place's own; and
  * `__stamper` (identity.headStamper), the 64-bit id of the transaction that stamped the key last, the top-level
@@ -32,9 +43,18 @@
  * (`headFill`): each key's head the greatest value they hold at it, so it stands above every stored row; a fresh
  * installation's relations hold none. From then on the stamp function is the
  * head's only writer: a clock is only ever stamped (`clockStated`), a put of a relation with a clock is refused, and a
- * place's relation admits no put and a delete of whole groups alone, which deletes their heads
- * (write/frontend/instants.ts), so every value a relation holds at a key is at most its head. A clock's deleted row
- * leaves the head where it was, and a later stamp is above it too.
+ * place's relation admits no put and a delete of whole groups alone (write/frontend/instants.ts), so every value a
+ * relation holds at a key is at most its head. A clock's deleted row leaves the head where it was, and a later stamp is
+ * above it too.
+ *
+ * A place is its group's own: one past the greatest place the group holds, or 0 for a group that holds none, read by the
+ * function's second statement, after its first has locked the group's head (a missing head inserted, an in-progress
+ * one waited for), so under READ COMMITTED, every write's level, that statement's snapshot holds every place a call
+ * that held the head before it stored. The head keeps the place its transaction stamped last, so a call's every
+ * stamp of the group takes one place while that place is the group's greatest or is still to be stored, the greatest
+ * then the one before it; any other call stamps one past the group's greatest. So a stamp no row of the group took
+ * stores nothing a later stamp reads: no caller, whatever keys it states, puts a gap in a group's places, and a group a
+ * delete emptied stamps 0 again with no write of its head.
  *
  * A call stamps each key once: a head its own transaction already stamped, its `__stamper` the call's transaction,
  * stands as it is, so every statement part that stamps the head at a key in one call, a clock's own rows, its
@@ -60,15 +80,17 @@
  *
  * The function is SECURITY DEFINER, so its caller holds no privilege on the table, and PUBLIC holds no EXECUTE on it: a
  * role that may insert into a relation of the head's (a clock's of its scope, or its place's) holds EXECUTE on it
- * (physical/ddl/roles.ts). A place's relation admits a delete of whole groups alone, which deletes the head of each
- * group it removes in its own statement, so the next insert into the group stamps 0 again (write/insert/stamp.ts
- * placeReleases): a role that may delete from it holds SELECT and DELETE on the place's head's table, which lets it do
- * no more than its DELETE on the relation does, a gap in a group or a refusal at its key; no role holds any other
- * privilege on a head's table. No relation, law, judge, capture or publication names the table, and certification
- * reads the call as one that reads no relation's table (program/isolation/certification.ts).
+ * (physical/ddl/roles.ts), and no role holds any privilege on a head's table. No relation, law, judge, capture or
+ * publication names the table, and certification reads the call as one that reads no relation's table
+ * (program/isolation/certification.ts): a place's read of its group is of rows only a call that held the group's head
+ * stored.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	appendNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -100,9 +122,12 @@ import type {
 	Insert,
 	ObjectName,
 	PlFunction,
-	Revoke
+	PlStatement,
+	Revoke,
+	Select
 } from "#compiler/sql/ast.ts"
 import {
+	and,
 	asc,
 	binary,
 	call,
@@ -111,6 +136,8 @@ import {
 	cteRef,
 	derived,
 	distinctCore,
+	eq,
+	firstNonNull,
 	functionNameOf,
 	grouped,
 	lit,
@@ -130,20 +157,11 @@ import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { headValue, stampClockParam, stampParams } from "#compiler/write/insert/stamp.ts"
 
 /** A head's stamp function as a grant names it and orders after it: its object, and its name with its parameters'
- * types; and what a role that deletes from its relation releases (`Released`). */
+ * types. */
 export interface StampFunction {
 	readonly node: Node<"structure">
 	readonly name: FunctionName
-	readonly released: Released
 }
-
-/**
- * What a role that deletes from a head's relation releases of it: a place's head's table, whose heads of the groups it
- * removes from it deletes (write/insert/stamp.ts placeReleases); nothing of a clock's.
- */
-export type Released =
-	| { readonly kind: "table"; readonly table: ObjectName }
-	| { readonly kind: "nothing" }
 
 /** A function's argument as its body reads it, by name. */
 const argument = (p: FunctionParam): Expr => ({ kind: "plVar", name: p.name })
@@ -187,8 +205,7 @@ const headTableOf = (names: Pick<InstallNames, "head">, head: Head): KeyedTable 
 /**
  * Every head's table of `instants` under the installed names `names` (`headTableOf`), each a table `addStamps` creates:
  * what every catalog over the installation binds a read of a head against (physical/access/catalog.ts lawCatalogOf),
- * the installation's own, whose clocks' guards probe their heads, and a served compile's, whose delete of a place's
- * groups deletes their heads (write/insert/stamp.ts placeReleases), each at the head's primary key.
+ * the installation's own, whose clocks' guards probe their heads at the head's primary key.
  */
 export const headTables = (
 	instants: Instants,
@@ -309,14 +326,18 @@ export const headFill = (
 	}
 }
 
-/** The stamp function's one statement (see the module's header). */
+/**
+ * The stamp function's statements (see the module's header): a clock's one advance, `greatest(clock, h + 1)`; a place's
+ * lock of its groups' heads, then its advance to one past the greatest place its group holds, read after the lock.
+ */
 const stampFunction = (
+	names: Pick<InstallNames, "relation">,
 	head: Head,
 	name: ObjectName,
 	tableName: ObjectName,
 	params: NonEmptyReadonlyArray<FunctionParam>
 ): PlFunction => {
-	const [stamped, held, unnested] = [alias(1), alias(2), alias(3)]
+	const [stamped, held, unnested, stored] = [alias(1), alias(2), alias(3), alias(4)]
 	const columns = headColumns(head)
 	const at = headValue(head).column
 	const key = headKey(head)
@@ -329,30 +350,38 @@ const stampFunction = (
 			? col(unnested, element)
 			: { kind: "subscript", array: argument(array), index: col(unnested, position) }
 	})
-	const next = binary("+", col(held, at), lit.int(1, types.bigint))
-	const fresh: Expr = ((): Expr => {
-		switch (head.kind) {
-			case "clock":
-				return { kind: "plVar", name: stampClockParam }
-			case "place":
-				return lit.int(0, types.bigint)
-		}
-	})()
-	const stepped: Expr = ((): Expr => {
-		switch (head.kind) {
-			case "clock":
-				return { kind: "greatest", args: [{ kind: "excluded", column: at }, next] }
-			case "place":
-				return next
-		}
-	})()
-	/** The head as it stands where the call's own transaction stamped it, one stamp per key a call, else stepped. */
-	const advanced: Expr = {
-		kind: "case",
-		whens: [{ when: binary("=", col(held, headStamper), thisTransaction), result: col(held, at) }],
-		else: stepped
-	}
-	const advance: Insert = {
+	const one = lit.int(1, types.bigint)
+	const next = binary("+", col(held, at), one)
+	const proposed: Expr = { kind: "excluded", column: at }
+	/** Whether the call's own transaction stamped the key last. */
+	const ownStamp = binary("=", col(held, headStamper), thisTransaction)
+	/** Each key's distinct values, in key order, with the value `value` proposes and the call's transaction. */
+	const keyed = (value: Expr): Select => ({
+		...select(
+			distinctCore(
+				[...mapNonEmpty(children, target), target(value), target(thisTransaction)],
+				[
+					{
+						kind: "function",
+						call: call("unnest", [argument(first)]),
+						alias: unnested,
+						columns: { kind: "named", names: [element, position], ordinality: true },
+						lateral: false,
+						rows: "operand"
+					}
+				],
+				[]
+			)
+		),
+		orderBy: children.map(asc)
+	})
+	/** The head's key's rows upserted from `value`, each a conflict's `set` assigns where `where` holds. */
+	const upsert = (
+		value: Expr,
+		set: NonEmptyReadonlyArray<{ readonly column: string; readonly value: Expr }>,
+		where: ReadonlyArray<Expr>,
+		returning: Insert["returning"]
+	): Insert => ({
 		kind: "insert",
 		with: { kind: "none" },
 		table: tableName,
@@ -362,39 +391,92 @@ const stampFunction = (
 			columns: mapNonEmpty(key, (f) => f.column),
 			action: {
 				kind: "doUpdate",
-				set: assignments(ungenerated, held, [
-					{ column: at, value: advanced },
-					{ column: headStamper, value: thisTransaction }
-				]),
-				where: [],
+				set: assignments(ungenerated, held, set),
+				where,
 				region: { kind: "rows", of: "the stamped head at its key" }
 			}
 		},
-		returning: columns.map((c, i) => targetAs(col(held, c), childColumn(i))),
+		returning,
 		columns,
-		source: {
-			kind: "query",
-			query: {
-				...select(
-					distinctCore(
-						[...mapNonEmpty(children, target), target(fresh), target(thisTransaction)],
-						[
-							{
-								kind: "function",
-								call: call("unnest", [argument(first)]),
-								alias: unnested,
-								columns: { kind: "named", names: [element, position], ordinality: true },
-								lateral: false,
-								rows: "operand"
-							}
-						],
-						[]
+		source: { kind: "query", query: keyed(value) }
+	})
+	/** The advance: each key's head stamped by the call's transaction, the value it proposes or the head as its own
+	 * transaction stamped it, and returned. */
+	const advance = (value: Expr, advanced: Expr): Insert =>
+		upsert(
+			value,
+			[
+				{ column: at, value: advanced },
+				{ column: headStamper, value: thisTransaction }
+			],
+			[],
+			columns.map((c, i) => targetAs(col(held, c), childColumn(i)))
+		)
+	/** The statements before the advance, and the advance. */
+	const { before, last } = ((): {
+		readonly before: ReadonlyArray<Insert>
+		readonly last: Insert
+	} => {
+		switch (head.kind) {
+			case "clock":
+				return {
+					before: [],
+					last: advance(
+						{ kind: "plVar", name: stampClockParam },
+						{
+							kind: "case",
+							whens: [{ when: ownStamp, result: col(held, at) }],
+							else: { kind: "greatest", args: [proposed, next] }
+						}
 					)
-				),
-				orderBy: children.map(asc)
+				}
+			case "place": {
+				const relation = names.relation(head.relation)
+				/** The greatest place the key's group holds, none for a group of no row, read by the statement after
+				 * the lock, so every place a transaction that held the lock before it stored is among it; grouped by the
+				 * group's fields, which the read holds to the key. */
+				const greatest: Expr = {
+					kind: "subquery",
+					query: operandSelect(
+						grouped(
+							core(
+								[target(call("max", [col(stored, head.field.column)]))],
+								[table(relation.schema, relation.name, stored)],
+								[
+									and(
+										mapNonEmpty(head.child, (f, i) =>
+											eq(col(stored, f.column), defined(children[i], "a group field's key value"))
+										)
+									)
+								]
+							),
+							head.child.map((f) => col(stored, f.column))
+						)
+					)
+				}
+				return {
+					/** Each key's head locked, a missing one inserted: a conflict's WHERE FALSE updates nothing and locks
+					 * the row it meets, waiting for its stamper's transaction to end (PostgreSQL 19,
+					 * src/backend/executor/nodeModifyTable.c ExecOnConflictUpdate locks before it checks the WHERE). */
+					before: [
+						upsert(
+							lit.int(0, types.bigint),
+							[{ column: headStamper, value: col(held, headStamper) }],
+							[lit.bool(false)],
+							[]
+						)
+					],
+					/** One past the group's greatest place, or 0, its own transaction's stamp kept while its row stands
+					 * at it or is yet to be stored, where the group's greatest is the one before it. */
+					last: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {
+						kind: "case",
+						whens: [{ when: and([ownStamp, eq(proposed, next)]), result: col(held, at) }],
+						else: proposed
+					})
+				}
 			}
 		}
-	}
+	})()
 	return {
 		kind: "createFunction",
 		advice: noAdvice,
@@ -410,7 +492,8 @@ const stampFunction = (
 		security: "DEFINER",
 		body: {
 			declare: [],
-			body: [
+			body: appendNonEmpty(
+				before.map((statement): PlStatement => ({ kind: "modify", statement })),
 				{
 					kind: "returnQuery",
 					query: {
@@ -423,11 +506,11 @@ const stampFunction = (
 						with: {
 							kind: "ctes",
 							recursive: false,
-							ctes: [{ name: stamped, materialized: "planner", query: advance }]
+							ctes: [{ name: stamped, materialized: "planner", query: last }]
 						}
 					}
 				}
-			]
+			)
 		}
 	}
 }
@@ -459,7 +542,7 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 		const tableName = stored.table
 		const fnName = b.names.stamp(headNameOf(head))
 		const params = stampParams(head, (f) => fieldColumnType(b.names, f.type).type)
-		const fn = stampFunction(head, fnName, tableName, params)
+		const fn = stampFunction(b.names, head, fnName, tableName, params)
 		const relations = headSources(instants, head).map((s) => s.relation)
 		const { level: at } = named
 		const ident = (kind: "table" | "function", of: typeof named.table | typeof named.stamp) =>
@@ -492,14 +575,7 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 			[level, headNode]
 		)
 		for (const relation of relations) {
-			out
-				.getOrInsertComputed(relation, () => [])
-				.push({
-					node,
-					name: functionNameOf(fn),
-					released:
-						head.kind === "place" ? { kind: "table", table: tableName } : { kind: "nothing" }
-				})
+			out.getOrInsertComputed(relation, () => []).push({ node, name: functionNameOf(fn) })
 		}
 	}
 	return out

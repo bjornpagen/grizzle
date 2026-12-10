@@ -245,8 +245,8 @@ export const extractNames = (
 }
 
 /**
- * What extractNames reads off an installation, whatever world reads it (ExtractNames): its relations' tables and its
- * heads' tables, each the relation it is (`relations`), the stored relations among them (`tabled`), its relations'
+ * What extractNames reads off an installation, whatever world reads it (ExtractNames): its relations' tables, each the
+ * relation it is (`relations`), no head's, which no served statement names (physical/ddl/stamps.ts), the stored relations among them (`tabled`), its relations'
  * columns each what it holds (extract.ts TableColumn, a field or a law column the law model adds), the functions that read no table, and each relation's generations and law columns
  * generated from a field (`lawColumns`), stated once per installation (installedOf). PostgreSQL names no table and no
  * view alike in one schema (pg_class's unique (relname, relnamespace)), so a world's views name none of these tables.
@@ -349,13 +349,8 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 		}
 	}
 	for (const head of headsOf(artifacts.laws.theory.instants)) {
-		const named = headNameOf(head)
-		const stamp = names.stamp(named)
+		const stamp = names.stamp(headNameOf(head))
 		noTable.add([stamp.schema, stamp.name])
-		if (named.kind === "field") {
-			const table = names.head(named)
-			relations.set([table.schema, table.name], named.relation)
-		}
 	}
 	for (const n of artifacts.laws.natives) {
 		if (n.namespace === "column") {

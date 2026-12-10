@@ -552,8 +552,7 @@ const keyedTable = (
  * A head's table as the binding reads it, a keyed table (`keyedTable`) beside its stamper, a transaction's id a read
  * compares beside the key alone (physical/ddl/clocked.ts), of the type its CREATE TABLE declares it by
  * (physical/ddl/stamps.ts headStamperType), whose equality is identity, a column no B-tree keys, its equality a filter.
- * So a clock's guard's probe of its head binds the head's key, and a served delete of a place's groups deletes each
- * group's head at it (write/insert/stamp.ts placeReleases), which the head's primary key serves.
+ * So a clock's guard's probe of its head binds the head's key, which the head's primary key serves.
  */
 const headTable = (
 	names: PhysicalNames,

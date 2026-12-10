@@ -1,5 +1,5 @@
 /**
- * What head-releases.test.ts reads: its box of served deletes of a place's groups, an owner's units with their family's
+ * What place-deletes.test.ts reads: its box of served deletes of a place's groups, an owner's units with their family's
  * rows, a plain relation's rows, or both in one call, and every write's target in the statements each case's served
  * file sends, with the advice its transaction is planned under (sql/advice.ts).
  */
@@ -72,7 +72,7 @@ const Note = relation("Note", { child: int4, item: int4, n: place, w: int4 }, [
  */
 const loginOf = (cleared: Cleared) => {
 	const base = schema(
-		"head_releases",
+		"place_deletes",
 		[Session, Mark, Note],
 		[
 			key(on(Session, "child", "item", "stage")),
@@ -118,8 +118,8 @@ interface WriteTarget {
 	readonly alias: string
 }
 
-/** What a case's served file sends: its relations' heads, each write's target its statements name, and its advice. */
-interface Released {
+/** What a case's served file sends: its installation's heads, each write's target its statements name, and its advice. */
+interface Sent {
 	readonly heads: ReadonlyArray<HeadOf>
 	readonly targets: ReadonlyArray<WriteTarget>
 	readonly advice: string
@@ -155,9 +155,9 @@ const targetsIn = (text: string): ReadonlyArray<WriteTarget> =>
 		alias: defined(match[3], "a target's alias")
 	}))
 
-/** What `cleared`'s served file sends (Released): its installation's heads, and its one ChangeSet's every variant's
+/** What `cleared`'s served file sends (Sent): its installation's heads, and its one ChangeSet's every variant's
  * statements' targets and advice. */
-export const releasedOf = (cleared: Cleared): Released => {
+export const sentOf = (cleared: Cleared): Sent => {
 	const app = loginOf(cleared)
 	const built = defined(builtLogin(app), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")

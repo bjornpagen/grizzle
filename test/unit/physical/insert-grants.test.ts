@@ -357,8 +357,9 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			},
 			{
 				file: "packages/engine/src/write/program/insert-only.ts",
-				original: '\t\t\t\t\tholdsColumn(grants, owner.relation, "UPDATE", column)\n',
-				replacement: '\t\t\t\t\tprivileges?.has("UPDATE") === true\n',
+				original:
+					'\t\t\t\treturn modified.columns.every((column) => holdsColumn(grants, relation, "UPDATE", column))\n',
+				replacement: '\t\t\t\treturn grants.get(relation)?.has("UPDATE") === true\n',
 				why: "An UPDATE is admitted by its table: a clerk's put of Shelf, under its insert list, holding UPDATE of Shelf's drawn columns alone, passes its role and is the grants law's internal compiler error, never the program's OutsideRole."
 			},
 			{
