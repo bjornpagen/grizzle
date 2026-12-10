@@ -1,7 +1,7 @@
 import { TupleMap } from "#text/base/tuple-map.ts"
 import { type CharSet, domain } from "#text/regex/charset.ts"
 import { follow, type Nfa, type NfaEdge, scopesOf } from "#text/regex/nfa.ts"
-import { type CharPartition, partitionOf } from "#text/regex/partition.ts"
+import { type CharPartition, partitionOf, partitionWork } from "#text/regex/partition.ts"
 import { cell, entry } from "#text/regex/table.ts"
 
 /**
@@ -58,11 +58,13 @@ export interface Alphabet extends CharPartition {
 	readonly setEdges: ReadonlyArray<ReadonlyArray<SetEdge>>
 }
 
-/**
- * The alphabet of an NFA: its distinct sets in first-seen order and the partition they cut the domain into
- * (partition.ts partitionOf).
- */
-const alphabetOf = (nfa: Nfa): Alphabet => {
+/** The distinct sets of an NFA's edges, in first-seen order, and each state's set edges by their sets' positions. */
+const setsOf = (
+	nfa: Nfa
+): {
+	readonly sets: ReadonlyArray<CharSet>
+	readonly setEdges: ReadonlyArray<ReadonlyArray<SetEdge>>
+} => {
 	const sets: Array<CharSet> = []
 	/** Each distinct set's position, by its bounds (setBounds). */
 	const positions = new TupleMap<ReadonlyArray<number>, number>()
@@ -81,8 +83,23 @@ const alphabetOf = (nfa: Nfa): Alphabet => {
 			e.kind === "set" ? [{ set: positionOf(e.set), edge }] : []
 		)
 	)
+	return { sets, setEdges }
+}
+
+/**
+ * The alphabet of an NFA: its distinct sets in first-seen order and the partition they cut the domain into
+ * (partition.ts partitionOf).
+ */
+const alphabetOf = (nfa: Nfa): Alphabet => {
+	const { sets, setEdges } = setsOf(nfa)
 	return { ...partitionOf(sets, domain), setEdges }
 }
+
+/**
+ * The work of an NFA's alphabet (partition.ts partitionWork), which a construction charges before the subset
+ * construction cuts it (dfa.ts determinize).
+ */
+export const alphabetWork = (nfa: Nfa): number => partitionWork(setsOf(nfa).sets, domain)
 
 /** Which assertion edges a closure may follow. */
 export interface Position {
@@ -450,22 +467,15 @@ export class SearchSubsets {
 	readonly nfa: Nfa
 	readonly alphabet: Alphabet
 	readonly #configs: Configurations
-	/** For each distinct set, whether it holds each atom (1) or not (0). */
-	readonly #holds: ReadonlyArray<Uint8Array>
+	/** For each distinct set, the atoms it holds: its atom list as a set, no larger than the partition that made it. */
+	readonly #holds: ReadonlyArray<ReadonlySet<number>>
 	/** Where the search begins, over the configurations numbered now (Begun). */
 	#begun: Begun
 
 	constructor(nfa: Nfa) {
 		this.nfa = nfa
 		this.alphabet = alphabetOf(nfa)
-		const { atomCount, setAtoms } = this.alphabet
-		this.#holds = setAtoms.map((atoms) => {
-			const holds = new Uint8Array(atomCount)
-			for (const a of atoms) {
-				holds[a] = 1
-			}
-			return holds
-		})
+		this.#holds = this.alphabet.setAtoms.map((atoms) => new Set(atoms))
 		this.#configs = new Configurations(nfa)
 		this.#begun = this.#begin()
 	}
@@ -515,7 +525,7 @@ export class SearchSubsets {
 			const successors = this.#configs.successors(c)
 			for (const edge of entry(this.alphabet.setEdges, this.#configs.state(c))) {
 				const to = successorAt(successors, edge.edge)
-				if (to !== undefined && entry(entry(this.#holds, edge.set), atom) === 1) {
+				if (to !== undefined && entry(this.#holds, edge.set).has(atom)) {
 					targets.push(to)
 				}
 			}

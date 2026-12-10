@@ -2,7 +2,12 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
-import { SearchSubsets, type Subset, SubsetNumbers } from "@bjornpagen/grizzle-text/regex/subset"
+import {
+	alphabetWork,
+	SearchSubsets,
+	type Subset,
+	SubsetNumbers
+} from "@bjornpagen/grizzle-text/regex/subset"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, characterOf, type Gen, string, uniqueKeys } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, String as Str } from "effect"
@@ -110,6 +115,8 @@ interface AtomByAtom {
  * work, each target keyed and numbered where new. With the states it made and the work it was charged, it counts the
  * keys a construction needs at most: the initial subset's, and for each state one for its steps to its restart closure,
  * the target of the alphabet's first atom, which no word holds, and one for each atom it steps on to any other subset.
+ * Its work is charged as minimalDfa charges a construction that completes: the alphabet's partition, the steps, each
+ * state's row, and the canonical form's pass over each state's row and walk over every segment for each state.
  */
 export const atomByAtom = (nfa: Nfa): AtomByAtom => {
 	const subsets = new SearchSubsets(nfa)
@@ -140,7 +147,13 @@ export const atomByAtom = (nfa: Nfa): AtomByAtom => {
 			numbered(step.to)
 		}
 	}
-	return { states: members.length, work, keys }
+	const states = members.length
+	const { segments } = subsets.alphabet
+	return {
+		states,
+		work: alphabetWork(nfa) + work + states * atomCount + states * (atomCount + segments.length),
+		keys
+	}
 }
 
 /** One to three alternations a case reads, so a property's case reads more than one construction. */

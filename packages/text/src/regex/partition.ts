@@ -118,3 +118,47 @@ export const partitionOf = (
 	})
 	return { segments, atomOf, atomCount, setAtoms }
 }
+
+/**
+ * The work of the partition `sets` cut `universe` into (partitionOf), counted before any set is cut: the cuts, and the
+ * segments each set holds, which the refinement walks, each set's found by a binary search of its intervals' bounds
+ * among the cuts. A construction charges it to its bound first, so a pattern whose classes' segments would make the
+ * partition quadratic is refused before it is cut.
+ */
+export const partitionWork = (
+	sets: ReadonlyArray<ReadonlyArray<Interval>>,
+	universe: ReadonlyArray<Interval>
+): number => {
+	const cuts = new Set<number>()
+	for (const [lo, hi] of universe) {
+		cuts.add(lo)
+		cuts.add(hi + 1)
+	}
+	for (const set of sets) {
+		for (const [lo, hi] of set) {
+			cuts.add(lo)
+			cuts.add(hi + 1)
+		}
+	}
+	const sorted = Float64Array.from(cuts).sort()
+	const indexOf = (cut: number): number => {
+		let lo = 0
+		let hi = sorted.length - 1
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1
+			if (entry(sorted, mid) < cut) {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		return lo
+	}
+	let work = sorted.length
+	for (const set of sets) {
+		for (const [lo, hi] of set) {
+			work += indexOf(hi + 1) - indexOf(lo)
+		}
+	}
+	return work
+}

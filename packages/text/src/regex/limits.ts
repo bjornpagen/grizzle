@@ -56,11 +56,12 @@ import type { DfaLimits } from "#text/regex/dfa.ts"
 export const regexDfaMaxStates = 2_048
 
 /**
- * The NFA-state visits a pattern's subset construction is charged (dfa.ts minimalDfa): the initial closure's
- * states, then for every transition the states of its source subset and of its target, whether the target is computed
- * or is the restart closure computed once; the other bound on the compiling process's own work, with
- * regexDfaMaxStates. It leaves out the alphabet's partition, which grows with the segments the pattern's sets hold, and
- * the canonical form's walk over every segment for every class, at most regexDfaMaxStates times the segments.
+ * The work a pattern's subset construction is charged (dfa.ts minimalDfa), in NFA-state visits: the alphabet's
+ * partition, the segments the pattern's sets hold, before it is cut (partition.ts partitionWork); the initial closure's
+ * states; for every transition the states of its source subset and of its target, whether the target is computed or
+ * is the restart closure computed once; each state's row of atoms; and the canonical form's pass over each state's row
+ * and walk over every segment for each state; the other bound on the compiling process's own work, with
+ * regexDfaMaxStates. The whole matcher's construction (whole.ts) is charged the same stages of its own.
  *
  * @limitKind measured
  * @owner grizzle's text analysis (dfa.ts minimalDfa)

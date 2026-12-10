@@ -336,7 +336,7 @@ export const aPatternsWholeAutomatonIsRefusedPastTheTextAnalysissBoundsWithItsMe
 				},
 				{
 					file: "packages/text/src/regex/whole.ts",
-					original: "\t\tthis.charge(partitionWork(sets))\n",
+					original: "\t\tthis.charge(partitionWork(sets, domain))\n",
 					replacement: "",
 					why: "The alphabet's partition charged nothing: 4,000 negated classes are cut, quadratic in them, before any bound stops the construction, past the refusal's CPU."
 				},

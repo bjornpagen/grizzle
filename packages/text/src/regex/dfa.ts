@@ -12,8 +12,8 @@ import {
 	utf8Width
 } from "#text/regex/charset.ts"
 import type { Nfa } from "#text/regex/nfa.ts"
-import { type CharPartition, partitionOf } from "#text/regex/partition.ts"
-import { SearchSubsets, type Subset, SubsetNumbers } from "#text/regex/subset.ts"
+import { type CharPartition, partitionOf, partitionWork } from "#text/regex/partition.ts"
+import { alphabetWork, SearchSubsets, type Subset, SubsetNumbers } from "#text/regex/subset.ts"
 import { cell, entry } from "#text/regex/table.ts"
 
 /**
@@ -111,10 +111,14 @@ type Construction =
  * five runs in one process: 967 ms a run to 390 ms.
  */
 const determinize = (nfa: Nfa, limits: DfaLimits): Construction => {
+	const cut = alphabetWork(nfa)
+	if (cut > limits.maxWork) {
+		return { kind: "bounded", limit: "maxWork", spent: { states: 0, work: cut } }
+	}
 	const subsets = new SearchSubsets(nfa)
 	const { alphabet } = subsets
 	const { atomCount } = alphabet
-	let work = subsets.initial.work
+	let work = cut + subsets.initial.work
 
 	const numbers = new SubsetNumbers()
 	const members: Array<Subset> = []
@@ -131,6 +135,7 @@ const determinize = (nfa: Nfa, limits: DfaLimits): Construction => {
 		const id = members.length
 		slot.number = id
 		members.push(subset)
+		work += atomCount
 		next.push(new Int32Array(atomCount))
 		return id
 	}
@@ -423,6 +428,13 @@ const liveClasses = (dfa: RawDfa, live: Uint8Array): Int32Array => {
 }
 
 /**
+ * The work of a raw DFA's canonical form (canonicalize), charged to the construction's bound before it runs: the
+ * minimization's pass over every state's row, and the walk of every segment of the alphabet for each state.
+ */
+const canonicalWork = (dfa: RawDfa): number =>
+	dfa.next.length * (dfa.alphabet.atomCount + dfa.alphabet.segments.length)
+
+/**
  * The minimal DFA of the raw one, in canonical form: its live states' classes (liveClasses), numbered in breadth-first
  * order from the initial one's, the order a loop over the growing list of classes reached gives, each class's edges
  * read off its first state's row.
@@ -515,8 +527,13 @@ const canonicalize = (dfa: RawDfa): CanonicalDfa => {
 export const minimalDfa = (nfa: Nfa, limits: DfaLimits): DfaOutcome => {
 	const construction = determinize(nfa, limits)
 	switch (construction.kind) {
-		case "built":
-			return { kind: "minimal", dfa: canonicalize(construction.dfa), spent: construction.spent }
+		case "built": {
+			const { states, work } = construction.spent
+			const spent = { states, work: work + canonicalWork(construction.dfa) }
+			return spent.work > limits.maxWork
+				? { kind: "bounded", limit: "maxWork", spent }
+				: { kind: "minimal", dfa: canonicalize(construction.dfa), spent }
+		}
 		case "bounded":
 			return construction
 	}
@@ -569,6 +586,10 @@ const intersect = (a: CanonicalDfa, b: CanonicalDfa, limits: DfaLimits): Interse
 		return { kind: "minimal", dfa: { states: [] } }
 	}
 	const sets = [...a.states, ...b.states].flatMap((state) => state.edges.map((edge) => edge.set))
+	let work = partitionWork(sets, domain)
+	if (work > limits.maxWork) {
+		return { kind: "bounded" }
+	}
 	const alphabet = partitionOf(sets, domain)
 	const onA = atomTargets(a, alphabet, 0)
 	const onB = atomTargets(
@@ -593,7 +614,6 @@ const intersect = (a: CanonicalDfa, b: CanonicalDfa, limits: DfaLimits): Interse
 		return states.length - 1
 	}
 	const next: Array<Int32Array> = []
-	let work = 0
 	for (let id = 0; id < states.length; id++) {
 		const state = entry(states, id)
 		work += alphabet.atomCount
@@ -617,7 +637,10 @@ const intersect = (a: CanonicalDfa, b: CanonicalDfa, limits: DfaLimits): Interse
 		(state) =>
 			state.kind === "pair" && entry(a.states, state.a).accept && entry(b.states, state.b).accept
 	)
-	return { kind: "minimal", dfa: canonicalize({ next, accept, alphabet }) }
+	const product: RawDfa = { next, accept, alphabet }
+	return work + canonicalWork(product) > limits.maxWork
+		? { kind: "bounded" }
+		: { kind: "minimal", dfa: canonicalize(product) }
 }
 
 /**

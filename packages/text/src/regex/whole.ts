@@ -5,7 +5,7 @@ import { type CharSet, domain } from "#text/regex/charset.ts"
 import type { DfaBounded, DfaLimits } from "#text/regex/dfa.ts"
 import { regexDfaLimits } from "#text/regex/limits.ts"
 import { type CountOp, type Nfa, type NfaEdge, scopesOf } from "#text/regex/nfa.ts"
-import { type CharPartition, partitionOf } from "#text/regex/partition.ts"
+import { type CharPartition, partitionOf, partitionWork } from "#text/regex/partition.ts"
 import { cell, entry } from "#text/regex/table.ts"
 
 /**
@@ -125,42 +125,6 @@ const classOf = (lows: ArrayLike<number>, value: number): number => {
 	return lo
 }
 
-/** The segments of the alphabet a list of sets cuts the domain into that each set holds, summed: the partition's work. */
-const partitionWork = (sets: ReadonlyArray<CharSet>): number => {
-	const cuts = new Set<number>()
-	for (const [lo, hi] of domain) {
-		cuts.add(lo)
-		cuts.add(hi + 1)
-	}
-	for (const set of sets) {
-		for (const [lo, hi] of set) {
-			cuts.add(lo)
-			cuts.add(hi + 1)
-		}
-	}
-	const sorted = Float64Array.from(cuts).sort()
-	const indexOf = (cut: number): number => {
-		let lo = 0
-		let hi = sorted.length - 1
-		while (lo < hi) {
-			const mid = (lo + hi) >> 1
-			if (entry(sorted, mid) < cut) {
-				lo = mid + 1
-			} else {
-				hi = mid
-			}
-		}
-		return lo
-	}
-	let work = sorted.length
-	for (const set of sets) {
-		for (const [lo, hi] of set) {
-			work += indexOf(hi + 1) - indexOf(lo)
-		}
-	}
-	return work
-}
-
 /** The construction of a pattern's counter automaton, within `limits`, throwing Passed past them. */
 class Construction {
 	readonly nfa: Nfa
@@ -209,7 +173,7 @@ class Construction {
 				return sets.length - 1
 			})
 		)
-		this.charge(partitionWork(sets))
+		this.charge(partitionWork(sets, domain))
 		this.alphabet = partitionOf(sets, domain)
 		this.#chains = scopesOf(nfa).map((s) => s.chain)
 		this.start = this.#number({ state: nfa.start, terms: [] })
