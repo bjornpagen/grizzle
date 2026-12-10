@@ -266,7 +266,7 @@ export interface NaturalField extends Field<
 	bigint,
 	"int8",
 	NaturalDomain,
-	{ readonly nonnegative: true }
+	Facts & { readonly nonnegative: true }
 > {
 	readonly natural: true
 }
@@ -305,7 +305,7 @@ export type StoredInstantField = Field<
 	Instant,
 	"int8",
 	InstantDomain,
-	{ readonly nonnegative: true }
+	Facts & { readonly nonnegative: true }
 >
 
 /**
@@ -438,7 +438,7 @@ export type MintKey<F> =
 		: MintKeys<F>
 
 /** The facts a domain declares: each named fact proved; none declared is the empty declaration. */
-export type DeclaredFacts<Proved extends ReadonlyArray<keyof Facts>> = {
+export type DeclaredFacts<Proved extends ReadonlyArray<keyof Facts>> = Facts & {
 	readonly [K in Proved[number]]: true
 }
 

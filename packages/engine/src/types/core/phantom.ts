@@ -353,14 +353,15 @@ type ExactFamily<T, Sql extends SqlTag> = [Sql] extends ["exact integer"]
 export type InputTerm<T, P, O, Sql extends SqlTag> = Term<T, P, O, Sql, unknown, Facts, unknown>
 
 /**
- * What a term's values are proved to have beside their type, each flag present only where proved: a domain's
- * predicate or a literal's value proves them, and a partial operation requires them. Every flag optional is nothing
- * proved, so more facts meet fewer.
+ * What a term's values are proved to have beside their type, each fact `true` where proved and `boolean` where it is
+ * not, which says nothing of it: a domain's predicate or a literal's value proves them, and a partial operation
+ * requires them. Facts itself, every fact `boolean`, is nothing proved, and a fact proved is a subtype of one not, so
+ * more facts meet fewer; a record of facts proved is Facts & { readonly [K]: true }.
  */
 export interface Facts {
-	readonly nonzero?: true
-	readonly nonnegative?: true
-	readonly finite?: true
+	readonly nonzero: boolean
+	readonly nonnegative: boolean
+	readonly finite: boolean
 }
 
 /** A roster's identity in a domain: its closed relation's name, which tells two rosters of one member set apart. */
@@ -474,7 +475,7 @@ export type DeclaresAll<K extends keyof Facts> = UnionToIntersection<{ [F in K]:
 /** The facts a domain's domains declare, as facts: none, Facts, where none declares any. */
 export type DeclaredOf<D> = [DeclaredKeys<D>] extends [never]
 	? Facts
-	: { readonly [F in DeclaredKeys<D>]: true }
+	: Facts & { readonly [F in DeclaredKeys<D>]: true }
 
 /**
  * The facts a column of a query's heading carries, as a variable minted over it reads them: its type's (DeclaredOf),

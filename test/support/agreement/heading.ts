@@ -226,12 +226,12 @@ const domainOf = (type: ScalarType, host: string): string =>
 
 /**
  * The facts a variable read from a column of the engine's type has, as the types state them (types/core/phantom.ts
- * ColumnFacts): its domains' declared facts, or Facts, nothing proved, where none declares any.
+ * ColumnFacts, DeclaredOf): Facts, nothing proved, and its domains' declared facts proved.
  */
 export const columnFacts = (type: ScalarType): string => {
 	const facts = declaredFacts(type)
 	return Arr.isReadonlyArrayNonEmpty(facts)
-		? recordType(Arr.map(facts, (f) => [f, "true"] as const))
+		? `Facts & ${recordType(Arr.map(facts, (f) => [f, "true"] as const))}`
 		: "Facts"
 }
 

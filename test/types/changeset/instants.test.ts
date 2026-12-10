@@ -40,9 +40,9 @@ export const instants = boxAgreement(finite(word(instantsBox)), {
 		{
 			file: "packages/engine/src/types/fields/field.ts",
 			original:
-				'export type StoredInstantField = Field<\n\tInstant,\n\t"int8",\n\tInstantDomain,\n\t{ readonly nonnegative: true }\n>',
+				'export type StoredInstantField = Field<\n\tInstant,\n\t"int8",\n\tInstantDomain,\n\tFacts & { readonly nonnegative: true }\n>',
 			replacement:
-				'export type StoredInstantField = Field<\n\tbigint,\n\t"int8",\n\tInstantDomain,\n\t{ readonly nonnegative: true }\n>',
+				'export type StoredInstantField = Field<\n\tbigint,\n\t"int8",\n\tInstantDomain,\n\tFacts & { readonly nonnegative: true }\n>',
 			why: "A stored instant's host value is a bare bigint (types/fields/field.ts StoredInstantField), so a host row stating a stored instant of a bigint, a host's own, typechecks and its directive is unused; the program fails."
 		},
 		{

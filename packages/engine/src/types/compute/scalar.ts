@@ -82,11 +82,11 @@ export type RefinedEquality<A, B> =
  * is finite, nonzero unless zero is one of it, and nonnegative unless one of it is negative. TypeScript has no NaN or
  * infinity literal type, and writes -0 as 0.
  */
-type LiteralFacts<V extends number | bigint> = { readonly finite: true } & ([
-	Extract<V, 0 | 0n>
-] extends [never]
-	? { readonly nonzero: true }
-	: unknown) &
+type LiteralFacts<V extends number | bigint> = Facts & { readonly finite: true } & ([
+		Extract<V, 0 | 0n>
+	] extends [never]
+		? { readonly nonzero: true }
+		: unknown) &
 	([Extract<`${V}`, `-${string}`>] extends [never] ? { readonly nonnegative: true } : unknown)
 
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
@@ -135,11 +135,11 @@ type DecimalSign<S extends string> = S extends `-${infer R}`
 		: UnsignedSign<S>
 
 /** What a decimal's text proves of its value: finite, nonzero unless it is zero, nonnegative unless it is negative. */
-type TextFacts<V extends string> = { readonly finite: true } & ([
-	Extract<DecimalSign<V>, "zero">
-] extends [never]
-	? { readonly nonzero: true }
-	: unknown) &
+type TextFacts<V extends string> = Facts & { readonly finite: true } & ([
+		Extract<DecimalSign<V>, "zero">
+	] extends [never]
+		? { readonly nonzero: true }
+		: unknown) &
 	([Extract<DecimalSign<V>, "negative">] extends [never] ? { readonly nonnegative: true } : unknown)
 
 /**
@@ -210,12 +210,12 @@ type Negative<V> =
  * bound TypeScript cannot see is a residue compilation decides from its value, as a divisor's is (ValueProves); a high
  * bound proves nonzero only where TypeScript sees it below zero.
  */
-export type WithinFacts<Lo, Hi> = { readonly finite: true } & (ValueProves<
-	Lo,
-	"nonnegative"
-> extends true
-	? { readonly nonnegative: true }
-	: unknown) &
+export type WithinFacts<Lo, Hi> = Facts & { readonly finite: true } & (ValueProves<
+		Lo,
+		"nonnegative"
+	> extends true
+		? { readonly nonnegative: true }
+		: unknown) &
 	((ValueProves<Lo, "nonnegative"> extends true ? ValueProves<Lo, "nonzero"> : false) extends true
 		? { readonly nonzero: true }
 		: Negative<Hi> extends true
