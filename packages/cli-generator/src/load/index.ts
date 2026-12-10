@@ -1,4 +1,5 @@
-import { utf8Length, utf8Text, type Json } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { utf8Length, type Json } from "@bjornpagen/grizzle-text/utf8"
 import { Effect, Option, String as Str } from "effect"
 import type { FileSystem, PlatformError, Stream } from "effect"
 import { parseStrictJson } from "#load/json.ts"

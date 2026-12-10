@@ -1,6 +1,6 @@
 /** What the property of body-fields.test.ts reads: the body sources and field flags it draws, and the merge model. */
 
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	array,
 	boolean,

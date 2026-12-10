@@ -12,7 +12,7 @@
  * @see {@link https://www.rfc-editor.org/rfc/rfc3986#section-5.2 | RFC 3986, §5.2 Relative Resolution}
  */
 
-import { utf8Text } from "#text/utf8.ts"
+import { utf8Text } from "#text/decode.ts"
 
 /**
  * A component a reference may leave out (§5.2.1): stated, its text, or unstated, which the resolver tells apart from one

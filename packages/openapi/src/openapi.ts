@@ -18,9 +18,10 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { toEcma } from "@bjornpagen/grizzle-text/regex/print"
-import { jsonText, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	asJson,
 	canonicalEquals,

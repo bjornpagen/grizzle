@@ -8,7 +8,8 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { utf8Length, utf8Text, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { utf8Length, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"

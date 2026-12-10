@@ -1,6 +1,7 @@
 import { registerHooks, syncBuiltinESMExports } from "node:module"
 import { fileURLToPath } from "node:url"
-import { type Json, jsonText, utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { type Json, jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option, String as Str } from "effect"
 import { type Read, type Reading, type ReadTrace, traceVariable } from "#test/support/read-trace.ts"
 

@@ -1,21 +1,14 @@
 /**
  * UTF-8, the one codec of text and its bytes for grizzle and every program beside it: a well-formed text's bytes
- * (`WellFormedText`, which no lone surrogate is, so its UTF-8 is defined) and a text's byte length, and, re-exported,
- * the one reader of bytes as text (decode.ts), which spells exactly the text the bytes hold. Its one encoder,
+ * (`WellFormedText`, decode.ts's, which no lone surrogate is, so its UTF-8 is defined) and a text's byte length; the
+ * one reader of bytes as text is decode.ts's. Its one encoder,
  * `writeUtf8`, writes a text's bytes in place, where its caller counted them (`utf8Length`, by the same rule), so a
  * text written into a larger array is copied from nowhere; its one writer of a text piece by piece as bytes,
  * `Utf8Writer`, writes each piece, a JSON value's text among them, by it into one buffer, so no text of the pieces is
  * built. It runs wherever JavaScript does, a browser included.
  */
 
-import { isWellFormedText, type WellFormedText } from "#text/decode.ts"
-
-export { isWellFormedText, utf8Chunks, utf8Text } from "#text/decode.ts"
-export type { Utf8Chunks, WellFormedText } from "#text/decode.ts"
-
-/** A text well-formed by how it was made (`WellFormedText`): written by JSON.stringify, or written of well-formed
- * pieces. Unchecked: each of its callers is the proof. */
-const proved: (text: string) => asserts text is WellFormedText = () => undefined
+import { isWellFormedText, proved, type WellFormedText } from "#text/decode.ts"
 
 /**
  * A well-formed text written piece by piece, each piece well-formed, so the whole is, since no piece ends with a high

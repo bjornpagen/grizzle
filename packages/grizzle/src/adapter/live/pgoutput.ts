@@ -1,4 +1,4 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Data, Result } from "effect"
 
 /**

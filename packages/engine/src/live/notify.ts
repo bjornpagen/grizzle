@@ -2,6 +2,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 /**
  * Liveness's one grammar: what a committed write changed, as the route keys a live program's runtime routes it by,
  * the text that spells each, and the sealed batches of those texts the fan-out channel carries. The side that reads a
@@ -11,7 +12,7 @@ import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
  * reads nothing of a payload but its arrival, and makes none that opens.
  */
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
-import { utf8, utf8Length, utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8, utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { isCanonicalNatural } from "#compiler/core/canonical.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"

@@ -1,4 +1,5 @@
-import { utf8Chunks, utf8Text, type Json } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { type Json } from "@bjornpagen/grizzle-text/utf8"
 import { defined } from "@bjornpagen/testing/assert"
 import { Effect, Option, Result, Stream } from "effect"
 import { isJson } from "#model/json-tree.ts"

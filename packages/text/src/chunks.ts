@@ -14,7 +14,8 @@
  */
 import { defect, defined } from "#text/base/invariant.ts"
 import * as Result from "#text/base/result.ts"
-import { isWellFormedText, unitsWithin, utf8, utf8Length, type WellFormedText } from "#text/utf8.ts"
+import { isWellFormedText, type WellFormedText } from "#text/decode.ts"
+import { unitsWithin, utf8, utf8Length } from "#text/utf8.ts"
 
 declare const chunksBrand: unique symbol
 

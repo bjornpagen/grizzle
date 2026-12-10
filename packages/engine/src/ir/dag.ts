@@ -3,7 +3,7 @@ import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { nominal } from "#compiler/core/brand.ts"
 import {
 	catchRefusal,

@@ -11,7 +11,7 @@
  * @see {@link https://www.rfc-editor.org/rfc/rfc3986#section-5.2 | RFC 3986, §5.2 Relative Resolution}
  */
 
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { regex } from "arkregex"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 

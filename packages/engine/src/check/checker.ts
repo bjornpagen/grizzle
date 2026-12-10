@@ -103,7 +103,7 @@ import {
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
 import {
 	type ExprSpec,

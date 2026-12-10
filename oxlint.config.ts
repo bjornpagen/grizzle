@@ -221,7 +221,7 @@ const NO_ENVIRONMENT = "The engine reads no environment: what it needs is an arg
 const TEXT_DECODER = {
 	name: "TextDecoder",
 	message:
-		"Bytes become text through @bjornpagen/grizzle-text/decode alone (utf8Text, utf8Chunks, which @bjornpagen/grizzle-text/utf8 re-exports): it refuses bytes that are no UTF-8 and keeps a byte order mark, where a TextDecoder of its own strips a leading U+FEFF and may patch bytes with U+FFFD."
+		"Bytes become text through @bjornpagen/grizzle-text/decode alone (utf8Text, utf8Chunks): it refuses bytes that are no UTF-8 and keeps a byte order mark, where a TextDecoder of its own strips a leading U+FEFF and may patch bytes with U+FFFD."
 } as const
 
 /** The globals the engine never reads, but the one decoder of bytes into text, which grizzle-text's decode.ts alone builds. */
@@ -242,6 +242,21 @@ const ENGINE_GLOBALS = [
 	{ name: "crypto", message: NO_RANDOMNESS },
 	{ name: "navigator", message: NO_ENVIRONMENT }
 ] as const
+
+/**
+ * WellFormedText's one unchecked mint, grizzle-text's decode.ts `proved`, imported by its codec (utf8.ts) alone, which
+ * mints the texts it makes; every other module checks a text (isWellFormedText) or reads one a decode or the codec made.
+ */
+const WELL_FORMED_MINT_DOORS = Arr.map(
+	["#text/decode.ts", "@bjornpagen/grizzle-text/decode", "#runtime/utf8.ts"],
+	(module) => ({
+		module,
+		guards: { kind: "exports" as const, names: ["proved"] },
+		doors: ["packages/text/src/utf8.ts"],
+		message:
+			"WellFormedText is minted unchecked by grizzle-text's codec (utf8.ts) alone: check a text with isWellFormedText, or take one a decode or the codec made."
+	})
+)
 
 /** The engine's globals and the decoder's, which every module of the engine's packages is refused but decode.ts. */
 const ENGINE_AND_DECODER = [...ENGINE_GLOBALS, TEXT_DECODER] as const
@@ -673,6 +688,7 @@ export default defineConfig(
 			},
 			"import-doors": {
 				doors: [
+					...WELL_FORMED_MINT_DOORS,
 					{
 						module: "node:assert",
 						guards: { kind: "module" },

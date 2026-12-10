@@ -3,13 +3,13 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkWriter, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import {
 	jsonKeyText,
 	jsonStringText,
 	jsonText,
 	Utf8Writer,
-	type WellFormedText,
 	WellFormedWriter
 } from "@bjornpagen/grizzle-text/utf8"
 import {

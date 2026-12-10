@@ -10,7 +10,7 @@
  * character was not written among them, as textrecv refuses one.
  */
 
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"

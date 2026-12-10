@@ -1,4 +1,5 @@
-import { utf8Text, type Json } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { type Json } from "@bjornpagen/grizzle-text/utf8"
 import { validate as validate04 } from "@hyperjump/json-schema/draft-04"
 import { registerSchema, setShouldValidateFormat } from "@hyperjump/json-schema/draft-2020-12"
 import type { SchemaObject } from "@hyperjump/json-schema/draft-2020-12"

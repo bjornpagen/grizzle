@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { isWellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import { isWellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { nominal } from "#compiler/core/brand.ts"
 import { digestHex, isDigestHex } from "#compiler/core/digest.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"

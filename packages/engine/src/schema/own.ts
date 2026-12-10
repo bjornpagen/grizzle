@@ -7,7 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { type NameRecord, nameRecord } from "#compiler/core/brand.ts"
 import {
 	arrayText,

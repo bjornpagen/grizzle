@@ -5,7 +5,8 @@
  */
 import { createHash, type Hash, hash as hashOnce } from "node:crypto"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Utf8Writer, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
+import { Utf8Writer } from "@bjornpagen/grizzle-text/utf8"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { byteBits } from "#compiler/core/hex.ts"
 

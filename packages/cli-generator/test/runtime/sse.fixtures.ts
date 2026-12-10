@@ -1,6 +1,7 @@
 /** What the properties of sse.test.ts read: its spaces, models and helpers. */
 
-import { jsonText, utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	array,
 	boolean,

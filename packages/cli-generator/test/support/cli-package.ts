@@ -1,4 +1,4 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"

@@ -11,7 +11,7 @@ import {
 	chunkBytes,
 	type TextChunks
 } from "@bjornpagen/grizzle-text/chunks"
-import { utf8Chunks, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Chunks, type WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { type Cause, Data, Effect, FileSystem, type PlatformError, Stream } from "effect"
 
 /** The file at `path` holds bytes that are no UTF-8: every file grizzle reads is UTF-8 text, read as its bytes are. */

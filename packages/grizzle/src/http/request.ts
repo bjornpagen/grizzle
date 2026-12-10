@@ -1,4 +1,4 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
 import { doorCaused, doorRefusal } from "#adapter/live/call-error.ts"

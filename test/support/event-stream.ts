@@ -1,4 +1,4 @@
-import { utf8Chunks } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Chunks } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, Data, Effect, Option, type Scope, String as Str } from "effect"
 
 /**

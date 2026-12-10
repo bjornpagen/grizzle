@@ -8,7 +8,7 @@
  * set's X and hex digits as bit_out's 0s and 1s, one per bit of the hex digits, and a digest's `\x` and hex digits as
  * its bytes' wire text, the base64url its delivery writes (core/wire.ts bytesWireAlphabet).
  */
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, String as Str } from "effect"
 import { nominal } from "#compiler/core/brand.ts"
 import { sha256FromText } from "#compiler/core/digest.ts"

@@ -1,5 +1,5 @@
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { isRecord } from "#compiler/core/record.ts"
 
 /**

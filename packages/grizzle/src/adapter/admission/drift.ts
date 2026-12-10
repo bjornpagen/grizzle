@@ -1,4 +1,4 @@
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, Option, Order, pipe, Result, String as Str } from "effect"
 import {
 	attributeDifferences,

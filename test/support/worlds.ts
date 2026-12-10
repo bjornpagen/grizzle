@@ -1,5 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	Array as Arr,
 	Effect,

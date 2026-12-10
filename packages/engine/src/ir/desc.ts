@@ -8,9 +8,9 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import {

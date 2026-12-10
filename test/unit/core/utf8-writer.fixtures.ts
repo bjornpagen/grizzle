@@ -1,12 +1,7 @@
 /** What the properties of utf8-writer.test.ts read: its spaces, models and helpers. */
 
-import {
-	isWellFormedText,
-	jsonText,
-	type Overflow,
-	Utf8Writer,
-	type WellFormedText
-} from "@bjornpagen/grizzle-text/utf8"
+import { isWellFormedText, type WellFormedText } from "@bjornpagen/grizzle-text/decode"
+import { jsonText, type Overflow, Utf8Writer } from "@bjornpagen/grizzle-text/utf8"
 import { array, element, type Gen, int, map, oneOf, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 

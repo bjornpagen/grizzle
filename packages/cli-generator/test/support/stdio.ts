@@ -1,4 +1,4 @@
-import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, type Cause, Data, Effect, Option, Sink, Stream } from "effect"
 
 /** A reading of UTF-8 bytes as text, or a defect where they are none: a harness reading a stream as text has no other. */

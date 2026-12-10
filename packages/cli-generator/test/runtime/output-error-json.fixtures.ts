@@ -3,7 +3,8 @@
  * every error-format setting, what each run prints, and what design 7.4 says it prints.
  */
 
-import { jsonText, utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { defined } from "@bjornpagen/testing/assert"
 import { element, finite, type FiniteSpace, type Gen } from "@bjornpagen/testing/gen"
 import {

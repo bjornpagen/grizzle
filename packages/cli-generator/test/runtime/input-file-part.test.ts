@@ -5,7 +5,7 @@
  * (m3-pwmh: a `format: password` part is a file part, and its path may be the secret itself).
  */
 
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { assert, assertNot } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"

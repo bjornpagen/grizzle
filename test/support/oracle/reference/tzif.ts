@@ -15,7 +15,7 @@
  * before its own next transition.
  */
 
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
 	civilFromDays,

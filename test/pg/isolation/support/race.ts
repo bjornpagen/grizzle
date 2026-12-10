@@ -1,4 +1,4 @@
-import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"

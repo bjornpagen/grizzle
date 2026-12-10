@@ -8,16 +8,15 @@
  * browser included: the CLI generator carries it into every package it emits as the generated runtime's
  * `runtime/utf8.ts` (packages/cli-generator/src/emit/runtime.ts), where no other module of grizzle-text is, so it is
  * written to the generated runtime's standard, Effect's diagnostics among it. grizzle-text's UTF-8 codec (utf8.ts)
- * writes the texts it reads and re-exports it.
+ * writes the texts it reads, and mints the texts it makes by `proved`.
  */
 
 declare const wellFormedBrand: unique symbol
 
 /**
  * A text of Unicode scalar values alone, no lone surrogate: a text UTF-8 writes (utf8.ts `writeUtf8`) and every text a
- * decode of UTF-8 reads (`utf8Text`). Minted only by grizzle-text: by `isWellFormedText`, the one check of a text's
- * form, which a boundary that admits a text, or holds one TypeScript cannot prove, reads; and, unchecked, where the
- * making of a text is its proof: the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`) and
+ * decode of UTF-8 reads (`utf8Text`). Checked by `isWellFormedText` alone, which a boundary that admits a text, or holds
+ * one TypeScript cannot prove, reads; and minted unchecked by `proved` alone, where the making of a text is its proof: the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`) and
  * text written of well-formed pieces (`WellFormedWriter`).
  */
 export type WellFormedText = string & { readonly [wellFormedBrand]: true }
@@ -25,8 +24,12 @@ export type WellFormedText = string & { readonly [wellFormedBrand]: true }
 /** Whether a text is well-formed (`WellFormedText`): it holds no lone surrogate. */
 export const isWellFormedText = (text: string): text is WellFormedText => text.isWellFormed()
 
-/** A text the strict decoder read, well-formed by how it was made (`WellFormedText`). Unchecked: the decoder is the proof. */
-const proved: (text: string) => asserts text is WellFormedText = () => undefined
+/**
+ * The one unchecked mint of `WellFormedText`, for a text well-formed by how it was made: read by the strict decoder
+ * here, or made by utf8.ts, written by JSON.stringify or of well-formed pieces. Each caller is the proof, so utf8.ts
+ * alone imports it (oxlint.config.ts import-doors).
+ */
+export const proved: (text: string) => asserts text is WellFormedText = () => undefined
 
 /** A decoder that refuses a malformed sequence and keeps a byte order mark (see the header). */
 const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
