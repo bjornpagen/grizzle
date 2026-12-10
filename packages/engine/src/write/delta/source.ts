@@ -196,13 +196,15 @@ const relationStates = (over: BuiltOver, name: string): DeleteStates<StatedColum
 			}
 }
 
-/** One side of the delta of `relation`, a source whose variables are minted over `carriers`, the relation's heading. */
+/**
+ * One side of the delta of `relation`, a source of the relation's heading, its carriers' type C the relation's, which
+ * the caller's type names.
+ */
 const deltaSource = <C extends Carriers>(
 	over: BuiltOver,
 	info: SchemaInfo,
 	side: DeltaSide,
-	relation: unknown,
-	carriers: C
+	relation: unknown
 ): Made & Headed<C> => {
 	const label = `delta.${side}`
 	const name = memberRelation(relation, over, label)
@@ -210,12 +212,7 @@ const deltaSource = <C extends Carriers>(
 		worldDraftOf(relation) === undefined
 			? relationHeading(relation, info.env, label)
 			: sourceInfo(relation, label, info.env).heading
-	return sourceValue(
-		{ kind: "delta", side, relation: name },
-		heading,
-		carriers,
-		`delta.${side}(${name})`
-	)
+	return sourceValue<C>({ kind: "delta", side, relation: name }, heading, `delta.${side}(${name})`)
 }
 
 /** The Delta of a ChangeSet over `over`, at its public type Delta<S>: each source's carriers are its relation's own
@@ -237,9 +234,9 @@ const deltaSource = <C extends Carriers>(
  * parameter. */
 export const delta = <S>(over: BuiltOver, info: SchemaInfo): Delta<S> => {
 	const value: Delta<S> = {
-		added: (relation) => deltaSource(over, info, "added", relation, relation.heading),
-		removed: (relation) => deltaSource(over, info, "removed", relation, relation.heading),
-		met: (relation) => deltaSource(over, info, "met", relation, relation.heading)
+		added: (relation) => deltaSource(over, info, "added", relation),
+		removed: (relation) => deltaSource(over, info, "removed", relation),
+		met: (relation) => deltaSource(over, info, "met", relation)
 	}
 	return Object.freeze(value)
 }

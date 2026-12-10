@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	attachment,
 	type Delivered,
@@ -8,7 +9,13 @@ import {
 } from "#compiler/core/decoder.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { AttachDesc } from "#compiler/ir/desc.ts"
-import { type Heading, hasName, headingField } from "#compiler/query/build/heading.ts"
+import type { OpenExpr } from "#compiler/ir/open.ts"
+import {
+	deliveredCarriers,
+	type Heading,
+	hasName,
+	typingOf
+} from "#compiler/query/build/heading.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import {
 	type AttachScope,
@@ -112,30 +119,28 @@ export const attachedDecoders = <
 })
 
 /**
- * The parent variables of an attachment's child under `scope`: a term over each field of the parent's heading, minted
- * over its carrier, typed where the builder knows the field's type; a field the parent carries no column for, every
- * field of a described parent (state.ts QueryCarriers, whose carriers are the empty heading), an untyped term. Each
- * names its field by a reference to `scope` (ir/open.ts ParentRef). Their origins are the caller's phantom statement.
+ * The parent variables of an attachment's child under `scope`: a term over each field every arm of the parent's heading
+ * delivers (heading.ts Heading delivered), minted over its carrier, typed where the builder knows the field's type; a
+ * field of no column, every field of a described parent, an untyped term. A field only some arm delivers is no column of
+ * every parent record, so it has no parent variable. Each names its field by a reference to `scope` (ir/open.ts
+ * ParentRef). Their carriers and origins are the caller's phantom statement.
  */
 export const parentVars = <Origins, C extends Carriers>(
 	scope: AttachScope,
-	parent: Heading,
-	carriers: C
+	parent: Heading
 ): Readonly<Record<string, UntypedTerm>> & Minted<C, Origins> => {
+	const fields = parent.delivered
+	const ref = (field: string): OpenExpr => ({ kind: "parent", column: { scope, column: field } })
 	const untyped: Record<string, UntypedTerm> = {}
-	for (const field of parent.fields.keys()) {
-		if (!Object.hasOwn(carriers, field)) {
-			untyped[field] = untypedTerm({ kind: "parent", column: { scope, column: field } })
+	for (const [field, f] of fields) {
+		if (f.kind === "described") {
+			untyped[field] = untypedTerm(ref(field))
 		}
 	}
 	const minted = mint<Origins, C>(
-		carriers,
+		deliveredCarriers(parent),
 		<A, S extends SqlTag>(carrier: Carrier<A, S>, field: string): Term<A, unknown, unknown, S> =>
-			fieldTerm(
-				{ kind: "parent", column: { scope, column: field } },
-				headingField(parent, field, "Query.attach"),
-				carrier
-			)
+			fieldTerm(ref(field), typingOf(defined(fields.get(field), "a delivered field")), carrier)
 	)
 	return { ...untyped, ...minted }
 }

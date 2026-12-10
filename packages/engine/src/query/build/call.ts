@@ -23,23 +23,21 @@ import {
 	tokensHeading
 } from "#compiler/ir/rel.ts"
 import { tokenPattern, wildcardPattern } from "#compiler/ir/scalar.ts"
-import { fieldTyping, heading } from "#compiler/query/build/heading.ts"
+import {
+	carriersHeading,
+	descriptorHeading,
+	heading,
+	typedField
+} from "#compiler/query/build/heading.ts"
 import {
 	callScopeOf,
 	callSourceValue,
-	descriptorCarriers,
 	rowsSource,
 	type SourceInfo
 } from "#compiler/query/build/state.ts"
 import { scalarTerm } from "#compiler/scalar/compute/builders.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
-import {
-	predicateExpr,
-	type ScalarTerm,
-	termExpr,
-	termOf,
-	typed
-} from "#compiler/scalar/compute/term.ts"
+import { predicateExpr, type ScalarTerm, termExpr, termOf } from "#compiler/scalar/compute/term.ts"
 import { exactIntegerDescriptor } from "#compiler/scalar/exact.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { srcsetPatterns } from "#compiler/scalar/regex/srcset.ts"
@@ -62,7 +60,7 @@ import type {
 	ValueCallArgs,
 	ValueFunction
 } from "#compiler/types/compute/call.ts"
-import type { Carriers, Facts, Headed } from "#compiler/types/core/phantom.ts"
+import type { Carrier, Carriers, Facts, Headed } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { FunctionType } from "#compiler/types/schema/function.ts"
 
@@ -198,15 +196,10 @@ const sourceArgs = (
 	return { rows, described }
 }
 
-/** The heading a call's rows are typed by: each field of a heading of values at its descriptor's typing. */
-const rowsHeading = (
-	fields: Readonly<Record<string, unknown>>,
+/** The fields of a heading of values, each under its name. */
+const headingFields = (
 	read: ReadonlyArray<NamedDesc<FieldDesc>>
-) =>
-	heading(
-		read.map((field) => [field.name, fieldTyping(fields[field.name], field.type, bareEnv)]),
-		[]
-	)
+): ReadonlyArray<readonly [string, FieldDesc]> => read.map((field) => [field.name, field.type])
 
 /**
  * Fn.rows(f, args): the rows a declared function that returns rows of a heading returns at its arguments, a
@@ -240,8 +233,7 @@ export const callRows = <
 	const fields = f.returns.fields
 	return callSourceValue(
 		{ kind: "call", function: desc.name, args: described },
-		rowsHeading(fields, returned),
-		fields,
+		carriersHeading(headingFields(returned), fields, bareEnv),
 		rows,
 		`function ${desc.name}`
 	)
@@ -287,14 +279,12 @@ export const callFields = <
 				return []
 			}
 			const descriptors: Readonly<Record<string, unknown>> = held.value.fields
-			const carriers = descriptorCarriers(descriptors, `${label} ${field.name}`)
 			return [
 				[
 					field.name,
 					callSourceValue(
 						{ kind: "callField", function: desc.name, args: described, field: field.name },
-						rowsHeading(descriptors, read),
-						carriers,
+						descriptorHeading(headingFields(read), descriptors, bareEnv, `${label} ${field.name}`),
 						rows,
 						`field ${field.name} of function ${desc.name}`
 					)
@@ -325,13 +315,12 @@ const describedSource = <C extends Carriers>(
 	callSourceValue(
 		desc,
 		heading(
-			Object.entries(carriers).map(
+			Object.entries<Carrier>(carriers).map(
 				([name, carrier]) =>
-					[name, typed(describedField(carrier, `${label} ${name}`).scalar)] as const
+					[name, typedField(describedField(carrier, `${label} ${name}`).scalar, carrier)] as const
 			),
 			[]
 		),
-		carriers,
 		[],
 		noun
 	)
@@ -656,10 +645,9 @@ export const armRows = <C extends Readonly<Record<string, Described>>>(
 	return callSourceValue(
 		{ kind: "arm", variant, handle: arm.handle, value: valueArgument(value, `${label} value`) },
 		heading(
-			fields.map(([name, described]) => [name, typed(described.scalar)] as const),
+			fields.map(([name, described]) => [name, typedField(described.scalar, described)] as const),
 			[]
 		),
-		arm.fields,
 		[],
 		`arm ${arm.handle} of a variant's value`
 	)

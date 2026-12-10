@@ -289,7 +289,7 @@ const columnsMeet = (x: Column<unknown>, y: Column<unknown>): boolean => {
  * deliver a closed id or a set against anything but one of the same roster are a caller's union no column reads,
  * refused here, before their columns meet.
  */
-const unionCarrier = (key: string, x: Carrier, y: Carrier): Carrier => {
+export const unionCarrier = (key: string, x: Carrier, y: Carrier): Carrier => {
 	if (!columnsMeet(x.column, y.column)) {
 		throw malformedBy(SourceLoc(`union field ${key}`, []), {
 			kind: "schema",
@@ -425,8 +425,10 @@ export const recordsValue = <A extends AnyRecords>(members: RecordsMembers): A =
 	claimed<A>({ ...members })
 
 /**
- * The heading of no column, at the type its caller states: a described query's or arm's public heading
- * (query/build/state.ts headingOf), over which v mints untyped terms, and the unit row a record of reads attaches its
- * queries to (query/build/query.ts readsOf).
+ * The heading of carriers a builder's value exposes as its `heading`, each of `entries`' carriers under its field's
+ * name, at the type its caller states: read from the builder's own heading (query/build/heading.ts headingCarriers), whose
+ * fields of a column every one of them is, so a value's typed record is no second record of its fields.
  */
-export const emptyHeading = <C extends Carriers>(): C => assembled<C>([])
+export const carriersRecord = <C extends Carriers>(
+	entries: ReadonlyArray<readonly [string, Carrier]>
+): C => assembled<C>(entries)

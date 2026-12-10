@@ -1640,9 +1640,19 @@ const rosterOfField = (value: unknown): IrRoster | undefined => {
 
 export const namedRelation = (value: unknown, label: string): NamedRelation => {
 	const draft = derivedDraftOf(value)
-	if (draft !== undefined) {
-		return { name: draft.name, kind: "derived" }
-	}
+	return draft === undefined
+		? relationOrClosed(value, label)
+		: { name: draft.name, kind: "derived" }
+}
+
+/** A relation, roster or closed relation as namedRelation reads it: every kind of NamedRelation but a derived one's. */
+export type RelationOrClosed = Exclude<NamedRelation, { readonly kind: "derived" }>
+
+/**
+ * The relation, roster or closed relation `value` is, as namedRelation reads it, its fields and their descriptors among
+ * it; anything else, a derived relation among it, refused (relationDescOf).
+ */
+export const relationOrClosed = (value: unknown, label: string): RelationOrClosed => {
 	const desc = relationDescOf(value, label)
 	/** relationDescOf admitted the value, so it is a record whose fields are a record of descriptors. */
 	const member = (key: string): Readonly<Record<string, unknown>> => {

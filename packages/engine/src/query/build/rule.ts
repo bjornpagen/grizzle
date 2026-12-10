@@ -36,7 +36,15 @@ import {
 	srcsetTrailRows,
 	tokensRows
 } from "#compiler/query/build/call.ts"
-import { type Heading, heading, withAttachment } from "#compiler/query/build/heading.ts"
+import {
+	headingCarriers,
+	columnField,
+	descriptionField,
+	type Heading,
+	heading,
+	typingOf,
+	withAttachment
+} from "#compiler/query/build/heading.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import {
 	isCallback,
@@ -53,11 +61,8 @@ import {
 } from "#compiler/query/build/scope.ts"
 
 import {
-	described,
 	type AttachedChild,
-	headingOf,
 	nonePending,
-	type QueryCarriers,
 	refusedRows,
 	registerSource,
 	relationParam,
@@ -71,22 +76,21 @@ import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import { type PredicateValue, predicateValue, type Typing } from "#compiler/scalar/compute/term.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { malformed, builderRefusal, requireName } from "#compiler/schema/protocol.ts"
-import { headRecord, record } from "#compiler/schema/record.ts"
-import type { Carriers } from "#compiler/types/core/phantom.ts"
+import { carriersRecord, headRecord, record } from "#compiler/schema/record.ts"
+import type { Carrier, Carriers } from "#compiler/types/core/phantom.ts"
 import type { Evidence } from "#compiler/types/evidence/evidence.ts"
 import type { Decoders, Finished } from "#compiler/types/query/query.ts"
 import type { NoFacts, ParamConstructor, Rule } from "#compiler/types/query/rule.ts"
 import type { HeadTerms, ResultOf } from "#compiler/types/query/terms.ts"
 
 /**
- * A finished rule: its RuleDesc, heading and carriers, the rule callback it belongs to, the attachment children whose
- * parent variables its clauses spell (finishRule), and the attachments the arm made before it joins a query.
+ * A finished rule: its RuleDesc and heading, the rule callback it belongs to, the attachment children whose parent
+ * variables its clauses spell (finishRule), and the attachments the arm made before it joins a query.
  */
-interface FinishedState<C extends Carriers = Carriers> {
+interface FinishedState {
 	readonly ctx: RuleContext
 	readonly rule: RuleDesc
 	readonly heading: Heading
-	readonly carriers: QueryCarriers<C>
 	readonly pending: ReadonlySet<BuilderScope>
 	readonly attached: ReadonlyArray<AttachedChild>
 }
@@ -268,7 +272,7 @@ const bindingsDesc = (
 				`a scalar field; ${JSON.stringify(field)} is an attachment, a nested set: match the child query to read it`
 			)
 		}
-		const typing = source.fields.get(field)
+		const typing = source.anyArm.get(field)
 		if (typing === undefined) {
 			throw builderRefusal(label, "not a field of the arms the bindings select")
 		}
@@ -278,7 +282,7 @@ const bindingsDesc = (
 				`a binding for ${field}: a term, a parameter or a literal; leave a field unbound by omitting it`
 			)
 		}
-		out[field] = T.fieldBinding(value, typing, `${label} ${field}`, pairs)
+		out[field] = T.fieldBinding(value, typingOf(typing), `${label} ${field}`, pairs)
 	}
 	return out
 }
@@ -379,29 +383,28 @@ export interface FinishedValue extends Made, Decoders<unknown, unknown> {
 
 /**
  * A Finished over a state and its decoders, implementing Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl>: its heading
- * of carriers is its head, or its arm's after an attachment, and the empty heading for a described arm (state.ts
- * headingOf). The contexts it reads, Cx, its attachments, At, and the relations it reads, Rl, are phantoms; the state
- * holds the attachments' runtime twin.
+ * of carriers is read from its heading (heading.ts headingCarriers), its head's, and empty for a described arm. The
+ * contexts it reads, Cx, its attachments, At, and the relations it reads, Rl, are phantoms; the state holds the
+ * attachments' runtime twin.
  */
 const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carriers, Cx, At, Rl>(
-	state: FinishedState<Hc>,
+	state: FinishedState,
 	decoders: Decoders<Head, IHead>
 ): Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl> => {
-	const carriers = headingOf(state.carriers)
 	const value: Finished<Head, Ev, P, S, IHead, Hc, Cx, At, Rl> = {
 		...builtMark,
-		heading: carriers,
+		heading: carriersRecord<Hc>(headingCarriers(state.heading)),
 		rows: decoders.rows,
 		immediate: decoders.immediate,
 		/**
 		 * An arm may attach before it joins a union; the arm keeps its own attached heading. Its parent variables are
-		 * minted over the arm's carriers, and its decoders built from the stated delivery (attach.ts attachedDecoders).
+		 * minted over the arm's fields (attach.ts parentVars), and its decoders built from the stated delivery (attach.ts attachedDecoders).
 		 */
 		attach: (name, child, delivery) => {
 			const admitted = admittedAttachment("Finished", name, child, delivery, state.heading)
 			const run = runAttach(
 				admitted.name,
-				(scope) => child(parentVars(scope, state.heading, carriers)),
+				(scope) => child(parentVars(scope, state.heading)),
 				admitted.label,
 				state.ctx.schema.over
 			)
@@ -410,7 +413,6 @@ const finishedValue = <Head, Ev extends Evidence, P, S, IHead, Hc extends Carrie
 					ctx: state.ctx,
 					rule: { ...state.rule, attach: [...state.rule.attach, run.desc] },
 					heading: withAttachment(state.heading, admitted.name),
-					carriers: state.carriers,
 					pending: state.pending,
 					attached: [
 						...state.attached,
@@ -505,24 +507,26 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 				requireName(name, "r.find", "an answer column name")
 			}
 			const entries = headRecord(head, (given, name) => T.literalTerm(given, `r.find ${name}`))
+			const carriers: Carriers = entries
 			const terms: Record<string, OpenHead> = {}
-			const fields: Array<readonly [string, Typing]> = []
-			for (const [name, term] of Object.entries<unknown>(entries)) {
+			const answers: Array<readonly [string, Typing, Carrier]> = []
+			for (const [name, term] of Object.entries(carriers)) {
 				const answer = T.headTerm(term, `r.find ${name}`)
 				terms[name] = answer.desc
-				fields.push([name, answer.typing])
+				answers.push([name, answer.typing, term])
 			}
 			const raw: OpenRule = { matches, where, head: terms, attach: [], loc }
 			/**
 			 * The head's records, under either reading (schema/record.ts record): every head term the builder typed
-			 * carries its column, and the head as find holds it is the arm's carriers. A term it could not type, of a
-			 * source rebuilt from its Description alone, has none: the arm is described, and delivers no records
-			 * (refusedRows).
+			 * carries its column, and each head term as find holds it is its field's carrier. A term it could not type, of
+			 * a source rebuilt from its Description alone, has none: every field of the arm has no column, and the arm
+			 * delivers no records (refusedRows).
 			 */
 			const typed = Object.values<unknown>(entries).every(carriesColumn)
-			const carriers: QueryCarriers<HeadTerms<typeof head>> = typed
-				? { kind: "typed", carriers: entries }
-				: described
+			const fields = answers.map(
+				([name, typing, carrier]) =>
+					[name, typed ? columnField(typing, carrier) : descriptionField(typing)] as const
+			)
 			const rows = typed ? record(entries) : refusedRows<ResultOf<HeadTerms<typeof head>>>()
 			const finished = finishRule(raw, ctx, "r.find")
 			/**
@@ -537,7 +541,6 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 					ctx,
 					rule: finished.rule,
 					heading: heading(fields, []),
-					carriers,
 					pending: finished.pending,
 					attached: []
 				},
@@ -553,7 +556,6 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 			return registerSource({
 				desc: { kind: "interior", id: { owner: ctx, arms: [stage.state.rule] } },
 				heading: stage.state.heading,
-				carriers: stage.finished.heading,
 				scope: { kind: "interior", ctx },
 				label: "interior stage"
 			})

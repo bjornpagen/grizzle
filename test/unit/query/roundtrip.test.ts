@@ -24,6 +24,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
+import { typingOf } from "#compiler/query/build/heading.ts"
 import { queryState } from "#compiler/query/build/state.ts"
 import { Work } from "#test/support/fixtures/api/work.ts"
 import { descOf } from "#test/support/unit/query/fixtures.ts"
@@ -119,10 +120,12 @@ export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasR
 		budget: { floor: 15 },
 		check: (_, c: Case<Handle>) => (handle) =>
 			Effect.sync(() => {
-				assert.deepEqual(
-					queryState(back)?.heading.fields.get("kind"),
-					queryState(original)?.heading.fields.get("kind")
-				)
+				/** The rebuilt row's field has no column, the original's has one: what both know of its type agrees. */
+				const kind = (q: unknown) => {
+					const field = queryState(q)?.heading.anyArm.get("kind")
+					return field === undefined ? undefined : typingOf(field)
+				}
+				assert.deepEqual(kind(back), kind(original))
 				/**
 				 * A literal against the rebuilt row's handle is checked against the roster, as against the original's.
 				 */

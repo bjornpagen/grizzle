@@ -30,10 +30,13 @@ import {
 } from "#compiler/query/build/attach.ts"
 
 import {
-	fieldsHeading,
+	carriersHeading,
+	headingCarriers,
+	deliveredCarriers,
+	describedHeading,
 	type Heading,
-	headingField,
 	schemaInfo,
+	typingOf,
 	unionHeading,
 	withAttachment
 } from "#compiler/query/build/heading.ts"
@@ -45,11 +48,9 @@ import {
 	type AttachedChild,
 	type DescribedOnly,
 	described,
-	headingOf,
 	isOrdered,
 	isRowsValue,
 	publicDesc,
-	type QueryCarriers,
 	type QueryState,
 	queryState,
 	refusedRows,
@@ -80,12 +81,12 @@ import {
 } from "#compiler/schema/protocol.ts"
 
 import {
+	carriersRecord,
+	carrierUnion as unionCarriers,
 	mint,
 	record,
 	rowsRecord,
-	sameHeadingRecord,
-	emptyHeading,
-	carrierUnion as unionCarriers
+	sameHeadingRecord
 } from "#compiler/schema/record.ts"
 import type { Carrier, Carriers, Term } from "#compiler/types/core/phantom.ts"
 import type { Evidence } from "#compiler/types/evidence/evidence.ts"
@@ -98,7 +99,6 @@ import type {
 	Query,
 	QueryBuilder,
 	QueryConstructor,
-	ReadsCarriers,
 	ReadsChildren,
 	ReadsQuery,
 	RowsOfConstructor,
@@ -201,14 +201,18 @@ const decodersOf = <Head, IHead>(records: QueryRecords<Head, IHead>): Decoders<H
 const armGroup = <Head, IHead>(
 	arm: RuleRun<Decoders<Head, IHead>>
 ): HeadingGroup<Head, IHead> | DescribedOnly => {
-	const { carriers, rule } = arm.state
-	if (carriers.kind === "described") {
+	const { heading, rule } = arm.state
+	if (describedHeading(heading)) {
 		return described
 	}
 	if (rule.attach.length > 0) {
 		return { kind: "decoded", decoders: arm.finished }
 	}
-	return { kind: "carried", carriers: carriers.carriers, decoders: arm.finished }
+	return {
+		kind: "carried",
+		carriers: carriersRecord<Carriers>(headingCarriers(heading)),
+		decoders: arm.finished
+	}
 }
 
 /** Whether two groups' decoders share a heading: a key set both deliver records of, in rows or in an immediate read. */
@@ -264,16 +268,15 @@ const unionRecords = <H1, I1, H2, I2>(
  * them (see query below), frozen as a decoded Description is, the attachment children whose parent variables its
  * top-level rules spell, and the attachments its records carry.
  */
-const makeState = <C extends Carriers>(
+const makeState = (
 	schema: SchemaInfo,
 	stage: QueryStageDesc,
 	pending: ReadonlySet<BuilderScope>,
 	heading: Heading,
-	carriers: QueryCarriers<C>,
 	attached: ReadonlyArray<AttachedChild>
-): QueryState<C> => {
+): QueryState => {
 	const desc: QueryDesc = deepFreeze({ stage })
-	return { desc, heading, carriers, schema, pending, attached }
+	return { desc, heading, schema, pending, attached }
 }
 
 /** The attachment children either side's top-level rules spell parent variables of. */
@@ -293,9 +296,9 @@ const defineDesc = <T extends object>(value: T, state: QueryState, label: string
 
 /**
  * A query value over a state and its records, implementing Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl>; each
- * combinator's result type is the one its signature names, its heading of carriers the state's (headingOf), and its
- * records the ones it builds. The contexts it reads, Cx, its arms, Arms, its attachments, At, and the relations it
- * reads, Rl, are phantoms; the state holds the attachments' runtime twin.
+ * combinator's result type is the one its signature names, its heading of carriers read from the state's heading
+ * (heading.ts headingCarriers), and its records the ones it builds. The contexts it reads, Cx, its arms, Arms, its
+ * attachments, At, and the relations it reads, Rl, are phantoms; the state holds the attachments' runtime twin.
  */
 export const queryOf = <
 	S,
@@ -309,11 +312,10 @@ export const queryOf = <
 	At,
 	Rl
 >(
-	state: QueryState<Hc>,
+	state: QueryState,
 	records: QueryRecords<Head, IHead>
 ): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> => {
 	const { schema, heading, pending, attached } = state
-	const carriers = headingOf(state.carriers)
 	const decoders = decodersOf(records)
 	const stage = state.desc.stage
 	const next = <
@@ -331,21 +333,20 @@ export const queryOf = <
 		s: QueryStageDesc,
 		p: ReadonlySet<BuilderScope>,
 		h: Heading,
-		c: QueryCarriers<C2>,
 		r: QueryRecords<H2, I2>,
 		a: ReadonlyArray<AttachedChild>
-	): Query<S2, H2, E2, P2, I2, C2, X2, A2, At2, Rl2> => queryOf(makeState(schema, s, p, h, c, a), r)
+	): Query<S2, H2, E2, P2, I2, C2, X2, A2, At2, Rl2> =>
+		queryOf<S2, H2, E2, P2, I2, C2, X2, A2, At2, Rl2>(makeState(schema, s, p, h, a), r)
 	const value: Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> & SchemaMember = {
 		...builtMark,
 		schema: schema.over.value,
-		heading: carriers,
+		heading: carriersRecord<Hc>(headingCarriers(heading)),
 		rows: decoders.rows,
 		immediate: decoders.immediate,
 		/**
-		 * An additional arm: appended to the builder's rules, otherwise a union beside this query. Its heading of
-		 * carriers is the arms', and its records decode by heading group (unionRecords).
-		 * It is typed unless both sides are described: a described side's heading carries no key, so the other side's
-		 * carriers are the union's for its keys.
+		 * An additional arm: appended to the builder's rules, otherwise a union beside this query. Its heading is the
+		 * arms' (heading.ts unionHeading), its fields' carriers the arms' united, and its records decode by heading group
+		 * (unionRecords). A described side's fields carry no column, so the other side's carriers are the union's.
 		 */
 		rule: (rule) => {
 			const label = "Query.rule"
@@ -353,34 +354,22 @@ export const queryOf = <
 			const loc = captureLoc(label, [])
 			const arm = runRule(schema, rule, "rule", plainArm)
 			const h = unionHeading([heading, arm.state.heading])
-			const c = unionCarriers(carriers, arm.finished.heading)
-			const qc: QueryCarriers<typeof c> =
-				state.carriers.kind === "described" && arm.state.carriers.kind === "described"
-					? described
-					: { kind: "typed", carriers: c }
 			const r = unionRecords(records, armGroup(arm))
 			const p = bothPending(pending, arm.state.pending)
 			if (stage.kind === "rules" || stage.kind === "union") {
-				return next({ ...stage, arms: [...stage.arms, arm.state.rule] }, p, h, qc, r, attached)
+				return next({ ...stage, arms: [...stage.arms, arm.state.rule] }, p, h, r, attached)
 			}
-			return next(
-				{ kind: "union", input: stage, arms: [arm.state.rule], loc },
-				p,
-				h,
-				qc,
-				r,
-				attached
-			)
+			return next({ kind: "union", input: stage, arms: [arm.state.rule], loc }, p, h, r, attached)
 		},
 		/**
-		 * The parent variables are minted over the query's carriers, and the decoders are built from the stated
-		 * delivery (attach.ts attachedDecoders).
+		 * The parent variables are minted over the fields every arm of the query delivers (attach.ts parentVars), and the
+		 * decoders are built from the stated delivery (attach.ts attachedDecoders).
 		 */
 		attach: (name, child, delivery) => {
 			const admitted = admittedAttachment("Query", name, child, delivery, heading)
 			const run = runAttach(
 				admitted.name,
-				(scope) => child(parentVars(scope, heading, carriers)),
+				(scope) => child(parentVars(scope, heading)),
 				admitted.label,
 				state.schema.over
 			)
@@ -388,7 +377,6 @@ export const queryOf = <
 				{ kind: "attach", input: stage, attach: run.desc },
 				pending,
 				withAttachment(heading, admitted.name),
-				state.carriers,
 				records.kind === "described"
 					? records
 					: grouped([
@@ -407,7 +395,6 @@ export const queryOf = <
 				{ kind: "named", input: stage, name: n, loc: captureLoc("Query.named", [n]) },
 				pending,
 				heading,
-				state.carriers,
 				records,
 				attached
 			)
@@ -419,14 +406,7 @@ export const queryOf = <
 		orderBy: (...order) => {
 			hostArguments("Query.orderBy", order)
 			return orderedOf(
-				makeState(
-					schema,
-					orderStage(stage, heading, order),
-					pending,
-					heading,
-					state.carriers,
-					attached
-				),
+				makeState(schema, orderStage(stage, heading, order), pending, heading, attached),
 				records
 			)
 		},
@@ -436,14 +416,7 @@ export const queryOf = <
 		 */
 		approximateNearest: (spec) => {
 			hostArguments("Query.approximateNearest", [spec])
-			return next(
-				approximateStage(stage, heading, spec),
-				pending,
-				heading,
-				state.carriers,
-				records,
-				attached
-			)
+			return next(approximateStage(stage, heading, spec), pending, heading, records, attached)
 		}
 	}
 	return defineDesc(value, state, "query")
@@ -462,10 +435,10 @@ const approximateStage = (
 		)
 	}
 	const by = requireName(spec["by"], label, "by, the distance column")
-	if (!heading.fields.has(by)) {
+	if (!heading.delivered.has(by)) {
 		throw malformed(
 			label,
-			`by naming a column of the query's heading; ${JSON.stringify(by)} is not one`
+			`by naming a column every arm of the query delivers; ${JSON.stringify(by)} is not one`
 		)
 	}
 	return {
@@ -485,8 +458,8 @@ const positiveInteger = (value: unknown, label: string, what: string): number =>
 }
 
 /**
- * orderBy: fields of the final heading, each ascending or descending, each at most once. Over a union
- * the checker requires each to be common to every arm, the discriminant completing ties.
+ * orderBy: fields every arm of the final heading delivers (heading.ts Heading delivered), each ascending or descending,
+ * each at most once, the discriminant completing a union's ties.
  */
 const orderStage = (
 	stage: QueryStageDesc,
@@ -508,8 +481,11 @@ const orderStage = (
 		}
 		const [column, dir] = pair
 		const name = requireName(column, label, "an order field")
-		if (!heading.fields.has(name)) {
-			throw malformed(label, `fields of the result heading; ${JSON.stringify(name)} is not one`)
+		if (!heading.delivered.has(name)) {
+			throw malformed(
+				label,
+				`fields every arm of the result heading delivers; ${JSON.stringify(name)} is not one`
+			)
 		}
 		if (dir !== "asc" && dir !== "desc") {
 			throw malformed(label, `a direction "asc" or "desc" for ${name}`)
@@ -564,7 +540,7 @@ export const orderedOf = <
 	At,
 	Rl
 >(
-	state: QueryState<Hc>,
+	state: QueryState,
 	records: QueryRecords<Head, IHead>
 ): Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> => {
 	const stage = state.desc.stage
@@ -572,7 +548,7 @@ export const orderedOf = <
 	const value: Ordered<S, Head, Ev, P, IHead, Hc, Cx, Arms, At, Rl> & SchemaMember = {
 		...builtMark,
 		schema: state.schema.over.value,
-		heading: headingOf(state.carriers),
+		heading: carriersRecord<Hc>(headingCarriers(state.heading)),
 		rows: decoders.rows,
 		immediate: decoders.immediate,
 		/** The first k under the completed total order, a set again. */
@@ -589,7 +565,6 @@ export const orderedOf = <
 					},
 					state.pending,
 					state.heading,
-					state.carriers,
 					state.attached
 				),
 				records
@@ -615,7 +590,7 @@ const takeOf = (k: unknown, label: string): TakeDesc =>
  * queries whose rows it binds (schema/level.ts highestLevel), so a rule matches it where it may match each of them.
  */
 const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd, Rl>(
-	state: QueryState<Hc>,
+	state: QueryState,
 	bindings: unknown
 ): BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl> => {
 	const label = "Query.bind"
@@ -659,11 +634,9 @@ const bindQuery = <S, Head, SP, Hc extends Carriers, Cx, Ev, Rd, Rl>(
 		)
 	}
 	const desc = publicDesc(state, label)
-	const carriers = headingOf(state.carriers)
-	return registerSource({
+	return registerSource<Hc>({
 		desc: { kind: "query", query: desc, bind: out },
 		heading: state.heading,
-		carriers,
 		scope: { kind: "written", over },
 		label: "bound query"
 	})
@@ -826,9 +799,6 @@ const builderOf = <S>(info: SchemaInfo): QueryBuilder<S> => {
 					{ kind: "rules", arms: [arm.state.rule], loc },
 					arm.state.pending,
 					arm.state.heading,
-					group.kind === "described"
-						? described
-						: { kind: "typed", carriers: arm.finished.heading },
 					arm.state.attached
 				),
 				group.kind === "described" ? described : grouped([group])
@@ -876,14 +846,7 @@ const readsOf = <S, R extends ReadsChildren>(info: SchemaInfo, reads: R): ReadsQ
 	)
 	const state = defined(queryState(attached), "an attached query has its builder state")
 	return queryOf(
-		makeState(
-			info,
-			state.desc.stage,
-			state.pending,
-			state.heading,
-			{ kind: "typed", carriers: emptyHeading<ReadsCarriers<R>>() },
-			state.attached
-		),
+		makeState(info, state.desc.stage, state.pending, state.heading, state.attached),
 		grouped([
 			{
 				kind: "decoded",
@@ -911,14 +874,7 @@ const namespaced = (child: unknown, name: string, label: string): QueryValue | O
 		desc,
 		new Map([...queryParamNames(desc)].map((p) => [p, `${name}.${p}`] as const))
 	)
-	const named = makeState(
-		state.schema,
-		renamed.stage,
-		state.pending,
-		state.heading,
-		state.carriers,
-		state.attached
-	)
+	const named = makeState(state.schema, renamed.stage, state.pending, state.heading, state.attached)
 	const records = grouped([
 		{ kind: "decoded", decoders: { rows: child.rows, immediate: child.immediate } }
 	])
@@ -937,7 +893,7 @@ const recursive = <S, const Row extends Record<string, FieldBase>>(
 		readonly base: ReadonlyArray<(r: Rule<S>) => unknown>
 		readonly rec: ReadonlyArray<(r: Rule<S>, self: SelfSource<Row>) => unknown>
 	}
-): QueryState<Row> => {
+): QueryState => {
 	const n = requireName(name, "query.recursive", "a recursive relation name")
 	const label = `recursive ${n}`
 	const loc = captureLoc(label, [n])
@@ -967,12 +923,11 @@ const recursive = <S, const Row extends Record<string, FieldBase>>(
 	}
 	const baseArms = arms(base, "base")
 	const recArms = arms(rec, "rec")
-	const rowHeading = fieldsHeading(rowDescs, row, info.env)
+	const rowHeading = carriersHeading(Object.entries(rowDescs), row, info.env)
 	const token = {}
-	const self: SelfSource<Row> = registerSource({
+	const self: SelfSource<Row> = registerSource<Row>({
 		desc: { kind: "self" },
 		heading: rowHeading,
-		carriers: row,
 		scope: { kind: "self", token },
 		label: `self ${n}`
 	})
@@ -1001,14 +956,13 @@ const recursive = <S, const Row extends Record<string, FieldBase>>(
 		},
 		new Set([...baseRuns, ...recRuns].flatMap((run) => [...run.pending])),
 		rowHeading,
-		{ kind: "typed", carriers: row },
 		[]
 	)
 }
 
 /**
- * What v reads of a source, of the scope name it was given and of the rule it is called in: the source's heading and
- * carriers, and each fresh variable's expression, in the one scope the call makes. The name keeps the declared-name
+ * What v reads of a source, of the scope name it was given and of the rule it is called in: the source's heading, and
+ * each fresh variable's expression, in the one scope the call makes. The name keeps the declared-name
  * rule's characters (core/identity.ts parseNameCharacters), which its type states (ScopeName), so only a JavaScript
  * caller meets this check, and spells the scope's variables, `<name>.<field>` (rule.ts finishRule), never a SQL
  * identifier. A variable over a relation, closed or derived relation carries that relation and field as its
@@ -1063,9 +1017,10 @@ const variablesOf = (
 }
 
 /**
- * v(source, name) for a JavaScript caller, the admission core of v: fresh variables over the source's heading in the
- * scope `name`, one per scalar field, each a branded term, carried by the field's carrier, or untyped where the source
- * carries none (a described query, state.ts QueryCarriers, whose carriers are the empty heading).
+ * v(source, name) for a JavaScript caller, the admission core of v: fresh variables in the scope `name`, one per scalar
+ * field every arm of the source's heading delivers (heading.ts Heading delivered), each a branded term, carried by the
+ * field's carrier, or untyped for a field of no column (a field of a query rebuilt from its Description alone). A field
+ * only some arm delivers is no column of every fact, so it has no variable.
  */
 export const varsOver = (
 	source: unknown,
@@ -1074,27 +1029,30 @@ export const varsOver = (
 ): Readonly<Record<string, UntypedTerm>> => {
 	const { info, expr } = variablesOf(source, name, extra)
 	const out: Record<string, UntypedTerm> = {}
-	for (const [field, typing] of info.heading.fields) {
-		const carrier = Object.hasOwn(info.carriers, field) ? info.carriers[field] : undefined
+	for (const [field, f] of info.heading.delivered) {
 		out[field] =
-			carrier === undefined ? untypedTerm(expr(field)) : fieldTerm(expr(field), typing, carrier)
+			f.kind === "described"
+				? untypedTerm(expr(field))
+				: fieldTerm(expr(field), typingOf(f), f.carrier)
 	}
 	return Object.freeze(out)
 }
 
 /**
- * v(source, name), the public builder: the variables minted over the source's heading of carriers in the scope `name`
- * (schema/record.ts mint), each a term of its carrier's host and SQL type with its origin (VarsOf).
+ * v(source, name), the public builder: the variables minted over the carriers of the fields every arm of the source's
+ * heading delivers in the scope `name` (schema/record.ts mint), each a term of its carrier's host and SQL type with its
+ * origin (VarsOf).
  */
 export const v: VConstructor = publicBuilder<VConstructor>(
 	"v",
 	[2, 2],
 	(source, name, ...extra: ReadonlyArray<unknown>) => {
 		const { info, expr } = variablesOf(source, name, extra)
+		const fields = info.heading.delivered
 		return mint(
-			source.heading,
+			deliveredCarriers(info.heading),
 			<A, S extends SqlTag>(carrier: Carrier<A, S>, field: string): Term<A, unknown, unknown, S> =>
-				fieldTerm(expr(field), headingField(info.heading, field, `v(${info.label})`), carrier)
+				fieldTerm(expr(field), typingOf(defined(fields.get(field), "a delivered field")), carrier)
 		)
 	}
 )

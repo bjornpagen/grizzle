@@ -7,13 +7,13 @@ import { paramValue, type RuleValue } from "#compiler/query/build/rule.ts"
 import { compare } from "#compiler/query/build/terms.ts"
 import { predicateValue, termExpr } from "#compiler/scalar/compute/term.ts"
 import { ownedEntryOf } from "#compiler/schema/protocol.ts"
-import { type NamedRelation, namedRelation } from "#compiler/schema/relation.ts"
+import { type RelationOrClosed, relationOrClosed } from "#compiler/schema/relation.ts"
 import { candidateKeyOf, statementDescOf } from "#compiler/schema/statements.ts"
 
-/** A relation or closed relation a builder made, as namedRelation reads it, with its fact decoder. */
+/** A relation or closed relation a builder made, as relationOrClosed reads it, with its fact decoder. */
 interface BuiltRelation {
 	readonly value: object
-	readonly named: Exclude<NamedRelation, { readonly kind: "derived" }>
+	readonly named: RelationOrClosed
 	/** The relation's facts' decoder, which a keyed lookup's rows are read by. */
 	readonly fact: RowDecoder<unknown>
 	/** Its fields' declarations, an ordinary relation's; none for a roster or a closed relation. */
@@ -45,18 +45,15 @@ export interface KeyLookup {
 }
 
 /**
- * A built relation, roster or closed relation, read once; undefined for any other value. namedRelation reads an owned
- * relation, roster or closed relation through its own Description, so it neither refuses one nor names it derived.
+ * A built relation, roster or closed relation, read once; undefined for any other value. relationOrClosed reads an
+ * owned relation, roster or closed relation through its own Description, so it never refuses one.
  */
 const builtRelation = (value: unknown): BuiltRelation | undefined => {
 	const built = ownedEntryOf(value)
 	if (built?.kind !== "relation" && built?.kind !== "closed" && built?.kind !== "closedRelation") {
 		return undefined
 	}
-	const named = namedRelation(built.value, "get")
-	if (named.kind === "derived") {
-		defect(`an owned relation, roster or closed relation ${named.name}, never a derived relation`)
-	}
+	const named = relationOrClosed(built.value, "get")
 	return {
 		value: built.value,
 		named,

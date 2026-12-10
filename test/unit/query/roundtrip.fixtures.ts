@@ -95,7 +95,7 @@ export const names = (q: unknown) => {
 	if (h === undefined) {
 		throw new Error("not a query value")
 	}
-	return { fields: [...h.fields.keys()], attached: Arr.sort([...h.attached], Order.String) }
+	return { fields: [...h.anyArm.keys()], attached: Arr.sort([...h.attached], Order.String) }
 }
 
 /** Generated queries: arms over a schema, then a chain of combinators, then an ending. */

@@ -64,6 +64,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { derivedNaming } from "#compiler/ir/desc.ts"
 import type { Roster } from "#compiler/ir/scalar.ts"
+import { carrierOf } from "#compiler/query/build/heading.ts"
 import {
 	decodedBy,
 	type OrderedValue,
@@ -74,8 +75,7 @@ import {
 import { param, type RuleValue } from "#compiler/query/build/rule.ts"
 import {
 	type AttachedChild,
-	headingOf,
-	headingTypings,
+	headingTyping,
 	type QueryState,
 	queryState
 } from "#compiler/query/build/state.ts"
@@ -281,13 +281,12 @@ const columnsOf = (
 	declared: Declarations,
 	label: string
 ): ReadonlyArray<HeadColumn> => {
-	const carriers = headingOf(state.carriers)
-	return [...headingTypings(state)].map(([name, typing]) => {
-		const carrier = Object.hasOwn(carriers, name) ? carriers[name] : undefined
+	return [...state.heading.anyArm].map(([name, field]) => {
+		const carrier = carrierOf(field)
 		if (carrier?.column.kind === "constant") {
 			return constantColumn(name, carrier, carrier.column, state.schema.env, label)
 		}
-		return typedColumn(name, typing, declared, state.schema.env, label)
+		return typedColumn(name, headingTyping(field), declared, state.schema.env, label)
 	})
 }
 

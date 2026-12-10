@@ -59,7 +59,6 @@ export const queryFromDesc = (
 			const state: QueryState = {
 				desc: owned,
 				heading: stageHeading(owned.stage, info.env),
-				carriers: described,
 				schema: info,
 				pending: new Set(),
 				attached: []
