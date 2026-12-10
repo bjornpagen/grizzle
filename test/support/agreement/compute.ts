@@ -5657,6 +5657,27 @@ const exactComparedKept: Arr.NonEmptyReadonlyArray<{
 ]
 
 /**
+ * A boolean high bound beside a low bound of another type than the first operand's, two faults in one call:
+ * Logic.between(cell.dec, cell.id, true), as the rotating stream at 0x68a0aaf5 drew it (case 849, shrunk, over
+ * Num.round(cell.dec, 0)). The engine refuses the boolean of either bound before it reads a bound, and TypeScript
+ * reports a call's first failing argument alone, the low bound, so the low bound states the refusal of both
+ * (NoBooleanLiteral over Lo and Hi): the boolean's Refusal is the case's. Every run holds it.
+ */
+const booleanBoundKept: Arr.NonEmptyReadonlyArray<
+	Extract<CaseSpec, { readonly kind: "predicate" }>
+> = [
+	{
+		kind: "predicate",
+		pred: {
+			kind: "between",
+			a: { kind: "field", field: "dec" },
+			low: { kind: "field", field: "id" },
+			high: { kind: "literal", lit: { text: "true", value: true } }
+		}
+	}
+]
+
+/**
  * A literal first and a boolean listed in a branch beside a guard's pattern source of no string, two faults in two
  * calls: Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Logic.cond(Logic.in(0, [true]), g, g),
  * cell.text). The engine refuses the pattern as it builds the guard, before the branch, in its own words, which
@@ -5821,7 +5842,11 @@ export const computeKeptItems = Arr.map(
 				spec,
 				reached: new Set<ComputeFeature>(["when", "matches", "cond", "in", "literal first"])
 			})),
-			...Arr.map(lexicalKept, (spec): Drawn => ({ spec, reached: new Set(["lexical form"]) }))
+			...Arr.map(lexicalKept, (spec): Drawn => ({ spec, reached: new Set(["lexical form"]) })),
+			...Arr.map(booleanBoundKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(["between"])
+			}))
 		]
 	),
 	caseOf

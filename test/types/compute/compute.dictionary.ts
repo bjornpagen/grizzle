@@ -12,7 +12,8 @@ import { computeKeptItems } from "#test/support/agreement/compute.ts"
  * value of its family, each order, the facts a cast and Type.base carry of a constant and those a cast into a numeric
  * or a domain keeps of a divisor, a comparison of exact money beside plain money, each first, a literal first beside a
  * quotient TypeScript refuses in no Refusal's words, a literal first and a boolean listed in a branch beside a pattern
- * the engine refuses first, a read of Time.wall, and a domain's lexical form, refused by both.
+ * the engine refuses first, a read of Time.wall, a domain's lexical form, refused by both, and a boolean high bound
+ * beside a low bound of another type, refused for the boolean.
  * A box of the source's own cases, each checked on every run.
  */
 export const computeKept = finite(word(dictionary(computeKeptItems)))

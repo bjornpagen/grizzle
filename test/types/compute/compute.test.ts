@@ -330,9 +330,10 @@ export const compute = agreement(
  * outside its parameter, a fractional otherwise beside an int4 branch, a constant pattern beside a branch's own fault,
  * refused for the pattern first, a literal first beside a quotient TypeScript refuses in no Refusal's words, refused
  * for the quotient, a literal first and a boolean listed in a branch beside a pattern the engine refuses first, refused
- * for the literal, a read of Time.wall, a domain's lexical form, refused by both, the facts a cast and Type.base carry
- * of a constant and those a cast into a numeric or a domain keeps of a divisor, and the closed reads, the translate,
- * the arithmetic and the pattern the types and the engine once disagreed on.
+ * for the literal, a read of Time.wall, a domain's lexical form, refused by both, a boolean high bound beside a low
+ * bound of another type, refused for the boolean, the facts a cast and Type.base carry of a constant and those a cast
+ * into a numeric or a domain keeps of a divisor, and the closed reads, the translate, the arithmetic and the pattern
+ * the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -345,6 +346,12 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: "\t\t\tNoBooleanLiteral<Lo | Hi>,\n",
+			replacement: "\t\t\tNoBooleanLiteral<Lo>,\n",
+			why: "The low bound states the refusal of a boolean low bound alone, so TypeScript reports the kept Logic.between(cell.dec, cell.id, true) at its low bound in no Refusal's words, its first failing argument, where the engine refuses the boolean high bound before it reads a bound, and the box fails."
+		},
 		{
 			file: "packages/engine/src/text/refinement.ts",
 			original:

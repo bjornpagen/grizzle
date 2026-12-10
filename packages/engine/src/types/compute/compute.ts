@@ -1189,14 +1189,18 @@ export interface LogicApi {
 			DomainAdmits<Compares<A, B, OrderedSql>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
 	): Admitted<Every<[Orders<A, B>, Not<RefutedAt<A, B>>]>, Compared<A, B>>
+	/**
+	 * The engine refuses a JavaScript boolean at either bound before it reads a bound as a value of the first operand's
+	 * type (scalar/compute/builders.ts between), so the first bound states the refusal of both (NoBooleanLiteral over Lo
+	 * and Hi), the argument TypeScript checks first: a low bound of another type beside a boolean high one is refused
+	 * for the boolean, as the engine refuses it.
+	 */
 	between<A extends TermBase | FirstValue, const Lo, const Hi>(
 		a: A & First<A, [Lo, Hi]> & Ordered<A, Between<A, Lo, Hi>>,
 		low: Fit<Lo, NoInfer<Opposite<A>>> &
 			DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Lo> &
-			NoBooleanLiteral<Lo>,
-		high: Fit<Hi, NoInfer<Opposite<A>>> &
-			DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi> &
-			NoBooleanLiteral<Hi>
+			NoBooleanLiteral<Lo | Hi>,
+		high: Fit<Hi, NoInfer<Opposite<A>>> & DomainAdmits<Between<A, Lo, Hi>, ColumnFacts<A>, Hi>
 	): Admitted<
 		Every<[Between<A, Lo, Hi>, HasOrder<A>, Not<RefutedAt<A, Lo | Hi>>]>,
 		Predicate<P<A> & P<Lo> & P<Hi>, ComputedOrigin<O<A> | O<Lo> | O<Hi>>>
