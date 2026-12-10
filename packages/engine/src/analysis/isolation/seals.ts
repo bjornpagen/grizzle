@@ -75,9 +75,9 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  *   finds exactly it, filtered by its other bindings, whatever another call writes. A row the call's own earlier
  *   statement wrote may carry a key its deferred check has yet to find, and an arbitration's row may be an in-progress
  *   one, so neither is such a read's. So too a read of an insert-only relation of a sealed unit binding the unit's key
- *   (`key`, the relation's fields holding it) to the fields of such a row that prove the unit founded there, a row of
- *   the unit or one a containment carries into it: the founding committed every row of the unit there before that row,
- *   at once, and none changes after (analysis/isolation/borrows.ts foundedKey);
+ *   (`key`, the relation's fields holding it) to the fields of such a row that a containment carries into the unit
+ *   there: the founding committed every row of the unit there before that row, at once, and none changes after
+ *   (analysis/isolation/borrows.ts foundedKey);
  * - `factless`: a read of a relation the installation states no fact of, which nothing here can judge: no relation of
  *   it, or a name grizzle left unresolved;
  * - `unsealed`: any other outside read, with why; a read of one group per own row of the call among them, which

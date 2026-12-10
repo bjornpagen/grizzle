@@ -30,8 +30,7 @@
  *   arbitration of a whole declared key, decided by PostgreSQL's unique check whatever unit a writer holds, a key across
  *   units such as a UNIQUE over no unit field among them; a read of a row an arbitration fixed; and a read of the row a
  *   containment fixes at a key the row another read finds carries, or of a sealed unit's rows at the key such a row
- *   proves founded, its own or one a containment of it carries into the unit (containedSeal), each sealed (seals.ts
- *   ReadSeal). Any
+ *   proves founded, one a containment of it carries into the unit (containedSeal), each sealed (seals.ts ReadSeal). Any
  *   other read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one group
  *   per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one binding
  *   no unit key is sealed as a read outside every unit is, or a fault. It
@@ -87,6 +86,12 @@
  *   the write holds that unit at the key the foreign key carries from the written row (writtenPlaces), its own unit or a
  *   family owner's, which the write borrows exclusively; else borrowed shared at that key, or at the constants a
  *   selected target's guards pin it at (pinnedSites).
+ *
+ * - A sealed unit's founding. Whatever rule asks for a shared borrow of a sealed unit, none is taken at a key a lookup
+ *   the call's borrow statement reads finds a row proving the unit founded at, one a declared containment carries
+ *   into it (foundedAt): that row is another call's, committed before the call began, and so is
+ *   the founding, every row of it there at once, none of which changes after. A key the call holds by its own values
+ *   proves no founding, which may commit while it runs, and is borrowed as the rule asks.
  *
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
@@ -1101,7 +1106,10 @@ const factSeal = (
  * every later one: the read finds exactly them, in any mode, positive, negated or counted, whatever another call
  * writes, and no founding can commit between two of the call's reads there. A founding the call races is no such row's:
  * a read at a key the call's parameters bind, or a row its own earlier statement wrote, or a read at no key, proves
- * nothing founded, and is held or swept as before. None where no such read and containment or unit are.
+ * nothing founded, and is held or swept as before. None where no such read and containment or unit are. It reads every
+ * row a binding names, where the borrow's key site keys by one of them (keyOf, take's foundedAt): a read whose site
+ * keys it by a row that proves nothing, a Bookmarking contained only in its TestSession, is sealed here by the
+ * TestSession row the same binding names.
  */
 const containedSeal = (
 	at: BorrowInstallation,
@@ -1187,35 +1195,65 @@ const foundedKey = (
 }
 
 /**
+ * Whether `site`, a site of `lock`, is a lookup (KeySite `learned` or `held`) whose rows prove `lock`'s sealed unit
+ * founded at the key each holds, so no borrow of the unit shared there is needed, by a read or a law alike: one way the
+ * looked-up relation proves the unit founded (foundings) holds each key field of the unit at the column of the row the
+ * site keys it by (its `columns`, in the key's order). The call's borrow statement reads each such row at its first
+ * snapshot, before any statement of its writes, so the row is another call's, committed, and the unit's founding
+ * there committed before it, every row of the unit there at once, none of which changes after: the founding is no
+ * call's to race, and every snapshot of the call holds the unit's rows there whole. None for a unit some role founds
+ * by direct SQL, whose foundings no borrow serializes, or a relation of which some role updates or deletes, whose rows
+ * there may change under a writer's exclusive borrow, nor for a key the call holds by its own values, a parameter's,
+ * an input's or a context's, whose founding may yet commit while the call runs (the publisher's borrow of the package
+ * an item it references sits in).
+ */
+const foundedAt = (at: BorrowInstallation, lock: BorrowLock, site: KeySite): boolean => {
+	if (
+		lock.kind !== "unit" ||
+		!at.sealed.has(lock.unit) ||
+		at.foundedDirectly.has(lock.unit) ||
+		[...at.units].some(
+			([relation, place]) => place.unit === lock.unit && at.changed.has(relation)
+		) ||
+		(site.kind !== "learned" && site.kind !== "held")
+	) {
+		return false
+	}
+	const unit = lock.unit
+	const fields = [...at.units.values()].find((p) => p.unit === unit)?.fields ?? []
+	return foundings(at, site.relation, unit).some(
+		(columns) =>
+			fields.length === site.columns.length &&
+			fields.every((f, i) => columns.get(f.key) === site.columns[i])
+	)
+}
+
+/**
  * Each way a committed row of `relation` proves the sealed unit `unit` founded, as the column of the row that holds each
- * key field of the unit there, by the key field: its own fields where `relation` sits in the unit, since the unit's
- * founding alone inserts its rows there (founds, for a law's witness); and each declared containment of every fact of
- * it in a relation that sits in the unit (RelationFacts `containments`), at the column it pairs with the target's field
- * holding each key field, since the law held at the row's commit, its check finding the target's row, which the
- * founding inserted, before it.
+ * key field of the unit there, by the key field: each declared containment of every fact of it in a relation that sits
+ * in the unit (RelationFacts `containments`), at the column it pairs with the target's field holding each key field,
+ * since the law held at the row's commit, its check finding the target's row, which the founding inserted, before it.
+ * A lookup of a row of the unit itself binds the unit's key already, by values the call holds, so it proves nothing
+ * more.
  */
 const foundings = (
 	at: BorrowInstallation,
 	relation: string,
 	unit: string
 ): ReadonlyArray<ReadonlyMap<string, string>> => {
-	const own = at.units.get(relation)
-	return [
-		...(own?.unit === unit ? [new Map(own.fields.map((f) => [f.key, f.field] as const))] : []),
-		...(at.relations.get(relation)?.containments ?? []).flatMap((c) => {
-			const target = at.units.get(c.to)
-			return target?.unit === unit
-				? [
-						new Map(
-							target.fields.flatMap((f) => {
-								const from = c.pairs.find((p) => p.to === f.field)?.from
-								return from === undefined ? [] : [[f.key, from] as const]
-							})
-						)
-					]
-				: []
-		})
-	]
+	return (at.relations.get(relation)?.containments ?? []).flatMap((c) => {
+		const target = at.units.get(c.to)
+		return target?.unit === unit
+			? [
+					new Map(
+						target.fields.flatMap((f) => {
+							const from = c.pairs.find((p) => p.to === f.field)?.from
+							return from === undefined ? [] : [[f.key, from] as const]
+						})
+					)
+				]
+			: []
+	})
 }
 
 /**
@@ -2436,12 +2474,21 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	/** The held lookups take has taken under their units (heldWithin): a lookup many sites read is taken once. */
 	const taken = new Set<HeldSite>()
 	/**
-	 * Takes `lock` at `site` (Gathered `keys`): a bound site at each of its keys as a site of its own, as keyAt keys a
+	 * Takes `lock` at `site` (Gathered `keys`), shared at none of its keys a committed row proves its sealed unit founded
+	 * at (foundedAt): a bound site at each of its keys as a site of its own, as keyAt keys a
 	 * UNION's arms, each arm's bound site at its one key, so the borrow holds a key once however many sites bind it, of
 	 * one key or of several (siteUnder); and each lookup the site reads, under its unit at the key it holds the row at
 	 * (heldWithin, siteUnder), each once (`taken`).
 	 */
 	const take = (lock: BorrowLock, mode: Borrow["mode"], site: KeySite): void => {
+		const each = (
+			site.kind === "bound"
+				? mapNonEmpty(site.keys, (key): KeySite => ({ kind: "bound", keys: [key] }))
+				: [site]
+		).filter((one) => mode === "exclusive" || !foundedAt(at, lock, one))
+		if (!isNonEmpty(each)) {
+			return
+		}
 		const held = gathered.getOrInsertComputed(lockName(lock), () => ({
 			lock,
 			mode,
@@ -2450,10 +2497,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (mode === "exclusive") {
 			held.mode = "exclusive"
 		}
-		const each =
-			site.kind === "bound"
-				? mapNonEmpty(site.keys, (key): KeySite => ({ kind: "bound", keys: [key] }))
-				: [site]
 		for (const one of each) {
 			held.keys.set(siteText(one), one)
 		}
