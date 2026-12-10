@@ -358,7 +358,11 @@ interface ReadSketch {
  *   excepts every addition of its stratum (write/schedule/plan.ts exceptsOf), so a replace's additions are read twice,
  *   by the exact deletion and by the insert, and each is staged into a carrier of its own beside a slot of its heading,
  *   each carrier holding its own slot's facts (write/program/slot-carriers.ts). A deletion of an array's facts excepts
- *   no array's additions, so arrays on both sides stage nothing.
+ *   no array's additions, so arrays on both sides stage nothing;
+ * - "undigested equality": a field-equality deletion of the merged relation at its owner, which its unit's borrow
+ *   binds, and its unbounded text c, which with the owner binds no key (merged is keyed by a and b), so `grizzle generate` refuses a workload holding it as UnrepresentableKey at merged.c (expect.ts
+ *   undigestedReads): the refusal the drawn population meets only where a drawn field-equality deletion binds an
+ *   unbounded text outside a key, too rarely to rely on.
  * The sequential realization of a stratum of several statements is "relation parameters", an insert and a deletion of
  * one relation.
  */
@@ -387,7 +391,8 @@ export const plantedArms = [
 	"unorderable stratum",
 	"deletion meeting nowhere",
 	"added then removed",
-	"twin replaces"
+	"twin replaces",
+	"undigested equality"
 ] as const
 export type PlantedArm = (typeof plantedArms)[number]
 
@@ -547,6 +552,7 @@ const plantedFactsOf = (
 		case "immediate violated":
 		case "unorderable stratum":
 		case "added then removed":
+		case "undigested equality":
 			return []
 		case "twin replaces":
 			return [
@@ -931,6 +937,24 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 			return take([armKey, otherKey, thirdKey])
 		case "take per one parent":
 			return take([armKey])
+		case "undigested equality":
+			return changeSet(
+				[
+					{
+						op: "delete",
+						relation: p.merged.name,
+						source: {
+							kind: "equal",
+							fields: [
+								{ column: owner, equaled: { kind: "param", param: "p0" } },
+								{ column: "c", equaled: { kind: "param", param: "p1" } }
+							]
+						}
+					}
+				],
+				[],
+				{ p0: armKey, p1: planted.toastSized }
+			)
 		case "unorderable stratum":
 			return changeSet(
 				[
