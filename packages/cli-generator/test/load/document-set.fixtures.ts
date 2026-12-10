@@ -18,6 +18,8 @@ import { Array as Arr, Cause, Effect, Exit, FileSystem, Option, Path, String as 
 import { Digest } from "effect/crypto"
 import { type DocumentPair, makeDocumentSet } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
+import { hintText } from "#test/support/diagnostic.ts"
 
 /** The host part of an absolute retrieval URI, as written: the canonical spelling or one of its other spellings. */
 type Spelling = "canonical" | "upper scheme and host" | "a dot segment" | "a fragment"
@@ -286,9 +288,9 @@ export const actualSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 							onSome: (refusal) => ({
 								kind: "refused",
 								code: refusal.diagnostic.code,
-								scope: refusal.diagnostic.scope,
+								scope: scopeName(refusal.diagnostic.scope),
 								document: String(refusal.diagnostic.document),
-								hint: refusal.diagnostic.hint ?? ""
+								hint: hintText(refusal.diagnostic.advice)
 							})
 						})
 					)

@@ -11,8 +11,16 @@ import {
 } from "effect"
 import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import {
+	advised,
+	documentScope,
+	elementScope,
+	makeDiagnostic,
+	operationOf,
+	plainAdvice,
+	sortDiagnostics
+} from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
 import { firstGroup } from "#model/entities.ts"
 import type { Api, NamingKey, Operation, SecurityScheme } from "#model/entities.ts"
 import { escapeToken } from "#model/pointer.ts"
@@ -193,33 +201,48 @@ const fixedFlagIdentifiers: ReadonlySet<string> = new Set(runtimeFlagKeys)
 const identifierOf = (name: string, casing: "camel" | "pascal") =>
 	Result.getOrThrow(foldIdentifier(name, casing))
 
-const operationOf = (operation: Operation) =>
-	operation.name._tag === "Route"
-		? { method: operation.key.method, path: operation.key.path }
-		: {
-				method: operation.key.method,
-				operationId: operation.name.operationId,
-				path: operation.key.path
-			}
+/**
+ * A finding's scope, at its operation where it names one. Every operation-scope finding names its operation
+ * (Collector report), so one that names none is a defect.
+ */
+const scopeOf = (finding: Finding): Effect.Effect<DiagnosticScope> => {
+	const { operation } = finding
+
+	switch (finding.scope) {
+		case "document":
+			return Effect.succeed(documentScope)
+		case "operation":
+			return operation === undefined
+				? Effect.die("an operation-scope finding names no operation")
+				: Effect.succeed({ _tag: "operation", operation: operationOf(operation) })
+		case "element":
+			return Effect.succeed(
+				operation === undefined
+					? elementScope
+					: { _tag: "operationElement", operation: operationOf(operation) }
+			)
+	}
+}
 
 const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => {
 	const { citation } = finding
 
-	return makeDiagnostic({
-		code: finding.code,
-		document: finding.document,
-		element: finding.element,
-		hint: finding.hint,
-		message: finding.message,
-		openapi: citation.kind === "config" ? "" : api.openapi,
-		operation: finding.operation === undefined ? undefined : operationOf(finding.operation),
-		pointer: finding.pointer,
-		related: finding.related,
-		scope: finding.scope,
-		severity: finding.severity,
-		specSection:
-			citation.kind === "config" ? finding.document : specSectionUrl(api.line, citation.anchor)
-	})
+	return Effect.flatMap(scopeOf(finding), (scope) =>
+		makeDiagnostic({
+			advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
+			code: finding.code,
+			document: finding.document,
+			element: finding.element,
+			message: finding.message,
+			openapi: citation.kind === "config" ? "" : api.openapi,
+			pointer: finding.pointer,
+			related: finding.related ?? [],
+			scope,
+			severity: finding.severity,
+			specSection:
+				citation.kind === "config" ? finding.document : specSectionUrl(api.line, citation.anchor)
+		})
+	)
 }
 
 /**

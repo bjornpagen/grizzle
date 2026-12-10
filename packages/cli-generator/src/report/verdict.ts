@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { printJson } from "#emit/printer.ts"
-import { isRefusal } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import { isRefusal, scopeName } from "#model/diagnostic.ts"
+import type { Diagnostic, ScopeName } from "#model/diagnostic.ts"
 import type { Verdict } from "#model/verdict.ts"
 import type { CommandNameSource } from "#names/plan.ts"
 
@@ -46,9 +46,11 @@ const countSources = (names: VerdictInput["commandNames"]): CommandSources => {
 	return counts
 }
 
-const refusalsOfScope = (diagnostics: readonly Diagnostic[], scope: Diagnostic["scope"]): number =>
-	Arr.filter(diagnostics, (diagnostic) => isRefusal(diagnostic) && diagnostic.scope === scope)
-		.length
+const refusalsOfScope = (diagnostics: readonly Diagnostic[], scope: ScopeName): number =>
+	Arr.filter(
+		diagnostics,
+		(diagnostic) => isRefusal(diagnostic) && scopeName(diagnostic.scope) === scope
+	).length
 
 /**
  * Design 8.2: `refused` when any document refusal exists, `partly-refused` when any other refusal
@@ -103,7 +105,7 @@ export const makeVerdict = (input: VerdictInput): Verdict => {
 			code,
 			pointer,
 			row,
-			scope
+			scope: scopeName(scope)
 		})),
 		spec: input.spec,
 		twinEquality: input.twinEquality,

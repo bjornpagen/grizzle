@@ -15,7 +15,7 @@ import type { Loaded } from "#load/index.ts"
 import { LoadRefusal, readMemberFile, readOperatorFile, sameFile } from "#load/read.ts"
 import type { VerifyOpened } from "#load/read.ts"
 import { type DocumentUri, isDocumentUri } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { advised, documentScope, makeDiagnostic } from "#model/diagnostic.ts"
 import { type Sha256Hex, sha256Hex } from "#model/digest.ts"
 import { retrievalBase } from "#model/uri.ts"
 
@@ -84,14 +84,15 @@ const refuseAt = Effect.fnUntraced(function* refuseAt(
 	path: string
 ): Effect.fn.Return<never, LoadRefusal> {
 	const diagnostic = yield* makeDiagnostic({
+		advice: advised(path),
 		code,
 		document,
 		element: "document",
-		hint: path,
 		message: messages[code],
 		openapi: "unknown",
 		pointer: "",
-		scope: "document",
+		related: [],
+		scope: documentScope,
 		severity: "refusal",
 		specSection: "https://spec.openapis.org/oas/v3.2.1.html#establishing-the-base-uri"
 	})
@@ -108,8 +109,11 @@ const refusePath = (code: keyof typeof messages, path: string) =>
 	Effect.flatMap(fileDocument(path), (document) => refuseAt(code, document, path))
 
 const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, LoadRefusal> =>
-	makeDiagnostic({ ...refusal.diagnostic, hint: path }).pipe(
-		Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site: refusal.site })))
+	Effect.fail(
+		new LoadRefusal({
+			diagnostic: { ...refusal.diagnostic, advice: advised(path) },
+			site: refusal.site
+		})
 	)
 
 const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal, path)

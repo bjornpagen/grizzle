@@ -21,27 +21,47 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Predicate, Record, String as Str } from "effect"
 import {
-	isDiagnostic,
+	advised,
+	diagnosticJson,
+	documentScope,
+	elementScope,
 	isDocumentRefusal,
 	isRefusal,
 	makeDiagnostic,
+	plainAdvice,
+	readDiagnostic,
 	sortDiagnostics
 } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
+import type {
+	Diagnostic,
+	DiagnosticInput,
+	DiagnosticOperation,
+	DiagnosticScope
+} from "#model/diagnostic.ts"
 
 type Scope = "document" | "operation" | "element" | "field"
 
 type Severity = "refusal" | "notice"
 
-/** A fault planted in a diagnostic's JSON form, each of which isDiagnostic must refuse. */
+/**
+ * Where an element or a field stands: outside every operation, in one, in one by its name on the wire, or outside
+ * every operation by its name on the wire (a path item's shared parameter or content). A field always has its wire
+ * name, and stands in its operation unless shared.
+ */
+type ElementPlace = "outside" | "operation" | "wire" | "sharedWire"
+
+/** A fault planted in a diagnostic's JSON form, each of which readDiagnostic must refuse. */
 type DiagnosticFault =
 	| "a code naming another row"
 	| "a malformed code"
 	| "an unknown scope"
 	| "a pointer that is no RFC 6901 text"
-	| "a position below one"
+	| "a field without its wire name"
 
-/** A diagnostic as drawn: its row, code slug, place and every optional field, and one fault or none. */
+/**
+ * A diagnostic as drawn: its row, code slug, pointer, scope and severity, where an element stands, the operation and
+ * wire name its scope may stand at, its hint and related places where it states them, and one fault or none.
+ */
 type DiagnosticSketch = Readonly<{
 	prefix: string
 	number: number
@@ -50,25 +70,30 @@ type DiagnosticSketch = Readonly<{
 	pointer: string
 	scope: Scope
 	severity: Severity
-	column: Option.Option<number>
-	line: Option.Option<number>
+	place: ElementPlace
+	operation: Readonly<{ method: string; path: string; operationId: Option.Option<string> }>
+	wire: string
 	hint: Option.Option<string>
-	operation: Option.Option<
-		Readonly<{ method: string; path: string; operationId: Option.Option<string> }>
-	>
-	related: Option.Option<ReadonlyArray<Readonly<{ document: string; pointer: string }>>>
-	wire: Option.Option<string>
+	related: ReadonlyArray<Readonly<{ document: string; pointer: string }>>
 	fault: Option.Option<DiagnosticFault>
 }>
 
 export type CodecFeature =
 	| `${DiagnosticFault} refused`
-	| "a diagnostic of every optional field"
-	| "a diagnostic of no optional field"
+	| "a diagnostic stating every choice"
+	| "a diagnostic stating no choice"
 	| "a row whose prefix holds a digit"
 	| `a ${Scope} ${Severity}`
 
 const documents = ["file:///a.json", "file:///b.json", "file:///z.json"] as const
+
+const faults: Arr.NonEmptyReadonlyArray<DiagnosticFault> = [
+	"a code naming another row",
+	"a malformed code",
+	"an unknown scope",
+	"a pointer that is no RFC 6901 text",
+	"a field without its wire name"
+]
 
 const pointerGen = element([
 	"",
@@ -91,28 +116,23 @@ const sketchGen =
 		pointer: s.draw(pointerGen),
 		scope: s.draw(element<Scope>(["document", "operation", "element", "field"])),
 		severity: s.draw(element<Severity>(["refusal", "notice"])),
-		column: s.draw(option(int(1, 80))),
-		line: s.draw(option(int(1, 400))),
+		place: s.draw(element<ElementPlace>(["outside", "operation", "wire", "sharedWire"])),
+		operation: {
+			method: s.draw(element(["GET", "POST"])),
+			path: s.draw(element(["/x", "/users/{id}"])),
+			operationId: s.draw(option(element(["users-update", "list"])))
+		},
+		wire: s.draw(element(["session", "X-Trace"])),
 		hint: s.draw(option(element(["h", 'naming.operations["x"].skip']))),
-		operation: s.draw(
-			option((inner) => ({
-				method: inner.draw(element(["GET", "POST"])),
-				path: inner.draw(element(["/x", "/users/{id}"])),
-				operationId: inner.draw(option(element(["users-update", "list"])))
-			}))
-		),
 		related: s.draw(
-			option(
-				array(
-					(inner) => ({
-						document: inner.draw(element(documents)),
-						pointer: inner.draw(pointerGen)
-					}),
-					{ min: 0, max: 2 }
-				)
+			array(
+				(inner) => ({
+					document: inner.draw(element(documents)),
+					pointer: inner.draw(pointerGen)
+				}),
+				{ min: 0, max: 2 }
 			)
 		),
-		wire: s.draw(option(element(["session", "X-Trace"]))),
 		fault: s.draw(fault)
 	})
 
@@ -120,19 +140,7 @@ const noFault: Gen<Option.Option<DiagnosticFault>> = constant(Option.none())
 
 const anyFault: Gen<Option.Option<DiagnosticFault>> = weighted<Option.Option<DiagnosticFault>>([
 	[3, noFault],
-	[
-		1,
-		map(
-			element<DiagnosticFault>([
-				"a code naming another row",
-				"a malformed code",
-				"an unknown scope",
-				"a pointer that is no RFC 6901 text",
-				"a position below one"
-			]),
-			Option.some
-		)
-	]
+	[1, map(element(faults), Option.some)]
 ])
 
 const rowOf = (sketch: DiagnosticSketch): string => `${sketch.prefix}-${sketch.number}`
@@ -147,72 +155,114 @@ const malformedCode = (sketch: DiagnosticSketch): string =>
 		`${rowOf(sketch)}/-${sketch.slug}`
 	][sketch.number % 5] ?? rowOf(sketch)
 
-const entry = <A>(key: string, value: Option.Option<A>): Option.Option<readonly [string, A]> =>
-	Option.map(value, (present) => [key, present] as const)
+/** Whether the sketch's scope stands in its operation: an operation's and a field's always, an element's by place. */
+const inOperation = (sketch: DiagnosticSketch): boolean =>
+	sketch.scope === "operation" ||
+	(sketch.scope === "field" && sketch.place !== "sharedWire") ||
+	(sketch.scope === "element" && (sketch.place === "operation" || sketch.place === "wire"))
 
-/** The sketch's encoded form, every optional key present or absent, its fault planted. */
+/** Whether the sketch's scope names its wire name: a field's always, an element's placed by it. */
+const byWire = (sketch: DiagnosticSketch): boolean =>
+	sketch.scope === "field" ||
+	(sketch.scope === "element" && (sketch.place === "wire" || sketch.place === "sharedWire"))
+
+const operationOfSketch = (sketch: DiagnosticSketch): DiagnosticOperation =>
+	Option.match(sketch.operation.operationId, {
+		onNone: () => ({
+			_tag: "routed",
+			method: sketch.operation.method,
+			path: sketch.operation.path
+		}),
+		onSome: (operationId) => ({
+			_tag: "named",
+			method: sketch.operation.method,
+			operationId,
+			path: sketch.operation.path
+		})
+	})
+
+const scopeOfSketch = (sketch: DiagnosticSketch): DiagnosticScope => {
+	const operation = operationOfSketch(sketch)
+
+	switch (sketch.scope) {
+		case "document":
+			return documentScope
+		case "operation":
+			return { _tag: "operation", operation }
+		case "field":
+			return sketch.place === "sharedWire"
+				? { _tag: "sharedField", wire: sketch.wire }
+				: { _tag: "field", operation, wire: sketch.wire }
+		case "element":
+			switch (sketch.place) {
+				case "outside":
+					return elementScope
+				case "operation":
+					return { _tag: "operationElement", operation }
+				case "wire":
+					return { _tag: "wireElement", operation, wire: sketch.wire }
+				case "sharedWire":
+					return { _tag: "sharedWireElement", wire: sketch.wire }
+			}
+	}
+}
+
+/** The sketch's encoded form, each choice's keys present or absent, its fault planted. */
 const encodedOf = (sketch: DiagnosticSketch): Json => {
 	const fault = Option.getOrUndefined(sketch.fault)
 	const row = rowOf(sketch)
 	const code = fault === "a malformed code" ? malformedCode(sketch) : `${row}/${sketch.slug}`
+	const scope = fault === "a field without its wire name" ? "field" : sketch.scope
+	const wired = byWire(sketch) && fault !== "a field without its wire name"
+	const operation = Record.fromEntries([
+		["method", sketch.operation.method],
+		...sketch.operation.operationId.pipe(
+			Option.map((id) => ["operationId", id] as const),
+			Option.toArray
+		),
+		["path", sketch.operation.path]
+	])
+
 	return Record.fromEntries([
 		["code", code],
-		...Arr.getSomes([
-			entry("column", fault === "a position below one" ? Option.some(0) : sketch.column)
-		]),
 		["document", sketch.document],
 		["element", "Parameter style deepObject"],
-		...Arr.getSomes([entry("hint", sketch.hint), entry("line", sketch.line)]),
+		...sketch.hint.pipe(
+			Option.map((hint) => ["hint", hint] as const),
+			Option.toArray
+		),
 		["message", "deepObject value has nested objects"],
 		["openapi", "3.0.3"],
-		...Arr.getSomes([
-			entry(
-				"operation",
-				Option.map(sketch.operation, (operation) =>
-					Record.fromEntries([
-						["method", operation.method],
-						...Arr.getSomes([entry("operationId", operation.operationId)]),
-						["path", operation.path]
-					])
-				)
-			)
-		]),
+		...(inOperation(sketch) || fault === "a field without its wire name"
+			? [["operation", operation] as const]
+			: []),
 		["pointer", fault === "a pointer that is no RFC 6901 text" ? "#/paths" : sketch.pointer],
-		...Arr.getSomes([entry("related", sketch.related)]),
+		...(Arr.isReadonlyArrayNonEmpty(sketch.related) ? [["related", sketch.related] as const] : []),
 		["row", fault === "a code naming another row" ? `${sketch.prefix}-${sketch.number + 1}` : row],
-		["scope", fault === "an unknown scope" ? "property" : sketch.scope],
+		["scope", fault === "an unknown scope" ? "property" : scope],
 		["severity", sketch.severity],
 		["specSection", "https://spec.openapis.org/oas/v3.0.4.html#style-values"],
-		...Arr.getSomes([entry("wire", sketch.wire)])
+		...(wired ? [["wire", sketch.wire] as const] : [])
 	])
 }
 
-/** The factory's input for a sketch: its encoded form without `row`, every absent optional key given as undefined. */
+/** The factory's input for a sketch: its encoded form without `row`, each choice stated as its variant. */
 const inputOf = (sketch: DiagnosticSketch): DiagnosticInput => ({
+	advice: Option.match(sketch.hint, { onNone: () => plainAdvice, onSome: advised }),
 	code: `${rowOf(sketch)}/${sketch.slug}`,
-	column: Option.getOrUndefined(sketch.column),
 	document: sketch.document,
 	element: "Parameter style deepObject",
-	hint: Option.getOrUndefined(sketch.hint),
-	line: Option.getOrUndefined(sketch.line),
 	message: "deepObject value has nested objects",
 	openapi: "3.0.3",
-	operation: sketch.operation.pipe(
-		Option.map((operation) =>
-			Option.match(operation.operationId, {
-				onNone: () => ({ method: operation.method, path: operation.path }),
-				onSome: (operationId) => ({ method: operation.method, operationId, path: operation.path })
-			})
-		),
-		Option.getOrUndefined
-	),
 	pointer: sketch.pointer,
-	related: Option.getOrUndefined(sketch.related),
-	scope: sketch.scope,
+	related: sketch.related,
+	scope: scopeOfSketch(sketch),
 	severity: sketch.severity,
-	specSection: "https://spec.openapis.org/oas/v3.0.4.html#style-values",
-	wire: Option.getOrUndefined(sketch.wire)
+	specSection: "https://spec.openapis.org/oas/v3.0.4.html#style-values"
 })
+
+/** A diagnostic in the JSON form the report and a child process write, its documents as they are. */
+const written = (diagnostic: Diagnostic): Json => diagnosticJson(diagnostic, (document) => document)
 
 /** What the reader, the factory and the predicates answer for one sketch. */
 type CodecAnswer =
@@ -230,34 +280,29 @@ const keysOf = (value: unknown): ReadonlyArray<string> =>
 	Predicate.isReadonlyObject(value) ? Record.keys(value) : []
 
 /**
- * The reader's and factory's answer: a refusal, or the value read, the factory's diagnostic from the same fields and
- * the predicates over the value.
+ * The reader's and factory's answer: a refusal, or the value read written back, the factory's diagnostic from the same
+ * fields written, and the predicates over the value read.
  */
 export const codecAnswerOf = (sketch: DiagnosticSketch): Effect.Effect<CodecAnswer> =>
-	Effect.gen(function* () {
-		const value = encodedOf(sketch)
-		if (!isDiagnostic(value)) {
-			return { kind: "refused" }
-		}
-		const built = yield* makeDiagnostic(inputOf(sketch))
-		return {
-			kind: "read",
-			value,
-			built,
-			builtKeys: keysOf(built),
-			refusal: isRefusal(value),
-			documentRefusal: isDocumentRefusal(value)
-		}
+	Option.match(readDiagnostic(encodedOf(sketch)), {
+		onNone: () => Effect.succeed<CodecAnswer>({ kind: "refused" }),
+		onSome: (read) =>
+			Effect.map(makeDiagnostic(inputOf(sketch)), (built): CodecAnswer => ({
+				kind: "read",
+				value: written(read),
+				built: written(built),
+				builtKeys: keysOf(written(built)),
+				refusal: isRefusal(read),
+				documentRefusal: isDocumentRefusal(read)
+			}))
 	})
 
-/** The order the model lists a Diagnostic's members in: its fields as declared, absent optional ones left out. */
+/** The order the written form lists a diagnostic's members in: by name, the keys of choices it leaves out absent. */
 const declared = [
 	"code",
-	"column",
 	"document",
 	"element",
 	"hint",
-	"line",
 	"message",
 	"openapi",
 	"operation",
@@ -290,22 +335,20 @@ export const expectedCodecOf = (sketch: DiagnosticSketch): CodecAnswer => {
 }
 
 export const codecFeaturesOf = (sketch: DiagnosticSketch): ReadonlyArray<CodecFeature> => {
-	const optional: ReadonlyArray<Option.Option<unknown>> = [
-		sketch.column,
-		sketch.line,
-		sketch.hint,
-		sketch.operation,
-		sketch.related,
-		sketch.wire
+	const stated = [
+		Option.isSome(sketch.hint),
+		Option.isSome(sketch.operation.operationId),
+		Arr.isReadonlyArrayNonEmpty(sketch.related),
+		byWire(sketch)
 	]
 	return Option.match(sketch.fault, {
 		onSome: (fault): ReadonlyArray<CodecFeature> => [`${fault} refused`],
 		onNone: (): ReadonlyArray<CodecFeature> => [
 			`a ${sketch.scope} ${sketch.severity}`,
-			...(Arr.every(optional, Option.isSome)
-				? ["a diagnostic of every optional field" as const]
+			...(Arr.every(stated, (each) => each) ? ["a diagnostic stating every choice" as const] : []),
+			...(Arr.every(stated, (each) => !each) && !inOperation(sketch)
+				? ["a diagnostic stating no choice" as const]
 				: []),
-			...(Arr.every(optional, Option.isNone) ? ["a diagnostic of no optional field" as const] : []),
 			...(Str.includes("3")(sketch.prefix) || Str.includes("1")(sketch.prefix)
 				? ["a row whose prefix holds a digit" as const]
 				: [])
@@ -317,18 +360,12 @@ const scoped =
 	(scope: Scope, severity: Severity): Gen<DiagnosticSketch> =>
 	(s) => ({ ...s.draw(sketchGen(noFault)), scope, severity })
 
-/** Diagnostic sketches, aimed at each fault, each scope and severity, and at every and no optional field. */
+/** Diagnostic sketches, aimed at each fault, each scope and severity, and at every choice stated and none. */
 export const diagnosticSpace: Steered<DiagnosticSketch, CodecFeature> = steeredAtList(
 	sketchGen(anyFault),
 	[
 		...Arr.map(
-			[
-				"a code naming another row",
-				"a malformed code",
-				"an unknown scope",
-				"a pointer that is no RFC 6901 text",
-				"a position below one"
-			] as const,
+			faults,
 			(fault) => [`${fault} refused`, sketchGen(constant(Option.some(fault)))] as const
 		),
 		...Arr.flatMap(["document", "operation", "element", "field"] as const, (scope) =>
@@ -338,30 +375,24 @@ export const diagnosticSpace: Steered<DiagnosticSketch, CodecFeature> = steeredA
 			)
 		),
 		[
-			"a diagnostic of every optional field",
-			(s) => {
-				const sketch = s.draw(sketchGen(noFault))
-				return {
-					...sketch,
-					column: Option.some(3),
-					line: Option.some(12),
-					hint: Option.some("h"),
-					operation: Option.some({ method: "GET", path: "/x", operationId: Option.some("list") }),
-					related: Option.some([{ document: "file:///b.json", pointer: "/info" }]),
-					wire: Option.some("session")
-				}
-			}
-		],
-		[
-			"a diagnostic of no optional field",
+			"a diagnostic stating every choice",
 			(s) => ({
 				...s.draw(sketchGen(noFault)),
-				column: Option.none(),
-				line: Option.none(),
+				scope: "field",
+				place: "wire",
+				hint: Option.some("h"),
+				operation: { method: "GET", path: "/x", operationId: Option.some("list") },
+				related: [{ document: "file:///b.json", pointer: "/info" }]
+			})
+		],
+		[
+			"a diagnostic stating no choice",
+			(s) => ({
+				...s.draw(sketchGen(noFault)),
+				scope: "document",
 				hint: Option.none(),
-				operation: Option.none(),
-				related: Option.none(),
-				wire: Option.none()
+				operation: { method: "GET", path: "/x", operationId: Option.none() },
+				related: []
 			})
 		],
 		["a row whose prefix holds a digit", (s) => ({ ...s.draw(sketchGen(noFault)), prefix: "S30" })]
@@ -453,12 +484,16 @@ export const sortedOf = (
 		}
 	})
 
-/** The model's sort: the same, whatever the arrival order, and a fixed point. */
+/**
+ * The model's sort: the same, whatever the arrival order, and a fixed point. Diagnostics the order holds equal (two
+ * documents outside the set at one pointer and code) keep the order they arrived in.
+ */
 export const expectedSortOf = (
 	c: SortCase
 ): Readonly<{ once: ReadonlyArray<Placed>; twice: ReadonlyArray<Placed> }> => {
+	const arrived = Arr.getSomes(Arr.map(c.arrival, (index) => Arr.get(c.sketches, index)))
 	const sorted = Arr.sort(
-		Arr.map(c.sketches, (sketch) => ({
+		Arr.map(arrived, (sketch) => ({
 			document: sketch.document,
 			pointer: sketch.pointer,
 			code: `${rowOf(sketch)}/${sketch.slug}`

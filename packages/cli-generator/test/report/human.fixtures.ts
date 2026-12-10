@@ -21,7 +21,14 @@ import {
 	string
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record, String as Str } from "effect"
-import type { DiagnosticInput } from "#model/diagnostic.ts"
+import { advised, documentScope, elementScope, plainAdvice } from "#model/diagnostic.ts"
+import type {
+	Advice,
+	DiagnosticInput,
+	DiagnosticOperation,
+	DiagnosticScope,
+	ScopeName
+} from "#model/diagnostic.ts"
 import { formatPointer } from "#model/pointer.ts"
 
 /** The kinds of character design 8.1 writes as a visible escape, by their General_Category. */
@@ -169,8 +176,6 @@ export const fieldSpace: Aimed<string, FieldFeature> = aimed(anyText, {
 	"text with nothing to escape": (s) => `a${s.draw(printableText)}`
 })
 
-type Scope = DiagnosticInput["scope"]
-
 type Severity = DiagnosticInput["severity"]
 
 /**
@@ -188,13 +193,23 @@ type Place =
 
 type Operation = Readonly<{ method: string; path: string; operationId: Option.Option<string> }>
 
-/** The parts a diagnostic may carry that its line leaves out. */
-type Beside = Pick<DiagnosticInput, "column" | "hint" | "line" | "related" | "wire">
+/** The parts a diagnostic carries that its line leaves out: its advice, its related places, and its wire name. */
+type Beside = Readonly<{
+	advice: Advice
+	related: ReadonlyArray<Readonly<{ document: string; pointer: string }>>
+	wire: Option.Option<string>
+}>
+
+/** The parts of a diagnostic that states none of what its line leaves out. */
+const nothingBeside: Beside = { advice: plainAdvice, related: [], wire: Option.none() }
+
+/** The operation an operation's or a field's scope stands in where the sketch draws none. */
+const fallbackOperation: Operation = { method: "GET", path: "/x", operationId: Option.none() }
 
 /** A diagnostic as drawn for its human line: every part the line shows, and the parts it leaves out, if it has them. */
 type LineSketch = Readonly<{
 	severity: Severity
-	scope: Scope
+	scope: ScopeName
 	code: string
 	place: Place
 	element: string
@@ -247,18 +262,16 @@ const operationGen =
 	})
 
 const besideGen: Gen<Beside> = constant({
-	column: 7,
-	hint: "a hint",
-	line: 3,
+	advice: advised("a hint"),
 	related: [{ document: "file:///other.json", pointer: "/info" }],
-	wire: "X-Trace"
+	wire: Option.some("X-Trace")
 })
 
 const lineGen =
 	(parts: Readonly<{ text: Gen<string>; place: Gen<Place> }>): Gen<LineSketch> =>
 	(s) => ({
 		severity: s.draw(element<Severity>(["refusal", "notice"])),
-		scope: s.draw(element<Scope>(["document", "operation", "element", "field"])),
+		scope: s.draw(element<ScopeName>(["document", "operation", "element", "field"])),
 		code: s.draw(
 			element(["PRM-27/compound-nested", "S30-4/a", "A1B-9/x1-y2", "CFG-1/unknown-key"])
 		),
@@ -285,28 +298,74 @@ const anyLine: Gen<LineSketch> = lineGen({
 const tokensOf = (place: Place): ReadonlyArray<string> =>
 	place.kind === "entry" ? [...place.prefix, place.media, "encoding", place.name] : place.tokens
 
+/**
+ * The operation a sketch's scope stands in: none for the document's, the drawn one for an element's, and the drawn one
+ * or the fallback for an operation's and a field's, which always stand in one.
+ */
+const operationShown = (sketch: LineSketch): Option.Option<Operation> => {
+	switch (sketch.scope) {
+		case "document":
+			return Option.none()
+		case "element":
+			return sketch.operation
+		case "operation":
+		case "field":
+			return sketch.operation.pipe(Option.orElseSome(() => fallbackOperation))
+	}
+}
+
+const diagnosticOperationOf = (operation: Operation): DiagnosticOperation =>
+	Option.match(operation.operationId, {
+		onNone: () => ({ _tag: "routed", method: operation.method, path: operation.path }),
+		onSome: (operationId) => ({
+			_tag: "named",
+			method: operation.method,
+			operationId,
+			path: operation.path
+		})
+	})
+
+/** A sketch's scope: its name, at the operation it shows, a field's and a wired element's by the wire name beside. */
+const scopeOf = (sketch: LineSketch, beside: Beside): DiagnosticScope =>
+	operationShown(sketch).pipe(
+		Option.map(diagnosticOperationOf),
+		Option.match({
+			onNone: () => (sketch.scope === "document" ? documentScope : elementScope),
+			onSome: (operation): DiagnosticScope => {
+				switch (sketch.scope) {
+					case "operation":
+						return { _tag: "operation", operation }
+					case "field":
+						return { _tag: "field", operation, wire: Option.getOrElse(beside.wire, () => "a") }
+					case "document":
+					case "element":
+						return Option.match(beside.wire, {
+							onNone: () => ({ _tag: "operationElement", operation }),
+							onSome: (wire) => ({ _tag: "wireElement", operation, wire })
+						})
+				}
+			}
+		})
+	)
+
 /** The factory's input for a sketch, with the parts its line leaves out where it has them. */
-export const lineInputOf = (sketch: LineSketch): DiagnosticInput => ({
-	...Option.match(sketch.beside, { onNone: (): Beside => ({}), onSome: (beside) => beside }),
-	code: sketch.code,
-	document: "file:///spec.json",
-	element: sketch.element,
-	message: sketch.message,
-	openapi: "3.1.0",
-	operation: sketch.operation.pipe(
-		Option.map((operation) =>
-			Option.match(operation.operationId, {
-				onNone: () => ({ method: operation.method, path: operation.path }),
-				onSome: (operationId) => ({ method: operation.method, operationId, path: operation.path })
-			})
-		),
-		Option.getOrUndefined
-	),
-	pointer: formatPointer(tokensOf(sketch.place)),
-	scope: sketch.scope,
-	severity: sketch.severity,
-	specSection: sketch.specSection
-})
+export const lineInputOf = (sketch: LineSketch): DiagnosticInput => {
+	const beside = Option.getOrElse(sketch.beside, () => nothingBeside)
+
+	return {
+		advice: beside.advice,
+		code: sketch.code,
+		document: "file:///spec.json",
+		element: sketch.element,
+		message: sketch.message,
+		openapi: "3.1.0",
+		pointer: formatPointer(tokensOf(sketch.place)),
+		related: beside.related,
+		scope: scopeOf(sketch, beside),
+		severity: sketch.severity,
+		specSection: sketch.specSection
+	}
+}
 
 /** The field part's text: the Encoding entry's name as JSON text and its media type, or the element as JSON text. */
 const fieldTextOf = (sketch: LineSketch): string =>
@@ -317,11 +376,11 @@ const fieldTextOf = (sketch: LineSketch): string =>
 /**
  * The model of design 8.1's line: `<refused|notice> <code> at #<pointer>[ (<METHOD> <path>[, <operationId>])][ field
  * <name> in <media type>]: <message>; <specSection>`, the field part for a `field` scope alone, every part sanitized,
- * and `hint`, `line`, `column`, `related` and `wire` nowhere in it.
+ * and `hint`, `related` and `wire` nowhere in it.
  */
 export const expectedLine = (sketch: LineSketch): string => {
 	const severity = sketch.severity === "refusal" ? "refused" : "notice"
-	const operation = Option.match(sketch.operation, {
+	const operation = Option.match(operationShown(sketch), {
 		onNone: () => "",
 		onSome: (found) =>
 			` (${sanitizedModel(
@@ -361,7 +420,7 @@ export const lineFeaturesOf = (sketch: LineSketch): ReadonlyArray<LineFeature> =
 	const entry = sketch.place.kind === "entry"
 	return [
 		`a ${sketch.severity}`,
-		...Option.match(sketch.operation, {
+		...Option.match(operationShown(sketch), {
 			onNone: () => ["no operation" as const],
 			onSome: (operation) => [
 				Option.isSome(operation.operationId)
@@ -392,13 +451,19 @@ const fieldLine =
 export const lineSpace: Aimed<LineSketch, LineFeature> = aimed(anyLine, {
 	"a refusal": map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "refusal" })),
 	"a notice": map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "notice" })),
-	"no operation": map(anyLine, (sketch) => ({ ...sketch, operation: Option.none() })),
+	"no operation": map(anyLine, (sketch): LineSketch => ({
+		...sketch,
+		operation: Option.none(),
+		scope: "element"
+	})),
 	"an operation with its id": (s) => ({
 		...s.draw(anyLine),
+		scope: "operation",
 		operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.some("list") })
 	}),
 	"an operation without its id": (s) => ({
 		...s.draw(anyLine),
+		scope: "operation",
 		operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.none() })
 	}),
 	"a field at its Encoding entry": fieldLine(entryPlace(mediaGen, nameGen)),
@@ -406,7 +471,7 @@ export const lineSpace: Aimed<LineSketch, LineFeature> = aimed(anyLine, {
 	"an Encoding pointer outside a field refusal": (s) => ({
 		...s.draw(anyLine),
 		place: s.draw(entryPlace(mediaGen, nameGen)),
-		scope: s.draw(element<Scope>(["document", "operation", "element"]))
+		scope: s.draw(element<ScopeName>(["document", "operation", "element"]))
 	}),
 	"a field name with pointer escapes": fieldLine(
 		entryPlace(mediaGen, element(["a/b~c", "~", "m~n"]))
@@ -418,6 +483,7 @@ export const lineSpace: Aimed<LineSketch, LineFeature> = aimed(anyLine, {
 	"a hostile message": (s) => ({ ...s.draw(anyLine), message: s.draw(hostileText) }),
 	"a hostile operation": (s) => ({
 		...s.draw(anyLine),
+		scope: "operation",
 		operation: Option.some(s.draw(operationGen(hostileText)))
 	}),
 	"a hostile field": fieldLine(entryPlace((s) => `a/${s.draw(hostileText)}`, hostileToken)),

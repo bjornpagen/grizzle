@@ -13,7 +13,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
-import { pointerOrder } from "#model/diagnostic.ts"
+import { pointerOrder, scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import {
 	configText,
@@ -833,9 +833,9 @@ export const actualOf = (sketch: SecuritySketch) =>
 			findings: Arr.map(diagnostics, (diagnostic): Located => ({
 				document: diagnostic.document,
 				code: diagnostic.code,
-				scope: diagnostic.scope,
+				scope: scopeName(diagnostic.scope),
 				pointer: String(diagnostic.pointer),
-				related: Arr.map(diagnostic.related ?? [], (site) =>
+				related: Arr.map(diagnostic.related, (site) =>
 					siteText(site.document, String(site.pointer))
 				)
 			}))

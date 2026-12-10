@@ -3,8 +3,10 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** The parent part's contentType: one form body, one other multipart body, or a list of two. */
@@ -232,13 +234,13 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer),
 				Arr.join(
-					Arr.map(each.related ?? [], (site) => String(site.pointer)),
+					Arr.map(each.related, (site) => String(site.pointer)),
 					" "
 				),
-				each.wire ?? "",
+				wireText(each.scope),
 				each.code === "ENC-40/unsupported-part-style" ? each.message : ""
 			])
 		}

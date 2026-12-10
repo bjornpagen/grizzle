@@ -4,10 +4,12 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { Diagnostic } from "#model/diagnostic.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import type { EncodingRule } from "#model/entities.ts"
 import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { FormContentOutcome, formContentRules, normalizeBody } from "#normalize/bodies.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** Where the parts are read: a form request body, a `multipart/form-data` request body, or a 3.2 `querystring` parameter's form content. */
@@ -172,13 +174,13 @@ const locatedOf = (diagnostics: ReadonlyArray<Diagnostic>): ReadonlyArray<Locate
 	Arr.map(diagnostics, (each): Located => [
 		each.code,
 		each.severity,
-		each.scope,
+		scopeName(each.scope),
 		String(each.pointer),
 		Arr.join(
-			Arr.map(each.related ?? [], (site) => String(site.pointer)),
+			Arr.map(each.related, (site) => String(site.pointer)),
 			" "
 		),
-		each.wire ?? ""
+		wireText(each.scope)
 	])
 
 const targetsOf = (rules: ReadonlyArray<EncodingRule>): ReadonlyArray<string> =>

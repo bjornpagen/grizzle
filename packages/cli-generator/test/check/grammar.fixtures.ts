@@ -22,8 +22,8 @@ import {
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { checkGrammar } from "#check/grammar.ts"
 import { checkSpecText } from "#check/index.ts"
-import { pointerOrder } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import { operationOfScope, pointerOrder, scopeName } from "#model/diagnostic.ts"
+import type { Diagnostic, ScopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { documentAt, lineGen, resolvedAt, token } from "#test/support/normalizing.ts"
 
@@ -37,7 +37,7 @@ type Concerned = Readonly<{ method: string; path: string }>
 type Seen = Readonly<{
 	code: string
 	severity: Diagnostic["severity"]
-	scope: Diagnostic["scope"]
+	scope: ScopeName
 	pointer: string
 	operation: Option.Option<Concerned>
 }>
@@ -45,11 +45,11 @@ type Seen = Readonly<{
 const seenOf = (diagnostic: Diagnostic): Seen => ({
 	code: diagnostic.code,
 	severity: diagnostic.severity,
-	scope: diagnostic.scope,
+	scope: scopeName(diagnostic.scope),
 	pointer: String(diagnostic.pointer),
-	operation: Option.map(Option.fromUndefinedOr(diagnostic.operation), (operation) => ({
-		method: operation.method,
-		path: operation.path
+	operation: Option.map(operationOfScope(diagnostic.scope), ({ method, path }) => ({
+		method,
+		path
 	}))
 })
 
@@ -71,7 +71,7 @@ const pointerOf = (tokens: ReadonlyArray<string>): string =>
 const seenAt = (
 	code: string,
 	severity: Diagnostic["severity"],
-	scope: Diagnostic["scope"],
+	scope: ScopeName,
 	tokens: ReadonlyArray<string>
 ): Seen => ({ code, severity, scope, pointer: pointerOf(tokens), operation: Option.none() })
 

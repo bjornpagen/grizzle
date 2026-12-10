@@ -1,7 +1,7 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { documentScope, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -143,13 +143,15 @@ export const noticeFor = (
 	schemaSide: string
 ): Effect.Effect<Diagnostic> =>
 	makeDiagnostic({
+		advice: plainAdvice,
 		code: entry.code,
 		document: where.document,
 		element: entry.element,
 		message: `The text says ${jsonText(entry.text)}; ${schemaSide} (${Arr.join(entry.research, ", ")}). Accepted per the text.`,
 		openapi: where.openapi,
 		pointer,
-		scope: "element",
+		related: [],
+		scope: elementScope,
 		severity: "notice",
 		specSection: specSectionUrl(where.line, entry.anchor)
 	})
@@ -177,13 +179,15 @@ export const refusalFor = (where: Where, group: ErrorGroup): Effect.Effect<Refus
 	const locations = Arr.map(group.deepest, (unit) => unit.absoluteKeywordLocation)
 
 	return makeDiagnostic({
+		advice: plainAdvice,
 		code: `${row}/schema-invalid`,
 		document: where.document,
 		element: "OpenAPI document",
 		message: `The official schema rejects the value at this pointer: ${jsonText(locations)}.`,
 		openapi: where.openapi,
 		pointer: group.pointer,
-		scope: "document",
+		related: [],
+		scope: documentScope,
 		severity: "refusal",
 		specSection: specSectionUrl(where.line, anchor)
 	}).pipe(

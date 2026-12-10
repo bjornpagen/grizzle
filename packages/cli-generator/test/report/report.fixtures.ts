@@ -9,11 +9,20 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { Digest } from "effect/crypto"
 import { fixedDocumentUri } from "#model/brands.ts"
 import {
-	type Diagnostic,
-	type DiagnosticInput,
 	diagnosticScopes,
 	diagnosticSeverities,
-	makeDiagnostic
+	documentScope,
+	elementScope,
+	makeDiagnostic,
+	plainAdvice,
+	scopeName
+} from "#model/diagnostic.ts"
+import type {
+	Diagnostic,
+	DiagnosticInput,
+	DiagnosticOperation,
+	DiagnosticScope,
+	ScopeName
 } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -22,7 +31,7 @@ import type { GenerationReportInput } from "#report/index.ts"
 /** A diagnostic of a run: its severity and scope, and the row it is coded under. */
 type DiagnosticSketch = Readonly<{
 	severity: Diagnostic["severity"]
-	scope: Diagnostic["scope"]
+	scope: ScopeName
 	code: string
 }>
 
@@ -38,16 +47,54 @@ const diagnosticGen: Gen<DiagnosticSketch> = (source) => ({
 	code: source.draw(element(CODES))
 })
 
+/** The operation a sketch's operation and field scopes stand in. */
+const sketchOperation: DiagnosticOperation = { _tag: "routed", method: "GET", path: "/x" }
+
+/** The scope a sketch's scope name stands for: an operation's and a field's at the sketch's operation. */
+const scopeOfName = (name: ScopeName): DiagnosticScope => {
+	switch (name) {
+		case "document":
+			return documentScope
+		case "operation":
+			return { _tag: "operation", operation: sketchOperation }
+		case "element":
+			return elementScope
+		case "field":
+			return { _tag: "field", operation: sketchOperation, wire: "a" }
+	}
+}
+
+/** A scope's members in the printed report: its name, the sketch's operation where it stands in one, a field's wire. */
+const scopeMembers = (scope: DiagnosticScope) => {
+	const operation = { method: sketchOperation.method, path: sketchOperation.path }
+
+	switch (scope._tag) {
+		case "operation":
+			return { operation, scope: "operation" }
+		case "field":
+			return { operation, scope: "field", wire: "a" }
+		case "document":
+		case "element":
+		case "operationElement":
+		case "wireElement":
+		case "sharedWireElement":
+		case "sharedField":
+			return { scope: scopeName(scope) }
+	}
+}
+
 /** The diagnostic a sketch stands for, made as the generator makes one. */
 const diagnosticOf = (sketch: DiagnosticSketch, place: number): Effect.Effect<Diagnostic> => {
 	const fields: DiagnosticInput = {
+		advice: plainAdvice,
 		code: sketch.code,
 		document: fixedDocumentUri("file:///spec.json"),
 		element: "Parameter style deepObject",
 		message: `diagnostic ${String(place)}`,
 		openapi: "3.0.3",
 		pointer: formatPointer(["paths", "/x", "get", String(place)]),
-		scope: sketch.scope,
+		related: [],
+		scope: scopeOfName(sketch.scope),
 		severity: sketch.severity,
 		specSection: fixedDocumentUri("https://spec.openapis.org/oas/v3.0.4.html#style-values")
 	}
@@ -161,16 +208,26 @@ const labelOf = (document: string): string => Str.replace("file:///", "")(docume
 
 /**
  * Design 8.1's report of a run as its text prints it: its servers, inputs in the order given, version and renames as
- * given, its refusals and its notices each in the order given, every document named by its label (labelOf), and no
- * command, non-standard element, skipped operation or added scheme, which the run has none of.
+ * given, its refusals and its notices each in the order given, every document named by its label (labelOf), each
+ * diagnostic its members alone since it states no hint or related origin, its scope by its name, an operation's and a
+ * field's with the sketch's operation and a field's with its wire name, and no command,
+ * non-standard element, skipped operation or added scheme, which the run has none of.
  */
 export const expectedReport = (
 	input: GenerationReportInput,
 	diagnostics: ReadonlyArray<Diagnostic>
 ) => {
 	const labelled = (diagnostic: Diagnostic) => ({
-		...diagnostic,
-		document: labelOf(diagnostic.document)
+		code: diagnostic.code,
+		document: labelOf(diagnostic.document),
+		element: diagnostic.element,
+		message: diagnostic.message,
+		openapi: diagnostic.openapi,
+		pointer: diagnostic.pointer,
+		row: diagnostic.row,
+		...scopeMembers(diagnostic.scope),
+		severity: diagnostic.severity,
+		specSection: diagnostic.specSection
 	})
 	return {
 		acceptedServers: input.acceptedServers,

@@ -1,8 +1,8 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, Record, Result, String as Str } from "effect"
-import { makeDiagnostic } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import { documentScope, elementScope, makeDiagnostic } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
 import { isArray, isObject, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
@@ -51,7 +51,6 @@ export interface PathItem {
  */
 export interface ItemOperation {
 	readonly additional: boolean
-	readonly id: string | undefined
 	readonly item: PathItem
 	readonly method: string
 	readonly node: JsonObject
@@ -257,7 +256,6 @@ export const operationsOf = (resolution: Resolution, item: PathItem): readonly I
 			? [
 					{
 						additional,
-						id: stringMember(value, "operationId"),
 						item,
 						method,
 						node: value,
@@ -270,40 +268,73 @@ export const operationsOf = (resolution: Resolution, item: PathItem): readonly I
 }
 
 /**
- * Convert an operation to a diagnostic's operation identity: method, path key and, when declared,
- * operationId.
- */
-const operationOf = (operation: ItemOperation) =>
-	operation.id === undefined
-		? { method: operation.method, path: operation.item.key }
-		: { method: operation.method, operationId: operation.id, path: operation.item.key }
-
-/**
- * A spec-text rule: the section its refusal cites, the element and the message it names, and the
+ * A spec-text rule: the section its refusal cites, the element and the message it names, what it advises, and the
  * scope and severity its findings take unless a finding states its own.
  */
 export interface CheckRule {
+	readonly advice: Advice
 	readonly anchor: string
 	readonly element: string
-	readonly hint?: string
 	readonly message: string
 	readonly scope: "document" | "element" | "operation"
 	readonly severity: "notice" | "refusal"
 }
 
 /**
- * One finding of a spec-text check: its code, the operation it sits in, its pointer, the pointers it
- * relates, and the scope and severity it states over its rule's.
+ * What one finding of a spec-text check states: its code, its pointer, the pointers it relates (none when the list is
+ * empty), and its scope and severity, its rule's as its module's `at` copies them in, or its own.
  */
-export interface CheckFinding<Code extends string> {
+interface FindingFacts<Code extends string> {
 	readonly code: Code
-	/** The document of the set the finding sits in, when it is not the entry. */
-	readonly document?: CanonicalKey["document"]
-	readonly operation?: ItemOperation
 	readonly pointer: string
-	readonly related?: readonly string[]
-	readonly scope?: CheckRule["scope"]
-	readonly severity?: CheckRule["severity"]
+	readonly related: ReadonlyArray<string>
+	readonly scope: CheckRule["scope"]
+	readonly severity: CheckRule["severity"]
+}
+
+/**
+ * One finding of a spec-text check: outside every operation (a component, a path, a document-level object), or within
+ * one operation. Its document is the one its check collects it under (toDiagnostic).
+ */
+export type CheckFinding<Code extends string> =
+	| (FindingFacts<Code> & Readonly<{ _tag: "outside" }>)
+	| (FindingFacts<Code> & Readonly<{ _tag: "within"; operation: ItemOperation }>)
+
+/** The finding of `code` at `pointer`, outside every operation, relating nothing, scoped and graded as its rule. */
+export const findingAt = <Code extends string>(
+	rules: Readonly<Record<Code, CheckRule>>,
+	code: Code,
+	pointer: string
+): CheckFinding<Code> => ({
+	_tag: "outside",
+	code,
+	pointer,
+	related: [],
+	scope: rules[code].scope,
+	severity: rules[code].severity
+})
+
+/** The finding sat in `operation`. */
+export const withinOperation = <Code extends string>(
+	finding: CheckFinding<Code>,
+	operation: ItemOperation
+): CheckFinding<Code> => ({
+	_tag: "within",
+	code: finding.code,
+	operation,
+	pointer: finding.pointer,
+	related: finding.related,
+	scope: finding.scope,
+	severity: finding.severity
+})
+
+/** The diagnostic's operation of an operation: its method, its path key, and the `operationId` its node names. */
+const operationOf = (operation: ItemOperation): DiagnosticOperation => {
+	const operationId = stringMember(operation.node, "operationId")
+
+	return operationId === undefined
+		? { _tag: "routed", method: operation.method, path: operation.item.key }
+		: { _tag: "named", method: operation.method, operationId, path: operation.item.key }
 }
 
 /**
@@ -315,35 +346,79 @@ const underReference = (operation: ItemOperation, pointer: string): boolean =>
 	operation.item.use !== operation.item.pointer && isPointerWithin(operation.item.pointer, pointer)
 
 /**
+ * A finding's scope, pointer and related pointers as its diagnostic names them: inside an operation whose path item
+ * is a Reference Object, a finding in the reference's target sits at the use site, its own pointer related first.
+ * An operation-scope finding sits within its operation, and a document-scope one outside every operation; either
+ * otherwise is a defect of its check.
+ */
+const placedOf = <Code extends string>(
+	finding: CheckFinding<Code>
+): Effect.Effect<
+	Readonly<{ pointer: string; related: ReadonlyArray<string>; scope: DiagnosticScope }>
+> => {
+	switch (finding._tag) {
+		case "outside":
+			switch (finding.scope) {
+				case "document":
+					return Effect.succeed({
+						pointer: finding.pointer,
+						related: finding.related,
+						scope: documentScope
+					})
+				case "element":
+					return Effect.succeed({
+						pointer: finding.pointer,
+						related: finding.related,
+						scope: elementScope
+					})
+				case "operation":
+					return Effect.die(`${finding.code}: an operation-scope finding outside every operation`)
+			}
+		case "within": {
+			const { operation } = finding
+			const at = operationOf(operation)
+			const placed = underReference(operation, finding.pointer)
+				? { pointer: operation.item.use, related: [finding.pointer, ...finding.related] }
+				: { pointer: finding.pointer, related: finding.related }
+
+			switch (finding.scope) {
+				case "document":
+					return Effect.die(`${finding.code}: a document-scope finding within an operation`)
+				case "element":
+					return Effect.succeed({ ...placed, scope: { _tag: "operationElement", operation: at } })
+				case "operation":
+					return Effect.succeed({ ...placed, scope: { _tag: "operation", operation: at } })
+			}
+		}
+	}
+}
+
+/**
  * The diagnostic of one finding under its rule. Under a Reference Object the use site is the
- * pointer and the target is related (design 3.3), before the finding's own related pointers.
+ * pointer and the target is related (design 3.3), before the finding's own related pointers; its document is the one
+ * its check collects it under.
  */
 export const toDiagnostic = <Code extends string>(
 	resolution: Resolution,
+	document: CanonicalKey["document"],
 	rule: CheckRule,
 	finding: CheckFinding<Code>
-): Effect.Effect<Diagnostic> => {
-	const { operation } = finding
-	const viaReference = operation !== undefined && underReference(operation, finding.pointer)
-	const related = [...(viaReference ? [finding.pointer] : []), ...(finding.related ?? [])]
-
-	return makeDiagnostic({
-		code: finding.code,
-		document: finding.document ?? resolution.document,
-		element: rule.element,
-		hint: rule.hint,
-		message: rule.message,
-		openapi: rootMember(resolution, "openapi").pipe(
-			Option.filter(Predicate.isString),
-			Option.getOrElse(() => patchVersion[resolution.line])
-		),
-		operation: operation === undefined ? undefined : operationOf(operation),
-		pointer: viaReference ? operation.item.use : finding.pointer,
-		related: Arr.isReadonlyArrayNonEmpty(related)
-			? Arr.map(related, (pointer) => site(resolution, pointer))
-			: undefined,
-		scope: finding.scope ?? rule.scope,
-		severity: finding.severity ?? rule.severity,
-		specSection: specSectionUrl(resolution.line, rule.anchor)
-	})
-}
+): Effect.Effect<Diagnostic> =>
+	Effect.flatMap(placedOf(finding), (placed) =>
+		makeDiagnostic({
+			advice: rule.advice,
+			code: finding.code,
+			document,
+			element: rule.element,
+			message: rule.message,
+			openapi: rootMember(resolution, "openapi").pipe(
+				Option.filter(Predicate.isString),
+				Option.getOrElse(() => patchVersion[resolution.line])
+			),
+			pointer: placed.pointer,
+			related: Arr.map(placed.related, (pointer) => site(resolution, pointer)),
+			scope: placed.scope,
+			severity: finding.severity,
+			specSection: specSectionUrl(resolution.line, rule.anchor)
+		})
+	)

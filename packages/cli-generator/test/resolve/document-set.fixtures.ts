@@ -21,6 +21,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record } from "effect"
 import { type DocumentUri, fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
 import {
@@ -335,9 +336,9 @@ const refusedOf = (
 	error: Readonly<{ diagnostic: Resolution["diagnostics"][number] }>
 ): Refused => ({
 	code: error.diagnostic.code,
-	scope: error.diagnostic.scope,
+	scope: scopeName(error.diagnostic.scope),
 	at: { document: error.diagnostic.document, pointer: error.diagnostic.pointer },
-	related: Arr.map(error.diagnostic.related ?? [], (key) => ({
+	related: Arr.map(error.diagnostic.related, (key) => ({
 		document: key.document,
 		pointer: key.pointer
 	}))

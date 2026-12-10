@@ -5,6 +5,7 @@ import { Url } from "effect/http"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { type DocumentUri, isDocumentUri, isSafeText, isServerTemplate } from "#model/brands.ts"
 import type { SafeText } from "#model/brands.ts"
+import { advised, documentScope, plainAdvice } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type { RowId, Server, ServerLabel, ServerVariable } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
@@ -257,15 +258,16 @@ interface Site {
 
 /** A refusal of the author config's servers or origins, which refuses the document. */
 const diagnose = (context: ServersContext, found: Refusal, site: Site): Diagnostic => ({
+	advice: found.hint === undefined ? plainAdvice : advised(found.hint),
 	code: found.code,
 	document: site.document,
 	element: found.element,
-	...(found.hint === undefined ? {} : { hint: found.hint }),
 	message: found.message,
 	openapi: context.openapi,
 	pointer: site.pointer,
+	related: [],
 	row: found.row,
-	scope: "document",
+	scope: documentScope,
 	severity: "refusal",
 	specSection: specSectionUrl(context.line, "server-url")
 })
@@ -285,8 +287,7 @@ const operationRefusal = (
 	operation: DiagnosticOperation
 ): Diagnostic => ({
 	...diagnose(context, levelRefusals[refused.reason], refused.site),
-	operation,
-	scope: "operation"
+	scope: { _tag: "operation", operation }
 })
 
 const specSite = (context: ServersContext, pointer: JsonPointer): Site => ({

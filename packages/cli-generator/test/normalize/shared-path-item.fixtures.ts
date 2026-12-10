@@ -10,7 +10,8 @@ import {
 	type Gen,
 	oneOf
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { operationOfScope } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { documentAt, normalizedAt, token } from "#test/support/normalizing.ts"
 
@@ -127,7 +128,16 @@ export const actualOf = (sketch: SharedSketch) =>
 			diagnostics: Arr.sort(
 				Arr.flatMap(diagnostics, (each) =>
 					each.code === "STY-40/style-location" || each.code === "OPR-08/required-parameter-refused"
-						? [[each.code, String(each.pointer), each.operation?.path ?? ""] as const]
+						? [
+								[
+									each.code,
+									String(each.pointer),
+									Option.match(operationOfScope(each.scope), {
+										onNone: () => "",
+										onSome: ({ path }) => path
+									})
+								] as const
+							]
 						: []
 				),
 				Order.Tuple([byText, byText, byText])

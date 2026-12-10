@@ -22,6 +22,7 @@ import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effe
 import { emitEntryFiles } from "#emit/entry.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { planNames } from "#names/index.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
 import { normalize } from "#normalize/index.ts"
@@ -166,7 +167,10 @@ export const actualOf = (c: CredentialCase) =>
 				Order.String
 			),
 			diagnostics: Arr.sort(
-				Arr.map(plan.diagnostics, (d) => [d.code, d.scope, d.severity, d.pointer] as const),
+				Arr.map(
+					plan.diagnostics,
+					(d) => [d.code, scopeName(d.scope), d.severity, d.pointer] as const
+				),
 				diagnosticOrder
 			),
 			credentials: Arr.sort(

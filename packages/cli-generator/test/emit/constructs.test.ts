@@ -227,8 +227,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/operations.ts",
-			original: "\t\tArr.some(named, (key) => sameKey(operation, key))",
-			replacement: "\t\tArr.every(named, (key) => sameKey(operation, key))",
+			original: "\t\tArr.some(named, (diagnostic) => concerns(diagnostic.scope, operation.key))",
+			replacement:
+				"\t\tArr.every(named, (diagnostic) => concerns(diagnostic.scope, operation.key))",
 			why: "Generation drops every operation unless an operation-scope refusal names them all, so a planted operation refused with its operation keeps its command; the property fails (CATCH's evidence, mutant 17eccca995)."
 		},
 		{

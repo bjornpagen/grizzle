@@ -13,8 +13,10 @@ import {
 	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, lineGen, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** A form property's schema: scalars, an object, a nested object, null, binary strings, arrays, or untyped. */
@@ -784,13 +786,13 @@ export const actualOf = (sketch: FormSketch) =>
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer),
 				Arr.join(
-					Arr.map(each.related ?? [], (site) => String(site.pointer)),
+					Arr.map(each.related, (site) => String(site.pointer)),
 					" "
 				),
-				each.wire ?? ""
+				wireText(each.scope)
 			])
 		}
 		return model

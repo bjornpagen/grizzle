@@ -777,10 +777,14 @@ export const actualRefusal = (bytes: Uint8Array, expected: Refused) =>
 							code: refusal.diagnostic.code,
 							pointer: Option.map(expected.pointer, () => String(refusal.diagnostic.pointer)),
 							line: Option.flatMap(expected.line, () =>
-								Option.fromNullishOr(refusal.diagnostic.line)
+								refusal.site.kind === "placed"
+									? Option.some(refusal.site.position.line)
+									: Option.none()
 							),
 							column: Option.flatMap(expected.column, () =>
-								Option.fromNullishOr(refusal.diagnostic.column)
+								refusal.site.kind === "placed"
+									? Option.some(refusal.site.position.column)
+									: Option.none()
 							),
 							offset: Option.flatMap(expected.offset, () =>
 								refusal.site.kind === "placed"

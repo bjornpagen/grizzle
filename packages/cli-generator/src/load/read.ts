@@ -1,8 +1,8 @@
 import { ByteSize, Bytes, Data, Effect, FileSystem, Option, Stream } from "effect"
 import type { PlatformError, Scope } from "effect"
 import type { DocumentUri } from "#model/brands.ts"
-import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { documentScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
+import type { Diagnostic } from "#model/diagnostic.ts"
 
 const messages = {
 	"DOC-14/duplicate-key": "An object repeats a key.",
@@ -51,46 +51,27 @@ type RefusalSite =
  */
 export const wholeInput: RefusalSite = { kind: "unplaced", pointer: "" }
 
-const diagnosticFields = (
-	document: DocumentUri,
-	code: LoadCode,
-	pointer: string
-): DiagnosticInput => ({
-	code,
-	document,
-	element: "document",
-	message: messages[code],
-	openapi: "unknown",
-	pointer,
-	scope: "document",
-	severity: "refusal",
-	specSection: "https://spec.openapis.org/oas/v3.1.2.html#format"
-})
-
 /**
- * Fails with a `LoadRefusal` whose diagnostic is a `DOC-14` document-scope refusal.
+ * Fails with a `LoadRefusal` whose diagnostic is a `DOC-14` document-scope refusal at `site`.
  */
 export const refuse = (
 	document: DocumentUri,
 	code: LoadCode,
 	site: RefusalSite
-): Effect.Effect<never, LoadRefusal> => {
-	const fields = diagnosticFields(document, code, site.pointer)
-
-	switch (site.kind) {
-		case "unplaced":
-			return makeDiagnostic(fields).pipe(
-				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))
-			)
-		case "placed": {
-			const { position } = site
-
-			return makeDiagnostic({ ...fields, column: position.column, line: position.line }).pipe(
-				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))
-			)
-		}
-	}
-}
+): Effect.Effect<never, LoadRefusal> =>
+	makeDiagnostic({
+		advice: plainAdvice,
+		code,
+		document,
+		element: "document",
+		message: messages[code],
+		openapi: "unknown",
+		pointer: site.pointer,
+		related: [],
+		scope: documentScope,
+		severity: "refusal",
+		specSection: "https://spec.openapis.org/oas/v3.1.2.html#format"
+	}).pipe(Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site }))))
 
 /**
  * Every byte of a stream (stdin), collected whole: the document is the operator's own, so what it holds is read.

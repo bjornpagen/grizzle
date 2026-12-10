@@ -20,9 +20,11 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { dispatchOrder, normalizeResponses, precedenceOrder } from "#normalize/responses.ts"
 import { slotKey } from "#test/support/alternative.ts"
+import { routedOperation } from "#test/support/diagnostic.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import { documentAt, entryText, lineGen, resolvedAt, token } from "#test/support/normalizing.ts"
 
@@ -658,10 +660,11 @@ export const expectedOf = (sketch: ResponsesSketch): ResponsesModel => {
 export const actualOf = (sketch: ResponsesSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
-		const normalized = yield* normalizeResponses(resolution, responsesPointer, {
-			method: "GET",
-			path: "/a"
-		})
+		const normalized = yield* normalizeResponses(
+			resolution,
+			responsesPointer,
+			routedOperation("GET", "/a")
+		)
 		const model: ResponsesModel = {
 			cases: Arr.map(normalized.responses, (one) => ({
 				key: one.key,
@@ -688,7 +691,7 @@ export const actualOf = (sketch: ResponsesSketch) =>
 				each.document,
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer)
 			])
 		}

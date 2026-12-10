@@ -18,6 +18,7 @@ import {
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { configGen, configOf, documentGen, documentOf, textOf } from "#test/support/openapi-gen.ts"
 import type { ConfigSketch, DocumentSketch, Line } from "#test/support/openapi-gen.ts"
@@ -1458,7 +1459,7 @@ export const generatedAt = (dir: string, drawnCase: ConstructCase) =>
 			Arr.filter(result.diagnostics, (diagnostic) => atPlant(plant)(diagnostic.pointer)),
 			(diagnostic) => ({
 				code: diagnostic.code,
-				scope: diagnostic.scope,
+				scope: scopeName(diagnostic.scope),
 				pointer: diagnostic.pointer
 			})
 		)

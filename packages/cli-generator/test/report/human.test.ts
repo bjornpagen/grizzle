@@ -108,13 +108,13 @@ export const humanLines = property.explore(lineSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/report/human.ts",
-			original: `const label = operation.operationId === undefined ? route : \`\${route}, \${operation.operationId}\``,
-			replacement: "const label = route",
+			original: `sanitizeField(\`\${route}, \${operation.operationId}\`)`,
+			replacement: "sanitizeField(route)",
 			why: "The operation's id is left out of its parenthesis; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/report/human.ts",
-			original: 'diagnostic.scope === "field"',
+			original: 'diagnostic.scope._tag === "field"',
 			replacement: "true",
 			why: "Every diagnostic names a field, where only a field refusal does; the property fails."
 		},

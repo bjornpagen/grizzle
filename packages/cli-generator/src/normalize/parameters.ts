@@ -12,8 +12,8 @@ import {
 } from "effect"
 import { isCookieName, isMediaType, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { MediaType, WireName } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
+import { advised, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
 import {
 	type Docs,
 	type PartStyle,
@@ -1026,6 +1026,21 @@ interface Related {
 	readonly pointer: string
 }
 
+/**
+ * A parameter's scope: an element by its name on the wire, of its operation or, for a path item's parameter read once
+ * for every operation (a site of no operation), of the path item; by its element alone where its name keeps no safe
+ * character.
+ */
+const parameterScope = (site: ParameterSite, wire: string): DiagnosticScope => {
+	if (site.operation === undefined) {
+		return wire === "" ? elementScope : { _tag: "sharedWireElement", wire }
+	}
+
+	return wire === ""
+		? { _tag: "operationElement", operation: site.operation }
+		: { _tag: "wireElement", operation: site.operation, wire }
+}
+
 const toDiagnostics = (
 	resolution: Resolution,
 	site: ParameterSite,
@@ -1033,23 +1048,21 @@ const toDiagnostics = (
 	wireName: string,
 	findings: readonly Finding[]
 ): Effect.Effect<readonly Diagnostic[]> => {
-	const wire = stripUnsafeText(wireName)
+	const scope = parameterScope(site, stripUnsafeText(wireName))
 
 	return Effect.forEach(findings, (finding) =>
 		makeDiagnostic({
+			advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
 			code: finding.code,
 			document: resolution.document,
 			element: finding.element,
-			hint: finding.hint,
 			message: finding.message,
 			openapi: site.openapi,
-			operation: site.operation,
 			pointer: site.pointer,
-			related: related.length > 0 ? related : undefined,
-			scope: "element",
+			related,
+			scope,
 			severity: finding.severity,
-			specSection: specSectionUrl(resolution.line, finding.anchor),
-			wire: wire === "" ? undefined : wire
+			specSection: specSectionUrl(resolution.line, finding.anchor)
 		})
 	).pipe(Effect.orDie)
 }

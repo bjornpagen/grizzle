@@ -3,7 +3,7 @@ import { Array as Arr, Option, Order, String as Str } from "effect"
 import { stringLiteral } from "#emit/escape.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
-import { isRefusal } from "#model/diagnostic.ts"
+import { isRefusal, operationOfScope, scopeName } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api } from "#model/entities.ts"
 import type { NamePlan } from "#names/index.ts"
@@ -323,9 +323,7 @@ const refusals = (input: ReadmeInput): string => {
 	const operations = Arr.sort(
 		Arr.dedupeWith(
 			Arr.flatMap(refused, (diagnostic) =>
-				diagnostic.scope === "operation" && diagnostic.operation !== undefined
-					? [{ method: diagnostic.operation.method, path: diagnostic.operation.path }]
-					: []
+				diagnostic.scope._tag === "operation" ? [diagnostic.scope.operation] : []
 			),
 			sameKey
 		),
@@ -337,8 +335,8 @@ const refusals = (input: ReadmeInput): string => {
 		const count = Arr.filter(
 			refused,
 			(diagnostic) =>
-				diagnostic.scope === scope &&
-				(diagnostic.operation === undefined || !isRefused(diagnostic.operation))
+				scopeName(diagnostic.scope) === scope &&
+				!Option.exists(operationOfScope(diagnostic.scope), isRefused)
 		).length
 
 		return count === 0

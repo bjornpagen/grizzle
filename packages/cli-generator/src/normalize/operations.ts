@@ -16,8 +16,16 @@ import type { PathItem as ItemReading } from "#check/path-items.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
 import type { MethodToken, PathTemplate, SafeText } from "#model/brands.ts"
-import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
+import {
+	advised,
+	concerns,
+	isRefusal,
+	makeDiagnostic,
+	operationOfScope,
+	plainAdvice,
+	pointerOrder
+} from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
 	ContentSerialization,
 	Docs,
@@ -428,8 +436,18 @@ const operationInfo = (raw: RawOperation): DiagnosticOperation => {
 	const operationId = stringMember(raw.node, "operationId")
 
 	return operationId === undefined
-		? { method: raw.method, path: raw.path }
-		: { method: raw.method, operationId, path: raw.path }
+		? { _tag: "routed", method: raw.method, path: raw.path }
+		: { _tag: "named", method: raw.method, operationId, path: raw.path }
+}
+
+/** A rule's scope at the operation a finding sits in. */
+const scopeAt = (scope: Rule["scope"], operation: DiagnosticOperation): DiagnosticScope => {
+	switch (scope) {
+		case "element":
+			return { _tag: "operationElement", operation }
+		case "operation":
+			return { _tag: "operation", operation }
+	}
 }
 
 /**
@@ -561,16 +579,15 @@ const diagnose = (
 	const rule: Rule = rules[code]
 
 	return makeDiagnostic({
+		advice: rule.hint === undefined ? plainAdvice : advised(rule.hint),
 		code,
 		document: shared.resolution.document,
 		element: rule.element,
-		hint: rule.hint,
 		message: rule.message,
 		openapi: shared.context.openapi,
-		operation: site.operation,
 		pointer: site.pointer,
-		related: related.length > 0 ? related : undefined,
-		scope: rule.scope,
+		related,
+		scope: scopeAt(rule.scope, site.operation),
 		severity: rule.severity,
 		specSection: specSectionUrl(shared.resolution.line, rule.anchor)
 	})
@@ -944,7 +961,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 	if (
 		raises.length > 0 ||
 		ServersOutcome.$is("Refused")(servers) ||
-		Arr.some(responses.diagnostics, (diagnostic) => diagnostic.scope === "operation")
+		Arr.some(responses.diagnostics, (diagnostic) => diagnostic.scope._tag === "operation")
 	) {
 		return { diagnostics: withoutAuthorChoiceNotices(diagnostics), kind: "omitted" }
 	}
@@ -983,9 +1000,11 @@ const identityKey = (diagnostic: Diagnostic) => [
 	diagnostic.code,
 	diagnostic.document,
 	diagnostic.pointer,
-	diagnostic.operation?.method,
-	diagnostic.operation?.path,
-	Arr.map(diagnostic.related ?? [], (site) => [site.document, site.pointer])
+	Option.match(operationOfScope(diagnostic.scope), {
+		onNone: () => [],
+		onSome: ({ method, path }) => [method, path]
+	}),
+	Arr.map(diagnostic.related, (site) => [site.document, site.pointer])
 ]
 
 /**
@@ -1008,10 +1027,6 @@ export const distinctDiagnostics = (diagnostics: readonly Diagnostic[]): readonl
 
 	return kept
 }
-
-/** Whether an operation is the one a diagnostic names. */
-const sameKey = (operation: Operation, key: DiagnosticOperation): boolean =>
-	operation.key.method === key.method && operation.key.path === key.path
 
 /**
  * Assembles the operations of the entry document in canonical order (design 2.2, 2.4, 3.7, 6.3).
@@ -1042,13 +1057,12 @@ export const assembleOperations = Effect.fnUntraced(function* assembleOperations
 	const assembled = yield* Effect.forEach(rawOperations(resolution), (raw) =>
 		assembleOne(shared, raw)
 	)
-	const named = Arr.flatMap(checkFindings, (diagnostic) =>
-		isRefusal(diagnostic) && diagnostic.scope === "operation" && diagnostic.operation !== undefined
-			? [diagnostic.operation]
-			: []
+	const named = Arr.filter(
+		checkFindings,
+		(diagnostic) => isRefusal(diagnostic) && diagnostic.scope._tag === "operation"
 	)
 	const refusedByCheck = (operation: Operation): boolean =>
-		Arr.some(named, (key) => sameKey(operation, key))
+		Arr.some(named, (diagnostic) => concerns(diagnostic.scope, operation.key))
 
 	return {
 		diagnostics: distinctDiagnostics(Arr.flatMap(assembled, (one) => one.diagnostics)),

@@ -87,9 +87,9 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 			why: "A discriminator outside the entry is never read by check, so its unresolved mapping value is not DSC-03 or DSC-04 and the hint is kept; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/check/path-items.ts",
-			original: "document: finding.document ?? resolution.document,",
-			replacement: "document: resolution.document,",
+			file: "packages/cli-generator/src/check/grammar.ts",
+			original: "toDiagnostic(resolution, document, rules[finding.code], finding)",
+			replacement: "toDiagnostic(resolution, resolution.document, rules[finding.code], finding)",
 			why: "A finding in another document of the set is placed in the entry, so DSC-03 or DSC-04 names the wrong document and the hint is kept; the property fails."
 		}
 	]

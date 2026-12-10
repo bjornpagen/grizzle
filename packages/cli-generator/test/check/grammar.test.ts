@@ -145,7 +145,7 @@ export const serverRules = property.explore(serversSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: "(finding) => ({ ...finding, operation })",
+			original: "(finding) => withinOperation(finding, operation)",
 			replacement: "(finding) => finding",
 			why: "A server finding names no operation, so the operations a server list fails go unsaid; the property fails."
 		}

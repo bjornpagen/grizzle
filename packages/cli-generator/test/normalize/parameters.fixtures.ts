@@ -13,8 +13,10 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeParameter } from "#normalize/parameters.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import {
 	documentAt,
@@ -1369,10 +1371,10 @@ export const actualOf = (sketch: ParameterSketch) =>
 				Arr.map(
 					diagnostics,
 					(each) =>
-						`${String(each.pointer)} ${each.scope} [${Arr.join(
-							Arr.map(each.related ?? [], (site) => String(site.pointer)),
+						`${String(each.pointer)} ${scopeName(each.scope)} [${Arr.join(
+							Arr.map(each.related, (site) => String(site.pointer)),
 							" "
-						)}] ${each.wire ?? ""}`
+						)}] ${wireText(each.scope)}`
 				)
 			),
 			outcome,

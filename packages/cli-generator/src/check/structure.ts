@@ -11,7 +11,9 @@ import {
 	ownMember,
 	pathItems,
 	site,
-	toDiagnostic
+	toDiagnostic,
+	findingAt,
+	withinOperation
 } from "#check/path-items.ts"
 import type { CheckFinding, Member, ItemOperation, PathItem, CheckRule } from "#check/path-items.ts"
 import {
@@ -20,6 +22,7 @@ import {
 	isMethodToken,
 	isPathTemplate
 } from "#model/brands.ts"
+import { advised } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { isObject, stringMember } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
@@ -29,98 +32,104 @@ import type { Resolution } from "#resolve/index.ts"
 
 const rules = {
 	"CMP-13/invalid-key": {
+		advice: advised("Use only letters, digits, '.', '-' and '_' in component keys."),
 		anchor: "components-object",
 		element: "Component key",
-		hint: "Use only letters, digits, '.', '-' and '_' in component keys.",
 		message: `A component key is outside ${componentNamePattern.source}.`,
 		scope: "document",
 		severity: "refusal"
 	},
 	"OPR-07/duplicate-id": {
+		advice: advised("Give each operation its own operationId."),
 		anchor: "operation-object",
 		element: "operationId",
-		hint: "Give each operation its own operationId.",
 		message: "An operationId is used by more than one operation.",
 		scope: "document",
 		severity: "refusal"
 	},
 	"PTH-03/missing-parameter": {
+		advice: advised("Declare a path parameter with the expression's exact name."),
 		anchor: "path-templating",
 		element: "Path template expression",
-		hint: "Declare a path parameter with the expression's exact name.",
 		message: "A path template expression has no path parameter.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-04/template-identical": {
+		advice: advised("Keep one of the paths, or make their templates differ."),
 		anchor: "path-templating-matching",
 		element: "Path key",
-		hint: "Keep one of the paths, or make their templates differ.",
 		message: "Another path differs from this one only in its expression names.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-07/invalid-path-key": {
+		advice: advised(
+			"Write the path as an absolute path-template: percent-encode reserved characters."
+		),
 		anchor: "path-templating",
 		element: "Path key",
-		hint: "Write the path as an absolute path-template: percent-encode reserved characters.",
 		message: "The path key is outside the OpenAPI path-template grammar.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-07/repeated-expression": {
+		advice: advised("Use each template expression once per path."),
 		anchor: "path-templating",
 		element: "Path key",
-		hint: "Use each template expression once per path.",
 		message: "A template expression appears more than once in the path key.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-08/missing-expression": {
+		advice: advised(
+			"Add the parameter's name to the path as an expression, or remove the parameter."
+		),
 		anchor: "path-templating",
 		element: "Path parameter",
-		hint: "Add the parameter's name to the path as an expression, or remove the parameter.",
 		message: "A path parameter has no expression in the path key.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-11/ref-sibling-conflict": {
+		advice: advised("Keep each field in one of the two Path Item Objects."),
 		anchor: "path-item-ref",
 		element: "Path Item $ref",
-		hint: "Keep each field in one of the two Path Item Objects.",
 		message:
 			"A Path Item $ref has a sibling field the referenced Path Item also defines; which applies is undefined.",
 		scope: "document",
 		severity: "refusal"
 	},
 	"PTH-23/method-not-allowed": {
+		advice: advised(
+			"Use an RFC 9110 method token other than CONNECT, which opens a tunnel and sends no request."
+		),
 		anchor: "path-item-object",
 		element: "additionalOperations key",
-		hint: "Use an RFC 9110 method token other than CONNECT, which opens a tunnel and sends no request.",
 		message: "The additionalOperations key is not a method token a request can be sent with.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-24/fixed-method-key": {
+		advice: advised("Move the operation to its fixed Path Item field."),
 		anchor: "path-item-object",
 		element: "additionalOperations key",
-		hint: "Move the operation to its fixed Path Item field.",
 		message: "The additionalOperations key equals a method the Path Item Object has a field for.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"PTH-28/duplicate-parameter": {
+		advice: advised("List each (name, in) pair once; header names compare case-insensitively."),
 		anchor: "operation-object",
 		element: "Parameter",
-		hint: "List each (name, in) pair once; header names compare case-insensitively.",
 		message: "A parameter list repeats a name and location.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"STY-44/querystring-conflict": {
+		advice: advised("Use one querystring parameter and no query parameters."),
 		anchor: "parameter-object",
 		element: "Parameter",
-		hint: "Use one querystring parameter and no query parameters.",
 		message: "A querystring parameter appears more than once or beside a query parameter.",
 		scope: "operation",
 		severity: "refusal"
@@ -249,8 +258,7 @@ const refSiblingFindings = (resolution: Resolution): readonly Finding[] =>
 		return Arr.isReadonlyArrayNonEmpty(shared)
 			? [
 					{
-						code: "PTH-11/ref-sibling-conflict",
-						pointer: use,
+						...findingAt(rules, "PTH-11/ref-sibling-conflict", use),
 						related: Arr.map(shared, (member) => childPointer(use, member))
 					}
 				]
@@ -261,10 +269,12 @@ const componentFindings = (resolution: Resolution): readonly Finding[] =>
 	Arr.flatMap(componentSections[resolution.line], (section) =>
 		Arr.map(
 			Arr.filter(componentEntries(resolution, section), ([name]) => !isComponentName(name)),
-			([name]): Finding => ({
-				code: "CMP-13/invalid-key",
-				pointer: childPointer(childPointer("/components", section), name)
-			})
+			([name]): Finding =>
+				findingAt(
+					rules,
+					"CMP-13/invalid-key",
+					childPointer(childPointer("/components", section), name)
+				)
 		)
 	)
 
@@ -276,16 +286,17 @@ const duplicateIdFindings = (operations: readonly ItemOperation[]): readonly Fin
 	const first = new Map<string, string>()
 	const found: Finding[] = []
 	for (const operation of operations) {
-		if (operation.id === undefined) {
+		const operationId = stringMember(operation.node, "operationId")
+		if (operationId === undefined) {
 			continue
 		}
 
 		const pointer = childPointer(operation.pointer, "operationId")
-		const earlier = first.get(operation.id)
+		const earlier = first.get(operationId)
 		if (earlier === undefined) {
-			first.set(operation.id, pointer)
+			first.set(operationId, pointer)
 		} else {
-			found.push({ code: "OPR-07/duplicate-id", pointer, related: [earlier] })
+			found.push({ ...findingAt(rules, "OPR-07/duplicate-id", pointer), related: [earlier] })
 		}
 	}
 
@@ -298,12 +309,14 @@ const additionalKeyFindings = (operation: ItemOperation): readonly Finding[] => 
 	}
 
 	if (Arr.contains(methodMembers("3.2"), Str.toLowerCase(operation.method))) {
-		return [{ code: "PTH-24/fixed-method-key", operation, pointer: operation.pointer }]
+		return [
+			withinOperation(findingAt(rules, "PTH-24/fixed-method-key", operation.pointer), operation)
+		]
 	}
 
 	return isMethodToken(operation.method)
 		? []
-		: [{ code: "PTH-23/method-not-allowed", operation, pointer: operation.pointer }]
+		: [withinOperation(findingAt(rules, "PTH-23/method-not-allowed", operation.pointer), operation)]
 }
 
 const templateFindings = (
@@ -313,9 +326,7 @@ const templateFindings = (
 ): readonly Finding[] => {
 	const { key } = operation.item
 	const at = (code: Code, pointer: string, related: readonly string[]): Finding => ({
-		code,
-		operation,
-		pointer,
+		...withinOperation(findingAt(rules, code, pointer), operation),
 		related
 	})
 	const found = Arr.map(twins, (twin) => at("PTH-04/template-identical", operation.pointer, [twin]))
@@ -351,9 +362,7 @@ const templateFindings = (
 const listFindings = (resolution: Resolution, operation: ItemOperation): readonly Finding[] =>
 	Arr.flatMap(parameterLists(resolution, operation), (list) =>
 		Arr.map(duplicates(list), ([first, second]): Finding => ({
-			code: "PTH-28/duplicate-parameter",
-			operation,
-			pointer: second.pointer,
+			...withinOperation(findingAt(rules, "PTH-28/duplicate-parameter", second.pointer), operation),
 			related: [first.pointer]
 		}))
 	)
@@ -369,9 +378,10 @@ const querystringFindings = (
 	return conflict
 		? [
 				{
-					code: "STY-44/querystring-conflict",
-					operation,
-					pointer: operation.pointer,
+					...withinOperation(
+						findingAt(rules, "STY-44/querystring-conflict", operation.pointer),
+						operation
+					),
 					related: Arr.map([...strings, ...queries], (parameter) => parameter.pointer)
 				}
 			]
@@ -423,6 +433,6 @@ export const checkStructure = Effect.fnUntraced(function* checkStructure(
 	resolution: Resolution
 ): Effect.fn.Return<readonly Diagnostic[]> {
 	return yield* Effect.forEach(findingsOf(resolution), (finding) =>
-		toDiagnostic(resolution, rules[finding.code], finding)
+		toDiagnostic(resolution, resolution.document, rules[finding.code], finding)
 	)
 })

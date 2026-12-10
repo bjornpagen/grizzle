@@ -20,8 +20,17 @@ import { readOperatorFile, readStreamBytes } from "#load/read.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { isDocumentRefusal, isRefusal, makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import {
+	advised,
+	elementScope,
+	isDocumentRefusal,
+	isRefusal,
+	makeDiagnostic,
+	operationOf,
+	plainAdvice,
+	sortDiagnostics
+} from "#model/diagnostic.ts"
+import type { Advice, Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { bodyAlternatives, slotKeys } from "#model/entities.ts"
 import type { Api, Operation } from "#model/entities.ts"
@@ -171,11 +180,12 @@ export type GenerateError =
 
 const reportPath = "generation-report.json"
 
-const emitHints: Readonly<Record<CliRefusal["reason"], string | undefined>> = {
-	"unsupported-body":
-		"Text and form request bodies, and multipart bodies the runtime writer cannot send exactly, are not emitted yet.",
-	"unsupported-flag": undefined,
-	"unsupported-parameter": undefined
+const emitAdvice: Readonly<Record<CliRefusal["reason"], Advice>> = {
+	"unsupported-body": advised(
+		"Text and form request bodies, and multipart bodies the runtime writer cannot send exactly, are not emitted yet."
+	),
+	"unsupported-flag": plainAdvice,
+	"unsupported-parameter": plainAdvice
 }
 
 const refused =
@@ -337,16 +347,16 @@ export const frontEnd = (
 const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly Diagnostic[]> =>
 	Effect.forEach(resolution.pathItemsElsewhere, (reference) =>
 		makeDiagnostic({
+			advice: advised("Path Items are read from the entry document only; move this one into it."),
 			code: "PTH-10/other-document",
 			document: resolution.document,
 			element: "Path Item",
-			hint: "Path Items are read from the entry document only; move this one into it.",
 			message:
 				"The Path Item is a reference into another document of the set; its operations are not generated.",
 			openapi: resolution.openapi,
 			pointer: reference.site.pointer,
 			related: [reference.target],
-			scope: "element",
+			scope: elementScope,
 			severity: "refusal",
 			specSection: specSectionUrl(resolution.line, "path-item-ref")
 		})
@@ -479,21 +489,17 @@ const emitRefusal = (
 			names.length > 1
 				? `The commands ${Arr.join(names, ", ")} are not generated: they need ${needs}.`
 				: `The command is not generated: it needs ${needs}.`
-		const key =
-			operation.name._tag === "Route"
-				? { method, path }
-				: { method, operationId: operation.name.operationId, path }
 
 		return yield* makeDiagnostic({
+			advice: emitAdvice[refusal.reason],
 			code: `EMT-1/${refusal.reason}`,
 			document: operation.origin.document,
 			element: "Emitted command",
-			hint: emitHints[refusal.reason],
 			message,
 			openapi: api.openapi,
-			operation: key,
 			pointer: operation.origin.pointer,
-			scope: refusal.scope,
+			related: [],
+			scope: { _tag: "operation", operation: operationOf(operation) },
 			severity: "refusal",
 			specSection: specSectionUrl(api.line, "operation-object")
 		})

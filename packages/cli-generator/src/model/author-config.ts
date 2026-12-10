@@ -13,8 +13,14 @@ import {
 import type { Brand } from "effect"
 import { isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import {
+	advised,
+	documentScope,
+	makeDiagnostic,
+	plainAdvice,
+	sortDiagnostics
+} from "#model/diagnostic.ts"
+import type { Advice, Diagnostic } from "#model/diagnostic.ts"
 import { isJson } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer, isJsonPointer, nonEmptyPointerPattern } from "#model/pointer.ts"
@@ -668,10 +674,12 @@ const messages: Readonly<Record<Rule, string>> = {
 	"unsupported-key": "The author config key assertPatterns is not supported in this release."
 }
 
-const hintOf = (rule: Rule, context: AuthorConfigContext): string | undefined =>
+const adviceOf = (rule: Rule, context: AuthorConfigContext): Advice =>
 	rule === "missing-bin-name" && context.foldedTitle !== undefined
-		? `The folded info.title is "${context.foldedTitle}"; add "binName": "${context.foldedTitle}" if that is the name you want.`
-		: undefined
+		? advised(
+				`The folded info.title is "${context.foldedTitle}"; add "binName": "${context.foldedTitle}" if that is the name you want.`
+			)
+		: plainAdvice
 
 /**
  * The rule a refusal breaks: a keyword's reason, which every reader here words as its rule; a
@@ -708,14 +716,15 @@ const ruleOf = (refusal: Refusal): Effect.Effect<Rule> => {
 const diagnose = (issue: ReadIssue, context: AuthorConfigContext): Effect.Effect<Diagnostic> =>
 	Effect.flatMap(ruleOf(issue.refusal), (rule) =>
 		makeDiagnostic({
+			advice: adviceOf(rule, context),
 			code: `${rowId}/${rule}`,
 			document: context.document,
 			element: "Author config",
-			hint: hintOf(rule, context),
 			message: messages[rule],
 			openapi: "",
 			pointer: formatPointer(Arr.map(issue.path, String)),
-			scope: "document",
+			related: [],
+			scope: documentScope,
 			severity: "refusal",
 			specSection: context.document
 		})

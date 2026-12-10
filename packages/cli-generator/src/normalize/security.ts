@@ -13,7 +13,13 @@ import { listAt, operationsOf, pathItems } from "#check/path-items.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import {
+	advised,
+	documentScope,
+	elementScope,
+	makeDiagnostic,
+	plainAdvice
+} from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { flowUrlFields, oauthFlowKinds } from "#model/entities.ts"
 import type { OAuthMetadata, RowId, SecurityPolicy, SecurityScheme } from "#model/entities.ts"
@@ -250,15 +256,15 @@ const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<D
 	const { openapi } = resolution
 
 	return makeDiagnostic({
+		advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
 		code: finding.code,
 		document: finding.document ?? resolution.document,
 		element: finding.element,
-		hint: finding.hint,
 		message: finding.message,
 		openapi,
 		pointer: finding.pointer,
-		related: finding.related,
-		scope: finding.scope ?? "element",
+		related: finding.related ?? [],
+		scope: finding.scope === undefined ? elementScope : documentScope,
 		severity: "refusal",
 		specSection: specSectionUrl(resolution.line, finding.anchor)
 	})

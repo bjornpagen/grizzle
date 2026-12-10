@@ -2,7 +2,7 @@ import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Data, Effect, Option } from "effect"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { documentScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -86,6 +86,7 @@ export const versionRefusal = (
 			: "3.2"
 
 	return makeDiagnostic({
+		advice: plainAdvice,
 		code: declared.kind === "undeclared" ? "DOC-02/missing-version" : "DOC-02/unsupported-version",
 		document,
 		element: "openapi",
@@ -95,7 +96,8 @@ export const versionRefusal = (
 				: `The openapi version ${jsonText(declared.openapi)} is not supported. ${declare}`,
 		openapi: declared.kind === "undeclared" ? patchVersion[line] : declared.openapi,
 		pointer: "/openapi",
-		scope: "document",
+		related: [],
+		scope: documentScope,
 		severity: "refusal",
 		specSection: specSectionUrl(line, "oas-version")
 	})

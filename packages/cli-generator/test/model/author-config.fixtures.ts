@@ -22,7 +22,9 @@ import { Array as Arr, Effect, Exit, Option, Order, Predicate, Record, String as
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import type { AuthorConfigContext } from "#model/author-config.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic } from "#model/diagnostic.ts"
+import { scopeName } from "#model/diagnostic.ts"
+import { hintText } from "#test/support/diagnostic.ts"
 
 /** The rule a refusal names after `CFG-1/` (design 4.8). */
 type Rule =
@@ -820,12 +822,16 @@ export const expectedOf = (c: ConfigCase): Answer => {
 		: { kind: "decoded", config: readOf(inputOf(c)) }
 }
 
-const hintOf = (c: ConfigCase, hint: string | undefined): Refusal["hint"] =>
-	hint === undefined
-		? "no hint"
-		: Option.exists(c.foldedTitle, (title) => Str.includes(title)(hint))
-			? "a hint naming the folded title"
-			: "another hint"
+const hintOf = (c: ConfigCase, advice: Advice): Refusal["hint"] => {
+	switch (advice.kind) {
+		case "plain":
+			return "no hint"
+		case "advised":
+			return Option.exists(c.foldedTitle, (title) => Str.includes(title)(advice.hint))
+				? "a hint naming the folded title"
+				: "another hint"
+	}
+}
 
 /** A refusal as the model reads it: its context checked, its message and hint searched for planted values. */
 const refusalOf =
@@ -833,14 +839,14 @@ const refusalOf =
 	(d: Diagnostic): Refusal => ({
 		pointer: d.pointer,
 		code: d.code,
-		scope: d.scope,
+		scope: scopeName(d.scope),
 		severity: d.severity,
 		document: d.document,
 		row: d.row,
-		hint: hintOf(c, d.hint),
+		hint: hintOf(c, d.advice),
 		echoes: Arr.filter(
 			secretsOf(c),
-			(secret) => Str.includes(secret)(d.message) || Str.includes(secret)(d.hint ?? "")
+			(secret) => Str.includes(secret)(d.message) || Str.includes(secret)(hintText(d.advice))
 		)
 	})
 

@@ -1,8 +1,8 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, JsonPointer, Option, String as Str } from "effect"
-import { isRefusal } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import { isRefusal, operationOfScope } from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
 
 const unsafeCharacter = regex("^[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]$", "u")
 
@@ -23,12 +23,21 @@ const sanitizeCharacter = (character: string): string =>
 export const sanitizeField = (text: string): string =>
 	Arr.join(Arr.map(Arr.fromIterable(text), sanitizeCharacter), "")
 
-const operationLabel = (operation: NonNullable<Diagnostic["operation"]>): string => {
-	const route = `${operation.method} ${operation.path}`
-	const label = operation.operationId === undefined ? route : `${route}, ${operation.operationId}`
+/** The label of the operation a scope stands in, `(<METHOD> <path>[, <operationId>])`; none for no operation. */
+const operationLabel = (scope: DiagnosticScope): string =>
+	Option.match(operationOfScope(scope), {
+		onNone: () => "",
+		onSome: (operation) => {
+			const route = `${operation.method} ${operation.path}`
 
-	return ` (${sanitizeField(label)})`
-}
+			switch (operation._tag) {
+				case "named":
+					return ` (${sanitizeField(`${route}, ${operation.operationId}`)})`
+				case "routed":
+					return ` (${sanitizeField(route)})`
+			}
+		}
+	})
 
 /**
  * A field refusal sits at its Encoding entry, `<media>/encoding/<name>` (design 8.5 rule 4), so the
@@ -47,13 +56,13 @@ const fieldLabel = (diagnostic: Diagnostic): string => {
  * Renders one diagnostic as one human line (design 8.1): `<refused|notice> <code> at #<pointer>[
  * (<METHOD> <path>[, <operationId>])][ field "<name>" in <media type>]: <message>; <specSection>`.
  * The field part is present for a `field` refusal only. Every free-text field is sanitized.
- * `line`, `column`, `hint` and `related` stay out of the line.
+ * Its advice and related origins stay out of the line.
  */
 export const humanLine = (diagnostic: Diagnostic): string => {
 	const severity = isRefusal(diagnostic) ? "refused" : "notice"
 	const where = `#${sanitizeField(diagnostic.pointer)}`
-	const operation = diagnostic.operation === undefined ? "" : operationLabel(diagnostic.operation)
-	const field = diagnostic.scope === "field" ? fieldLabel(diagnostic) : ""
+	const operation = operationLabel(diagnostic.scope)
+	const field = diagnostic.scope._tag === "field" ? fieldLabel(diagnostic) : ""
 
 	return `${severity} ${sanitizeField(diagnostic.code)} at ${where}${operation}${field}: ${sanitizeField(diagnostic.message)}; ${sanitizeField(diagnostic.specSection)}`
 }

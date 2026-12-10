@@ -8,7 +8,7 @@ import type { GenerateRefused } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { isDiagnostic } from "#model/diagnostic.ts"
+import { diagnosticJson, readDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { isRowId } from "#model/entities.ts"
@@ -22,7 +22,6 @@ import type { CommandNameSource } from "#names/plan.ts"
 import { parseJson } from "#runtime/json.ts"
 import type { InvalidJsonText } from "#runtime/json.ts"
 import {
-	anything,
 	array,
 	literal,
 	member,
@@ -152,7 +151,13 @@ const requestReader: Reader<GenerationRequest> = (value) =>
 		)
 	)
 
-const diagnosticsReader = array(refine(anything, isDiagnostic, "a diagnostic"))
+/** A diagnostic in the JSON form the generation process writes it in (model/diagnostic.ts diagnosticJson). */
+const diagnosticReader: Reader<Diagnostic> = (value) =>
+	Result.fromOption(readDiagnostic(value), (): ReadIssues => [
+		{ path: [], refusal: { _tag: "Keyword", reason: "a diagnostic" } }
+	])
+
+const diagnosticsReader = array(diagnosticReader)
 
 const namedCommandReader: Reader<NamedCommand> = (value) =>
 	Result.flatMap(members(value), (object) =>
@@ -324,7 +329,15 @@ const main = (argument: unknown) =>
 			)
 		)
 
-		yield* fs.writeFileString(request.result, jsonText(generation))
+		yield* fs.writeFileString(
+			request.result,
+			jsonText({
+				...generation,
+				diagnostics: Arr.map(generation.diagnostics, (diagnostic) =>
+					diagnosticJson(diagnostic, (document) => document)
+				)
+			})
+		)
 	})
 
 if (import.meta.main) {

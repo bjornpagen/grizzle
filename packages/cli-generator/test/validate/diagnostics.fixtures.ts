@@ -11,6 +11,7 @@ import { array, finite, type FiniteSpace, subset } from "@bjornpagen/testing/gen
 import { Array as Arr, Effect, Order, Record, String as Str } from "effect"
 import { Digest } from "effect/crypto"
 import type { Diagnostic } from "#model/diagnostic.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { patchVersion, type SpecLine } from "#model/spec-section.ts"
 import { documentAt, entryUri, lineGen } from "#test/support/normalizing.ts"
 import {
@@ -368,7 +369,7 @@ const seenOf = (diagnostic: Diagnostic): DiagnosticSeen => ({
 	code: diagnostic.code,
 	row: diagnostic.row,
 	severity: diagnostic.severity,
-	scope: diagnostic.scope,
+	scope: scopeName(diagnostic.scope),
 	pointer: diagnostic.pointer
 })
 

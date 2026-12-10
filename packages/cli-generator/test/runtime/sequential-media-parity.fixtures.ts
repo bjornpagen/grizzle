@@ -14,6 +14,7 @@ import { Force, OutputPath, writeResponse } from "#runtime-src/runtime/output.ts
 import type { SequentialCodec } from "#runtime-src/runtime/sequential.ts"
 import { essences } from "#test/runtime/sequential-media-parity.dictionary.ts"
 import { holding } from "#test/runtime/serialize.fixtures.ts"
+import { routedOperation } from "#test/support/diagnostic.ts"
 import { printedText } from "#test/support/printed.ts"
 
 /** A response media type as drawn: an essence and its spelling, upper-cased or not, with a parameter or not. */
@@ -49,10 +50,11 @@ export const generatorCodec = (mediaType: string) =>
 				}
 			}
 		})
-		const { responses } = yield* normalizeResponses(resolution, "/paths/~1a/get/responses", {
-			method: "GET",
-			path: "/a"
-		})
+		const { responses } = yield* normalizeResponses(
+			resolution,
+			"/paths/~1a/get/responses",
+			routedOperation("GET", "/a")
+		)
 		return Option.flatMap(
 			Arr.findFirst(
 				Arr.flatMap(responses, (response) => response.alternatives),

@@ -31,6 +31,8 @@ import {
 import { ChildProcess } from "effect/process"
 import { type DocumentPair, makeDocumentSet, resolveUnderRoot } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
+import { hintText } from "#test/support/diagnostic.ts"
 import { finished } from "#test/support/process.ts"
 
 /** A spec file of the base tree: the directories it lies under, below the root, and its name. */
@@ -537,8 +539,8 @@ export const actualOf = (place: Place, tree: Tree) =>
 						onSome: (refusal) => ({
 							kind: "refused",
 							code: refusal.diagnostic.code,
-							scope: refusal.diagnostic.scope,
-							hint: Option.fromNullishOr(refusal.diagnostic.hint)
+							scope: scopeName(refusal.diagnostic.scope),
+							hint: Option.liftPredicate(hintText(refusal.diagnostic.advice), Str.isNonEmpty)
 						})
 					})
 				)
@@ -641,7 +643,7 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 						onSome: (refusal) => ({
 							kind: "refused",
 							code: refusal.diagnostic.code,
-							hint: refusal.diagnostic.hint ?? ""
+							hint: hintText(refusal.diagnostic.advice)
 						})
 					})
 				)

@@ -21,8 +21,14 @@ import {
 	stripUnsafeText
 } from "#model/brands.ts"
 import type { HeaderName, MediaRange, WireName } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticInput, DiagnosticOperation } from "#model/diagnostic.ts"
+import { advised, elementScope, makeDiagnostic, plainAdvice, scopeName } from "#model/diagnostic.ts"
+import type {
+	Advice,
+	Diagnostic,
+	DiagnosticInput,
+	DiagnosticOperation,
+	DiagnosticScope
+} from "#model/diagnostic.ts"
 import type {
 	Body,
 	ContentEncoding,
@@ -430,11 +436,6 @@ interface RefusalText extends FindingText {
 	readonly advice: Advice
 }
 
-/** What a refusal tells the author beside its message: what to do instead, or nothing more. */
-type Advice = { readonly kind: "hinted"; readonly hint: string } | { readonly kind: "plain" }
-
-const plainAdvice: Advice = { kind: "plain" }
-
 /**
  * One finding of a body (design 8.1, 8.5): a notice, an author-choice notice, which a refused form
  * alternative does not keep since it sends nothing (8.4), an element-scope refusal, or a refused
@@ -460,7 +461,7 @@ const refusal = (
 	at: CanonicalKey,
 	hint: string
 ): RefusalText => ({
-	advice: { hint, kind: "hinted" },
+	advice: advised(hint),
 	anchor,
 	at,
 	code,
@@ -2324,11 +2325,11 @@ const styleRefusalOf = (
 	serialization: PartStyle
 ): Option.Option<RefusalText> =>
 	Option.map(formStyleRefusal(ctx.resolution, input.schema, serialization), (found) => ({
+		advice: found.hint === undefined ? plainAdvice : advised(found.hint),
 		anchor: found.anchor,
 		at: input.actual,
 		code: found.code,
 		element: "Encoding style under form-urlencoded",
-		advice: found.hint === undefined ? plainAdvice : { hint: found.hint, kind: "hinted" },
 		message: found.message,
 		related: []
 	}))
@@ -2687,38 +2688,42 @@ const underMediaSite = (
 }
 
 /**
- * How a finding is reported: its severity and scope, a refusal's hint, and the wire name of a
- * refused field.
+ * How a finding is reported: its advice, its severity, and its scope at the body's operation, a refused field's by
+ * its wire name. A field stands in an operation's request body, so a body site of no operation reports none.
  */
-type Report = Pick<DiagnosticInput, "hint" | "scope" | "severity" | "wire">
+type Report = Pick<DiagnosticInput, "advice" | "scope" | "severity">
 
-const noticeReport: Report = { scope: "element", severity: "notice" }
+/** The scope of an element of the body at `site`: its operation's element, or one outside every operation. */
+const elementAt = (site: BodySite): DiagnosticScope =>
+	site.operation === undefined
+		? elementScope
+		: { _tag: "operationElement", operation: site.operation }
 
-/** A refusal's hint as a diagnostic carries it: under `hint` where it advises, nothing where its message is all. */
-const adviceReport = (advice: Advice): Pick<Report, "hint"> => {
-	switch (advice.kind) {
-		case "hinted":
-			return { hint: advice.hint }
-		case "plain":
-			return {}
-	}
-}
+/** The scope of a refused field of the body at `site`: its operation's, or a path item's shared content's. */
+const fieldScope = (site: BodySite, wire: string): DiagnosticScope =>
+	site.operation === undefined
+		? { _tag: "sharedField", wire }
+		: { _tag: "field", operation: site.operation, wire }
 
-const reportOf = Finding.$match({
-	AuthorChoice: (): Report => noticeReport,
-	ElementRefusal: ({ advice }): Report => ({
-		...adviceReport(advice),
-		scope: "element",
-		severity: "refusal"
-	}),
-	FieldRefusal: ({ advice, wire }): Report => ({
-		...adviceReport(advice),
-		scope: "field",
-		severity: "refusal",
-		wire
-	}),
-	Notice: (): Report => noticeReport
-})
+const reportOf = (site: BodySite) =>
+	Finding.$match({
+		AuthorChoice: (): Report => ({
+			advice: plainAdvice,
+			scope: elementAt(site),
+			severity: "notice"
+		}),
+		ElementRefusal: ({ advice }): Report => ({
+			advice,
+			scope: elementAt(site),
+			severity: "refusal"
+		}),
+		FieldRefusal: ({ advice, wire }): Report => ({
+			advice,
+			scope: fieldScope(site, wire),
+			severity: "refusal"
+		}),
+		Notice: (): Report => ({ advice: plainAdvice, scope: elementAt(site), severity: "notice" })
+	})
 
 /**
  * Where a body's findings stand: on the body as a whole, or under one of its content entries, `site`.
@@ -2754,15 +2759,14 @@ const toDiagnostics = (
 		const related = [...(moved ? [item.at] : []), ...bodyEntry, ...item.related]
 
 		return makeDiagnostic({
-			...reportOf(item),
+			...reportOf(ctx.site)(item),
 			code: item.code,
 			document: inline ? own.document : ctx.resolution.document,
 			element: item.element,
 			message: item.message,
 			openapi: ctx.site.openapi,
-			operation: ctx.site.operation,
 			pointer: inline ? own.pointer : ctx.site.pointer,
-			related: related.length > 0 ? related : undefined,
+			related,
 			specSection: specSectionUrl(ctx.line, item.anchor)
 		})
 	}).pipe(Effect.orDie)
@@ -2851,7 +2855,7 @@ const discriminatorRefused = (findings: readonly Diagnostic[], root: CanonicalKe
 		findings,
 		(finding) =>
 			finding.severity === "refusal" &&
-			finding.scope === "element" &&
+			scopeName(finding.scope) === "element" &&
 			finding.document === root.document &&
 			isPointerWithin(at, finding.pointer)
 	)

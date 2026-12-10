@@ -31,6 +31,7 @@ import {
 	isWireName,
 	stripUnsafeText
 } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { bodyAlternatives, noBody, strict, unnamed } from "#model/entities.ts"
 import type {
 	Api,
@@ -390,7 +391,7 @@ export const brokenLawsOf = (
 			plan.diagnostics,
 			(d) =>
 				d.severity === "refusal" &&
-				d.scope === "operation" &&
+				scopeName(d.scope) === "operation" &&
 				(d.pointer === pointer || Str.startsWith(`${pointer}/`)(d.pointer))
 		)
 	const skipped = (op: OperationSketch): boolean =>

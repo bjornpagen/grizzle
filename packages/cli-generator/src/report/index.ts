@@ -2,7 +2,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Order } from "effect"
 import { printJson } from "#emit/printer.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { isRefusal, pointerOrder } from "#model/diagnostic.ts"
+import { diagnosticJson, isRefusal, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
 import { bodyAlternatives } from "#model/entities.ts"
@@ -203,15 +203,11 @@ const labelledBy =
 		document: documentLabel(entry, value.document)
 	})
 
-/** A diagnostic as the report file holds it: its document and each related origin's labelled. */
+/** A diagnostic as the report file holds it (model/diagnostic.ts diagnosticJson): its documents labelled. */
 const labelledDiagnostic =
 	(entry: DocumentUri) =>
-	(diagnostic: Diagnostic): Json => {
-		const label = labelledBy(entry)
-		const { related, ...rest } = label(diagnostic)
-
-		return related === undefined ? rest : { ...rest, related: Arr.map(related, label) }
-	}
+	(diagnostic: Diagnostic): Json =>
+		diagnosticJson(diagnostic, (document) => documentLabel(entry, document))
 
 /**
  * The report as its file holds it: every document it names (an input, a command, a non-standard element, a skipped

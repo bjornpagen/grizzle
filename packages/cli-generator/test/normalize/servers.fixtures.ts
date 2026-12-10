@@ -15,7 +15,9 @@ import {
 	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import { boundOrigins, effectiveServers, type DeclaredServers } from "#normalize/servers.ts"
+import { routedOperation } from "#test/support/diagnostic.ts"
 import {
 	authorConfigOf,
 	configText,
@@ -897,7 +899,7 @@ export const actualOf = (sketch: ServersSketch) =>
 			line: sketch.line,
 			openapi: openapiOf[sketch.line]
 		}
-		const outcome = effectiveServers(declaredOf(sketch), context, { method: "GET", path: "/a" })
+		const outcome = effectiveServers(declaredOf(sketch), context, routedOperation("GET", "/a"))
 		const result =
 			outcome._tag === "Usable" ? outcome : { diagnostics: outcome.diagnostics, servers: [] }
 		const bound = boundOrigins(result.servers, context)
@@ -905,7 +907,7 @@ export const actualOf = (sketch: ServersSketch) =>
 		const located = (diagnostic: (typeof result.diagnostics)[number]): Located => [
 			diagnostic.document,
 			diagnostic.code,
-			diagnostic.scope,
+			scopeName(diagnostic.scope),
 			String(diagnostic.pointer)
 		]
 		return {

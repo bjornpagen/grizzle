@@ -19,6 +19,7 @@ import { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { compositionKeyword, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
@@ -586,10 +587,10 @@ export const actualOf = (sketch: BodySketch) =>
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer),
 				Arr.join(
-					Arr.map(each.related ?? [], (site) => String(site.pointer)),
+					Arr.map(each.related, (site) => String(site.pointer)),
 					" "
 				)
 			]),

@@ -1,9 +1,9 @@
 /**
  * The model's Diagnostic (design 8.1). A diagnostic of every scope and severity, each
- * optional field present or not, reads as a Diagnostic (isDiagnostic), is what the factory builds from its fields
- * without a row, its members in the model's order, and reads as a refusal and a document refusal exactly as its severity and scope say;
- * a code naming another row, a malformed code, an unknown scope, a pointer that is no RFC 6901 text and a position
- * below one are each refused. Diagnostics sort by their document's place in the set (any other last), then design
+ * choice stated or not, reads as a Diagnostic (readDiagnostic) whose written form is itself, is what the factory builds
+ * from its fields without a row, written with its members in name order, and reads as a refusal and a document refusal exactly as its severity and scope say;
+ * a code naming another row, a malformed code, an unknown scope, a pointer that is no RFC 6901 text and a field
+ * without its wire name are each refused. Diagnostics sort by their document's place in the set (any other last), then design
  * 3.7's pointer order, then code, whatever order they arrive in, and the sort is a fixed point.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -34,7 +34,7 @@ export const diagnosticCodec = property.explore(diagnosticSpace, {
 		"a malformed code refused",
 		"an unknown scope refused",
 		"a pointer that is no RFC 6901 text refused",
-		"a position below one refused",
+		"a field without its wire name refused",
 		"a document refusal",
 		"a document notice",
 		"a operation refusal",
@@ -43,8 +43,8 @@ export const diagnosticCodec = property.explore(diagnosticSpace, {
 		"a element notice",
 		"a field refusal",
 		"a field notice",
-		"a diagnostic of every optional field",
-		"a diagnostic of no optional field",
+		"a diagnostic stating every choice",
+		"a diagnostic stating no choice",
 		"a row whose prefix holds a digit"
 	],
 	check: (_, k: Case<CodecFeature>) => (sketch) =>
@@ -62,19 +62,19 @@ export const diagnosticCodec = property.explore(diagnosticSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",
-			original: '(row) => row === value["row"]',
-			replacement: '(row) => row !== value["row"]',
+			original: "Option.filter((row) => row === read.row),",
+			replacement: "Option.filter((row) => row !== read.row),",
 			why: "A diagnostic reads as one only when its code names another row than its row field, so every sound diagnostic is refused; the property fails (CATCH's evidence, mutant 327a1669df, on the reader)."
 		},
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",
-			original: '\tOption.exists(rowOfCode(value["code"]), (row) => row === value["row"]) &&\n',
+			original: "\t\t\t\tOption.filter((row) => row === read.row),\n",
 			replacement: "",
-			why: "isDiagnostic never checks a row against its code, so a diagnostic whose code names another row reads as one; the property fails (CATCH's evidence, mutant 8ab3c2d689, on the reader)."
+			why: "readDiagnostic never checks a row against its code, so a diagnostic whose code names another row reads as one; the property fails (CATCH's evidence, mutant 8ab3c2d689, on the reader)."
 		},
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",
-			original: 'diagnostic.scope === "document"',
+			original: 'diagnostic.scope._tag === "document"',
 			replacement: "false",
 			why: "isDocumentRefusal never answers true, so a document-scope refusal reads as an element's; the property fails (CATCH's evidence, mutant 6d016061c9)."
 		}

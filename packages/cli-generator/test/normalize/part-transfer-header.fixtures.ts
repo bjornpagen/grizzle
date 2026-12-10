@@ -3,9 +3,11 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { scopeName } from "#model/diagnostic.ts"
 import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** A casing of the Content-Transfer-Encoding header name; header names are case-insensitive. */
@@ -226,13 +228,13 @@ export const transferActual = (sketch: TransferSketch) =>
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer),
 				Arr.join(
-					Arr.map(each.related ?? [], (site) => String(site.pointer)),
+					Arr.map(each.related, (site) => String(site.pointer)),
 					" "
 				),
-				each.wire ?? ""
+				wireText(each.scope)
 			])
 		}
 		return model

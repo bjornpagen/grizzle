@@ -13,6 +13,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { Digest } from "effect/crypto"
+import { scopeName } from "#model/diagnostic.ts"
 import { digestService } from "#test/support/digest.ts"
 import {
 	allVendoredBytes,
@@ -191,7 +192,7 @@ export const versionGate = property.explore(declaredSpace, {
 						openapi: refusal.openapi,
 						pointer: String(refusal.pointer),
 						row: refusal.row,
-						scope: refusal.scope,
+						scope: scopeName(refusal.scope),
 						severity: refusal.severity,
 						specSection: String(refusal.specSection)
 					},

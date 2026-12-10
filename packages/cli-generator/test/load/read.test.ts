@@ -164,17 +164,9 @@ export const refusalKept = property.explore(askedRefusals, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/read.ts",
-			original: "makeDiagnostic({ ...fields, column: position.column, line: position.line })",
-			replacement: "makeDiagnostic({ ...fields, column: position.line, line: position.column })",
-			why: "A refusal's line and column trade places; the property fails."
-		},
-		{
-			file: "packages/cli-generator/src/load/read.ts",
-			original:
-				"line: position.line }).pipe(\n\t\t\t\tEffect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))",
-			replacement:
-				"line: position.line }).pipe(\n\t\t\t\tEffect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site: wholeInput })))",
-			why: "A placed refusal loses its byte offset; the property fails."
+			original: "Effect.fail(new LoadRefusal({ diagnostic, site }))",
+			replacement: "Effect.fail(new LoadRefusal({ diagnostic, site: wholeInput }))",
+			why: "A placed refusal loses its line, column and byte offset; the property fails."
 		}
 	]
 })

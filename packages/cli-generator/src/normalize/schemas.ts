@@ -17,7 +17,7 @@ import {
 import { admitsEverything } from "#model/annotation.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
-import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
+import { elementScope, makeDiagnostic, plainAdvice, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import { isArray, isJson, isObject, stringMember } from "#model/json-tree.ts"
@@ -1474,13 +1474,15 @@ const diagnosticsOf = (
 			seen = HashSet.add(seen, identity)
 
 			records.push({
+				advice: plainAdvice,
 				code: text,
 				document: at.document,
 				element: rule.element,
 				message: rule.message,
 				openapi,
 				pointer: at.pointer,
-				scope: "element",
+				related: [],
+				scope: elementScope,
 				severity: rule.severity,
 				specSection: specSectionUrl(resolution.line, rule.anchor)
 			})

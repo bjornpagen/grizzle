@@ -45,7 +45,16 @@ import {
 	type SafeText,
 	stripUnsafeText
 } from "#model/brands.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import {
+	concerns,
+	documentScope,
+	elementScope,
+	operationOfScope,
+	plainAdvice,
+	scopeName,
+	subjectName
+} from "#model/diagnostic.ts"
+import type { Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
 	Body,
 	EncodingRule,
@@ -66,6 +75,7 @@ import { noBody, bodyAlternatives, unnamed, unnested, byType } from "#model/enti
 import { isJsonPointer } from "#model/pointer.ts"
 import { plainAlternative } from "#test/support/alternative.ts"
 import { branded } from "#test/support/brands.ts"
+import { routedOperation } from "#test/support/diagnostic.ts"
 import { statedDescription, docsFrom, statedSummary } from "#test/support/docs.ts"
 
 const document = fixedDocumentUri("file:///help/openapi.json")
@@ -513,19 +523,29 @@ const diagnosticGen =
 				[1, () => true]
 			])
 		)
+		const operation = routedOperation(key.method, other ? "/elsewhere" : key.path)
+		const scopes: Arr.NonEmptyReadonlyArray<DiagnosticScope> = [
+			{ _tag: "operationElement", operation },
+			{ _tag: "wireElement", operation, wire: s.draw(textGen) },
+			{ _tag: "field", operation, wire: s.draw(textGen) },
+			{ _tag: "operation", operation },
+			documentScope,
+			elementScope
+		]
+
 		return {
+			advice: plainAdvice,
 			code: `${row}/refused`,
 			document,
 			element: s.draw(textGen),
 			message: s.draw(textGen),
 			openapi: "3.1.0",
-			operation: { method: key.method, path: other ? "/elsewhere" : key.path },
 			pointer: branded(isJsonPointer, "/paths"),
+			related: [],
 			row,
-			scope: s.draw(element<Diagnostic["scope"]>(["element", "field", "operation", "document"])),
+			scope: s.draw(element(scopes)),
 			severity: s.draw(element<Diagnostic["severity"]>(["refusal", "notice"])),
-			specSection: fixedDocumentUri("https://spec.openapis.org/oas/v3.1.0"),
-			...Option.match(s.draw(option(textGen)), { onNone: () => ({}), onSome: (wire) => ({ wire }) })
+			specSection: fixedDocumentUri("https://spec.openapis.org/oas/v3.1.0")
 		}
 	}
 
@@ -785,9 +805,8 @@ const isRefusedHere =
 	(operation: Operation) =>
 	(diagnostic: Diagnostic): boolean =>
 		diagnostic.severity === "refusal" &&
-		(diagnostic.scope === "element" || diagnostic.scope === "field") &&
-		diagnostic.operation?.method === operation.key.method &&
-		diagnostic.operation.path === operation.key.path
+		(scopeName(diagnostic.scope) === "element" || scopeName(diagnostic.scope) === "field") &&
+		concerns(diagnostic.scope, operation.key)
 
 const responseKeyText = (key: ResponseCase["key"]): string =>
 	key._tag === "Default" ? "default" : key._tag === "Code" ? String(key.code) : `${key.range}XX`
@@ -967,7 +986,7 @@ const refusedFindings = (input: HelpInput, text: string): ReadonlyArray<string> 
 		Arr.every(
 			Arr.zip(refused, entries),
 			([diagnostic, entry]) =>
-				entry === `${line(diagnostic.wire ?? diagnostic.element)}: ${line(diagnostic.message)}`
+				entry === `${line(subjectName(diagnostic))}: ${line(diagnostic.message)}`
 		)
 		? []
 		: ["REFUSED: the refusals"]
@@ -1194,19 +1213,28 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 		...when(
 			Arr.some(
 				input.diagnostics,
-				(diagnostic) => isRefusedHere(operation)(diagnostic) && diagnostic.scope === "element"
+				(diagnostic) =>
+					isRefusedHere(operation)(diagnostic) && scopeName(diagnostic.scope) === "element"
 			),
 			"a refused element"
 		),
 		...when(
 			Arr.some(
 				input.diagnostics,
-				(diagnostic) => isRefusedHere(operation)(diagnostic) && diagnostic.scope === "field"
+				(diagnostic) =>
+					isRefusedHere(operation)(diagnostic) && scopeName(diagnostic.scope) === "field"
 			),
 			"a refused field"
 		),
 		...when(
-			Arr.some(refusals, (diagnostic) => diagnostic.operation?.path !== operation.key.path),
+			Arr.some(
+				refusals,
+				(diagnostic) =>
+					!Option.exists(
+						operationOfScope(diagnostic.scope),
+						({ path }) => path === operation.key.path
+					)
+			),
 			"another operation's refusal"
 		),
 		...when(

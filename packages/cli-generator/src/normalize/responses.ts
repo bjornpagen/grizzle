@@ -1,7 +1,7 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { advised, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import { defaultRule, docsAt, schemaless, uncontracted, undiscriminated } from "#model/entities.ts"
 import type {
@@ -447,15 +447,15 @@ const toDiagnostic = (
 	const { openapi } = resolution
 
 	return makeDiagnostic({
+		advice: rule.hint === undefined ? plainAdvice : advised(rule.hint),
 		code: finding.code,
 		document: finding.at.document,
 		element: rule.element,
-		hint: rule.hint,
 		message: rule.message,
 		openapi,
-		operation: rule.scope === "operation" ? operation : undefined,
 		pointer: finding.at.pointer,
-		scope: rule.scope,
+		related: [],
+		scope: rule.scope === "operation" ? { _tag: "operation", operation } : elementScope,
 		severity: rule.severity,
 		specSection: specSectionUrl(resolution.line, rule.anchor)
 	})

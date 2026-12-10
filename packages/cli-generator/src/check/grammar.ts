@@ -14,11 +14,14 @@ import {
 	ownMember,
 	pathItems,
 	rootMember,
-	toDiagnostic
+	toDiagnostic,
+	findingAt,
+	withinOperation
 } from "#check/path-items.ts"
 import type { CheckFinding, Member, ItemOperation, Place, CheckRule } from "#check/path-items.ts"
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
+import { advised } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -30,190 +33,198 @@ import type { Resolution } from "#resolve/index.ts"
 
 const rules = {
 	"DSC-03/unresolved-target": {
+		advice: advised(
+			"Map to a component schema name or to a reference to a schema in the document."
+		),
 		anchor: "discriminator-mapping",
 		element: "Discriminator mapping",
-		hint: "Map to a component schema name or to a reference to a schema in the document.",
 		message:
 			"A discriminator mapping value does not resolve to a schema. The discriminator is not used.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"DSC-04/unresolved-target": {
+		advice: advised(
+			"Point defaultMapping at a component schema name or a reference to a schema in the document."
+		),
 		anchor: "discriminator-default-mapping",
 		element: "Discriminator defaultMapping",
-		hint: "Point defaultMapping at a component schema name or a reference to a schema in the document.",
 		message:
 			"The discriminator defaultMapping does not resolve to a schema. The discriminator is not used.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"DSC-05/no-composition": {
+		advice: advised(
+			"Put the discriminator beside oneOf or anyOf, or on a base schema that allOf children reference."
+		),
 		anchor: "discriminator-object",
 		element: "Discriminator",
-		hint: "Put the discriminator beside oneOf or anyOf, or on a base schema that allOf children reference.",
 		message:
 			"A discriminator is legal only with oneOf, anyOf or allOf, and this schema uses none. The discriminator is not used.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"DSC-09/property-not-required": {
+		advice: advised("List the property in required, on the schema or on every branch."),
 		anchor: "discriminator-object",
 		element: "Discriminator propertyName",
-		hint: "List the property in required, on the schema or on every branch.",
 		message: "The discriminating property is not required. The discriminator is not used.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"DSC-10/missing-default-mapping": {
+		advice: advised("Require the property or add a defaultMapping."),
 		anchor: "discriminator-default-mapping",
 		element: "Discriminator",
-		hint: "Require the property or add a defaultMapping.",
 		message:
 			"An optional discriminating property needs a defaultMapping. The discriminator is not used.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"HDR-01/invalid-header-name": {
+		advice: advised("Name the header with an RFC 9110 token."),
 		anchor: "header-object",
 		element: "Encoding header name",
-		hint: "Name the header with an RFC 9110 token.",
 		message: "An encoding header name is not an RFC 9110 token.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"HDR-13/parameter-only-field": {
+		advice: advised("Remove allowEmptyValue and allowReserved from the Header Object."),
 		anchor: "header-object",
 		element: "Header Object field",
-		hint: "Remove allowEmptyValue and allowReserved from the Header Object.",
 		message: "A Header Object uses allowEmptyValue or allowReserved, which the text forbids.",
 		scope: "document",
 		severity: "refusal"
 	},
 	"MED-24/invalid-media-type": {
+		advice: advised("Use a media type or range such as application/json, text/* or */*."),
 		anchor: "media-types",
 		element: "Media type key",
-		hint: "Use a media type or range such as application/json, text/* or */*.",
 		message: "A content key is not an RFC 9110 media type or range.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"PRM-20/invalid-header-name": {
+		advice: advised("Name the header with an RFC 9110 token."),
 		anchor: "parameter-locations",
 		element: "Header parameter name",
-		hint: "Name the header with an RFC 9110 token.",
 		message: "A header parameter name is not an RFC 9110 token.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"RSP-09/invalid-header-name": {
+		advice: advised("Name the header with an RFC 9110 token."),
 		anchor: "response-headers",
 		element: "Response header name",
-		hint: "Name the header with an RFC 9110 token.",
 		message: "A response header name is not an RFC 9110 token.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"RSS-04/no-response-code": {
+		advice: advised("Add a status code, a status range or default."),
 		anchor: "responses-object",
 		element: "Responses Object",
-		hint: "Add a status code, a status range or default.",
 		message: "A Responses Object has only x- keys, so it holds no response code.",
 		scope: "document",
 		severity: "refusal"
 	},
 	"RSS-10/invalid-status": {
+		advice: advised("Use a status code from 100 to 599, a range from 1XX to 5XX, or default."),
 		anchor: "responses-code",
 		element: "Response status key",
-		hint: "Use a status code from 100 to 599, a range from 1XX to 5XX, or default.",
 		message: "A responses key is not a status code in 100 to 599, a range 1XX to 5XX, or default.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"S30-09/not-unicode-compilable": {
+		advice: advised("Escape the pattern for Unicode mode, or accept that the server validates it."),
 		anchor: "json-schema-keywords",
 		element: "Schema pattern",
-		hint: "Escape the pattern for Unicode mode, or accept that the server validates it.",
 		message: "The pattern does not compile in Unicode mode; the value is sent unvalidated.",
 		scope: "element",
 		severity: "notice"
 	},
 	"S30-22/array-without-items": {
+		advice: advised("Add items with the schema of the array elements."),
 		anchor: "json-schema-keywords",
 		element: "Schema items",
-		hint: "Add items with the schema of the array elements.",
 		message: "A 3.0 schema of type array has no items.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"S30-30/read-and-write-only": {
+		advice: advised("Set at most one of readOnly and writeOnly to true."),
 		anchor: "schema-read-only",
 		element: "Schema readOnly and writeOnly",
-		hint: "Set at most one of readOnly and writeOnly to true.",
 		message: "A schema sets readOnly and writeOnly to true together.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"SCH-37/not-unicode-compilable": {
+		advice: advised("Escape the pattern for Unicode mode, or accept that the server validates it."),
 		anchor: "json-schema-keywords",
 		element: "Schema pattern",
-		hint: "Escape the pattern for Unicode mode, or accept that the server validates it.",
 		message: "The pattern does not compile in Unicode mode; the value is sent unvalidated.",
 		scope: "element",
 		severity: "notice"
 	},
 	"SEC-09/unresolved-scheme": {
+		advice: advised("Declare the scheme under components.securitySchemes or fix the name."),
 		anchor: "security-requirements-name",
 		element: "Security requirement name",
-		hint: "Declare the scheme under components.securitySchemes or fix the name.",
 		message: "A security requirement names a scheme that is not declared.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"SEC-10/unresolved-scheme": {
+		advice: advised(
+			"Name a component scheme, or a URI that identifies a Security Scheme in the document."
+		),
 		anchor: "security-requirements-name",
 		element: "Security requirement name",
-		hint: "Name a component scheme, or a URI that identifies a Security Scheme in the document.",
 		message:
 			"A security requirement names neither a component scheme nor a Security Scheme URI in the document.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"SEC-12/non-empty-scopes": {
+		advice: advised("Use an empty array for schemes other than oauth2 and openIdConnect."),
 		anchor: "security-requirements-name",
 		element: "Security requirement scopes",
-		hint: "Use an empty array for schemes other than oauth2 and openIdConnect.",
 		message: "A 3.0 security requirement lists values for a scheme that takes none.",
 		scope: "element",
 		severity: "refusal"
 	},
 	"SRV-04/duplicate-name": {
+		advice: advised("Give each server in a list its own name."),
 		anchor: "server-name",
 		element: "Server name",
-		hint: "Give each server in a list its own name.",
 		message: "A server name is used by an earlier server in the same list.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"SRV-12/default-not-in-enum": {
+		advice: advised("Add the default to the enum, or change the default."),
 		anchor: "server-variable-default",
 		element: "Server variable default",
-		hint: "Add the default to the enum, or change the default.",
 		message: "A server variable default is not one of its enum values.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"SRV-18/query-or-fragment": {
+		advice: advised("Remove the query or fragment from the server URL."),
 		anchor: "server-url",
 		element: "Server url",
-		hint: "Remove the query or fragment from the server URL.",
 		message: "A server URL contains a query or a fragment.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"SRV-19/repeated-variable": {
+		advice: advised("Use each server variable once in the URL."),
 		anchor: "server-variable-object",
 		element: "Server url",
-		hint: "Use each server variable once in the URL.",
 		message: "A server variable appears more than once in the server URL.",
 		scope: "operation",
 		severity: "refusal"
@@ -300,7 +311,7 @@ const isTrue = (node: JsonObject, name: string): boolean =>
 const compilesWithU = (source: string): boolean =>
 	Result.isSuccess(Result.try(() => regex.as(source, "u")))
 
-const at = (code: Code, pointer: string): Finding => ({ code, pointer })
+const at = (code: Code, pointer: string): Finding => findingAt(rules, code, pointer)
 
 /**
  * The node at `key`, read from its own document of the set.
@@ -558,27 +569,30 @@ const schemaFindings: Walk = (resolution, search, node, pointer) => {
  * The discriminator findings of the schemas outside the entry that the resolver walked
  * (`discriminators`), each in its own document of the set; the entry's are read by position.
  */
-const memberDiscriminatorFindings = (resolution: Resolution, search: Search): readonly Finding[] =>
+const memberDiscriminatorFindings = (
+	resolution: Resolution,
+	search: Search
+): ReadonlyArray<Readonly<{ document: CanonicalKey["document"]; findings: readonly Finding[] }>> =>
 	Arr.flatMap(resolution.discriminators, (key) =>
 		nodeOfKey(resolution, key).pipe(
 			Option.filter(isObject),
 			Option.flatMap((node) =>
 				Record.get(node, "discriminator").pipe(
 					Option.filter(isObject),
-					Option.map((discriminator) =>
-						Arr.map(
-							discriminatorFindings(
+					Option.map((discriminator) => [
+						{
+							document: key.document,
+							findings: discriminatorFindings(
 								resolution,
 								search,
 								{ document: key.document, node, pointer: key.pointer },
 								discriminator
-							),
-							(finding) => ({ ...finding, document: key.document })
-						)
-					)
+							)
+						}
+					])
 				)
 			),
-			Option.getOrElse((): readonly Finding[] => [])
+			Option.getOrElse(() => [])
 		)
 	)
 
@@ -840,8 +854,7 @@ const elementFindings = (resolution: Resolution, search: Search): readonly Findi
 	return [
 		...under("paths"),
 		...(resolution.line === "3.0" ? [] : under("webhooks")),
-		...componentFindings(resolution, search),
-		...memberDiscriminatorFindings(resolution, search)
+		...componentFindings(resolution, search)
 	]
 }
 
@@ -858,24 +871,27 @@ const serverFindings = (
 	const names = url === undefined ? [] : expressionsOf(url)
 	const repeated = Arr.dedupe(names).length !== names.length
 	const defaultSeverity: CheckRule["severity"] = resolution.line === "3.0" ? "notice" : "refusal"
-	const variables = Arr.flatMap(entriesAt(server, "variables"), ([name, variable]) => {
-		const fallback = isObject(variable) ? stringMember(variable, "default") : undefined
-		const members = listAt(variable, "enum")
+	const variables = Arr.flatMap(
+		entriesAt(server, "variables"),
+		([name, variable]): readonly Finding[] => {
+			const fallback = isObject(variable) ? stringMember(variable, "default") : undefined
+			const members = listAt(variable, "enum")
 
-		return fallback !== undefined &&
-			Arr.isReadonlyArrayNonEmpty(members) &&
-			!Arr.contains(members, fallback)
-			? [
-					{
-						...at(
-							"SRV-12/default-not-in-enum",
-							childPointer(childPointer(pointer, "variables"), name)
-						),
-						severity: defaultSeverity
-					}
-				]
-			: []
-	})
+			return fallback !== undefined &&
+				Arr.isReadonlyArrayNonEmpty(members) &&
+				!Arr.contains(members, fallback)
+				? [
+						{
+							...at(
+								"SRV-12/default-not-in-enum",
+								childPointer(childPointer(pointer, "variables"), name)
+							),
+							severity: defaultSeverity
+						}
+					]
+				: []
+		}
+	)
 
 	return [
 		...(url !== undefined && queryOrFragment.test(url)
@@ -966,7 +982,7 @@ const operationServerFindings = (
 			...Arr.flatMap(servers, ({ pointer, server }) => serverFindings(resolution, server, pointer)),
 			...duplicateNameFindings(resolution, servers)
 		],
-		(finding) => ({ ...finding, operation })
+		(finding) => withinOperation(finding, operation)
 	)
 }
 
@@ -1054,7 +1070,10 @@ const operationScoped = (
 	findings: readonly Finding[],
 	operation: ItemOperation
 ): readonly Finding[] =>
-	Arr.map(findings, (finding) => ({ ...finding, operation, scope: "operation" }))
+	Arr.map(findings, (finding): Finding => ({
+		...withinOperation(finding, operation),
+		scope: "operation"
+	}))
 
 const securityOf = (node: JsonObject): Option.Option<readonly Json[]> =>
 	Option.filter(Record.get(node, "security"), isArray)
@@ -1128,8 +1147,16 @@ export const checkGrammar = Effect.fnUntraced(function* checkGrammar(
 ): Effect.fn.Return<readonly Diagnostic[]> {
 	const search = startSearch()
 	const findings = [...elementFindings(resolution, search), ...operationFindingsOf(resolution)]
-
-	return yield* Effect.forEach(findings, (finding) =>
-		toDiagnostic(resolution, rules[finding.code], finding)
+	const entry = yield* Effect.forEach(findings, (finding) =>
+		toDiagnostic(resolution, resolution.document, rules[finding.code], finding)
 	)
+	const members = yield* Effect.forEach(
+		memberDiscriminatorFindings(resolution, search),
+		({ document, findings: held }) =>
+			Effect.forEach(held, (finding) =>
+				toDiagnostic(resolution, document, rules[finding.code], finding)
+			)
+	)
+
+	return [...entry, ...Arr.flatten(members)]
 })

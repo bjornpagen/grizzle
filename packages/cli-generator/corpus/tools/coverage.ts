@@ -6,7 +6,7 @@ import type { WalkElement, WalkError, WalkOperation } from "#corpus/tools/walk.t
 import { isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { diagnosticScopes } from "#model/diagnostic.ts"
-import type { DiagnosticScope } from "#model/diagnostic.ts"
+import type { ScopeName } from "#model/diagnostic.ts"
 import { escapeToken, isJsonPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import type { Resolution } from "#resolve/index.ts"
@@ -122,7 +122,7 @@ interface ReportEntry {
 	readonly operation: Option.Option<ReportOperation>
 	readonly pointer: JsonPointer
 	readonly related: readonly ReportSite[]
-	readonly scope: DiagnosticScope
+	readonly scope: ScopeName
 }
 
 /** A notice: a report entry and its code. */

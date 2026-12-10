@@ -1,5 +1,5 @@
 import type { DocumentUri } from "#model/brands.ts"
-import type { DiagnosticScope } from "#model/diagnostic.ts"
+import type { ScopeName } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
 import type { RowId } from "#model/entities.ts"
 import type { NonStandardChoice } from "#model/non-standard.ts"
@@ -109,7 +109,7 @@ export type Verdict = Readonly<{
 		Readonly<{ choice: NonStandardChoice; pointer: JsonPointer; row: RowId }>
 	>
 	notices: ReadonlyArray<Entry>
-	refusals: ReadonlyArray<Spelled<Entry & Readonly<{ scope: DiagnosticScope }>>>
+	refusals: ReadonlyArray<Spelled<Entry & Readonly<{ scope: ScopeName }>>>
 	spec: Readonly<{ id: string; openapi: string; sha256: Sha256Hex }>
 	twinEquality: TwinEquality
 	verdict: "accepted" | "partly-refused" | "refused"

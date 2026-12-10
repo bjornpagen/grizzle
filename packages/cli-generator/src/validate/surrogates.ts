@@ -1,6 +1,6 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { makeDiagnostic } from "#model/diagnostic.ts"
+import { documentScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { Refusal, Where } from "#validate/disagreements.ts"
@@ -43,13 +43,15 @@ export const surrogateSite = (tokens: readonly string[], key: string): readonly 
  */
 export const surrogateRefusal = (where: Where, pointer: string): Effect.Effect<Refusal> =>
 	makeDiagnostic({
+		advice: plainAdvice,
 		code: "DOC-14/invalid-encoding",
 		document: where.document,
 		element: "document",
 		message: `A property name at ${pointer} holds a lone UTF-16 surrogate, which is not valid Unicode text.`,
 		openapi: where.openapi,
 		pointer,
-		scope: "document",
+		related: [],
+		scope: documentScope,
 		severity: "refusal",
 		specSection: specSectionUrl(where.line, "format")
 	}).pipe(Effect.map((diagnostic) => ({ context: [], diagnostic, keywordLocation: "" })))

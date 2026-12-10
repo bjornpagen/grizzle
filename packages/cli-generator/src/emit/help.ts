@@ -2,7 +2,7 @@ import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, JsonPointer, Option, Predicate, Record, String as Str } from "effect"
 import { type SafeText, stripUnsafeText } from "#model/brands.ts"
-import { isRefusal } from "#model/diagnostic.ts"
+import { concerns, isRefusal, scopeName, subjectName } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { bodyAlternatives, compositionKeyword, responseKeyText } from "#model/entities.ts"
 import type { Discriminated, Docs, Operation, Parameter, SecurityScheme } from "#model/entities.ts"
@@ -550,9 +550,8 @@ const refusedLine = (input: HelpInput): string | undefined => {
 		input.diagnostics,
 		(diagnostic) =>
 			isRefusal(diagnostic) &&
-			(diagnostic.scope === "element" || diagnostic.scope === "field") &&
-			diagnostic.operation?.method === key.method &&
-			diagnostic.operation.path === key.path
+			(scopeName(diagnostic.scope) === "element" || scopeName(diagnostic.scope) === "field") &&
+			concerns(diagnostic.scope, key)
 	)
 
 	return refused.length === 0
@@ -560,8 +559,7 @@ const refusedLine = (input: HelpInput): string | undefined => {
 		: Arr.join(
 				Arr.map(
 					refused,
-					(diagnostic) =>
-						`${line(diagnostic.wire ?? diagnostic.element)}: ${line(diagnostic.message)}`
+					(diagnostic) => `${line(subjectName(diagnostic))}: ${line(diagnostic.message)}`
 				),
 				"; "
 			)

@@ -14,12 +14,14 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import type { EventContract } from "#model/entities.ts"
 import { childPointer, formatPointer } from "#model/pointer.ts"
 import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSchemas } from "#normalize/schemas.ts"
 import { resolve } from "#resolve/index.ts"
 import { contractOf } from "#test/support/alternative.ts"
+import { routedOperation } from "#test/support/diagnostic.ts"
 
 /** How a branch is written: inline in the union, behind a `$ref` to a component, or through an `allOf` member. */
 type Placement = "inline" | "reference" | "composed"
@@ -505,10 +507,11 @@ export const unstoredKeys = (schema: ItemSchema, expected: Expected) =>
 export const actualOf = (schema: ItemSchema) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolutionOf(schema)
-		const normalized = yield* normalizeResponses(resolution, "/paths/~1a/get/responses", {
-			method: "GET",
-			path: "/a"
-		})
+		const normalized = yield* normalizeResponses(
+			resolution,
+			"/paths/~1a/get/responses",
+			routedOperation("GET", "/a")
+		)
 		const refusal = Arr.findFirst(
 			normalized.diagnostics,
 			(diagnostic) => diagnostic.severity === "refusal"
@@ -518,7 +521,7 @@ export const actualOf = (schema: ItemSchema) =>
 				kind: "refused",
 				code: refusal.value.code,
 				pointer: refusal.value.pointer,
-				scope: refusal.value.scope
+				scope: scopeName(refusal.value.scope)
 			}
 			return refused
 		}

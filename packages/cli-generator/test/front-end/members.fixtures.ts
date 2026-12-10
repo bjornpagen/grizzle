@@ -10,6 +10,7 @@ import { Array as Arr, Effect } from "effect"
 import { frontEnd } from "#generate.ts"
 import type { DocumentSet } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 
 /**
@@ -123,7 +124,7 @@ export const actualOf = (c: MemberCase) =>
 				: {
 						kind: "refused",
 						refusals: Arr.flatMap(front.diagnostics, (diagnostic) =>
-							diagnostic.severity === "refusal" && diagnostic.scope === "document"
+							diagnostic.severity === "refusal" && scopeName(diagnostic.scope) === "document"
 								? [
 										{
 											code:

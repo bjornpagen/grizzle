@@ -12,6 +12,7 @@ import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effe
 import { emitCli } from "#emit/cli.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { planNames } from "#names/index.ts"
 import { normalize } from "#normalize/index.ts"
 import { resolve } from "#resolve/index.ts"
@@ -207,7 +208,7 @@ export const plannedOf = (c: SecretCase) =>
 			),
 			refusals: Arr.map(
 				Arr.filter(plan.diagnostics, (d) => d.severity === "refusal"),
-				(d) => [d.code, d.scope, d.pointer, String(d.specSection)] as const
+				(d) => [d.code, scopeName(d.scope), d.pointer, String(d.specSection)] as const
 			),
 			fileFields: Arr.sort(
 				Arr.map(

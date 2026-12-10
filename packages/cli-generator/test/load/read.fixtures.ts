@@ -41,6 +41,7 @@ import { ChildProcess } from "effect/process"
 import { loadFile, type Loaded, loadStream, type LoadOptions } from "#load/index.ts"
 import { type LoadCode, LoadRefusal, readMemberFile, refuse, wholeInput } from "#load/read.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { scopeName } from "#model/diagnostic.ts"
 import { finished } from "#test/support/process.ts"
 
 const document = fixedDocumentUri("file:///spec.json")
@@ -268,7 +269,7 @@ const readingOf = (
 					onSome: (refusal) => ({
 						kind: "refused",
 						code: refusal.diagnostic.code,
-						scope: refusal.diagnostic.scope,
+						scope: scopeName(refusal.diagnostic.scope),
 						opened
 					})
 				})
@@ -730,10 +731,11 @@ export const refusalFields = (refusal: LoadRefusal) => ({
 	tag: refusal._tag,
 	instance: refusal instanceof LoadRefusal,
 	code: refusal.diagnostic.code,
-	scope: refusal.diagnostic.scope,
+	scope: scopeName(refusal.diagnostic.scope),
 	pointer: String(refusal.diagnostic.pointer),
-	line: Option.fromNullishOr(refusal.diagnostic.line),
-	column: Option.fromNullishOr(refusal.diagnostic.column),
+	line: refusal.site.kind === "placed" ? Option.some(refusal.site.position.line) : Option.none(),
+	column:
+		refusal.site.kind === "placed" ? Option.some(refusal.site.position.column) : Option.none(),
 	offset:
 		refusal.site.kind === "placed" ? Option.some(refusal.site.position.offset) : Option.none(),
 	ownOffset: refusal.site.kind === "placed"

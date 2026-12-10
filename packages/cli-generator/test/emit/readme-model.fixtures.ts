@@ -5,7 +5,7 @@ import { stringLiteral } from "#emit/escape.ts"
 import type { ReadmeInput } from "#emit/readme.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
-import { isRefusal } from "#model/diagnostic.ts"
+import { concerns, isRefusal, scopeName } from "#model/diagnostic.ts"
 import { planNames } from "#names/index.ts"
 import type { PlannedCommand } from "#names/plan.ts"
 import { envPrefixOf } from "#names/plan.ts"
@@ -142,9 +142,7 @@ export const readmeFindings = (
 	const operations = Arr.sort(
 		Arr.dedupeWith(
 			Arr.flatMap(refusals, (diagnostic): ReadonlyArray<OperationKey> =>
-				diagnostic.scope === "operation" && diagnostic.operation !== undefined
-					? [{ method: diagnostic.operation.method, path: diagnostic.operation.path }]
-					: []
+				diagnostic.scope._tag === "operation" ? [diagnostic.scope.operation] : []
 			),
 			(left: OperationKey, right: OperationKey) => byKey(left, right) === 0
 		),
@@ -154,12 +152,8 @@ export const readmeFindings = (
 		Arr.filter(
 			refusals,
 			(diagnostic) =>
-				diagnostic.scope === scope &&
-				!Arr.some(
-					operations,
-					(key) =>
-						key.method === diagnostic.operation?.method && key.path === diagnostic.operation.path
-				)
+				scopeName(diagnostic.scope) === scope &&
+				!Arr.some(operations, (key) => concerns(diagnostic.scope, key))
 		).length
 	const elements = remaining("element")
 	const fields = remaining("field")

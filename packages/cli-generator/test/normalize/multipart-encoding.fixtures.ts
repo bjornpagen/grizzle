@@ -16,10 +16,12 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { Digest } from "effect/crypto"
+import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { itemRuleOf } from "#test/support/alternative.ts"
+import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, entryUri, lineGen, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 import { diagnoseDocument } from "#validate/index.ts"
 
@@ -933,13 +935,13 @@ export const actualOf = (sketch: MultipartSketch) =>
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
 				each.code,
 				each.severity,
-				each.scope,
+				scopeName(each.scope),
 				String(each.pointer),
 				Arr.join(
-					Arr.map(each.related ?? [], (site) => String(site.pointer)),
+					Arr.map(each.related, (site) => String(site.pointer)),
 					" "
 				),
-				each.wire ?? ""
+				wireText(each.scope)
 			])
 		}
 		return model
@@ -1808,6 +1810,7 @@ export const keywordActual = (sketch: KeywordSketch, digest: typeof Digest.Diges
 		)
 		return Arr.map(
 			diagnosis.refusals,
-			({ diagnostic }) => [diagnostic.code, String(diagnostic.pointer), diagnostic.scope] as const
+			({ diagnostic }) =>
+				[diagnostic.code, String(diagnostic.pointer), scopeName(diagnostic.scope)] as const
 		)
 	})

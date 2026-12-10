@@ -13,8 +13,8 @@ import {
 	String as Str
 } from "effect"
 import type { DocumentUri } from "#model/brands.ts"
+import { documentScope, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
 import { docsAt, nearer, undocumented } from "#model/entities.ts"
 import type { Docs } from "#model/entities.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
@@ -333,20 +333,21 @@ type At = Readonly<{ member: Holder; pointer: string }>
 interface Finding {
 	readonly at: At
 	readonly code: Code
-	readonly related?: CanonicalKey
+	/** The other places the finding concerns, none when it is empty. */
+	readonly related: ReadonlyArray<CanonicalKey>
 }
 
 interface Failure {
 	readonly finding: Finding & { readonly code: DocumentCode }
 }
 
-const failure = (code: DocumentCode, at: At): Failure => ({ finding: { at, code } })
+const failure = (code: DocumentCode, at: At): Failure => ({ finding: { at, code, related: [] } })
 
 /**
  * A failure at `at` that also names the other place it concerns.
  */
 const relatedFailure = (code: DocumentCode, at: At, related: CanonicalKey): Failure => ({
-	finding: { at, code, related }
+	finding: { at, code, related: [related] }
 })
 
 type Kind = ReferenceKind | "components" | "encoding" | "operation" | "paths" | "responses" | "root"
@@ -909,7 +910,7 @@ class Resolver {
 			}
 
 			if (member.line !== "3.0" && stringMember(node, "$dynamicRef") !== undefined) {
-				this.findings.push({ at: place, code: "SCH-05/dynamic-ref" })
+				this.findings.push({ at: place, code: "SCH-05/dynamic-ref", related: [] })
 			}
 
 			base = own
@@ -1073,7 +1074,7 @@ class Resolver {
 				code = kind === "schema" ? "REF-07/sibling-ignored" : "REF-05/sibling-ignored"
 			}
 
-			this.findings.push({ at: place, code })
+			this.findings.push({ at: place, code, related: [] })
 		}
 
 		return false
@@ -1104,7 +1105,8 @@ class Resolver {
 						member: this.entry,
 						pointer: childPointer(childPointer(place.pointer, "securitySchemes"), name)
 					},
-					code: "SEC-10/uri-like-name"
+					code: "SEC-10/uri-like-name",
+					related: []
 				})
 			}
 		}
@@ -1322,7 +1324,11 @@ class Resolver {
 		const siteKey = keyAt(site)
 		const target = keyAt(found)
 		if (outcome.kind === "crossed") {
-			this.findings.push({ at: site, code: "REF-14/pointer-crosses-id", related: outcome.crosses })
+			this.findings.push({
+				at: site,
+				code: "REF-14/pointer-crosses-id",
+				related: [outcome.crosses]
+			})
 		}
 
 		if (site.position === "allOfMember") {
@@ -1638,14 +1644,15 @@ const toDiagnostic = (finding: Finding): Effect.Effect<Diagnostic> => {
 	const { member, pointer } = finding.at
 
 	return makeDiagnostic({
+		advice: plainAdvice,
 		code: finding.code,
 		document: member.document,
 		element: rule.element,
 		message: rule.message,
 		openapi: Option.getOrElse(declaredOpenapi(member.value), () => "unknown"),
 		pointer,
-		related: finding.related === undefined ? undefined : [finding.related],
-		scope: rule.scope,
+		related: finding.related,
+		scope: rule.scope === "document" ? documentScope : elementScope,
 		severity: rule.severity,
 		specSection: specSectionUrl(member.line, anchorOn(finding.code, member.line))
 	})
