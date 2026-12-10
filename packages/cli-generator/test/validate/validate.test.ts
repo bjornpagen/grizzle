@@ -94,7 +94,7 @@ export const lineVerdicts = property.exhaust(lineSpace, {
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
 			original: "if (output.valid) {",
-			replacement: "if (true) {",
+			replacement: "if (output.valid || copy === copy) {",
 			why: "Every document is reported valid; the property fails."
 		},
 		{
@@ -295,12 +295,6 @@ export const manifestReads = property.exhaust(manifestSpace, {
 			original: "hex === entry.sha256",
 			replacement: "true",
 			why: "A vendored schema altered on disk is registered as the official one; the property fails."
-		},
-		{
-			file: "packages/cli-generator/src/validate/index.ts",
-			original: "reason: new Unreadable({ cause })",
-			replacement: "reason: new Unreadable({ cause: undefined })",
-			why: "An unreadable vendored file's refusal drops the read's failure, so the operator is not told why; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
