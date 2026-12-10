@@ -12,7 +12,7 @@ import {
 	runProgram,
 	took
 } from "@bjornpagen/testing/commands"
-import { boolean, constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
@@ -26,7 +26,7 @@ import {
 	Struct
 } from "effect"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
-import { readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type {
 	AppliedEdit,
 	MigrateError,
@@ -34,7 +34,6 @@ import type {
 	UnresolvedMarker
 } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { AbandonedSchema } from "#compiler/deploy/diff/plan.ts"
@@ -49,7 +48,7 @@ import { codeOf } from "#compiler/ir/codes.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { catalogExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { type InstalledCatalog, readCatalog } from "#test/support/catalog/read.ts"
+import { readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -65,7 +64,8 @@ import {
 import type { SqlError } from "#test/support/pg.ts"
 import {
 	expectGuard as ledgerGuard,
-	observedLedger
+	observedState,
+	ranNothing
 } from "#test/support/pg/migrate/ledger-reads.ts"
 import {
 	failingStatement,
@@ -151,8 +151,6 @@ export const commandKinds = [
 
 export type Feature = (typeof commandKinds)[number]
 
-const statements = (schema: string) => succeeded(statementsFor(schema))
-
 /** The snapshot guard the model claims, after every command (ledger-reads.ts expectGuard): none before the first folder
  * records a file, every Db refused while a folder is unfinished, else a Db admitted at the latest target alone. */
 const expectGuard = (r: System, model: Model) =>
@@ -198,42 +196,8 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 		yield* expectGuard(r, model)
 	})
 
-/** The ledger and the catalog of the schema, read back, the ledger's rows read strictly as the runner reads them. */
-const observe = (r: System) =>
-	Effect.gen(function* () {
-		const substrate = yield* Substrate
-		const ledger = yield* observedLedger(r.m, r.schema)
-		const catalog = yield* readCatalog(substrate.admin, [r.schema])
-		return { ledger, catalog: declared(catalog) }
-	})
-
-/**
- * The catalog as a file of a migration leaves it, each column's statistics its declared target alone: what an ANALYZE
- * samples (pg_stats' distinct values and its sampled statistics) is autovacuum's to write at any moment, of a table
- * changed past its threshold, the ledger's head first, which every file's transaction updates, so no comparison of two
- * reads around a refused file reads it.
- */
-const declared = (read: InstalledCatalog): InstalledCatalog =>
-	read.kind === "absent"
-		? read
-		: {
-				kind: "present",
-				catalog: {
-					...read.catalog,
-					tables: Arr.map(read.catalog.tables, (t) => ({
-						...t,
-						columns: Arr.map(t.columns, (c) => ({
-							...c,
-							statistics: Option.map(c.statistics, (st) =>
-								Arr.join(Arr.take(Str.split(" ")(st), 2), " ")
-							)
-						}))
-					}))
-				}
-			}
-
-/** Runs an apply the model says is refused before any statement runs: refused at `stage`, the ledger and the catalog
- * unchanged, and the ledger still the model's. */
+/** Runs an apply the model says is refused before any statement runs: refused at `stage`, nothing ran
+ * (ledger-reads.ts ranNothing), and the ledger still the model's. */
 const refusedBeforeRunning = (
 	r: System,
 	model: Model,
@@ -241,14 +205,10 @@ const refusedBeforeRunning = (
 	attempt: Effect.Effect<SchemaApplyReport, MigrateError>
 ) =>
 	Effect.gen(function* () {
-		const before = yield* observe(r)
-		const e = yield* refusal(attempt)
-		assert.equal(e.stage, stage, e.message)
-		const after = yield* observe(r)
-		assert.deepEqual(after.ledger, before.ledger, "nothing ran: the ledger")
-		assert.deepEqual(after.catalog, before.catalog, "nothing ran: the catalog")
-		yield* expectLedger(r, model, after.ledger)
-		return e
+		const { refused, ledger } = yield* ranNothing(r.m, r.schema, attempt)
+		assert.equal(refused.stage, stage, refused.message)
+		yield* expectLedger(r, model, ledger)
+		return refused
 	})
 
 /** The folders as reviewed, none changed. */
@@ -604,7 +564,7 @@ const realOf = (
 				)
 				const report = yield* apply(r.m, directory(r, k, asReviewed), noFurther)
 				assert.deepEqual(report.applied, expected, "the folders the apply runs")
-				const observed = yield* observe(r)
+				const observed = yield* observedState(r.m, r.schema)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
 			took
@@ -677,7 +637,7 @@ const realOf = (
 				if (markers.length === 0 && losses.length === 0) {
 					c.note("apply unreviewed without markers")
 					yield* apply(r.m, unreviewed, noFurther)
-					const observed = yield* observe(r)
+					const observed = yield* observedState(r.m, r.schema)
 					yield* expectLedger(r, after, observed.ledger)
 					return
 				}
@@ -730,7 +690,7 @@ const realOf = (
 					e.server.by === "server" && e.server.error.sqlstate === "22012",
 					"the failing statement's SQLSTATE"
 				)
-				const observed = yield* observe(r)
+				const observed = yield* observedState(r.m, r.schema)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
 			took
@@ -748,7 +708,7 @@ const realOf = (
 				const substrate = yield* Substrate
 				const { stopping } = stoppedDirectory(r, model, point, waitingStatement)
 				yield* interruptedApply(r.holder, substrate.owner, r.schema, stopping, Effect.void)
-				const observed = yield* observe(r)
+				const observed = yield* observedState(r.m, r.schema)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
 			took
@@ -948,7 +908,7 @@ const realOf = (
 						}
 					]
 				}
-				const before = yield* observe(r)
+				const before = yield* observedState(r.m, r.schema)
 				const e = yield* refusal(
 					apply(
 						r.m,
@@ -979,7 +939,7 @@ const realOf = (
 						Arr.every(held, (kind) => kind === "native" || kind === "trigger"),
 					`every law on Task the COMMIT's refusal names is held at COMMIT, by a deferred foreign key or the judge, not ${Formatter.format(held)}`
 				)
-				const afterward = yield* observe(r)
+				const afterward = yield* observedState(r.m, r.schema)
 				assert.deepEqual(afterward.ledger, before.ledger, "the refused file is unrecorded")
 				assert.deepEqual(afterward.catalog, before.catalog, "the refused file left nothing")
 			}),
@@ -1009,7 +969,7 @@ const realOf = (
 				assert.equal(e.stage, "record", e.message)
 				const catalog = yield* readCatalog(substrate.admin, [r.schema])
 				assert.equal(catalog.kind, "absent", "the schema the first file created rolled back")
-				const observed = yield* observe(r)
+				const observed = yield* observedState(r.m, r.schema)
 				yield* expectLedger(r, model, observed.ledger)
 			}),
 			took
@@ -1271,156 +1231,3 @@ export const ledgerSpace = (shape: ChainShape) => {
 		}
 	)
 }
-
-/** How a case's custom folder ends: every file of it runs, or its last file's statement fails. */
-type Ending = "every file runs" | "the last file fails"
-
-/** A case of the head's rule: the ordinals of a custom folder's files, strictly increasing, and how the folder ends. */
-interface OrdinalsCase {
-	readonly ordinals: Arr.NonEmptyReadonlyArray<number>
-	readonly ending: Ending
-}
-
-/** The situations of the head's rule a case reaches. */
-export type OrdinalsFeature =
-	| "a folder whose ordinals run from 1 without a gap, recorded whole"
-	| "a folder whose ordinals skip some, recorded whole"
-	| "a folder whose ordinals skip some, stopped at its last file"
-
-/** Ordinals strictly increasing, `count` of them: the first drawn by `first`, each after it `step` past the one before. */
-const ordinalsOf =
-	(
-		first: Gen<number>,
-		step: Gen<number>,
-		count: Gen<number>
-	): Gen<Arr.NonEmptyReadonlyArray<number>> =>
-	(s) => {
-		const out: [number, ...Array<number>] = [s.draw(first)]
-		const n = s.draw(count)
-		while (out.length < n) {
-			out.push(Arr.lastNonEmpty(out) + s.draw(step))
-		}
-		return out
-	}
-
-/** Ordinals that skip some, `count` of them: the first past 1, or each after the first past the one before and one. */
-const skipping =
-	(count: Gen<number>): Gen<Arr.NonEmptyReadonlyArray<number>> =>
-	(s) =>
-		s.draw(boolean)
-			? s.draw(ordinalsOf(int(2, 4), int(1, 3), count))
-			: s.draw(ordinalsOf(constant(1), int(2, 4), count))
-
-export const ordinalsCase: Gen<OrdinalsCase> = (s) => ({
-	ordinals: s.draw(ordinalsOf(int(1, 3), int(1, 3), int(1, 4))),
-	ending: s.draw(boolean) ? "the last file fails" : "every file runs"
-})
-
-/** The cases each situation is aimed at while it is pending (aimed). */
-export const ordinalsAims = {
-	"a folder whose ordinals run from 1 without a gap, recorded whole": (s) => ({
-		ordinals: s.draw(ordinalsOf(constant(1), constant(1), int(1, 3))),
-		ending: "every file runs"
-	}),
-	"a folder whose ordinals skip some, recorded whole": (s) => ({
-		ordinals: s.draw(skipping(int(1, 3))),
-		ending: "every file runs"
-	}),
-	"a folder whose ordinals skip some, stopped at its last file": (s) => ({
-		ordinals: s.draw(skipping(int(2, 3))),
-		ending: "the last file fails"
-	})
-} as const satisfies { readonly [F in OrdinalsFeature]: Gen<OrdinalsCase> }
-
-/** A file's name of `ordinal`, as a reviewer adds one: `NN-step.sql`. */
-const stepName = (ordinal: number): string => `${Str.padStart(2, "0")(String(ordinal))}-step.sql`
-
-/**
- * One case of the head's rule: a schema's first drafted folder (Books v1), then a custom folder over its snapshot whose
- * files take the case's ordinals, each `SELECT 1`, the last the failing statement where the case stops, the two applied
- * together; the ledger and the snapshot guard at the target read back. The folder is complete exactly when every file
- * of it is recorded: whole, the ledger records both folders complete and the guard admits a Db at the target; stopped
- * past its first file, the ledger holds it partial, its files before the last recorded, and the guard refuses every
- * Db; stopped at its one file, nothing of it is recorded and the guard admits a Db at the drafted folder's target.
- */
-export const walkOrdinals = (c: OrdinalsCase, note: (feature: OrdinalsFeature) => void) =>
-	Effect.gen(function* () {
-		const substrate = yield* Substrate
-		const allocated = yield* substrate.schema({ create: false, label: "ordinals" })
-		const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-		const drafted = defined(
-			draftChain(
-				[
-					{
-						desc: books1,
-						options: { schema: atName(allocated), logins: [], extensions: [], codes: firstCodes },
-						declared: noDeclarations
-					}
-				],
-				fromEmpty
-			)[0]
-		)
-		const { snapshot } = drafted
-		const last = Arr.lastNonEmpty(c.ordinals)
-		const stops = c.ending === "the last file fails"
-		const custom = succeeded(
-			customMigration({ snapshot, name: parsedMigrationName("ordinals"), timestamp: draftedAt(2) })
-		)
-		const folders = [
-			reviewedSource(drafted, kept),
-			{
-				name: custom.name,
-				metaText: custom.metaText,
-				files: Arr.map(c.ordinals, (n) => ({
-					name: stepName(n),
-					text: chunked(stops && n === last ? `${failingStatement};\n` : "SELECT 1;\n")
-				}))
-			}
-		]
-		const m = yield* openMigrator(substrate, substrate.owner)
-		if (stops) {
-			const e = yield* refusal(apply(m, { snapshot, folders }, noFurther))
-			assert.ok(e.stage === "statement", e.message)
-			const place = e.place
-			assert.ok(
-				(place.kind === "file" || place.kind === "statement") && place.file === stepName(last),
-				"the failing file, the custom folder's last"
-			)
-		} else {
-			yield* apply(m, { snapshot, folders }, noFurther)
-		}
-		const ledger = yield* readLedger(m, schema, statements(schema))
-		const recorded = stops ? c.ordinals.slice(0, -1) : c.ordinals
-		const unfinished = stops && recorded.length > 0
-		assert.equal(ledger.latest, snapshot.fingerprint, "the ledger's latest target")
-		assert.deepEqual(
-			ledger.kind === "partial"
-				? {
-						folder: ledger.partial.folder,
-						done: Arr.map(ledger.partial.completed, (f) => f.ordinal)
-					}
-				: undefined,
-			unfinished ? { folder: custom.name, done: [...recorded] } : undefined,
-			"the ledger's partial folder: the custom folder stopped past its first file, its files before the last recorded"
-		)
-		assert.deepEqual(
-			Arr.map(ledger.complete, (f) => f.folder),
-			stops ? [drafted.folder.name] : [drafted.folder.name, custom.name],
-			"the folders the ledger records complete"
-		)
-		yield* ledgerGuard(
-			schema,
-			{ kind: unfinished ? "migrating" : "at", latest: snapshot.fingerprint },
-			emptyFingerprint(schema)
-		)
-		const gapless = Arr.every(c.ordinals, (n, i) => n === i + 1)
-		if (gapless && !stops) {
-			note("a folder whose ordinals run from 1 without a gap, recorded whole")
-		}
-		if (!gapless && !stops) {
-			note("a folder whose ordinals skip some, recorded whole")
-		}
-		if (!gapless && unfinished) {
-			note("a folder whose ordinals skip some, stopped at its last file")
-		}
-	})

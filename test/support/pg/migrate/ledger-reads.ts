@@ -5,8 +5,9 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
+import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
@@ -19,7 +20,8 @@ import {
 	snapshotGuardName
 } from "#compiler/physical/ddl/ledger.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { apply } from "#test/support/pg/migrate/support.ts"
+import { type InstalledCatalog, readCatalog } from "#test/support/catalog/read.ts"
+import { type apply, refusal } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 type MigrationSession = Parameters<typeof apply>[0]
@@ -205,8 +207,8 @@ const strictCells = (row: ReadonlyArray<unknown>, columns: ReadonlyArray<string>
 
 /**
  * The ledger's rows read strictly, straight from its tables, its folders' by folder and its files' by folder and
- * ordinal, none while it does not exist: every cell a nonempty text, each digest its hex, and files and ordinal
- * PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
+ * ordinal, in the stored columns' order (ordinal 10 after 2, never its text's), none while it does not exist: every cell
+ * a nonempty text, each digest its hex, and files and ordinal PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
  * (adapter/migrate/ledger.ts), so what it writes is checked here, by reads of this file's own.
  */
 const strictLedgerRows = (schema: string) =>
@@ -222,12 +224,12 @@ const strictLedgerRows = (schema: string) =>
 		const table = (name: string): string => `${quoteIdent(schema)}.${quoteIdent(name)}`
 		const folderColumns = ["folder", "source", "target", "files", "meta", "started"]
 		const folderRows = yield* substrate.admin.queryValues(
-			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} ORDER BY "folder"`,
+			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} AS r ORDER BY r."folder"`,
 			[]
 		)
 		const fileColumns = ["folder", "ordinal", "file", "digest"]
 		const fileRows = yield* substrate.admin.queryValues(
-			`SELECT "folder"::text, "ordinal"::text, "file"::text, pg_catalog.encode("digest", 'hex') FROM ${table(ledgerFilesTableName)} ORDER BY "folder", "ordinal"`,
+			`SELECT "folder"::text, "ordinal"::text, "file"::text, pg_catalog.encode("digest", 'hex') FROM ${table(ledgerFilesTableName)} AS r ORDER BY r."folder", r."ordinal"`,
 			[]
 		)
 		return {
@@ -265,4 +267,54 @@ export const observedLedger = (m: MigrationSession, schema: string) =>
 			"the ledger's rows read strictly as the runner reads them"
 		)
 		return ledger
+	})
+
+/**
+ * The catalog as a file of a migration leaves it, each column's statistics its declared target alone: what an ANALYZE
+ * samples (pg_stats' distinct values and its sampled statistics) is autovacuum's to write at any moment, of a table
+ * changed past its threshold, the ledger's head first, which every file's transaction updates, so no comparison of two
+ * reads around a refused file reads it.
+ */
+const declared = (read: InstalledCatalog): InstalledCatalog =>
+	read.kind === "absent"
+		? read
+		: {
+				kind: "present",
+				catalog: {
+					...read.catalog,
+					tables: Arr.map(read.catalog.tables, (t) => ({
+						...t,
+						columns: Arr.map(t.columns, (c) => ({
+							...c,
+							statistics: Option.map(c.statistics, (st) =>
+								Arr.join(Arr.take(Str.split(" ")(st), 2), " ")
+							)
+						}))
+					}))
+				}
+			}
+
+/** The ledger (observedLedger) and the declared catalog of `schema`, read back. */
+export const observedState = (m: MigrationSession, schema: string) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const ledger = yield* observedLedger(m, schema)
+		const catalog = yield* readCatalog(substrate.admin, [schema])
+		return { ledger, catalog: declared(catalog) }
+	})
+
+/** An apply refused before any statement of it ran: its refusal, the ledger and the catalog of `schema` read back
+ * unchanged around it, and the ledger after it. */
+export const ranNothing = <A>(
+	m: MigrationSession,
+	schema: string,
+	attempt: Effect.Effect<A, MigrateError>
+) =>
+	Effect.gen(function* () {
+		const before = yield* observedState(m, schema)
+		const refused = yield* refusal(attempt)
+		const after = yield* observedState(m, schema)
+		assert.deepEqual(after.ledger, before.ledger, "nothing ran: the ledger")
+		assert.deepEqual(after.catalog, before.catalog, "nothing ran: the catalog")
+		return { refused, ledger: after.ledger }
 	})

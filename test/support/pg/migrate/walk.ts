@@ -44,7 +44,7 @@ import { fieldText } from "#test/support/server-fields.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A path drafted into `schema` beside its carry walk: the steps by `directory`, step 0 the first version's install. */
-interface DraftedWalk {
+export interface DraftedWalk {
 	readonly path: RenamedPath
 	readonly walk: Walk
 	readonly schema: string
