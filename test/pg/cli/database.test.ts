@@ -4,8 +4,10 @@
  * database, and a drop takes its installations' roles exactly when no other database still depends on them.
  *
  * A case generates a shop installation and makes its database (ensureDatabase: made, then stood), migrates it, copies it
- * (copyDatabase; the copy's drift matches), drops the template or the copy first, which drops no role, then the other,
- * which drops exactly the installation's roles; then a database under libc's C locale is refused (DatabaseUnfit).
+ * (copyDatabase; the copy's drift matches), each preloading pg_plan_advice by a setting of its own, drops the template or
+ * the copy first, which drops no role, then the other, which drops exactly the installation's roles; then a database
+ * under libc's C locale is refused (DatabaseUnfit); then an identity with no pg_signal_backend makes a database and
+ * drops it while an autovacuum worker stands in it.
  *
  * Oracle: PostgreSQL's catalog, pg_database and pg_roles as the cluster's superuser reads them, and the drift check.
  *
@@ -58,6 +60,25 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 				original: "\tif (!fits(stood.value)) {\n",
 				replacement: "\tif (false) {\n",
 				why: "ensureDatabase takes a database under libc's C locale, whose text orders and compares as no installation assumes."
+			},
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: '\t\tcase "dropDatabase":\n\t\t\treturn out.line(',
+				replacement:
+					'\t\tcase "dropDatabase":\n\t\t\treturn out.line("DROP DATABASE " + quoteIdent(statement.name) + " WITH (FORCE)")\n\t\t\tout.line(',
+				why: "A drop WITH (FORCE) by an identity with no pg_signal_backend is refused whole while an autovacuum worker stands in the database (42501)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/database.ts",
+				original: "\t\t)\n\t\tyield* advicePreloaded(session, database)\n",
+				replacement: "\t\t)\n",
+				why: "A made database's sessions load no pg_plan_advice where the server preloads none, which migrate refuses (AdviceUnloaded)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/database.ts",
+				original: "\t\t})\n\t)\n\tyield* advicePreloaded(session, database)\n",
+				replacement: "\t\t})\n\t)\n",
+				why: "A copy's sessions load no pg_plan_advice where the server preloads none: CREATE DATABASE copies no per-database setting."
 			}
 		]
 	})

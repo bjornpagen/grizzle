@@ -235,8 +235,9 @@ export const uninstall = Effect.fn("uninstall")(function* (
 /**
  * The deployment's database, its connection's `database`, made where it does not stand, from template0 under the
  * builtin provider's C.UTF-8 in UTF-8, which every installation assumes, and taken as it is where it stands under that
- * locale (DatabaseUnfit where under another), on a session of `maintenance`, another database of the cluster
- * (adapter/migrate/database.ts). The migration identity needs CREATEDB. It reads no migrations directory.
+ * locale (DatabaseUnfit where under another), its sessions preloading pg_plan_advice, on a session of `maintenance`,
+ * another database of the cluster (adapter/migrate/database.ts). The migration identity needs CREATEDB and SET on
+ * session_preload_libraries. It reads no migrations directory.
  */
 export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 	deployment: Deployment,
@@ -249,7 +250,8 @@ export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 /**
  * The deployment's database made as a byte copy of `template`, another database of the cluster, whatever it holds (an
  * installed template a test copies per file), on a session of `maintenance`: refused where one of that name stands, or
- * while another session is connected to the template (adapter/migrate/database.ts). The copy's installations share the
+ * while another session is connected to the template (adapter/migrate/database.ts); its sessions preload pg_plan_advice,
+ * which no copy carries. The copy's installations share the
  * template's roles, which stand until the last database that depends on them is dropped (dropDatabase).
  */
 export const copyDatabase = Effect.fn("copyDatabase")(function* (
@@ -261,8 +263,9 @@ export const copyDatabase = Effect.fn("copyDatabase")(function* (
 })
 
 /**
- * The deployment's database dropped WITH (FORCE), every session connected to it ended, after the replication slots made
- * in it; then every role of the installations its migrations directory commits, abandoned ones among them, that no
+ * The deployment's database closed to new sessions, every client's and WAL sender's session in it ended, the
+ * replication slots made in it dropped, and the database dropped without FORCE, PostgreSQL ending its autovacuum
+ * workers itself; then every role of the installations its migrations directory commits, abandoned ones among them, that no
  * database or shared object depends on any longer, in one transaction, on a session of `maintenance`
  * (adapter/migrate/database.ts): a copy's drop leaves the roles its template still holds, the last drop takes them, and
  * a rerun drops what a refused one left.

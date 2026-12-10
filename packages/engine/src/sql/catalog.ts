@@ -71,6 +71,7 @@ export const catalogRelations = [
 	"pg_sequence",
 	"pg_settings",
 	"pg_shdepend",
+	"pg_stat_activity",
 	"pg_statistic_ext",
 	"pg_stats",
 	"pg_stats_ext",
@@ -112,8 +113,8 @@ export const catalogFunctions = [
 	"pg_get_expr",
 	"pg_get_function_identity_arguments",
 	"pg_get_functiondef",
-	"pg_get_loaded_modules",
 	"pg_get_indexdef",
+	"pg_get_loaded_modules",
 	"pg_get_ruledef",
 	"pg_get_statisticsobjdef_expressions",
 	"pg_get_triggerdef",
@@ -125,6 +126,7 @@ export const catalogFunctions = [
 	"pg_notify",
 	"pg_relation_filenode",
 	"pg_replication_slot_advance",
+	"pg_terminate_backend",
 	"pg_try_advisory_lock",
 	"pg_wal_lsn_diff",
 	"quote_ident",
@@ -138,8 +140,8 @@ export const catalogFunctions = [
 	"string_to_array",
 	"strpos",
 	"to_regnamespace",
-	"to_regrole",
 	"to_regprocedure",
+	"to_regrole",
 	"to_regtype",
 	"unnest"
 ] as const
@@ -410,12 +412,31 @@ export type DatabaseSource =
 
 /**
  * A statement of a database's lifecycle (adapter/migrate/database.ts), each sent alone on a session of another
- * database of the cluster, its own implicit transaction, as PostgreSQL runs neither in a transaction block: CREATE
- * DATABASE `name` from `from` (DatabaseSource); DROP DATABASE `name` WITH (FORCE), which ends every session connected
- * to it first. Each name is printed as a quoted identifier, never spliced.
+ * database of the cluster, its own implicit transaction, as PostgreSQL runs none of them in a transaction block, each
+ * name printed as a quoted identifier, never spliced:
+ *
+ * - CREATE DATABASE `name` from `from` (DatabaseSource);
+ * - ALTER DATABASE `name` SET session_preload_libraries = 'pg_plan_advice': every new session of the database loads the
+ *   planner module grizzle's advice needs (physical/ddl/ledger.ts planAdviceModule), which migrate's survey and every Db
+ *   transaction refuse a session without, and which CREATE DATABASE copies from no template, a per-database setting
+ *   being pg_db_role_setting's, not the template's. The setting replaces the server's for the database's sessions; no
+ *   role but a superuser or pg_read_all_settings' member may read the server's (GUC_SUPERUSER_ONLY), so it names
+ *   pg_plan_advice alone, and a library every session needs besides is the server's shared_preload_libraries';
+ * - ALTER DATABASE `name` WITH ALLOW_CONNECTIONS false: no new session connects, a superuser's neither, so the sessions
+ *   a drop ends first are all it ever meets;
+ * - DROP DATABASE `name`, without FORCE: PostgreSQL ends the autovacuum workers in it itself (dbcommands.c dropdb's
+ *   CountOtherDBBackends, which signals each with no privilege check), where FORCE's TerminateOtherDBBackends refuses a
+ *   worker of no role to an identity without pg_signal_backend's privileges (procarray.c, 42501).
  */
 export type DatabaseStatement =
 	| { readonly kind: "createDatabase"; readonly name: string; readonly from: DatabaseSource }
+	| {
+			readonly kind: "preloadAdvice"
+			readonly name: string
+			/** physical/ddl/ledger.ts planAdviceModule, the one library a database grizzle makes preloads. */
+			readonly library: "pg_plan_advice"
+	  }
+	| { readonly kind: "closeDatabase"; readonly name: string }
 	| { readonly kind: "dropDatabase"; readonly name: string }
 
 /**

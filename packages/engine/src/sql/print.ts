@@ -3461,8 +3461,14 @@ const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void =>
 			return out.line(
 				`CREATE DATABASE ${quoteIdent(statement.name)} ${databaseSourceText(statement.from)}`
 			)
+		case "preloadAdvice":
+			return out.line(
+				`ALTER DATABASE ${quoteIdent(statement.name)} SET "session_preload_libraries" = ${quoteString(statement.library)}`
+			)
+		case "closeDatabase":
+			return out.line(`ALTER DATABASE ${quoteIdent(statement.name)} WITH ALLOW_CONNECTIONS false`)
 		case "dropDatabase":
-			return out.line(`DROP DATABASE ${quoteIdent(statement.name)} WITH (FORCE)`)
+			return out.line(`DROP DATABASE ${quoteIdent(statement.name)}`)
 		case "createSignInCarrier":
 			return out.line(
 				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ON COMMIT DROP`

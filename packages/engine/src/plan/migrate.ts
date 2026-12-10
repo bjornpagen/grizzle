@@ -137,7 +137,8 @@ export {
 	adviceSettingName,
 	looksLikeLiteralPack,
 	printCommentTarget,
-	printObjectName
+	printObjectName,
+	terminationWaitMaxMillis
 } from "#compiler/sql/print.ts"
 export { identityHooks, transformCreateIndex, transformStatement } from "#compiler/sql/transform.ts"
 

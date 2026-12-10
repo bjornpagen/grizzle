@@ -179,14 +179,19 @@ export const deploy = gDeploy.migrate(deployment, "blog")
 ```
 
 The deployment's database itself, its connection's `database`, is the migration identity's to make and drop, from
-another database of the cluster it connects to (`maintenance`, `postgres` on most), with CREATEDB:
+another database of the cluster it connects to (`maintenance`, `postgres` on most), with CREATEDB and SET on
+`session_preload_libraries` (`GRANT SET ON PARAMETER session_preload_libraries TO <migration role>`, a superuser's):
 `gDeploy.ensureDatabase(deployment, maintenance)` makes it from `template0` under the builtin provider's `C.UTF-8` in
-UTF-8, the one locale every installation assumes, where none of that name stands (`made`), takes one standing under
+UTF-8, the one locale every installation assumes, its sessions preloading `pg_plan_advice` by the database's own
+`session_preload_libraries` ([Plan advice](#plan-advice)), where none of that name stands (`made`), takes one standing under
 that locale as it is (`stood`), and refuses one under another (`DatabaseUnfit`, stage `database`);
 `gDeploy.copyDatabase(deployment, { maintenance, template })` makes it as a byte copy of `template`, which PostgreSQL
-refuses while another session is connected to the template, so a test suite installs once and copies per file; and
-`gDeploy.dropDatabase(deployment, maintenance)` drops it `WITH (FORCE)`, every session on it ended, after the replication
-slots made in it, then, in one transaction, every role of the installations its migrations directory commits that no
+refuses while another session is connected to the template, so a test suite installs once and copies per file, its
+sessions preloading `pg_plan_advice` as well, a per-database setting no copy carries; and
+`gDeploy.dropDatabase(deployment, maintenance)` closes it to new sessions (`ALLOW_CONNECTIONS false`), ends every
+client's and WAL sender's session on it, drops the replication slots made in it, and drops it without `FORCE`, so
+PostgreSQL ends its autovacuum workers itself (a drop `WITH (FORCE)` refuses an identity without `pg_signal_backend`
+one, 42501), then, in one transaction, every role of the installations its migrations directory commits that no
 database or shared object depends on any longer. A copy's roles are its template's, so dropping either leaves them
 while the other stands, and the last drop takes them; a refused role drop (stage `orphans`) leaves the database dropped
 and the roles standing, and dropping again drops them. No name is ever spliced: each is a quoted identifier.

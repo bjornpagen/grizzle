@@ -20,7 +20,13 @@ import { installationRolesAmong } from "#adapter/migrate/uninstall.ts"
 import { type BatchStatement, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
 import type { DatabaseStatement } from "#compiler/plan/catalog.ts"
-import { C, emitCatalog, textArrayParam } from "#compiler/plan/migrate.ts"
+import {
+	C,
+	emitCatalog,
+	planAdviceModule,
+	terminationWaitMaxMillis,
+	textArrayParam
+} from "#compiler/plan/migrate.ts"
 
 /**
  * A deployment's database: made, copied and dropped by the migration identity on a session of `maintenance`, another
@@ -29,12 +35,16 @@ import { C, emitCatalog, textArrayParam } from "#compiler/plan/migrate.ts"
  * `database`, named by a quoted identifier, never spliced; the migration identity needs CREATEDB.
  *
  * - ensureDatabase makes it from template0 under the one locale grizzle assumes, the builtin provider's C.UTF-8 in UTF-8,
- *   where none of that name stands, and takes one that stands under that locale as it is; one under another locale is
+ *   its sessions preloading pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`), where none of that name
+ *   stands, and takes one that stands under that locale as it is; one under another locale is
  *   refused (DatabaseUnfit), since every installation's text orders and compares by it.
  * - copyDatabase makes it as a byte copy of `template`, another database of the cluster (a test's installed template),
  *   which PostgreSQL refuses while any other session is connected to the template; one of that name standing is refused.
- * - dropDatabase drops it WITH (FORCE), ending every session connected to it, after the replication slots made in it,
- *   which PostgreSQL refuses to drop it beside; then, in one transaction, every role of its committed installations no
+ *   Its sessions preload pg_plan_advice too, a setting of the database's own that no copy carries.
+ * - dropDatabase closes it to new sessions (ALLOW_CONNECTIONS false), ends every client's and WAL sender's session in it,
+ *   each awaited (sessionsEnded), drops the replication slots made in it, which PostgreSQL refuses to drop it beside, and
+ *   drops it without FORCE, so PostgreSQL ends its autovacuum workers itself, which FORCE refuses an identity without
+ *   pg_signal_backend's privileges (sql/catalog.ts DatabaseStatement); then, in one transaction, every role of its committed installations no
  *   database or shared object depends on any longer (pg_shdepend holds no row of it): the roles a copy shares with its
  *   template stand while the template does, and the last database's drop takes them. A rerun drops what is left.
  */
@@ -96,6 +106,31 @@ const orphanedRoles: CatalogQuery<string> = (() => {
 	}
 })()
 
+/**
+ * The end of every session in the database $1 that is a client's or a WAL sender's, each awaited to its exit
+ * (pg_terminate_backend's wait, terminationWaitMaxMillis): the sessions a drop without FORCE refuses beside it, each of
+ * a role the migration identity holds the privileges of (its installations' logins, adopted) or one PostgreSQL refuses
+ * it (42501). An autovacuum worker and its parallel workers are PostgreSQL's own to end at the drop.
+ */
+const sessionsEnded = (() => {
+	const a = C.from("pg_stat_activity", "a")
+	return emitCatalog(
+		C.query(
+			[
+				C.catalogCall("pg_terminate_backend", [
+					a.col("pid"),
+					C.literal(BigInt(terminationWaitMaxMillis), "bigint")
+				])
+			],
+			[a.item],
+			C.and([
+				C.any(C.asText(a.col("datname")), C.arrayParam(1, "text")),
+				C.inList(a.col("backend_type"), [C.text("client backend"), C.text("walsender")])
+			])
+		)
+	)
+})()
+
 /** The drop of every replication slot made in the database $1, which PostgreSQL refuses while a leader streams (55006). */
 const slotsDropped = (() => {
 	const s = C.from("pg_replication_slots", "s")
@@ -144,6 +179,18 @@ const sentAlone = (
 const databaseStatement = (statement: DatabaseStatement): BatchStatement =>
 	oneShotStatement(emitCatalog(statement), [])
 
+/** The database's sessions made to preload pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`). */
+const advicePreloaded = (
+	session: MigrationSession,
+	database: string
+): Effect.Effect<void, MigrateError> =>
+	sentAlone(
+		session,
+		database,
+		"preload",
+		databaseStatement({ kind: "preloadAdvice", name: database, library: planAdviceModule })
+	)
+
 /** What ensureDatabase found: the database made, or standing under grizzle's locale already. */
 export interface EnsuredDatabase {
 	readonly database: string
@@ -165,6 +212,7 @@ export const databaseEnsured = Effect.fn("databaseEnsured")(function* (input: {
 			"create",
 			databaseStatement({ kind: "createDatabase", name: database, from: { kind: "empty" } })
 		)
+		yield* advicePreloaded(session, database)
 		return { database, outcome: "made" }
 	}
 	if (!fits(stood.value)) {
@@ -191,6 +239,7 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 			from: { kind: "copy", template: input.template }
 		})
 	)
+	yield* advicePreloaded(session, database)
 }, Effect.scoped)
 
 /** What dropDatabase dropped: the database, where it stood, and the installations' roles it left no dependent of. */
@@ -210,6 +259,18 @@ export const databaseDropped = Effect.fn("databaseDropped")(function* (input: {
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
 	const stood = yield* standing(session, database)
 	if (Option.isSome(stood)) {
+		yield* sentAlone(
+			session,
+			database,
+			"close",
+			databaseStatement({ kind: "closeDatabase", name: database })
+		)
+		yield* sentAlone(
+			session,
+			database,
+			"endSessions",
+			oneShotStatement(sessionsEnded, [textArrayParam([database])])
+		)
 		yield* sentAlone(
 			session,
 			database,

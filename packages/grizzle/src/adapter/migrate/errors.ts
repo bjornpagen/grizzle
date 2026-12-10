@@ -594,13 +594,34 @@ export class DatabaseUnfit extends Data.TaggedError("DatabaseUnfit")<{
  * (55006), a role without CREATEDB (42501), a slot a leader streams from (55006). The statement made or dropped
  * nothing; slots an earlier `dropSlots` dropped stay dropped.
  */
+/** A step of a database's lifecycle (adapter/migrate/database.ts), each one statement sent alone. */
+export type DatabaseStep =
+	| "create"
+	| "copy"
+	| "preload"
+	| "close"
+	| "endSessions"
+	| "dropSlots"
+	| "drop"
+
+/** What each database step does, as a refusal names it. */
+const databaseStepText: Readonly<Record<DatabaseStep, string>> = {
+	create: "creation",
+	copy: "copy",
+	preload: "preload of pg_plan_advice",
+	close: "closing to new sessions",
+	endSessions: "end of the sessions",
+	dropSlots: "drop of the replication slots",
+	drop: "drop"
+}
+
 export class DatabaseRefused extends Data.TaggedError("DatabaseRefused")<{
 	readonly database: string
-	readonly step: "create" | "copy" | "dropSlots" | "drop"
+	readonly step: DatabaseStep
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the ${this.step} of database ${this.database} was refused: ${failureText(this.failure)}`
+		return `the ${databaseStepText[this.step]} of database ${this.database} was refused: ${failureText(this.failure)}`
 	}
 }
 
