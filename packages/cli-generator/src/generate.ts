@@ -182,7 +182,7 @@ const reportPath = "generation-report.json"
 
 const emitAdvice: Readonly<Record<CliRefusal["reason"], Advice>> = {
 	"unsupported-body": advised(
-		"Text and form request bodies, and multipart bodies the runtime writer cannot send exactly, are not emitted yet."
+		"Server-sent event request bodies, and multipart bodies the runtime writer cannot send exactly, have no command form."
 	),
 	"unsupported-flag": plainAdvice,
 	"unsupported-parameter": plainAdvice

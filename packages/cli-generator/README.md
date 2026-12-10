@@ -32,7 +32,12 @@ grizzle writes one OpenAPI 3.2 document per login, `openapi/<login>.json` beside
 
 ```sh
 node packages/cli-generator/src/bin.ts generate migrations/<folder>/openapi/app.json --config acme-app.json --out acme-app
-cd acme-app && pnpm install && pnpm build
+```
+
+The generated package builds only as a member of a pnpm workspace whose catalog holds its five dependencies (see Generated CLIs): list `acme-app` under the workspace's `pnpm-workspace.yaml` `packages`, with `effect`, `@effect/platform-node`, `arkregex`, `typescript` and `@types/node` in its `catalog`, then, from the workspace root:
+
+```sh
+pnpm install && pnpm --filter acme-app build
 ```
 
 - Each program of each role is a command, `acme-app <role> <program>`. Its input's members are flags (`--params.<name>`, `--window.size`, `--facts.<op>` as JSON), or the whole input is `--body`. A member that admits one value, such as a program's empty `params` and the `grizzle-wire` header that names the program's form, is sent by the CLI itself and listed under CONSTANTS in its help.
