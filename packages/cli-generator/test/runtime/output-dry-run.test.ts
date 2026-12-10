@@ -230,7 +230,8 @@ export const printedBodies = property.explore(aimedBodies, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
 			original: "(scrubber, chunk: Uint8Array) => [scrubber, scrubber.push(chunk)] as const",
-			replacement: "(scrubber, chunk: Uint8Array) => [scrubber, [chunk]] as const",
+			replacement:
+				"(scrubber, chunk: Uint8Array): readonly [StreamScrubber, readonly Piece[]] => [scrubber, [Result.succeed(chunk)]]",
 			why: "A streamed text body prints unscrubbed, so the recorded value and the credential show; the property fails."
 		},
 		{
@@ -424,7 +425,7 @@ export const echoedInsidePlaceholders = property.exhaust(echoes, {
 			file: "packages/cli-generator/src/runtime-src/runtime/redact.ts",
 			original: "Arr.dedupe([redactedPlaceholder(), ...Arr.map(entries, placeholderOf)])",
 			replacement:
-				"Arr.dedupe([redactedPlaceholder(), ...Arr.map(entries, placeholderOf), ...Arr.map(Arr.fromIterable(text.matchAll(/<redacted:[^>]*>/gu)), (match) => match[0])])",
+				"Arr.dedupe([redactedPlaceholder(), ...Arr.map(entries, placeholderOf), ...Arr.map(Arr.fromIterable(Str.matchAll(/<redacted:[^>]*>/gu)(text)), (match) => match[0])])",
 			why: "Any placeholder-shaped text is opaque to the scrub, so a credential a server wraps in one prints; the property fails."
 		}
 	]
