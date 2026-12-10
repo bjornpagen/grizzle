@@ -981,7 +981,8 @@ const withinBytes = <L, R extends Refs>(
 /**
  * Text.matches(subject, pattern): whether the text subject holds a match of the pattern, a predicate and a guard.
  * The pattern is a Pattern, admitted where it was made (scalar/regex/pattern.ts), whose source the description holds as
- * a literal, so inside Logic.when's branch its subject is text of the pattern's language; or a text term, whose every
+ * a literal, so inside Logic.when's branch its subject is text of the pattern's language, of no domain, its branch's
+ * parameter typed as the subject's base where the branch is built, as compilation types it (typing.ts whenScope); or a text term, whose every
  * value is admitted where the term is compiled (compute/lower.ts readAdmissions), and whose values hold no one
  * language, so its branch knows nothing more of the subject. A string is no pattern: Text.pattern(source) makes one;
  * nor is a constant (Type.literal), any text, refused here, where the match is built (typing.ts patternFault), so its
@@ -1029,7 +1030,7 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 		guardTest: read.guardTest,
 		subject,
 		real: s.real,
-		type: s.type,
+		type: read.guardTest.kind === "refines" ? baseOf(s.type) : s.type,
 		carrier: s.carrier
 	}
 }

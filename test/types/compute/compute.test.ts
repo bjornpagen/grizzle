@@ -331,9 +331,9 @@ export const compute = agreement(
  * refused for the pattern first, a literal first beside a quotient TypeScript refuses in no Refusal's words, refused
  * for the quotient, a literal first and a boolean listed in a branch beside a pattern the engine refuses first, refused
  * for the literal, a read of Time.wall, a domain's lexical form, refused by both, a boolean high bound beside a low
- * bound of another type, refused for the boolean, the facts a cast and Type.base carry of a constant and those a cast
- * into a numeric or a domain keeps of a divisor, and the closed reads, the translate, the arithmetic and the pattern
- * the types and the engine once disagreed on.
+ * bound of another type, refused for the boolean, a match's branch reading its parameter beside its subject's base, the
+ * facts a cast and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor, and
+ * the closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -346,6 +346,12 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/scalar/compute/builders.ts",
+			original: '\t\ttype: read.guardTest.kind === "refines" ? baseOf(s.type) : s.type,\n',
+			replacement: "\t\ttype: s.type,\n",
+			why: "A refining match's branch parameter is typed as its subject where the branch is built, its domain kept, so the builder refuses the kept Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, Type.base(cell.body)), ...) as Body beside text, where compilation and the types type the parameter text of no domain, and the box fails."
+		},
 		{
 			file: "packages/engine/src/types/compute/compute.ts",
 			original: "\t\t\tNoBooleanLiteral<Lo | Hi>,\n",

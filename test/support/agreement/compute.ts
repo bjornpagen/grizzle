@@ -5767,6 +5767,42 @@ const lexicalKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: 
 ]
 
 /**
+ * A match's branch reading its guarded subject beside the subject's base: Logic.when(Text.matches(cell.body,
+ * lexicalForm(Cell.fields.small)), (g) => Text.concat(g, Type.base(cell.body)), Type.base(cell.body)), as the rotating
+ * stream at 0x8c39e046 drew it (case 175, shrunk). The branch's parameter is text of no domain, as the types type it
+ * (Unbranded) and compilation does, never the subject's domain, Body, by which the builder judged the concatenation
+ * where it was written. Every run holds it.
+ */
+const matchedBaseKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [
+	{
+		kind: "term",
+		term: {
+			kind: "when",
+			guard: {
+				kind: "matches",
+				x: { kind: "field", field: "body" },
+				pattern: { kind: "lexical", field: "small" }
+			},
+			body: {
+				kind: "apply",
+				fn: "concat",
+				args: [
+					{ kind: "guarded" },
+					{
+						kind: "term",
+						term: { kind: "apply", fn: "base", args: [{ kind: "field", field: "body" }] }
+					}
+				]
+			},
+			otherwise: {
+				kind: "term",
+				term: { kind: "apply", fn: "base", args: [{ kind: "field", field: "body" }] }
+			}
+		}
+	}
+]
+
+/**
  * The situations only the kept cases reach, each by construction: every byte guard situation (byteNotes) and digest
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
  * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a byte
@@ -5846,6 +5882,10 @@ export const computeKeptItems = Arr.map(
 			...Arr.map(booleanBoundKept, (spec): Drawn => ({
 				spec,
 				reached: new Set<ComputeFeature>(["between"])
+			})),
+			...Arr.map(matchedBaseKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>(["when", "matches", "concat", "base"])
 			}))
 		]
 	),
