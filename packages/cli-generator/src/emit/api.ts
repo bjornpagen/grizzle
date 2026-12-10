@@ -181,6 +181,9 @@ const fn = (name: string, args: readonly Expr[]) =>
 
 const strings = (values: readonly string[]) => arr(Arr.map(values, str))
 
+/** A runtime value `Serialize` exports, by name. */
+const serializeMember = (name: string): Expr => member(serialize, fixedMemberName(name))
+
 const inputArgument = ident(fixedIdentifier("input"))
 
 const valueParameter = fixedIdentifier("value")
@@ -1518,15 +1521,37 @@ export const mixedParts = (
 	}))
 }
 
-/** The entries a part's transfer adds to its rule: `contentEncoding` where it is base64, none sent verbatim. */
-const transferEntries = (transfer: PartTransfer): readonly (readonly [string, Expr])[] =>
-	transfer === "verbatim" ? [] : [["contentEncoding", str(transfer)]]
+/** A part's transfer as the writer takes it: `Serialize.base64`, or `Serialize.identity` sent verbatim. */
+const transferExpr = (transfer: PartTransfer): Expr =>
+	serializeMember(transfer === "verbatim" ? "identity" : "base64")
 
-/** The entry a part count bound adds under its name. */
-const boundEntry = ({ bound, count }: PartBound): readonly [string, Expr] => [bound, num(count)]
+/**
+ * A positional body's count bounds as `Serialize.mixed` takes them: `maxParts`, `Serialize.partsAtMost` of the
+ * schema's `maxItems` or `Serialize.noPartLimit`, and `minParts`, its `minItems`, 0 where it states none.
+ */
+const boundEntries = (bounds: readonly PartBound[]): readonly (readonly [string, Expr])[] => {
+	const most = Arr.findFirst(bounds, ({ bound }) => bound === "maxParts")
+	const least = Arr.findFirst(bounds, ({ bound }) => bound === "minParts")
 
+	return [
+		[
+			"maxParts",
+			Option.match(most, {
+				onNone: () => serializeMember("noPartLimit"),
+				onSome: ({ count }) => fn("partsAtMost", [num(count)])
+			})
+		],
+		["minParts", num(least.pipe(Option.match({ onNone: () => 0, onSome: ({ count }) => count })))]
+	]
+}
+
+/** A position rule as the writer takes it: its transfer, its one type and no header lines. */
 const positionEntry = (rule: PositionRule): Expr =>
-	obj([...transferEntries(rule.contentEncoding), ["contentType", str(rule.contentType)]])
+	obj([
+		["contentEncoding", transferExpr(rule.contentEncoding)],
+		["contentType", str(rule.contentType)],
+		["headers", arr([])]
+	])
 
 /**
  * What an operation's body adds to its builder: its declarations, its `Input` fields and its request's `body` part,
@@ -1662,8 +1687,13 @@ const mixedEncoder = (
 
 	const { bounds, item, prefix } = mixed.success
 	const options = obj([
-		...(item.kind === "closed" ? [] : ([["itemEncoding", positionEntry(item.rule)]] as const)),
-		...Arr.map(bounds, boundEntry),
+		[
+			"item",
+			item.kind === "closed"
+				? serializeMember("noItem")
+				: fn("itemRule", [positionEntry(item.rule)])
+		],
+		...boundEntries(bounds),
 		["prefixEncoding", arr(Arr.map(prefix, positionEntry))],
 		["required", required]
 	])
@@ -1682,7 +1712,12 @@ const mixedEncoder = (
  */
 const positionalForm = ({ item, positions }: NestedPositions): Expr =>
 	obj([
-		...(item.kind === "closed" ? [] : ([["item", str(item.contentType)]] as const)),
+		[
+			"item",
+			item.kind === "closed"
+				? serializeMember("noNestedItem")
+				: fn("nestedItem", [str(item.contentType)])
+		],
 		["kind", str("mixed")],
 		["positions", arr(Arr.map(positions, (type) => str(type)))]
 	])
@@ -1755,20 +1790,20 @@ const encoderOf = (
 			const { name } = part
 			if (part._tag === "Nested") {
 				const nesting = nestedForm(part.nested)
-				sends.push(() => arr([str(name), nesting]))
+				sends.push(() => fn("nestedEntry", [str(name), nesting]))
 				continue
 			}
 
 			const { contentEncoding, sending } = part
-			const encoding = contentEncoding === "verbatim" ? [] : [str(contentEncoding)]
+			const encoding = transferExpr(contentEncoding)
 			switch (sending._tag) {
 				case "Positions": {
 					const nesting = positionalForm(sending.positions)
-					sends.push(() => arr([str(name), nesting]))
+					sends.push(() => fn("positionalEntry", [str(name), nesting]))
 					break
 				}
 				case "Declared": {
-					sends.push(() => arr([str(name), str(sending.mediaType), ...encoding]))
+					sends.push(() => fn("declaredEntry", [str(name), str(sending.mediaType), encoding]))
 					break
 				}
 				case "Keyed": {
@@ -1803,7 +1838,7 @@ const encoderOf = (
 					})
 
 					const slot = yield* memberName(key)
-					sends.push((form) => arr([str(name), member(form, slot), ...encoding]))
+					sends.push((form) => fn("keyedEntry", [str(name), member(form, slot), encoding]))
 					break
 				}
 			}

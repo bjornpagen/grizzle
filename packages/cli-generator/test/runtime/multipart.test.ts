@@ -12,6 +12,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Option, Record as Rec, Stream, String as Str } from "effect"
 import { Headers, type HttpClientRequest } from "effect/http"
+import * as Multipart from "#runtime-src/runtime/multipart.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import {
 	type AssertFeature,
@@ -184,17 +185,17 @@ export const formDataBody = property.explore(formDataSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",
 			original:
-				'\tpart.contentEncoding === "base64" ? base64Stream(bodyStream(part.body)) : bodyStream(part.body)',
+				'\tpart.contentEncoding._tag === "Base64"\n\t\t? base64Stream(bodyStream(part.body))',
 			replacement:
-				'\tpart.contentEncoding !== "base64" ? base64Stream(bodyStream(part.body)) : bodyStream(part.body)',
+				'\tpart.contentEncoding._tag !== "Base64"\n\t\t? base64Stream(bodyStream(part.body))',
 			why: "A base64 part's bytes are written raw and every other part's base64-encoded; the property fails (CATCH's evidence, mutant cabc8ae591)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",
 			original:
-				"Stream.succeed(partHead(boundary, kind, part, null)).pipe(\n\t\t\t\tStream.concat(leafBody(part)),\n\t\t\t\tStream.concat(Stream.succeed(encoder.encode(crlf)))\n\t\t\t)",
+				"Stream.succeed(partHead(boundary, kind, part, leafLines(part))).pipe(\n\t\t\t\tStream.concat(leafBody(part)),\n\t\t\t\tStream.concat(Stream.succeed(encoder.encode(crlf)))\n\t\t\t)",
 			replacement:
-				"Stream.succeed(partHead(boundary, kind, part, null)).pipe(Stream.concat(leafBody(part)))",
+				"Stream.succeed(partHead(boundary, kind, part, leafLines(part))).pipe(Stream.concat(leafBody(part)))",
 			why: "A leaf part's bytes run into the next delimiter with no CRLF before it; the property fails (CATCH's evidence, mutant a75f3a3a01)."
 		},
 		{
@@ -238,20 +239,17 @@ export const mixedBody = property.explore(mixedSpace, {
 								: Uint8Array.from(Arr.flatMap(body.chunks, (chunk) => Arr.fromIterable(chunk)))
 						),
 						{
+							item: Option.match(mixed.item, {
+								onNone: () => Multipart.noItem,
+								onSome: Multipart.itemRule
+							}),
+							maxParts: Option.match(mixed.maxParts, {
+								onNone: (): Serialize.PartLimit => ({ _tag: "NoLimit" }),
+								onSome: (parts): Serialize.PartLimit => ({ _tag: "AtMost", parts })
+							}),
+							minParts: Option.getOrElse(mixed.minParts, () => 0),
 							prefixEncoding: mixed.prefix,
-							required: mixed.required,
-							...Option.match(mixed.item, {
-								onNone: () => ({}),
-								onSome: (itemEncoding) => ({ itemEncoding })
-							}),
-							...Option.match(mixed.maxParts, {
-								onNone: () => ({}),
-								onSome: (maxParts) => ({ maxParts })
-							}),
-							...Option.match(mixed.minParts, {
-								onNone: () => ({}),
-								onSome: (minParts) => ({ minParts })
-							})
+							required: mixed.required
 						}
 					),
 					headers: [],

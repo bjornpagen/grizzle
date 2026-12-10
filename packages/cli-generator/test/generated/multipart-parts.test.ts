@@ -86,8 +86,8 @@ export const multipartParts = property.explore(parts, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",
-			original: `\t\thead += \`Content-Type: \${contentType}\\r\\n\``,
-			replacement: "\t\thead += ``",
+			original: `Content-Type: \${part.contentType}\\r\\n\``,
+			replacement: "`",
 			why: "A part is written with no Content-Type line, so its chosen or declared type never reaches the server; the property fails."
 		},
 		{

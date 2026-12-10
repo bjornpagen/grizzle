@@ -30,7 +30,7 @@ import {
 	String as Str
 } from "effect"
 import { JsonNumber, jsonNull } from "#runtime-src/runtime/input.ts"
-import type * as Multipart from "#runtime-src/runtime/multipart.ts"
+import * as Multipart from "#runtime-src/runtime/multipart.ts"
 import {
 	allOf,
 	anything,
@@ -578,17 +578,27 @@ export const formDataInput = (
 		] => {
 			switch (rule.kind) {
 				case "absent":
-					return [[name, undefined], Option.none()]
+					return [
+						{ _tag: "Keyed", contentEncoding: Multipart.identity, name, part: undefined },
+						Option.none()
+					]
 				case "declared":
 					return [
-						rule.base64 ? [name, rule.contentType, "base64"] : [name, rule.contentType],
+						{
+							_tag: "Declared",
+							contentEncoding: rule.base64 ? Multipart.base64 : Multipart.identity,
+							contentType: rule.contentType,
+							name
+						},
 						Option.some([name, Arr.map(rule.values, formValueOf)] as const)
 					]
 				case "chosen":
 					return [
-						[
+						{
+							_tag: "Keyed",
+							contentEncoding: Multipart.identity,
 							name,
-							{
+							part: {
 								contentType:
 									form.fault === "chosen part with no type" ? Option.none() : rule.contentType,
 								headers: Arr.map(rule.headers, (header) =>
@@ -600,23 +610,24 @@ export const formDataInput = (
 								),
 								values: Arr.map(rule.values, formValueOf)
 							}
-						],
+						},
 						form.fault === "chosen part also a field"
 							? Option.some([name, []] as const)
 							: Option.none()
 					]
 				case "nested":
 					return [
-						[
+						{
+							_tag: "Nested",
 							name,
-							{
+							nesting: {
 								kind: rule.form,
 								parts: Arr.map(
 									rule.members,
 									([member, contentType]) => [member, contentType] as const
 								)
 							}
-						],
+						},
 						Option.some([
 							name,
 							Serialize.nestedValues(
@@ -631,20 +642,18 @@ export const formDataInput = (
 					]
 				case "positional":
 					return [
-						[
+						{
+							_tag: "Positional",
 							name,
-							Option.match(rule.item, {
-								onNone: () => ({
-									kind: "mixed" as const,
-									positions: rule.positions
+							nesting: {
+								item: Option.match(rule.item, {
+									onNone: (): Serialize.NestedItem => ({ _tag: "NoItem" }),
+									onSome: (contentType): Serialize.NestedItem => ({ _tag: "Item", contentType })
 								}),
-								onSome: (item) => ({
-									item,
-									kind: "mixed" as const,
-									positions: rule.positions
-								})
-							})
-						],
+								kind: "mixed",
+								positions: rule.positions
+							}
+						},
 						Option.some([name, Arr.map(rule.files, formValueOf)] as const)
 					]
 			}
@@ -922,15 +931,12 @@ type MixedCase = Readonly<{
 
 /** One position's or the item's encoding: a type, and base64 now and then. */
 const partEncoding: Gen<Multipart.PartEncoding> = (source) => {
-	const contentType = option(element(PART_TYPES))(source)
-	const base64 = weighted([
-		[3, constant(false)],
-		[1, constant(true)]
+	const contentType = element(PART_TYPES)(source)
+	const contentEncoding = weighted([
+		[3, constant(Multipart.identity)],
+		[1, constant(Multipart.base64)]
 	])(source)
-	return {
-		...Option.match(contentType, { onNone: () => ({}), onSome: (type) => ({ contentType: type }) }),
-		...(base64 ? { contentEncoding: "base64" as const } : {})
-	}
+	return { contentEncoding, contentType, headers: [] }
 }
 
 /** A positional body as drawn. */
@@ -976,16 +982,16 @@ export const mixedModel = (mixed: MixedCase): Written => {
 	return {
 		kind: "sections",
 		sections: Arr.map(mixed.bodies, (body, at): Section => {
-			const encoding: Multipart.PartEncoding = Arr.get(mixed.prefix, at).pipe(
-				Option.orElse(() => mixed.item),
-				Option.getOrElse((): Multipart.PartEncoding => ({}))
-			)
+			const ruled = Arr.get(mixed.prefix, at).pipe(Option.orElse(() => mixed.item))
 			const bytes = Uint8Array.from(Arr.flatMap(body.chunks, (chunk) => Arr.fromIterable(chunk)))
-			const base64 = encoding.contentEncoding === "base64"
+			const base64 = Option.exists(ruled, (encoding) => encoding.contentEncoding._tag === "Base64")
 			return {
 				head: [
 					...(base64 ? ["Content-Transfer-Encoding: base64"] : []),
-					...(encoding.contentType === undefined ? [] : [`Content-Type: ${encoding.contentType}`])
+					...Option.match(ruled, {
+						onNone: () => [],
+						onSome: (encoding) => [`Content-Type: ${encoding.contentType}`]
+					})
 				],
 				body: {
 					kind: "bytes",
@@ -1021,7 +1027,10 @@ export const mixedFeatures = (mixed: MixedCase): ReadonlyArray<MixedFeature> => 
 		[
 			"base64 part",
 			sent &&
-				Arr.some(Arr.take(mixed.prefix, count), (encoding) => encoding.contentEncoding === "base64")
+				Arr.some(
+					Arr.take(mixed.prefix, count),
+					(encoding) => encoding.contentEncoding._tag === "Base64"
+				)
 		],
 		["required with no part", sent && count === 0],
 		["optional with no part", written.kind === "empty"],

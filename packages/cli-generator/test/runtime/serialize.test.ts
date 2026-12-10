@@ -10,6 +10,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, Result, Stream, String as Str } from "effect"
 import { Headers, HttpBody, type HttpClientRequest } from "effect/http"
+import { identity } from "#runtime-src/runtime/multipart.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import {
 	type AlternativeCase,
@@ -733,8 +734,13 @@ const tableOf = (seen: Array<string>): Serialize.Alternatives<TableBodies> => ({
 		seen.push(contentType)
 		return Serialize.formData(body, {
 			parts: [
-				["name", "text/plain"],
-				["file", "application/octet-stream"]
+				{ _tag: "Declared", contentEncoding: identity, contentType: "text/plain", name: "name" },
+				{
+					_tag: "Declared",
+					contentEncoding: identity,
+					contentType: "application/octet-stream",
+					name: "file"
+				}
 			],
 			required: true
 		})

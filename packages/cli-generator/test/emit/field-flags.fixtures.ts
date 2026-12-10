@@ -20,6 +20,7 @@ import {
 import { CliOutput, Command, Flag } from "effect/cli"
 import type { HttpBody } from "effect/http"
 import * as Input from "#runtime-src/runtime/input.ts"
+import { identity } from "#runtime-src/runtime/multipart.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import * as Read from "#runtime-src/runtime/read.ts"
 import { runCredentialsLayer } from "#runtime-src/runtime/redact.ts"
@@ -334,7 +335,12 @@ export const numberPartSent = (text: string) =>
 		})({ ratio: [new Input.JsonNumber(text)] })
 		const built = yield* Serialize.request("POST", {
 			cookies: [],
-			body: Serialize.formData(fields, { parts: [["ratio", "text/plain"]], required: true }),
+			body: Serialize.formData(fields, {
+				parts: [
+					{ _tag: "Declared", contentEncoding: identity, contentType: "text/plain", name: "ratio" }
+				],
+				required: true
+			}),
 			headers: [],
 			path: Serialize.path("/items", []),
 			query: []

@@ -660,18 +660,27 @@ const partOf = (part: Part): Multipart.Part => {
 		case "text":
 			return {
 				body: Stream.fromIterable(chunksOf(textOf(part.text), part.cuts)),
+				contentEncoding: Multipart.identity,
 				contentType: part.media,
-				name: part.name
+				disposition: Multipart.named(part.name),
+				headers: []
 			}
 		case "file":
 			return {
 				body: Stream.make(filled(part.size)),
+				contentEncoding: Multipart.identity,
 				contentType: part.media,
-				filename: part.filename,
-				name: part.name
+				disposition: Multipart.fileNamed(part.name, part.filename),
+				headers: []
 			}
 		case "binary":
-			return { body: filled(part.size), contentType: part.media, name: part.name }
+			return {
+				body: filled(part.size),
+				contentEncoding: Multipart.identity,
+				contentType: part.media,
+				disposition: Multipart.named(part.name),
+				headers: []
+			}
 	}
 }
 

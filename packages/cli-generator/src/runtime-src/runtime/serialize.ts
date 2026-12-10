@@ -1234,6 +1234,8 @@ export const body = (mediaType: string, value: Body): RequestBody => ({
 
 export type { Chosen, FormInput, SentType } from "#runtime/input.ts"
 
+export { base64, identity, itemRule, noItem } from "#runtime/multipart.ts"
+
 /**
  * The encoders of a body with several media alternatives, one per declared key: each takes the
  * key's body value and the `Content-Type` it sends, and returns that key's `RequestBody` (`body`,
@@ -1336,31 +1338,82 @@ export interface NestedForm {
 }
 
 /**
+ * The type of a part nested by position's files past its positions: none, so no file may follow them, or the one
+ * `Content-Type` every later file takes.
+ */
+export type NestedItem =
+	| { readonly _tag: "NoItem" }
+	| { readonly _tag: "Item"; readonly contentType: string }
+
+/** A part nested by position with no type past its positions. */
+export const noNestedItem: NestedItem = { _tag: "NoItem" }
+
+/** A part nested by position whose later files take `contentType`. */
+export const nestedItem = (contentType: string): NestedItem => ({ _tag: "Item", contentType })
+
+/**
  * The one nested level of a part by position (design 6.3, HT:B16, ENC-08, ENC-09): one
  * `multipart/mixed` nested part from the part's files, in order, file `i` under `positions[i]`
- * and every later file under `item`. With no `item` a file beyond the positions has no rule, which
+ * and every later file under `item`. With no item a file beyond the positions has no rule, which
  * `assertFormData` refuses before any request, naming the part's flag; the builder names no flag.
  */
 export interface PositionalForm {
-	readonly item?: string
+	readonly item: NestedItem
 	readonly kind: "mixed"
 	readonly positions: readonly string[]
 }
 
 /**
- * One declared part: its name, its `Content-Type` and, when the part is sent base64 encoded, its
- * transfer encoding (design 6.3 Multipart transfer encoding). The writer then encodes the part's
- * bytes and writes the one `Content-Transfer-Encoding` header. A string is the one type the
- * Encoding `contentType` lists, and the part's values are the fields under its name. A `NestedForm`
- * sends the part as one nested part from the `FormNested` values under its name, and a
- * `PositionalForm` as one nested part from the files under its name. A `ChosenPart` brings its own
- * type, values and headers, and `undefined` is a keyed part not sent; the fields hold neither name.
+ * One declared part by its name (design 6.3). `Declared`: the one type its Encoding `contentType` lists, the part's
+ * values the fields under its name. `Keyed`: a `ChosenPart` that brings its own type, values and headers, `undefined`
+ * a keyed part not sent; the fields do not hold its name. Each sends its values under its transfer encoding (design
+ * 6.3 Multipart transfer encoding): base64 makes the writer encode the part's bytes and write the one
+ * `Content-Transfer-Encoding` header. `Nested`: one nested part from the `FormNested` values under its name.
+ * `Positional`: one nested part from the files under its name.
  */
-export type FormPartEntry = readonly [
+export type FormPartEntry =
+	| {
+			readonly _tag: "Declared"
+			readonly contentEncoding: Multipart.ContentEncoding
+			readonly contentType: string
+			readonly name: string
+	  }
+	| {
+			readonly _tag: "Keyed"
+			readonly contentEncoding: Multipart.ContentEncoding
+			readonly name: string
+			readonly part: ChosenPart | undefined
+	  }
+	| { readonly _tag: "Nested"; readonly name: string; readonly nesting: NestedForm }
+	| { readonly _tag: "Positional"; readonly name: string; readonly nesting: PositionalForm }
+
+/** A declared part's entry: its values the fields under `name`, sent as `contentType` under `contentEncoding`. */
+export const declaredEntry = (
 	name: string,
-	contentType: string | ChosenPart | NestedForm | PositionalForm | undefined,
-	contentEncoding?: "base64"
-]
+	contentType: string,
+	contentEncoding: Multipart.ContentEncoding
+): FormPartEntry => ({ _tag: "Declared", contentEncoding, contentType, name })
+
+/** A keyed part's entry: the chosen part the form holds under its key, sent under `contentEncoding`. */
+export const keyedEntry = (
+	name: string,
+	part: ChosenPart | undefined,
+	contentEncoding: Multipart.ContentEncoding
+): FormPartEntry => ({ _tag: "Keyed", contentEncoding, name, part })
+
+/** A part nested by name's entry. */
+export const nestedEntry = (name: string, nesting: NestedForm): FormPartEntry => ({
+	_tag: "Nested",
+	name,
+	nesting
+})
+
+/** A part nested by position's entry. */
+export const positionalEntry = (name: string, nesting: PositionalForm): FormPartEntry => ({
+	_tag: "Positional",
+	name,
+	nesting
+})
 
 /**
  * A by-name nested part's values as its part's values: one `FormNested`, or none when no nested
@@ -1386,12 +1439,6 @@ const isFormJson = (value: FormValue): value is FormJson =>
 const isFormNested = (value: FormValue): value is FormNested =>
 	Predicate.isObject(value) && "nested" in value
 
-const isNestedForm = (sent: FormPartEntry[1]): sent is NestedForm =>
-	Predicate.isObject(sent) && "parts" in sent
-
-const isPositionalForm = (sent: FormPartEntry[1]): sent is PositionalForm =>
-	Predicate.isObject(sent) && "positions" in sent
-
 const formText = (value: Exclude<LeafValue, FormFile>) => {
 	if (isFormJson(value)) {
 		return jsonText("a multipart part", value.json)
@@ -1413,17 +1460,16 @@ const formText = (value: Exclude<LeafValue, FormFile>) => {
 }
 
 /**
- * What one part entry sends: a declared type with the fields' values under the part's name, a
+ * What one leaf entry sends: a declared type with the fields' values under the part's name, a
  * chosen part as given, or nothing for a chosen part not sent.
  */
 const sentPart = (
 	fields: FormFields,
-	name: string,
-	sent: Exclude<FormPartEntry[1], NestedForm | PositionalForm>
+	entry: Extract<FormPartEntry, { readonly _tag: "Declared" | "Keyed" }>
 ): ChosenPart | undefined =>
-	Predicate.isString(sent) ? { contentType: sent, values: fieldValues(fields, name) } : sent
-
-type HeaderLine = readonly [name: string, value: string]
+	entry._tag === "Declared"
+		? { contentType: entry.contentType, values: fieldValues(fields, entry.name) }
+		: entry.part
 
 /**
  * The header lines of a sent part: each header parameter's expansion, in order, left out when it
@@ -1431,7 +1477,7 @@ type HeaderLine = readonly [name: string, value: string]
  */
 const headerLines = (headers: readonly HeaderParameter[] | undefined) =>
 	Effect.gen(function* lines() {
-		const written: HeaderLine[] = []
+		const written: [name: string, value: string][] = []
 		for (const parameter of headers ?? []) {
 			const expansion = yield* parameter.expand
 			if (expansion._tag === "Sent") {
@@ -1443,25 +1489,21 @@ const headerLines = (headers: readonly HeaderParameter[] | undefined) =>
 	})
 
 /**
- * One value's part. A part entry's `contentEncoding` reaches the writer, which encodes the bytes,
- * and the part's header lines reach the writer's part head.
+ * One value's part under `name`: its encoding (the part entry's transfer encoding, which the writer applies to the
+ * bytes, its type and its header lines) and its value's bytes, a file's under its filename.
  */
-const formPart = (
-	[name, , contentEncoding]: FormPartEntry,
-	contentType: string,
-	headers: readonly HeaderLine[],
-	value: LeafValue
-) => {
-	const encoded = (part: Multipart.LeafPart): Multipart.LeafPart => {
-		const withHeaders = headers.length === 0 ? part : { ...part, headers }
-
-		return contentEncoding === undefined ? withHeaders : { ...withHeaders, contentEncoding }
-	}
-
-	return isFormFile(value)
-		? Effect.succeed(encoded({ body: value.stream, contentType, filename: value.filename, name }))
-		: Effect.map(formText(value), (text) => encoded({ body: utf8.encode(text), contentType, name }))
-}
+const formPart = (name: string, encoding: Multipart.PartEncoding, value: LeafValue) =>
+	isFormFile(value)
+		? Effect.succeed<Multipart.LeafPart>({
+				...encoding,
+				body: value.stream,
+				disposition: Multipart.fileNamed(name, value.filename)
+			})
+		: Effect.map(formText(value), (text): Multipart.LeafPart => ({
+				...encoding,
+				body: utf8.encode(text),
+				disposition: Multipart.named(name)
+			}))
 
 /**
  * A by-name nested part (design 6.3, HT:B16): each nested part's values in nested property order,
@@ -1475,19 +1517,27 @@ const nestedPart = (name: string, nesting: NestedForm, fields: FormFields) =>
 		}
 
 		const leaves: Multipart.LeafPart[] = []
-		for (const entry of nesting.parts) {
-			const [member, contentType] = entry
+		for (const [member, contentType] of nesting.parts) {
 			for (const value of fieldValues(fields, member)) {
 				if (isFormNested(value)) {
 					return yield* Effect.die(new Error("formData: a nested part nests again"))
 				}
 
-				const leaf = yield* formPart(entry, contentType, [], value)
+				const leaf = yield* formPart(
+					member,
+					{ contentEncoding: Multipart.identity, contentType, headers: [] },
+					value
+				)
 				leaves.push(leaf)
 			}
 		}
 
-		return { kind: nesting.kind, name, parts: leaves } satisfies Multipart.NestedPart
+		return {
+			disposition: Multipart.named(name),
+			headers: [],
+			kind: nesting.kind,
+			parts: leaves
+		} satisfies Multipart.NestedPart
 	})
 
 /**
@@ -1505,31 +1555,48 @@ const positionalParts = (fields: FormFields, name: string, nesting: PositionalFo
 
 		const leaves: Multipart.LeafPart[] = []
 		for (const [index, value] of values.entries()) {
-			const contentType = nesting.positions[index] ?? nesting.item
-			if (!isFormFile(value) || contentType === undefined) {
+			const contentType = Arr.get(nesting.positions, index).pipe(
+				Option.orElse(() =>
+					nesting.item._tag === "Item" ? Option.some(nesting.item.contentType) : Option.none()
+				)
+			)
+			if (!isFormFile(value) || Option.isNone(contentType)) {
 				return yield* Effect.die(
 					new Error("formData: a positional nested part holds a non-file or a file with no rule")
 				)
 			}
 
-			leaves.push({ body: value.stream, contentType })
+			leaves.push({
+				body: value.stream,
+				contentEncoding: Multipart.identity,
+				contentType: contentType.value,
+				disposition: Multipart.unnamed,
+				headers: []
+			})
 		}
 
-		return [{ kind: nesting.kind, name, parts: leaves } satisfies Multipart.NestedPart]
+		return [
+			{
+				disposition: Multipart.named(name),
+				headers: [],
+				kind: nesting.kind,
+				parts: leaves
+			} satisfies Multipart.NestedPart
+		]
 	})
 
 const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 	Effect.gen(function* formDataEvaluation() {
-		const declared = new Set(Arr.map(options.parts, ([name]) => name))
+		const declared = new Set(Arr.map(options.parts, ({ name }) => name))
 		if (Arr.some(Rec.keys(fields), (name) => !declared.has(name))) {
 			return yield* Effect.die(new Error("formData: a field has no declared part"))
 		}
 
 		const sent: Multipart.Part[] = []
 		for (const entry of options.parts) {
-			const [name, rule] = entry
-			if (isPositionalForm(rule)) {
-				const positional = yield* positionalParts(fields, name, rule)
+			const { name } = entry
+			if (entry._tag === "Positional") {
+				const positional = yield* positionalParts(fields, name, entry.nesting)
 				for (const part of positional) {
 					sent.push(part)
 				}
@@ -1537,14 +1604,14 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 				continue
 			}
 
-			if (isNestedForm(rule)) {
+			if (entry._tag === "Nested") {
 				const values = fieldValues(fields, name)
 				for (const value of values) {
 					if (!isFormNested(value)) {
 						return yield* Effect.die(new Error("formData: a nested part has a plain value"))
 					}
 
-					const nested = yield* nestedPart(name, rule, value.nested)
+					const nested = yield* nestedPart(name, entry.nesting, value.nested)
 					if (nested.parts.length > 0) {
 						sent.push(nested)
 					}
@@ -1553,11 +1620,11 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 				continue
 			}
 
-			if (!Predicate.isString(rule) && Rec.has(fields, name)) {
+			if (entry._tag === "Keyed" && Rec.has(fields, name)) {
 				return yield* Effect.die(new Error("formData: a chosen part is also a field"))
 			}
 
-			const part = sentPart(fields, name, rule)
+			const part = sentPart(fields, entry)
 			if (part === undefined || part.values.length === 0) {
 				continue
 			}
@@ -1575,7 +1642,11 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 					return yield* Effect.die(new Error("formData: a nested value under a plain part"))
 				}
 
-				const leaf = yield* formPart(entry, contentType.value, headers, value)
+				const leaf = yield* formPart(
+					name,
+					{ contentEncoding: entry.contentEncoding, contentType: contentType.value, headers },
+					value
+				)
 				sent.push(leaf)
 			}
 		}
@@ -1898,13 +1969,27 @@ export const formData = (fields: FormFields, options: FormDataOptions): RequestB
 export type MixedParts = readonly Multipart.LeafPart["body"][]
 
 /**
+ * The most parts a positional body's schema admits: no limit, or `maxItems` parts.
+ */
+export type PartLimit =
+	| { readonly _tag: "NoLimit" }
+	| { readonly _tag: "AtMost"; readonly parts: number }
+
+/** A positional body whose schema states no `maxItems`. */
+export const noPartLimit: PartLimit = { _tag: "NoLimit" }
+
+/** A positional body of at most `count` parts. */
+export const partsAtMost = (count: number): PartLimit => ({ _tag: "AtMost", parts: count })
+
+/**
  * The rules of a positional body (design 6.3, HT:B15): part `i` takes `prefixEncoding[i]` and every
- * later part `itemEncoding`. `maxParts` and `minParts` are the schema's bounds on the part count.
+ * later part the item rule. `maxParts` is the schema's limit on the part count, `minParts` its `minItems` (0 where
+ * it states none, which every count meets).
  */
 export interface MixedOptions {
-	readonly itemEncoding?: Multipart.PartEncoding
-	readonly maxParts?: number
-	readonly minParts?: number
+	readonly item: Multipart.ItemEncoding
+	readonly maxParts: PartLimit
+	readonly minParts: number
 	readonly prefixEncoding: readonly Multipart.PartEncoding[]
 	readonly required: boolean
 }
@@ -1933,18 +2018,22 @@ const mixedOf = (bodies: MixedParts, options: MixedOptions) =>
 		}
 
 		const ruled =
-			options.itemEncoding === undefined ? options.prefixEncoding.length : Number.POSITIVE_INFINITY
-		const most = Math.min(ruled, options.maxParts ?? Number.POSITIVE_INFINITY)
+			options.item._tag === "NoItem" ? options.prefixEncoding.length : Number.POSITIVE_INFINITY
+		const most = Math.min(
+			ruled,
+			options.maxParts._tag === "AtMost" ? options.maxParts.parts : Number.POSITIVE_INFINITY
+		)
 		if (bodies.length > most) {
 			return yield* partCountError(`at most ${partCount(most)}`)
 		}
 
-		const least = options.minParts ?? 0
-		if (bodies.length < least) {
-			return yield* partCountError(`at least ${partCount(least)}`)
+		if (bodies.length < options.minParts) {
+			return yield* partCountError(`at least ${partCount(options.minParts)}`)
 		}
 
-		return yield* Multipart.mixed(Multipart.positionalParts(bodies, options))
+		const written = yield* Multipart.positionalParts(bodies, options)
+
+		return yield* Multipart.mixed(written)
 	})
 
 /**
