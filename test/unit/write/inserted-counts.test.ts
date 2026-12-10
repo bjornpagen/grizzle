@@ -1,7 +1,7 @@
 /**
  * A write's outcome counts a relation only insertions return rows of from its rows alone (runtime/write/outcome.ts
  * interpretRows, insertedCounts): each row is a fact its INSERT made present, so no row repeats another's fact and none
- * is made absent, and its counts are its rows' count under their insertions' tags, none of their cells read. A relation
+ * is made absent, and its counts are its rows' count, added, none of their cells read. A relation
  * any other statement returns rows of is netted by its facts' identities across the strata, as before.
  *
  * The box: Note(id, n, m), keyed by id or by (id, n), inserted alone by one ChangeSet, its insert one plain write

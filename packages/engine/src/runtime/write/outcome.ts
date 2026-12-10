@@ -251,7 +251,7 @@ const wholeFacts = (
  *
  * A relation only insertions return rows of is counted from its rows alone, none of them read (`insertedCounts`): each
  * is a fact its INSERT made present, so no row repeats another's fact and none is made absent, and its sum over the
- * strata is its rows' count under their insertions' tags.
+ * strata is its rows' count, added.
  */
 export const interpretRows = (
 	context: OutcomeContext,
@@ -311,8 +311,8 @@ export const interpretRows = (
 }
 
 /**
- * The counts of a relation only insertions return rows of (`interpretRows`): each step's rows under its insertion's
- * tag, an insert's added and a put's insert half's put.
+ * The counts of a relation only insertions return rows of (`interpretRows`): every row is added, a fact at a key no row
+ * held before the write, since no statement removed a row of it, an insert's and a put's insert half's alike.
  */
 const insertedCounts = (
 	relation: StoredRelationName,
@@ -322,22 +322,12 @@ const insertedCounts = (
 	}>
 ): RelationCounts => {
 	let added = 0n
-	let put = 0n
 	for (const w of steps) {
-		if (w.step.relation !== relation || w.step.result.kind !== "insert") {
-			continue
-		}
-		const rows = BigInt(w.rows.length)
-		switch (w.step.result.of) {
-			case "insert":
-				added += rows
-				break
-			case "put":
-				put += rows
-				break
+		if (w.step.relation === relation && w.step.result.kind === "insert") {
+			added += BigInt(w.rows.length)
 		}
 	}
-	return { relation, added, deleted: 0n, put }
+	return { relation, added, deleted: 0n, put: 0n }
 }
 
 /** The witness decoder of a write, converting grizzle's own texts without a check into a witness:

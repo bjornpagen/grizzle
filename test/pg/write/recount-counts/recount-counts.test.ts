@@ -8,9 +8,9 @@
  * it, over a state holding the owner at v 0 and no member, or none; or inserts the owner beside its members.
  *
  * The oracle, brute force: the owner's facts before and after, the difference of the two states. Its counts are one
- * put where a put changed or made its fact (net.ts: a fact replaced by put is its old fact removed and its new one
- * added), one added where the write inserted it, whatever its members' recount rewrote after, and the members' its
- * insert's count added.
+ * put where a put changed a stored owner (net.ts: a fact replaced by put is its old fact removed and its new one
+ * added), one added where no owner stood before, whether a put or an insert made it and whatever its members' recount
+ * rewrote after, and the members' its insert's count added.
  *
  * Features: each program over a stored owner and a new one, and with the owner's value kept.
  */
@@ -90,9 +90,9 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 									Option.getOrUndefined(Arr.findFirst(outcome.counts, (x) => x.relation === name))
 								assert.deepEqual(
 									of("Owner"),
-									k.shape === "inserted"
-										? { relation: "Owner", added: 1n, deleted: 0n, put: 0n }
-										: { relation: "Owner", added: 0n, deleted: 0n, put: 1n },
+									k.stored
+										? { relation: "Owner", added: 0n, deleted: 0n, put: 1n }
+										: { relation: "Owner", added: 1n, deleted: 0n, put: 0n },
 									`the owner's counts, its fact before and after: ${Formatter.format(outcome.counts)}`
 								)
 								assert.deepEqual(
@@ -112,6 +112,13 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/runtime/write/net.ts",
+				original:
+					'\t\tswitch (weight > 0 && created.get(value.key) !== undefined ? "insert" : value.tag) {\n',
+				replacement: "\t\tswitch (value.tag) {\n",
+				why: "A key the write made present counts under its last change's tag, so an owner a put made with no owner before counts put, never added."
+			},
 			{
 				file: "packages/engine/src/runtime/write/outcome.ts",
 				original: "\t\tconst facts = wholeFacts(own, fields)\n",

@@ -92,37 +92,20 @@ export const relationChange = (strata: ReadonlyArray<Iterable<ChangeRow>>): Rela
 }
 
 /**
- * Each key no row held before the write, by the tag of the change that made it present: the key's rows in flight
- * order, the first of which is an addition, the addition of highest rank among those before the key's first removal in
- * the first stratum that changes it (`tags`). A key a row held before the write is removed by its first row, or left
- * as it was; a key a stratum adds and its family's recount rewrites in the same stratum is added first.
+ * Each key no row held before the write: a key whose first row in flight order is an addition. A key a row held
+ * before the write is removed by its first row, a put's occupant or a deletion's, or left as it was; a key a stratum
+ * adds and its family's recount rewrites in the same stratum is added first.
  */
-const createdKeys = (strata: ReadonlyArray<ReadonlyArray<ChangeRow>>): TextsMap<Tag> => {
+const createdKeys = (strata: ReadonlyArray<ReadonlyArray<ChangeRow>>): TextsMap<true> => {
 	const seen = new TextsMap<true>()
-	const created = new TextsMap<Tag>()
+	const created = new TextsMap<true>()
 	for (const rows of strata) {
-		/** The keys this stratum first changes, each until its first removal here. */
-		const open = new TextsMap<true>()
 		for (const row of rows) {
-			const removal = tags[row.tag].side === "removed"
 			if (seen.get(row.key) === undefined) {
 				seen.set(row.key, true)
-				if (!removal) {
-					open.set(row.key, true)
-					created.set(row.key, row.tag)
+				if (tags[row.tag].side === "added") {
+					created.set(row.key, true)
 				}
-				continue
-			}
-			if (open.get(row.key) === undefined) {
-				continue
-			}
-			if (removal) {
-				open.delete(row.key)
-				continue
-			}
-			const held = created.get(row.key)
-			if (held !== undefined && tags[row.tag].rank > tags[held].rank) {
-				created.set(row.key, row.tag)
 			}
 		}
 	}
@@ -130,15 +113,15 @@ const createdKeys = (strata: ReadonlyArray<ReadonlyArray<ChangeRow>>): TextsMap<
 }
 
 /**
- * Each standing fact of a netted change counted under its tag, against the state before the write: a standing
- * addition at a key no row held before it (`created`) under the tag of the change that made the key present, whatever
- * rewrote it after (a family's recount of an owner its write inserted counts that insert), and any other under its
- * own; added counts insert additions, generated additions included, put counts put additions, and deleted counts
- * delete removals and every displaced occupant whose key no standing addition holds, a row the write left gone, which
- * a later stratum deleted after a put replaced it; an occupant displaced by a fact standing at its key is a
+ * Each standing fact of a netted change counted against the state before the write: a standing addition at a key no
+ * row held before it (`created`) is added, whatever made it present or rewrote it after, an insert, a put that
+ * inserted, or a family's recount of an owner the write inserted, and any other under its own tag; added counts
+ * insert additions, generated additions included, put counts put additions at a key a row held before, and deleted
+ * counts delete removals and every displaced occupant whose key no standing addition holds, a row the write left gone,
+ * which a later stratum deleted after a put replaced it; an occupant displaced by a fact standing at its key is a
  * replacement, its new fact's count.
  */
-const countOf = (change: RelationChange, created: TextsMap<Tag>): Counts => {
+const countOf = (change: RelationChange, created: TextsMap<true>): Counts => {
 	const held = new TextsMap<true>()
 	for (const { weight, value } of change.values()) {
 		if (weight > 0) {
@@ -149,8 +132,7 @@ const countOf = (change: RelationChange, created: TextsMap<Tag>): Counts => {
 	let put = 0n
 	let deleted = 0n
 	for (const { weight, value } of change.values()) {
-		const made = weight > 0 ? created.get(value.key) : undefined
-		switch (made ?? value.tag) {
+		switch (weight > 0 && created.get(value.key) !== undefined ? "insert" : value.tag) {
 			case "insert":
 				added += 1n
 				break

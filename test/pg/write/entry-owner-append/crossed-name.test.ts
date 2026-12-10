@@ -157,8 +157,9 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/net.ts",
-				original: "\t\tconst made = weight > 0 ? created.get(value.key) : undefined\n",
-				replacement: "\t\tconst made = undefined\n",
+				original:
+					'\t\tswitch (weight > 0 && created.get(value.key) !== undefined ? "insert" : value.tag) {\n',
+				replacement: "\t\tswitch (value.tag) {\n",
 				why: "A key the write made present counts under its last change's tag, so Owner, inserted through Labelled and rewritten by its members' recount, counts under the recount's put, never added."
 			},
 			{

@@ -209,13 +209,15 @@ export const putIsSugarForADescribedDeletionOfTheOccupantsAtItsKeysPlusAnInserti
 					assert.deepEqual(viaPut.delta, viaSugar.delta)
 					const sugar = countsOf(viaSugar, "Task")
 					const put = countsOf(viaPut, "Task")
-					assert.equal(put.put, sugar.added)
-					assert.equal(put.added, 0n)
+					/** The put's facts at a key no occupant held: added, as a key absent before the write is. */
+					const fresh = BigInt(new Set(Arr.filter([...keys], (id) => !held.has(id))).size)
+					assert.equal(put.added, fresh, "a put into an empty key counts added")
+					assert.equal(put.put, sugar.added - fresh, "a put over an occupant it changes counts put")
 					assert.equal(put.deleted, 0n)
 				}),
 		oracle: {
 			kind: "specification",
-			name: "put is a described deletion of the occupants at its keys plus an insertion, counted as put"
+			name: "put is a described deletion of the occupants at its keys plus an insertion, counted as put over an occupant and added at an empty key"
 		},
 		budget: { floor: 250, steered: 0 },
 		kept: [],
