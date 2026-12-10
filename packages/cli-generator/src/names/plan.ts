@@ -19,7 +19,7 @@ import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
 import type { FieldFacts } from "#names/field-facts.ts"
 import { flattenBody, isPositionalBody } from "#names/flatten.ts"
-import type { BodyFlag, BodyFlagKind, SkippedProperty } from "#names/flatten.ts"
+import type { BodyFlag, BodyFlagKind, FieldText, SkippedProperty } from "#names/flatten.ts"
 import type { EmptyFold, FoldNote, Folded, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
 import {
 	fixedSafeIdentifier,
@@ -33,7 +33,6 @@ import type { ParameterInput } from "#names/parameter-input.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
 import { envName, schemeSlug } from "#runtime-src/runtime/auth.ts"
 import type { MutualTlsScheme, SecurityScheme as RuntimeScheme } from "#runtime-src/runtime/auth.ts"
-import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
 
 /**
  * A path parameter as a positional argument; `name` is its metavar and `input` what the operator
@@ -66,7 +65,7 @@ export type PartOptionKind =
  */
 export interface BodyReading {
 	readonly alternative: MediaAlternative
-	readonly encoding: Option.Option<FieldEncoding>
+	readonly encoding: FieldText
 	readonly facts: FieldFacts
 }
 
@@ -762,21 +761,29 @@ interface Site {
 }
 
 /**
- * The rows the names plan reports under, each with the specification section it cites: a spec row's anchor on its
- * line's specification page, none for the author config's row. One closed table, so every finding's citation is its
- * row's and a row the table does not hold does not compile.
+ * What a finding cites: a section of its line's specification page, by its anchor, or the author config, the document
+ * that holds the finding.
+ */
+type Citation = { readonly anchor: string; readonly kind: "spec" } | { readonly kind: "config" }
+
+const spec = (anchor: string): Citation => ({ anchor, kind: "spec" })
+
+/**
+ * The rows the names plan reports under, each with what it cites: a spec row's section, the author config for its
+ * own row. One closed table, so every finding's citation is its row's and a row the table does not hold does not
+ * compile.
  */
 const rowSections = {
-	"CFG-1": Option.none(),
-	"FMT-05": Option.some("data-type-format"),
-	"OPR-06": Option.some("operation-object"),
-	"PRM-01": Option.some("parameter-object"),
-	"PRM-02": Option.some("parameter-object"),
-	"RQB-03": Option.some("request-body-object"),
-	"SSC-01": Option.some("security-scheme-object"),
-	"TAG-02": Option.some("tag-object"),
-	"TAG-06": Option.some("tag-object")
-} as const satisfies Record<string, Option.Option<string>>
+	"CFG-1": { kind: "config" },
+	"FMT-05": spec("data-type-format"),
+	"OPR-06": spec("operation-object"),
+	"PRM-01": spec("parameter-object"),
+	"PRM-02": spec("parameter-object"),
+	"RQB-03": spec("request-body-object"),
+	"SSC-01": spec("security-scheme-object"),
+	"TAG-02": spec("tag-object"),
+	"TAG-06": spec("tag-object")
+} as const satisfies Record<string, Citation>
 
 /** A row the names plan reports under. */
 export type Row = keyof typeof rowSections
@@ -790,7 +797,7 @@ export interface Code {
 export const code = (row: Row, rule: string): Code => ({ row, rule })
 
 /**
- * A diagnostic before decoding; `section` is the specification anchor its row cites, none for a config finding.
+ * A diagnostic before decoding; `citation` is what its row cites.
  */
 export interface Finding {
 	code: string
@@ -802,7 +809,7 @@ export interface Finding {
 	pointer: string
 	related?: readonly Site[]
 	scope: Scope
-	section: Option.Option<string>
+	citation: Citation
 	severity: Severity
 }
 
@@ -864,7 +871,7 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 			operation,
 			pointer: options.pointer ?? operation.origin.pointer,
 			scope,
-			section: rowSections[cited.row],
+			citation: rowSections[cited.row],
 			severity
 		}
 
@@ -906,7 +913,7 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 				message,
 				pointer,
 				scope: "document",
-				section: rowSections["CFG-1"],
+				citation: rowSections["CFG-1"],
 				severity: strict ? "refusal" : "notice"
 			})
 		}

@@ -191,7 +191,7 @@ const operationOf = (operation: Operation) =>
 			}
 
 const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => {
-	const { section } = finding
+	const { citation } = finding
 
 	return makeDiagnostic({
 		code: finding.code,
@@ -199,16 +199,14 @@ const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => 
 		element: finding.element,
 		hint: finding.hint,
 		message: finding.message,
-		openapi: Option.isNone(section) ? "" : api.openapi,
+		openapi: citation.kind === "config" ? "" : api.openapi,
 		operation: finding.operation === undefined ? undefined : operationOf(finding.operation),
 		pointer: finding.pointer,
 		related: finding.related,
 		scope: finding.scope,
 		severity: finding.severity,
-		specSection: Option.match(section, {
-			onNone: () => finding.document,
-			onSome: (anchor) => specSectionUrl(api.line, anchor)
-		})
+		specSection:
+			citation.kind === "config" ? finding.document : specSectionUrl(api.line, citation.anchor)
 	})
 }
 

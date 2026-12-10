@@ -12,6 +12,7 @@ import {
 	Order,
 	Predicate,
 	Record,
+	Result,
 	String as Str
 } from "effect"
 import {
@@ -84,6 +85,11 @@ export interface Param {
 	readonly type?: TypeExpr
 }
 
+/** An arrow function's return type: inferred from its body, or declared. */
+type ArrowReturns =
+	| { readonly kind: "declared"; readonly type: TypeExpr }
+	| { readonly kind: "inferred" }
+
 export type Expr =
 	| { readonly _tag: "String"; readonly value: string }
 	| { readonly _tag: "Number"; readonly value: number }
@@ -97,7 +103,7 @@ export type Expr =
 	| {
 			readonly _tag: "Arrow"
 			readonly params: readonly Param[]
-			readonly returns: Option.Option<TypeExpr>
+			readonly returns: ArrowReturns
 			readonly body: Expr
 	  }
 	| { readonly _tag: "New"; readonly callee: Expr; readonly args: readonly Expr[] }
@@ -330,7 +336,7 @@ export const arrow = (params: readonly Param[], body: Expr): Expr => ({
 	_tag: "Arrow",
 	body,
 	params,
-	returns: Option.none()
+	returns: { kind: "inferred" }
 })
 
 /**
@@ -340,7 +346,7 @@ export const typedArrow = (params: readonly Param[], body: Expr, returns: TypeEx
 	_tag: "Arrow",
 	body,
 	params,
-	returns: Option.some(returns)
+	returns: { kind: "declared", type: returns }
 })
 
 export const newExpr = (callee: Expr, args: readonly Expr[]): Expr => ({
@@ -561,8 +567,14 @@ const typeText = (type: TypeExpr): string =>
 const paramText = (param: Param): string =>
 	param.type === undefined ? param.name : `${param.name}: ${typeText(param.type)}`
 
-const returnsText = (expr: ArrowExpr): string =>
-	Option.match(expr.returns, { onNone: () => "", onSome: (type) => `: ${typeText(type)}` })
+const returnsText = (expr: ArrowExpr): string => {
+	switch (expr.returns.kind) {
+		case "inferred":
+			return ""
+		case "declared":
+			return `: ${typeText(expr.returns.type)}`
+	}
+}
 
 const arrowHead = (expr: ArrowExpr): string =>
 	`(${Arr.join(Arr.map(expr.params, paramText), ", ")})${returnsText(expr)} =>`
@@ -1110,28 +1122,31 @@ const render: Render = (expr, place) => {
 
 type Role = "argument" | "callee" | "value"
 
-type Issue = Option.Option<PrinterError>
+/** What a check of a printed node finds: it passes, or fails with the reason it cannot be printed. */
+type Issue = Result.Result<void, PrinterError>
 
-const none = (): Issue => Option.none()
+const clean: Issue = Result.succeed(undefined)
+
+const none = (): Issue => clean
 
 const issue = (reason: PrinterError["reason"], subject: string): Issue =>
-	Option.some(new PrinterError({ reason, subject }))
+	Result.fail(new PrinterError({ reason, subject }))
 
 const firstIssue = <A>(items: readonly A[], check: (item: A) => Issue): Issue => {
 	for (const item of items) {
 		const found = check(item)
-		if (Option.isSome(found)) {
+		if (Result.isFailure(found)) {
 			return found
 		}
 	}
 
-	return Option.none()
+	return clean
 }
 
 const duplicateKey = (keys: readonly string[]): Issue =>
-	Option.flatMap(
+	Option.match(
 		Arr.findFirst(keys, (key, index) => keys.indexOf(key) !== index),
-		(duplicate) => issue(new DuplicateKey(), duplicate)
+		{ onNone: none, onSome: (duplicate) => issue(new DuplicateKey(), duplicate) }
 	)
 
 const pathHead = (expr: Expr): string | undefined => {
@@ -1175,7 +1190,7 @@ const checkChain = (callee: Expr): Issue => {
 		return issue(new UnsupportedChain(), flat(callee) ?? "")
 	}
 
-	return Option.none()
+	return clean
 }
 
 const isLeaf = (expr: Expr): boolean =>
@@ -1186,7 +1201,7 @@ const isLeaf = (expr: Expr): boolean =>
 	isPath(expr)
 
 const checkObject = (entries: readonly Entry[], check: (expr: Expr) => Issue): Issue =>
-	Option.orElse(duplicateKey(Arr.map(entries, ([key]) => key)), () =>
+	Result.flatMap(duplicateKey(Arr.map(entries, ([key]) => key)), () =>
 		firstIssue(entries, ([, value]) => check(value))
 	)
 
@@ -1204,8 +1219,8 @@ const check = (expr: Expr, role: Role): Issue => {
 		Boolean: none,
 		Call: (invocation) =>
 			checkChain(invocation.callee).pipe(
-				Option.orElse(() => check(invocation.callee, "callee")),
-				Option.orElse(() => firstIssue(invocation.args, (arg) => check(arg, "argument")))
+				Result.flatMap(() => check(invocation.callee, "callee")),
+				Result.flatMap(() => firstIssue(invocation.args, (arg) => check(arg, "argument")))
 			),
 		Conditional: (choice) => {
 			const operands = [choice.test, choice.consequent, choice.alternate]
@@ -1223,7 +1238,7 @@ const check = (expr: Expr, role: Role): Issue => {
 		Identifier: none,
 		Member: (access) => {
 			if (isPath(access)) {
-				return Option.none()
+				return clean
 			}
 
 			return role === "callee" && access.object._tag === "Call"
@@ -1235,13 +1250,11 @@ const check = (expr: Expr, role: Role): Issue => {
 				? firstIssue(construct.args, (arg) => check(arg, "argument"))
 				: issue(new UnsupportedNew(), construct.callee._tag),
 		Number: (literal) =>
-			Number.isFinite(literal.value)
-				? Option.none()
-				: issue(new NonFiniteNumber(), String(literal.value)),
+			Number.isFinite(literal.value) ? clean : issue(new NonFiniteNumber(), String(literal.value)),
 		Object: (literal) => checkObject(literal.entries, asValue),
 		Plus: (sum) =>
 			role === "argument" && isLeaf(sum.left) && isLeaf(sum.right)
-				? Option.orElse(asValue(sum.left), () => asValue(sum.right))
+				? Result.flatMap(asValue(sum.left), () => asValue(sum.right))
 				: issue(new UnsupportedPlus(), role),
 		String: none,
 		Undefined: none
@@ -1282,7 +1295,7 @@ const breaksWhenWide = (type: TypeExpr): boolean =>
 const unbreakable = (line: string, type: TypeExpr | undefined, subject: string): Issue =>
 	type !== undefined && breaksWhenWide(type) && textWidth(line) > lineWidth
 		? issue(new UnbreakableLine(), subject)
-		: Option.none()
+		: clean
 
 /**
  * A declaration's printed text, and the reason it cannot be printed, if any.
@@ -1330,8 +1343,8 @@ const brokenUnion = (head: string, type: TypeExpr, indent: number, subject: stri
 		(part, index) =>
 			`${pad(indent + 2)}| ${typeText(part)}${index === members.length - 1 ? ";" : ""}`
 	)
-	const failure = Option.firstSomeOf(
-		Arr.zipWith(lines, members, (line, part) => unbreakable(line, part, subject))
+	const failure = firstIssue(Arr.zip(lines, members), ([line, part]) =>
+		unbreakable(line, part, subject)
 	)
 
 	return { failure, text: Arr.join([head, ...lines], "\n") }
@@ -1341,9 +1354,9 @@ const isLongUnion = (line: string, type: TypeExpr): boolean =>
 	textWidth(line) > lineWidth && unionMembers(type).length > 1 && !isHuggedUnion(type)
 
 const succeedUnless = (failure: Issue, text: () => string): Effect.Effect<string, PrinterError> =>
-	Option.match(failure, {
-		onNone: () => Effect.succeed(text()),
-		onSome: (error) => Effect.fail(error)
+	Result.match(failure, {
+		onFailure: (error) => Effect.fail(error),
+		onSuccess: () => Effect.succeed(text())
 	})
 
 /**
@@ -1368,7 +1381,7 @@ const printConst = (statement: Extract<Statement, { readonly _tag: "Const" }>) =
 	const type = statement.type === undefined ? "" : `: ${typeText(statement.type)}`
 	const head = `${statement.exported ? "export " : ""}const ${statement.name}${type} =`
 	const failure = check(statement.value, "value").pipe(
-		Option.orElse(() => unbreakable(head, statement.type, statement.name))
+		Result.flatMap(() => unbreakable(head, statement.type, statement.name))
 	)
 
 	return succeedUnless(failure, () => withDoc(statement.doc, constBody(statement, head)))
@@ -1391,8 +1404,7 @@ const printInterface = (statement: Extract<Statement, { readonly _tag: "Interfac
 	const layouts = Arr.map(Arr.sort(statement.fields, byFieldKey), (field) =>
 		fieldLayout(field, statement.name)
 	)
-	const wide = Option.firstSomeOf(Arr.map(layouts, (layout) => layout.failure))
-	const failure = Option.orElse(duplicated, () => wide)
+	const failure = Result.flatMap(duplicated, () => firstIssue(layouts, (layout) => layout.failure))
 	const lines = Arr.map(layouts, (layout) => layout.text)
 	const text = lines.length === 0 ? `${head}}` : Arr.join([head, ...lines, "}"], "\n")
 
@@ -1464,7 +1476,7 @@ const printTypeAlias = (alias: Extract<Statement, { readonly _tag: "TypeAlias" }
 						text: wide ? moved : line
 					}),
 					onSome: ([open, query]) => ({
-						failure: Option.none(),
+						failure: clean,
 						text: queriedAlias(head, open, query)
 					})
 				})

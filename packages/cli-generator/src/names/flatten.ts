@@ -55,8 +55,18 @@ export type BodyFlagKind =
  * applies to the file the flag names: some exactly for a lone `file` field of those codecs. `facts`
  * is what the field's schema declares (the body's own schema for the whole-body flags).
  */
+/**
+ * How a body field's value travels in its text: as it is, or text-encoded, a JSON or form base64 string's encoding
+ * (`base64Encoding`), which the runtime applies to the file its flag names.
+ */
+export type FieldText =
+	| { readonly encoding: FieldEncoding; readonly kind: "encoded" }
+	| { readonly kind: "verbatim" }
+
+const verbatim: FieldText = { kind: "verbatim" }
+
 export interface BodyFlag {
-	readonly encoding: Option.Option<FieldEncoding>
+	readonly encoding: FieldText
 	readonly facts: FieldFacts
 	readonly kind: BodyFlagKind
 	readonly name: string
@@ -360,8 +370,8 @@ type Classified =
 	| { readonly _tag: "Opaque" }
 	| {
 			readonly _tag: "Scalar"
-			/** A JSON or form base64 string's text encoding (`base64Encoding`); none for any other. */
-			readonly encoding: Option.Option<FieldEncoding>
+			/** A JSON or form base64 string's text encoding (`base64Encoding`); verbatim for any other. */
+			readonly encoding: FieldText
 			readonly kind: Scalar
 			readonly repeated: boolean
 	  }
@@ -425,7 +435,7 @@ interface Ctx {
 	 */
 	readonly readOnlyOmitted: boolean
 	readonly memo: Map<string, Result.Result<Classified, UnresolvedBodyRef> | typeof inProgress>
-	readonly oneValues: Map<string, Result.Result<Option.Option<Json>, UnresolvedBodyRef>>
+	readonly oneValues: Map<string, Result.Result<OneValue, UnresolvedBodyRef>>
 }
 
 /** The property parts of a multipart alternative whose rule declares a transfer encoding. */
@@ -745,16 +755,21 @@ const isPasswordString = (ctx: Ctx, site: Site): boolean => {
 
 const leaf = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): Classified => {
 	if (ctx.fileParts && isBinary(schema, type)) {
-		return { _tag: "Scalar", encoding: Option.none(), kind: "file", repeated: false }
+		return { _tag: "Scalar", encoding: verbatim, kind: "file", repeated: false }
 	}
 
 	const encoding = ctx.base64Fields ? base64Encoding(ctx, schema, type) : Option.none()
 	if (Option.isSome(encoding)) {
-		return { _tag: "Scalar", encoding, kind: "file", repeated: false }
+		return {
+			_tag: "Scalar",
+			encoding: { encoding: encoding.value, kind: "encoded" },
+			kind: "file",
+			repeated: false
+		}
 	}
 
 	return Predicate.isString(type) && isScalar(type)
-		? { _tag: "Scalar", encoding: Option.none(), kind: type, repeated: false }
+		? { _tag: "Scalar", encoding: verbatim, kind: type, repeated: false }
 		: opaque
 }
 
@@ -775,7 +790,7 @@ const classify = (
 	if (ctx.fileParts && isPasswordString(ctx, site)) {
 		return Result.succeed({
 			_tag: "Scalar",
-			encoding: Option.none(),
+			encoding: verbatim,
 			kind: "file",
 			repeated: false
 		})
@@ -858,7 +873,7 @@ const classify = (
 
 			return {
 				_tag: "Scalar",
-				encoding: Option.none(),
+				encoding: verbatim,
 				kind: repeatedKind(ctx, item.kind),
 				repeated: true
 			}
@@ -882,6 +897,11 @@ const closedObjectKeywords: ReadonlySet<string> = new Set([
 	"type"
 ])
 
+/** What a schema admits: exactly one value, a constant, or a value that varies (any number but one). */
+type OneValue = { readonly kind: "constant"; readonly value: Json } | { readonly kind: "variable" }
+
+const variable: OneValue = { kind: "variable" }
+
 /**
  * The one value a schema admits, when it admits exactly one, after its `$ref` chain: its `const`; the member of a
  * one-member `enum`; or a closed object (`additionalProperties: false`, nothing beside its shape but annotations) whose
@@ -894,18 +914,22 @@ const oneValue = (
 	ctx: Ctx,
 	json: Json,
 	path: ReadonlySet<string>
-): Result.Result<Option.Option<Json>, UnresolvedBodyRef> => {
+): Result.Result<OneValue, UnresolvedBodyRef> => {
 	if (!isObject(json)) {
-		return Result.succeed(Option.none())
+		return Result.succeed(variable)
 	}
 
-	if (Record.has<string, Json>(json, "const")) {
-		return Result.succeed(Record.get<string, Json>(json, "const"))
+	const { $ref, const: constant, enum: members } = json
+	if (Record.has<string, Json>(json, "const") && constant !== undefined) {
+		return Result.succeed({ kind: "constant", value: constant })
 	}
 
-	const { $ref, enum: members } = json
 	if (members !== undefined && isArray(members)) {
-		return Result.succeed(members.length === 1 ? Arr.head(members) : Option.none())
+		const [only] = members
+
+		return Result.succeed(
+			members.length === 1 && only !== undefined ? { kind: "constant", value: only } : variable
+		)
 	}
 
 	if (Predicate.isString($ref)) {
@@ -916,7 +940,7 @@ const oneValue = (
 		}
 
 		if (path.has(name)) {
-			return Result.succeed(Option.none())
+			return Result.succeed(variable)
 		}
 
 		const known = ctx.oneValues.get(name)
@@ -944,13 +968,13 @@ const oneValue = (
 		node.value.type !== "object" ||
 		node.value.additionalProperties !== false
 	) {
-		return Result.succeed(Option.none())
+		return Result.succeed(variable)
 	}
 
 	const properties = inKeyOrder(Record.toEntries(node.value.properties ?? {}))
 	const required = requiredOf(node.value)
 	if (!Arr.every(properties, ([key]) => required.has(key))) {
-		return Result.succeed(Option.none())
+		return Result.succeed(variable)
 	}
 
 	const value: Record<string, Json> = {}
@@ -960,14 +984,14 @@ const oneValue = (
 			return one
 		}
 
-		if (Option.isNone(one.success)) {
-			return Result.succeed(Option.none())
+		if (one.success.kind === "variable") {
+			return Result.succeed(variable)
 		}
 
 		value[key] = one.success.value
 	}
 
-	return Result.succeed(Option.some(value))
+	return Result.succeed({ kind: "constant", value })
 }
 
 interface Walk {
@@ -1033,7 +1057,7 @@ const walkProperties = (
 				return Result.fail(one.failure)
 			}
 
-			if (Option.isSome(one.success)) {
+			if (one.success.kind === "constant") {
 				constants.push({ pointer, value: one.success.value })
 				continue
 			}
@@ -1048,7 +1072,7 @@ const walkProperties = (
 		if (at.depth === 1 && ctx.scalarFields.has(key)) {
 			push(
 				{
-					encoding: Option.none(),
+					encoding: verbatim,
 					facts: factsAt(ctx.graph, site, false),
 					kind: "json",
 					name: Arr.join(names, "."),
@@ -1096,7 +1120,7 @@ const walkProperties = (
 		const repeated = nested._tag === "Scalar" && nested.repeated
 		push(
 			{
-				encoding: nested._tag === "Scalar" ? nested.encoding : Option.none(),
+				encoding: nested._tag === "Scalar" ? nested.encoding : verbatim,
 				facts: factsAt(ctx.graph, site, repeated),
 				kind: nested._tag === "Scalar" ? nested.kind : "json",
 				name: Arr.join(names, "."),
@@ -1195,7 +1219,7 @@ const nestedFlags = (
 		}
 
 		flags.push({
-			encoding: Option.none(),
+			encoding: verbatim,
 			facts: factsAt(ctx.graph, site, false),
 			kind,
 			name: `${folded.name}.${memberFolded.success.name}`,
@@ -1236,7 +1260,7 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 
 		if (ctx.positionalParts.has(key)) {
 			flags.push({
-				encoding: Option.none(),
+				encoding: verbatim,
 				facts: factsAt(ctx.graph, site, true),
 				kind: "file",
 				name: folded.success.name,
@@ -1288,7 +1312,7 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 
 		flags.push({
 			...flag,
-			encoding: Option.none(),
+			encoding: verbatim,
 			facts: factsAt(ctx.graph, site, flag.repeated),
 			kind: ctx.base64Parts.has(key) && part._tag === "Scalar" ? "file" : flag.kind,
 			schemaPointer: sourcePointer(site)
@@ -1300,7 +1324,7 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 
 /** A whole-body flag, with the facts of the body's own schema. */
 const wholeBody = (kind: "body" | "body-file" | "part", facts: FieldFacts): BodyFlag => ({
-	encoding: Option.none(),
+	encoding: verbatim,
 	facts,
 	kind,
 	name: kind,

@@ -445,9 +445,12 @@ type ParameterList = "cookies" | "headers" | "path" | "query"
  */
 interface ParameterParts {
 	readonly call: Expr
-	readonly field: Option.Option<Field>
+	readonly input: InputField
 	readonly list: ParameterList
 }
+
+/** Where a parameter's value comes from in its operation's `Input` type: a field the operator gives, or none, a constant. */
+type InputField = { readonly field: Field; readonly kind: "given" } | { readonly kind: "constant" }
 
 const pathStyles: ReadonlySet<string> = new Set(["label", "matrix", "simple"])
 
@@ -620,7 +623,7 @@ const querystringParts = (
 
 		return {
 			call: fn("querystring", [str(parameter.wireName), str(mediaType), value, obj(options)]),
-			field: Option.some(parameterField(key, parameter, jsonType)),
+			input: { field: parameterField(key, parameter, jsonType), kind: "given" },
 			list: "query"
 		}
 	})
@@ -647,7 +650,7 @@ const contentParts = (planned: PlannedParameter): Effect.Effect<ParameterParts, 
 				value,
 				obj([["required", bool(parameter.required)]])
 			]),
-			field: Option.some(parameterField(key, parameter, jsonType)),
+			input: { field: parameterField(key, parameter, jsonType), kind: "given" },
 			list: constructor.list
 		}
 	})
@@ -661,7 +664,7 @@ const constantExpr = (value: ConstantValue): Expr =>
 
 /** A styled parameter's field in its operation's `Input` type, if it has one, and the value its builder passes. */
 interface StyledInput {
-	readonly field: Option.Option<Field>
+	readonly input: InputField
 	readonly value: Expr
 }
 
@@ -672,7 +675,7 @@ const givenInput = (
 	input: ParameterInput
 ): Effect.Effect<StyledInput, ApiEmitError> =>
 	Effect.map(inputMember(key), (value) => ({
-		field: Option.some(parameterField(key, parameter, inputType(input))),
+		input: { field: parameterField(key, parameter, inputType(input)), kind: "given" },
 		value
 	}))
 
@@ -680,7 +683,7 @@ const givenInput = (
 const styledInput = (planned: PlannedParameter): Effect.Effect<StyledInput, ApiEmitError> => {
 	switch (planned._tag) {
 		case "Constant": {
-			return Effect.succeed({ field: Option.none(), value: constantExpr(planned.value) })
+			return Effect.succeed({ input: { kind: "constant" }, value: constantExpr(planned.value) })
 		}
 		case "Positional": {
 			return givenInput(planned.key, planned.parameter, planned.positional.input)
@@ -714,7 +717,7 @@ const parameterParts = (
 			return yield* contentParts(planned)
 		}
 
-		const { field, value } = yield* styledInput(planned)
+		const { input, value } = yield* styledInput(planned)
 		const { allowReserved, explode, style } = serialization
 		const wire = str(parameter.wireName)
 		const required = bool(parameter.required)
@@ -724,7 +727,7 @@ const parameterParts = (
 				["explode", bool(explode)]
 			])
 
-			return { call: fn(style, [wire, value, options]), field, list: "path" }
+			return { call: fn(style, [wire, value, options]), input, list: "path" }
 		}
 
 		if (parameter.location === "query") {
@@ -736,7 +739,7 @@ const parameterParts = (
 				...scalars(serialization.nonStandardScalars)
 			])
 
-			return { call: fn(style, [wire, value, options]), field, list: "query" }
+			return { call: fn(style, [wire, value, options]), input, list: "query" }
 		}
 
 		if (parameter.location === "header") {
@@ -745,7 +748,7 @@ const parameterParts = (
 				["required", required]
 			])
 
-			return { call: fn("header", [wire, value, options]), field, list: "headers" }
+			return { call: fn("header", [wire, value, options]), input, list: "headers" }
 		}
 
 		const options = obj([
@@ -756,7 +759,7 @@ const parameterParts = (
 			["style", str(style)]
 		])
 
-		return { call: fn("cookie", [wire, value, options]), field, list: "cookies" }
+		return { call: fn("cookie", [wire, value, options]), input, list: "cookies" }
 	})
 
 /**
@@ -1982,7 +1985,10 @@ const commandStatements = (
 			parts.push(["cookies", arr(cookies)])
 		}
 
-		const fields = [...body.fields, ...Arr.getSomes(Arr.map(parameters, (part) => part.field))]
+		const fields = [
+			...body.fields,
+			...Arr.flatMap(parameters, ({ input }) => (input.kind === "given" ? [input.field] : []))
+		]
 		const requestType = typeRef(fixedIdentifier("Serialize"), [fixedMemberName("Request")])
 		const built = fn("request", [str(operation.key.method), obj(parts)])
 		/** With no input the builder is the request itself: an Effect is already lazy, so no thunk wraps it. */

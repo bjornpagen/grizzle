@@ -72,7 +72,7 @@ import {
 	runtimeNamespaces
 } from "#names/domain.ts"
 import type { FieldFacts } from "#names/field-facts.ts"
-import type { BodyFlagKind } from "#names/flatten.ts"
+import type { BodyFlagKind, FieldText } from "#names/flatten.ts"
 import { isPositionalBody, placeOf } from "#names/flatten.ts"
 import {
 	fixedIdentifier,
@@ -213,21 +213,21 @@ const describedBy = (description: string): Option.Option<Expr> => {
 
 /**
  * The step that sets a flag's or argument's help text (`combinator` is `Flag.withDescription` or
- * `Argument.withDescription`), or none when there is no description or it has no text.
+ * `Argument.withDescription`) from the first of its prose, or none when it has none or the first has no text.
  */
-const descriptionStep = (combinator: string, description: Option.Option<string>): readonly Expr[] =>
-	description.pipe(
+const descriptionStep = (combinator: string, prose: ReadonlyArray<string>): readonly Expr[] =>
+	Arr.head(prose).pipe(
 		Option.flatMap(describedBy),
 		Option.map((text) => fn(combinator, text)),
 		Option.toArray
 	)
 
 /**
- * A secret flag's help argument: `Input.secretHelp` of the sanitized description, or
+ * A secret flag's help argument: `Input.secretHelp` of the first of its prose, sanitized, or
  * `Input.secretFileNote` when the property has none with text.
  */
-const secretDescription = (description: Option.Option<string>): Expr =>
-	description.pipe(
+const secretDescription = (prose: ReadonlyArray<string>): Expr =>
+	Arr.head(prose).pipe(
 		Option.flatMap(describedBy),
 		Option.match({
 			onNone: () => path("Input.secretFileNote"),
@@ -280,11 +280,11 @@ interface CommandContext {
 	readonly targets: ReadonlyMap<Operation, Target>
 }
 
-/** A parameter's help text: its description, else its summary. */
-const parameterDescription = (parameter: Parameter): Option.Option<string> =>
-	Option.orElse(Option.fromUndefinedOr(parameter.docs.description), () =>
-		Option.fromUndefinedOr(parameter.docs.summary)
-	)
+/** A parameter's prose, its description, then its summary, each where it states it: the first is its help text. */
+const parameterDescription = (parameter: Parameter): ReadonlyArray<string> => [
+	...(parameter.docs.description === undefined ? [] : [parameter.docs.description]),
+	...(parameter.docs.summary === undefined ? [] : [parameter.docs.summary])
+]
 
 /** The notice step of a deprecated parameter's flag or argument (PRM-07); none for any other. */
 const deprecation = (parameter: Parameter, combinator: string, name: string): readonly Expr[] =>
@@ -417,16 +417,16 @@ const bodyFlagHead = (
 
 /** An encoded file flag's help text: its description, how its value is read, and its content type. */
 const fileDescription = (
-	description: Option.Option<string>,
+	prose: ReadonlyArray<string>,
 	encoding: FieldEncoding,
-	mediaType: Option.Option<string>
+	mediaTypes: ReadonlyArray<string>
 ): string =>
 	Arr.join(
 		Arr.filter(
 			[
-				...Option.toArray(description),
+				...Option.toArray(Arr.head(prose)),
 				`File path, or - for stdin; the ${encoding} encoding is applied for you.`,
-				...mediaType.pipe(
+				...Arr.head(mediaTypes).pipe(
 					Option.map((type) => `Content type: ${type}.`),
 					Option.toArray
 				)
@@ -455,6 +455,16 @@ const partEncoding = (
 			)
 		: Option.none()
 
+/** A field's text encoding where its text is encoded; none where it travels verbatim. */
+const textEncoding = (text: FieldText): Option.Option<FieldEncoding> => {
+	switch (text.kind) {
+		case "encoded":
+			return Option.some(text.encoding)
+		case "verbatim":
+			return Option.none()
+	}
+}
+
 /**
  * The encoding the runtime applies to a body flag's file under one reading: a multipart part's
  * transfer encoding (`partEncoding`), or a JSON or form base64 field's text encoding, which the
@@ -466,14 +476,14 @@ const readingEncoding = (
 ): Option.Option<FieldEncoding> =>
 	reading.alternative.codec === "multipart"
 		? partEncoding(source, reading.alternative)
-		: reading.encoding
+		: textEncoding(reading.encoding)
 
 /**
  * A field flag's help text: under the first reading, in media order, that encodes the flag's file,
  * that reading's description with how the file is read and its content type; else the first
  * reading's description.
  */
-const fieldDescription = (source: BodyFlagSource): Option.Option<string> => {
+const fieldDescription = (source: BodyFlagSource): ReadonlyArray<string> => {
 	const [first] = source.readings
 
 	return Option.match(
@@ -484,9 +494,8 @@ const fieldDescription = (source: BodyFlagSource): Option.Option<string> => {
 			}))
 		),
 		{
-			onNone: () => first.facts.description,
-			onSome: ({ encoding, facts }) =>
-				Option.some(fileDescription(facts.description, encoding, facts.mediaType))
+			onNone: () => first.facts.prose,
+			onSome: ({ encoding, facts }) => [fileDescription(facts.prose, encoding, facts.mediaTypes)]
 		}
 	)
 }
@@ -652,7 +661,7 @@ const bodyEntry = (flag: PlannedFlag, source: BodyFlagSource) =>
 			}
 			case "secret-file": {
 				const [first] = source.readings
-				const description = secretDescription(first.facts.description)
+				const description = secretDescription(first.facts.prose)
 
 				return [flag.identifier, fn("Input.secretFileFlag", str(flag.name), description)] as const
 			}
@@ -762,7 +771,11 @@ const byteBound = (command: PlannedCommand, alternative: MediaAlternative): read
 			Arr.findFirst(command.flags, ({ source }) =>
 				source._tag === "Body" && source.kind === "body-file"
 					? readingOf(source.readings, alternative.mediaType).pipe(
-							Option.flatMap(({ facts }) => facts.maxLength)
+							Option.flatMap(({ facts }) =>
+								facts.maxLength.kind === "bounded"
+									? Option.some(facts.maxLength.length)
+									: Option.none()
+							)
 						)
 					: Option.none()
 			),
@@ -855,8 +868,8 @@ const mergedBody = (
 				continue
 			}
 
-			const { encoding } = reading.value
-			if (Option.isNone(encoding)) {
+			const { encoding: text } = reading.value
+			if (text.kind === "verbatim") {
 				fields.push([source.wireName, value])
 				continue
 			}
@@ -870,7 +883,7 @@ const mergedBody = (
 						[{ name: fixedIdentifier("path") }],
 						newExpr(path("Input.FileField"), [
 							obj([
-								["encoding", str(encoding.value)],
+								["encoding", str(text.encoding)],
 								["flag", str(flag.name)],
 								["path", path("path")]
 							])
@@ -1478,16 +1491,16 @@ const partsHelp = (
 
 /**
  * What help notes of a body field (SCH-29, 49, 50, 51), as the names plan read its schema under
- * the first media alternative it applies to: the first `default` normalize did not refuse, the
- * first `enum`, and whether it is read-only or deprecated.
+ * the first media alternative it applies to: the `default`s normalize did not refuse, the first
+ * `enum`, and whether it is read-only or deprecated.
  */
 const helpField = (facts: FieldFacts, refusedDefaults: ReadonlySet<string>): HelpBodyField => ({
-	default: Option.map(
-		Arr.findFirst(facts.defaults, ({ at }) => !refusedDefaults.has(at)),
+	defaults: Arr.map(
+		Arr.filter(facts.defaults, ({ at }) => !refusedDefaults.has(at)),
 		({ value }) => value
 	),
 	deprecated: facts.deprecated,
-	enum: Option.getOrUndefined(facts.enum),
+	enum: Option.getOrUndefined(Arr.head(facts.enums)),
 	readOnly: facts.readOnly
 })
 

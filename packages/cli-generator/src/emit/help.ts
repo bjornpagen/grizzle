@@ -11,10 +11,10 @@ import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 
 /**
  * The schema annotations of the body property a flag writes, read along its `$ref` chain: its
- * `enum` values, its `default` (never sent), and whether it is read-only or deprecated.
+ * `enum` values, its `default`s (never sent; help names the first), and whether it is read-only or deprecated.
  */
 export interface HelpBodyField {
-	readonly default: Option.Option<Json>
+	readonly defaults: ReadonlyArray<Json>
 	readonly deprecated: boolean
 	readonly enum: readonly Json[] | undefined
 	readonly readOnly: boolean
@@ -595,7 +595,7 @@ const fieldNotes = (source: HelpFlagSource): readonly string[] => {
 		...(field.enum === undefined
 			? []
 			: [`choices: ${Arr.join(Arr.map(field.enum, valueText), ", ")}`]),
-		...Option.match(field.default, {
+		...Option.match(Arr.head(field.defaults), {
 			onNone: () => [],
 			onSome: (value) => [`default: ${valueText(value)}`]
 		}),

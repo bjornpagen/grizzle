@@ -130,14 +130,14 @@ export const bodyConstants = property.explore(runs, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				"\t\treturn Result.succeed(members.length === 1 ? Arr.head(members) : Option.none())",
-			replacement: "\t\treturn Result.succeed(Option.none())",
+				'members.length === 1 && only !== undefined ? { kind: "constant", value: only } : variable',
+			replacement: "variable",
 			why: "A one-member enum admits no one value, so `one` becomes a required flag that no field run gives, and every body built from field flags is refused; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: '\tif (Record.has<string, Json>(json, "const")) {',
-			replacement: "\tif (false) {",
+			original: 'return Result.succeed({ kind: "constant", value: constant })',
+			replacement: "return Result.succeed(variable)",
 			why: "A `const` member admits no one value, so each becomes a flag of its own that no field run gives, and every body built from field flags is refused; the property fails."
 		}
 	]

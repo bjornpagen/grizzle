@@ -64,8 +64,8 @@ export const secretFields = property.explore(secretSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/plan.ts",
-			original: '"FMT-05": Option.some("data-type-format"),',
-			replacement: '"FMT-05": Option.none(),',
+			original: '"FMT-05": spec("data-type-format"),',
+			replacement: '"FMT-05": { kind: "config" },',
 			why: "FMT-05 cites no specification section, so a password array's refusal names the document where it names the data type format section; the property fails (neon-r2 cg-names-check#8)."
 		},
 		{

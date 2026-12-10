@@ -291,7 +291,7 @@ const sourceGen: Gen<HelpFlagSource> = weighted<HelpFlagSource>([
 			...Option.match(
 				s.draw(
 					option((t) => ({
-						default: t.draw(option(jsonValue)),
+						defaults: Option.toArray(t.draw(option(jsonValue))),
 						deprecated: t.draw(boolean),
 						enum: t.draw(
 							weighted<ReadonlyArray<Json> | undefined>([
@@ -743,7 +743,7 @@ const noteFindings = (
 				...Arr.flatMap(value.enum ?? [], (choice) =>
 					Str.includes(valueText(choice))(note) ? [] : [`${at}: a choice`]
 				),
-				...Option.match(value.default, {
+				...Option.match(Arr.head(value.defaults), {
 					onNone: () =>
 						Str.includes("default: ")(note) ? [`${at}: a default it has none of`] : [],
 					onSome: (fallback) =>
@@ -1063,7 +1063,7 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 			"a body field with choices"
 		),
 		...when(
-			Arr.some(fields, (field) => Option.isSome(field.default)),
+			Arr.some(fields, (field) => Arr.isReadonlyArrayNonEmpty(field.defaults)),
 			"a body field with a default"
 		),
 		...when(

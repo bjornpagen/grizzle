@@ -144,8 +144,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/field-facts.ts",
-			original: "const fieldReads = Arr.map(field.nodes, read)",
-			replacement: "const fieldReads = Arr.map(Arr.take(field.nodes, 1), read)",
+			original: "const field = flattenSchema(graph, site)",
+			replacement:
+				"const field = ((flat) => ({ ...flat, nodes: Arr.take(flat.nodes, 1) }))(flattenSchema(graph, site))",
 			why: "A field's facts are read from its own schema object alone, never from what it reaches through allOf, as emit's own walker read them before cligen.1 #1, so an int64 integer through allOf is a numericFlag that rounds past 2^53 and a binary body through allOf loses its byte bound; the property fails."
 		},
 		{
@@ -251,8 +252,8 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/names/field-facts.ts",
-			original: '\t\tdeprecated: Option.contains(member("deprecated"), true),',
-			replacement: '\t\tdeprecated: !Option.contains(member("deprecated"), true),',
+			original: '\t\t\tOption.contains(member(located, "deprecated"), true)',
+			replacement: '\t\t\t!Option.contains(member(located, "deprecated"), true)',
 			why: "Every body field reads as deprecated, so its help line carries a deprecated mark it does not have; the property fails (CATCH's evidence, mutant d580f26a10)."
 		},
 		{

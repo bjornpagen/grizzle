@@ -1198,7 +1198,10 @@ const canonicalExpr = (expr: Expr): Expr =>
 		Arrow: (fn): Expr => ({
 			_tag: "Arrow",
 			params: Arr.map(fn.params, canonicalParam),
-			returns: Option.map(fn.returns, canonicalType),
+			returns:
+				fn.returns.kind === "declared"
+					? { kind: "declared", type: canonicalType(fn.returns.type) }
+					: fn.returns,
 			body: canonicalExpr(fn.body)
 		}),
 		Boolean: (literal): Expr => literal,
