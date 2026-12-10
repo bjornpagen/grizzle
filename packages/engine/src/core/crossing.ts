@@ -633,6 +633,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL-WHERE made each filter of a statement the list of its conjuncts (sql/ast.ts CoreFrame `where`), a core's WHERE and HAVING, a catalog read's, a membership's WHERE, an ON CONFLICT action's, an UPDATE's and a DELETE's WHERE, a MERGE WHEN's condition, an index's WHERE and a constraint trigger's WHEN, where an absent member stood for none: each recorded filter is its AND's arguments, its one condition alone, or the empty list",
 		step: filtersAsConjuncts
+	},
+	{
+		pin: "4da7ee9a04d64914090a12bcb0c02d38fc1435d4",
+		from: "14:cb0f5c6744b3868d062e64dad95f9ae3bc688f184300ade98e7523cde5145c6b",
+		to: "14:a08587bc440b98668f2f4fa8b111078e5074de92b9b0038a89900207010c2093",
+		change:
+			"lane R3-SCALAR-VALUES (dup-literals#9) gave a literal pack the elements it encodes beside its text (sql/ast.ts PackConstant), which moved the record's type and no record: a committed snapshot records a pack by its header alone (deploy/snapshot/recorded.ts RecordedConstant), never its text or elements",
+		step: unchanged
 	}
 ]
 

@@ -325,6 +325,7 @@ export const packSql = (cells: ObjectName, relation: HandClosed<string>): Readon
 				{ kind: "cells", cells: constant.cells },
 				{
 					text: literal(cellsLiteralOf(constant, maxStringLength)),
+					elements: Arr.map(constant.entries, (e) => e.index),
 					rows,
 					digest: cellsDigestOf(
 						constant.cells,
@@ -341,6 +342,7 @@ export const packSql = (cells: ObjectName, relation: HandClosed<string>): Readon
 							{ kind: "payloads", points: constant.points },
 							{
 								text: literal(payloadsLiteralOf(constant, maxStringLength)),
+								elements: Arr.map(constant.entries, (e) => e.payload),
 								rows,
 								digest: payloadsDigestOf(
 									constant.points,

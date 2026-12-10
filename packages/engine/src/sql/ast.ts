@@ -2928,6 +2928,12 @@ export interface PackConstant {
 	readonly layout: PackLayout
 	/** The array's literal (ir/cells.ts cellsLiteralOf, payloadsLiteralOf). */
 	readonly text: string
+	/**
+	 * What the literal encodes, as the host planned it: a cells pack's indexes, ascending, or a payloads pack's payload
+	 * codes in index order (ir/cells.ts indexesOf, payloadsOf), which reading `text` back gives (cellsOfLiteral,
+	 * payloadsOfLiteral). A reader of the installation's own packs reads them here, never by parsing `text`.
+	 */
+	readonly elements: ReadonlyArray<bigint>
 	/** The rows it holds, one held index or payload code per row. */
 	readonly rows: number
 	readonly digest: string

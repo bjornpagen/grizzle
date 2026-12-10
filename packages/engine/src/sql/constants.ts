@@ -491,5 +491,10 @@ export const nameOf = (names: ObjectName, code: Expr): Expr =>
 export const pack = (
 	fn: ObjectName,
 	layout: PackLayout,
-	literal: { readonly text: string; readonly rows: number; readonly digest: string }
+	literal: {
+		readonly text: string
+		readonly elements: ReadonlyArray<bigint>
+		readonly rows: number
+		readonly digest: string
+	}
 ): PackConstant => ({ kind: "packConstant", function: fn, layout, ...literal })

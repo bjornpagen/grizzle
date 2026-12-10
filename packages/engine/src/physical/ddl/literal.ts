@@ -21,7 +21,7 @@ import {
 } from "#compiler/ir/cells.ts"
 import type { RelationDesc } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import type { PackConstant, PackLayout } from "#compiler/sql/ast.ts"
+import type { ObjectName, PackConstant, PackLayout } from "#compiler/sql/ast.ts"
 import type { ClosedKey, ConstantFunctions } from "#compiler/sql/constants.ts"
 import { looksLikeLiteralPack, printObjectName, readLiteralPack } from "#compiler/sql/print.ts"
 
@@ -90,12 +90,6 @@ const digestOf = (
 		? cellsDigestOf(layout.cells, elements)
 		: payloadsDigestOf(layout.points, elements)
 
-/** A pack's elements, read back from its literal; none for a literal off its layout. */
-const heldElements = (pack: PackConstant): ReadonlyArray<bigint> | undefined => {
-	const read = elementsOf(pack.text, pack.layout)
-	return read.ok ? read.value : undefined
-}
-
 /**
  * The first cell where two cells literals, each its indexes ascending, part: the least index one holds and the other
  * does not; none where they agree.
@@ -159,12 +153,17 @@ const keyCodesAt = (
 	const counts = key.counts.map(valuesOf)
 	const ownerRadices = key.owner.map((c) => BigInt(c.radix))
 	const owners = ownerRadices.reduce((n, r) => n * r, 1n)
+	/** An owner function's value at `owner`: it holds one at every owner of the prefix's product (OwnerFunction). */
+	const at = (values: ReadonlyMap<bigint, bigint>, owner: bigint): bigint =>
+		defined(values.get(owner), "an owner function's value at every owner")
 	for (let owner = 0n; owner < owners; owner += 1n) {
 		const radices = key.block.map((b) =>
-			b.kind === "codes" ? BigInt(b.radix) : (counts[b.count]?.get(owner) ?? 0n)
+			b.kind === "codes"
+				? BigInt(b.radix)
+				: at(defined(counts[b.count], "a block's count among its key's counts"), owner)
 		)
 		const block = radices.reduce((n, r) => n * r, 1n)
-		const base = bases.get(owner) ?? 0n
+		const base = at(bases, owner)
 		if (block > 0n && cell >= base && cell < base + block) {
 			return [...digitsOf(ownerRadices, owner), ...digitsOf(radices, cell - base)]
 		}
@@ -227,13 +226,28 @@ const keyAt = (
 	relation: NonNullable<NamedConstant["relation"]>,
 	cell: bigint
 ): ReadonlyArray<string> | undefined => {
+	/** A pack the installation installs, of a function its names read. */
+	const packOf = (fn: ObjectName): PackConstant =>
+		defined(
+			packs.get(printObjectName(fn)),
+			"the installation's pack of every function its names read"
+		)
+	/** Each held index's payload code: every one's 0 where the payloads are one code, else its payloads' at its place. */
 	const valuesOf = (f: ConstantFunctions): ReadonlyMap<bigint, bigint> => {
-		const cellsPack = packs.get(printObjectName(f.cells))
-		const indexes = cellsPack === undefined ? [] : (heldElements(cellsPack) ?? [])
-		const payloadsPack =
-			f.payloads.kind === "codes" ? packs.get(printObjectName(f.payloads.function)) : undefined
-		const payloads = payloadsPack === undefined ? undefined : heldElements(payloadsPack)
-		return new Map(indexes.map((index, i) => [index, payloads?.[i] ?? 0n] as const))
+		const indexes = packOf(f.cells).elements
+		switch (f.payloads.kind) {
+			case "one":
+				return new Map(indexes.map((index) => [index, 0n] as const))
+			case "codes": {
+				const payloads = packOf(f.payloads.function).elements
+				return new Map(
+					indexes.map(
+						(index, i) =>
+							[index, defined(payloads[i], "a payload code at each held index")] as const
+					)
+				)
+			}
+		}
 	}
 	const codes = keyCodesAt(relation.key, cell, valuesOf)
 	const { desc } = relation
@@ -292,7 +306,7 @@ const readersOf = (
 	}
 	const packs = packsOf(installation)
 	const planned = packs.get(fn)
-	const expected = planned === undefined ? undefined : heldElements(planned)
+	const expected = planned?.elements
 	/** The cell where the literal parts from the rows of a constant whose cells are `cells`, none for no constant. */
 	const cellOf = (cells: ConstantFunctions["cells"] | undefined): bigint | undefined => {
 		if (planned === undefined || expected === undefined) {
@@ -303,7 +317,7 @@ const readersOf = (
 		}
 		const position = firstPositionApart(expected, read)
 		const paired = cells === undefined ? undefined : packs.get(printObjectName(cells))
-		const indexes = paired === undefined ? undefined : heldElements(paired)
+		const indexes = paired?.elements
 		return position === undefined || indexes === undefined ? undefined : indexes[position]
 	}
 	/** The reader of a constant of `relation`'s, none for one no relation names, whose cells are `cells`. */

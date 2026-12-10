@@ -218,6 +218,7 @@ export const createSql = (c: SparseCase): ReadonlyArray<string> => {
 				{ kind: "cells", cells: k.cells },
 				{
 					text: succeeded(cellsLiteralOf(k, 1 << 20)),
+					elements: Arr.map(k.entries, (e) => e.index),
 					rows,
 					digest: cellsDigestOf(
 						k.cells,
@@ -234,6 +235,7 @@ export const createSql = (c: SparseCase): ReadonlyArray<string> => {
 							{ kind: "payloads", points: k.points },
 							{
 								text: succeeded(payloadsLiteralOf(k, 1 << 20)),
+								elements: Arr.map(k.entries, (e) => e.payload),
 								rows,
 								digest: payloadsDigestOf(
 									k.points,
@@ -250,6 +252,7 @@ export const createSql = (c: SparseCase): ReadonlyArray<string> => {
 				{ kind: "cells", cells: k.cells },
 				{
 					text: succeeded(cellsLiteralOf(starts, 1 << 20)),
+					elements: completions.starts,
 					rows: starts.entries.length,
 					digest: cellsDigestOf(k.cells, completions.starts)
 				}

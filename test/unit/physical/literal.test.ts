@@ -274,7 +274,12 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 					}
 					const rows = array.elements.length
 					const printed = printStatement(
-						pack(fn, array.layout, { text: array.text, rows, digest: array.digest })
+						pack(fn, array.layout, {
+							text: array.text,
+							elements: array.elements,
+							rows,
+							digest: array.digest
+						})
 					)
 					assert.deepEqual(readLiteralPack(printed), {
 						function: printObjectName(fn),

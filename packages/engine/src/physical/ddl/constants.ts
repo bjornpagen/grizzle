@@ -1089,6 +1089,8 @@ const packOf = (schema: string, planned: PlannedArray): PackConstant => {
 	}
 	return pack(fn, planned.layout, {
 		text: text.value,
+		elements:
+			planned.layout.kind === "cells" ? indexesOf(planned.constant) : payloadsOf(planned.constant),
 		rows: planned.constant.entries.length,
 		digest: planned.digest
 	})
