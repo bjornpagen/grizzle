@@ -6,7 +6,7 @@ import { diagnosticJson, isRefusal, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
 import { bodyAlternatives } from "#model/entities.ts"
-import type { Api, Operation, SecurityScheme } from "#model/entities.ts"
+import type { Operation, SecurityScheme } from "#model/entities.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -129,7 +129,7 @@ const entryAt = ({ choice, origin }: NonStandardUse): NonStandardEntry => ({
 })
 
 /**
- * The elements of the normalized model that carry the non-standard marker (design 6.1): query
+ * The elements of the emitted operations that carry the non-standard marker (design 6.1): query
  * parameters, and form Encoding entries of bodies and of `querystring` form content, that the
  * author config sends in the bracket convention (`deepObjectBrackets`) or whose scalar value it
  * sends as `name=value` (`deepObjectScalars`). The markers are read as the model holds them, never
@@ -137,10 +137,10 @@ const entryAt = ({ choice, origin }: NonStandardUse): NonStandardEntry => ({
  * choice. Entries are in diagnostic order over `documents`, then by choice.
  */
 export const nonStandardEntries = (
-	api: Api,
+	operations: readonly Operation[],
 	documents: readonly string[]
 ): GenerationReport["nonStandard"] => {
-	const marked = Arr.flatMap(api.operations, (operation) => [
+	const marked = Arr.flatMap(operations, (operation) => [
 		...Arr.flatMap(operation.parameters, ({ serialization }) => nonStandardUses(serialization)),
 		...Arr.flatMap(bodyAlternatives(operation), (alternative) =>
 			Arr.flatMap(alternative.encoding, markedUses)

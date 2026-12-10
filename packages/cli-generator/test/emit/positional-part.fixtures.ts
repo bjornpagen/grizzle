@@ -84,8 +84,8 @@ export const generatedOf = (c: PositionalCase) =>
 		const files = yield* emitApi({
 			api,
 			boundOrigins: () => [],
-			plan,
-			refused: Arr.map(cli.refusals, (refusal) => refusal.operation)
+			emitted: cli.emitted,
+			plan
 		})
 		const generated: Generated = {
 			api: Arr.map(

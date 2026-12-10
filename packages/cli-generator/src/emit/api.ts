@@ -107,14 +107,14 @@ import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 /**
  * What the `api/` layer is emitted from: the normalized `Api`, its name plan, the bound origin
  * set of a servers level (design 6.4: that level's accepted servers' expansions plus the author's
- * `acceptedOrigins`), and the operations `emitCli` refused, which have no command and so no builder.
- * Each servers table binds the set of its own servers only.
+ * `acceptedOrigins`), and the operations whose commands `emitCli` emitted, each of which gets a builder; a refused
+ * one has no command and so no builder. Each servers table binds the set of its own servers only.
  */
 interface ApiEmitInput {
 	readonly api: Api
 	readonly boundOrigins: (servers: readonly Server[]) => readonly string[]
+	readonly emitted: readonly Operation[]
 	readonly plan: NamePlan
-	readonly refused: readonly Operation["key"][]
 }
 
 /**
@@ -2227,15 +2227,10 @@ interface Primary {
  */
 const primariesOf = (
 	commands: readonly PlannedCommand[],
-	refused: readonly Operation["key"][]
+	emitted: ReadonlySet<Operation>
 ): readonly Primary[] =>
 	Arr.flatMap(commands, (command) =>
-		command.role._tag === "Primary" &&
-		!Arr.some(
-			refused,
-			(key) =>
-				key.method === command.operation.key.method && key.path === command.operation.key.path
-		)
+		command.role._tag === "Primary" && emitted.has(command.operation)
 			? [{ command, names: command.role.api }]
 			: []
 	)
@@ -2438,19 +2433,20 @@ export const emitApi = (
 			)
 		}
 		const byTag = new Map(Arr.map(plan.groups, (group) => [group.tag, group] as const))
+		const emitted = new Set(input.emitted)
 		const withPrimaries = Arr.filter(
 			plan.groups,
-			(group) => primariesOf(group.commands, input.refused).length > 0
+			(group) => primariesOf(group.commands, emitted).length > 0
 		)
 		const groups = yield* Effect.forEach(withPrimaries, (group) =>
 			moduleFile(
 				group.segment,
-				primariesOf(group.commands, input.refused),
+				primariesOf(group.commands, emitted),
 				groupPrefix(group, byTag),
 				context
 			)
 		)
-		const rootPrimaries = primariesOf(plan.root, input.refused)
+		const rootPrimaries = primariesOf(plan.root, emitted)
 		const root =
 			rootPrimaries.length === 0 ? [] : [yield* moduleFile("root", rootPrimaries, "", context)]
 		const security = yield* securityFile(api, plan)

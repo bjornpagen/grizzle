@@ -18,7 +18,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, Option, Path, Record } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, Path, Record } from "effect"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
@@ -275,8 +275,12 @@ type Listed = Readonly<{
 	pointer: string
 }>
 
-/** What the report holds of a run: its command names, its refusals by code and pointer, its author-supplied schemes. */
+/**
+ * What the report holds of a run: its command names, its refusals by code and pointer, its author-supplied schemes,
+ * and its accepted servers, in text order.
+ */
 type Outcome = Readonly<{
+	acceptedServers: ReadonlyArray<string>
 	commandNames: ReadonlyArray<Listed>
 	refusals: ReadonlyArray<readonly [code: string, pointer: string]>
 	authorSuppliedSchemes: Option.Option<ReadonlyArray<Readonly<{ key: string; name: string }>>>
@@ -288,10 +292,15 @@ const emitted = (c: NamesCase): ReadonlyArray<Entry> =>
 /**
  * Design 8.1: every emitted command in command order, with its visible path, its operation's use site, the source of
  * each of its names and an alias's index; one `EMT-1/unsupported-body` refusal at each operation whose body emitCli
- * cannot express, none of whose names is listed; and each scheme the author config adds, keyed by its config key, with
- * the field absent when it adds none.
+ * cannot express, none of whose names is listed; each scheme the author config adds, keyed by its config key, with
+ * the field absent when it adds none; and the accepted servers of the emitted operations alone, each operation stating
+ * a server of its own that the author config accepts, so none of a refused operation's.
  */
 export const expectedOf = (c: NamesCase): Outcome => ({
+	acceptedServers: Arr.sort(
+		Arr.flatMap(c.operations, (op) => (op.refused ? [] : [serverOf(op)])),
+		Order.String
+	),
 	commandNames: Arr.map(emitted(c), (entry) => ({
 		path: [...entry.named.segments, entry.named.command],
 		group: entry.named.group,
@@ -357,10 +366,14 @@ const UNSUPPORTED_BODY: Json = {
 	required: true
 }
 
+/** An operation's own server, by its slot. */
+const serverOf = (op: OperationCase): string => `https://slot${String(op.slot)}.example.com`
+
 const operationJson = (op: OperationCase): Json => {
 	const words = WORDS[op.slot]
 	return {
 		responses: { "200": { description: "ok" } },
+		servers: [{ url: serverOf(op) }],
 		...primaryFields(words, op.primary),
 		...(Arr.isReadonlyArrayNonEmpty(op.aliases)
 			? {
@@ -400,6 +413,7 @@ const configJson = (c: NamesCase): Json => {
 		binName: "example",
 		package: { name: "example-cli", version: "1.0.0" },
 		tsconfig: { extends: "../tsconfig.json" },
+		servers: { accepted: Arr.map(c.operations, serverOf) },
 		...(Arr.isReadonlyArrayNonEmpty(overrides)
 			? { naming: { operations: Record.fromEntries(overrides) } }
 			: {}),
@@ -437,6 +451,7 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 			{ document: configDocument, path: configPath }
 		)
 		const outcome: Outcome = {
+			acceptedServers: Arr.sort(report.acceptedServers, Order.String),
 			commandNames: Arr.map(report.commandNames, (name) => ({
 				path: name.path,
 				group: name.group,

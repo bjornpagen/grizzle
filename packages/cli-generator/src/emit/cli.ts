@@ -147,13 +147,12 @@ class OperationRefusal extends Data.TaggedError("OperationRefusal")<{
 
 /**
  * An operation-scope refusal, one per refused operation: its commands are not emitted, the rest
- * of the package is. `reason` is its reason's EMT-1 rule and `subject` names the parameter, flag
- * or media type.
+ * of the package is. `operation` is the model's operation itself, `reason` its reason's EMT-1 rule and `subject` names
+ * the parameter, flag or media type.
  */
 export interface CliRefusal {
-	readonly operation: Operation["key"]
+	readonly operation: Operation
 	readonly reason: (typeof operationRules)[OperationReason["_tag"]]
-	readonly scope: "operation"
 	readonly subject: string
 }
 
@@ -165,11 +164,13 @@ export interface CliRefusal {
 export type RootShape = "lazy" | "whole"
 
 /**
- * The emitted `cli/` files, sorted by path, the refused operations, each once, in the order of
- * their first commands (the groups' in plan order, then the root's), and the shape of the root
- * `cli/root.ts` exports.
+ * The emitted `cli/` files, sorted by path; the planned operations partitioned, those whose commands are emitted in
+ * model order and the refused ones, each once, in the order of their first commands (the groups' in plan order, then
+ * the root's); and the shape of the root `cli/root.ts` exports. An operation the author config skips has no command,
+ * so it is in neither part. Every later stage reads the emitted part, so none sees a refused operation.
  */
 interface CliEmitOutput {
+	readonly emitted: readonly Operation[]
 	readonly files: readonly EmittedFile[]
 	readonly refusals: readonly CliRefusal[]
 	readonly root: RootShape
@@ -2002,12 +2003,7 @@ const operationOutcome = (
 		Effect.catchTag("OperationRefusal", ({ reason, subject }): Effect.Effect<OperationOutcome> =>
 			Effect.succeed({
 				_tag: "Refused",
-				refusal: {
-					operation: operation.key,
-					reason: operationRules[reason._tag],
-					scope: "operation",
-					subject
-				}
+				refusal: { operation, reason: operationRules[reason._tag], subject }
 			})
 		)
 	)
@@ -2681,7 +2677,14 @@ export const emitCli = (
 			namespaces
 		)
 
+		const emitted = new Set(
+			Arr.flatMap([...outcomes], ([operation, outcome]) =>
+				outcome._tag === "Emitted" ? [operation] : []
+			)
+		)
+
 		return {
+			emitted: Arr.filter(api.operations, (operation) => emitted.has(operation)),
 			files: Arr.sort(Arr.append(groupFiles, rootModule.file), byPath),
 			refusals: Arr.flatMap([...outcomes.values()], (outcome) =>
 				outcome._tag === "Refused" ? [outcome.refusal] : []

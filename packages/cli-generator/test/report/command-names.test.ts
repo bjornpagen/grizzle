@@ -65,14 +65,14 @@ export const commandNames = property.explore(namesSpace, {
 			}),
 	oracle: {
 		kind: "specification",
-		name: "design 8.1's commandNames in design 8.3's command order, its EMT-1 refusals and authorSuppliedSchemes"
+		name: "design 8.1's commandNames in design 8.3's command order, its EMT-1 refusals, authorSuppliedSchemes and the emitted operations' acceptedServers"
 	},
 	kept: [],
 	budget: { floor: 1, steered: 40 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",
-			original: "refusedBy(refusals, entry.command.operation) ? [] : [commandName(entry)]",
+			original: "emitted.has(entry.command.operation) ? [commandName(entry)] : []",
 			replacement: "[commandName(entry)]",
 			why: "A refused operation's commands are listed beside the emitted ones; the property fails."
 		},
@@ -109,6 +109,12 @@ export const commandNames = property.explore(namesSpace, {
 			original: '(scheme) => scheme.source === "author-supplied"',
 			replacement: '(scheme) => scheme.source !== "author-supplied"',
 			why: "A scheme the author config adds is left out of authorSuppliedSchemes; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/generate.ts",
+			original: "acceptedServers: acceptedServers(api, cli.emitted),",
+			replacement: "acceptedServers: acceptedServers(api, api.operations),",
+			why: "A refused operation's own accepted server is listed among the report's acceptedServers; the property fails."
 		}
 	]
 })

@@ -349,13 +349,10 @@ const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly 
 		})
 	)
 
-const sameKey = (operation: Operation, method: string, path: string): boolean =>
-	operation.key.method === method && operation.key.path === path
-
-/** The code-generation copy's roots (design 3.5): every schema a request parameter or body uses. */
-const requestRoots = (api: Api): readonly string[] =>
+/** The code-generation copy's roots (design 3.5): every schema an emitted operation's request parameter or body uses. */
+const requestRoots = (operations: readonly Operation[]): readonly string[] =>
 	Arr.dedupe(
-		Arr.flatMap(api.operations, (operation) => [
+		Arr.flatMap(operations, (operation) => [
 			...Arr.flatMap(operation.parameters, (parameter) => [
 				parameter.schema.key,
 				...(parameter.serialization.kind === "content" ? [parameter.serialization.schema.key] : [])
@@ -371,9 +368,9 @@ const requestRoots = (api: Api): readonly string[] =>
  * The store keys of the schemas an SSE event's data is checked against (normalize/event-stream.ts dataOf): roots of the
  * domain module beside the request roots, so each event row can name its schema there.
  */
-const eventRoots = (api: Api): readonly string[] =>
+const eventRoots = (operations: readonly Operation[]): readonly string[] =>
 	Arr.dedupe(
-		Arr.flatMap(api.operations, (operation) =>
+		Arr.flatMap(operations, (operation) =>
 			Arr.flatMap(operation.responses, (response) =>
 				Arr.flatMap(response.alternatives, (alternative) =>
 					Arr.flatMap(
@@ -418,11 +415,6 @@ const commandOrder = (plan: NamePlan): readonly CommandAt[] => {
 	]
 }
 
-const refusedBy = (refusals: readonly CliRefusal[], operation: Operation): boolean =>
-	Arr.some(refusals, (refusal) =>
-		sameKey(operation, refusal.operation.method, refusal.operation.path)
-	)
-
 const commandName = ({ command, path }: CommandAt): CommandName => ({
 	command: command.sources.command,
 	document: command.operation.origin.document,
@@ -435,14 +427,12 @@ const commandName = ({ command, path }: CommandAt): CommandName => ({
 			: { _tag: "primary" }
 })
 
-/** Design 8.1 `commandNames`: the emitted commands, so none of a refused operation's names. */
+/** Design 8.1 `commandNames`: the emitted operations' commands, so none of a refused operation's names. */
 const commandNames = (
 	order: readonly CommandAt[],
-	refusals: readonly CliRefusal[]
+	emitted: ReadonlySet<Operation>
 ): GenerationReport["commandNames"] =>
-	Arr.flatMap(order, (entry) =>
-		refusedBy(refusals, entry.command.operation) ? [] : [commandName(entry)]
-	)
+	Arr.flatMap(order, (entry) => (emitted.has(entry.command.operation) ? [commandName(entry)] : []))
 
 /**
  * Design 8.4 `EMT-1`: one operation-scope refusal per operation `emitCli` could not express,
@@ -454,19 +444,9 @@ const emitRefusal = (
 	order: readonly CommandAt[]
 ): Effect.Effect<Diagnostic> =>
 	Effect.gen(function* map() {
-		const found = Arr.findFirst(api.operations, (candidate) =>
-			sameKey(candidate, refusal.operation.method, refusal.operation.path)
-		)
-		if (Option.isNone(found)) {
-			return yield* Effect.die("emitCli refused an operation the model does not hold")
-		}
-
-		const operation = found.value
-		const { method, path } = operation.key
+		const { operation } = refusal
 		const names = Arr.flatMap(order, (entry) =>
-			sameKey(entry.command.operation, method, path)
-				? [stringLiteral(Arr.join(entry.path, " "))]
-				: []
+			entry.command.operation === operation ? [stringLiteral(Arr.join(entry.path, " "))] : []
 		)
 		const needs = stringLiteral(refusal.subject)
 		const message =
@@ -489,9 +469,9 @@ const emitRefusal = (
 		})
 	})
 
-/** The accepted servers' templates in model order: root servers, then each operation's. */
-const acceptedServers = (api: Api): readonly string[] => {
-	const servers = [...api.servers, ...Arr.flatMap(api.operations, (operation) => operation.servers)]
+/** The accepted servers' templates in model order: root servers, then each emitted operation's. */
+const acceptedServers = (api: Api, emitted: readonly Operation[]): readonly string[] => {
+	const servers = [...api.servers, ...Arr.flatMap(emitted, (operation) => operation.servers)]
 
 	return Arr.dedupe(Arr.flatMap(servers, (server) => (server.accepted ? [server.template] : [])))
 }
@@ -548,7 +528,8 @@ const analyze = (input: GenerationInput, config: AuthorConfig, configDocument: D
  * written; an operation or element refusal leaves that element out and keeps the rest; under
  * `strict` any refusal stops the run. Each operation `emitCli` refuses becomes one `EMT-1`
  * diagnostic (design 8.4), so none of its commands is emitted and the report lists it; emitCli runs
- * first, so neither `api/` nor the domain module emits a builder or a schema root for it. The
+ * first and partitions the planned operations, and every later stage reads its emitted part, so neither `api/`, the
+ * domain module nor the report (its servers, non-standard elements and commands) reads a refused operation. The
  * report's `commandNames` lists every emitted command with the sources of its names (design 8.1).
  *
  * Each servers table binds the origins of its own level only (design 6.4), so a credential for one
@@ -605,21 +586,16 @@ export const generation = (
 			plan,
 			validationEdits: validation.edits
 		})
-		const refusedKeys = Arr.map(cli.refusals, (refusal) => refusal.operation)
-		const emittedApi: Api = {
-			...api,
-			operations: Arr.filter(api.operations, (operation) => !refusedBy(cli.refusals, operation))
-		}
 		const domain = yield* emitDomainSchemas(
 			validation.definitions,
-			[...requestRoots(emittedApi), ...eventRoots(emittedApi)],
+			[...requestRoots(cli.emitted), ...eventRoots(cli.emitted)],
 			plan.domain
 		)
 		const apiFiles = yield* emitApi({
 			api,
 			boundOrigins: (servers) => boundOrigins(servers, serversContext).origins,
-			plan,
-			refused: refusedKeys
+			emitted: cli.emitted,
+			plan
 		})
 		const commands = commandOrder(plan)
 		const emitted = yield* Effect.forEach(cli.refusals, (refusal) =>
@@ -641,15 +617,15 @@ export const generation = (
 		const documentSha256 = yield* sha256Hex(input.bytes)
 		const configSha256 = yield* sha256Hex(author.bytes)
 		const report = makeGenerationReport({
-			acceptedServers: acceptedServers(api),
-			commandNames: commandNames(commands, cli.refusals),
+			acceptedServers: acceptedServers(api, cli.emitted),
+			commandNames: commandNames(commands, new Set(cli.emitted)),
 			diagnostics,
 			inputs: [
 				{ document, sha256: documentSha256 },
 				...memberInputs(input.documents),
 				{ document: configDocument, sha256: configSha256 }
 			],
-			nonStandard: nonStandardEntries(api, order),
+			nonStandard: nonStandardEntries(cli.emitted, order),
 			renames: [],
 			schemes: api.securitySchemes,
 			skipped: skippedEntries(plan.skipped, order),

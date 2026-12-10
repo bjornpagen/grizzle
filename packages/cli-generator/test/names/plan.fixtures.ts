@@ -297,8 +297,8 @@ export const planOf = (c: PlanCase) =>
 				emitApi({
 					api,
 					boundOrigins: () => [],
-					plan,
-					refused: Arr.map(cli.refusals, (refusal) => refusal.operation)
+					emitted: cli.emitted,
+					plan
 				})
 			),
 			Effect.result
