@@ -116,9 +116,9 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			{
 				file: "packages/engine/src/schema/schema.ts",
 				original:
-					"\tif (item.writtenOver !== undefined && !isLevelOver(item.writtenOver, base.level)) {",
+					"\tif (over !== undefined && !base.levels.some((level) => isLevelOver(over, level))) {",
 				replacement:
-					"\tif (first && item.writtenOver !== undefined && !isLevelOver(item.writtenOver, base.level)) {",
+					"\tif (first && over !== undefined && !base.levels.some((level) => isLevelOver(over, level))) {",
 				why: "A derived definition after an alike one of its name is held to no level, so a definition over another schema is admitted where it stands second and refused where it stands first."
 			},
 			{
@@ -129,8 +129,8 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original: "\t\t\tbases: frozenTuple([base])",
-				replacement: "\t\t\tbases: [base]",
+				original: "\t\t\tbases: frozenTuple(bases)",
+				replacement: "\t\t\tbases,",
 				why: "An extension's bases a list a caller may change."
 			}
 		]

@@ -1948,8 +1948,8 @@ export const file = g.ChangeSet.empty(Words)
 A schema builds on another under its own name: `schema.extend([base], name, relations, statements)` is a level over
 `base`, with every relation and rule of it and of the levels below it, and relations and rules of its own. Each level is
 declared once, by its own name, which no level below it takes, and there is no other way to extend a schema. Its bases
-are a list, its description's `bases`, of one base: a level over several bases is not built yet, and a second base is
-refused, `Refusal<"schema.extend takes one base: a level over several bases is not built yet">`.
+are a list, its description's `bases`: `schema.extend([standards, identity], "Blueprint", relations, statements)` is a
+level over both, and every level below either.
 
 ```ts
 /** The QTI content model, maintained on its own: an item is its QTI identifier. */
@@ -1994,6 +1994,19 @@ export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor])
   by the level it is over, `roleNameOf(LedgerApp, { kind: "stems" })` is `ledger__app` and `roleNameOf(AuthorApp, { kind: "stems" })` is `qti__author_app`.
   The root's schema also holds what belongs to the whole installation: the migrations ledger, the domain and text
   domains, the constants and grizzle's functions. Every reference across schemas is qualified.
+- **Levels over several bases.** A level's bases are an antichain over one root: each level once, none a level of
+  another, all over the installation's one root schema, else `Refusal<"schema.extend's bases are an antichain over one
+  root: each level once, none a level of another, every one over the installation's one root schema">`. A name means
+  one relation across every base: two bases holding different relations under one name are refused (`Refusal<"two
+  relations of one name across a schema's levels">`, DuplicateIdentity at run time); a relation two bases hold under
+  one name is the one a level below both declares. Its record is every base's relations and its own; its statements
+  are every base's, each once, then its own. A level's levels are one order, Kahn's over the bases, the least name
+  first among levels ready together, so two levels beside one another are each the other's neither above nor below,
+  and a login over one is compiled without the other: it holds none of the other's laws, meets each by the foreign key
+  or trigger PostgreSQL runs on the tables it writes, and its refusal names it `above`, a law of no level of its own.
+  A statement both write is each one's own, and one law. A unit is stated at a level below every relation under it, a
+  base the levels over it share where its members stand beside one another, and holds a relation at some level of the
+  installation, which generate refuses otherwise.
 - **One installation.** The config lists `Ledger`, its top level, and both levels install together: one migrations
   directory, `migrations/qti/`, named by the root, one snapshot recording each level and one ledger. A migration
   covers every level, so a change of `Qti` that a view or foreign key of `Ledger` reads drops and recreates it in one

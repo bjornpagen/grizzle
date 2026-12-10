@@ -57,7 +57,7 @@ import type {
 	RelationInfo,
 	TheoryRelation
 } from "#compiler/ir/law.ts"
-import { baseTypeRef, missing } from "#compiler/ir/physical.ts"
+import { baseTypeRef, installedAt, missing } from "#compiler/ir/physical.ts"
 import type { DeployPhase, LoginDefault, RoleDefaults } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -100,7 +100,13 @@ import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import type { RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type { HeadStanding } from "#compiler/schema/entry.ts"
-import type { OwnedEntry, OwnedLogin, OwnedRole, OwnedWorldEntry } from "#compiler/schema/own.ts"
+import {
+	levelPlacesIn,
+	type OwnedEntry,
+	type OwnedLogin,
+	type OwnedRole,
+	type OwnedWorldEntry
+} from "#compiler/schema/own.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	ColumnPrivilege,
@@ -1631,12 +1637,15 @@ const addRole = (
 
 	const use = emptyUse()
 	const grants: Array<SqlStatement> = []
-	/** The schemas of the role's base's levels, the root's first: its tables, rosters' domains and the installation's
-	 * own objects, whichever its statements name, live in them. */
-	const levels = b.names.levels.slice(0, role.base.levels.length)
+	/** The places among the installation's levels of the role's base's levels, the root's first, each by its name
+	 * (schema/own.ts levelPlacesIn), never a prefix, which would hold a level beside the base's, and the schemas of
+	 * those levels: its tables, rosters' domains and the installation's own objects, whichever its statements name, live
+	 * in them, and no other level's. */
+	const places = levelPlacesIn(role.base, b.owned)
+	const levels = places.map((i) => installedAt(b.names.levels, i))
 	const after: Array<Node<DeployPhase>> = [
 		roleObject,
-		...b.levelNodes.slice(0, role.base.levels.length)
+		...places.map((i) => installedAt(b.levelNodes, i))
 	]
 	const grantee: NonEmptyReadonlyArray<Grantee> = [{ kind: "role", name: theory }]
 	const grant = (privileges: NonEmptyReadonlyArray<Privilege>, on: Grant["on"]): Grant => ({
@@ -1891,7 +1900,7 @@ const addLogin = (
 	readonly schemas: ReadonlyArray<string>
 	readonly views: ReadonlyArray<ObjectName>
 } => {
-	const named = loginIdentity(levelIn(b.names.levels, login.base), login.name, login.loc)
+	const named = loginIdentity(levelIn(b.names.levelSchemas, login.base), login.name, login.loc)
 	const role = b.name(named)
 	const why = [enforcement(`login ${login.name}`)]
 	const roleObject = b.add(

@@ -410,7 +410,7 @@ export type Structure =
 	| "a definition reading its own level"
 	| "a parameterized definition"
 	| "an extension under its base's name"
-	| "an extension over two bases"
+	| "an extension over one base twice"
 	| "a value that is no description"
 
 export const structures: Arr.NonEmptyReadonlyArray<Structure> = [
@@ -433,7 +433,7 @@ export const structures: Arr.NonEmptyReadonlyArray<Structure> = [
 	"a definition reading its own level",
 	"a parameterized definition",
 	"an extension under its base's name",
-	"an extension over two bases",
+	"an extension over one base twice",
 	"a value that is no description"
 ]
 
@@ -471,7 +471,7 @@ export const answers: {
 	"a definition reading its own level": "MalformedDescription",
 	"a parameterized definition": "MalformedDescription",
 	"an extension under its base's name": "IdentifierCollision",
-	"an extension over two bases": "MalformedDescription",
+	"an extension over one base twice": "MalformedDescription",
 	"a value that is no description": "MalformedDescription"
 }
 

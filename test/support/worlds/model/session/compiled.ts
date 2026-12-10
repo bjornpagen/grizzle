@@ -94,7 +94,7 @@ const namedOf = (compiled: Compiled, role: string): NamedRole => {
 		throw new Error(`the worlds model reads role ${role}, which the installation does not build`)
 	}
 	const owned = fromEngine(ownRole(desc)).pipe(Effect.orDie, Effect.runSync)
-	return succeeded(namedRole(owned, compiled.installation.names.levels), `role ${role} named`)
+	return succeeded(namedRole(owned, compiled.installation.names.levelSchemas), `role ${role} named`)
 }
 
 /** The names of a role's world objects in a compiled installation. */

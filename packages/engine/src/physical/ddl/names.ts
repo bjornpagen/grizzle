@@ -70,6 +70,8 @@ export interface InstallNames extends PhysicalNames {
 	 * holds its relations' tables, and its rosters' domains. A role's or a login's PostgreSQL role embeds its own level's.
 	 */
 	readonly levels: NonEmptyReadonlyArray<Identity<"schema">>
+	/** The identity of each level's PostgreSQL schema by the level's declared name (LevelSchemas). */
+	readonly levelSchemas: LevelSchemas
 	/** The index among `levels` of the level that declares a relation, a roster among them. */
 	readonly levelIndexOf: (relation: string) => number
 	/** The identity of the PostgreSQL schema of the level that declares a relation, a roster among them. */
@@ -260,15 +262,19 @@ export interface NamedLogin {
 }
 
 /**
- * The whole view of the declared relation `relation` among the installation's `levels`, `<wholeSchema>.<relation>` in
- * its level's schema of whole views: the one name of it every role holding it whole reads and the installation creates
- * (InstallNames `wholeView`).
+ * The whole view of the declared relation `relation` of `base` among the installation's levels (LevelSchemas),
+ * `<wholeSchema>.<relation>` in its level's schema of whole views, its level read by name: the one name of it every role
+ * holding it whole reads and the installation creates (InstallNames `wholeView`).
  */
 const wholeViewName = (
-	levels: NonEmptyReadonlyArray<Identity<"schema">>,
+	schemas: LevelSchemas,
+	base: Owned,
 	relation: OwnedRelation
 ): Extract<RoleViewName, { readonly kind: "whole" }> => {
-	const level = installedAt(levels, relation.level)
+	const level = levelSchemaNamed(
+		schemas,
+		(base.levels[relation.level] ?? missing(`physical: the level of ${relation.name}`)).name
+	)
 	return {
 		kind: "whole",
 		schema: identity.wholeSchema(identifierOf(level)),
@@ -278,15 +284,13 @@ const wholeViewName = (
 }
 
 /** `role` named under the installation's `levels`, its refusal thrown (namedRole). */
-const nameRole = (
-	role: OwnedRole,
-	levels: NonEmptyReadonlyArray<Identity<"schema">>
-): NamedRole => {
-	const theory = roleIdentity(levelIn(levels, role.base), role.name, role.loc)
+const nameRole = (role: OwnedRole, schemas: LevelSchemas): NamedRole => {
+	const theory = roleIdentity(levelIn(schemas, role.base), role.name, role.loc)
 	const schema = identity.roleSchema(theory)
 	const views = new Map<string, RoleViewName>()
 	/** The whole view of `relation`, in its level's schema of whole views. */
-	const whole = (relation: OwnedRelation): RoleViewName => wholeViewName(levels, relation)
+	const whole = (relation: OwnedRelation): RoleViewName =>
+		wholeViewName(schemas, role.base, relation)
 	for (const [relation, e] of Object.entries(role.relations)) {
 		views.set(
 			relation,
@@ -307,18 +311,18 @@ const nameRole = (
  * through its whole view in its level's schema of whole views (identity.wholeSchema), which fits whatever the level. */
 export const namedRole = (
 	role: OwnedRole,
-	levels: NonEmptyReadonlyArray<Identity<"schema">>
-): Result.Result<NamedRole, CompileError> => catchCompileError(() => nameRole(role, levels))
+	schemas: LevelSchemas
+): Result.Result<NamedRole, CompileError> => catchCompileError(() => nameRole(role, schemas))
 
 /** `login`'s roles named under the installation's `levels` (namedRole), the first refusal among them, in the login's
  * order. */
 export const namedLogin = (
 	login: OwnedLogin,
-	levels: NonEmptyReadonlyArray<Identity<"schema">>
+	schemas: LevelSchemas
 ): Result.Result<NamedLogin, CompileError> =>
 	catchCompileError((): NamedLogin => ({
 		owned: login,
-		roles: login.roles.map((role) => nameRole(role, levels))
+		roles: login.roles.map((role) => nameRole(role, schemas))
 	}))
 
 /** A role's query entry's view in its role's schema, by the name role ownership declared (schema/own.ts ownRole). */
@@ -358,16 +362,28 @@ export interface WorldNames {
 }
 
 /**
- * The PostgreSQL schema of the level a role or a login is over, its base, among an installation's `levels`: a base's
- * levels are the installation's lowest ones, so its own is the installation's level at its count. Its PostgreSQL role
- * embeds that schema's name.
+ * The PostgreSQL schema of each level of an installation, by the level's declared name: what a reader of the levels of
+ * a role's or a login's base reads them by, since a base's own levels are a subsequence of the installation's (ir/desc.ts
+ * levelOrder), placed apart where levels stand beside one another, never its lowest ones.
  */
-export const levelIn = (
-	levels: NonEmptyReadonlyArray<Identity<"schema">>,
-	base: Owned
-): Identity<"schema"> =>
-	levels[base.levels.length - 1] ??
-	missing(`physical: schema ${base.name} is no level of the installation`)
+export type LevelSchemas = ReadonlyMap<string, Identity<"schema">>
+
+/** The schemas of the installation `owned`'s levels by name (LevelSchemas), `levels` index for index with its levels. */
+export const levelSchemasOf = (
+	owned: Owned,
+	levels: NonEmptyReadonlyArray<Identity<"schema">>
+): LevelSchemas => new Map(owned.levels.map((l, i) => [l.name, installedAt(levels, i)] as const))
+
+/** The PostgreSQL schema of the level `name` among an installation's levels (LevelSchemas). */
+const levelSchemaNamed = (schemas: LevelSchemas, name: string): Identity<"schema"> =>
+	schemas.get(name) ?? missing(`physical: schema ${name} is no level of the installation`)
+
+/**
+ * The PostgreSQL schema of the level a role or a login is over, its base, the top of its levels, among an
+ * installation's levels (LevelSchemas). Its PostgreSQL role embeds that schema's name.
+ */
+export const levelIn = (schemas: LevelSchemas, base: Owned): Identity<"schema"> =>
+	levelSchemaNamed(schemas, base.name)
 
 /** The names of a role, installed in the installation `names` names: its theory role, fitted when the role was named
  * (namedRole), embeds its level's schema, each of its relations' views was named there, a whole entry's its relation's
@@ -645,6 +661,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const installation = levels[0]
 	const schema = identifierOf(installation)
 	const types = installationTypes(installation)
+	const levelSchemas = levelSchemasOf(owned, levels)
 	const levelIndexOf = (relation: string): number =>
 		installedLevel(owned, input.canonical, relation)
 	const levelOf = (relation: string): Identity<"schema"> =>
@@ -706,6 +723,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		schema,
 		types,
 		levels,
+		levelSchemas,
 		levelIndexOf,
 		levelOf,
 		vectorSchema: vectorTypes(input.vectorSchema),
@@ -802,7 +820,9 @@ export const installNames = (input: NamesInput): InstallNames => {
 		wholeView: (relation) => {
 			const declared = owned.relations[relation]
 			const view =
-				declared === undefined ? canonicalWholeView(relation) : wholeViewName(levels, declared)
+				declared === undefined
+					? canonicalWholeView(relation)
+					: wholeViewName(levelSchemas, owned, declared)
 			return { schema: identifierOf(view.schema), name: identifierOf(view.name) }
 		}
 	}

@@ -458,7 +458,7 @@ export const namedLoginOver = (
 ): Engine.Result<NamedLogin, WorkloadRefused> =>
 	Engine.map(
 		Engine.each(owned.roles, (role) =>
-			Engine.mapError(namedRole(role, artifacts.names.levels), roleRefused(role.name))
+			Engine.mapError(namedRole(role, artifacts.names.levelSchemas), roleRefused(role.name))
 		),
 		(roles): NamedLogin => ({ owned, roles })
 	)

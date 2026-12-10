@@ -820,7 +820,7 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 								})
 							case "an extension under its base's name":
 								return ownValue({ ...d, name: defined(d.bases[0], "Reports' base").name })
-							case "an extension over two bases": {
+							case "an extension over one base twice": {
 								const base = defined(d.bases[0], "Reports' base")
 								return ownValue({ ...d, bases: [base, base] })
 							}
@@ -842,10 +842,10 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/ir/shape.ts",
-					original: "\t\t\tif (read.items.length > 1) {",
-					replacement: "\t\t\tif (read.items.length > 2) {",
-					why: "A description over two bases is decoded as one over its first, the second dropped, and owned; the two-bases structure's refusal fails."
+					file: "packages/engine/src/ir/desc.ts",
+					original: "\t\tnames.size === bases.length &&\n",
+					replacement: "\t\ttrue &&\n",
+					why: "A description over one base listed twice is decoded and owned as a level over that base; the structure's refusal fails."
 				}
 			]
 		}

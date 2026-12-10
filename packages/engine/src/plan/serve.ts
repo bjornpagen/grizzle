@@ -35,6 +35,7 @@ export {
 	installedRoles,
 	type InstalledIndexes,
 	servedAt,
+	servedOverBase,
 	servedSnapshot,
 	snapshotIndexes,
 	snapshotResolver,

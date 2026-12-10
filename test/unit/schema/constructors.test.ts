@@ -1212,30 +1212,26 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 										case "a definition that is no query":
 											admitDerived("Bad", {}, [])
 											break
-										case "two bases":
+										case "a base below another":
 										case "none":
 											break
 									}
 								}
-								current = schema.extend(
-									k === s.levels.length - 1 && s.defect === "two bases"
+								const bases: readonly [AnySchema, ...ReadonlyArray<AnySchema>] =
+									k === s.levels.length - 1 && s.defect === "a base below another"
 										? [current, base]
-										: [current],
-									`Level${chain.length}`,
-									Rec.values(record),
-									[],
-									[]
-								)
+										: [current]
+								current = schema.extend(bases, `Level${chain.length}`, Rec.values(record), [], [])
 								chain.push(current)
 								appendAll(below, declared)
 							}
 							return { current, chain, expected }
 						}
-						if (s.defect === "two bases") {
+						if (s.defect === "a base below another") {
 							const error = throwsRefused(tower, "Refused")
 							assert.equal(
 								error.reason.refusal,
-								"schema.extend takes one base: a level over several bases is not built yet"
+								"schema.extend's bases are an antichain over one root: each level once, none a level of another, every one over the installation's one root schema"
 							)
 							return
 						}
@@ -1287,9 +1283,9 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 			kills: [
 				{
 					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (bases.length > 1) {",
-					replacement: "\tif (bases.length > 2) {",
-					why: "schema.extend admits a list of two bases and builds a level over the first alone, the second dropped; the two-bases defect's refusal fails."
+					original: "\tif (!basesApart(entries.map((e) => e.desc))) {",
+					replacement: "\tif (!basesApart(entries.slice(0, 1).map((e) => e.desc))) {",
+					why: "schema.extend admits a base below another of its bases, a level over its root and the root beside it; the defect's refusal fails."
 				},
 				{
 					file: "packages/engine/src/query/build/scope.ts",

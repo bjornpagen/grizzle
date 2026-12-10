@@ -602,7 +602,7 @@ const policyOf = (
 		const owned = yield* catalog.owned(role)
 		const names = catalog.installation.names
 		const theory = worldNames(
-			succeeded(namedRole(owned, names.levels), `role ${role} named`),
+			succeeded(namedRole(owned, names.levelSchemas), `role ${role} named`),
 			names
 		).role
 		const target = Option.map(Option.fromNullishOr(owned.writes.get(entry)), (e) =>
@@ -631,7 +631,9 @@ const viewOf = (
 		const owned = yield* catalog.owned(role)
 		const names = catalog.installation.names
 		const view = yield* Effect.sync(() =>
-			worldNames(succeeded(namedRole(owned, names.levels), `role ${role} named`), names).view(entry)
+			worldNames(succeeded(namedRole(owned, names.levelSchemas), `role ${role} named`), names).view(
+				entry
+			)
 		)
 		return Arr.findFirst(
 			catalog.installation.statements,

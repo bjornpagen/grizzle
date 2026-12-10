@@ -372,7 +372,8 @@ const admittedSchema = (name: string): boolean => {
 
 /** The settings of `options`, refused unless every schema identifier it names is one the installation may create, the
  * installed schema's being the naming door's, the extension schema lies outside the installed schema, which it outlives,
- * every login is over the installed schema, and the logins' and their roles' names convert apart: each one's
+ * every unit holds a relation at some level of the installation (schema/own.ts ownUnits, which owns a level alone and
+ * so cannot know), every login is over the installed schema, and the logins' and their roles' names convert apart: each one's
  * PostgreSQL role is `<schema>__<name>`, so they are one namespace of declared names (IdentifierCollision). */
 export const admittedSettings = (
 	owned: Owned,
@@ -411,6 +412,15 @@ export const admittedSettings = (
 			malformedDescription(
 				at,
 				"an extension schema outside the installed schemas, which outlives them"
+			)
+		)
+	}
+	const empty = [...owned.units.values()].find((u) => u.members.length === 0)
+	if (empty !== undefined) {
+		return Result.err(
+			malformedDescription(
+				empty.loc,
+				`unit ${empty.name} holds no relation: no stored relation's primary key leads with its heading (${empty.heading.map((f) => f.field).join(", ")}), each field by name and type, in any order; key a relation by it, or remove the unit`
 			)
 		)
 	}

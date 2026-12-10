@@ -94,8 +94,9 @@ export default g.defineConfig({
   spreading records, which drops one of two relations of a name. A name is one relation across every level: a relation
   listed twice or an identical copy is one declaration, two that differ are `DuplicateIdentity` naming both, and so is
   a law built over a relation of a declared name other than the one declared.
-- A level's bases are a list, of one base: `schema.extend([base], ...)`. A level over several bases is not built yet,
-  and a second base is refused, `Refusal<"schema.extend takes one base: a level over several bases is not built yet">`.
+- A level's bases are a list: `schema.extend([base], ...)`, or `schema.extend([standards, identity], ...)` for a level
+  over several, an antichain over one root (no base twice, none below another), every name one relation across them.
+  A login over one of two levels beside one another meets the other's laws as `above`.
 - A read of no relation, a row of its parameters and constants alone, is written over `schema.empty`, the empty level
   below every root, which every role holds whole: the role serving it holds nothing for it. Never declare an empty
   schema or a level of no relation for it; a level that declares nothing over a base holds the base's relations.

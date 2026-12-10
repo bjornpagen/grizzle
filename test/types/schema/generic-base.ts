@@ -220,8 +220,10 @@ const cellLines = (c: GenericBaseCell, at: number): ReadonlyArray<string> => {
  * The schema every cell reads: Root, its roster and Sitting; Graded over it, holding Gradebook, contained in Sitting;
  * Note, a relation of the levels' own; OtherSitting and OtherGradebook, relations named as Root's and Graded's and
  * other than them; and Sat, a derived relation whose definition is a query over Root. Beside them, a level over Root
- * and Graded both, refused: a level over several bases is not built yet; a level over Root spelled with no list, the
- * spelling before the list, refused at its call; and Viewing, a level over Graded holding Viewed, a derived relation over
+ * and Graded both, refused, Root a level of Graded (BasesApart); a level over Root spelled with no list, the spelling
+ * before the list, refused at its call; Both, a level over Graded and Noted, two levels beside one another over Root,
+ * whose statement and query read each base's relation; Clash, over Graded and Regraded, which declare two relations of
+ * one name apart, refused; and Viewing, a level over Graded holding Viewed, a derived relation over
  * Graded, read by a query over Viewing, so a level over a listed base keeps every relation of it as itself.
  */
 const genericBaseHeader = (): ReadonlyArray<string> => [
@@ -240,10 +242,19 @@ const genericBaseHeader = (): ReadonlyArray<string> => [
 	"\t\treturn r.match(Sitting, { number }).find({ number })",
 	"\t})",
 	")",
-	"// @ts-expect-error -- refusal: schema.extend takes one base: a level over several bases is not built yet",
-	'export const TwoBases = schema.extend([Root, Graded], "TwoBases", [], [])',
-	"// @ts-expect-error -- refusal: schema.extend takes one base: a level over several bases is not built yet",
+	"// @ts-expect-error -- refusal: schema.extend's bases are an antichain over one root: each level once, none a level of another, every one over the installation's one root schema",
+	'export const BelowAnother = schema.extend([Root, Graded], "BelowAnother", [], [])',
+	"// @ts-expect-error -- refused: a base that is no list, the spelling before the list",
 	'export const BareBase = schema.extend(Root, "BareBase", [], [])',
+	'export const Noted = schema.extend([Root], "Noted", [Note], [contained(on(Note, "number"), on(Sitting, "number"))])',
+	'export const Both = schema.extend([Graded, Noted], "Both", [], [contained(on(Note, "number"), on(Gradebook, "number"))])',
+	"export const readsBoth = query(Both).rule((r) => {",
+	'\tconst { number } = v(Note, "n")',
+	"\treturn r.match(Note, { number }).match(Gradebook, { number }).find({ number })",
+	"})",
+	'export const Regraded = schema.extend([Root], "Regraded", [OtherGradebook], [])',
+	"// @ts-expect-error -- refusal: two relations of one name across a schema's levels",
+	'export const Clash = schema.extend([Graded, Regraded], "Clash", [], [])',
 	"export const Viewed = derived(",
 	'\t"Viewed",',
 	"\tquery(Graded).rule((r) => {",

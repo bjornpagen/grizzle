@@ -1,6 +1,10 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
@@ -35,7 +39,7 @@ import {
 	writtenNames
 } from "#compiler/ir/desc.ts"
 import { writableEntry } from "#compiler/schema/entry.ts"
-import { levelsOfContent } from "#compiler/schema/level-walk.ts"
+import { levelsOfContent, levelsUnder } from "#compiler/schema/level-walk.ts"
 import { emptyLevel, isLevelOf, type SchemaContent, sameLevel } from "#compiler/schema/levels.ts"
 import { entryContextBreak, type OwnedRole, ownBuiltRole } from "#compiler/schema/own.ts"
 import {
@@ -102,13 +106,13 @@ export interface RoleLevel {
 	readonly desc: RoleDesc
 	readonly base: SchemaContent
 	/**
-	 * The highest level of its base the role holds, every relation of that level and of every level below it whole
-	 * under its own name but the closed and derived relations: programs over that level and every level below it run on
-	 * the role, each over the role's world (schema/scope.ts). Its base itself for a full role; the empty level
-	 * (levels.ts emptyLevel), which every role holds whole, for a role that holds not every relation of its base's root
-	 * so.
+	 * The highest levels of its base the role holds, an antichain, every relation of each and of every level below it
+	 * whole under its own name but the closed and derived relations: programs over any of them and every level below it
+	 * run on the role, each over the role's world (schema/scope.ts). Its base itself for a full role; each of two levels
+	 * beside one another it holds both of, where it holds no level above them; the empty level (levels.ts emptyLevel),
+	 * which every role holds whole, for a role that holds not every relation of its base's root so.
 	 */
-	readonly whole: SchemaContent
+	readonly whole: NonEmptyReadonlyArray<SchemaContent>
 	readonly relations: ReadonlyMap<string, RelationDesc>
 	readonly entries: ReadonlyMap<string, RoleEntryDesc>
 }
@@ -125,24 +129,27 @@ export interface BuiltRoleLevel extends RoleLevel {
 export const loginDescOf = (value: unknown): LoginDesc | undefined => ownedDesc(value, "login")
 
 /**
- * The highest level of `content`, a base's levels, every relation of which and of every level below it a role holding
- * `holds`, its whole entries, holds under its own name, but the relations no role holds (desc.ts
- * heldRelation); the empty level below the root (levels.ts emptyLevel) when the root is not held so. `relations` is
- * every relation of every level of the base, by name.
+ * The highest levels of `content`, a base's levels, every relation of each and of every level below it a role holding
+ * `holds`, its whole entries, holds under its own name, but the relations no role holds (desc.ts heldRelation): each
+ * held level no other held level is over, so the levels held are every level below one of them; the empty level below
+ * the root (levels.ts emptyLevel) when the root is not held so. `relations` is every relation of every level of the
+ * base, by name.
  */
-const wholeLevel = (
+const wholeLevels = (
 	content: SchemaContent,
 	relations: ReadonlyMap<string, RelationDesc>,
 	holds: ReadonlySet<string>
-): SchemaContent => {
-	const held = (level: SchemaContent): boolean =>
-		levelsOfContent(level).every((at) =>
-			[...at.relations.keys()].every((name) => {
-				const r = relations.get(name)
-				return r === undefined || !heldRelation(r) || holds.has(name)
-			})
-		)
-	return levelsOfContent(content).find(held) ?? emptyLevel
+): NonEmptyReadonlyArray<SchemaContent> => {
+	const ownHeld = (at: SchemaContent): boolean =>
+		[...at.relations.keys()].every((name) => {
+			const r = relations.get(name)
+			return r === undefined || !heldRelation(r) || holds.has(name)
+		})
+	const held = levelsOfContent(content).filter((level) => levelsOfContent(level).every(ownHeld))
+	const highest = held.filter(
+		(level) => !held.some((other) => other !== level && levelsUnder(other.bases).includes(level))
+	)
+	return isNonEmpty(highest) ? highest : [emptyLevel]
 }
 
 /** The names of a role's whole entries, the relations of its base it holds under their own names. */
@@ -164,7 +171,7 @@ export const roleLevelOver = (
 	Object.freeze({
 		desc,
 		base,
-		whole: wholeLevel(base, relations, wholeNames(desc)),
+		whole: wholeLevels(base, relations, wholeNames(desc)),
 		relations,
 		entries: new Map(desc.relations.map((e) => [e.name, e])),
 		owned: once(owned)

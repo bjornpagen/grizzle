@@ -267,7 +267,9 @@ export const schemaArtifacts = (
 		case "role":
 			return Result.flatMap(schema.level.owned(), (role) =>
 				Result.flatMap(Result.flatMap(plannedModel(role.base), over), (base) =>
-					Result.flatMap(namedRole(role, base.names.levels), (named) => roleArtifacts(named, base))
+					Result.flatMap(namedRole(role, base.names.levelSchemas), (named) =>
+						roleArtifacts(named, base)
+					)
 				)
 			)
 		case "owned":

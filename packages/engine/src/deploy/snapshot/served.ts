@@ -1,3 +1,4 @@
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Path } from "#compiler/core/canonical.ts"
@@ -38,6 +39,7 @@ interface LevelJson {
 	readonly name: string
 	readonly schema: Identifier<"schema">
 	readonly fingerprint: SchemaFingerprint
+	readonly bases: ReadonlyArray<string>
 	readonly laws: unknown
 }
 
@@ -161,7 +163,7 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
  * generate's, check's, drift's and migrate's. generate decodes the snapshot its draft lays out once and serves each
  * of its logins over it, each at its own level, so no login decodes it again.
  */
-export interface DecodedSnapshot extends Omit<ServedSnapshot, "base" | "above"> {
+export interface DecodedSnapshot extends Omit<ServedSnapshot, "level" | "base" | "above"> {
 	/** Every level as recorded, root first, its schema revived: its name and laws, revived where a level below it is
 	 * served. */
 	readonly levels: ReadonlyArray<LevelJson>
@@ -212,19 +214,20 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 }
 
 /**
- * The snapshot a layer serves over its level `level` (its base's, the last of the base's own levels), read off the
- * snapshot `decoded`: its members, the levels split at `level`, the base's by their schemas and each level above with
- * its name and laws, their canonical tags revived (`fromJson`). The laws of `level` and the levels below it are the
- * layer's own artifacts'. A `level` the snapshot records no level at is no snapshot of the layer's schema: refused as
- * MalformedArtifact, so a served snapshot's base is never empty.
+ * The snapshot a layer serves over its level `level` (its base's, the top of the base's own levels, at its place among
+ * the levels the snapshot records), read off the snapshot `decoded`: its members, the levels split by whether each is
+ * one of `level`'s, `level` and every level its recorded bases reach, the base's by their schemas, in the snapshot's
+ * order, a subsequence of it (ir/desc.ts levelOrder), and every other level, above it or beside it, with its name and
+ * the laws it records, their canonical tags revived (`fromJson`). The laws of the base's levels are the layer's own
+ * artifacts', which name a law the base states as its own wherever else the snapshot records it. A `level` the snapshot records no level at is no snapshot of the
+ * layer's schema: refused as MalformedArtifact, so a served snapshot's base is never empty.
  */
 export const servedAt = (
 	decoded: DecodedSnapshot,
 	level: number
 ): Result.Result<ServedSnapshot, CompileError> => {
-	const first = level + 1
-	const base = decoded.levels.slice(0, first).map((l) => l.schema)
-	if (base.length !== first || !isNonEmpty(base)) {
+	const top = decoded.levels[level]
+	if (top === undefined) {
 		return Result.err(
 			malformedArtifact(
 				"snapshot",
@@ -233,24 +236,39 @@ export const servedAt = (
 			)
 		)
 	}
+	const byName = new Map(decoded.levels.map((l) => [l.name, l] as const))
+	const own = new Set<string>()
+	const reach = (l: LevelJson): void => {
+		if (!own.has(l.name)) {
+			own.add(l.name)
+			for (const b of l.bases) {
+				reach(defined(byName.get(b), `level ${b}, a base the snapshot records`))
+			}
+		}
+	}
+	reach(top)
+	const base = decoded.levels.flatMap((l) => (own.has(l.name) ? [l.schema] : []))
+	if (!isNonEmpty(base)) {
+		return defect("a served level is one of its own levels")
+	}
 	const above: Array<Pick<SnapshotLevel, "name" | "schema" | "laws">> = []
-	for (const [i, l] of decoded.levels.slice(first).entries()) {
-		const laws = revived(l.laws, ["levels", first + i, "laws"])
+	for (const [i, l] of decoded.levels.entries()) {
+		if (own.has(l.name)) {
+			continue
+		}
+		const laws = revived(l.laws, ["levels", i, "laws"])
 		if (!laws.ok) {
 			return laws
 		}
-		const name = revived(l.name, ["levels", first + i, "name"])
-		if (!name.ok) {
-			return name
-		}
 		above.push({
-			name: trusted<string>(name.value),
+			name: l.name,
 			schema: l.schema,
 			laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value)
 		})
 	}
 	return Result.ok({
 		fingerprint: decoded.fingerprint,
+		level,
 		base,
 		above,
 		constraintToLaw: decoded.constraintToLaw,
@@ -258,6 +276,19 @@ export const servedAt = (
 		derived: decoded.derived
 	})
 }
+
+/**
+ * The snapshot a layer serves over the level its base tops, of declared name `name` (servedAt at that level's place):
+ * what generate compiles a login's served file under, which records the place it finds.
+ */
+export const servedOverBase = (
+	decoded: DecodedSnapshot,
+	name: string
+): Result.Result<ServedSnapshot, CompileError> =>
+	servedAt(
+		decoded,
+		decoded.levels.findIndex((l) => l.name === name)
+	)
 
 /**
  * The snapshot an application's DbLayer serves over its level `level`, from the JSON value an import of snapshot.json

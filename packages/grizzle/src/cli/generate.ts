@@ -540,7 +540,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	}
 	const loginsNamed = yield* Effect.forEach(logins, (l) => {
 		const artifacts = artifactsOf(l)
-		return Effect.mapBoth(fromEngine(namedLogin(l.owned, artifacts.names.levels)), {
+		return Effect.mapBoth(fromEngine(namedLogin(l.owned, artifacts.names.levelSchemas)), {
 			onFailure: refusedAt("workload"),
 			onSuccess: (named) => ({ login: l, named, artifacts })
 		})

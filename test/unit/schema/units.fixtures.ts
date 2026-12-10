@@ -22,9 +22,9 @@ export const leads = ["leads", "reordered", "otherType", "otherName"] as const
 export const pairs = ["nested", "sameHeading", "sameName", "apart"] as const
 
 /**
- * Where U is stated beside R: at R's level, at a level above it, or, holding no relation, below the schema's highest
- * level, which states no statement of its own and adds R keyed by no field of U's: no level's statements name the
- * schema's highest level, its last.
+ * Where U is stated beside R: at R's level, at a level above it, or, holding no relation at any level, below the
+ * schema's highest level, which states no statement of its own and adds R keyed by no field of U's: refused at the
+ * installation, which judges a unit's relations over every level (physical/install/compile.ts admittedSettings).
  */
 export const levels = ["same", "above", "below a level of no statements"] as const
 
@@ -317,7 +317,7 @@ export const owns = (c: UnitCase): boolean => {
 		case "pair":
 			return c.pair === "apart"
 		case "level":
-			return c.at !== "above"
+			return c.at === "same"
 		case "series":
 			return drawnKey(c.key) && !c.mutable
 		case "sealed":

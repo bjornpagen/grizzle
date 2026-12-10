@@ -84,14 +84,11 @@ const admittedLevels = (desc: UnadmittedSchemaDesc, env: ScalarEnv): SchemaDesc 
 		loc: desc.loc
 	})
 
-/** A decoded level's bases, each admitted (admittedLevels): none for a root, or its one base. */
+/** A decoded level's bases, each admitted (admittedLevels): none for a root. */
 const admittedBases = (
 	bases: SchemaBases<UnadmittedSchemaDesc>,
 	env: ScalarEnv
-): SchemaBases<SchemaDesc> => {
-	const [base] = bases
-	return base === undefined ? [] : [admittedLevels(base, env)]
-}
+): SchemaBases<SchemaDesc> => bases.map((base) => admittedLevels(base, env))
 
 /**
  * A schema description from outside the builders, decoded and admitted: the one door from `unknown` to a SchemaDesc

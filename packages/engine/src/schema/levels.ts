@@ -1,3 +1,4 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -100,7 +101,7 @@ export interface BuiltSchemaContent extends SchemaContent {
 
 /**
  * The arguments a built schema's builder was called with, its name aside, each as given and in order: a root's list
- * and statements (schema(...)), or a level's base, list and statements (schema.extend). The value's record of relations
+ * and statements (schema(...)), or a level's bases, list and statements (schema.extend). The value's record of relations
  * and the level's description keep no fragment and no function value of the list; these keep every declaration, so
  * the level is built again from them under another name whole, as a test installs a fixture under an allocated name.
  */
@@ -114,7 +115,7 @@ export type BuiltArguments =
 	  }
 	| {
 			readonly kind: "extend"
-			readonly base: AnySchema
+			readonly bases: NonEmptyReadonlyArray<AnySchema>
 			readonly relations: ReadonlyArray<
 				AnyRelation | AnyClosed | AnyVariant | AnyDerived | AnyFragment | AnyFunction
 			>

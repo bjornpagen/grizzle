@@ -258,7 +258,7 @@ const levelOf = (carried: Over, named: SchemaInput): Level => {
 			? level
 			: outside({ kind: "read", relation: unheld, base: named.desc.base.name })
 	}
-	return isLevelOf(carried.content, named.level.whole)
+	return named.level.whole.some((w) => isLevelOf(carried.content, w))
 		? level
 		: outside({ kind: "wholeBase", base: named.desc.base.name })
 }

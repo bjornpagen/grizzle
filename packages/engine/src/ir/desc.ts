@@ -2,6 +2,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	headNonEmpty,
 	isNonEmpty,
+	lastNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -19,6 +20,7 @@ import {
 	type FloatSpecialName,
 	floatSpecialNames,
 	type Json,
+	sameContent,
 	type StandIn,
 	standInTag,
 	transportJson,
@@ -2132,15 +2134,18 @@ export type SchemaDesc<L = Located> = L & {
 	 */
 	readonly variants?: NonEmptyReadonlyArray<VariantFieldDesc>
 	/**
-	 * schema.extend: the levels this one builds on, under its own name, none for a root. A list, a level over several
-	 * bases its one representation, of at most one base until such a level is built (SchemaBases): schema.extend refuses
-	 * a second, as the decoder does.
+	 * schema.extend: the levels this one builds on, under its own name, none for a root (SchemaBases): an antichain, no
+	 * level twice and none a level of another, as schema.extend admits them and the decoder reads them.
 	 */
 	readonly bases: SchemaBases<SchemaDesc<L>>
 }
 
-/** A level's bases, of a level D: none for a root, or the one level it extends. */
-export type SchemaBases<D> = readonly [] | readonly [D]
+/**
+ * A level's bases, of a level D: none for a root, or the levels it extends, at least one, none of them a level of
+ * another (schema/schema.ts basesOf, basesApart here): what a level is over is the set of them, whatever order they are
+ * listed in (levelOrder).
+ */
+export type SchemaBases<D> = ReadonlyArray<D>
 
 /**
  * A description's levels, each once, root first and `desc` last: Kahn's topological order of the levels its bases
@@ -2153,9 +2158,44 @@ export type SchemaBases<D> = readonly [] | readonly [D]
 export const levelOrder = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
 	desc: D
 ): NonEmptyReadonlyArray<D> => {
+	const levels = levelsOf(desc)
+	const byName = [...levels.reached].toSorted((x, y) => compareStrings(x.name, y.name))
+	const order: Array<D> = []
+	const placed = new Set<D>()
+	const ready = (level: D): boolean =>
+		!placed.has(level) && level.bases.every((b) => placed.has(levels.one(b)))
+	for (let next = byName.find(ready); next !== undefined; next = byName.find(ready)) {
+		order.push(next)
+		placed.add(next)
+	}
+	if (!isNonEmpty(order) || order.length !== levels.reached.size) {
+		return defect("a description's levels reach no cycle: each level's bases are built before it")
+	}
+	return order
+}
+
+/**
+ * The levels a description reaches, each once: `reached`, and `one`, the level a description reached is, itself or the
+ * first one met of its name and content (core/canonical.ts sameContent). A level is its name and its content, never
+ * its object: a level two bases reach, built or decoded once for each (a description's text holds a level once for
+ * each base over it), is one level. Two levels of one name and two contents are two, which ownership refuses
+ * (schema/own.ts, IdentifierCollision).
+ */
+const levelsOf = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
+	desc: D
+): { readonly reached: ReadonlySet<D>; readonly one: (level: D) => D } => {
 	const reached = new Set<D>()
+	const byNameMet = new Map<string, Array<D>>()
+	const met = new Map<D, D>()
 	const reach = (level: D): void => {
-		if (!reached.has(level)) {
+		if (met.has(level)) {
+			return
+		}
+		const ofName = byNameMet.getOrInsertComputed(level.name, () => [])
+		const same = ofName.find((o) => sameContent(o, level))
+		met.set(level, same ?? level)
+		if (same === undefined) {
+			ofName.push(level)
 			reached.add(level)
 			for (const base of level.bases) {
 				reach(base)
@@ -2163,34 +2203,24 @@ export const levelOrder = <D extends { readonly name: string; readonly bases: Re
 		}
 	}
 	reach(desc)
-	const byName = [...reached].toSorted((x, y) => compareStrings(x.name, y.name))
-	const order: Array<D> = []
-	const placed = new Set<D>()
-	const ready = (level: D): boolean => !placed.has(level) && level.bases.every((b) => placed.has(b))
-	for (let next = byName.find(ready); next !== undefined; next = byName.find(ready)) {
-		order.push(next)
-		placed.add(next)
-	}
-	if (!isNonEmpty(order) || order.length !== reached.size) {
-		return defect("a description's levels reach no cycle: each level's bases are built before it")
-	}
-	return order
+	return { reached, one: (level) => defined(met.get(level), "a level the description reaches") }
 }
 
 /**
- * Each level of `order` (levelOrder) with the levels below it, by their places in it, every level its bases reach:
- * the one relation a level's place is read by (levelWithin, levelUnder), never a comparison of places: places follow
- * a topological order, which says nothing of two levels neither of which is below the other.
+ * Each level of `order` (levelOrder of `desc`) with the levels below it, by their places in it, every level its bases
+ * reach: the one relation a level's place is read by (levelWithin, levelUnder), never a comparison of places: places
+ * follow a topological order, which says nothing of two levels neither of which is below the other.
  */
 export const levelsBelow = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
 	order: NonEmptyReadonlyArray<D>
 ): ReadonlyArray<LevelPlace> => {
+	const levels = levelsOf(lastNonEmpty(order))
 	const at = new Map(order.map((level, i) => [level, i] as const))
 	const below: Array<LevelPlace> = []
 	for (const level of order) {
 		const own = new Set<number>()
 		for (const base of level.bases) {
-			const b = defined(at.get(base), "a base of a level, placed before it")
+			const b = defined(at.get(levels.one(base)), "a base of a level, placed before it")
 			own.add(b)
 			for (const under of defined(below[b], "a base's levels below, placed before it").below) {
 				own.add(under)
@@ -4543,12 +4573,35 @@ const levelsApart = <
 >(
 	desc: D
 ): boolean => {
-	const [base] = desc.bases
 	const below = new Set(
-		base === undefined ? [] : levelOrder(base).flatMap((at) => at.relations.map((r) => r.name))
+		desc.bases.flatMap((base) => levelOrder(base).flatMap((at) => at.relations.map((r) => r.name)))
 	)
 	return desc.relations.every((r) => !below.has(r.name))
 }
+
+/**
+ * Whether a level's bases are an antichain over one root, each level once: no two of one name, none of the name of a
+ * level below another (levelOrder), so what a level is over is its bases as a set, and no base is listed that another
+ * already holds; and every level they reach is over one root, the installation's, whose schema holds what is the
+ * installation's own (schema/own.ts Owned levels). A level is its name among an installation's levels (levelOrder, schema/own.ts IdentifierCollision), so the
+ * decoder reads it by name. schema.extend admits a level's bases by the same rule (schema/schema.ts basesOf).
+ */
+export const basesApart = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
+	bases: ReadonlyArray<D>
+): boolean => {
+	const names = new Set(bases.map((b) => b.name))
+	const roots = new Set(
+		bases.flatMap((b) => levelOrder(b).flatMap((l) => (l.bases.length === 0 ? [l.name] : [])))
+	)
+	return (
+		names.size === bases.length &&
+		roots.size <= 1 &&
+		bases.every((b) => b.bases.every((under) => levelOrder(under).every((l) => !names.has(l.name))))
+	)
+}
+
+const basesApartRule =
+	"a level whose bases are an antichain over one root: no level twice, none a level below another of them, and every one over one root schema"
 
 const levelsApartRule =
 	"a level that declares only the relations it introduces, none a level below it declares"
@@ -4561,7 +4614,7 @@ const schemaDescBody: S.Shape<SchemaDesc> = S.located(
 				name,
 				relations: S.uniqueArray(schemaRelationShape, (r) => r.name, "relation names"),
 				statements: S.array(statementDescShape),
-				bases: S.atMostOne(schemaDescShape)
+				bases: S.refine(S.array(schemaDescShape), basesApart, basesApartRule)
 			},
 			{ ...loc, functions: functionsShape, variants: variantsShape }
 		),
@@ -4583,7 +4636,7 @@ const unadmittedSchemaBody: S.Shape<UnadmittedSchemaDesc> = S.located(
 				name,
 				relations: S.uniqueArray(relationDescShape, (r) => r.name, "relation names"),
 				statements: S.array(statementDescShape),
-				bases: S.atMostOne(unadmittedSchemaShape)
+				bases: S.refine(S.array(unadmittedSchemaShape), basesApart, basesApartRule)
 			},
 			{ ...loc, functions: functionsShape, variants: variantsShape }
 		),

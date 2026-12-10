@@ -450,7 +450,7 @@ const workloadReads = (
 ): Result.Result<WorkloadReads, CompileError> =>
 	schema.kind === "role"
 		? Result.flatMap(ownBuiltRole(schema.desc, artifacts.owned), (role) =>
-				Result.flatMap(namedRole(role, artifacts.names.levels), () =>
+				Result.flatMap(namedRole(role, artifacts.names.levelSchemas), () =>
 					Result.map(artifacts.checked.roleOver(role), (checked): WorkloadReads => ({
 						world: { kind: "role", role, checked },
 						artifacts

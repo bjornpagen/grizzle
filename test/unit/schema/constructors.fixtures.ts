@@ -987,12 +987,12 @@ export type LevelDefect =
 	| "a read of its own level"
 	| "a parameter"
 	| "a definition that is no query"
-	| "two bases"
+	| "a base below another"
 
 export const levelDefects: Arr.NonEmptyReadonlyArray<LevelDefect> = [
 	"none",
 	"a read of its own level",
 	"a parameter",
 	"a definition that is no query",
-	"two bases"
+	"a base below another"
 ]

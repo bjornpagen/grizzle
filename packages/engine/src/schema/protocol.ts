@@ -360,7 +360,7 @@ interface OwnedEntry<K extends OwnedKind> {
 }
 
 /** Each kind's owned entry, by kind. */
-type OwnedEntries = {
+export type OwnedEntries = {
 	readonly [K in OwnedKind]: OwnedEntry<K>
 }
 

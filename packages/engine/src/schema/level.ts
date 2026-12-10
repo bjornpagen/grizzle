@@ -82,7 +82,7 @@ export const isLevelOver = (lower: Level, higher: Level): boolean => {
 		case "fragment":
 			return isLevelOf(lower.content, higher.base) && unheldOf(lower.content, higher) === undefined
 		case "schema":
-			return isLevelOf(lower.content, higher.whole)
+			return higher.whole.some((w) => isLevelOf(lower.content, w))
 	}
 }
 

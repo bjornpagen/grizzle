@@ -8,7 +8,7 @@
  *
  * The box: every storage case (test/support/unit/derived/storage.fixtures.ts: a base, the derived relation of a shape over it,
  * every unit and mutability), its level and one to three levels over it, one over another, the highest the
- * installation: each level a prefix of the installation's chain (schema.extend takes one base), as each of metis's
+ * installation: each level a prefix of the installation's chain (a tower, each level over one base), as each of metis's
  * logins' levels is of its schema's. The first level above may declare a derived relation whose definition imports a
  * closed query no derived relation may have, one of no field, and every reading may serve that query as a served
  * program's closed import: an import admission makes no canonical relation of, which a level read within holds nothing

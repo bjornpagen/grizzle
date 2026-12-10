@@ -39,7 +39,8 @@ export const genericBase = boxAgreement(finite(word(genericBaseBox)), {
 		},
 		{
 			file: "packages/engine/src/types/schema/schema.ts",
-			original: "> = [Least] extends [never] ? never : RefusalOver<Base, Relations, Statements>",
+			original:
+				"> = [Least] extends [never] ? never : RefusalOver<Base, More, Relations, Statements>",
 			replacement: "> = [Least] extends [never] ? never : never",
 			why: "A generic level's instantiation is never refused: a level over a base holding a relation of its relation's name, or lacking a relation its statement names, is admitted as a base; the program fails."
 		},
@@ -59,22 +60,21 @@ export const genericBase = boxAgreement(finite(word(genericBaseBox)), {
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original:
-				'\t\t...ReadonlyArray<\n\t\t\tRefusal<"schema.extend takes one base: a level over several bases is not built yet">\n\t\t>',
-			replacement: "\t\t...ReadonlyArray<AnySchema>",
-			why: "schema.extend's list of bases admits a second base, a level over several, which the builder refuses; the program's level over two bases fails."
+			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
+			replacement: "\tbases: readonly [Base & LeastStated<Least>, ...More],",
+			why: "schema.extend's bases are no antichain and declare names apart unchecked: a level over its root beside a level above it, and one over two bases holding two relations of one name, both of which the builder refuses, are admitted; the program fails."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\tbases: readonly [\n\t\tBase & LeastStated<Least>,",
+			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
 			replacement:
-				"\tbases: (Base & LeastStated<Least>) | readonly [\n\t\tBase & LeastStated<Least>,",
+				"\tbases: (Base & LeastStated<Least>) | (readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>),",
 			why: "schema.extend's bases admit a bare schema beside the list, the spelling before the list, which the builder refuses; the program's level over a bare base fails."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
-			original: "\t\tBase & LeastStated<Least>,",
-			replacement: "\t\tBase,",
+			original: "\tbases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,",
+			replacement: "\tbases: readonly [Base, ...More] & BasesApart<Base, More>,",
 			why: "The call infers no least level from a base parameter's bound and checks it over the parameter itself: every generic level's call is refused; the program fails."
 		}
 	]

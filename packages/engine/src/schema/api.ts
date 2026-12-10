@@ -94,6 +94,8 @@ import type {
 import type {
 	AnyFragment,
 	AnySchema,
+	BasesApart,
+	BasesRelations,
 	Declared,
 	DeclaredOnce,
 	DerivedAt,
@@ -493,7 +495,11 @@ const rootSchema = <
  * any level below it. Its statements are the base's, then its own, held by name over the base's relations and its own.
  * A relation or statement typed `any` is refused (DeclaredOnce, StatementsWithin).
  *
- * Its bases are a list, of one base until a level over several is built: a second is refused (Refusal).
+ * Its bases are a list, at least one: a level over several bases is over each of them and every level below them, one
+ * installation with all of them, its record their relations and its own (BasesRelations), its statements theirs, each
+ * once, then its own. The bases are an antichain, each level once and none a level of another, and declare each name
+ * once across them (BasesApart): a relation two bases hold under one name is the one relation a level below both
+ * declares.
  *
  * The base may be a parameter, for a level built over whatever schema it is given, bounded by the least level it reads,
  * `<Base extends SchemaOver<typeof Policy>>(base: Base) => schema.extend([base], ...)`, or by AnySchema: the call
@@ -503,43 +509,40 @@ const rootSchema = <
  */
 const extend = <
 	Base extends AnySchema,
+	const More extends ReadonlyArray<AnySchema>,
 	const Name extends string,
 	const Relations extends ReadonlyArray<
 		| AnyRelation
 		| AnyClosed
 		| AnyVariant
-		| DerivedAt<LevelsOf<LeastOf<Base, Least>>>
+		| DerivedAt<LevelsOf<LeastOf<Base, Least> | More[number]>>
 		| AnyFragment
 		| AnyFunction
 	>,
 	const Statements extends ReadonlyArray<Statement>,
 	Least extends AnySchema = never
 >(
-	bases: readonly [
-		Base & LeastStated<Least>,
-		...ReadonlyArray<
-			Refusal<"schema.extend takes one base: a level over several bases is not built yet">
-		>
-	],
+	bases: readonly [Base & LeastStated<Least>, ...More] & BasesApart<Base, More>,
 	name: Name,
-	relations: Relations & DeclaredOnce<Relations, LeastOf<Base, Least>["relations"]>,
+	relations: Relations & DeclaredOnce<Relations, BasesRelations<LeastOf<Base, Least>, More>>,
 	statements: Statements &
-		StatementsWithin<Statements, LeastRecord<Base, Least, Relations>> &
-		StatementsReadBack<Statements, LeastRecord<Base, Least, Relations>> &
+		StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>> &
+		StatementsReadBack<Statements, LeastRecord<Base, More, Least, Relations>> &
 		MutablesUnder<
 			Statements,
-			Statements[number] | StatementsOf<LeastOf<Base, Least>>[number],
-			StatementsWithin<Statements, LeastRecord<Base, Least, Relations>>
+			Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
+			StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
 		>,
 	...extra: ReadonlyArray<never>
-): Extended<Base, Least, Name, Relations, Statements> =>
-	schemaBuilder.extend<Base, Name, Relations, Statements, LeastRecord<Base, Least, Relations>>(
-		bases,
-		name,
-		relations,
-		statements,
-		extra
-	)
+): Extended<Base, More, Least, Name, Relations, Statements> =>
+	schemaBuilder.extend<
+		Base,
+		More,
+		Name,
+		Relations,
+		Statements,
+		LeastRecord<Base, More, Least, Relations>
+	>(bases, name, relations, statements, extra)
 
 /**
  * schema.empty: the empty level, no relation and no statement, the level below every root (schema/levels.ts emptyLevel,

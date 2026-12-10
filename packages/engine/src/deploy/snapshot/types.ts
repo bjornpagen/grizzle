@@ -197,8 +197,8 @@ export interface SnapshotTheory {
 /**
  * A level of the installation as the snapshot records it, root first: its declared name, the PostgreSQL schema its
  * relations live in, its own fingerprint, the owned fingerprint of the schema it tops, by which a login over it is
- * served (DbLayer.make admits a login over any level the snapshot records), and each law it states that the levels
- * below it do not, by its law identity, as an outcome names it. A Db over a lower level holds none of a higher level's
+ * served (DbLayer.make admits a login over any level the snapshot records), its bases, and each law it states that no
+ * level before it in the snapshot's order does, by its law identity, as an outcome names it. A Db over a lower level holds none of a higher level's
  * code, so it reports a refusal by one of these as the law `above` names (types/changeset Law); the root states none
  * above anything, and records the laws of its own alike.
  */
@@ -206,6 +206,9 @@ export interface SnapshotLevel {
 	readonly name: string
 	readonly schema: Identifier<"schema">
 	readonly fingerprint: SchemaFingerprint
+	/** The levels it is over, by name, none for the root: what a login over it is over (deploy/snapshot/served.ts
+	 * servedAt), every level they reach, never a prefix of the levels. */
+	readonly bases: ReadonlyArray<string>
 	readonly laws: ReadonlyArray<DescribedLaw>
 }
 
@@ -432,9 +435,9 @@ export interface CommittedSnapshot {
 /**
  * What an application's DbLayer and the Dbs it serves read of the committed snapshot, parsed once where the layer is
  * built from snapshot.json alone (served.ts servedSnapshot): the recorded fingerprint, which every Db's prologue guards
- * the database's ledger with; the installation's levels, root first, as one sequence split at the level the layer
- * serves: its base, never empty, the root to the served level, by each one's PostgreSQL schema, and the levels above
- * it, each with its name, its schema and the laws it states; and the constraint-to-law map, which with the levels above
+ * the database's ledger with; the installation's levels, root first, split by the level the layer serves: its base,
+ * never empty, the root to the served level, by each one's PostgreSQL schema, and every other level, above it or
+ * beside it, each with its name, its schema and the laws it states; and the constraint-to-law map, which with the levels above
  * names a refusal by a law of a level above a Db's own (witness/keylaw.ts lawsAbove); the installation's codes
  * (codebookOf), its rosters' history, which no schema alone determines; and the installation's derived runtime facts
  * (SnapshotDerived). Nothing else of a snapshot reaches an application: `grizzle generate`, check, drift and migrate
@@ -442,9 +445,14 @@ export interface CommittedSnapshot {
  */
 export interface ServedSnapshot {
 	readonly fingerprint: SchemaFingerprint
-	/** The PostgreSQL schema of each level of the layer's base, the root first and the served level last. */
+	/** The served level's place among the levels the snapshot records, which the served file records (served/forms.ts
+	 * ServedFile `level`). */
+	readonly level: number
+	/** The PostgreSQL schema of each level of the layer's base, the root first and the served level last, in the
+	 * snapshot's order, every other level apart. */
 	readonly base: NonEmptyReadonlyArray<Identifier<"schema">>
-	/** The levels above the one the layer serves, in order, each by its name, its schema and the laws it states. */
+	/** The levels of the installation not the base's, above it or beside it, in order, each by its name, its schema and
+	 * the laws it records. */
 	readonly above: ReadonlyArray<Pick<SnapshotLevel, "name" | "schema" | "laws">>
 	readonly constraintToLaw: ConstraintLaws
 	readonly codes: Codebook

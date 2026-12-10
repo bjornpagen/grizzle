@@ -33,7 +33,6 @@ import {
 	Engine,
 	type InstalledArtifacts,
 	type InstalledSource,
-	levelOrder,
 	type NamedLogin,
 	once,
 	type QueryDesc,
@@ -54,7 +53,7 @@ import {
 	decodedSnapshot,
 	installedRoles,
 	type ServedSnapshot,
-	servedAt,
+	servedOverBase,
 	servedCodebook,
 	type ServedFile,
 	snapshotResolver,
@@ -149,7 +148,7 @@ const servedFor = (
 	login: ServedInput,
 	snapshot: DecodedSnapshot
 ): Engine.Result<ServedSnapshot, CompileError> =>
-	Engine.flatMap(servedAt(snapshot, levelOrder(login.login.base.desc).length - 1), (served) =>
+	Engine.flatMap(servedOverBase(snapshot, login.login.base.desc.name), (served) =>
 		Engine.map(servedCodebook(served.codes, rostersOf(login.owned.base)), () => served)
 	)
 

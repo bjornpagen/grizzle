@@ -84,6 +84,7 @@ import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
 import { type Codebook, codecOf, type History, type PreviousRoster } from "#compiler/ir/codes.ts"
+import { levelUnder } from "#compiler/ir/desc.ts"
 import { keyFieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import type {
 	InstallationManifest,
@@ -556,8 +557,8 @@ interface TargetInput {
 }
 
 /**
- * The installation's levels as the snapshot records them (SnapshotLevel), root first: each level's name, schema and
- * fingerprint, and the laws its theory states that the theory of the level below it does not, each described as an
+ * The installation's levels as the snapshot records them (SnapshotLevel), root first: each level's name, schema,
+ * fingerprint and bases, by name, and the laws its theory states that the theory of no level before it does, each described as an
  * outcome names it. A lower level's theory is the one its schema states owned alone, the levels below it included; the
  * top's is the installation's own. A law is what it is, whatever else the schema states (analysis/theory/theory.ts
  * lawStatement), so a level's schema states exactly the installation's laws stated by what that schema holds: a
@@ -601,6 +602,10 @@ const levelsOf = (installation: Installation): NonEmptyReadonlyArray<SnapshotLev
 		name: level.name,
 		schema: identifierOf(defined(installation.names.levels[i], "a level's schema")),
 		fingerprint: level.fingerprint,
+		bases: [...level.below]
+			.filter((b) => ![...level.below].some((o) => levelUnder(owned.levels, b, o)))
+			.toSorted((a, b) => a - b)
+			.map((b) => defined(owned.levels[b], "a base of a level").name),
 		laws: (stated.get(i) ?? [])
 			.map((law): DescribedLaw => ({
 				law: law.id,
@@ -1877,6 +1882,7 @@ const levelsForm = <S>(levels: ReadonlyArray<SnapshotLevel>, units: Units<S>): F
 		name: l.name,
 		schema: l.schema,
 		fingerprint: l.fingerprint,
+		bases: l.bases,
 		laws: l.laws.map(units.law)
 	}))
 

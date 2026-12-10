@@ -9,6 +9,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { levelOrder } from "#compiler/ir/desc.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import {
 	type AnyClosed,
@@ -22,9 +23,14 @@ import {
 	type StatementsReadBack,
 	type StatementsWithin
 } from "#compiler/public/schema.ts"
-import { builtArgumentsOf, schemaBuilder as builtSchema } from "#compiler/schema/schema.ts"
+import {
+	builtArgumentsOf,
+	schemaBuilder as builtSchema,
+	schemaDescOf
+} from "#compiler/schema/schema.ts"
 import { type AmbientSession, ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
+import { levelNameAt } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import {
 	draftVersion,
@@ -109,37 +115,34 @@ export type Rebuilt<
 /**
  * `fixture` built again under the allocated name `name` from the arguments each of its levels' builders was called
  * with (schema.ts builtArgumentsOf), every relation, closed and derived relation, fragment and function of each list its
- * own again: its root by schema(...) under `name`, and each level above it by schema.extend over the one rebuilt below
- * it under `<name>_<depth>`, as the migrate path allocates a level's name (compile.ts allocatedLevels). The one rebuild
- * of a schema value under an allocated name: an installation's identity, and the cluster-wide role names minted from
- * it, are its root's declared name (cli/config.ts), so a fixture installs under its allocation as a value whose root
- * is of that name alone. A level's derived relations and statements written over the fixture's own levels hold over
- * the rebuilt ones, a level being its content, not its name (levels.ts isLevelOf).
+ * own again: its root by schema(...) under `name`, and each level above it by schema.extend over its bases rebuilt,
+ * each once, under `<name>_<place>`, its place in the fixture's level order (ir/desc.ts levelOrder), a tower's depth, as
+ * the migrate path allocates a level's name (compile.ts allocatedLevels). The one rebuild of a schema value under an
+ * allocated name: an installation's identity, and the cluster-wide role names minted from it, are its root's declared
+ * name (cli/config.ts), so a fixture installs under its allocation as a value whose root is of that name alone. A
+ * level's derived relations and statements written over the fixture's own levels hold over the rebuilt ones, a level
+ * being its content, not its name (levels.ts isLevelOf).
  */
-export const renamed = (fixture: AnySchema, name: string): AnySchema =>
-	renamedLevel(fixture, name).value
-
-/** `fixture` rebuilt under `name` (renamed), with its depth above its root. */
-const renamedLevel = (
-	fixture: AnySchema,
-	name: string
-): { readonly value: AnySchema; readonly depth: number } => {
-	const called = defined(builtArgumentsOf(fixture), `the arguments of the schema ${fixture.name}`)
-	if (called.kind === "root") {
-		return { value: builtSchema(name, called.relations, called.statements, []), depth: 0 }
-	}
-	const below = renamedLevel(called.base, name)
-	const depth = below.depth + 1
-	return {
-		value: builtSchema.extend(
-			[below.value],
-			`${name}_${String(depth)}`,
-			called.relations,
-			called.statements,
-			[]
-		),
-		depth
-	}
+export const renamed = (fixture: AnySchema, name: string): AnySchema => {
+	const order = levelOrder(defined(schemaDescOf(fixture), `the description of ${fixture.name}`))
+	const places = new Map(Arr.map(order, (level, i) => [level.name, i] as const))
+	const rebuilt = new Map<string, AnySchema>()
+	const rebuild = (level: AnySchema): AnySchema =>
+		rebuilt.getOrInsertComputed(level.name, () => {
+			const called = defined(builtArgumentsOf(level), `the arguments of the schema ${level.name}`)
+			if (called.kind === "root") {
+				return builtSchema(name, called.relations, called.statements, [])
+			}
+			const [base, ...more] = called.bases
+			return builtSchema.extend(
+				[rebuild(base), ...Arr.map(more, rebuild)],
+				levelNameAt(name, defined(places.get(level.name), `the place of ${level.name}`)),
+				called.relations,
+				called.statements,
+				[]
+			)
+		})
+	return rebuild(fixture)
 }
 
 /**

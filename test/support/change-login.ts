@@ -69,7 +69,7 @@ export const changeLoginOrRefused = (
 				{
 					roles: built.roles,
 					workload: built.workload,
-					named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
+					named: succeeded(namedLogin(ownedLogin, artifacts.names.levelSchemas), "the login named"),
 					artifacts,
 					clock: transactionClock,
 					planned: planned.frontends

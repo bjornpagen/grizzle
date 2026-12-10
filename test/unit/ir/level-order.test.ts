@@ -184,8 +184,8 @@ export const theLevelsOfAnInstallationAreOneOrderAndOneRelationOverThem = proper
 			{
 				file: "packages/engine/src/ir/desc.ts",
 				original:
-					"\tconst byName = [...reached].toSorted((x, y) => compareStrings(x.name, y.name))\n",
-				replacement: "\tconst byName = [...reached]\n",
+					"\tconst byName = [...levels.reached].toSorted((x, y) => compareStrings(x.name, y.name))\n",
+				replacement: "\tconst byName = [...levels.reached]\n",
 				why: "Ties broken by the order the walk reached the levels in, its bases' list order: a level listing its bases the other way orders them otherwise, and a level compiled alone orders its levels unlike the installation."
 			},
 			{

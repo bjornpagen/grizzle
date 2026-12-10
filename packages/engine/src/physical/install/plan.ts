@@ -89,6 +89,7 @@ import {
 	type DomainSource,
 	type InstallNames,
 	installNames,
+	levelSchemasOf,
 	namedRole,
 	selectionKeysOf,
 	uninstalled
@@ -748,7 +749,9 @@ export const planInstallation = (
 			login,
 			roles: login.roles.map((role) => {
 				return unwrap(
-					Result.flatMap(namedRole(role, settings.levels), (named) => checkedRole(checked, named))
+					Result.flatMap(namedRole(role, levelSchemasOf(owned, settings.levels)), (named) =>
+						checkedRole(checked, named)
+					)
 				)
 			})
 		}))

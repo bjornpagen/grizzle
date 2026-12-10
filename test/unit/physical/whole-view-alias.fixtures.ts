@@ -156,7 +156,7 @@ export const installedAndRead = (
 	const role = defined(login.roles[0], "the login's one role")
 	const template = succeeded(
 		Result.flatMap(
-			Result.flatMap(namedRole(role, artifacts.names.levels), (named) =>
+			Result.flatMap(namedRole(role, artifacts.names.levelSchemas), (named) =>
 				roleArtifacts(named, artifacts)
 			),
 			(read) =>

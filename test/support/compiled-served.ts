@@ -85,7 +85,7 @@ const servedPlan = (
 			atLogin
 		)
 		const named = yield* Effect.mapError(
-			fromEngine(namedLogin(ownedLogin, artifacts.names.levels)),
+			fromEngine(namedLogin(ownedLogin, artifacts.names.levelSchemas)),
 			atLogin
 		)
 		const plan = yield* Effect.mapError(

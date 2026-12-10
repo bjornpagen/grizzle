@@ -450,32 +450,130 @@ export type LeastOf<Base extends AnySchema, Least extends AnySchema> = [Least] e
 	: Least
 
 /**
- * The record a level's statements are spelled over: its record over its base's least level (LeastOf), which is its record
- * over the base where the base is a built schema.
+ * The record of the levels a level over Base and More is over: its one base's record, or each base's over the next
+ * (RecordOver), so a relation a level two bases share declares, held by both, is one relation under its name. Two
+ * bases declaring one name apart claim it twice, which the call refuses (BasesApart) and the run time too
+ * (schema/schema.ts basesDeclared).
+ */
+export type BasesRelations<
+	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>
+> = More extends readonly []
+	? Base["relations"]
+	: More extends readonly [
+				infer Next extends AnySchema,
+				...infer Rest extends ReadonlyArray<AnySchema>
+		  ]
+		? RecordOver<Base["relations"], BasesRelations<Next, Rest>>
+		: RecordOver<Base["relations"], More[number]["relations"]>
+
+/**
+ * The statements of the levels a level over Base and More is over: its one base's, as the base holds them, or every
+ * base's statements, each once (schema/schema.ts extend), no tuple: what several bases hold is a set of levels, which a
+ * tuple's order would say more than.
+ */
+export type BasesStatements<
+	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>
+> = More extends readonly []
+	? Base["statements"]
+	: ReadonlyArray<(Base | More[number])["statements"][number]>
+
+/**
+ * A level's bases, Base and More, checked as its call reads them, nothing for one base (More empty): several are an
+ * antichain, each level once and none a level of another (IsLevelOf), and declare each name once, a relation two of
+ * them hold under one name the same relation (SameRelation), as the run time refuses either (schema/schema.ts basesOf,
+ * basesDeclared). Each reader of a level's bases tells one base from several by More, which a call states, never by
+ * the tuple of them, whose first may be a parameter; a list of no known length is the run time's to check.
+ */
+export type BasesApart<
+	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>
+> = More extends readonly []
+	? unknown
+	: number extends More["length"]
+		? unknown
+		: BelowAmong<readonly [Base, ...More]> extends true
+			? Refusal<"schema.extend's bases are an antichain over one root: each level once, none a level of another, every one over the installation's one root schema">
+			: ClashAmong<readonly [Base, ...More]> extends true
+				? Refusal<"two relations of one name across a schema's levels">
+				: unknown
+
+/**
+ * Whether one of Bases is a level of another of them, or listed twice: each base against each one after it, both ways,
+ * walked down the list, a pair at a time.
+ */
+type BelowAmong<Bases> = Bases extends readonly [
+	infer X extends AnySchema,
+	...infer Rest extends ReadonlyArray<AnySchema>
+]
+	? true extends PairBelow<X, Rest[number]>
+		? true
+		: BelowAmong<Rest>
+	: false
+
+/** Whether X is a level of one of Ys, or one of them of X, each of a union its own. */
+type PairBelow<X extends AnySchema, Ys> = Ys extends unknown
+	? IsLevelOf<Ys, X> extends true
+		? true
+		: IsLevelOf<X, Ys>
+	: never
+
+/** Whether two of Bases hold different relations under one name: each base against each one after it. */
+type ClashAmong<Bases> = Bases extends readonly [
+	infer X extends AnySchema,
+	...infer Rest extends ReadonlyArray<AnySchema>
+]
+	? [PairClash<X, Rest[number]>] extends [never]
+		? ClashAmong<Rest>
+		: true
+	: false
+
+/** The names X and one of Ys hold different relations under, each of a union its own. */
+type PairClash<X extends AnySchema, Ys> = Ys extends AnySchema
+	? NamesApart<X["relations"], Ys["relations"]>
+	: never
+
+/** Each name the records A and B both hold, where the relations under it are not one (SameRelation). */
+type NamesApart<A, B> =
+	KnownNames<A> extends false
+		? never
+		: KnownNames<B> extends false
+			? never
+			: {
+					readonly [K in keyof A & keyof B]: SameRelation<A[K], B[K]> extends true ? never : K
+				}[keyof A & keyof B]
+
+/**
+ * The record a level's statements are spelled over: its record over its first base's least level (LeastOf) and its
+ * other bases, which is its record over the bases where each is a built schema.
  */
 export type LeastRecord<
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	Least extends AnySchema,
 	Relations extends ReadonlyArray<unknown>
-> = DeclaredOver<LeastOf<Base, Least>["relations"], Relations>
+> = DeclaredOver<BasesRelations<LeastOf<Base, Least>, More>, Relations>
 
 /**
- * The level schema.extend builds over Base, named Name, of its list Relations and its statements Statements spelled over
- * the record SpelledOver: its record over the base's (DeclaredOver), and its statements below its own its base's.
+ * The level schema.extend builds over Bases, named Name, of its list Relations and its statements Statements spelled
+ * over the record SpelledOver: its record over its bases' (DeclaredOver, BasesRelations), its statements below its own
+ * its bases' (BasesStatements), and the levels it extends, its phantom, each of its bases (LevelsOf reads each).
  */
 export type Extension<
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	Name extends string,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>,
 	SpelledOver
 > = Schema<
 	Name,
-	DeclaredOver<Base["relations"], Relations>,
+	DeclaredOver<BasesRelations<Base, More>, Relations>,
 	StatementsByName<Statements, SpelledOver>,
-	Base,
+	Base | More[number],
 	FragmentsIn<Relations>,
-	Base["statements"],
+	BasesStatements<Base, More>,
 	SpelledOver,
 	LawNameAt<Statements[number]>
 >
@@ -490,13 +588,14 @@ export type Extension<
  */
 export type Extended<
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	Least extends AnySchema,
 	Name extends string,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>
 > = RefusedAt<
-	Extension<Base, Name, Relations, Statements, LeastRecord<Base, Least, Relations>>,
-	InstantiationRefusal<Base, Least, Relations, Statements>
+	Extension<Base, More, Name, Relations, Statements, LeastRecord<Base, More, Least, Relations>>,
+	InstantiationRefusal<Base, More, Least, Relations, Statements>
 >
 
 /**
@@ -514,10 +613,11 @@ type RefusedAt<Level, Why> = [Why] extends [never]
  */
 type InstantiationRefusal<
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	Least extends AnySchema,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>
-> = [Least] extends [never] ? never : RefusalOver<Base, Relations, Statements>
+> = [Least] extends [never] ? never : RefusalOver<Base, More, Relations, Statements>
 
 /**
  * The first rule a level of the list Relations and the statements Statements over the base Base breaks, its call's
@@ -527,13 +627,16 @@ type InstantiationRefusal<
  */
 type RefusalOver<
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	Relations extends ReadonlyArray<unknown>,
 	Statements extends ReadonlyArray<Statement>
-> = [Clashing<Relations, Base["relations"]>] extends [never]
-	? [Undeclared<DeclaredOver<Base["relations"], Relations>, NamedBy<Statements[number]>>] extends [
-			never
-		]
-		? [Exclude<Extract<Relations[number], AnyDerived>, DerivedAt<LevelsOf<Base>>>] extends [never]
+> = [Clashing<Relations, BasesRelations<Base, More>>] extends [never]
+	? [
+			Undeclared<DeclaredOver<BasesRelations<Base, More>, Relations>, NamedBy<Statements[number]>>
+		] extends [never]
+		? [
+				Exclude<Extract<Relations[number], AnyDerived>, DerivedAt<LevelsOf<Base | More[number]>>>
+			] extends [never]
 			? never
 			: "a derived definition is a query over a level of the schema it extends"
 		: "a statement names a relation no level of the schema declares"

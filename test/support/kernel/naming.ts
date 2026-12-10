@@ -1194,7 +1194,7 @@ export const roleNamesOf = (installed: Installed, role: AnyRole): RoleNames => {
 		throw refused(ownedRole.error)
 	}
 	const owned = ownedRole.value
-	const named = namedRole(owned, installed.installation.names.levels)
+	const named = namedRole(owned, installed.installation.names.levelSchemas)
 	if (!named.ok) {
 		throw refused(named.error)
 	}

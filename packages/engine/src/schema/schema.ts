@@ -1,4 +1,9 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { sameContent } from "#compiler/core/canonical.ts"
 import { CompileError, undeclaredRelation } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
@@ -16,6 +21,7 @@ import {
 	type SchemaDesc,
 	type StatementDesc,
 	type VariantFieldDesc,
+	basesApart,
 	levelOrder,
 	levelRelations,
 	schemaLevelDesc
@@ -43,11 +49,18 @@ import {
 	ownedDesc,
 	ownedEntry,
 	ownedEntryOf,
+	type OwnedEntries,
 	ownValue,
 	querySchemaOf,
 	requireDeclaredName
 } from "#compiler/schema/protocol.ts"
-import { levelListed, levelRecord, levelRecordOver } from "#compiler/schema/record.ts"
+import {
+	basesRecord,
+	basesStatements,
+	levelListed,
+	levelRecord,
+	levelRecordOver
+} from "#compiler/schema/record.ts"
 import {
 	type DeclaredMeaning,
 	type DerivedDraft,
@@ -63,6 +76,8 @@ import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type {
 	AnyFragment,
 	AnySchema,
+	BasesRelations,
+	BasesStatements,
 	Declared,
 	Extension,
 	Fragment,
@@ -581,11 +596,12 @@ const noVariants: ReadonlyMap<string, VariantFieldDesc> = new Map()
 const noBases: readonly [] = Object.freeze([] as const)
 
 /**
- * The base an extension's list is admitted over: the base's level, and every relation, function and variant of it and
- * the levels below it, by name, the lowest level's declaration of each (levelRelations, levelFunctions, levelVariants).
+ * The bases an extension's list is admitted over: the levels of its bases, at least one, and every relation, function
+ * and variant of them and the levels below them, by name, the lowest level's declaration of each (levelRelations,
+ * levelFunctions, levelVariants), one declaration of each name across every base (basesDeclared).
  */
 interface ExtensionBase {
-	readonly level: Extract<Level, { readonly kind: "schema" }>
+	readonly levels: NonEmptyReadonlyArray<Extract<Level, { readonly kind: "schema" }>>
 	readonly relations: ReadonlyMap<string, RelationDesc>
 	readonly functions: ReadonlyMap<string, FunctionDesc>
 	readonly variants: ReadonlyMap<string, VariantFieldDesc>
@@ -632,7 +648,8 @@ const derivedAt = (
 ): void => {
 	const draft = item.desc
 	const first = declaresFirst(declared, base.relations, item)
-	if (item.writtenOver !== undefined && !isLevelOver(item.writtenOver, base.level)) {
+	const over = item.writtenOver
+	if (over !== undefined && !base.levels.some((level) => isLevelOver(over, level))) {
 		throw builderRefusal(
 			`${label} derived ${draft.name}`,
 			"a derived definition is a query over a level of the schema it extends"
@@ -706,7 +723,7 @@ const admitList = (
 					listsFirst(
 						item.content.level,
 						fragments,
-						over.kind === "extend" ? [over.level.content] : []
+						over.kind === "extend" ? over.levels.map((level) => level.content) : []
 					)
 				) {
 					fragments.push(item)
@@ -764,7 +781,7 @@ const admitLevel = (
 ): AdmittedLevel => {
 	const below = over.kind === "extend" ? over.relations : noRelations
 	const baseContents: ReadonlyArray<SchemaContent> =
-		over.kind === "extend" ? [over.level.content] : []
+		over.kind === "extend" ? over.levels.map((level) => level.content) : []
 	const list = admitList(values, over, label)
 	const relations = [...list.declared.values()].map((d) => d.desc)
 	heldToRosters(
@@ -777,7 +794,8 @@ const admitLevel = (
 	const listedContent = list.fragments.map((f) => f.content)
 	const stmts = [...own.flatMap((s) => s.stated), ...listedContent.flatMap((f) => f.statements)]
 	reachesListed(listedContent, baseContents, stmts)
-	const bases: SchemaBases<SchemaDesc> = over.kind === "extend" ? [over.level.desc] : []
+	const bases: SchemaBases<SchemaDesc> =
+		over.kind === "extend" ? over.levels.map((level) => level.desc) : []
 	const desc = schemaLevelDesc({
 		name,
 		relations,
@@ -886,28 +904,66 @@ const rootSchema = <
 }
 
 /**
- * The one base a JavaScript caller's list of bases holds: a list of one schema built by schema(...) or schema.extend.
- * A base that is no list, the spelling before the list, is refused by the rule the types name (schema.extend takes its
- * bases as a list), and a list of several by theirs (a level over several bases is not built yet).
+ * The bases a JavaScript caller's list holds: at least one schema built by schema(...) or schema.extend, an antichain,
+ * each level once and none a level of another (ir/desc.ts basesApart, the decoder's rule): a level over a base is over
+ * every level below it, so a base below another adds nothing, and is refused rather than read as nothing. A base that
+ * is no list, the spelling before the list, is refused by the rule the types name (schema.extend takes its bases as a
+ * list).
  */
-const oneBase = (bases: unknown) => {
+const basesOf = (bases: unknown): NonEmptyReadonlyArray<OwnedEntries["schema"]> => {
 	if (!isList(bases)) {
 		throw builderRefusal(
 			"schema.extend",
 			"schema.extend takes its bases as a list: schema.extend([base], name, relations, statements)"
 		)
 	}
-	if (bases.length > 1) {
-		throw builderRefusal(
+	const entries = bases.flatMap((base) => {
+		const entry = ownedEntry(base, "schema")
+		return entry === undefined ? [] : [entry]
+	})
+	if (!isNonEmpty(entries) || entries.length !== bases.length) {
+		throw malformed(
 			"schema.extend",
-			"schema.extend takes one base: a level over several bases is not built yet"
+			"[base, ...bases], at least one base schema built by schema(...) or schema.extend"
 		)
 	}
-	const baseEntry = ownedEntry(bases[0], "schema")
-	if (baseEntry === undefined) {
-		throw malformed("schema.extend", "[base], a base schema built by schema(...) or schema.extend")
+	if (!basesApart(entries.map((e) => e.desc))) {
+		throw builderRefusal(
+			"schema.extend",
+			"schema.extend's bases are an antichain over one root: each level once, none a level of another, every one over the installation's one root schema"
+		)
 	}
-	return baseEntry
+	return entries
+}
+
+/**
+ * Every declaration of the levels of `bases` by name, `of` each base's (levelRelations, levelFunctions,
+ * levelVariants): one declaration of each name across every base, a level two bases share declaring it for both. Two
+ * bases declaring one name apart, whose Descriptions differ (sameContent), claim it twice, which is DuplicateIdentity at
+ * the later base's declaration with the earlier's location, `at` a declaration's (a variant's is its base's, as a
+ * variant's Description holds none).
+ */
+const basesDeclared = <D extends { readonly name: string }>(
+	bases: NonEmptyReadonlyArray<SchemaDesc>,
+	of: (desc: SchemaDesc) => ReadonlyMap<string, D>,
+	kind: "relation" | "function" | "variant",
+	at: (d: D, base: SchemaDesc) => SourceLoc
+): ReadonlyMap<string, D> => {
+	const [first, ...more] = bases
+	const out = new Map([...of(first)].map(([name, d]) => [name, { d, base: first }] as const))
+	for (const base of more) {
+		for (const [name, d] of of(base)) {
+			const prior = out.getOrInsert(name, { d, base })
+			if (prior.d !== d && !sameContent(prior.d, d)) {
+				throw CompileError.make({
+					_tag: "DuplicateIdentity",
+					at: at(d, base),
+					duplicate: { kind, name, earlier: at(prior.d, prior.base) }
+				})
+			}
+		}
+	}
+	return new Map([...out].map(([name, { d }]) => [name, d] as const))
 }
 
 const admitExtend = (
@@ -917,12 +973,15 @@ const admitExtend = (
 	statements: unknown,
 	extra: ReadonlyArray<unknown>
 ): AdmittedLevel => {
-	const baseEntry = oneBase(bases)
-	const baseDesc = baseEntry.desc
-	const label = `schema.extend ${baseDesc.name} ${typeof name === "string" ? name : "?"}`
+	const levels = basesOf(bases)
+	const descs = mapNonEmpty(levels, (level) => level.desc)
+	const label = `schema.extend ${descs.map((d) => d.name).join(", ")} ${typeof name === "string" ? name : "?"}`
 	const levelName = requireDeclaredName(name, label, "schema")
 	if (extra.length > 0) {
-		throw malformed(label, "schema.extend([base], name, relations, statements): four arguments")
+		throw malformed(
+			label,
+			"schema.extend([base, ...bases], name, relations, statements): four arguments"
+		)
 	}
 	const values = relationValues(
 		relations,
@@ -932,10 +991,15 @@ const admitExtend = (
 	return admitLevel(
 		{
 			kind: "extend",
-			level: { kind: "schema", value: baseEntry.value, desc: baseDesc, content: baseEntry.content },
-			relations: levelRelations(baseDesc),
-			functions: levelFunctions(baseDesc),
-			variants: levelVariants(baseDesc)
+			levels: mapNonEmpty(levels, (level) => ({
+				kind: "schema",
+				value: level.value,
+				desc: level.desc,
+				content: level.content
+			})),
+			relations: basesDeclared(descs, levelRelations, "relation", (d) => d.loc),
+			functions: basesDeclared(descs, levelFunctions, "function", (d) => d.loc),
+			variants: basesDeclared(descs, levelVariants, "variant", (_, base) => base.loc)
 		},
 		levelName,
 		values,
@@ -945,13 +1009,14 @@ const admitExtend = (
 }
 
 /**
- * A level named `name` over its one base, `[base]`: relations, derived relations among them, and statements; the value
- * holds the base's relations, then each relation of its own list the base does not declare (record.ts levelRecordOver),
- * and the base's statements before its own, its own read back whole as the root's are over the record SpelledOver they
- * are spelled over (types/schema/schema.ts Extension), and its bases, `[base]`.
+ * A level named `name` over its bases, `[base, ...bases]`: relations, derived relations among them, and statements;
+ * the value holds its bases' relations, each base's over the next, then each relation of its own list no base declares
+ * (record.ts levelRecordOver), and its bases' statements before its own, each once, its own read back whole as the
+ * root's are over the record SpelledOver they are spelled over (types/schema/schema.ts Extension), and its bases.
  */
 const extend = <
 	Base extends AnySchema,
+	More extends ReadonlyArray<AnySchema>,
 	const Name extends string,
 	const Relations extends ReadonlyArray<
 		AnyRelation | AnyClosed | AnyVariant | AnyDerived | AnyFragment | AnyFunction
@@ -959,39 +1024,44 @@ const extend = <
 	const Statements extends ReadonlyArray<Statement>,
 	SpelledOver
 >(
-	bases: readonly [Base, ...ReadonlyArray<unknown>],
+	bases: readonly [Base, ...More],
 	name: Name,
 	relations: Relations,
 	statements: Statements & StatementsReadBack<Statements, SpelledOver>,
 	extra: ReadonlyArray<unknown>
-): Extension<Base, Name, Relations, Statements, SpelledOver> => {
+): Extension<Base, More, Name, Relations, Statements, SpelledOver> => {
 	const admitted = admitExtend(bases, name, relations, statements, extra)
-	const [base] = bases
-	const below: Base["statements"] = base.statements
+	const below = basesStatements(bases)
 	const added: StatementsReadBack<Statements, SpelledOver> = statements
-	const all: readonly [...Base["statements"], ...StatementsReadBack<Statements, SpelledOver>] = [
-		...below,
-		...added
-	]
+	const all: readonly [
+		...BasesStatements<Base, More>,
+		...StatementsReadBack<Statements, SpelledOver>
+	] = [...below, ...added]
 	Object.freeze(all)
 	const listed: ReadonlyArray<
-		Base["listed"][number] | FragmentsIn<Relations>["statements"][number]
-	> = Object.freeze([...base.listed, ...levelListed<Relations>(admitted.listed)])
+		(Base | More[number])["listed"][number] | FragmentsIn<Relations>["statements"][number]
+	> = Object.freeze([
+		...new Set(bases.flatMap((base) => base.listed)),
+		...levelListed<Relations>(admitted.listed)
+	])
 	return ownValue({
 		kind: "schema",
 		value: {
 			...builtMark,
 			kind: "schema",
 			name,
-			relations: levelRecordOver<Base["relations"], Relations>(base.relations, admitted.names),
+			relations: levelRecordOver<BasesRelations<Base, More>, Relations>(
+				basesRecord(bases),
+				admitted.names
+			),
 			statements: all,
 			listed,
-			bases: frozenTuple([base])
+			bases: frozenTuple(bases)
 		},
 		desc: admitted.desc,
 		content: builtContent(admitted, {
 			kind: "extend",
-			base,
+			bases,
 			relations: Object.freeze([...relations]),
 			statements: Object.freeze([...statements])
 		})

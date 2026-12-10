@@ -238,6 +238,32 @@ const logWithoutSides = everyNode((node) => {
 })
 
 /**
+ * Each recorded level over the one below it: before a level could stand over several bases, the snapshot's levels were
+ * a chain, root first, each level over the one before it, and recorded no bases (deploy/snapshot/types.ts SnapshotLevel
+ * `bases`), so each level's bases are its predecessor's name, the root's none.
+ */
+const levelsOverChain = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const levels = record.snapshot["levels"]
+	if (!isList(levels) || !levels.every(isPlainRecord)) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["levels"],
+				"the levels a snapshot of its format records, a chain"
+			)
+		)
+	}
+	const names = levels.map((l) => l["name"])
+	return Result.ok({
+		...record,
+		snapshot: {
+			...record.snapshot,
+			levels: levels.map((l, i) => ({ ...l, bases: i === 0 ? [] : [names[i - 1]] }))
+		}
+	})
+}
+
+/**
  * Each approximate search's take, a positive integer before a search's take was a take's bound (ir/desc.ts approx
  * stage TakeDesc), stated as the literal bound of that number; a take no positive safe integer is no take a grizzle
  * wrote, refused naming the stage.
@@ -395,6 +421,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL named each state of three clauses a statement may leave unspelled (sql/ast.ts): a CTE's materialization MATERIALIZED, NOT MATERIALIZED or its planner's, a foreign key's deferral NOT DEFERRABLE or deferrable initially either, and a declared function's null input STRICT or CALLED ON NULL INPUT, where an absent member stood for the second state: each such recorded clause states it",
 		step: unspelledClausesNamed
+	},
+	{
+		pin: "7a01151b36e539f5222c506aa23777e2c97bc0f5",
+		from: "14:57dac79fed8cbcbbdc8e2bca1aae4dfef743b6911d77c960b57c479435938b3f",
+		to: "14:37baea35a8cf35b9d71fa6d7bdcbb0ef8ef315afe2d946012233b1ad2a1ef6ac",
+		change:
+			"lane L-LEVELS2 let a level stand over several bases (schema.extend([a, b, ...])): each recorded level names its bases (SnapshotLevel bases), a recorded chain's each its predecessor",
+		step: levelsOverChain
 	}
 ]
 

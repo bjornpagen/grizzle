@@ -330,14 +330,16 @@ export interface Owned extends OwnedSchema {
 	readonly relations: NameRecord<OwnedRelation>
 	/**
 	 * Every statement of every level, deduplicated, each at its location in the decoded description, with its level and
-	 * its catalog entry (StatedStatement), in canonical order: level by level, by identity within one, so a level's own
-	 * schema, owned alone, states a prefix of them, each at the index it has here, and every index into them (a law's
-	 * source and statements) is the same in a level as in every level above it.
+	 * its catalog entry (StatedStatement), once at each lowest level that writes it (one in a tower), in canonical order:
+	 * level by level, by identity within one, so a level's own schema, owned alone, states a subsequence of them, its
+	 * levels' (ir/desc.ts levelOrder), a prefix in a tower. An index into them (a law's source and statements) is this
+	 * owning's: a reader of two ownings' laws reads them by law identity, never by index.
 	 */
 	readonly statements: ReadonlyArray<StatedStatement>
 	/**
 	 * Each statement's index in `statements` by its canonical text (CanonicalStatement text): the owned statement a declared
-	 * statement of any level is, which a law's `statements` name.
+	 * statement of any level is, which a law's `statements` name, its first copy where two levels beside one another
+	 * both write it, whose laws are one.
 	 */
 	readonly statementAt: ReadonlyMap<string, number>
 	/** Every unit the schema's levels declare, by its name, each with the stored relations under it (OwnedUnit). */
@@ -587,8 +589,8 @@ const nests = (
 }
 
 /**
- * The units a schema's unit statements declare, each with the stored relations under it (OwnedUnit), `top` the
- * schema's highest level (its last, whatever its levels state), and the rules they keep, so that a unit is a partition of rows into locks, each row under one lock at most, which every process that
+ * The units a schema's unit statements declare, each with the stored relations under it (OwnedUnit), and the rules they
+ * keep, so that a unit is a partition of rows into locks, each row under one lock at most, which every process that
  * writes or reads the row takes alike:
  *
  * - one name is one unit: two unit statements of one name and two headings are refused, where one statement stated twice
@@ -597,15 +599,16 @@ const nests = (
  *   both, and a lock on the inner key would not exclude a holder of the outer one (two names over one heading alike);
  * - a unit is stated at or below the level of every relation under it, since a process over that level compiles its
  *   writes alone, holding no level above it, and would take none of the unit's locks;
- * - every relation under a sealed unit is closed: founded is closed and sealed;
- * - a unit stated at the schema's highest level holds a relation, since no level above it can: one that holds none is
- *   refused at its declaration.
+ * - every relation under a sealed unit is closed: founded is closed and sealed.
+ *
+ * A unit may hold no relation at its own level, whose members a level above it declares: whether it holds one is the
+ * installation's, every level of it known, so the installation's compile refuses one that holds none
+ * (physical/install/compile.ts admittedSettings), never a level owned alone, a login's base.
  *
  * And the rule every series statement keeps: its relation is immutable, so its numbers only grow by appends.
  */
 const ownUnits = (
 	statements: ReadonlyArray<StatedStatement>,
-	top: number,
 	places: ReadonlyArray<LevelPlace>,
 	relations: Readonly<Record<string, OwnedRelation>>,
 	levelName: (level: number) => string
@@ -664,13 +667,6 @@ const ownUnits = (
 			const member: UnitMember = Object.freeze({ unit: st.name, relation: name, fields })
 			members.push(member)
 			unitOf.set(name, member)
-		}
-		if (members.length === 0 && level === top) {
-			refuse(
-				"MalformedDescription",
-				st.loc,
-				`unit ${st.name} holds no relation: no stored relation's primary key leads with its heading (${st.heading.map((f) => f.field).join(", ")}), each field by name and type, in any order; key a relation by it, or remove the unit`
-			)
 		}
 		const parts: UnitParts = {
 			name: st.name,
@@ -1558,12 +1554,8 @@ class Owner {
 		const statements = ordered.map((s): StatedStatement => s.stated)
 		this.#checkRaces(statements)
 		const relations = this.#ownRelations(statements)
-		const { units, unitOf } = ownUnits(
-			statements,
-			this.#levels.length - 1,
-			this.#places,
-			relations,
-			(level) => this.#levelName(level)
+		const { units, unitOf } = ownUnits(statements, this.#places, relations, (level) =>
+			this.#levelName(level)
 		)
 		for (const s of this.#statements) {
 			this.#checkLevels(s, (relation) => this.#mutable.has(relation) || unitOf.has(relation))
@@ -1584,7 +1576,10 @@ class Owner {
 			levels,
 			relations,
 			statements,
-			statementAt: new Map(ordered.map((s, i) => [s.text, i] as const)),
+			statementAt: ordered.reduce(
+				(at, s, i) => at.set(s.text, at.get(s.text) ?? i),
+				new Map<string, number>()
+			),
 			units,
 			unitOf,
 			declared: this.#lawEntries,
@@ -1961,17 +1956,27 @@ class Owner {
 	}
 
 	/**
-	 * Each statement a level writes, in its canonical form, kept once however many levels or lists write it, at the
-	 * lowest level that does, with the catalog entry any copy's author declares: two copies whose authors declare two
-	 * entries are refused (MalformedDescription), since one statement's laws have one name.
+	 * Each statement a level writes, in its canonical form, kept once at each lowest level that writes it, a level no
+	 * other level writing it is below, however many levels or lists above write it: once in a tower, and once at each of
+	 * two levels beside one another that both write it, each stating it of its own, as each owned alone does. Each copy
+	 * holds the catalog entry any copy at or above it declares: two whose authors declare two entries are refused
+	 * (MalformedDescription), since one statement's laws have one name. Levels are read in level order, so a copy's
+	 * lowest levels are met before any level above them.
 	 */
 	#collectStatements(): void {
-		const at = new Map<string, number>()
+		const at = new Map<string, Array<number>>()
 		for (const [level, statements] of this.#written.entries()) {
 			for (const { form, text, entry } of statements) {
-				const known = at.get(text)
-				if (known === undefined) {
-					at.set(text, this.#statements.length)
+				const copies = at.getOrInsertComputed(text, () => [])
+				const below = copies.filter((known) =>
+					levelWithin(
+						this.#places,
+						defined(this.#statements[known], "a statement kept is at its index").level,
+						level
+					)
+				)
+				if (below.length === 0) {
+					copies.push(this.#statements.length)
 					this.#statements.push({
 						desc: form,
 						level,
@@ -1981,16 +1986,18 @@ class Owner {
 					})
 					continue
 				}
-				const first = defined(this.#statements[known], "a statement kept is at its index")
-				const merged = mergedEntry(first.entry, entry)
-				if (merged === undefined) {
-					refuse(
-						"MalformedDescription",
-						form.loc,
-						`${statementLabel(form)} written twice, with two catalog entries: one statement's laws have one entry`
-					)
+				for (const known of below) {
+					const first = defined(this.#statements[known], "a statement kept is at its index")
+					const merged = mergedEntry(first.entry, entry)
+					if (merged === undefined) {
+						refuse(
+							"MalformedDescription",
+							form.loc,
+							`${statementLabel(form)} written twice, with two catalog entries: one statement's laws have one entry`
+						)
+					}
+					this.#statements[known] = { ...first, entry: merged }
 				}
-				this.#statements[known] = { ...first, entry: merged }
 			}
 		}
 	}
@@ -2879,7 +2886,7 @@ class Owner {
 		const canonicalLevel = (
 			level: number,
 			schema: SchemaDesc,
-			below: SchemaDesc | undefined
+			bases: ReadonlyArray<SchemaDesc>
 		): SchemaDesc => {
 			const relations = schema.relations
 				.filter((r) => this.#relations.get(r.name)?.level === level)
@@ -2897,27 +2904,44 @@ class Owner {
 					.filter((v) => v.level === level)
 					.toSorted((a, b) => compareStrings(a.desc.name, b.desc.name))
 					.map((v) => v.desc),
-				bases: below === undefined ? [] : [below],
+				bases,
 				loc: schema.loc
 			})
 		}
-		const [root, ...above] = this.#levels
-		let top = canonicalLevel(0, root, undefined)
-		for (const [i, schema] of above.entries()) {
-			top = canonicalLevel(i + 1, schema, top)
+		/** Each level's canonical description, by its place, each over its bases' (levelsBelow, its bases the levels
+		 * below it no other level below it is over), in level order, so a level's bases are built before it. */
+		const canonical: Array<SchemaDesc> = []
+		for (const [i, schema] of this.#levels.entries()) {
+			const below = defined(this.#places[i], "a level's place").below
+			const bases = [...below]
+				.filter((b) => ![...below].some((o) => levelUnder(this.#places, b, o)))
+				.toSorted((a, b) => a - b)
+				.map((b) => defined(canonical[b], "a base's canonical level, built before it"))
+			canonical.push(canonicalLevel(i, schema, bases))
 		}
-		return top
+		return defined(canonical.at(-1), "a schema has a level")
 	}
 }
 
 /**
- * Whether the owned schema `level` is a level of the owned schema `schema`: the schema's level at the count of the
- * level's own is the level's top, by its fingerprint and name, as two ownings of one schema agree (ownLogin). A login and
- * its roles may be over any level of the schema an installation installs (physical/install/compile.ts admittedSettings).
+ * Whether the owned schema `level` is a level of the owned schema `schema`: one of the schema's levels is the level's
+ * top, by its name and its fingerprint, which hashes every level below it, as two ownings of one schema agree
+ * (ownLogin). A login and its roles may be over any level of the schema an installation installs
+ * (physical/install/compile.ts admittedSettings).
  */
-export const isOwnedLevelOf = (level: Owned, schema: Owned): boolean => {
-	const at = schema.levels[level.levels.length - 1]
-	return at !== undefined && at.fingerprint === level.fingerprint && at.name === level.name
+export const isOwnedLevelOf = (level: Owned, schema: Owned): boolean =>
+	schema.levels.some((at) => at.fingerprint === level.fingerprint && at.name === level.name)
+
+/**
+ * The place among `schema`'s levels of each level of `level`, a level of it (isOwnedLevelOf), by name: a level's own
+ * levels are a subsequence of the levels of every schema it is a level of (ir/desc.ts levelOrder), never a prefix where
+ * levels above it stand beside one another, so a reader of a level's levels in an installation reads them by this.
+ */
+export const levelPlacesIn = (level: Owned, schema: Owned): NonEmptyReadonlyArray<number> => {
+	const at = new Map(schema.levels.map((l, i) => [l.name, i] as const))
+	return mapNonEmpty(level.levels, (l) =>
+		defined(at.get(l.name), `level ${l.name} of ${level.name}, a level of ${schema.name}`)
+	)
 }
 
 /** Every Owned that own() returned. An Owned is what own() built, never a value that merely has its keys. */

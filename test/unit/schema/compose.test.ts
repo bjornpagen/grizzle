@@ -347,9 +347,9 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 				{
 					file: "packages/engine/src/schema/own.ts",
 					original:
-						"\t\tconst at = new Map<string, number>()\n\t\tfor (const [level, statements] of this.#written.entries()) {",
+						"\t\tconst at = new Map<string, Array<number>>()\n\t\tfor (const [level, statements] of this.#written.entries()) {",
 					replacement:
-						"\t\tfor (const [level, statements] of this.#written.entries()) {\n\t\t\tconst at = new Map<string, number>()",
+						"\t\tfor (const [level, statements] of this.#written.entries()) {\n\t\t\tconst at = new Map<string, Array<number>>()",
 					why: "A statement held at every level that states it."
 				}
 			]

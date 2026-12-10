@@ -123,8 +123,8 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/served.ts",
-				original: "\tconst first = level + 1",
-				replacement: "\tconst first = level + 2",
+				original: "\t\tif (own.has(l.name)) {\n",
+				replacement: "\t\tif (own.has(l.name) || i === level + 1) {\n",
 				why: "The served levels above the one served start a level late (snapshot/served.ts servedSnapshot)."
 			}
 		]

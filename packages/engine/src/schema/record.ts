@@ -36,6 +36,8 @@ import type { HeadLiteral, HeadShape, HeadTerms, HeadValue } from "#compiler/typ
 import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type {
 	AnySchema,
+	BasesRelations,
+	BasesStatements,
 	Declared,
 	DeclaredOver,
 	FragmentsIn
@@ -376,6 +378,28 @@ export const levelListed = <Rs extends ReadonlyArray<unknown>>(
 	statements: ReadonlyArray<Statement>
 ): ReadonlyArray<FragmentsIn<Rs>["statements"][number]> =>
 	claimed<ReadonlyArray<FragmentsIn<Rs>["statements"][number]>>(statements)
+
+/**
+ * The record of a level's bases (see the header): each base's relations under their names, a name two bases hold the
+ * one relation a level below both declares (schema/schema.ts basesDeclared), at the type BasesRelations states.
+ */
+export const basesRecord = <Base extends AnySchema, More extends ReadonlyArray<AnySchema>>(
+	bases: readonly [Base, ...More]
+): BasesRelations<Base, More> =>
+	assembled<BasesRelations<Base, More>>([
+		...new Map(bases.flatMap((base) => Object.entries(base.relations))).entries()
+	])
+
+/**
+ * The statements of a level's bases (see the header): each base's, each once, in the order the bases hold them, a
+ * statement two bases hold being one of a level below both, at the type BasesStatements states.
+ */
+export const basesStatements = <Base extends AnySchema, More extends ReadonlyArray<AnySchema>>(
+	bases: readonly [Base, ...More]
+): BasesStatements<Base, More> =>
+	claimed<BasesStatements<Base, More>>(
+		Object.freeze([...new Set(bases.flatMap((base) => base.statements))])
+	)
 
 /**
  * An extension's record (see the header): the base's relations, then each declaration `names` holds of a name the base

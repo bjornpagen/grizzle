@@ -20,7 +20,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
-import type { SchemaDesc as EngineSchemaDesc } from "#compiler/ir/desc.ts"
+import { type SchemaDesc as EngineSchemaDesc, levelOrder } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
@@ -244,7 +244,7 @@ const allocatedArtifacts = <S extends ParamSource>(
 				ownRole({ ...input.desc, base: allocatedDesc(input.desc.base, allocated) }),
 				(role) =>
 					Result.flatMap(over(role.base), (base) =>
-						Result.flatMap(namedRole(role, base.names.levels), (named) =>
+						Result.flatMap(namedRole(role, base.names.levelSchemas), (named) =>
 							roleArtifacts(named, base)
 						)
 					)
@@ -261,18 +261,22 @@ const allocatedArtifacts = <S extends ParamSource>(
 export const levelNameAt = (allocated: string, depth: number): string =>
 	depth === 0 ? allocated : `${allocated}_${depth}`
 
-/** A description with every level declared under its allocated name (levelNameAt). */
+/**
+ * A description with every level declared under its allocated name (levelNameAt), each by its place in the
+ * description's level order (ir/desc.ts levelOrder), each once.
+ */
 export const allocatedDesc = (desc: EngineSchemaDesc, allocated: string): EngineSchemaDesc => {
-	const below = desc.bases[0] === undefined ? undefined : allocatedDesc(desc.bases[0], allocated)
-	const depth = below === undefined ? 0 : depthOf(below) + 1
-	return below === undefined
-		? { ...desc, name: levelNameAt(allocated, depth) }
-		: { ...desc, name: levelNameAt(allocated, depth), bases: [below] }
+	const order = levelOrder(desc)
+	const places = new Map(Arr.map(order, (level, i) => [level.name, i] as const))
+	const done = new Map<string, EngineSchemaDesc>()
+	const allocate = (level: EngineSchemaDesc): EngineSchemaDesc =>
+		done.getOrInsertComputed(level.name, () => ({
+			...level,
+			name: levelNameAt(allocated, defined(places.get(level.name), "a level's place")),
+			bases: Arr.map(level.bases, allocate)
+		}))
+	return allocate(desc)
 }
-
-/** The depth of a description's top level, its root's 0. */
-const depthOf = (desc: EngineSchemaDesc): number =>
-	desc.bases[0] === undefined ? 0 : depthOf(desc.bases[0]) + 1
 
 /**
  * The PostgreSQL schemas of `levels` allocated under `installation`, the root's first: the root's is the allocation,

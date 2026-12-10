@@ -1190,7 +1190,10 @@ const worldOver = (
 						const read = roleReadNames(
 							v.installation.names,
 							worldNames(
-								succeeded(namedRole(ownedRole, v.installation.names.levels), `role ${role} named`),
+								succeeded(
+									namedRole(ownedRole, v.installation.names.levelSchemas),
+									`role ${role} named`
+								),
 								v.installation.names
 							),
 							ownedRole
@@ -1916,7 +1919,7 @@ const functionOf = (v: Version, fn: WorldFunction): Effect.Effect<string> =>
 			case "filter": {
 				const owned = yield* ownedOf(v, fn.role)
 				const world = worldNames(
-					succeeded(namedRole(owned, v.installation.names.levels), `role ${fn.role} named`),
+					succeeded(namedRole(owned, v.installation.names.levelSchemas), `role ${fn.role} named`),
 					v.installation.names
 				)
 				const name = world.filterFunction(fn.entry, [])
@@ -1930,7 +1933,7 @@ const functionOf = (v: Version, fn: WorldFunction): Effect.Effect<string> =>
 				const probe = probeOf(v.spec.base, role, fn)
 				const owned = yield* ownedOf(v, fn.role)
 				const world = worldNames(
-					succeeded(namedRole(owned, v.installation.names.levels), `role ${fn.role} named`),
+					succeeded(namedRole(owned, v.installation.names.levelSchemas), `role ${fn.role} named`),
 					v.installation.names
 				)
 				/**

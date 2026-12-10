@@ -7,7 +7,8 @@
  * integer (ir/desc.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
  * groups: R keyed leading with the unit's two fields, in its heading's order or the other, with a field of its name and
  * another type, or with a field of another name, a unit no relation sits under refused at its declaration; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
- * its member's level or above it, or holding no relation below the schema's highest level, which states nothing; a series over a relation keyed by one natural, by one domain over int4 bounded
+ * its member's level or above it, or holding no relation at any level, below a highest level that states nothing,
+ * refused where the schema installs, which judges a unit over every level; a series over a relation keyed by one natural, by one domain over int4 bounded
  * as an int4 serial is, by a natural beside another field, by a bare bigint, or by a domain over a uuid, mutable or
  * not; and a sealed unit over three closed relations, with one of them mutable, over two relations keyed by its key
  * alone, or stated both sealed and not. The oracle restates the rules per case: which schemas own, R's unit and the
@@ -22,8 +23,12 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { firstCodebook } from "#compiler/ir/codes.ts"
+import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
+import { compileInstallation } from "#compiler/program/install.ts"
 import { lawsByStatement } from "#compiler/program/laws.ts"
+import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
@@ -106,8 +111,19 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					}
 					return
 				}
+				/** The schema installed: whether a unit holds a relation is judged over every level of the installation
+				 * (physical/install/compile.ts admittedSettings), never where a level is owned alone. */
+				const installed = Result.flatMap(owned, (o) =>
+					Result.map(
+						compileInstallation(
+							o,
+							completeInstallOptions(o, installationsOf(o), [], [], firstCodebook(rostersOf(o)))
+						),
+						() => o
+					)
+				)
 				if (!owns(c)) {
-					const { reason } = refused(owned, "MalformedDescription", caseText(c))
+					const { reason } = refused(installed, "MalformedDescription", caseText(c))
 					if (c.kind === "member") {
 						assert.deepEqual(
 							reason.what,
@@ -117,7 +133,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					}
 					return
 				}
-				const schema = succeeded(owned, caseText(c))
+				const schema = succeeded(installed, caseText(c))
 				const expected = unitOfR(c)
 				const member = schema.unitOf.get("R")
 				assert.deepEqual<
@@ -181,16 +197,18 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				why: "A key leads with a heading only in the heading's order: R keyed (n, k) sits under no unit of { k, n }, which then holds no relation and is refused, where its lock is the unit's whatever order the key holds them in (qti-pie PullUnit, whose members keyed (store, source) fell outside unit { source, store })."
 			},
 			{
-				file: "packages/engine/src/schema/own.ts",
-				original: "\t\tif (members.length === 0 && level === top) {\n",
-				replacement: "\t\tif (members.length < 0 && level === top) {\n",
+				file: "packages/engine/src/physical/install/compile.ts",
+				original: "\tconst empty = [...owned.units.values()].find((u) => u.members.length === 0)\n",
+				replacement:
+					"\tconst empty = [...owned.units.values()].find((u) => u.members.length < 0)\n",
 				why: "A unit no relation sits under admitted, silently: a member keyed by another name or type leaves it empty, and the writes it was declared for are refused far from the cause."
 			},
 			{
-				file: "packages/engine/src/schema/own.ts",
-				original: "\t\t\tthis.#levels.length - 1,\n\t\t\tthis.#places,\n",
-				replacement: "\t\t\tMath.max(0, ...statements.map((s) => s.level)),\n\t\t\tthis.#places,\n",
-				why: "The schema's highest level read off its statements' levels, where it is its last level: a level that states nothing of its own leaves a unit below it, which a relation of that level could still sit under, refused as holding no relation."
+				file: "packages/engine/src/physical/install/compile.ts",
+				original: "\tconst empty = [...owned.units.values()].find((u) => u.members.length === 0)\n",
+				replacement:
+					"\tconst empty = [...owned.units.values()].find((u) => u.members.length === 0 && u.level === owned.levels.length - 1)\n",
+				why: "Emptiness judged at the highest level alone: a unit below it, holding no relation at any level of the installation, admitted, the rule before a unit could be stated at a base shared by levels above it."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
