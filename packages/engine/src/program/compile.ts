@@ -118,6 +118,17 @@ export interface CompileQueryOptions extends TemplateReading {
 }
 
 /**
+ * The schema a caller names a query's compile against (querySchema): one it parsed where it was given (`named`), or
+ * none (`own`), so the query compiles against the schema it was built over.
+ */
+export type NamedSchema =
+	| { readonly kind: "named"; readonly schema: SchemaInput }
+	| { readonly kind: "own" }
+
+/** No schema named: the query compiles against its own (NamedSchema `own`). */
+export const ownSchema: NamedSchema = Object.freeze({ kind: "own" })
+
+/**
  * The schema a query compiles against: for a query value the caller names no schema for, the one it was built over,
  * which a fragment is not, since it installs nothing; otherwise the one the caller names, parsed where it was given,
  * which a query value's own schema or fragment must be a level of, held to a role's owner's rows (program/input.ts levelSchema). A
@@ -126,12 +137,12 @@ export interface CompileQueryOptions extends TemplateReading {
  */
 const schemaOfInput = (
 	input: QueryInput,
-	named: SchemaInput | undefined
+	named: NamedSchema
 ): Result.Result<SchemaInput, CompileError> => {
 	switch (input.kind) {
 		case "built":
-			if (named !== undefined) {
-				return levelSchema(input.schema, named, SourceLoc("compile", []))
+			if (named.kind === "named") {
+				return levelSchema(input.schema, named.schema, SourceLoc("compile", []))
 			}
 			return input.schema.kind === "fragment"
 				? Result.err(
@@ -142,14 +153,14 @@ const schemaOfInput = (
 					)
 				: Result.ok(input.schema)
 		case "described":
-			return named === undefined
+			return named.kind === "own"
 				? Result.err(
 						malformedDescription(
 							SourceLoc("compile", []),
 							"the query's schema: a bare Description carries none, and compiles against a schema the caller names"
 						)
 					)
-				: Result.ok(named)
+				: Result.ok(named.schema)
 	}
 }
 
@@ -176,7 +187,7 @@ export interface SchemaChoice {
  */
 export const querySchema = (
 	input: QueryInput,
-	schema: SchemaInput | undefined
+	schema: NamedSchema
 ): Result.Result<SchemaChoice, CompileError> =>
 	Result.map(schemaOfInput(input, schema), (chosen): SchemaChoice => ({
 		source: { desc: input.desc },
@@ -266,8 +277,20 @@ export interface CheckedRead {
 }
 
 /**
+ * The check a read's compile starts from (compileQuery): one generate's workload plan made of it and handed on
+ * (`planned`, planned.ts PlannedFrontends takeCheck), which the compile lowers where it is the check it would make, or
+ * none (`own`), so the compile checks the query itself.
+ */
+export type PriorCheck =
+	| { readonly kind: "planned"; readonly checked: CheckedRead }
+	| { readonly kind: "own" }
+
+/** No check handed on: the compile checks its query itself (PriorCheck `own`). */
+export const ownCheck: PriorCheck = Object.freeze({ kind: "own" })
+
+/**
  * The check of `source` over `read`, the checked schema it is checked against, that compileQuery lowers, with the session
- * it was made in: `planned`'s, where it checked the same Description over the same checked schema, read alike under the
+ * it was made in: `prior`'s planned check, where it checked the same Description over the same checked schema, read alike under the
  * same clock binding, the check this compile would make, since checkQuery reads nothing else of its options but the
  * label, `query` alike, and its session, a fresh one in both; its own otherwise, so a check made over another checked
  * schema or clock is made again. A plan and its served compile read one RoleReaders, so a read the plan checked on its
@@ -277,18 +300,21 @@ const sourceCheck = (
 	read: CheckedSchema,
 	source: QuerySource,
 	options: CompileQueryOptions,
-	planned: CheckedRead | undefined
+	prior: PriorCheck
 ): {
 	readonly checked: Result.Result<AdmittedQuery, CompileError>
 	readonly session: CheckSession
 } => {
-	if (
-		planned?.over === read &&
-		planned.desc === source.desc &&
-		planned.read === options.read &&
-		canonicalEquals(planned.clock, options.clock)
-	) {
-		return { checked: Result.ok(planned.admitted), session: planned.session }
+	if (prior.kind === "planned") {
+		const planned = prior.checked
+		if (
+			planned.over === read &&
+			planned.desc === source.desc &&
+			planned.read === options.read &&
+			canonicalEquals(planned.clock, options.clock)
+		) {
+			return { checked: Result.ok(planned.admitted), session: planned.session }
+		}
 	}
 	const session = CheckSession.own()
 	return {
@@ -315,18 +341,18 @@ const sourceCheck = (
  * evidence context it needs, from the schema's catalog (laws/model/catalog.ts evidenceCatalog). No parameter value enters a
  * template.
  *
- * The template of a query's source (querySchema), whose artifacts `options` carries, its check `planned`'s where that is
+ * The template of a query's source (querySchema), whose artifacts `options` carries, its check `prior`'s planned one where that is
  * the check it would make (sourceCheck).
  */
 export const compileQuery = (
 	source: QuerySource,
 	options: CompileQueryOptions,
-	planned: CheckedRead | undefined
+	prior: PriorCheck
 ): Result.Result<QueryTemplate, CompileError> => {
 	const { context, artifacts } = options
 	/** The checked schema the query is checked against, its artifacts' own: a role's, over its base, or reality's. */
 	const read = artifacts.world.kind === "role" ? artifacts.world.checked : artifacts.checked
-	const { checked: checkedQuery, session } = sourceCheck(read, source, options, planned)
+	const { checked: checkedQuery, session } = sourceCheck(read, source, options, prior)
 	if (!checkedQuery.ok) {
 		return checkedQuery
 	}

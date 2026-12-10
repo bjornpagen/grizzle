@@ -3,6 +3,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { exact } from "@bjornpagen/testing/oracle"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
+import { ownCheck } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { templateFor } from "#compiler/program/template.ts"
 import { inputArtifacts, schemaInputOf, testCompile } from "#test/support/compile.ts"
@@ -34,7 +35,7 @@ export const compilingAgainEveryGeneratedReadCompilesAsADbCompilesItAndCompiling
 				const artifacts = inputArtifacts(input, testCompile)
 				const asDb = (query: unknown) =>
 					Result.flatMap(artifacts, (a) =>
-						Result.flatMap(queryInput(query), (q) => templateFor(q, input, a, request, undefined))
+						Result.flatMap(queryInput(query), (q) => templateFor(q, input, a, request, ownCheck))
 					)
 				const queries = Arr.flatMap(c.reads, (read) =>
 					read.kind === "query" ? [buildRoot(built, schema, read.query)] : []

@@ -7,7 +7,7 @@ import {
 	type PageTemplate,
 	pageInputOf
 } from "#compiler/lower/shapes/page/compile.ts"
-import { type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
+import { ownSchema, type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { bytea, closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -192,7 +192,7 @@ export const compiledPageResult = (
 			compileTemplate(ordered, undefined, { ...options, read: "page" })
 		)
 		const parsed = yield* toResult(queryInput(ordered))
-		const choice = yield* toResult(querySchema(parsed, undefined))
+		const choice = yield* toResult(querySchema(parsed, ownSchema))
 		const artifacts = yield* toResult(inputArtifacts(choice.schema, options))
 		const input = yield* toResult(
 			pageInputOf(template, { binding: costChosen, names: artifacts.names })

@@ -9,7 +9,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { compilePageOf, type PageTemplate } from "#compiler/lower/shapes/page/compile.ts"
 import type { NamedRole } from "#compiler/physical/ddl/names.ts"
-import { type CheckedRead, readBinding } from "#compiler/program/compile.ts"
+import { ownCheck, type PriorCheck, readBinding } from "#compiler/program/compile.ts"
 import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
 import {
 	type RealityArtifacts,
@@ -64,12 +64,12 @@ export interface ReadTemplate {
 
 /**
  * How a read's query is compiled for a request: against a role and its artifacts (program/template.ts templateFor), its
- * check the one generate's workload plan made of it (`checked`), where that is the one its compile would make.
+ * check the one generate's workload plan made of it (`prior`), where that is the one its compile would make.
  */
 type ReadCompile = (
 	query: BuiltQuery,
 	request: ExecutionRequest,
-	checked: CheckedRead | undefined
+	prior: PriorCheck
 ) => Result.Result<ReadTemplate, CompileError>
 
 /**
@@ -82,7 +82,7 @@ const pagedTemplate = (
 	query: BuiltQuery,
 	compile: ReadCompile
 ): Result.Result<ReadTemplate & { readonly page: PageTemplate }, CompileError> =>
-	Result.flatMap(compile(query, pageRequest, undefined), (read) =>
+	Result.flatMap(compile(query, pageRequest, ownCheck), (read) =>
 		Result.map(pageOf(read), (page) => ({ ...read, page }))
 	)
 
@@ -239,7 +239,7 @@ export class ReadCompiles {
 	/**
 	 * `query` compiled for `request` over `reader`'s artifacts, once for the reader, as a program of the role `role`
 	 * names: a query is built over its own role, which a reader shared by roles of one content compiles it under, so a
-	 * query over any of them is a program of the role it runs on, its check `checked` where that is the one its compile
+	 * query over any of them is a program of the role it runs on, its check `prior`'s planned one where that is the one its compile
 	 * would make. A check handed to a query the reader compiled already is dropped unread.
 	 */
 	compiled(
@@ -247,7 +247,7 @@ export class ReadCompiles {
 		role: ParsedRole,
 		query: BuiltQuery,
 		request: ExecutionRequest,
-		checked: CheckedRead | undefined
+		prior: PriorCheck
 	): Result.Result<ReadTemplate, CompileError> {
 		const known = this.#compiled
 			.getOrInsertComputed(reader, () => new Map())
@@ -257,7 +257,7 @@ export class ReadCompiles {
 			return kept.read
 		}
 		const read = Result.flatMap(reader.artifacts(), (artifacts) =>
-			Result.map(templateFor(query, role, artifacts, request, checked), (compiled) => ({
+			Result.map(templateFor(query, role, artifacts, request, prior), (compiled) => ({
 				compiled,
 				artifacts
 			}))
@@ -270,23 +270,23 @@ export class ReadCompiles {
 /** How the reads of the role `role` names compile through `reader` (ReadCompiles `compiled`). */
 const readerCompile =
 	(compiles: ReadCompiles, reader: RoleReader, role: ParsedRole): ReadCompile =>
-	(query, request, checked) =>
-		compiles.compiled(reader, role, query, request, checked)
+	(query, request, prior) =>
+		compiles.compiled(reader, role, query, request, prior)
 
 /**
  * `member` compiled for a role through its reader's compile `compile` (readerCompile), its clocked readings counting
- * from `source` (rowsRequest), its rows' check `checked`'s where that is the one their compile would make, as its served
+ * from `source` (rowsRequest), its rows' check `prior`'s planned one where that is the one their compile would make, as its served
  * form reads it (CompiledRead): a read that does not compile is its CompileError.
  */
 const compiledRead = (
 	member: ReadMember,
 	compile: ReadCompile,
 	source: ClockSource,
-	checked: CheckedRead | undefined
+	prior: PriorCheck
 ): Result.Result<CompiledRead, CompileError> => {
 	const rowsOf = (rowsMember: RowsMember) =>
 		Result.map(
-			compile(rowsMember.input, rowsRequest(rowsMember.desc, source), checked),
+			compile(rowsMember.input, rowsRequest(rowsMember.desc, source), prior),
 			(rows): CompiledRead => ({
 				kind: "rows",
 				member: rowsMember,
@@ -300,7 +300,7 @@ const compiledRead = (
 			return rowsOf(member)
 		case "paged":
 			return Result.flatMap(
-				compile(member.input, rowsRequest(member.desc, source), checked),
+				compile(member.input, rowsRequest(member.desc, source), prior),
 				(rows) =>
 					Result.map(pagedTemplate(member.input, compile), (page): CompiledRead => ({
 						kind: "paged",

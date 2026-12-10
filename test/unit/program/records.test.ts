@@ -198,8 +198,8 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 				},
 				{
 					file: "packages/engine/src/program/records.ts",
-					original: "\t\tconst values = distinctLiterals(carrier.column.values, conversion)\n",
-					replacement: "\t\tconst values = carrier.column.values\n",
+					original: "\tconst values = distinctLiterals(column.values, conversion)\n",
+					replacement: "\tconst values = column.values\n",
 					why: "A union whose arms all write one literal is stored as a field of every value of its type: a records' row of a union of two true arms stores a boolean that admits false."
 				},
 				{
@@ -227,8 +227,8 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 				},
 				{
 					file: "packages/engine/src/program/records.ts",
-					original: "\t\treturn others.length === 0",
-					replacement: "\t\treturn others.length >= 0",
+					original: "\treturn others.length === 0",
+					replacement: "\treturn others.length >= 0",
 					why: "Head literals of several values are taken as one literal, the first, stored nowhere: the union's `lit` is no column of the root, and its read writes the first literal for every row."
 				},
 				{

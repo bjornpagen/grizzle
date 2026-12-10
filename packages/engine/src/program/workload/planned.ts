@@ -1,7 +1,7 @@
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import type { CheckedRead } from "#compiler/program/compile.ts"
+import { type CheckedRead, ownCheck, type PriorCheck } from "#compiler/program/compile.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 
 /**
@@ -86,11 +86,11 @@ export class PlannedFrontends {
 
 	/**
 	 * The check of `key`, taken: the plan's, where it checked the program of that login on that role's reader over the
-	 * same law model, read alike under the same clock binding; none otherwise. Whatever it held at the key's place is
+	 * same law model, read alike under the same clock binding; none otherwise (`own`). Whatever it held at the key's place is
 	 * gone once taken, as a front end is (take), so the check dies with the compile that lowers it, and a role whose
 	 * reader compiled the query already drops it unread.
 	 */
-	takeCheck(key: CheckKey): CheckedRead | undefined {
+	takeCheck(key: CheckKey): PriorCheck {
 		const place = placeOf(key)
 		const planned = this.#checks.get(place)
 		this.#checks.delete(place)
@@ -98,8 +98,8 @@ export class PlannedFrontends {
 			planned.key.laws === key.laws &&
 			planned.key.read === key.read &&
 			canonicalEquals(planned.key.clock, key.clock)
-			? planned.checked
-			: undefined
+			? { kind: "planned", checked: planned.checked }
+			: ownCheck
 	}
 }
 

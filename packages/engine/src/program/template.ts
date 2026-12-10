@@ -4,8 +4,8 @@ import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import {
-	type CheckedRead,
 	compileQuery,
+	type PriorCheck,
 	type QueryTemplate,
 	querySchema,
 	type TemplateReading
@@ -34,7 +34,7 @@ export interface CompiledTemplate {
  * The template of `query` over `schema`, whose artifacts the caller holds (a DbLayer computes each role's once, when it
  * is built), compiled for `request`, whose context every execution of it runs in. Every call compiles: grizzle keeps no
  * cache of templates, and a caller that runs a program again keeps its compiled form itself (the workload, db.compile).
- * Its check is `planned`'s where that is the one its compile would make (program/compile.ts compileQuery), a check
+ * Its check is `prior`'s planned one where that is the one its compile would make (program/compile.ts compileQuery), a check
  * generate's workload plan made of a served read and handed to its compile.
  */
 export const templateFor = (
@@ -42,9 +42,9 @@ export const templateFor = (
 	schema: SchemaInput,
 	artifacts: SchemaArtifacts,
 	request: ExecutionRequest,
-	planned: CheckedRead | undefined
+	prior: PriorCheck
 ): Result.Result<CompiledTemplate, CompileError> =>
-	Result.flatMap(querySchema(query, schema), ({ source }) =>
+	Result.flatMap(querySchema(query, { kind: "named", schema }), ({ source }) =>
 		Result.map(
 			compileQuery(
 				source,
@@ -55,7 +55,7 @@ export const templateFor = (
 					clock: request.clock,
 					source: request.source
 				},
-				planned
+				prior
 			),
 			(template): CompiledTemplate => ({ desc: source.desc, template })
 		)

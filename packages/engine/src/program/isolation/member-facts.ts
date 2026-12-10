@@ -106,10 +106,7 @@ const declaredFill = (value: DeclaredValue): SlotFill => {
  * name; a relation parameter's or a member slot's array of one column, that field of its input's heading; an
  * admission's, the declared parameter's it admits; and any other array, a stratum's nested rows' or an input's count.
  */
-const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
-	if (slot === undefined) {
-		defect("a placeholder its statement allocates no slot for")
-	}
+const slotFill = (slot: WriteParamSlot): SlotFill => {
 	switch (slot.kind) {
 		case "scalar":
 		case "relation":
@@ -507,7 +504,13 @@ export const compiledFacts = (
 					name,
 					mapNonEmpty(sent, (s) => s.ast),
 					names,
-					(statement, n) => slotFill(sent[statement]?.slots[n - 1])
+					(statement, n) =>
+						slotFill(
+							defined(
+								sent[statement]?.slots[n - 1],
+								"a placeholder its statement allocates no slot for"
+							)
+						)
 				)
 			]
 		: []

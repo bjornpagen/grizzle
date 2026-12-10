@@ -15,7 +15,7 @@ import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
-import { templateFor } from "#compiler/plan/read.ts"
+import { ownCheck, templateFor } from "#compiler/plan/read.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
@@ -52,7 +52,7 @@ export const roleContextOf = (
 		role: schema.desc,
 		artifacts,
 		compile: (query, request) =>
-			Engine.map(templateFor(query, schema, artifacts, request, undefined), (template) => ({
+			Engine.map(templateFor(query, schema, artifacts, request, ownCheck), (template) => ({
 				compiled: template,
 				artifacts
 			})),

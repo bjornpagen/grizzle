@@ -46,6 +46,7 @@ import {
 import { dedupNodes, plansOf, summaryOf } from "#bench/query/support/plans.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
+import { ownCheck } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { templateFor } from "#compiler/program/template.ts"
 import { closedId, int4, int8 } from "#compiler/public/fields.ts"
@@ -420,7 +421,7 @@ export default defineGate({
 								clock: noClock,
 								source: transactionClock
 							},
-							undefined
+							ownCheck
 						)
 					)
 			)

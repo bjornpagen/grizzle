@@ -220,27 +220,38 @@ type HeadColumn =
 	| { readonly kind: "literal"; readonly name: string; readonly value: unknown }
 
 /**
- * A column of the query's heading as its records hold it (see the header): a head literal's value, its carrier's one
- * constant, whatever the builder typed it as (a JavaScript value's head is typed by its position alone), or the stored
+ * A column of the query's heading whose carrier is a constant, as its records hold it (see the header): a head
+ * literal's value, its carrier's one constant, whatever the builder typed it as (a JavaScript value's head is typed by
+ * its position alone), or the stored field of the literals it may be.
+ */
+const constantColumn = (
+	name: string,
+	carrier: Carrier,
+	column: Extract<Carrier["column"], { readonly kind: "constant" }>,
+	env: ScalarEnv,
+	label: string
+): HeadColumn => {
+	const at = `${label} field ${name}`
+	const { conversion } = column
+	const values = distinctLiterals(column.values, conversion)
+	const [value, ...others] = values
+	return others.length === 0
+		? { kind: "literal", name, value }
+		: { kind: "stored", name, field: literalsField(values, conversion, carrier, env, at) }
+}
+
+/**
+ * A column of the query's heading whose carrier is no constant, as its records hold it (see the header): the stored
  * field of the column's declared type over the column itself.
  */
-const headColumn = (
+const typedColumn = (
 	name: string,
 	typing: HeadingTyping,
-	carrier: Carrier | undefined,
 	declared: Declarations,
 	env: ScalarEnv,
 	label: string
 ): HeadColumn => {
 	const at = `${label} field ${name}`
-	if (carrier?.column.kind === "constant") {
-		const { conversion } = carrier.column
-		const values = distinctLiterals(carrier.column.values, conversion)
-		const [value, ...others] = values
-		return others.length === 0
-			? { kind: "literal", name, value }
-			: { kind: "stored", name, field: literalsField(values, conversion, carrier, env, at) }
-	}
 	if (typing.kind === "untyped") {
 		throw malformed(at, "a column the builder typed: records of a query over typed sources")
 	}
@@ -260,23 +271,23 @@ const headColumn = (
 	}
 }
 
-/** The columns of a query's or an attachment child's heading as its records hold them (headColumn). */
+/**
+ * The columns of a query's or an attachment child's heading as its records hold them: a column its carrier holds a
+ * constant at as the constant's (constantColumn), any other as its typing's (typedColumn).
+ */
 const columnsOf = (
 	state: QueryState,
 	declared: Declarations,
 	label: string
 ): ReadonlyArray<HeadColumn> => {
 	const carriers = headingOf(state.carriers)
-	return [...headingTypings(state)].map(([column, typing]) =>
-		headColumn(
-			column,
-			typing,
-			Object.hasOwn(carriers, column) ? carriers[column] : undefined,
-			declared,
-			state.schema.env,
-			label
-		)
-	)
+	return [...headingTypings(state)].map(([name, typing]) => {
+		const carrier = Object.hasOwn(carriers, name) ? carriers[name] : undefined
+		if (carrier?.column.kind === "constant") {
+			return constantColumn(name, carrier, carrier.column, state.schema.env, label)
+		}
+		return typedColumn(name, typing, declared, state.schema.env, label)
+	})
 }
 
 /** The stored columns among a heading's, each under its name. */

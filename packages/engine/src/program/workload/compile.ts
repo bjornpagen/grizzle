@@ -53,7 +53,7 @@ import type { RoleCall, RoleReach, ServedProgram } from "#compiler/physical/inst
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
-import type { CheckedRead } from "#compiler/program/compile.ts"
+import { ownCheck, type PriorCheck } from "#compiler/program/compile.ts"
 import type { ParsedRole, SchemaInput, WorkloadSchema } from "#compiler/program/input.ts"
 import {
 	installationWrites,
@@ -242,7 +242,7 @@ type Planned =
 	| {
 			readonly kind: "read"
 			readonly plan: ProgramPlan
-			readonly checked: CheckedRead | undefined
+			readonly checked: PriorCheck
 	  }
 	| {
 			readonly kind: "write"
@@ -257,7 +257,7 @@ const programPlan = (
 	program: ProgramDesc,
 	reads: WorkloadReads,
 	clock: ClockBinding,
-	reader: WorkloadReader | undefined
+	reader: WorkloadReader
 ): Result.Result<Planned, CompileError> => {
 	switch (program.kind) {
 		case "query":
@@ -352,14 +352,11 @@ const plannedRead = (
 	query: QueryDesc,
 	reads: WorkloadReads,
 	clock: ClockBinding,
-	reader: WorkloadReader | undefined
-): Result.Result<
-	{ readonly read: AnalyzedQuery; readonly checked: CheckedRead | undefined },
-	CompileError
-> => {
+	reader: WorkloadReader
+): Result.Result<{ readonly read: AnalyzedQuery; readonly checked: PriorCheck }, CompileError> => {
 	const base = reads.artifacts.checked
 	const inlined = inlinedOf(query, reads.world)
-	if (reader !== undefined && inlined.kind === "unchanged") {
+	if (reader.kind === "reader" && inlined.kind === "unchanged") {
 		const session = CheckSession.own()
 		const admitted = checkQuery(reader.world, query, {
 			read: "rows",
@@ -371,30 +368,41 @@ const plannedRead = (
 			return Result.map(analyzedOf(admitted.value, base), (read) => ({
 				read,
 				checked: {
-					over: reader.world,
-					desc: query,
-					read: "rows",
-					clock,
-					admitted: admitted.value,
-					session
+					kind: "planned",
+					checked: {
+						over: reader.world,
+						desc: query,
+						read: "rows",
+						clock,
+						admitted: admitted.value,
+						session
+					}
 				}
 			}))
 		}
 	}
 	return Result.map(analyzedQuery(overBase(query, inlined), base, clock), (read) => ({
 		read,
-		checked: undefined
+		checked: ownCheck
 	}))
 }
 
 /**
- * The role of a login whose reader a workload's plan checks its reads on (plannedRead): by its owned name, which keys
- * the check it hands the served compile (planned.ts CheckKey `role`), and its reader's checked schema over the base.
+ * What a workload's plan checks its reads on (plannedRead): the reader of a role of its login (`reader`), by the role's
+ * owned name, which keys the check it hands the served compile (planned.ts CheckKey `role`), and its reader's checked
+ * schema over the base; or the base (`base`), where no role's reader checks them, and the plan hands its served compile
+ * no check.
  */
-interface WorkloadReader {
-	readonly role: RoleName
-	readonly world: CheckedSchema<RoleWorld>
-}
+type WorkloadReader =
+	| {
+			readonly kind: "reader"
+			readonly role: RoleName
+			readonly world: CheckedSchema<RoleWorld>
+	  }
+	| { readonly kind: "base" }
+
+/** No role's reader: the plan checks a workload's reads over the base (WorkloadReader `base`). */
+const baseReader: WorkloadReader = Object.freeze({ kind: "base" })
 
 /**
  * The reader a workload's plan checks its reads on (WorkloadReader): the first of its login's roles `readers`, in the
@@ -403,15 +411,15 @@ interface WorkloadReader {
  * the base whole, so a check on its reader admits the query the base's check admits; with its writes erased
  * (reads.ts readerRole), checked over `schema`, the checked schema its served compile builds that reader's artifacts
  * over (reads.ts ReadCompiles readerOf), and so the one checked schema of that role (analysis/schema.ts
- * CheckedSchema roleOver). None where no such role runs it, or its reader is refused: the plan checks its reads over the base.
+ * CheckedSchema roleOver). The base where no such role runs it, or its reader is refused: the plan checks its reads over it.
  */
 const workloadReader = (
 	input: PlannedWorkload,
 	readers: ReadonlyArray<LoginReader>,
 	schema: CheckedSchema<RealityWorld>
-): WorkloadReader | undefined => {
+): WorkloadReader => {
 	if (input.kind === "described") {
-		return undefined
+		return baseReader
 	}
 	const { workload } = input
 	for (const reader of readers) {
@@ -422,9 +430,9 @@ const workloadReader = (
 			continue
 		}
 		const world = schema.roleOver(reader.reader)
-		return world.ok ? { role: reader.owned.name, world: world.value } : undefined
+		return world.ok ? { kind: "reader", role: reader.owned.name, world: world.value } : baseReader
 	}
-	return undefined
+	return baseReader
 }
 
 /**
@@ -796,17 +804,18 @@ const workloadPlans = (
 				frontend: value.frontend
 			})
 		}
-		if (value.kind === "read" && value.checked !== undefined && reader !== undefined) {
+		if (value.kind === "read" && value.checked.kind === "planned" && reader.kind === "reader") {
+			const { checked } = value.checked
 			keep.check({
 				key: {
 					laws: artifacts.laws,
 					login: login.login,
 					role: reader.role,
 					program: name,
-					clock: value.checked.clock,
-					read: value.checked.read
+					clock: checked.clock,
+					read: checked.read
 				},
-				checked: value.checked
+				checked
 			})
 		}
 		programs.push([name, value.plan])

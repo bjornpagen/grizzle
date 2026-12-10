@@ -167,7 +167,9 @@ export const theLevelCheckAdmitsAQueryOverASchemaExactlyWhereTheQueryCompilerCom
 						return r.match(carried.relation, vars).find(vars)
 					})
 					const input = queryInput(q)
-					const compiles = input.ok && querySchema(input.value, schemaInputOf(namedSchema)).ok
+					const compiles =
+						input.ok &&
+						querySchema(input.value, { kind: "named", schema: schemaInputOf(namedSchema) }).ok
 					switch (named.kind) {
 						case "fixture":
 							c.note(

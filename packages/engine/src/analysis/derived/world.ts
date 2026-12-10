@@ -11,7 +11,6 @@ import { type InheritedKey, inheritedKeys } from "#compiler/analysis/logical/der
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
-import { nominal } from "#compiler/core/brand.ts"
 import { type CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -21,20 +20,16 @@ import type { ViewRead } from "#compiler/ir/keys.ts"
 import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { WholeKey } from "#compiler/logical/props.ts"
 
-declare const worldQueryBrand: unique symbol
-
 /**
- * A query entry's checked definition (WorldAnalysis `query`), which its role's world alone lowers
+ * A query entry's checked definition (WorldQuery), which its role's world alone lowers
  * (physical/derived/definition.ts lowerWorldView): its every read of a member of a unit the role's scope binds is a read
- * at the claims' keys, so no lowering of it under reality's world, which reads every row, can be stated
- * (lowerDefinition takes no WorldQuery).
+ * at the claims' keys, so no lowering of it under reality's world, which reads every row, can be stated. It holds the
+ * definition as a field, so it is no AdmittedQuery and lowerDefinition, which lowers a definition under the rows it is
+ * given, cannot be handed it.
  */
-export type WorldQuery = AdmittedQuery & { readonly [worldQueryBrand]: true }
-
-/** A checked definition that is no query entry's (WorldQuery), which lowerDefinition lowers under the rows it is given. */
-export type RowsQuery = AdmittedQuery & { readonly [worldQueryBrand]?: never }
-
-const worldQuery = nominal<AdmittedQuery, WorldQuery>()
+export interface WorldQuery {
+	readonly definition: AdmittedQuery
+}
 
 /** A query entry of a role, as the role's Description records it. */
 export interface WorldEntry {
@@ -169,7 +164,7 @@ export const analyzeWorld = (
 	return Result.ok({
 		name: entry.name,
 		loc: entry.loc,
-		query: worldQuery(checked),
+		query: { definition: checked },
 		heading: declared,
 		reads: [...reads].toSorted(compareStrings),
 		contexts: [...contexts].toSorted(compareStrings),

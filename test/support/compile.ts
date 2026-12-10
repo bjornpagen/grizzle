@@ -56,6 +56,9 @@ import { paramInputText, textOfParam } from "#test/support/wire.ts"
 
 import {
 	compileQuery,
+	type NamedSchema,
+	ownCheck,
+	ownSchema,
 	type QueryTemplate,
 	querySchema,
 	type SchemaChoice
@@ -330,25 +333,30 @@ export const compileTemplate = (
 	Result.flatMap(parsedSchema(schema), (input) => compileInputTemplate(query, input, options))
 
 /**
- * The template of `query` over the parsed schema input `input` (undefined: the query's own schema), as compileTemplate
+ * The template of `query` over the schema `named` names (querySchema: `own` is the query's own schema), as compileTemplate
  * compiles it: for a schema value a test parsed at its own boundary, a value the compiler's door may refuse.
  */
 export const compileInputTemplate = (
 	query: unknown,
-	input: SchemaInput | undefined,
+	named: NamedSchema,
 	options: TestCompileOptions
 ): Result.Result<OracleTemplate, CompileError> =>
-	Result.flatMap(inputChoice(query, input), (choice) =>
+	Result.flatMap(inputChoice(query, named), (choice) =>
 		Result.flatMap(inputArtifacts(choice.schema, options), (artifacts) =>
 			templateOver(choice.source, artifacts, options)
 		)
 	)
 
-/** A fixture schema parsed once at the compiler's door, or none for a query read over its own. */
+/** A fixture schema parsed once at the compiler's door and named, or none for a query read over its own. */
 const parsedSchema = (
 	schema: FixtureSchema | undefined
-): Result.Result<SchemaInput | undefined, CompileError> =>
-	schema === undefined ? Result.ok(undefined) : parseSchemaInput(schema)
+): Result.Result<NamedSchema, CompileError> =>
+	schema === undefined
+		? Result.ok(ownSchema)
+		: Result.map(parseSchemaInput(schema), (parsed): NamedSchema => ({
+				kind: "named",
+				schema: parsed
+			}))
 
 /**
  * The template of `query` over `schema`, as compileTemplate compiles it, against `artifacts`: the artifacts of the
@@ -372,12 +380,12 @@ const templateChoice = (
 ): Result.Result<SchemaChoice, CompileError> =>
 	Result.flatMap(parsedSchema(schema), (input) => inputChoice(query, input))
 
-/** The query's level choice (querySchema) over the parsed schema input `input` (undefined: the query's own). */
+/** The query's level choice (querySchema) over the schema `named` names (`own`: the query's own). */
 const inputChoice = (
 	query: unknown,
-	input: SchemaInput | undefined
+	named: NamedSchema
 ): Result.Result<SchemaChoice, CompileError> =>
-	Result.flatMap(queryInput(query), (parsed) => querySchema(parsed, input))
+	Result.flatMap(queryInput(query), (parsed) => querySchema(parsed, named))
 
 /** A query's template against the artifacts of the schema it reads, its lowering checked. */
 const templateOver = (
@@ -395,7 +403,7 @@ const templateOver = (
 				clock: noClock,
 				source: transactionClock
 			},
-			undefined
+			ownCheck
 		),
 		(compiled) => withConservative(compiled, artifacts.reads)
 	)
@@ -614,8 +622,7 @@ export const declaredOf = (
 	schema: FixtureSchema | undefined,
 	naming: TestNaming
 ): TemplateDeclarations => {
-	const named = schema === undefined ? Result.ok(undefined) : parseSchemaInput(schema)
-	const codes = Result.flatMap(named, (parsed) =>
+	const codes = Result.flatMap(parsedSchema(schema), (parsed) =>
 		Result.flatMap(queryInput(query), (input) =>
 			Result.flatMap(querySchema(input, parsed), (choice) =>
 				codebookFor(choice.schema, naming.codes)

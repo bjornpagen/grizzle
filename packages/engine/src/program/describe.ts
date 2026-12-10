@@ -5,7 +5,7 @@ import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { toQueryDescription } from "#compiler/ir/describe.ts"
 import type { LoweredProgram } from "#compiler/ir/products.ts"
-import { compileQuery, querySchema } from "#compiler/program/compile.ts"
+import { compileQuery, ownCheck, ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput, type SchemaInput } from "#compiler/program/input.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { type Owned, own, rostersOf } from "#compiler/schema/own.ts"
@@ -49,7 +49,7 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 	if (!input.ok) {
 		return input
 	}
-	const choice = querySchema(input.value, undefined)
+	const choice = querySchema(input.value, ownSchema)
 	if (!choice.ok) {
 		return choice
 	}
@@ -72,7 +72,7 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 			clock: noClock,
 			source: transactionClock
 		},
-		undefined
+		ownCheck
 	)
 	if (!template.ok) {
 		return template

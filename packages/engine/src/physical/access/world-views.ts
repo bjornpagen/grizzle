@@ -134,7 +134,7 @@ const worldEntries = (checked: CheckedSchema<RoleWorld>) =>
  */
 export const worldViewTypes = (checked: CheckedSchema<RoleWorld>): ServedTypes => {
 	const held = worldEntries(checked).map(({ analysis }) =>
-		dagObjects(analysis.loc, [], analysis.query.dag.roots)
+		dagObjects(analysis.loc, [], analysis.query.definition.dag.roots)
 	)
 	return {
 		...noServedTypes,

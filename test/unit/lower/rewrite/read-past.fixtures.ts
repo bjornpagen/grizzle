@@ -9,7 +9,7 @@ import { makePassContext } from "#compiler/ir/pass.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { annotatedInput, rewritePasses } from "#compiler/lower/optimize/pipeline.ts"
-import { querySchema } from "#compiler/program/compile.ts"
+import { ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -209,7 +209,7 @@ const artifacts = succeeded(testArtifacts(ReadPast, testCompile))
  */
 export const rulesFired = (read: unknown): ReadonlyArray<CertificateRule> => {
 	const { source } = succeeded(
-		Result.flatMap(queryInput(read), (parsed) => querySchema(parsed, undefined))
+		Result.flatMap(queryInput(read), (parsed) => querySchema(parsed, ownSchema))
 	)
 	const checked = succeeded(checkQuery(artifacts.checked, source.desc, checkOptions("query")))
 	const ctx = makePassContext({ evidenceContext: "snapshot", catalog: evidenceCatalog(artifacts) })

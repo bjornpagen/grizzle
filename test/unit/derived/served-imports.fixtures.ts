@@ -22,7 +22,7 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import { decodeDesc, type ProgramDesc, type SchemaDesc } from "#compiler/ir/desc.ts"
 import type { RelDag } from "#compiler/ir/rel.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { compileQuery, querySchema } from "#compiler/program/compile.ts"
+import { compileQuery, ownCheck, querySchema } from "#compiler/program/compile.ts"
 import { parseSchemaInput, queryInput } from "#compiler/program/input.ts"
 import { baseArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Fn } from "#compiler/public/compute.ts"
@@ -382,7 +382,7 @@ const basesOf = (dag: RelDag): ReadonlyArray<string> =>
 const readOf = (schemaValue: unknown, program: unknown, artifacts: SchemaArtifacts) =>
 	Result.flatMap(parseSchemaInput(schemaValue), (input) =>
 		Result.flatMap(queryInput(program), (q) =>
-			Result.flatMap(querySchema(q, input), ({ source }) =>
+			Result.flatMap(querySchema(q, { kind: "named", schema: input }), ({ source }) =>
 				Result.map(
 					compileQuery(
 						source,
@@ -393,7 +393,7 @@ const readOf = (schemaValue: unknown, program: unknown, artifacts: SchemaArtifac
 							clock: noClock,
 							source: transactionClock
 						},
-						undefined
+						ownCheck
 					),
 					(template) => basesOf(template.programs.checked.dag)
 				)

@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { RowsQuery, WorldQuery } from "#compiler/analysis/derived/world.ts"
+import type { WorldQuery } from "#compiler/analysis/derived/world.ts"
 import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import { type CompileError, malformedDescription, unsupported } from "#compiler/core/errors.ts"
@@ -298,7 +298,7 @@ export const derivedReading = (
  * measured. */
 export const lowerDefinition = (
 	relation: string,
-	query: RowsQuery,
+	query: AdmittedQuery,
 	options: StoredDefinitionOptions
 ): Result.Result<LoweredDefinition, CompileError> =>
 	loweredDefinition(relation, query, { ...options, analyses: definitionAnalyses(options.catalog) })
@@ -323,7 +323,7 @@ export const lowerWorldView = (
 		readonly analyses: SharedAnalyses
 	}
 ): Result.Result<LoweredDefinition, CompileError> =>
-	loweredDefinition(relation, query, {
+	loweredDefinition(relation, query.definition, {
 		names: options.names,
 		catalog: options.catalog,
 		rows: {

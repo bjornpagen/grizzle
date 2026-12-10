@@ -20,7 +20,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { namedRole } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { compileQuery, querySchema } from "#compiler/program/compile.ts"
+import { compileQuery, ownCheck, ownSchema, querySchema } from "#compiler/program/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { installationOver } from "#compiler/program/install.ts"
 import { baseArtifacts, roleArtifacts } from "#compiler/program/schema.ts"
@@ -161,7 +161,7 @@ export const installedAndRead = (
 			),
 			(read) =>
 				Result.flatMap(
-					Result.flatMap(queryInput(roots), (input) => querySchema(input, undefined)),
+					Result.flatMap(queryInput(roots), (input) => querySchema(input, ownSchema)),
 					({ source }) =>
 						compileQuery(
 							source,
@@ -172,7 +172,7 @@ export const installedAndRead = (
 								clock: noClock,
 								source: transactionClock
 							},
-							undefined
+							ownCheck
 						)
 				)
 		),

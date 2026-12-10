@@ -63,7 +63,7 @@ export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOn
 					Effect.sync(() => {
 						const what = `a query over ${built.label} named against ${named.label}`
 						const chosen = Result.flatMap(queryInput(built.query), (input) =>
-							querySchema(input, schemaInputOf(named.schema))
+							querySchema(input, { kind: "named", schema: schemaInputOf(named.schema) })
 						)
 						const compiled = compileTemplate(built.query, named.schema, testCompile)
 						if (levelsOf(named).includes(built)) {
@@ -182,7 +182,7 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 					c.note(`renamed: ${content.feature}`)
 					const what = `a query over ${built.subject.label} on a Db over it renamed ${content.name}`
 					const chosen = Result.flatMap(queryInput(query), (input) =>
-						querySchema(input, schemaInputOf(content.schema))
+						querySchema(input, { kind: "named", schema: schemaInputOf(content.schema) })
 					)
 					if (!chosen.ok) {
 						throw new Error(`${what} is refused: ${chosen.error.message}`)
@@ -206,7 +206,9 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 				assert.equal(
 					refusal(
 						Result.flatMap(queryInput(query), (input) =>
-							Result.flatMap(parseSchemaInput(db.schema), (schema) => querySchema(input, schema))
+							Result.flatMap(parseSchemaInput(db.schema), (schema) =>
+								querySchema(input, { kind: "named", schema })
+							)
 						),
 						what
 					).reason._tag,
@@ -215,7 +217,7 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 				assert.equal(
 					refusal(
 						Result.flatMap(parseSchemaInput(db.schema), (input) =>
-							compileInputTemplate(query, input, testCompile)
+							compileInputTemplate(query, { kind: "named", schema: input }, testCompile)
 						),
 						what
 					).reason._tag,
