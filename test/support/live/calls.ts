@@ -196,6 +196,15 @@ const byName = (callsOf: (name: string) => Effect.Effect<ServedCalls, CallError>
 		}).pipe(Stream.unwrap)
 })
 
+/**
+ * Whether a read's input is the input of none, `{ params: {}, facts: {} }`, the input of every read that declares no
+ * parameter, for which a typed call takes no argument (live/program.ts CallArgs).
+ */
+const isNoInput = (input: CallInput): boolean =>
+	!("window" in input) &&
+	Reflect.ownKeys(input.params).length === 0 &&
+	Reflect.ownKeys(input.facts).length === 0
+
 /** The wire digest a member's call names in its `grizzle-wire` header: the served file's, as a client holds it. */
 export const wireOf = (file: ServedLogin<AnyLogin>, role: string, member: string): string =>
 	defined(
@@ -282,7 +291,11 @@ const httpCalls = (
 			switch (shaped.shape) {
 				case "list":
 				case "answeredList":
-					return Effect.provideService(shaped.calls.once(input), HttpClient.HttpClient, client)
+					return Effect.provideService(
+						isNoInput(input) ? shaped.calls.once() : shaped.calls.once(input),
+						HttpClient.HttpClient,
+						client
+					)
 				case "write":
 					return Effect.die(misnamed(name, "a write"))
 			}
@@ -297,7 +310,7 @@ const httpCalls = (
 			const shaped = shapedOf(name)
 			switch (shaped.shape) {
 				case "list":
-					return shaped.calls.watch(input).pipe(
+					return (isNoInput(input) ? shaped.calls.watch() : shaped.calls.watch(input)).pipe(
 						Stream.map((answered): LiveValue => answered.value),
 						Stream.provideService(HttpClient.HttpClient, client)
 					)

@@ -36,7 +36,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
@@ -318,8 +318,23 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 			kind: "specification",
 			name: "each failure's meaning (live/events.ts callErrors) and the database's own state"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/live/errors.test.ts#aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCallIsSentAgainOverCasesDrawnFailures:0:7.1.0.0.0.0"
+				),
+				reason:
+					"main at e805090b: claims that do not decode over HTTP, called by the suite's harness with the input of none as an argument to a read that takes no input, which the typed client refuses as `input` before its token is used (live/program.ts calledInput), where the case's one fault is its claims, `tokenRefused`",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: '\tClaimRefused: "tokenRefused",\n',
+				replacement: '\tClaimRefused: "input",\n',
+				why: "Claims that do not decode through the role's contexts read as the caller's input, where they are a token its verify accepted that grizzle refuses, `tokenRefused`; the class's assertion fails."
+			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original:
