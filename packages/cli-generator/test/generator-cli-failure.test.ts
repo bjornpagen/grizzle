@@ -79,14 +79,15 @@ export const failureLines = property.explore(failureSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/main.ts",
-			original: "refused.reason",
-			replacement: "refused.subject",
+			original: `(\${refused.reason._tag})`,
+			replacement: `(\${refused.subject})`,
 			why: "A refused write prints its subject where its reason belongs; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/main.ts",
 			original: "PrinterError: withSubject,",
-			replacement: "PrinterError: withReason,",
+			replacement:
+				"PrinterError: (failure) => generationFailed(failure, reasonField(failure.reason._tag)),",
 			why: "A printer failure's line drops its subject, so the operator is not told what the printer refused; the property fails."
 		},
 		{
