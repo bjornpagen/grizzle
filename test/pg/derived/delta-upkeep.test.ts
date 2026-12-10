@@ -143,8 +143,8 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\t\t...arms.filter(meets).map((a): InferredExpr => ({",
-				replacement: "\t\t\t\t\t\t...arms.slice(0, 0).map((a): InferredExpr => ({",
+				original: "\t\tmet.map((i): InferredExpr => {",
+				replacement: "\t\tmet.slice(0, 0).map((i): InferredExpr => {",
 				why: "A lost rule deletes every candidate unchecked: a visit's row deleted where a suspension of the same session and instant derives Standing's fact of that tag too deletes the fact, which the suspension still derives."
 			},
 			{

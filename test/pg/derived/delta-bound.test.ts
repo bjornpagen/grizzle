@@ -121,8 +121,8 @@ export const aRelationStoredByItsDeltaFormEqualsItsDefinitionAfterEveryCommit = 
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\t\t...arms.filter(meets).map((a): InferredExpr => ({\n",
-				replacement: "\t\t\t\t\t\t...arms.filter(() => false).map((a): InferredExpr => ({\n",
+				original: "\t\tmet.map((i): InferredExpr => {\n",
+				replacement: "\t\tmet.filter(() => false).map((i): InferredExpr => {\n",
 				why: "A lost candidate deleted unchecked at the fact: a data step's removal of a suspension withdraws its session's suspended snapshots, those the sitting's end in that session still derives among them, which no gain restores."
 			}
 		]

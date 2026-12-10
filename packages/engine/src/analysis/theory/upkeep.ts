@@ -58,6 +58,7 @@ import {
 	type LiveEnv,
 	liveArms,
 	lostFacts,
+	lostQuery,
 	type ProbeSide,
 	type Proofs,
 	queryOf,
@@ -241,7 +242,7 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 				: deltaUpkeep(
 						u,
 						gained,
-						{ kind: "checked", query: queryOf([first, ...rest], u.loc) },
+						{ kind: "checked", query: lostQuery(c.arms, u.heading, [first, ...rest], u.loc) },
 						c.lost.touched
 					)
 		}

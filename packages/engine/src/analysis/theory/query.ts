@@ -4228,29 +4228,25 @@ export const sharedCalls = (
 }
 
 /**
- * The facts of a stored relation of heading `heading` that a transaction's write of `relation` on `side` may withdraw
- * from its definition, its live arms `arms`, and that the definition no longer derives, each a rule over its region
- * delivering the fact (analysis/theory/upkeep.ts, a delta form's lost rules, whose facts its upkeep deletes from the
- * table): the candidates of the facts the write moves out (`relaxedOf`, seeded at the head, what a containment's lost
- * probe reads of its target), each its arm's head read through the candidate, and the check at the fact, that no arm of
- * the definition derives it: one negation of each arm whose head's literals are the fact's, met at the fact's heading
- * (`readAs`'s reading of a side), which navigation reads keyed by the fact's fields, since no fact of a union agrees with
- * the row exactly when no fact of any arm does, and an arm of another literal derives none of the row's. The candidates are a superset of the facts the write withdraws: a fact the definition lost lost each of its
- * derivations, each of which read a row the transaction removed or meets a row a negation reads that the transaction
- * added, which a candidate of that match or of that negation reads; and the check keeps every candidate the definition
- * still derives at COMMIT. So the rows are exactly the facts the definition lost, and the stored table's rows they meet
- * are its rows the write withdraws.
+ * The candidates of the facts of a stored relation of heading `heading` that a transaction's write of `relation` on
+ * `side` may withdraw from its definition, its live arms `arms`, each a rule over its region delivering a fact
+ * (analysis/theory/upkeep.ts, a delta form's lost rules): the facts the write moves out (`relaxedOf`, seeded at the
+ * head, what a containment's lost probe reads of its target), each its arm's head read through the candidate. The
+ * candidates are a superset of the facts the write withdraws: a fact the definition lost lost each of its derivations,
+ * each of which read a row the transaction removed or meets a row a negation reads that the transaction added, which a
+ * candidate of that match or of that negation reads. Which of them the definition no longer derives is checked once over
+ * their union (`lostQuery`).
  *
  * A candidate that leaves fields of the heading free, fields only a match its relaxation drops binds, reads the facts at
  * the fields it binds from the stored table itself, `stored` (StoredAt): its rows there hold every fact the definition
- * derived before the write that agrees with the candidate, the facts it lost among them, and each is checked at the fact
- * as any candidate is. That costs the stored rows at those fields, one range of an index the read requests, so it is
- * read only where the fields it binds hold the stored relation's unit and more: a removed snapshot's facts in each
- * candidate session of its sitting (ledger's SessionSnapshot, its candidate the snapshot, the visit it read dropped),
- * never the learner's whole history. A field the candidate computes from its variables is bound and checked as it
- * stands, a negation binding a column to a term computed from its region (check/checker.ts #negatedTerm): each settled
- * sitting with its learner's number, `Type.base(child)`, is checked at the fact. Undefined where a candidate leaves a
- * field free that no such read delivers (`readAtStored`): no lost rule keeps such a definition (upkeep.ts deltaClassOf).
+ * derived before the write that agrees with the candidate, the facts it lost among them. That costs the stored rows at
+ * those fields, one range of an index the read requests, so it is read only where the fields it binds hold the stored
+ * relation's unit and more: a removed snapshot's facts in each candidate session of its sitting (ledger's
+ * SessionSnapshot, its candidate the snapshot, the visit it read dropped), never the learner's whole history. A field
+ * the candidate computes from its variables is bound and checked as it stands, a negation binding a column to a term
+ * computed from its region (check/checker.ts #negatedTerm): each settled sitting with its learner's number,
+ * `Type.base(child)`, is checked at the fact. Undefined where a candidate leaves a field free that no such read delivers
+ * (`readAtStored`): no lost rule keeps such a definition (upkeep.ts deltaClassOf).
  */
 export const lostFacts = (
 	arms: NonEmptyReadonlyArray<LiveArm>,
@@ -4280,11 +4276,58 @@ export const lostFacts = (
 		if (read === undefined) {
 			return undefined
 		}
-		const fact = read.fact
-		/** Whether the arm `a` may derive the fact: each literal the fact holds is the arm's head's there, where its head
-		 * holds one, as navigation reads a union met at literals (navigate.ts); an arm of another literal derives none of
-		 * its facts, so no negation of it is the check's. */
-		const meets = (a: LiveArm): boolean =>
+		rules.push(
+			overAny(
+				c.region,
+				ruleDesc(
+					[...c.vars, ...read.vars],
+					[...c.matches.map(matchDesc), ...read.matches],
+					c.where,
+					read.fact,
+					loc
+				),
+				loc
+			)
+		)
+	}
+	return rules
+}
+
+/**
+ * The facts a checked form's write withdraws (analysis/theory/upkeep.ts CheckedLoss): the union of the candidates of
+ * every holder's every side (`lostFacts`), each fact read once, kept where no arm of the definition derives it as the
+ * transaction leaves its holders: one negation of each arm, met at the fact's heading (`readAs`'s reading of a side),
+ * which navigation reads keyed by the fact's fields, since no fact of a union agrees with the row exactly when no fact
+ * of any arm does, and an arm whose head holds another literal than a candidate's derives none of its facts, so the
+ * candidates are checked by the arms they meet, grouped by them. A fact the definition lost is a candidate the check
+ * keeps, and a candidate it still derives is one the check drops, so the rows are exactly the facts the definition lost,
+ * and the stored table's rows they meet are its rows the write withdraws. The check is stated once over each group's
+ * union, (∪ᵢ Cᵢ) ∧ ¬D, never once per candidate: each candidate that checked the definition again spelt every arm of it
+ * again, a lost statement of k candidates over a definition of a arms spelling k · a arms (qti-pie's ItemSessionOpen,
+ * four rules, 49 KB a statement, run at every answer). A group of one candidate is checked in place.
+ */
+export const lostQuery = (
+	arms: NonEmptyReadonlyArray<LiveArm>,
+	heading: NonEmptyReadonlyArray<string>,
+	candidates: NonEmptyReadonlyArray<InferredRule>,
+	loc: SourceLoc
+): InferredQuery => {
+	/** The fact a candidate delivers, its every field a term of its head. */
+	const factOf = (c: InferredRule): Readonly<Record<string, InferredExpr>> =>
+		Object.fromEntries(
+			heading.map((f) => {
+				const h = c.head[f]
+				if (h === undefined || h.kind === "aggregate" || h.kind === "producer") {
+					defect(`a lost fact's candidate delivers its field ${f}`)
+				}
+				return [f, h] as const
+			})
+		)
+	/** The arms that may derive a candidate's facts: each whose head holds, at every field where both hold a literal,
+	 * the candidate's, as navigation reads a union met at literals (navigate.ts); an arm of another literal derives none
+	 * of them. */
+	const meeting = (fact: Readonly<Record<string, InferredExpr>>): ReadonlyArray<number> =>
+		arms.flatMap((a, i) =>
 			heading.every((f) => {
 				const term = fact[f]
 				const head = a.head[f]
@@ -4294,28 +4337,43 @@ export const lostFacts = (
 					canonicalEquals(head.value, term.value)
 				)
 			})
-		rules.push(
-			overAny(
-				c.region,
-				ruleDesc(
-					[...c.vars, ...read.vars],
-					[...c.matches.map(matchDesc), ...read.matches],
+				? [i]
+				: []
+		)
+	/** The check at `fact` against the arms `met`: a negation of each. */
+	const absent = (
+		fact: Readonly<Record<string, InferredExpr>>,
+		met: ReadonlyArray<number>
+	): ReadonlyArray<InferredExpr> =>
+		met.map((i): InferredExpr => {
+			const a = defined(arms[i], "an arm a candidate meets")
+			return { kind: "absent", source: imported([armRule(a, a.head, loc)], loc), bindings: fact }
+		})
+	const factVar = (f: string): string => `lost.${f}`
+	const fact = Object.fromEntries(heading.map((f) => [f, varRef(factVar(f))] as const))
+	/** The candidates by the arms they meet, each group checked once against its arms: one candidate in place, several
+	 * as their union. */
+	const groups = Map.groupBy(candidates, (c) => meeting(factOf(c)).join(","))
+	const [first, ...rest] = [...groups.values()].map((group): InferredRule => {
+		const [one, ...more] = group
+		const met = meeting(factOf(defined(one, "a group's candidate")))
+		return one !== undefined && !isNonEmpty(more)
+			? { ...one, where: [...one.where, ...absent(factOf(one), met)] }
+			: ruleDesc(
+					heading.map((f) => ({ id: factVar(f), origin: undefined, loc })),
 					[
-						...c.where,
-						...arms.filter(meets).map((a): InferredExpr => ({
-							kind: "absent",
-							source: imported([armRule(a, a.head, loc)], loc),
-							bindings: fact
-						}))
+						{
+							source: imported([defined(one, "a group's candidate"), ...more], loc),
+							bindings: fact,
+							loc
+						}
 					],
+					absent(fact, met),
 					fact,
 					loc
-				),
-				loc
-			)
-		)
-	}
-	return rules
+				)
+	})
+	return queryOf([defined(first, "a group of the candidates"), ...rest], loc)
 }
 
 /**

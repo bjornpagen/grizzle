@@ -262,9 +262,10 @@ export const aClocksStepWithdrawsItsAheadFactByProbesAloneHoweverManyPartsItsLea
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\t\t\tbindings: fact\n",
+				original:
+					'\t\t\treturn { kind: "absent", source: imported([armRule(a, a.head, loc)], loc), bindings: fact }\n',
 				replacement:
-					"\t\t\t\t\t\t\tbindings: Object.fromEntries(Object.entries(fact).slice(0, 1))\n",
+					'\t\t\treturn { kind: "absent", source: imported([armRule(a, a.head, loc)], loc), bindings: Object.fromEntries(Object.entries(fact).slice(0, 1)) }\n',
 				why: "A lost fact's check binds its definition at the fact's first field alone, the learner: the step's check reads the learner's every stretch and clock, more than a probe of one row a loop."
 			}
 		]

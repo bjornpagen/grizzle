@@ -465,7 +465,7 @@ const shapes = [
 export const shapeGen: Gen<Shape> = (s) => s.draw(element(shapes))
 
 /** The name of the box's derived relation, whose holding a case reads. */
-const derivedName = "Held"
+export const derivedName = "Held"
 
 /** The derived relation of `shape`, over the snapshots' level. */
 const derivedOf = (shape: Shape) => {

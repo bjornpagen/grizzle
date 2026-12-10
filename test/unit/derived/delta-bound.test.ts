@@ -38,11 +38,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
+import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledOf } from "#test/support/unit/analysis/theory/rule-query.fixtures.ts"
 import {
 	deltaSchemaOf,
+	derivedName,
 	holdingOf,
 	holdingStated,
 	type Shape,
@@ -168,6 +170,81 @@ export const aRelationWhoseUnitBoundsNoUpkeepIsStoredExactlyWhereItsDeltaFormIsC
 				original: "\t\t\t\t\tconst moved = movedByKey(step.read, closure.keyed, head, close)\n",
 				replacement: "\t\t\t\t\tconst moved = undefined\n",
 				why: "A seek's changed rows taken to name one fact by a key: an item session inserted in a sitting moves every candidate session's fact of it, which its upkeep reads as if one."
+			}
+		]
+	})
+
+/** The negations of the definition a checked form's lost query states: each `absent` among its rules' conditions. */
+const lostChecksOf = (artifacts: SchemaArtifacts): number | "no checked loss" => {
+	const upkeep = Option.getOrUndefined(
+		Arr.findFirst(artifacts.laws.theory.upkeeps, (u) => u.relation === derivedName)
+	)
+	if (upkeep?.form.kind !== "delta" || upkeep.form.lost.kind !== "checked") {
+		return "no checked loss"
+	}
+	const stage = upkeep.form.lost.query.stage
+	return stage.kind === "rules"
+		? Arr.reduce(
+				stage.arms,
+				0,
+				(n, rule) => n + Arr.filter(rule.where, (w) => w.kind === "absent").length
+			)
+		: Number.POSITIVE_INFINITY
+}
+
+/** The rules of the stored relation's definition, each an arm its lost facts are checked against once. */
+const definitionRulesOf = (artifacts: SchemaArtifacts): number => {
+	const holding = artifacts.laws.checked.holding(derivedName)
+	return holding?.kind === "stored" && holding.rows.stage.kind === "rules"
+		? holding.rows.stage.arms.length
+		: 0
+}
+
+/**
+ * A checked form's lost facts are checked against its definition once: the union of every holder's every side's
+ * candidates read once, kept where no arm of the definition derives it, one negation of each arm (analysis/theory/
+ * query.ts lostQuery), never one copy of the definition for each candidate.
+ */
+export const aCheckedFormsLostFactsAreCheckedAgainstItsDefinitionOnceWhateverItsCandidates =
+	property.exhaust(finite(shapeGen), {
+		needs: {},
+		situations: [
+			"session snapshots",
+			"imported session snapshots",
+			"open sessions",
+			"settled sittings",
+			"settled learners",
+			"unsettled sittings",
+			"unsettled finals"
+		] satisfies ReadonlyArray<Reached<Shape>>,
+		check: (_, c: Case<Shape>) => (shape) =>
+			Effect.sync(() => {
+				const artifacts = succeeded(
+					compiledOf(deltaSchemaOf(shape)),
+					"every schema of the box compiles"
+				)
+				const checks = lostChecksOf(artifacts)
+				if (checks === "no checked loss") {
+					return
+				}
+				assert.ok(
+					checks <= definitionRulesOf(artifacts),
+					`${Formatter.format(shape)}: ${String(checks)} negations of a definition of ${String(definitionRulesOf(artifacts))} rules`
+				)
+				c.note(shape)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "(∪ᵢ Cᵢ) ∧ ¬D: a checked form's lost query negates each arm of its definition at most once, its candidates' union read once"
+		},
+		box: "every shape of the delta-bound box whose upkeep is a checked delta form with a lost part",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\t\t\t\tabsent(fact, met),\n",
+				replacement: "\t\t\t\t\t[...absent(fact, met), ...absent(fact, met)],\n",
+				why: "The definition spelt again beside the union's check, as each candidate spelt it before: qti-pie's ItemSessionOpen lost statement, four rules checked for each of its candidates, 49 KB run at every answer and submit."
 			}
 		]
 	})
