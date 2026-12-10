@@ -16,7 +16,8 @@
  *
  * Properties, for every plan: the advice parses (pg_plan_advice's grammar, a second implementation of its reading of
  * identifiers, targets and indexes), and its atoms are the plan's (CARRY-DOMAIN.md §5) as a multiset: a join order per
- * level of two items or more, nested as its tree nests, a method per joined member, a tree named as the set of its items
+ * level of two items or more, nested as its tree nests on a join's inner side and a first member's unrolled into it,
+ * outer-deep, as pg_plan_advice unrolls a join's outer side, a method per joined member, a tree named as the set of its items
  * in their range-table order, a scan per stored relation, index-only exactly where its index
  * returns and stores every column the read needs, and no Gather per item.
  *
@@ -28,7 +29,7 @@
  */
 
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { type JoinedMember, type JoinMember, levelItems } from "#compiler/sql/plan.ts"
@@ -137,8 +138,24 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 			kind: "specification",
 			name: "the domain's atoms of the plan, and pg_plan_advice's reading of the printed text"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/sql/advice.test.ts#aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePlanStates@small-stack:1ffff.8:1.0.0.1.0.0.0.1.0.0.0.1.1.0.0.0.0.0"
+				),
+				reason:
+					"the full suite at a1cb0b56 (floor seed 0xc6758bee, case 8), shrunk: a join whose first member is a tree of r2 and r3, r4 joined after it, which the printer advises JOIN_ORDER(r2@r1 r3@r1 r4@r1) since 6b7edd47, as pg_plan_advice unrolls a join's outer side, where the specification bracketed the first member: the specification unrolls it",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original:
+					'\t\ttree.first.kind === "item" ? at(tree.first.item) : treeOrder(tree.first.tree, at),\n',
+				replacement: "\t\torderText(tree.first, at),\n",
+				why: "A join's first member joining several items is bracketed in its join order, where pg_plan_advice unrolls a join's outer side into the order: the kept join of (r2 r3) and r4 reads JOIN_ORDER(( r2@r1 r3@r1 ) r4@r1)."
+			},
 			{
 				file: "packages/engine/src/sql/advice.ts",
 				original: `): string => (member.kind === "item" ? at(member.item) : \`(\${treeOrder(member.tree, at)})\`)\n`,

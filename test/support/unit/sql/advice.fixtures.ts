@@ -409,8 +409,10 @@ const joinTag: Readonly<Record<JoinMethod, string>> = {
 
 /**
  * The atoms a plan states (CARRY-DOMAIN.md §5), the specification the printer is held to: for each level, its join
- * order where its problem joins two items or more, each join's members in order, a member joining several items its
- * own order bracketed by parentheses; for each member after a join's first, the method that puts it inner, a nested
+ * order where its problem joins two items or more, each join's members in order, a joined member joining several items
+ * its own order bracketed by parentheses and a join's first member's order unrolled into the join's, outer-deep, as
+ * pg_plan_advice unrolls a join's outer side (pgpa_join.c pgpa_unroll_join, pgpa_output.c pgpa_output_join_member);
+ * for each member after a join's first, the method that puts it inner, a nested
  * loop plain or memoized (a memoized one's inner an item) or a hash join, named as its item or, joining several, as
  * the set of them in its range-table order, bracketed; for each stored relation its scan, an index-only scan only where
  * its index returns what it stores and stores every column the read needs; and for every item, an append relation's
@@ -425,15 +427,17 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 			targets: [targetOf(item)],
 			index: undefined
 		})
-		const order = (member: JoinMember<IndexRef>): ReadonlyArray<string> =>
+		/** A member's order unrolled into its join's: its first member's unrolled, each joined member's bracketed. */
+		const unrolled = (member: JoinMember<IndexRef>): ReadonlyArray<string> =>
 			member.kind === "item"
 				? [targetOf(member.item)]
 				: [
-						"(",
-						...order(member.tree.first),
-						...Arr.flatMap(member.tree.joined, (j) => order(j.member)),
-						")"
+						...unrolled(member.tree.first),
+						...Arr.flatMap(member.tree.joined, (j) => bracketed(j.member))
 					]
+		/** A joined member's order: an item, or a tree's unrolled order bracketed by parentheses. */
+		const bracketed = (member: JoinMember<IndexRef>): ReadonlyArray<string> =>
+			member.kind === "item" ? [targetOf(member.item)] : ["(", ...unrolled(member), ")"]
 		const methods = (member: JoinMember<IndexRef>): ReadonlyArray<Atom> =>
 			member.kind === "item"
 				? []
@@ -482,10 +486,7 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 		const problem = level.kind === "joins" ? level.problem : undefined
 		return [
 			...(problem?.kind === "tree"
-				? [
-						{ tag: "JOIN_ORDER", targets: order(problem).slice(1, -1), index: undefined },
-						...methods(problem)
-					]
+				? [{ tag: "JOIN_ORDER", targets: unrolled(problem), index: undefined }, ...methods(problem)]
 				: []),
 			...scans,
 			...Arr.flatMap(scanned, (item) =>
