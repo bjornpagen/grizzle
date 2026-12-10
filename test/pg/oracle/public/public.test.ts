@@ -57,6 +57,14 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.1.0.1.0.1.2.1.1.1.1.1.2.1.1.1.0.1.0.1.2.0.1.0.0.1.1.1.2.1.0.1.0.1.1.1.0.1.0.1.1.1.1.1.0.1.0.1.2.0.0.0.0.0.1.1.1.1.3.0.2.0.1.1e.r8.dtd.136i.3.1ekf.3.14ov.12u8.f9a.942.mzm.11n8.10bg.4w2.1ekd.4dq.0.10gj.1.r4j.qef.1e31.vqd.0.8oa.2.12we.ewy.1ejd.19pb.rni.ztt.woy.0.1.2.60.eo0.7ef.9e0.1dk9.16x2.o9v.arb.7z3.xd.17qh.2w5.17lp.wx3.1204.1a3i.lj.f2g.f5y.116y.k8e.b0j.12ct.gey.1.kne.1bhe.mn6.11g6.1dx8.7kn.9y0.txy.465.5ly.bko.ws6.14ko.ucx.um7.7hj.68t.13c7.11nq.1ek6.3y.6om.1e3f.y3f.z86.ejj.pp4.159c.pet.15v2.1c4.18bz.bjf.2ab.1d9z.1dw8.5o2.0.0.0.0.0.0.0.x5s.vrr.1ae5.0.5bn.188r.tfr.h1x.18r.16y2.1.lca.18bd.kso.phb.1.wfx.13av.91p.971.ce8.133r.10ry.c3.42b.iuy.10ch.na.jtl.1120.63d.jkl.nfg.8nf.xor.18ya.l72.15ek.6au.jb7.t5t.l78.aze.f65.12wc.14ev.hjy.0.10i3.1715.16rh.0.105m.jer.1ekf.1063.12pi.rh1.1.c09.ec0.1dhl.ues.1e53.xby.rhn.jy7.3a9.a2h.10x0.17i9.l9p.ekq.f6d.19sb.l08.jst.1auv.8sv.0.e80.rid.24j.0.5q7.1d4q.mu7.e7t.iei.jae.1eiw.vlu.hde.w68.wkp.yr1.1cd3.80n.8.13rw.xqf.l4d.12.3ey.td3.o3f.gcr.nln.1hy.fjw.5fs.eoy.io.13yd.136k.1bny.4ba.128h.1637.15ln.123h.im6.w0g.r35.n5f.zha.13ma.7yl.8gd.1d6n.e12.64l.zsz.ccs.zzd.1695.xyz.0.pdl.1lx.nqk.zbd.ayp.6bh.5ev.10gu.psq.hr7.trs.jls.mva.1.0.1.1.1.0.1.0.0.0.0.2.0.5.4.5.0.4.3.2.2.1.0.2.0.0.0.1.0"
+				),
+				reason:
+					"an equality lookup of a text of no byte bound inside an interior stage: a read matches r.interior over Textnlike, binding its prose field SpgPolyQuadCompress, its head's, to a value, so grizzle refuses the lookup on Textnlike(SpgPolyQuadCompress, tick0) as UnrepresentableKey, where the oracle's refusals (oracle/public/seek.ts ruleRefusals) read stored matches alone and predicted admission (red at 630b67e8; L-REFUSAL5)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.0.1.0.1.0.1.0.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.1.2.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.4.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
@@ -151,6 +159,12 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 			}
 		],
 		kills: [
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original: '\t\tif (source.kind === "interior") {',
+				replacement: '\t\tif (source.kind === "interior" && given.size < 0) {',
+				why: "The refusals of a match's interior stage read no further, as before: the kept interior lookup of a prose field is predicted admitted, and grizzle's refusal fails the case's setup."
+			},
 			{
 				file: "packages/engine/src/lower/conservative/deliver.ts",
 				original: "\torder === undefined ? unordered : completedSegments(order, heading)\n",

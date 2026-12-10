@@ -254,7 +254,19 @@ const fixed = (o: Operand<ParentColumn>): boolean =>
 	o.kind === "literal" || o.kind === "param" || o.kind === "parent"
 
 /** Each refusal the rule allows of `rule`'s matches and negations of stored relations. */
-const ruleRefusals = (rule: Rule<ParentColumn>): ReadonlyArray<RefusalReason> => {
+const ruleRefusals = (rule: Rule<ParentColumn>): ReadonlyArray<RefusalReason> =>
+	givenRefusals(rule, new Set())
+
+/**
+ * Each refusal the rule allows of `rule`'s matches and negations of stored relations, the variables `given` names
+ * values before any of its matches: an interior rule's head variables its importing match binds to a value, which reach
+ * its matches' lookups as a value of the importing rule does (an equality on its head's field is one on the interior's
+ * variable), so an interior's stored match is looked up by them as by its own fixed operands.
+ */
+const givenRefusals = (
+	rule: Rule<ParentColumn>,
+	given: ReadonlySet<number>
+): ReadonlyArray<RefusalReason> => {
 	const binders = new Map<number, Array<Match<ParentColumn> | Negation>>()
 	const bound = (id: number, by: Match<ParentColumn> | Negation) =>
 		binders.getOrInsertComputed(id, () => []).push(by)
@@ -280,14 +292,32 @@ const ruleRefusals = (rule: Rule<ParentColumn>): ReadonlyArray<RefusalReason> =>
 		),
 		...Arr.flatMap(rule.between, betweenSides)
 	]
+	/** Whether `o` is fixed before any match: fixed in itself, or a variable `given` names. */
+	const fixedHere = (o: Operand<ParentColumn>): boolean =>
+		fixed(o) || (o.kind === "var" && given.has(o.var.id))
 	const matchRefusals = (m: Match<ParentColumn>): ReadonlyArray<RefusalReason> => {
 		const source = m.source
+		/** Whether `o` is a value to `m`: fixed, or a variable another match or a negation binds. */
+		const value = (o: Operand<ParentColumn>): boolean =>
+			o.kind !== "var" ||
+			given.has(o.var.id) ||
+			Arr.some(binders.get(o.var.id) ?? [], (by) => by !== m)
+		if (source.kind === "interior") {
+			const valued = new Set(
+				Arr.flatMap(m.bindings, (b) => (value(b.operand) ? [b.field.name] : []))
+			)
+			return givenRefusals(
+				source.rule,
+				new Set(
+					Arr.flatMap(source.rule.head, (h) =>
+						h.kind === "var" && valued.has(h.name) ? [h.var.id] : []
+					)
+				)
+			)
+		}
 		if (source.kind !== "stored") {
 			return []
 		}
-		/** Whether `o` is a value to `m`: fixed, or a variable another match or a negation binds. */
-		const value = (o: Operand<ParentColumn>): boolean =>
-			o.kind !== "var" || Arr.some(binders.get(o.var.id) ?? [], (by) => by !== m)
 		/** The field `m` binds to `o`'s variable, none where `o` is no variable of `m`'s. */
 		const fieldOf = (o: Operand<ParentColumn>): Option.Option<ProgramField> =>
 			Option.map(
@@ -314,8 +344,8 @@ const ruleRefusals = (rule: Rule<ParentColumn>): ReadonlyArray<RefusalReason> =>
 		const stated = equalities(rule.where)
 		const nested = equalities(Arr.flatMap(rule.connectives, (j) => (binds(j) ? j.args : [])))
 		const fixedFields = [
-			...Arr.flatMap(m.bindings, (b) => (fixed(b.operand) ? [b.field] : [])),
-			...Arr.flatMap([...stated, ...nested], (e) => (fixed(e.by) ? [e.field] : []))
+			...Arr.flatMap(m.bindings, (b) => (fixedHere(b.operand) ? [b.field] : [])),
+			...Arr.flatMap([...stated, ...nested], (e) => (fixedHere(e.by) ? [e.field] : []))
 		]
 		const keyed = Arr.some(keysOf(source), (key) =>
 			Arr.every(key, (f) => Arr.some(fixedFields, (g) => g.name === f.name))
