@@ -22,7 +22,7 @@ import { unreadableOf } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
-import { Vector } from "#compiler/scalar/values/vector.ts"
+import { isVector, Vector } from "#compiler/scalar/values/vector.ts"
 
 /** Whether a value is a range literal's endpoint, by its range's carrier: an int4's integer, an int8's bigint, a date. */
 const rangeLiteralEndpoints: {
@@ -127,22 +127,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 			return Numeric.parse(value)
 		case "float4":
 		case "float8":
-			if (typeof value !== "number") {
-				return Result.err("floatType")
-			}
-			if (Number.isNaN(value)) {
-				return Result.ok({ float: "NaN" })
-			}
-			if (value === Number.POSITIVE_INFINITY) {
-				return Result.ok({ float: "Infinity" })
-			}
-			if (value === Number.NEGATIVE_INFINITY) {
-				return Result.ok({ float: "-Infinity" })
-			}
-			if (Object.is(value, -0)) {
-				return Result.ok({ float: "-0" })
-			}
-			return Result.ok(value)
+			return typeof value === "number" ? Result.ok(numberLiteral(value)) : Result.err("floatType")
 		case "money":
 			return value instanceof Money ? Result.ok(value) : Result.err("moneyType")
 		case "bool":
@@ -160,9 +145,9 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 		case "bytes":
 			return Result.err("byteaLiteral")
 		case "sha256":
-			return Result.map(toSha256(value), (digest) => ({ sha256: sha256Text(digest) }))
+			return digestLiteral(value)
 		case "tsvector":
-			return Result.err("textType")
+			return Result.err("searchLiteral")
 		case "variant":
 			return Result.err("variantType")
 		case "code":
@@ -171,21 +156,8 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 			return bitsLiteral(value, base.roster)
 		case "range4":
 		case "range8":
-		case "rangeDate": {
-			if (!hasProperties(value) || isList(value)) {
-				return Result.err("rangeType")
-			}
-			const keys = Object.keys(value)
-			if (keys.length !== 2 || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "end")) {
-				return Result.err("rangeType")
-			}
-			const { start, end } = value
-			const ok = rangeLiteralEndpoints[base.carrier]
-			if (!ok(start) || !ok(end)) {
-				return Result.err("rangeEndpoint")
-			}
-			return Result.ok({ range: { start, end } })
-		}
+		case "rangeDate":
+			return rangeLiteral(value, rangeLiteralEndpoints[base.carrier])
 		case "vector":
 			return Result.flatMap(Vector.admit(value, base.typmod.dims), Vector.canonical)
 		case "exactInteger":
@@ -194,6 +166,92 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 			return value instanceof Money ? Result.ok(value) : Result.err("moneyType")
 	}
 }
+
+/**
+ * A number's literal: NaN, the infinities and -0 wrapped, since canonical JSON writes none of them as itself ("-0
+ * writes as 0"), every other number itself.
+ */
+const numberLiteral = (value: number): LiteralDesc =>
+	Number.isNaN(value)
+		? { float: "NaN" }
+		: value === Number.POSITIVE_INFINITY
+			? { float: "Infinity" }
+			: value === Number.NEGATIVE_INFINITY
+				? { float: "-Infinity" }
+				: Object.is(value, -0)
+					? { float: "-0" }
+					: value
+
+/** A SHA-256 digest's literal, its lowercase hex. */
+const digestLiteral = (value: unknown): Result.Result<LiteralDesc, ValueFault> =>
+	Result.map(toSha256(value), (digest) => ({ sha256: sha256Text(digest) }))
+
+/**
+ * A range's literal: an object with exactly the fields start and end, each an endpoint `endpoint` holds; any other
+ * object is rangeType and an endpoint it does not hold rangeEndpoint. Its order is the checker's (rangeOrder).
+ */
+const rangeLiteral = (
+	value: unknown,
+	endpoint: (x: unknown) => x is number | bigint | CalendarDate
+): Result.Result<LiteralDesc, ValueFault> => {
+	if (!hasProperties(value) || isList(value)) {
+		return Result.err("rangeType")
+	}
+	const keys = Object.keys(value)
+	if (keys.length !== 2 || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "end")) {
+		return Result.err("rangeType")
+	}
+	const { start, end } = value
+	if (!endpoint(start) || !endpoint(end)) {
+		return Result.err("rangeEndpoint")
+	}
+	return Result.ok({ range: { start, end } })
+}
+
+/** An untyped range's endpoint: an integer number, a bigint or a calendar date, the endpoint of some range type. */
+const untypedEndpoint = (x: unknown): x is number | bigint | CalendarDate =>
+	isSafeInteger(x) || typeof x === "bigint" || rangeLiteralEndpoints.rangeDate(x)
+
+/**
+ * A literal with no type to adopt (ir/desc.ts LiteralDesc), an operand of a term whose type its builder does not know:
+ * its host kind alone decides, read by the readers literalDescFor's typed literals take (a number's, a text's, a
+ * digest's, a range's), and the checker types it against the term it meets. A Set is none: a set's literal is its
+ * handles in its roster's order, which an untyped literal has no roster to state. The value is read once through
+ * hostRead, as literalDescFor reads one, a value whose reading throws refused as untypedLiteral.
+ */
+export const readUntypedLiteral = (value: unknown): Result.Result<LiteralDesc, ValueFault> =>
+	hostRead(
+		() => "untypedLiteral",
+		(): Result.Result<LiteralDesc, ValueFault> => {
+			switch (typeof value) {
+				case "bigint":
+				case "boolean":
+					return Result.ok(value)
+				case "number":
+					return Result.ok(numberLiteral(value))
+				case "string":
+					return validateText(value)
+				case "function":
+				case "object":
+				case "symbol":
+				case "undefined":
+					break
+			}
+			if (value instanceof Numeric || value instanceof Money) {
+				return Result.ok(value)
+			}
+			if (isVector(value)) {
+				return Vector.canonical(value)
+			}
+			if (value instanceof Uint8Array) {
+				return digestLiteral(value)
+			}
+			if (hasProperties(value) && !isList(value) && Object.hasOwn(value, "start")) {
+				return rangeLiteral(value, untypedEndpoint)
+			}
+			return Result.err("untypedLiteral")
+		}
+	)
 
 /**
  * A set's literal: a Set whose members are each a handle of the roster, as its handles in the roster's declared order,

@@ -297,6 +297,10 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	vectorDimensions: `vector dimensions: an integer 1-${vectorMaxDimensions} that the components match`,
 	vectorNonFinite: "a finite vector component: NaN and infinity are not vector values",
 	vectorNorm: `a vector whose native norm lies in the cosine domain [${cosineNormMin}, ${cosineNormMax}]`,
+	searchLiteral:
+		"a search document in no literal: a search document is PostgreSQL's parse of its row's texts, never a rule's or a query's constant",
+	untypedLiteral:
+		"a literal: a number, bigint, boolean, string, Numeric, Money, Vector, SHA-256 digest or range { start, end }",
 	variantType:
 		"a variant value: a plain object of its arm's handle as `tag` and exactly that arm's fields, none NULL",
 	variantTag: "a variant value whose `tag` is the handle of one of its arms, the arm it holds",

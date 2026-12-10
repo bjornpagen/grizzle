@@ -65,6 +65,13 @@ export const bareLiteralKind = (value: unknown): BareLiteralKind | undefined => 
 	return undefined
 }
 
+/**
+ * Whether a literal is the Description's spelling of -0, a JavaScript integer whose integer is 0: an untyped literal
+ * wraps it (scalar/literal.ts readUntypedLiteral), since canonical JSON writes -0 as 0.
+ */
+const isNegativeZero = (value: LiteralDesc): boolean =>
+	isRecord(value) && Object.hasOwn(value, "float") && "float" in value && value.float === "-0"
+
 /** A decoded Description's set literal: its handles, each a string. */
 const setHandles = (value: LiteralDesc): ReadonlyArray<string> | undefined => {
 	if (!isRecord(value) || !Object.hasOwn(value, "handles") || !("handles" in value)) {
@@ -267,6 +274,9 @@ const literalOf = <E extends LiteralMiss>(
 	switch (base.carrier) {
 		case "int2":
 		case "int4": {
+			if (isNegativeZero(value)) {
+				return Result.ok({ kind: "int", value: 0n })
+			}
 			if (!isSafeInteger(value)) {
 				return Result.err(host(`a JavaScript integer for ${base.carrier}`))
 			}

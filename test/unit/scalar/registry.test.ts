@@ -421,8 +421,8 @@ export const literalDescForLiteralOperandsAdoptTheBasesHostTypeReturnsTheLiteral
 		kills: [
 			{
 				file: "packages/engine/src/scalar/literal.ts",
-				original: "\t\t\tif (value === Number.NEGATIVE_INFINITY) {",
-				replacement: "\t\t\tif (value !== Number.NEGATIVE_INFINITY) {",
+				original: "\t\t\t: value === Number.NEGATIVE_INFINITY\n",
+				replacement: "\t\t\t: value !== Number.NEGATIVE_INFINITY\n",
 				why: "Operator mutant (comparison) at packages/engine/src/scalar/literal.ts:68 in hostLiteral: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			},
 			{

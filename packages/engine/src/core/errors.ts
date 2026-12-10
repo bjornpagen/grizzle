@@ -1978,6 +1978,8 @@ export const valueFaultWords = [
 	"vectorDimensions",
 	"vectorNonFinite",
 	"vectorNorm",
+	"searchLiteral",
+	"untypedLiteral",
 	"variantType",
 	"variantTag",
 	"factShape"
