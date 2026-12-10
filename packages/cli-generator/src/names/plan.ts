@@ -308,20 +308,24 @@ export type CredentialNames =
 /**
  * The author-config entry for one operation: `operations[<operationId>]`, or `byPointer[<pointer>]`
  * only when the operation has no `operationId` (design D-AD11). `configKey` is the entry's path
- * whether or not the entry exists, so hints can name it.
+ * whether or not the entry exists, so hints can name it. An operation the config has no entry for
+ * is overridden by `noOverride`, which renames nothing.
  */
 export interface OverrideSite {
 	readonly configKey: string
 	readonly configPointer: string
-	readonly override: OperationOverride | undefined
+	readonly override: OperationOverride
 }
 
-/** Keys come from untrusted documents: read own members only, never the prototype chain. */
-const own = <Value>(
-	record: Readonly<Record<string, Value>> | undefined,
-	key: string
-): Value | undefined =>
-	record === undefined ? undefined : Option.getOrUndefined(Record.get(record, key))
+/** The override of an operation the author config has no entry for: it renames, groups and skips nothing. */
+const noOverride: OperationOverride = {}
+
+/**
+ * The override `record` holds at `key`, `noOverride` where it holds none. Keys come from untrusted documents, so
+ * `Record.get` reads own members only, never the prototype chain.
+ */
+const overrideAt = (record: Readonly<Record<string, OperationOverride>>, key: string) =>
+	Option.getOrElse(Record.get(record, key), () => noOverride)
 
 export const overrideSite = (config: AuthorConfig, operation: Operation): OverrideSite => {
 	if (operation.operationId !== undefined) {
@@ -330,7 +334,7 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
 		return {
 			configKey: `naming.operations[${jsonText(id)}]`,
 			configPointer: `/naming/operations/${escapeToken(id)}`,
-			override: own(config.naming?.operations, id)
+			override: overrideAt(config.naming?.operations ?? {}, id)
 		}
 	}
 
@@ -339,7 +343,7 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
 	return {
 		configKey: `naming.byPointer[${jsonText(pointer)}]`,
 		configPointer: `/naming/byPointer/${escapeToken(pointer)}`,
-		override: own(config.naming?.byPointer, pointer)
+		override: overrideAt(config.naming?.byPointer ?? {}, pointer)
 	}
 }
 
@@ -349,7 +353,7 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
  * author-config `aliases`, which replace the extension's.
  */
 export type Namer =
-	| { readonly _tag: "Primary"; readonly override: OperationOverride | undefined }
+	| { readonly _tag: "Primary"; readonly override: OperationOverride }
 	| { readonly _tag: "Alias"; readonly alias: NamingAlias }
 	| { readonly _tag: "ConfigAlias"; readonly alias: ConfigAlias }
 
@@ -438,7 +442,7 @@ export const commandName = (
 	}
 
 	const { override } = namer
-	if (override?.command !== undefined) {
+	if (override.command !== undefined) {
 		return sourced(foldKebab(override.command), "config")
 	}
 
@@ -458,13 +462,10 @@ export const commandName = (
  * The parameter overrides that name `parameter`: the exact `<in>:<name>` key, and for headers every
  * key equal ignoring case (design 2.2 compares header names case-insensitively).
  */
-const overrideKeysFor = (
-	override: OperationOverride | undefined,
-	parameter: Parameter
-): readonly string[] => {
+const overrideKeysFor = (override: OperationOverride, parameter: Parameter): readonly string[] => {
 	const exact = `${parameter.location}:${parameter.wireName}`
 
-	return Arr.filter(Record.keys(override?.parameters ?? {}), (key) =>
+	return Arr.filter(Record.keys(override.parameters ?? {}), (key) =>
 		parameter.location === "header"
 			? Str.toLowerCase(key) === Str.toLowerCase(exact)
 			: key === exact
@@ -472,16 +473,20 @@ const overrideKeysFor = (
 }
 
 /**
- * The visible name of a parameter: its override `flag`, else its wire name, through the kebab fold.
+ * The visible name of a parameter: the `flag` of the first of its override `keys` that sets one, else its wire name,
+ * through the kebab fold.
  */
 const parameterName = (
-	override: OperationOverride | undefined,
-	key: string | undefined,
+	override: OperationOverride,
+	keys: readonly string[],
 	parameter: Parameter
 ): Result.Result<Folded<string>, EmptyFold> => {
-	const renamed = key === undefined ? undefined : own(override?.parameters, key)?.flag
+	const renamed = Arr.head(keys).pipe(
+		Option.flatMap((key) => Record.get(override.parameters ?? {}, key)),
+		Option.flatMap(({ flag }) => Option.fromUndefinedOr(flag))
+	)
 
-	return foldKebab(renamed ?? parameter.wireName)
+	return foldKebab(renamed.pipe(Option.getOrElse(() => parameter.wireName)))
 }
 
 /**
@@ -523,8 +528,10 @@ export const credentialNames = (
 
 	return {
 		_tag: "Token",
-		env:
-			own(config.security?.credentials, scheme.name)?.env ?? defaultEnvName(envPrefix, scheme.name),
+		env: Record.get(config.security?.credentials ?? {}, scheme.name).pipe(
+			Option.flatMap(({ env }) => Option.fromUndefinedOr(env)),
+			Option.getOrElse(() => defaultEnvName(envPrefix, scheme.name))
+		),
 		flag: `${slug}-file`,
 		kind
 	}
@@ -1039,7 +1046,7 @@ const draftParameter = (
 		return Option.none()
 	}
 
-	const name = parameterName(site.override, keys[0], parameter)
+	const name = parameterName(site.override, keys, parameter)
 	if (Result.isFailure(name)) {
 		collector.report(
 			operation,
@@ -1134,7 +1141,7 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 		}
 	}
 
-	for (const key of Record.keys(site.override?.parameters ?? {})) {
+	for (const key of Record.keys(site.override.parameters ?? {})) {
 		if (!usedKeys.has(key)) {
 			context.collector.unmatched(
 				`${site.configPointer}/parameters/${escapeToken(key)}`,
@@ -1196,11 +1203,13 @@ export const skipHint = (site: OverrideSite): string =>
  * A field flag takes its configured name, verbatim: the config decoder admits only fold-shaped
  * names. The config is never inferred.
  */
-const renamed = (site: OverrideSite, flag: BodyFlag): BodyFlag => {
-	const configured = isWholeBody(flag.kind) ? undefined : own(site.override?.fields, flag.pointer)
-
-	return configured === undefined ? flag : { ...flag, name: configured.flag, notes: [] }
-}
+const renamed = (site: OverrideSite, flag: BodyFlag): BodyFlag =>
+	isWholeBody(flag.kind)
+		? flag
+		: Option.match(Record.get(site.override.fields ?? {}, flag.pointer), {
+				onNone: () => flag,
+				onSome: (configured) => ({ ...flag, name: configured.flag, notes: [] })
+			})
 
 interface DraftedOption {
 	readonly choices: readonly string[]
@@ -1500,7 +1509,7 @@ const draftBody = (
 			}
 		}
 
-		for (const field of Record.keys(site.override?.fields ?? {})) {
+		for (const field of Record.keys(site.override.fields ?? {})) {
 			if (!fields.has(field)) {
 				collector.unmatched(
 					`${site.configPointer}/fields/${escapeToken(field)}`,

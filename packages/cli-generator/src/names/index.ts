@@ -227,11 +227,7 @@ const matchOverrides = (
 	const sites = new Map(
 		Arr.map(api.operations, (operation) => [operation, overrideSite(config, operation)] as const)
 	)
-	const used = new Set(
-		Arr.flatMap([...sites.values()], (site) =>
-			site.override === undefined ? [] : [site.configPointer]
-		)
-	)
+	const used = new Set(Arr.map([...sites.values()], (site) => site.configPointer))
 	const entries = [
 		...Arr.map(Record.keys(config.naming?.operations ?? {}), (id) => ({
 			message: "No operation has this operationId.",
@@ -412,7 +408,7 @@ const tagKeys = (
 		...api.tags,
 		...Arr.flatMap(api.operations, (operation) => Arr.take(operation.tags, 1)),
 		...Arr.flatMap([...sites], (site) =>
-			site.override?.group === undefined ? [] : [site.override.group]
+			site.override.group === undefined ? [] : [site.override.group]
 		)
 	]
 	const keys = new Map<string, GroupNode>()
@@ -464,7 +460,7 @@ const extensionGroup = (
  * first tag and its 3.2 `parent` chain, else the root.
  */
 const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains): GroupChoice => {
-	const configured = site.override?.group
+	const configured = site.override.group
 	if (configured !== undefined) {
 		return { chain: chains.tag(configured), pointer: operation.origin.pointer, source: "config" }
 	}
@@ -510,7 +506,7 @@ const aliasesOf = (
 	site: OverrideSite,
 	chains: Chains
 ): readonly AliasEntry[] => {
-	const configured = site.override?.aliases
+	const configured = site.override.aliases
 	if (configured !== undefined) {
 		const { pointer } = operation.origin
 
@@ -572,7 +568,7 @@ const groupOperations = (
 	for (const operation of api.operations) {
 		const site = sites.get(operation) ?? overrideSite(options.config, operation)
 		const { override } = site
-		if (override?.skip === true) {
+		if (override.skip === true) {
 			collector.report(
 				operation,
 				code("OPR-06", "skipped"),
