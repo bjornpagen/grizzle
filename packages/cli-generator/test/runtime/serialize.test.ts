@@ -55,7 +55,13 @@ import {
 
 /** A request with nothing but its body, as a body's codec is judged. */
 const posted = (body: Serialize.RequestBody): Serialize.Request =>
-	Serialize.request("POST", { body, headers: [], path: Serialize.path("/", []), query: [] })
+	Serialize.request("POST", {
+		cookies: [],
+		body,
+		headers: [],
+		path: Serialize.path("/", []),
+		query: []
+	})
 
 /** A request's outcome: refused, or its body's bytes and Content-Type, a multipart boundary read as `<boundary>`. */
 const sentOf = (request: Serialize.Request) =>
@@ -501,6 +507,7 @@ export const requestAssembly = property.explore(requestSpace, {
 		Effect.gen(function* () {
 			c.noteAll(requestFeatures(request))
 			const built = Serialize.request(request.method, {
+				body: Serialize.noBody,
 				path: Serialize.path(
 					templateOf(request.path),
 					Arr.map(request.path.parameters, (parameter) =>
@@ -647,8 +654,8 @@ export const requestBody = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "\t\t\tdescriptors.body.ownsContentType === true",
-			replacement: "\t\t\tdescriptors.body.ownsContentType !== true",
+			original: 'part._tag === "Owned" ? (requestBody.contentType',
+			replacement: 'part._tag !== "Owned" ? (requestBody.contentType',
 			why: "A body that owns no Content-Type sends its own type and a multipart body its media type without the boundary; the property fails (CATCH's evidence, mutant a676da4918)."
 		}
 	]

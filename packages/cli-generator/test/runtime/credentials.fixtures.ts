@@ -1873,6 +1873,8 @@ export const actualCalled = (drawn: Call) =>
 			deprecated: drawn.deprecated !== "false" && drawn.deprecated !== "unmarked"
 		}
 		const request = Serialize.request("GET", {
+			body: Serialize.noBody,
+			cookies: [],
 			headers: [],
 			path: Serialize.path("/users/{id}", [
 				Serialize.simple("id", pathOf(drawn), { allowReserved: false, explode: false })

@@ -1082,6 +1082,8 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 				)
 			)
 			const request = Serialize.request("POST", {
+				body: Serialize.noBody,
+				cookies: [],
 				headers: [],
 				path: Serialize.path("/widgets", []),
 				query: []

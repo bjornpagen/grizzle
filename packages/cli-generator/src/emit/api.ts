@@ -1991,13 +1991,8 @@ const commandStatements = (
 			["path", fn("path", [str(operation.key.path), arr(callsIn("path"))])],
 			["query", arr(callsIn("query"))]
 		]
-		if (body.entry !== undefined) {
-			parts.push(body.entry)
-		}
-
-		if (cookies.length > 0) {
-			parts.push(["cookies", arr(cookies)])
-		}
+		parts.push(body.entry ?? ["body", member(serialize, fixedMemberName("noBody"))])
+		parts.push(["cookies", arr(cookies)])
 
 		const fields = [
 			...body.fields,

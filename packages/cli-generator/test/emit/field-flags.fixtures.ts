@@ -333,6 +333,7 @@ export const numberPartSent = (text: string) =>
 			schema: Read.object((object) => ({ ratio: Read.member(object, "ratio", Read.number) }), false)
 		})({ ratio: [new Input.JsonNumber(text)] })
 		const built = yield* Serialize.request("POST", {
+			cookies: [],
 			body: Serialize.formData(fields, { parts: [["ratio", "text/plain"]], required: true }),
 			headers: [],
 			path: Serialize.path("/items", []),

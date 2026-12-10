@@ -1066,14 +1066,22 @@ export type Body = Json | HttpBody.HttpBody
 
 /**
  * A request body and its media type: plain data plus its evaluation, which fails with `UsageError`
- * instead of throwing. `ownsContentType` marks a body whose own `Content-Type` is sent instead of
- * `mediaType`: a multipart body's carries the boundary its writer chose.
+ * instead of throwing. A `Declared` body is sent under `mediaType`; an `Owned` one under its own
+ * `Content-Type`: a multipart body's carries the boundary its writer chose.
  */
 export interface RequestBody {
+	readonly _tag: "Declared" | "Owned"
 	readonly expand: Effect.Effect<HttpBody.HttpBody, UsageError>
 	readonly mediaType: string
-	readonly ownsContentType?: true
 }
+
+/** The body of a request that sends none: an operation that declares no request body. */
+export interface NoBody {
+	readonly _tag: "NoBody"
+}
+
+/** No request body. */
+export const noBody: NoBody = { _tag: "NoBody" }
 
 /**
  * Whether `mediaType` is JSON media: `application/json` or a `+json` suffix, parameters and case
@@ -1142,6 +1150,7 @@ const bodyOf = (mediaType: string, value: Body) =>
  * The body for `mediaType`. `Content-Type` is set from `mediaType` by `request` and nowhere else.
  */
 export const body = (mediaType: string, value: Body): RequestBody => ({
+	_tag: "Declared",
 	expand: bodyOf(mediaType, value),
 	mediaType
 })
@@ -1160,7 +1169,7 @@ export type Alternatives<V> = {
 /**
  * The `RequestBody` of the alternative `Input.selectBody` already chose: the table's encoder for
  * `chosen.key`. It selects nothing and has no default of its own. A multipart entry keeps
- * `formData`'s `ownsContentType`, so `request` sends the writer's boundary.
+ * `formData`'s `Owned` tag, so `request` sends the writer's boundary.
  */
 export const alternatives = <V>(chosen: Chosen<V>, table: Alternatives<V>): RequestBody =>
 	table[chosen.key](chosen.body, chosen.contentType)
@@ -1801,9 +1810,9 @@ export const chooseParts =
  * sends the writer's `Content-Type`, which carries its boundary.
  */
 export const formData = (fields: FormFields, options: FormDataOptions): RequestBody => ({
+	_tag: "Owned",
 	expand: formDataOf(fields, options),
-	mediaType: "multipart/form-data",
-	ownsContentType: true
+	mediaType: "multipart/form-data"
 })
 
 /**
@@ -1870,9 +1879,9 @@ const mixedOf = (bodies: MixedParts, options: MixedOptions) =>
  * delimiter alone and an optional one is empty. `request` sends the writer's `Content-Type`.
  */
 export const mixed = (bodies: MixedParts, options: MixedOptions): RequestBody => ({
+	_tag: "Owned",
 	expand: mixedOf(bodies, options),
-	mediaType: "multipart/mixed",
-	ownsContentType: true
+	mediaType: "multipart/mixed"
 })
 
 /**
@@ -2221,6 +2230,7 @@ export const urlEncoded = (
 	value: Json | undefined,
 	options: UrlEncodedBodyOptions
 ): RequestBody => ({
+	_tag: "Declared",
 	expand: urlEncodedOf(mediaType, value, options),
 	mediaType
 })
@@ -2391,11 +2401,12 @@ export const cookieContent = (
 export type Request = Effect.Effect<HttpClientRequest.HttpClientRequest, UsageError>
 
 export interface RequestParts {
-	readonly body?: RequestBody | undefined
+	readonly body: RequestBody | NoBody
 	/**
-	 * The cookie parameters, in document order. `request` joins their pairs into one `Cookie` header.
+	 * The cookie parameters, in document order, none for an operation with no cookie parameter. `request` joins their
+	 * pairs into one `Cookie` header.
 	 */
-	readonly cookies?: readonly CookieParameter[] | undefined
+	readonly cookies: readonly CookieParameter[]
 	readonly headers: readonly HeaderParameter[]
 	readonly path: Path
 	readonly query: readonly QueryParameter[]
@@ -2418,7 +2429,7 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 			return yield* refuse("two header parameters have one name")
 		}
 
-		const cookies = descriptors.cookies ?? []
+		const { body: part, cookies } = descriptors
 
 		if (cookies.length > 0 && Arr.contains(names, "cookie")) {
 			return yield* refuse("a header parameter named Cookie sits beside cookie parameters")
@@ -2452,11 +2463,11 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 			built = HttpClientRequest.setHeader(built, "Cookie", cookieHeader)
 		}
 
-		if (descriptors.body === undefined) {
+		if (part._tag === "NoBody") {
 			return built
 		}
 
-		const requestBody = yield* descriptors.body.expand
+		const requestBody = yield* part.expand
 
 		const withBody = HttpClientRequest.setBody(built, requestBody)
 
@@ -2465,9 +2476,7 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 		}
 
 		const contentType =
-			descriptors.body.ownsContentType === true
-				? (requestBody.contentType ?? descriptors.body.mediaType)
-				: descriptors.body.mediaType
+			part._tag === "Owned" ? (requestBody.contentType ?? part.mediaType) : part.mediaType
 
 		return HttpClientRequest.setHeader(withBody, "Content-Type", contentType)
 	})

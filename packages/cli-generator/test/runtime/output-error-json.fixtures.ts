@@ -141,6 +141,8 @@ const metaOf = (method: Method): Output.OperationMeta =>
 const actionOf = (step: Step) =>
 	step.kind === "a 404"
 		? Serialize.request(step.sent.method, {
+				body: Serialize.noBody,
+				cookies: [],
 				headers: step.sent.idempotencyKey
 					? [Serialize.header("Idempotency-Key", "k-1", { explode: false, required: false })]
 					: [],
