@@ -90,7 +90,7 @@ export const bodyFlags = property.explore(bodySpace, {
 		{
 			file: "packages/cli-generator/src/model/defs-ref.ts",
 			original: "JsonPointer.parseUriFragment(ref) ?? []",
-			replacement: "[ref.slice(2, 7), JsonPointer.unescapeToken(ref.slice(8))]",
+			replacement: "JsonPointer.parseUriFragment(encodeURI(ref)) ?? []",
 			why: "A reference's key is its slice after `#/$defs/` with `~1` and `~0` unescaped but nothing percent-decoded, so a field through another document's schema (its key's `#` written `%23`) or a site's schema (its `{` and `}` written `%7B` and `%7D`) names no key and the body is refused UnresolvedBodyRef; the property fails (neon-r2 cg-emit#2)."
 		},
 		{
