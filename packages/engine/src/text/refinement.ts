@@ -96,12 +96,8 @@ const ownBounds = (pattern: PatternAnalysis): TextBounds | undefined => {
 }
 
 /** The tighter of two proved bounds, each holding every member of the intersection of their languages. */
-const tighter = (a: TextBounds | undefined, b: TextBounds | undefined): TextBounds | undefined =>
-	a === undefined
-		? b
-		: b === undefined
-			? a
-			: textBounds(Math.min(a.length, b.length), Math.min(a.bytes, b.bytes))
+const tighter = (a: TextBounds, b: TextBounds): TextBounds =>
+	textBounds(Math.min(a.length, b.length), Math.min(a.bytes, b.bytes))
 
 /**
  * The enforcement of a conjunction's language, from what it tests (`testing`) and its language as the analysis knows it:
@@ -131,8 +127,11 @@ const choose = (testing: ReadonlyArray<Testing>, known: Known): TextCheck => {
 			return shorter(inList, regex).check
 		}
 		case "structure": {
-			const [first, ...rest] = mapNonEmpty(testing, (t) => ownBounds(t.pattern))
-			return regexCheck(ares, rest.reduce(tighter, first))
+			const [first, ...rest] = testing.flatMap((t) => {
+				const bounds = ownBounds(t.pattern)
+				return bounds === undefined ? [] : [bounds]
+			})
+			return regexCheck(ares, first === undefined ? undefined : rest.reduce(tighter, first))
 		}
 	}
 }

@@ -7,23 +7,25 @@ interface Extent {
 	readonly bytes: number
 }
 
-/** Indexed by (passes ^ ? 1 : 0) + (passes $ ? 2 : 0); undefined when no path of that kind exists. */
-type Paths = readonly [
-	Extent | undefined,
-	Extent | undefined,
-	Extent | undefined,
-	Extent | undefined
-]
+/** The longest path of one kind: its extent, or none where no path of that kind exists. */
+type Reach = { readonly kind: "none" } | ({ readonly kind: "path" } & Extent)
 
-const none: Paths = [undefined, undefined, undefined, undefined]
-const unit: Paths = [{ length: 0, bytes: 0 }, undefined, undefined, undefined]
+/** Indexed by (passes ^ ? 1 : 0) + (passes $ ? 2 : 0). */
+type Paths = readonly [Reach, Reach, Reach, Reach]
 
-const maxExtent = (a: Extent | undefined, b: Extent | undefined): Extent | undefined =>
-	a === undefined
+const noPath: Reach = { kind: "none" }
+const reach = (length: number, bytes: number): Reach => ({ kind: "path", length, bytes })
+const empty: Reach = reach(0, 0)
+
+const none: Paths = [noPath, noPath, noPath, noPath]
+const unit: Paths = [empty, noPath, noPath, noPath]
+
+const maxExtent = (a: Reach, b: Reach): Reach =>
+	a.kind === "none"
 		? b
-		: b === undefined
+		: b.kind === "none"
 			? a
-			: { length: Math.max(a.length, b.length), bytes: Math.max(a.bytes, b.bytes) }
+			: reach(Math.max(a.length, b.length), Math.max(a.bytes, b.bytes))
 
 const unite = (a: Paths, b: Paths): Paths => [
 	maxExtent(a[0], b[0]),
@@ -33,19 +35,18 @@ const unite = (a: Paths, b: Paths): Paths => [
 ]
 
 /** A path of extent `x` followed by one of extent `y`; none when either is none. */
-const joined = (x: Extent | undefined, y: Extent | undefined): Extent | undefined =>
-	x === undefined || y === undefined
-		? undefined
-		: { length: x.length + y.length, bytes: x.bytes + y.bytes }
+const joined = (x: Reach, y: Reach): Reach =>
+	x.kind === "none" || y.kind === "none" ? noPath : reach(x.length + y.length, x.bytes + y.bytes)
 
+/** Each kind `k` of a path of `a` followed by one of `b`: the longest of every pair whose kinds unite to k. */
 const concat = (a: Paths, b: Paths): Paths => {
-	const out: Array<Extent | undefined> = [undefined, undefined, undefined, undefined]
-	for (const [i, x] of a.entries()) {
-		for (const [j, y] of b.entries()) {
-			out[i | j] = maxExtent(out[i | j], joined(x, y))
-		}
-	}
-	return [out[0], out[1], out[2], out[3]]
+	const kind = (k: number): Reach =>
+		a.reduce(
+			(acc, x, i) =>
+				b.reduce((held, y, j) => ((i | j) === k ? maxExtent(held, joined(x, y)) : held), acc),
+			noPath
+		)
+	return [kind(0), kind(1), kind(2), kind(3)]
 }
 
 /** The kinds `star` reaches with any number of further iterations of `body`. */
@@ -55,7 +56,10 @@ const starKinds = (star: Paths, body: Paths): Paths => {
 }
 
 const sameKinds = (a: Paths, b: Paths): boolean =>
-	a.every((x, i) => (x === undefined) === (b[i] === undefined))
+	a[0].kind === b[0].kind &&
+	a[1].kind === b[1].kind &&
+	a[2].kind === b[2].kind &&
+	a[3].kind === b[3].kind
 
 /** Each node's longest path of each kind, from its children's (`of`), folded children first, so of any depth. */
 const pathsOf = (root: RegexNode): Paths =>
@@ -66,11 +70,11 @@ const pathsOf = (root: RegexNode): Paths =>
 			case "never":
 				return none
 			case "set":
-				return [{ length: 1, bytes: maxUtf8Width(node.set) }, undefined, undefined, undefined]
+				return [reach(1, maxUtf8Width(node.set)), noPath, noPath, noPath]
 			case "start":
-				return [undefined, { length: 0, bytes: 0 }, undefined, undefined]
+				return [noPath, empty, noPath, noPath]
 			case "end":
-				return [undefined, undefined, { length: 0, bytes: 0 }, undefined]
+				return [noPath, noPath, empty, noPath]
 			case "seq":
 				return node.items.reduce((acc, item) => concat(acc, of(item)), unit)
 			case "alt":
@@ -93,12 +97,11 @@ const pathsOf = (root: RegexNode): Paths =>
 				 * body*: the kinds reachable by any number of iterations; unbounded length once an iteration can consume.
 				 */
 				const star = starKinds(unit, body)
-				const consumes = body.some((x) => x !== undefined && x.length > 0)
-				const extent = consumes
-					? { length: Number.POSITIVE_INFINITY, bytes: Number.POSITIVE_INFINITY }
-					: undefined
-				const stretch = (x: Extent | undefined): Extent | undefined =>
-					x === undefined ? undefined : (extent ?? x)
+				const consumes = body.some((x) => x.kind === "path" && x.length > 0)
+				const stretch = (x: Reach): Reach =>
+					x.kind === "none" || !consumes
+						? x
+						: reach(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)
 				const starred: Paths = [
 					stretch(star[0]),
 					stretch(star[1]),
@@ -126,11 +129,11 @@ const pathsOf = (root: RegexNode): Paths =>
  */
 export const structuralBounds = (node: RegexNode): TextBounds | undefined => {
 	const paths = pathsOf(node)
-	if (paths[0] !== undefined || paths[1] !== undefined || paths[2] !== undefined) {
+	if (paths[0].kind === "path" || paths[1].kind === "path" || paths[2].kind === "path") {
 		return undefined
 	}
 	const anchored = paths[3]
-	if (anchored === undefined) {
+	if (anchored.kind === "none") {
 		return textBounds(0, 0)
 	}
 	if (!Number.isFinite(anchored.length) || !Number.isFinite(anchored.bytes)) {
