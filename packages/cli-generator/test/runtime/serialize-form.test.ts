@@ -7,7 +7,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Option, Result, String as Str } from "effect"
 import { Headers } from "effect/http"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
@@ -124,9 +124,24 @@ export const formBody = property.explore(formSpace, {
 		kind: "second-implementation",
 		name: "Node's URLSearchParams serializer per name and value, under the design's Encoding Object and guard rules"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/runtime/serialize-form.test.ts#formBody:-:0.2.0.1.0.0.0.0.0.0.0.3.1.r.0.0.0.0.0.1.0.0.0.1.0.0.1.1.0.0.0.0"
+			),
+			reason:
+				"main's full suite at 88338e2a, seed 0x484a0ef6 case 479: a form body whose property a takes allowReserved, its value %aa, a percent triplet of no UTF-8 that allowReserved sends raw, on which the oracle's decodeURIComponent threw a URIError (test/support/form.ts percentDecode, 40092267)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 82, steered: 328 },
 	kills: [
+		{
+			file: "packages/cli-generator/test/support/form.ts",
+			original: '\tpercentDecode(Str.replaceAll("+", " ")(component))',
+			replacement: '\tdecodeURIComponent(Str.replaceAll("+", " ")(component))',
+			why: "The oracle decodes a form component by decodeURIComponent, which throws on a percent triplet of no UTF-8 that allowReserved sends raw, where a server reads U+FFFD; the kept case fails."
+		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
