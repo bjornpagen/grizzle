@@ -189,7 +189,7 @@ const labelOf = (record: Recorded): string =>
 const entryOf = (record: Recorded): ScrubEntry =>
 	record.kind === "credential"
 		? ({
-				definition: { kind: "http", scheme: "bearer" },
+				definition: { deprecated: false, env: "EXAMPLE_BEARER", kind: "http", scheme: "bearer" },
 				scheme: "bearer",
 				value: Redacted.make(record.value)
 			} satisfies Credential)

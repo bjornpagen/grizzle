@@ -2491,7 +2491,7 @@ const rootFile = (
 				value: fn(
 					"Layer.mergeAll",
 					fn("BaseUrl.layer", path("servers"), prefix),
-					fn("Auth.layer", path("security"), prefix, credentialFiles),
+					fn("Auth.layer", path("security"), credentialFiles),
 					fn("Auth.redactedNames", path("security")),
 					path("Input.stdinClaimLayer")
 				)

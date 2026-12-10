@@ -31,8 +31,7 @@ import {
 import { parameterInput, sameInput } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
-import { envName, schemeSlug } from "#runtime-src/runtime/auth.ts"
-import type { MutualTlsScheme, SecurityScheme as RuntimeScheme } from "#runtime-src/runtime/auth.ts"
+import { defaultEnvName, schemeSlug } from "#runtime-src/runtime/auth.ts"
 
 /**
  * A path parameter as a positional argument; `name` is its metavar and `input` what the operator
@@ -481,22 +480,6 @@ const parameterName = (
 	return foldKebab(renamed ?? parameter.wireName)
 }
 
-const runtimeScheme = (
-	kind: TokenSchemeKind,
-	env: string | undefined
-): Exclude<RuntimeScheme, MutualTlsScheme> => {
-	switch (kind.type) {
-		case "apiKey":
-			return { env, in: kind.in, kind: "apiKey", name: kind.name }
-		case "http":
-			return { env, kind: "http", scheme: kind.scheme }
-		case "oauth2Token":
-			return { env, kind: "oauth2" }
-		case "oidcToken":
-			return { env, kind: "openIdConnect" }
-	}
-}
-
 /**
  * The environment names of a `mutualTls` scheme's client certificate: `<PREFIX>_<SCHEME>_CERT`,
  * `_KEY` and `_CA` (design 4.4). The one derivation: the reserved names and the plan entry both
@@ -515,7 +498,7 @@ const certificateEnvNames = (
  * The credential names of a used scheme. A scheme the runtime sends as a token (`apiKey`, `http`,
  * `oauth2Token` and `oidcToken`, whose operator-supplied token is passed through; design D-SEC1)
  * gets `<scheme>-file` and `<PREFIX>_<SCHEME>` unless `security.<scheme>.env` overrides it (design
- * 6.5), through the runtime's own `schemeSlug` and `envName`. A `mutualTls` scheme gets its
+ * 6.5), through the runtime's own `schemeSlug` and `defaultEnvName`. A `mutualTls` scheme gets its
  * `certificateEnvNames` and no flag. A scheme name that folds to nothing names nothing (`Unnamed`);
  * the caller refuses that.
  */
@@ -536,11 +519,8 @@ export const credentialNames = (
 
 	return {
 		_tag: "Token",
-		env: envName(
-			envPrefix,
-			scheme.name,
-			runtimeScheme(kind, own(config.security?.credentials, scheme.name)?.env)
-		),
+		env:
+			own(config.security?.credentials, scheme.name)?.env ?? defaultEnvName(envPrefix, scheme.name),
 		flag: `${slug}-file`,
 		kind
 	}

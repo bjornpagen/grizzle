@@ -87,16 +87,46 @@ const SCHEMES: Arr.NonEmptyReadonlyArray<SchemeName> = [
 /** The emitted `api/security.ts` the cases run against. */
 const TABLE: Auth.SecurityTable = {
 	schemes: {
-		apiKey: { in: "header", kind: "apiKey", name: "X-Key" },
-		basicAuth: { kind: "http", scheme: "basic" },
-		bearerAuth: { kind: "http", scheme: "bearer" },
-		other: { env: "OTHER_TOKEN", kind: "http", scheme: "bearer" },
-		queryKey: { in: "query", kind: "apiKey", name: "api_key" },
-		sessionCookie: { in: "cookie", kind: "apiKey", name: "sid" },
-		oauthAuth: { kind: "oauth2" },
-		oidcAuth: { kind: "openIdConnect" },
-		legacyKey: { deprecated: true, in: "header", kind: "apiKey", name: "X-Legacy" },
-		oddCookie: { in: "cookie", kind: "apiKey", name: "a; admin=1" }
+		apiKey: {
+			deprecated: false,
+			env: "EXAMPLE_API_KEY",
+			in: "header",
+			kind: "apiKey",
+			name: "X-Key"
+		},
+		basicAuth: { deprecated: false, env: "EXAMPLE_BASIC_AUTH", kind: "http", scheme: "basic" },
+		bearerAuth: { deprecated: false, env: "EXAMPLE_BEARER_AUTH", kind: "http", scheme: "bearer" },
+		other: { deprecated: false, env: "OTHER_TOKEN", kind: "http", scheme: "bearer" },
+		queryKey: {
+			deprecated: false,
+			env: "EXAMPLE_QUERY_KEY",
+			in: "query",
+			kind: "apiKey",
+			name: "api_key"
+		},
+		sessionCookie: {
+			deprecated: false,
+			env: "EXAMPLE_SESSION_COOKIE",
+			in: "cookie",
+			kind: "apiKey",
+			name: "sid"
+		},
+		oauthAuth: { deprecated: false, env: "EXAMPLE_OAUTH_AUTH", kind: "oauth2" },
+		oidcAuth: { deprecated: false, env: "EXAMPLE_OIDC_AUTH", kind: "openIdConnect" },
+		legacyKey: {
+			deprecated: true,
+			env: "EXAMPLE_LEGACY_KEY",
+			in: "header",
+			kind: "apiKey",
+			name: "X-Legacy"
+		},
+		oddCookie: {
+			deprecated: false,
+			env: "EXAMPLE_ODD_COOKIE",
+			in: "cookie",
+			kind: "apiKey",
+			name: "a; admin=1"
+		}
 	}
 }
 
@@ -737,7 +767,6 @@ export const evaluated = (drawn: World) =>
 		)
 		const exit = yield* run.pipe(
 			Effect.provideService(Auth.Schemes, {
-				envPrefix: "EXAMPLE",
 				files: Arr.map(settings, ([setting]) => setting),
 				table: TABLE
 			}),
@@ -1858,7 +1887,7 @@ export const actualCalled = (drawn: Call) =>
 				envPrefix: "EXAMPLE",
 				table: acceptingFirst([API], [plainServer(API)])
 			}),
-			Effect.provideService(Auth.Schemes, { envPrefix: "EXAMPLE", files: [], table: TABLE }),
+			Effect.provideService(Auth.Schemes, { files: [], table: TABLE }),
 			Effect.provideService(
 				ConfigProvider.ConfigProvider,
 				ConfigProvider.fromEnv({

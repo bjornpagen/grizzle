@@ -437,7 +437,9 @@ type Verdict = Readonly<{
 }>
 
 const security: Auth.SecurityTable = {
-	schemes: { bearerAuth: { kind: "http", scheme: "bearer" } }
+	schemes: {
+		bearerAuth: { deprecated: false, env: "EXAMPLE_BEARER_AUTH", kind: "http", scheme: "bearer" }
+	}
 }
 
 /** The operation's meta as the generated package holds it, its own table the one the generator emitted. */

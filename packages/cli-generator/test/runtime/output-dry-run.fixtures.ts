@@ -59,8 +59,14 @@ const SCHEMES: Arr.NonEmptyReadonlyArray<Scheme> = ["bearerAuth", "apiKey"]
 
 const security: Auth.SecurityTable = {
 	schemes: {
-		apiKey: { in: "header", kind: "apiKey", name: "X-Key" },
-		bearerAuth: { kind: "http", scheme: "bearer" }
+		apiKey: {
+			deprecated: false,
+			env: "EXAMPLE_API_KEY",
+			in: "header",
+			kind: "apiKey",
+			name: "X-Key"
+		},
+		bearerAuth: { deprecated: false, env: "EXAMPLE_BEARER_AUTH", kind: "http", scheme: "bearer" }
 	}
 }
 

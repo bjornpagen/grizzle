@@ -50,7 +50,7 @@ const SECRET_FILE = "pw-ER1-SECRET"
 
 const RECORDED: ReadonlyArray<ScrubEntry> = [
 	{
-		definition: { kind: "http", scheme: "bearer" },
+		definition: { deprecated: false, env: "EXAMPLE_BEARER_AUTH", kind: "http", scheme: "bearer" },
 		scheme: "bearer",
 		value: Redacted.make(CREDENTIAL)
 	},

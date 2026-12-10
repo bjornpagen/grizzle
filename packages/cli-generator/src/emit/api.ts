@@ -55,7 +55,7 @@ import {
 	UnsupportedParameter
 } from "#emit/reasons.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
-import { oauthFlowKinds, responseKeyText, streamRoleOf } from "#model/entities.ts"
+import { responseKeyText, streamRoleOf } from "#model/entities.ts"
 import type {
 	Api,
 	EncodingRule,
@@ -2201,52 +2201,17 @@ const groupPrefix = (group: PlannedGroup, byTag: ReadonlyMap<string, PlannedGrou
 	return `${Arr.join(names, " ")} `
 }
 
-/** A scheme the document marks deprecated carries `deprecated: true`; any other prints no field. */
-const deprecation = (scheme: SecurityScheme): readonly (readonly [string, Expr])[] =>
-	scheme.deprecated ? [["deprecated", bool(true)]] : []
-
-type OAuthFlows = Extract<SecurityScheme["kind"], { readonly type: "oauth2Token" }>["flows"]
-
-type OAuthFlow = NonNullable<OAuthFlows[keyof OAuthFlows]>
-
-/** An optional help-only string field prints only when the spec gave it. */
-const present = (name: string, value: string | undefined): readonly (readonly [string, Expr])[] =>
-	value === undefined ? [] : [[name, str(value)]]
-
-const flowExpr = (flow: OAuthFlow): Expr =>
-	obj([
-		...present("authorizationUrl", flow.authorizationUrl),
-		...present("deviceAuthorizationUrl", flow.deviceAuthorizationUrl),
-		...present("refreshUrl", flow.refreshUrl),
-		[
-			"scopes",
-			arr(
-				Arr.map(flow.scopes, (scope) =>
-					obj([
-						["description", str(scope.description)],
-						["name", str(scope.name)]
-					])
-				)
-			)
-		],
-		...present("tokenUrl", flow.tokenUrl)
-	])
-
-/** An `oauth2` scheme's flows, help-only data the runtime never sends (design 9 I3). */
-const flowsExpr = (flows: OAuthFlows): Expr =>
-	obj(
-		Arr.flatMap(oauthFlowKinds, (flowKind) => {
-			const flow = flows[flowKind]
-
-			return flow === undefined ? [] : [[flowKind, flowExpr(flow)] as const]
-		})
-	)
+/** A scheme's `deprecated` member: whether the document marks it deprecated. */
+const deprecation = (scheme: SecurityScheme): readonly [string, Expr] => [
+	"deprecated",
+	bool(scheme.deprecated)
+]
 
 const runtimeScheme = (scheme: SecurityScheme, kind: TokenSchemeKind, env: string): Expr => {
 	switch (kind.type) {
 		case "apiKey":
 			return obj([
-				...deprecation(scheme),
+				deprecation(scheme),
 				["env", str(env)],
 				["in", str(kind.in)],
 				["kind", str("apiKey")],
@@ -2254,25 +2219,15 @@ const runtimeScheme = (scheme: SecurityScheme, kind: TokenSchemeKind, env: strin
 			])
 		case "http":
 			return obj([
-				...deprecation(scheme),
+				deprecation(scheme),
 				["env", str(env)],
 				["kind", str("http")],
 				["scheme", str(kind.scheme)]
 			])
 		case "oauth2Token":
-			return obj([
-				...deprecation(scheme),
-				["env", str(env)],
-				["flows", flowsExpr(kind.flows)],
-				["kind", str("oauth2")]
-			])
+			return obj([deprecation(scheme), ["env", str(env)], ["kind", str("oauth2")]])
 		case "oidcToken":
-			return obj([
-				...deprecation(scheme),
-				["env", str(env)],
-				["kind", str("openIdConnect")],
-				["openIdConnectUrl", str(kind.openIdConnectUrl)]
-			])
+			return obj([deprecation(scheme), ["env", str(env)], ["kind", str("openIdConnect")]])
 	}
 }
 
@@ -2284,7 +2239,7 @@ const certificateScheme = (scheme: SecurityScheme, names: PlannedCertificate): E
 	obj([
 		["caEnv", str(names.caEnv)],
 		["certEnv", str(names.certEnv)],
-		...deprecation(scheme),
+		deprecation(scheme),
 		["keyEnv", str(names.keyEnv)],
 		["kind", str("mutualTLS")]
 	])

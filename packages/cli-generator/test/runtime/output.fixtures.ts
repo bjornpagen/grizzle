@@ -199,7 +199,7 @@ type Scene = Readonly<{
 /** The scrub entries the scene's values are, as `send` records a bearer credential. */
 const entriesOf = (scene: Scene): ReadonlyArray<Credential> =>
 	Arr.map(scene.recorded, (recorded): Credential => ({
-		definition: { kind: "http", scheme: "bearer" },
+		definition: { deprecated: false, env: "OUTPUT_BEARER_AUTH", kind: "http", scheme: "bearer" },
 		scheme: recorded.label,
 		value: Redacted.make(recorded.value)
 	}))
@@ -682,7 +682,7 @@ const bodies: Gen<Body> = (s) => ({
 /** A recorded value no body holds, as a run that sent a credential records it: its scrub must leave the body as it is. */
 const BODY_RECORDED: ReadonlyArray<ScrubEntry> = [
 	{
-		definition: { kind: "http", scheme: "bearer" },
+		definition: { deprecated: false, env: "OUTPUT_BEARER_AUTH", kind: "http", scheme: "bearer" },
 		scheme: "bearerAuth",
 		value: Redacted.make("TOKEN-NOT-IN-ANY-BODY")
 	}
@@ -1060,7 +1060,7 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 						acceptingFirst(["https://api.example.com"], [plainServer("https://api.example.com")]),
 						PREFIX
 					),
-					Auth.layer({ schemes: {} }, PREFIX, []),
+					Auth.layer({ schemes: {} }, []),
 					ConfigProvider.layer(ConfigProvider.fromEnvRecord({})),
 					Layer.succeed(FileSystem.FileSystem, fs),
 					Layer.succeed(Path.Path, path),

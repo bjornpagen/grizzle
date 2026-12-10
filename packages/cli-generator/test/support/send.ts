@@ -191,7 +191,7 @@ export const sendIn = (world: SendWorld) =>
 			const context = yield* Layer.build(
 				Layer.mergeAll(
 					BaseUrl.layer(world.servers, PREFIX),
-					Auth.layer(world.security, PREFIX, []),
+					Auth.layer(world.security, []),
 					Auth.redactedNames(world.security),
 					ConfigProvider.layer(ConfigProvider.fromEnvRecord(world.env)),
 					Layer.succeed(FileSystem.FileSystem, fileSystem),

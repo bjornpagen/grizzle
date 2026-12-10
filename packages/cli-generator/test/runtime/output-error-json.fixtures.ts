@@ -198,7 +198,7 @@ const ranIn = (
 			const context = yield* Layer.build(
 				Layer.mergeAll(
 					BaseUrl.layer(servers, PREFIX),
-					Auth.layer({ schemes: {} }, PREFIX, []),
+					Auth.layer({ schemes: {} }, []),
 					Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
 					Input.stdinClaimLayer,
 					Layer.succeed(Transport, {

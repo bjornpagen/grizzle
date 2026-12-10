@@ -37,68 +37,43 @@ import { cookieOctets, headerValueBreaks } from "#runtime/serialize.ts"
 export type SecurityRequirement = readonly (readonly string[])[]
 
 /**
- * One OAuth flow as help-only data: its URLs when the spec gives them and its scopes by name. No
- * URL here is ever a request target (design 9 I3).
- */
-export interface OAuthFlow {
-	readonly authorizationUrl?: string
-	readonly deviceAuthorizationUrl?: string
-	readonly refreshUrl?: string
-	readonly scopes: readonly { readonly description: string; readonly name: string }[]
-	readonly tokenUrl?: string
-}
-
-/**
- * The flows of an `oauth2` scheme by flow kind, for help only.
- */
-export interface OAuthFlows {
-	readonly authorizationCode?: OAuthFlow
-	readonly clientCredentials?: OAuthFlow
-	readonly deviceAuthorization?: OAuthFlow
-	readonly implicit?: OAuthFlow
-	readonly password?: OAuthFlow
-}
-
-/**
- * A scheme the runtime sends. `env` overrides the default environment name `<PREFIX>_<SCHEME>`;
- * `deprecated` marks a 3.2 scheme the runtime names on stderr when it sends it. An `oauth2` or
- * `openIdConnect` scheme is operator-supplied token pass-through (design 6.5, D-SEC1): the token is
- * sent as `Authorization: Bearer`, and no token is acquired, no discovery is run, and no scope or
- * role is sent; their `flows` and `openIdConnectUrl` are help-only data the runtime never reads to
- * send (design 9 I3). A `mutualTLS` scheme is a client certificate (design 6.5, D-SEC3): its paths
- * are read from `Config` by the names it carries, `certEnv`, `keyEnv` and `caEnv`, which the name
- * plan derives once (design 4.4) and the runtime never folds itself; it is never a header.
+ * A scheme the runtime sends. `env` is the environment name of a token scheme's credential, which the name plan
+ * derives once (design 4.4): the author's, else `<PREFIX>_<SCHEME>` (`defaultEnvName`); `deprecated` marks a 3.2
+ * scheme the runtime names on stderr when it sends it. An `oauth2` or `openIdConnect` scheme is operator-supplied token
+ * pass-through (design 6.5, D-SEC1): the token is sent as `Authorization: Bearer`, and no token is acquired, no
+ * discovery is run, and no scope or role is sent; their flows and discovery URL are help data, which the help text
+ * states at generation and the runtime never holds (design 9 I3). A `mutualTLS` scheme is a client certificate (design
+ * 6.5, D-SEC3): its paths are read from `Config` by the names it carries, `certEnv`, `keyEnv` and `caEnv`, which the
+ * name plan derives once (design 4.4) and the runtime never folds itself; it is never a header.
  */
 export type SecurityScheme =
 	| {
-			readonly deprecated?: true
-			readonly env?: string | undefined
+			readonly deprecated: boolean
+			readonly env: string
 			readonly in: "cookie" | "header" | "query"
 			readonly kind: "apiKey"
 			readonly name: string
 	  }
 	| {
-			readonly deprecated?: true
-			readonly env?: string | undefined
+			readonly deprecated: boolean
+			readonly env: string
 			readonly kind: "http"
 			readonly scheme: "basic" | "bearer"
 	  }
 	| {
-			readonly deprecated?: true
-			readonly env?: string | undefined
-			readonly flows?: OAuthFlows
+			readonly deprecated: boolean
+			readonly env: string
 			readonly kind: "oauth2"
 	  }
 	| {
-			readonly deprecated?: true
-			readonly env?: string | undefined
+			readonly deprecated: boolean
+			readonly env: string
 			readonly kind: "openIdConnect"
-			readonly openIdConnectUrl?: string
 	  }
 	| {
 			readonly caEnv: string
 			readonly certEnv: string
-			readonly deprecated?: true
+			readonly deprecated: boolean
 			readonly keyEnv: string
 			readonly kind: "mutualTLS"
 	  }
@@ -143,13 +118,11 @@ export const fromCredentialFile = (path: string): CredentialSource => ({ _tag: "
 type FileSetting = GlobalFlag.Setting<string, CredentialSource>
 
 /**
- * The security table, the environment prefix and the credential file settings the root registered,
- * provided once by the root `services` layer.
+ * The security table and the credential file settings the root registered, provided once by the root `services` layer.
  */
 export class Schemes extends Context.Service<
 	Schemes,
 	{
-		readonly envPrefix: string
 		readonly files: readonly FileSetting[]
 		readonly table: SecurityTable
 	}
@@ -159,11 +132,8 @@ export class Schemes extends Context.Service<
  * The `Schemes` service. `files` are the very settings the root registers as global flags, so a
  * scheme's file flag and its evaluation read one service key.
  */
-export const layer = (
-	table: SecurityTable,
-	envPrefix: string,
-	files: readonly FileSetting[]
-): Layer.Layer<Schemes> => Layer.succeed(Schemes)({ envPrefix, files, table })
+export const layer = (table: SecurityTable, files: readonly FileSetting[]): Layer.Layer<Schemes> =>
+	Layer.succeed(Schemes)({ files, table })
 
 /**
  * A lower-case letter or digit before an upper-case letter: a camel-case word boundary.
@@ -199,12 +169,9 @@ export const screamingSnake = (name: string): string =>
 	Str.replaceAll("-", "_")(Str.toUpperCase(name))
 
 /**
- * The environment name of a token scheme's credential: the scheme's own `env`, else
- * `<PREFIX>_<SCHEME>`. A `mutualTLS` scheme has no single credential name: the runtime reads its
- * `certEnv`, `keyEnv` and `caEnv` instead and never calls this for one.
+ * The environment name a token scheme's credential takes where its author names none: `<PREFIX>_<SCHEME>`.
  */
-export const envName = (envPrefix: string, scheme: string, definition: SecurityScheme): string =>
-	("env" in definition ? definition.env : undefined) ??
+export const defaultEnvName = (envPrefix: string, scheme: string): string =>
 	`${envPrefix}_${screamingSnake(schemeSlug(scheme))}`
 
 /**
@@ -322,7 +289,6 @@ const certificateOf = (
 const credentialOf = (
 	scheme: string,
 	definition: SecurityScheme,
-	envPrefix: string,
 	files: readonly FileSetting[]
 ): Effect.Effect<
 	Option.Option<Credential>,
@@ -349,7 +315,7 @@ const credentialOf = (
 						),
 						Effect.map((text) => Option.some(Redacted.make(text)))
 					)
-				: yield* fromEnv(scheme, envName(envPrefix, scheme, definition))
+				: yield* fromEnv(scheme, definition.env)
 
 		return value.pipe(
 			Option.map((credential) => ({
@@ -376,7 +342,7 @@ const noticeDeprecated = (
 ): Effect.Effect<void, never, Stdio.Stdio> =>
 	Effect.gen(function* notify() {
 		for (const { definition, scheme } of credentials) {
-			if (definition.deprecated === true) {
+			if (definition.deprecated) {
 				yield* printStderr(`Notice: the security scheme ${safeName(scheme)} is deprecated`)
 			}
 		}
@@ -429,11 +395,7 @@ const claimStdin = (scheme: string): Effect.Effect<boolean, never, StdinClaim> =
 		Effect.orElseSucceed(() => false)
 	)
 
-const describeAlternative = (
-	envPrefix: string,
-	table: SecurityTable,
-	alternative: readonly string[]
-): string =>
+const describeAlternative = (table: SecurityTable, alternative: readonly string[]): string =>
 	Arr.join(
 		Arr.map(alternative, (scheme) => {
 			const definition = table.schemes[scheme]
@@ -441,7 +403,7 @@ const describeAlternative = (
 				return `${scheme} (env ${definition.certEnv} + ${definition.keyEnv})`
 			}
 
-			const env = definition === undefined ? "" : `, env ${envName(envPrefix, scheme, definition)}`
+			const env = definition === undefined ? "" : `, env ${definition.env}`
 
 			return `${scheme} (--${schemeSlug(scheme)}-file${env})`
 		}),
@@ -480,7 +442,7 @@ const promptTarget = <R>(
  * A per-evaluation credential reader: each scheme is resolved once, so stdin is claimed at most
  * once. A scheme the table does not define cannot be configured.
  */
-const resolver = (envPrefix: string, table: SecurityTable, files: readonly FileSetting[]) => {
+const resolver = (table: SecurityTable, files: readonly FileSetting[]) => {
 	const resolved = new Map<string, Option.Option<Credential>>()
 
 	return Effect.fnUntraced(function* resolveScheme(scheme: string) {
@@ -491,9 +453,7 @@ const resolver = (envPrefix: string, table: SecurityTable, files: readonly FileS
 
 		const definition = table.schemes[scheme]
 		const found =
-			definition === undefined
-				? Option.none()
-				: yield* credentialOf(scheme, definition, envPrefix, files)
+			definition === undefined ? Option.none() : yield* credentialOf(scheme, definition, files)
 		resolved.set(scheme, found)
 
 		return found
@@ -566,8 +526,8 @@ export const evaluate = (
 	Schemes | FileSystem.FileSystem | Stdio.Stdio | StdinClaim
 > =>
 	Effect.gen(function* evaluateRequirement() {
-		const { envPrefix, files, table } = yield* Schemes
-		const resolve = resolver(envPrefix, table, files)
+		const { files, table } = yield* Schemes
+		const resolve = resolver(table, files)
 
 		const chosen = yield* configuredAlternative(requirement, resolve)
 		if (Option.isSome(chosen)) {
@@ -621,9 +581,7 @@ export const evaluate = (
 		}
 
 		return yield* new CredentialMissing({
-			alternatives: Arr.map(requirement, (alternative) =>
-				describeAlternative(envPrefix, table, alternative)
-			),
+			alternatives: Arr.map(requirement, (alternative) => describeAlternative(table, alternative)),
 			operation
 		})
 	})
@@ -654,8 +612,8 @@ export const preview = (
 	requirement: SecurityRequirement
 ): Effect.Effect<Preview, UsageError, Schemes | FileSystem.FileSystem | Stdio.Stdio | StdinClaim> =>
 	Effect.gen(function* previewRequirement() {
-		const { envPrefix, files, table } = yield* Schemes
-		const configured = yield* configuredAlternative(requirement, resolver(envPrefix, table, files))
+		const { files, table } = yield* Schemes
+		const configured = yield* configuredAlternative(requirement, resolver(table, files))
 		if (Option.isSome(configured)) {
 			yield* noticeDeprecated(configured.value)
 

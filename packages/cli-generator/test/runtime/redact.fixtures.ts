@@ -201,7 +201,12 @@ const entryOf = (echo: Echo): readonly [ScrubEntry, string] => {
 		case "bearer":
 			return [
 				{
-					definition: { kind: "http", scheme: "bearer" },
+					definition: {
+						deprecated: false,
+						env: "EXAMPLE_BEARER_AUTH",
+						kind: "http",
+						scheme: "bearer"
+					},
 					scheme: "bearerAuth",
 					value
 				} satisfies Credential,
@@ -210,7 +215,12 @@ const entryOf = (echo: Echo): readonly [ScrubEntry, string] => {
 		case "basic":
 			return [
 				{
-					definition: { kind: "http", scheme: "basic" },
+					definition: {
+						deprecated: false,
+						env: "EXAMPLE_BASIC_AUTH",
+						kind: "http",
+						scheme: "basic"
+					},
 					scheme: "basicAuth",
 					value
 				} satisfies Credential,
@@ -219,7 +229,13 @@ const entryOf = (echo: Echo): readonly [ScrubEntry, string] => {
 		case "query apiKey":
 			return [
 				{
-					definition: { in: "query", kind: "apiKey", name: "api_key" },
+					definition: {
+						deprecated: false,
+						env: "EXAMPLE_API_KEY",
+						in: "query",
+						kind: "apiKey",
+						name: "api_key"
+					},
 					scheme: "apiKey",
 					value
 				} satisfies Credential,
@@ -228,7 +244,13 @@ const entryOf = (echo: Echo): readonly [ScrubEntry, string] => {
 		case "header apiKey":
 			return [
 				{
-					definition: { in: "header", kind: "apiKey", name: "X-Key" },
+					definition: {
+						deprecated: false,
+						env: "EXAMPLE_HEADER_KEY",
+						in: "header",
+						kind: "apiKey",
+						name: "X-Key"
+					},
 					scheme: "headerKey",
 					value
 				} satisfies Credential,
