@@ -54,7 +54,7 @@ export const aliasCycles = property.exhaust(chainSpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original: '[\n\t\t\tkey,\n\t\t\t{ schema, site: below(site, "properties", key) }\n\t\t]',
-			replacement: "[key]",
+			replacement: "[\n\t\t\tkey,\n\t\t\t{ schema: {}, site }\n\t\t]",
 			why: "A flattened property loses its schema and site, so a body reaching an open chain through a property plans no inner flag; the property fails (CATCH's evidence, mutant f6b2b66721)."
 		},
 		{
