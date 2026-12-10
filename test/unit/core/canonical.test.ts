@@ -177,6 +177,12 @@ export const theCanonicalTextIsRFC8785OverTheSpecifiedJSONFormWhateverTheKeyInse
 		kills: [
 			{
 				file: "packages/engine/src/core/canonical.ts",
+				original: 'this.#close(frame.value, "array")',
+				replacement: 'this.#close(frame.value, "record")',
+				why: "Census mutant b9e6483c98 (core/canonical.ts Walk #item, an array's close dropped, so the traversal never leaves its last array and every module that writes an identity at load hangs), restated as the array closed as a record: an array's text ends in `}`, which RFC 8785 never writes."
+			},
+			{
+				file: "packages/engine/src/core/canonical.ts",
 				original: "\tsortKeys(keys)\n",
 				replacement: "\tkeys.sort((a, b) => a.localeCompare(b))\n",
 				why: "a record's keys in locale order, not UTF-16 code unit order; the text property fails."

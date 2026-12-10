@@ -354,6 +354,12 @@ export const theCommittedGeneralCategoryTableIsTheRunningNodes = property.explor
 	kills: [
 		{
 			file: "packages/text/src/regex/categories.generated.ts",
+			original: ',\n\t"Cs",\n\t"Co"',
+			replacement: ',\n\t"Co",\n\t"Cs"',
+			why: "Census mutant 9ce7149535 (regex/categories.generated.ts, Cs dropped from the categories a run's letter indexes, so the last letter indexes none and every module that reads a category at load fails), restated as Cs and Co swapped: every surrogate is read as private use and every private use code point as a surrogate, and the committed runs are the generator's no longer."
+		},
+		{
+			file: "packages/text/src/regex/categories.generated.ts",
 			original: '\t"zw,',
 			replacement: '\t"zv,zw,',
 			why: "A run is stated twice; the table parts from the running Node's at its first run."
