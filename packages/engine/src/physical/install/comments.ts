@@ -63,6 +63,7 @@ const actionCreated = (table: ObjectName, a: AlterTableAction): ReadonlyArray<Cr
 		case "dropDefault":
 		case "setNotNull":
 		case "alterColumnType":
+		case "setCompression":
 		case "setExpression":
 		case "validateConstraint":
 		case "alterConstraintDeferral":

@@ -78,6 +78,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	binary,
+	builtinColumn,
 	call,
 	col,
 	core,
@@ -179,19 +180,9 @@ export const sessionsDdl = (schema: string): readonly [CreateTable, Revoke] => {
 			kind: "createTable",
 			table: name,
 			columns: [
-				{
-					name: pidColumn,
-					type: types.integer,
-					collation: "default",
-					generated: { kind: "plain" }
-				},
-				{
-					name: startedColumn,
-					type: types.bigint,
-					collation: "default",
-					generated: { kind: "plain" }
-				},
-				{ name: secretColumn, type: types.uuid, collation: "default", generated: { kind: "plain" } }
+				builtinColumn(pidColumn, types.integer),
+				builtinColumn(startedColumn, types.bigint),
+				builtinColumn(secretColumn, types.uuid)
 			],
 			primaryKey: {
 				kind: "primaryKey",

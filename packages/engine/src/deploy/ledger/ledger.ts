@@ -11,6 +11,7 @@ import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import {
 	enterParameters,
@@ -46,6 +47,7 @@ import {
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
+	Collation,
 	ColumnDef,
 	CreateDomain,
 	CreateTable,
@@ -158,48 +160,46 @@ interface KindOfColumn {
 	readonly param: (n: number) => Expr
 }
 
+/**
+ * A column of grizzle's bookkeeping tables as its CREATE TABLE makes it, written by grizzle alone and at default
+ * compression (sql/ast.ts ColumnCompression): the bookkeeping is every installation's frame, which no migration
+ * changes (deploy/diff/diff.ts refuses an installed ledger object that moved, a new installation), and each value it
+ * holds is a short name, a count or a 32-byte digest, which no row of it moves out of line or compresses.
+ */
+const bookkeepingColumn = (
+	name: string,
+	type: TypeRef,
+	collation: Collation | "default"
+): ColumnDef => ({
+	name,
+	type,
+	collation,
+	compression: "default",
+	generated: { kind: "plain" }
+})
+
 /** Each column kind (ColumnKind): what its CREATE TABLE, its reads and its writes make it, the one record of them. */
 const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
 	text: {
-		column: (_, name) => ({
-			name,
-			type: types.text,
-			collation: cUtf8Collation,
-			generated: { kind: "plain" }
-		}),
+		column: (_, name) => bookkeepingColumn(name, types.text, cUtf8Collation),
 		read: (value) => value,
 		fromText: (text) => text,
 		param: (n) => param(n, types.text)
 	},
 	name: {
-		column: (schema, name) => ({
-			name,
-			type: fileNameType(schema),
-			collation: "default",
-			generated: { kind: "plain" }
-		}),
+		column: (schema, name) => bookkeepingColumn(name, fileNameType(schema), "default"),
 		read: (value) => value,
 		fromText: (text) => text,
 		param: (n) => param(n, types.text)
 	},
 	integer: {
-		column: (_, name) => ({
-			name,
-			type: types.integer,
-			collation: "default",
-			generated: { kind: "plain" }
-		}),
+		column: (_, name) => bookkeepingColumn(name, types.integer, "default"),
 		read: (value) => cast(value, types.text),
 		fromText: (text) => cast(text, types.integer),
 		param: (n) => param(n, types.integer)
 	},
 	digest: {
-		column: (schema, name) => ({
-			name,
-			type: digestType(schema),
-			collation: "default",
-			generated: { kind: "plain" }
-		}),
+		column: (schema, name) => bookkeepingColumn(name, digestType(schema), "default"),
 		read: hexOfDigest,
 		fromText: digestOfHex,
 		param: digestParam
@@ -511,12 +511,8 @@ export const proofsIdent = (schema: string): string => objectIdent("table", proo
 
 /** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it, of the
  * type the head's every reader reads it by (physical/ddl/ledger.ts ledgerHeadType). */
-const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef => ({
-	name: c,
-	type: ledgerHeadType(schema, c).own,
-	collation: "default",
-	generated: { kind: "plain" }
-})
+const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef =>
+	bookkeepingColumn(c, ledgerHeadType(schema, c).own, "default")
 
 /**
  * The ledger's head `<schema>.<ledger head>` (identity.ledgerHead), beside the ledger: the derived fact the snapshot

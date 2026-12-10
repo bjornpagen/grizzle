@@ -26,7 +26,6 @@ import type {
 } from "#compiler/runtime/lower/tree.ts"
 import type {
 	ArrayCheck,
-	ColumnDef,
 	ColumnDefinition,
 	Cte,
 	EmittedSql,
@@ -67,7 +66,7 @@ export type DeltaRelation =
 			readonly kind: "carrier"
 			readonly carrier: CarrierName
 			/** The carrier's columns, each typed as it travels (sql/carriers.ts carrierReading). */
-			readonly table: ReadonlyArray<ColumnDef>
+			readonly table: ReadonlyArray<ColumnDefinition>
 			readonly columns: ReadonlyArray<DeltaColumn>
 	  }
 	| {

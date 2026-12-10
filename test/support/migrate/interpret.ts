@@ -31,7 +31,14 @@ import {
 	type WithClause
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
-import { and, domainPredicate, namedType, nestedConjuncts, types } from "#compiler/sql/build.ts"
+import {
+	and,
+	builtinColumn,
+	domainPredicate,
+	namedType,
+	nestedConjuncts,
+	types
+} from "#compiler/sql/build.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import {
 	identityHooks,
@@ -3323,6 +3330,11 @@ class Model {
 					this.#table(s.table)
 					this.#dropConstraint(s.table.name, a.name, `dropping the constraint ${a.name}`)
 					break
+				case "setCompression": {
+					const t = this.#table(s.table)
+					this.#columnAt(t, s.table, a.column, "compressed")
+					break
+				}
 				case "enableRowSecurity":
 				case "disableRowSecurity":
 				case "replicaIdentity":
@@ -3716,17 +3728,7 @@ class Model {
 				if (this.#ours(s.table)) {
 					this.#claimRelation(s.table.name, `the table ${printObjectName(s.table)}`)
 					this.#tables.set(s.table.name, {
-						columns: [
-							columnOf(
-								{
-									name: "secret",
-									type: types.bytea,
-									collation: "default",
-									generated: { kind: "plain" }
-								},
-								this.#schema
-							)
-						],
+						columns: [columnOf(builtinColumn("secret", types.bytea), this.#schema)],
 						rows: []
 					})
 				}

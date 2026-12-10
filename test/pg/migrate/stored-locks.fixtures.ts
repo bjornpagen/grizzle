@@ -147,6 +147,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 						name: "c",
 						type: namedType(installedTypes(schema), "d", []),
 						collation: "default",
+						compression: "default",
 						generated: { kind: "plain" }
 					}
 				],
@@ -209,6 +210,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 						name: "c",
 						type: namedType(installedTypes(schema), "e", []),
 						collation: "default",
+						compression: "default",
 						generated: { kind: "plain" }
 					}
 				],
@@ -239,7 +241,13 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 				kind: "createTable",
 				table: n.written,
 				columns: [
-					{ name: "c", type: types.integer, collation: "default", generated: { kind: "plain" } }
+					{
+						name: "c",
+						type: types.integer,
+						collation: "default",
+						compression: "default",
+						generated: { kind: "plain" }
+					}
 				],
 				primaryKey: {
 					kind: "primaryKey",

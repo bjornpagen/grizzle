@@ -356,6 +356,7 @@ export const alterationPass = (a: AlterTableAction): AlterTablePass => {
 		case "disableRowSecurity":
 		case "replicaIdentity":
 		case "storage":
+		case "setCompression":
 			return "misc"
 	}
 }

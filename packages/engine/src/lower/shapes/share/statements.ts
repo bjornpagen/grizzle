@@ -54,7 +54,7 @@ import {
 	whole as wholeKeys
 } from "#compiler/lower/shapes/share/keys.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
-import type { ColumnDef, Cte, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
+import type { ColumnDefinition, Cte, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import { col, type DefinedCte, keyedSet, select, target } from "#compiler/sql/build.ts"
 import { carrierReading } from "#compiler/sql/carriers.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
@@ -877,7 +877,7 @@ type SharedSource =
 			readonly kind: "carrier"
 			readonly carrier: CarrierName
 			/** Its columns, each typed as it travels (sql/carriers.ts carrierReading). */
-			readonly table: ReadonlyArray<ColumnDef>
+			readonly table: ReadonlyArray<ColumnDefinition>
 			readonly columns: ReadonlyArray<string>
 	  }
 	| { readonly kind: "enclosing"; readonly name: string; readonly columns: ReadonlyArray<string> }

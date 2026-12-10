@@ -41,6 +41,7 @@ import {
 	clauseFree,
 	type ClockInstant,
 	closedSearchPath,
+	type ColumnCompression,
 	type ColumnDef,
 	type ColumnDefinition,
 	type CommentTarget,
@@ -2204,8 +2205,19 @@ const definitionText = (column: ColumnDefinition): string =>
 		...(column.collation === "default" ? [] : [`COLLATE ${printObjectName(column.collation)}`])
 	].join(" ")
 
+/** A column's COMPRESSION clause (ColumnCompression), which PostgreSQL reads after its type and before its COLLATE and
+ * generation (gram.y columnDef): lz4's, and none for default. */
+const compressionClause: { readonly [C in ColumnCompression]: ReadonlyArray<string> } = {
+	lz4: ["COMPRESSION lz4"],
+	default: []
+}
+
 const columnHead = (column: ColumnDef): string => {
-	const parts = [quoteIdent(column.name), printType(column.type)]
+	const parts = [
+		quoteIdent(column.name),
+		printType(column.type),
+		...compressionClause[column.compression]
+	]
 	if (column.collation !== "default") {
 		parts.push(`COLLATE ${printObjectName(column.collation)}`)
 	}
@@ -2288,6 +2300,15 @@ const printConstraint = (constraint: TableConstraint): string => {
 	}
 }
 
+/** The SET COMPRESSION subcommand that states a column's compression (ColumnCompression): lz4's, and none for default,
+ * which a retyped column takes from PostgreSQL. */
+const compressionSet: {
+	readonly [C in ColumnCompression]: (column: string) => ReadonlyArray<string>
+} = {
+	lz4: (column) => [`ALTER COLUMN ${quoteIdent(column)} SET COMPRESSION lz4`],
+	default: () => []
+}
+
 const printAlterTableAction = (action: AlterTableAction): string => {
 	switch (action.kind) {
 		case "addColumn":
@@ -2305,7 +2326,12 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 		case "dropDefault":
 			return `ALTER COLUMN ${quoteIdent(action.column)} DROP DEFAULT`
 		case "alterColumnType":
-			return `ALTER COLUMN ${quoteIdent(action.column)} TYPE ${printType(action.type)}${action.collation === "default" ? "" : ` COLLATE ${printObjectName(action.collation)}`} USING ${printUsing(action.using)}`
+			return [
+				`ALTER COLUMN ${quoteIdent(action.column)} TYPE ${printType(action.type)}${action.collation === "default" ? "" : ` COLLATE ${printObjectName(action.collation)}`} USING ${printUsing(action.using)}`,
+				...compressionSet[action.compression](action.column)
+			].join(", ")
+		case "setCompression":
+			return compressionSet.lz4(action.column).join(", ")
 		case "addConstraint":
 			return `ADD ${printConstraint(action.constraint)}${action.notValid ? " NOT VALID" : ""}`
 		case "addConstraintUsingIndex":

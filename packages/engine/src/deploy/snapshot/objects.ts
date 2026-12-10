@@ -18,6 +18,7 @@ import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	type ColumnDef,
+	compressionAlone,
 	type CreateDomain,
 	type CreateConstraintTrigger,
 	type CreateTransitionTrigger,
@@ -380,7 +381,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 					: malformed("a CREATE DOMAIN with at most one constraint")
 		}
 		case "storedTable": {
-			const [, keyed, ...revokes] = o.ddl
+			const [, keyed, ...revokes] = o.ddl.filter((st) => !compressionAlone(st))
 			const [action, ...more] = keyed?.kind === "alterTable" ? keyed.actions : []
 			return s?.kind === "createStoredTable" &&
 				action?.kind === "addConstraint" &&
@@ -389,7 +390,7 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				revokes.every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s, primaryKey: action.constraint }
 				: malformed(
-						"a stored table's CREATE TABLE AS, its primary key's ALTER TABLE ... ADD CONSTRAINT and its other columns' SET NOT NULL, then its revokes"
+						"a stored table's CREATE TABLE AS, its compression, its primary key's ALTER TABLE ... ADD CONSTRAINT and its other columns' SET NOT NULL, then its revokes"
 					)
 		}
 		case "index":
@@ -476,9 +477,10 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("exactly one ALTER TABLE ... SET (<storage parameters>)")
 		}
 		case "secret":
-			return s?.kind === "createSecret" && o.ddl.slice(1).every((r) => r.kind === "revoke")
+			return s?.kind === "createSecret" &&
+				o.ddl.slice(1).every((r) => r.kind === "revoke" || compressionAlone(r))
 				? { kind: o.kind, object: o, create: s }
-				: malformed("a secret's CREATE TABLE ... AS, then its revokes")
+				: malformed("a secret's CREATE TABLE ... AS, then its compression and its revokes")
 		case "publication":
 			return o.ddl.length === 1 && s?.kind === "createPublication"
 				? { kind: o.kind, object: o, create: s }

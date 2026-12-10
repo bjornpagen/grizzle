@@ -55,6 +55,7 @@ const alteredIn = (
 		case "enableRowSecurity":
 		case "storage":
 		case "replicaIdentity":
+		case "setCompression":
 		case "setExpression":
 		case "setNotNull":
 		case "validateConstraint":

@@ -64,6 +64,7 @@ const textColumn = (name: string): ColumnDef => ({
 	name,
 	type: types.text,
 	collation: cUtf8Collation,
+	compression: "default",
 	generated: { kind: "plain" }
 })
 
@@ -119,6 +120,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 							name: "g",
 							type: types.boolean,
 							collation: "default",
+							compression: "default",
 							generated: { kind: "stored", expr: apart(tableCol("c")) }
 						}
 					]
@@ -214,6 +216,7 @@ const defaultedColumn: ColumnDef = {
 	name: "d",
 	type: types.boolean,
 	collation: "default",
+	compression: "default",
 	generated: { kind: "plain" }
 }
 

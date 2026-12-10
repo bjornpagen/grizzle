@@ -2,6 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { dependencyOrder } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -161,8 +162,11 @@ import { rostersOf, type SealedUnit } from "#compiler/schema/own.ts"
 import {
 	addedColumn,
 	type AlterRole,
+	type AlterTable,
 	type AlterTableAction,
+	type ColumnCompression,
 	type ColumnDef,
+	compressionAlone,
 	constraintValidation,
 	type CreateDomain,
 	type CreateIndex,
@@ -173,6 +177,7 @@ import {
 	type ForeignKey,
 	type FunctionName,
 	type Grant,
+	heldDefinition,
 	type GrantColumns,
 	type Grantee,
 	type GrantRole,
@@ -302,7 +307,7 @@ type ColumnFate =
 /**
  * Whether Structure's alteration of its table re-expresses a column of `fate` in place, by SET EXPRESSION (ColumnFate
  * `reexpressed`): a field re-expressed (FieldChange reexpressed) or a law column whose STORED generation alone changes
- * (reexpressedLawColumn) that no replacement takes. PostgreSQL computes it again on every row in that statement and
+ * (lawColumnInPlace) that no replacement takes. PostgreSQL computes it again on every row in that statement and
  * rebuilds every constraint and index over it there, checking each CHECK, key and foreign key over the rows as the
  * statement leaves them, before the backfill draws the columns it revalues (Differ.takenByReplacement).
  */
@@ -1453,9 +1458,8 @@ class Differ {
 						? "dropped"
 						: sameRecord(p, now)
 							? "kept"
-							: target?.kind === "lawColumn" &&
-								  reexpressedLawColumn(p, target.definition) !== undefined
-								? "reexpressed"
+							: target?.kind === "lawColumn"
+								? inPlaceChange(lawColumnInPlace(p, now, target.definition))
 								: "redefined"
 				const fate: ColumnFate =
 					change === "kept" || change === "reexpressed"
@@ -1683,6 +1687,7 @@ class Differ {
 					name: field.aside,
 					type: field.column.type,
 					collation: field.column.collation,
+					compression: field.column.compression,
 					generated: { kind: "plain" }
 				}
 			}
@@ -2438,7 +2443,10 @@ class Differ {
 				if (before === "anew") {
 					this.tablesCreated.set(nameKey(v.create.table), "structure.heads")
 					this.sql("structure.heads", [...o.ddl, ...this.headFillOf(v.create.table)])
-				} else if (!sameRecord(before, o) || this.headJoined(before, o, v.create.table)) {
+				} else if (
+					this.moved(before, o, "structure.heads") ||
+					this.headJoined(before, o, v.create.table)
+				) {
 					this.tablesCreated.set(nameKey(v.create.table), "structure.heads")
 					this.head(before, v.create.table, o.ddl)
 				}
@@ -2449,7 +2457,7 @@ class Differ {
 			case "sessions":
 				if (before === "anew") {
 					this.sql("structure", o.ddl)
-				} else if (!sameRecord(before, o)) {
+				} else if (this.moved(before, o, "structure")) {
 					this.sql("structure", [
 						{ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false },
 						...o.ddl
@@ -2457,12 +2465,11 @@ class Differ {
 				}
 				return
 			case "founding":
-				if (before === "anew" || !sameRecord(before, o)) {
-					this.tablesCreated.set(nameKey(v.create.table), "structure.foundings")
-				}
 				if (before === "anew") {
+					this.tablesCreated.set(nameKey(v.create.table), "structure.foundings")
 					this.sql("structure.foundings", [...o.ddl, ...this.foundingFillOf(v.create.table)])
-				} else if (!sameRecord(before, o)) {
+				} else if (this.moved(before, o, "structure.foundings")) {
+					this.tablesCreated.set(nameKey(v.create.table), "structure.foundings")
 					this.sql("structure.foundings", [
 						{ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false },
 						...o.ddl,
@@ -2471,12 +2478,11 @@ class Differ {
 				}
 				return
 			case "judgeMarker":
-				if (before === "anew" || !sameRecord(before, o)) {
-					this.tablesCreated.set(nameKey(v.create.table), "validate")
-				}
 				if (before === "anew") {
+					this.tablesCreated.set(nameKey(v.create.table), "validate")
 					this.sql("validate", o.ddl)
-				} else if (!sameRecord(before, o)) {
+				} else if (this.moved(before, o, "validate")) {
+					this.tablesCreated.set(nameKey(v.create.table), "validate")
 					this.sql("validate", [
 						{ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false },
 						...o.ddl
@@ -2579,6 +2585,8 @@ class Differ {
 			case "secret":
 				if (before === "anew") {
 					this.sql("structure", o.ddl)
+				} else {
+					this.compressed(before, o, "structure")
 				}
 				return
 			case "replicaIdentity":
@@ -2689,6 +2697,24 @@ class Differ {
 	 * row the migration leaves stored, as a new head's do; each stamp function it dropped is created again by its own
 	 * object's visit after it (headStamp), its grants with it.
 	 */
+	/** Whether the record of an object that makes and fills its own table moved from `before` to `o` past its columns'
+	 * compression: where that alone moved (compressionMoves), its SET COMPRESSIONs are drafted in `slot` and the object
+	 * reads as kept. */
+	moved(before: RecordedObject, o: ManifestObject, slot: Slot): boolean {
+		return !sameRecord(before, o) && !this.compressed(before, o, slot)
+	}
+
+	/** Whether an object's record moved from `before` to `o` in its columns' compression alone (compressionMoves): its
+	 * SET COMPRESSIONs drafted in `slot` where it did. */
+	compressed(before: RecordedObject, o: ManifestObject, slot: Slot): boolean {
+		const moves = compressionMoves(before, o)
+		if (moves === undefined) {
+			return false
+		}
+		this.sql(slot, moves)
+		return true
+	}
+
 	head(before: RecordedObject, table: ObjectName, ddl: ManifestObject["ddl"]): void {
 		const previous = installed(before)
 		if (previous.kind !== "head") {
@@ -3140,12 +3166,20 @@ class Differ {
 
 	/** What a field both tables hold drafts for its change from `b` to `c` (fieldChangesOf): a rewritten field dropped before
 	 * anything is converted, in structure.drop, since PostgreSQL refuses to convert a column a generated column reads,
-	 * and added again once the conversions ran (rewriteField); a kept one, nothing, nor a redrawn one, whose values the
-	 * backfill draws again in place (backfill); otherwise its steps in place (changeInPlace). */
+	 * and added again once the conversions ran (rewriteField); a converted one, its steps in place (changeInPlace), its
+	 * conversion stating its compression (sql/ast.ts AlterTableAction alterColumnType); every other its compression
+	 * stated where it moved (compressionStated), then a kept one nothing more, nor a redrawn one, whose values the
+	 * backfill draws again in place (backfill), and a re-expressed one its steps in place. */
 	changeField(t: ObjectName, b: ColumnDef, c: ColumnDef, change: FieldChange): void {
 		if (change.kind === "rewritten") {
 			this.rewriteField(t, c)
 			return
+		}
+		if (change.kind !== "converted") {
+			const stated = compressionStated(b, c)
+			if (isNonEmpty(stated)) {
+				this.alter("structure", t, stated)
+			}
 		}
 		if (change.kind === "kept" || change.kind === "redrawn") {
 			return
@@ -3655,6 +3689,7 @@ class Differ {
 				column: column.name,
 				type: column.type,
 				collation: column.collation,
+				compression: column.compression,
 				using: { kind: "expr", expr: cast(tableCol(column.name), types.bit(grown)) }
 			}
 		}
@@ -3673,12 +3708,13 @@ class Differ {
 			column: column.name,
 			type: column.type,
 			collation: column.collation,
+			compression: column.compression,
 			using: { kind: "expr", expr: cast(tableCol(column.name), column.type) }
 		}
 	}
 
 	/** A column a law adds: added with its table's other objects, kept while its definition is the previous one's,
-	 * re-expressed in place where its STORED generation alone changes (reexpressedLawColumn), in its table's one ALTER
+	 * re-expressed or its compression stated in place where nothing else of it changes (lawColumnInPlace), in its table's one ALTER
 	 * TABLE of Structure, and dropped and added again when anything else of it changes. */
 	lawColumn(v: Installed & { readonly kind: "lawColumn" }, before: Prior): void {
 		const { object: o, table: t, column } = v
@@ -3686,9 +3722,9 @@ class Differ {
 			if (sameRecord(before, o)) {
 				return
 			}
-			const generation = reexpressedLawColumn(before, v.definition)
-			if (generation !== undefined) {
-				this.alter("structure", t, [{ kind: "setExpression", column, generation }])
+			const inPlace = lawColumnInPlace(before, o, v.definition)
+			if (inPlace !== undefined) {
+				this.alter("structure", t, inPlace)
 				return
 			}
 			this.sql("structure", [alterationStatement(t, [{ kind: "dropColumn", column }])])
@@ -4035,6 +4071,7 @@ class Differ {
 	 * storedOrder), so the migration that creates a view leaves it its definition's rows. */
 	view(v: Installed & { readonly kind: "storedTable" }, before: Prior): void {
 		if (before !== "anew") {
+			this.compressed(before, v.object, "structure.views")
 			return
 		}
 		this.tablesCreated.set(nameKey(v.create.name), "structure.views")
@@ -4846,34 +4883,216 @@ type FieldChange =
 	| { readonly kind: "rewritten" }
 
 /**
- * The STORED generation a law column takes in place of its previous one, where the two differ in it alone: the same
- * column of the same type and collation, both STORED, one expression for another of the same meaning (its canonical
- * text moved, so PostgreSQL's operand order did), or a generated field it reads re-expressed. SET EXPRESSION rewrites
- * its table once with every other column the table's one ALTER TABLE re-expresses, and rebuilds the indexes and
- * constraints over it in that statement (PostgreSQL's tablecmds.c, AT_SetExpression), checking each constraint over the
- * rows as it leaves them, where a drop and an addition would drop and build again everything over it: what the
- * re-expression could break is taken before it (Differ.takenByReplacement). None for any other change.
+ * The subcommands that take a kept column's compression from `was` to `now` (sql/ast.ts ColumnCompression): none where
+ * it holds, SET COMPRESSION lz4 where a column of a compressible type holds default, as every column an installation
+ * recorded before grizzle stated compression does (core/crossing.ts compressionsStated). A column of one type takes one
+ * compression (ir/physical.ts scalarCompression), so a kept column stated lz4 is never default after.
  */
-const reexpressedLawColumn = (
+const compressionSteps: {
+	readonly [W in ColumnCompression]: {
+		readonly [N in ColumnCompression]: (column: string) => ReadonlyArray<AlterTableAction>
+	}
+} = {
+	default: { default: () => [], lz4: (column) => [{ kind: "setCompression", column }] },
+	lz4: {
+		lz4: () => [],
+		default: (column) =>
+			defect(`kept column ${column} of one type holds lz4 before and default after`)
+	}
+}
+
+/** The subcommands a kept column of a table takes in place for its compression (compressionSteps). */
+const compressionStated = (was: ColumnDef, now: ColumnDef): ReadonlyArray<AlterTableAction> =>
+	compressionSteps[was.compression][now.compression](now.name)
+
+/** A column's place: its table's name key and its own name. */
+const columnPlace = (table: ObjectName, column: string): string => `${nameKey(table)}.${column}`
+
+/** Each column a statement creates, by its table and its definition: a CREATE TABLE's, an ALTER TABLE's added one. */
+const columnsCreated = (
+	s: RecordedStatement | ManifestObject["ddl"][number]
+): ReadonlyArray<{ readonly table: ObjectName; readonly column: ColumnDef }> => {
+	if (s.kind === "createTable") {
+		return s.columns.map((column) => ({ table: s.table, column }))
+	}
+	return s.kind === "alterTable"
+		? s.actions.flatMap((a) => {
+				const column = addedColumn(a)
+				return column === undefined ? [] : [{ table: s.table, column }]
+			})
+		: []
+}
+
+/** A recorded statement whose created columns take the compression `target` states at their place, every other column
+ * and statement as recorded: a CREATE TABLE's and an ALTER TABLE ... ADD COLUMN's, the one addition a record holds
+ * (sql/ast.ts ManifestAlterTableAction). */
+const compressionRestated = (
+	s: RecordedStatement,
+	target: ReadonlyMap<string, ColumnCompression>
+): RecordedStatement => {
+	const restate = (table: ObjectName, c: ColumnDef): ColumnDef => ({
+		...c,
+		compression: target.get(columnPlace(table, c.name)) ?? c.compression
+	})
+	if (s.kind === "createTable") {
+		return { ...s, columns: mapNonEmpty(s.columns, (c) => restate(s.table, c)) }
+	}
+	return s.kind === "alterTable"
+		? {
+				...s,
+				actions: mapNonEmpty(s.actions, (a) =>
+					a.kind === "addColumn" ? { ...a, column: restate(s.table, a.column) } : a
+				)
+			}
+		: s
+}
+
+/** A column's compression as an object's statements state it, with its table and its name. */
+interface StatedCompression {
+	readonly table: ObjectName
+	readonly column: string
+	readonly compression: ColumnCompression
+}
+
+/** Each column's compression as an object's statements state it, by its place (columnPlace): a created column's own
+ * (columnsCreated), and lz4 where a SET COMPRESSION states it. */
+const statedCompressions = (
+	ddl: ReadonlyArray<RecordedStatement | ManifestObject["ddl"][number]>
+): ReadonlyMap<string, StatedCompression> => {
+	const out = new Map<string, StatedCompression>()
+	for (const s of ddl) {
+		for (const { table, column } of columnsCreated(s)) {
+			out.set(columnPlace(table, column.name), {
+				table,
+				column: column.name,
+				compression: column.compression
+			})
+		}
+		if (s.kind === "alterTable") {
+			for (const a of s.actions) {
+				if (a.kind === "setCompression") {
+					out.set(columnPlace(s.table, a.column), {
+						table: s.table,
+						column: a.column,
+						compression: "lz4"
+					})
+				}
+			}
+		}
+	}
+	return out
+}
+
+/**
+ * The ALTER TABLEs that take an object's tables from its record `before` to `now` where their columns' compression alone
+ * moved (compressionSteps), its record otherwise the same once its statements of compression alone are set aside
+ * (compressionAlone): none where anything else of it moved, which the object's own change drafts. A column `before`
+ * states no compression of, a table its statement creates with no column's (CREATE TABLE ... AS),
+ * held default. A table an object makes and fills itself (a head's, a founding's, the sessions', a stored derived
+ * relation's, the judge's) is so kept, its rows where they are, as a table's own columns are (Differ.changeField).
+ */
+const compressionMoves = (
 	before: RecordedObject,
-	now: ColumnDef
-): StoredGeneration | undefined => {
+	now: ManifestObject
+): NonEmptyReadonlyArray<AlterTable> | undefined => {
+	const target = statedCompressions(now.ddl)
+	const stated = new Map([...target].map(([place, t]) => [place, t.compression] as const))
+	if (
+		!sameRecord(
+			{
+				ddl: before.ddl
+					.filter((s) => !compressionAlone(s))
+					.map((s) => compressionRestated(s, stated))
+			},
+			{ ...now, ddl: now.ddl.filter((s) => !compressionAlone(s)) }
+		)
+	) {
+		return undefined
+	}
+	const held = statedCompressions(before.ddl)
+	const steps = new Map<
+		string,
+		{ readonly table: ObjectName; readonly actions: Array<AlterTableAction> }
+	>()
+	for (const [place, t] of target) {
+		const was = held.get(place)?.compression ?? "default"
+		const { actions } = steps.getOrInsertComputed(nameKey(t.table), () => ({
+			table: t.table,
+			actions: []
+		}))
+		for (const action of compressionSteps[was][t.compression](t.column)) {
+			actions.push(action)
+		}
+	}
+	const statements = [...steps.values()].flatMap(({ table, actions }) =>
+		isNonEmpty(actions) ? [alterationStatement(table, actions)] : []
+	)
+	return isNonEmpty(statements) ? statements : undefined
+}
+
+/** A column's definition but its generation and its compression (heldDefinition): what a law column taken in place
+ * keeps. */
+const keptDefinition = (c: ColumnDef): ColumnDef => ({
+	...heldDefinition(c),
+	generated: { kind: "plain" }
+})
+
+/**
+ * The subcommands that take a law column, recorded as `before`, to the target's object `now` of definition `definition`
+ * in place: its compression alone stated where nothing else of its record moved (compressionMoves), which rewrites no
+ * row and keeps everything built over it; else, where the two are the same column of the same type and collation
+ * (keptDefinition), its STORED generation replaced by the target's where both are STORED alike, one expression for
+ * another of the same meaning (its canonical text moved, so PostgreSQL's operand order did), or a generated field it
+ * reads re-expressed, and its compression stated (compressionStated). SET EXPRESSION rewrites its table once with every
+ * other column the table's one ALTER TABLE re-expresses, and rebuilds the indexes and constraints over it in that
+ * statement (PostgreSQL's tablecmds.c, AT_SetExpression), checking each constraint over the rows as it leaves them,
+ * where a drop and an addition would drop and build again everything over it: what the re-expression could break is
+ * taken before it (Differ.takenByReplacement). None for any other change.
+ */
+const lawColumnInPlace = (
+	before: RecordedObject,
+	now: ManifestObject,
+	definition: ColumnDef
+): NonEmptyReadonlyArray<AlterTableAction> | undefined => {
+	const alone = compressionMoves(before, now)
+	if (alone !== undefined) {
+		return flatMapNonEmpty(alone, (statement) => statement.actions)
+	}
 	const was = installed(before)
-	if (was.kind !== "lawColumn") {
+	if (
+		was.kind !== "lawColumn" ||
+		!canonicalEquals(keptDefinition(was.definition), keptDefinition(definition))
+	) {
 		return undefined
 	}
 	const old = was.definition.generated
-	const next = now.generated
-	return (old.kind === "stored" || old.kind === "partial") &&
+	const next = definition.generated
+	const generation: ReadonlyArray<AlterTableAction> | undefined =
+		(old.kind === "stored" || old.kind === "partial") &&
 		(next.kind === "stored" || next.kind === "partial") &&
-		old.kind === next.kind &&
-		canonicalEquals(
-			{ ...was.definition, generated: { kind: "plain" } },
-			{ ...now, generated: { kind: "plain" } }
-		)
-		? next
-		: undefined
+		old.kind === next.kind
+			? [{ kind: "setExpression", column: definition.name, generation: next }]
+			: canonicalEquals(old, next)
+				? []
+				: undefined
+	if (generation === undefined) {
+		return undefined
+	}
+	const steps = [...generation, ...compressionStated(was.definition, definition)]
+	return isNonEmpty(steps) ? steps : undefined
 }
+
+/** A law column's change by what takes it in place (lawColumnInPlace): re-expressed where a SET EXPRESSION computes it
+ * again on every row, kept where its compression alone is stated, which rewrites no row and keeps everything built over
+ * it, and redefined where nothing takes it in place. */
+const inPlaceChange = (
+	steps: NonEmptyReadonlyArray<AlterTableAction> | undefined
+): "kept" | "reexpressed" | "redefined" =>
+	steps === undefined
+		? "redefined"
+		: steps.some((a) => a.kind === "setExpression")
+			? "reexpressed"
+			: "kept"
 
 /** A generated field's generation expression: its column's stored generation, none for a field its caller writes. */
 const generationOf = (c: ColumnDef): Expr | undefined =>

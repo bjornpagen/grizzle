@@ -1929,8 +1929,81 @@ export interface ColumnDef {
 	readonly type: TypeRef
 	/** Stated when the type is builtin text or text[]. */
 	readonly collation: Collation | "default"
+	readonly compression: ColumnCompression
 	readonly generated: ColumnGeneration
 }
+
+/**
+ * How PostgreSQL compresses a column's values when it moves them out of line or compresses them in place
+ * (pg_attribute.attcompression, toast_internals.c toast_compress_datum): `lz4`, which grizzle states on every column of
+ * a type PostgreSQL may compress, its typstorage main or extended (typeCompression, ir/physical.ts scalarCompression),
+ * so the installed schema decides it and no server's default_toast_compression does; or `default`, attcompression
+ * '\0', which compresses each value under the writing session's default_toast_compression: every column of a type
+ * PostgreSQL never compresses (typstorage plain, or external, as pgvector's vector), on which it refuses a COMPRESSION
+ * clause (tablecmds.c GetAttributeCompression, 0A000), and every column an installation recorded before grizzle stated
+ * compression (core/crossing.ts compressionsStated), which its next migration sets (AlterTableAction setCompression).
+ */
+export type ColumnCompression = "lz4" | "default"
+
+/** How PostgreSQL stores a value of each builtin type (pg_type.typstorage): `plain`, a type of one width, never out of
+ * line nor compressed; `main` (numeric, inet, cidr) or `extended`, a varlena it may compress. An array of any type is
+ * extended. */
+const builtinStorage: { readonly [T in BuiltinTypeName]: "plain" | "main" | "extended" } = {
+	smallint: "plain",
+	integer: "plain",
+	bigint: "plain",
+	numeric: "main",
+	real: "plain",
+	"double precision": "plain",
+	boolean: "plain",
+	text: "extended",
+	uuid: "plain",
+	date: "plain",
+	inet: "main",
+	cidr: "main",
+	bytea: "extended",
+	jsonb: "extended",
+	money: "plain",
+	int4range: "extended",
+	int8range: "extended",
+	daterange: "extended",
+	int4multirange: "extended",
+	int8multirange: "extended",
+	datemultirange: "extended",
+	record: "extended",
+	"bit varying": "extended",
+	name: "plain",
+	tsvector: "extended",
+	regconfig: "plain",
+	char: "plain",
+	interval: "plain",
+	pg_dependencies: "extended",
+	xid8: "plain",
+	tid: "plain"
+}
+
+/** Whether a statement is an ALTER TABLE, of any subcommands. */
+const isAlterTable = (s: { readonly kind: string }): s is AlterTable => s.kind === "alterTable"
+
+/** Whether a statement is an ALTER TABLE of SET COMPRESSIONs alone: a table's compression stated after the statement
+ * that creates it (sql/build.ts compressionsStated), where that statement declares no column's (CREATE TABLE ... AS), which every reader of an object's shape sets aside. */
+export const compressionAlone = (s: { readonly kind: string }): boolean =>
+	isAlterTable(s) && s.actions.every((a) => a.kind === "setCompression")
+
+/** A column's definition as the column it is, its compression aside (default): a migration states a kept column's
+ * compression in place (AlterTableAction setCompression), so two definitions apart in it alone are one column. */
+export const heldDefinition = (c: ColumnDef): ColumnDef => ({ ...c, compression: "default" })
+
+/** A pg_catalog type named by a builtin name (BuiltinTypeName), numeric(p, s) among them: every builtin type but bit(n). */
+export type BuiltinTypeRef = Extract<
+	TypeRef,
+	{ readonly kind: "builtin"; readonly name: BuiltinTypeName }
+>
+
+/** The compression a column of a builtin type takes (ColumnCompression): lz4 for an array or a type PostgreSQL may
+ * compress (builtinStorage), default for a plain one. */
+export const typeCompression = (type: BuiltinTypeRef): ColumnCompression =>
+	type.array || builtinStorage[type.name] !== "plain" ? "lz4" : "default"
 
 export interface KeyColumn {
 	readonly column: string
@@ -2103,12 +2176,30 @@ export type AlterTableAction =
 	| { readonly kind: "dropColumn"; readonly column: string }
 	| { readonly kind: "dropDefault"; readonly column: string }
 	| {
+			/**
+			 * ALTER COLUMN ... TYPE ... USING ..., then SET COMPRESSION when `compression` is lz4, in the same ALTER TABLE:
+			 * PostgreSQL resets a retyped column's attcompression to default (tablecmds.c ATExecAlterColumnType), and runs
+			 * SET COMPRESSION in a later pass of the same statement (AT_PASS_MISC after AT_PASS_ALTER_TYPE), before the
+			 * rewrite, which so compresses every value it writes as the column's own.
+			 */
 			readonly kind: "alterColumnType"
 			readonly column: string
 			readonly type: TypeRef
 			/** Stated when the type is builtin text or text[]; `default` is the type's, printed as none. */
 			readonly collation: Collation | "default"
+			readonly compression: ColumnCompression
 			readonly using: Using
+	  }
+	| {
+			/**
+			 * ALTER COLUMN ... SET COMPRESSION lz4: a kept column's compression stated, where its installation recorded none
+			 * (ColumnCompression). A catalog update under ACCESS EXCLUSIVE that reads no row, which opens every index of its
+			 * table to set the compression of each that keys the column (tablecmds.c SetIndexStorageProperties): the values
+			 * stored before keep the method each was compressed by, which every read decompresses by, and every value
+			 * written after is lz4's.
+			 */
+			readonly kind: "setCompression"
+			readonly column: string
 	  }
 	| {
 			readonly kind: "addConstraint"
@@ -2193,6 +2284,7 @@ export const addedColumn = (a: AlterTableAction): ColumnDef | undefined => {
 		case "disableRowSecurity":
 		case "replicaIdentity":
 		case "storage":
+		case "setCompression":
 		case "setExpression":
 			return undefined
 	}
@@ -3509,6 +3601,7 @@ export type ManifestAlterTableAction = Extract<
 			| "enableRowSecurity"
 			| "replicaIdentity"
 			| "storage"
+			| "setCompression"
 	}
 >
 

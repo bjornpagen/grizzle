@@ -24,6 +24,7 @@ import {
 	call,
 	cast,
 	col,
+	columnDefinition,
 	core,
 	derived,
 	eq,
@@ -95,14 +96,7 @@ const reading = select(
 		"keyed",
 		core(
 			[targetAs(lit.int(1, types.integer), "one")],
-			[
-				carrierReading(
-					CARRIER,
-					[{ name: "c", type: types.bigint, collation: "default", generated: { kind: "plain" } }],
-					"k"
-				),
-				table("app", "w", "w")
-			],
+			[carrierReading(CARRIER, [columnDefinition("c", types.bigint)], "k"), table("app", "w", "w")],
 			[eq(col("w", "c_a"), col("k", "c"))]
 		)
 	)

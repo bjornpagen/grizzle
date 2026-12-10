@@ -1514,6 +1514,7 @@ class ScopeWalk {
 								case "dropColumn":
 								case "dropDefault":
 								case "setNotNull":
+								case "setCompression":
 								case "validateConstraint":
 								case "alterConstraintDeferral":
 								case "dropConstraint":

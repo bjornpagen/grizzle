@@ -20,14 +20,17 @@ import type {
 	AmongOne,
 	ArrayCheck,
 	ArraysSource,
+	BuiltinTypeRef,
 	BinaryOperator,
 	BuiltinFunctionName,
 	Call,
 	Collation,
+	ColumnDef,
 	ColumnDefinition,
 	CompositeItem,
 	CountStar,
 	CreateFunction,
+	CreateSecret,
 	Cte,
 	CteBody,
 	DomainConstraint,
@@ -38,6 +41,7 @@ import type {
 	FunctionRef,
 	IndexKey,
 	Lateral,
+	ManifestAlterTable,
 	ObjectName,
 	OctetExtent,
 	OperandBody,
@@ -63,14 +67,20 @@ import type {
 	ValuePlaceholder,
 	WindowSpec
 } from "#compiler/sql/ast.ts"
-import { isSetBody, isSetQuery, selectColumns } from "#compiler/sql/ast.ts"
+import {
+	isSetBody,
+	isSetQuery,
+	secretColumn,
+	selectColumns,
+	typeCompression
+} from "#compiler/sql/ast.ts"
 
 /**
  * Constructors for the SQL AST (ast.ts). Plain functions returning plain data, so a lowering reads as the SQL it
  * emits. Each constructor states every clause it does not take as none: an empty list, false, or undefined. A caller
  * that needs one of those clauses spreads the constructed node and states it, as in `{ ...select(body), limit }`.
  */
-export const builtinType = (name: BuiltinTypeName): TypeRef => ({
+export const builtinType = (name: BuiltinTypeName): BuiltinTypeRef => ({
 	kind: "builtin",
 	name,
 	array: false
@@ -264,17 +274,55 @@ export const functionNameOf = (fn: Pick<CreateFunction, "name" | "params">): Fun
 /** The fixed collation of every collatable column and expression. */
 export const cUtf8Collation: Collation = { schema: "pg_catalog", name: "pg_c_utf8" }
 
-/**
- * A column of a relation input or a context source: builtin text names the fixed collation like a stored column, and
- * no other type takes one.
- */
 /** An array checked by nothing beyond its element type (sql/ast.ts ArrayCheck). */
 export const baseCheck: ArrayCheck = Object.freeze({ kind: "base" })
 
+/**
+ * A column of a relation input, a context source or a write's carrier: builtin text names the fixed collation like a
+ * stored column, and no other type takes one.
+ */
 export const columnDefinition = (name: string, type: TypeRef): ColumnDefinition => ({
 	name,
 	type,
 	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
+})
+
+/**
+ * The ALTER TABLE that states lz4 on each of `columns` of `table` (sql/ast.ts AlterTableAction setCompression), none
+ * where `columns` is empty: the compression of a table whose statement declares no column's (CREATE TABLE ... AS), stated in its object's statements right after the table, as a CREATE TABLE states its columns'.
+ */
+export const compressionsStated = (
+	table: ObjectName,
+	columns: ReadonlyArray<string>
+): ReadonlyArray<ManifestAlterTable> =>
+	isNonEmpty(columns)
+		? [
+				{
+					kind: "alterTable",
+					table,
+					actions: mapNonEmpty(columns, (column) => ({ kind: "setCompression", column }))
+				}
+			]
+		: []
+
+/**
+ * A secret table's creation (sql/ast.ts CreateSecret): its CREATE TABLE ... AS, then its one column's COMPRESSION lz4,
+ * stated like every compressible column's. Its one row is a 32-byte key, never toasted, so the row the AS writes
+ * before the ALTER is the same under either method.
+ */
+export const secretCreated = (
+	table: ObjectName
+): readonly [CreateSecret, ...ReadonlyArray<ManifestAlterTable>] => [
+	{ kind: "createSecret", table },
+	...compressionsStated(table, [secretColumn])
+]
+
+/** A table's column of a builtin type, written by its caller: its definition (columnDefinition) and the compression
+ * its type takes (sql/ast.ts typeCompression). */
+export const builtinColumn = (name: string, type: BuiltinTypeRef): ColumnDef => ({
+	...columnDefinition(name, type),
+	compression: typeCompression(type),
+	generated: { kind: "plain" }
 })
 
 export const col = (table: string, column: string): Expr => ({ kind: "column", table, column })

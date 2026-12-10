@@ -2406,6 +2406,7 @@ class StatementAuditor {
 								case "dropColumn":
 								case "dropDefault":
 								case "setNotNull":
+								case "setCompression":
 									this.ident(action.column, "column", "column")
 									return
 								case "validateConstraint":
@@ -3222,8 +3223,8 @@ const statementStarters: ReadonlySet<string> = new Set(["THEN", "ELSE", "LOOP", 
 const starPredecessors: ReadonlySet<string> = new Set(["SELECT", "DISTINCT", "ALL", "RETURNING"])
 
 /**
- * The words a column constraint's NOT NULL may follow: the last word of a builtin type, the end of a stored
- * generation, ALTER COLUMN ... SET, and a boolean DEFAULT. PostgreSQL has no `<operand> NOT NULL` expression, so after
+ * The words a column constraint's NOT NULL may follow: the last word of a builtin type, a COMPRESSION's method
+ * (sql/print.ts compressionClause), the end of a stored generation, ALTER COLUMN ... SET, and a boolean DEFAULT. PostgreSQL has no `<operand> NOT NULL` expression, so after
  * one of these, or after a quoted name, a number, ")" or "]", NOT NULL can only be the constraint. After an operator,
  * "(", ",", or any other word (AND, IS, DROP, DEFAULT, WHEN, AS, ...) it is the expression NOT(NULL), a NULL.
  */
@@ -3235,6 +3236,7 @@ const notNullPredecessors: ReadonlySet<string> = new Set([
 			onSome: (at) => Str.slice(at + 1)(upper)
 		})
 	}),
+	"LZ4",
 	"STORED",
 	"SET",
 	"TRUE",
@@ -3903,6 +3905,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 					case "dropColumn":
 					case "dropDefault":
 					case "alterColumnType":
+					case "setCompression":
 					case "addConstraint":
 					case "addConstraintUsingIndex":
 					case "validateConstraint":

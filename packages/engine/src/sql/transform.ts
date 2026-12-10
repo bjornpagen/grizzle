@@ -1219,6 +1219,7 @@ export class Transform {
 			case "dropColumn":
 			case "dropDefault":
 			case "setNotNull":
+			case "setCompression":
 			case "enableRowSecurity":
 			case "disableRowSecurity":
 			case "replicaIdentity":

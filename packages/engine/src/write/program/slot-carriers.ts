@@ -44,6 +44,7 @@ import type { ArrayCheck, ArrayColumn, FromSource } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	col,
+	columnDefinition,
 	derived,
 	positionalValue,
 	provedCore,
@@ -62,7 +63,6 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import {
 	type CarrierColumn,
 	type CarrierDeclaring,
-	carrierColumnDef,
 	carrierRead,
 	carrierStash,
 	stashesOf,
@@ -160,7 +160,7 @@ const stagedSlots = (
 		const declaration: CarrierDeclaration = Object.freeze({
 			columns: Object.freeze(
 				columns.map((c, i) =>
-					Object.freeze(carrierColumnDef(`c${i + 1}`, declaring.typing(c.type)))
+					Object.freeze(columnDefinition(`c${i + 1}`, declaring.typing(c.type)))
 				)
 			)
 		})

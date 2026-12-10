@@ -104,6 +104,7 @@ const column = (name: string, type: TypeRef): ColumnDef => ({
 	name,
 	type,
 	collation: isText(type) ? cUtf8Collation : "default",
+	compression: "default",
 	generated: { kind: "plain" }
 })
 
@@ -191,6 +192,7 @@ export const statementsOf = (
 					column: name,
 					type,
 					collation: isText(type) ? cUtf8Collation : "default",
+					compression: "default",
 					using: { kind: "expr", expr: lit.text(into.sample, type) }
 				}
 			]

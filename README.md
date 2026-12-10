@@ -216,11 +216,11 @@ Here is the start of `02-structure.sql`:
 
 ```sql
 CREATE TABLE "blog"."post" (
-  "org" "blog"."__text_xbzcprbbmo" NOT NULL,
-  "slug" "blog"."__text_o4zkxhedpj" NOT NULL,
-  "author" "blog"."__text_adx22gbkiq" NOT NULL,
-  "title" "blog"."__text_dfzvzauahk" NOT NULL,
-  "body" "pg_catalog"."text" COLLATE "pg_catalog"."pg_c_utf8" NOT NULL,
+  "org" "blog"."__text_xbzcprbbmo" COMPRESSION lz4 NOT NULL,
+  "slug" "blog"."__text_o4zkxhedpj" COMPRESSION lz4 NOT NULL,
+  "author" "blog"."__text_adx22gbkiq" COMPRESSION lz4 NOT NULL,
+  "title" "blog"."__text_dfzvzauahk" COMPRESSION lz4 NOT NULL,
+  "body" "pg_catalog"."text" COMPRESSION lz4 COLLATE "pg_catalog"."pg_c_utf8" NOT NULL,
   "status" "blog"."status" NOT NULL,
   CONSTRAINT "__post_pk_dyy23qj6j2" PRIMARY KEY ("org", "slug"),
   CONSTRAINT "__post_nfc_title_j6zlb2ytqi" CHECK (("pg_catalog"."octet_length"("title") = "pg_catalog"."char_length"("title") OR "blog"."__row_shs7nblwj5"("title")) IS TRUE),

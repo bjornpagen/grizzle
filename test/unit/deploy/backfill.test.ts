@@ -229,8 +229,8 @@ export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGrea
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					"\t\t\t\t} else if (!sameRecord(before, o) || this.headJoined(before, o, v.create.table)) {\n",
-				replacement: "\t\t\t\t} else if (!sameRecord(before, o)) {\n",
+					'\t\t\t\t\tthis.moved(before, o, "structure.heads") ||\n\t\t\t\t\tthis.headJoined(before, o, v.create.table)\n',
+				replacement: '\t\t\t\t\tthis.moved(before, o, "structure.heads")\n',
 				why: "A unit's head a migration keeps stands where its stamps left it when a clock joins it over stored rows: the sign-ins' instants, the migration's, stand above it, so a later stamp of the unit could fall below them."
 			}
 		]

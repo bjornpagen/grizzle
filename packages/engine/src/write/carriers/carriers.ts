@@ -23,7 +23,7 @@ import { loosestRank, type Rank, rowsBound } from "#compiler/lower/optimize/cte-
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import {
-	type ColumnDef,
+	type ColumnDefinition,
 	type Cte,
 	type UnprintedSql,
 	type Expr,
@@ -40,7 +40,7 @@ import {
 	cast,
 	col,
 	countStar,
-	cUtf8Collation,
+	columnDefinition,
 	derived,
 	distinctCore,
 	keyedSet,
@@ -223,7 +223,7 @@ export class CarrierSupply {
 		)
 		const declaration: CarrierDeclaration = Object.freeze({
 			columns: Object.freeze(
-				columns.map((c) => carrierColumnDef(c.column, this.#declaring.typing(c.type)))
+				columns.map((c) => columnDefinition(c.column, this.#declaring.typing(c.type)))
 			)
 		})
 		const carrier: WriteCarrier = Object.freeze({
@@ -291,7 +291,7 @@ export const carrierStash = (
 			call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
 		)
 	const columns = carrier.declaration.columns
-	const valueOf = (c: ColumnDef, i: number): Expr =>
+	const valueOf = (c: ColumnDefinition, i: number): Expr =>
 		rowsArray(
 			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c)),
 			travellingArray(c),
@@ -370,12 +370,6 @@ export const carrierRows = (carrier: WriteCarrier): BoundCarrier => ({
 	scan: (alias) => carrierRead(carrier, alias),
 	column: (field) => carrierField(carrier, field).column
 })
-
-/** A carrier column `column` of `type`: a builtin text one names pg_catalog.pg_c_utf8, like every stored column. */
-export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
-	type.kind === "builtin" && type.name === "text"
-		? { name: column, type, collation: cUtf8Collation, generated: { kind: "plain" } }
-		: { name: column, type, collation: "default", generated: { kind: "plain" } }
 
 /**
  * What fills a carrier: a node's rows, lowered through its statement's dispatch, a described member's, a bound input's

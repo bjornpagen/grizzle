@@ -105,7 +105,6 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type Clock,
 	clocksUnder,
@@ -118,7 +117,7 @@ import {
 	scopeKeyAt
 } from "#compiler/ir/instant.ts"
 import type { LawField } from "#compiler/ir/law.ts"
-import { fieldColumnType } from "#compiler/ir/physical.ts"
+import { fieldColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { clockNow, type InstalledClock } from "#compiler/physical/ddl/clock.ts"
 import type { KeyedTable, InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -127,6 +126,7 @@ import { headIdentities, type InstallNames } from "#compiler/physical/ddl/names.
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
+	BuiltinTypeRef,
 	ColumnDef,
 	CreateTable,
 	Expr,
@@ -145,6 +145,7 @@ import {
 	and,
 	asc,
 	binary,
+	builtinColumn,
 	call,
 	cast,
 	col,
@@ -197,7 +198,7 @@ export const headStamper: Identifier<"headStamper"> = identifierOf(identity.head
  * CREATE TABLE declares it by (`headTable`) and a catalog over the installation binds a read of it by
  * (physical/access/catalog.ts headTable).
  */
-export const headStamperType: TypeRef = types.xid8
+export const headStamperType: BuiltinTypeRef = types.xid8
 
 /**
  * The stamper of a head a stamp's lock inserted and no stamp set, the null transaction id, which PostgreSQL never assigns
@@ -243,6 +244,7 @@ const headTable = (b: InstallBuilder, head: KeyedTable, key: string): CreateTabl
 			name: columnName,
 			type: typed.type,
 			collation: typed.collation,
+			compression: scalarCompression(type),
 			generated: { kind: "plain" }
 		}
 	}
@@ -251,12 +253,7 @@ const headTable = (b: InstallBuilder, head: KeyedTable, key: string): CreateTabl
 		table: head.table,
 		columns: [
 			...mapNonEmpty(head.fields, ([c, f]) => column(c, f.type)),
-			{
-				name: headStamper,
-				type: headStamperType,
-				collation: "default",
-				generated: { kind: "plain" }
-			}
+			builtinColumn(headStamper, headStamperType)
 		],
 		primaryKey: {
 			kind: "primaryKey",

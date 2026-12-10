@@ -106,6 +106,7 @@ import {
 	type Expr,
 	type ForeignKeyColumn,
 	type Grantee,
+	heldDefinition,
 	type InlineConstraint,
 	type KeyColumn,
 	type ObjectName,
@@ -1364,7 +1365,10 @@ const lawColumnRenames = (
 				const generates = (c: string, d: ColumnDef): boolean =>
 					!into.has(c) &&
 					d.generated.kind !== "plain" &&
-					canonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })
+					canonicalEquals(
+						{ ...heldDefinition(readThrough(d)), name: "" },
+						{ ...heldDefinition(definition), name: "" }
+					)
 				const own = holds.get(column)
 				return own !== undefined && generates(column, own)
 					? column
@@ -1964,6 +1968,7 @@ const withColumns = (
 			case "addColumn":
 				return { ...a, column: columnIn(into, a.column) }
 			case "setNotNull":
+			case "setCompression":
 				return { ...a, column: nameIn(into)(a.column) }
 			case "enableRowSecurity":
 			case "replicaIdentity":

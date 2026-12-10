@@ -14,6 +14,7 @@ import {
 	lit,
 	objectName,
 	provedSelect,
+	secretCreated,
 	table as fromTable,
 	target,
 	types
@@ -57,10 +58,7 @@ const addLiveSecret = (
 		{
 			kind: "secret",
 			ident: b.qualified("table", named),
-			ddl: [
-				{ kind: "createSecret", table },
-				revokedFromPublic(["ALL"], { kind: "TABLE", names: [table] })
-			],
+			ddl: [...secretCreated(table), revokedFromPublic(["ALL"], { kind: "TABLE", names: [table] })],
 			reasons: [why],
 			phase: "structure"
 		},

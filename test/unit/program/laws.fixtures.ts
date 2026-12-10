@@ -804,6 +804,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 						case "dropDefault":
 						case "setNotNull":
 						case "alterColumnType":
+						case "setCompression":
 						case "validateConstraint":
 						case "alterConstraintDeferral":
 						case "dropConstraint":

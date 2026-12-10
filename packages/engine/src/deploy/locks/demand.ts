@@ -1069,7 +1069,13 @@ const addAlterationAction = (
 			return []
 		case "alterColumnType":
 			return addColumns(catalogOf, table, [
-				{ name: a.column, type: a.type, collation: a.collation, generated: { kind: "plain" } }
+				{
+					name: a.column,
+					type: a.type,
+					collation: a.collation,
+					compression: a.compression,
+					generated: { kind: "plain" }
+				}
 			])
 		case "addConstraint":
 			addConstraint(catalogOf, table, a.constraint)
@@ -1089,6 +1095,7 @@ const addAlterationAction = (
 		case "replicaIdentity":
 		case "storage":
 		case "setExpression":
+		case "setCompression":
 			return []
 	}
 }
@@ -2459,6 +2466,9 @@ const alterationLocks = (locks: Locks, table: ObjectName, a: AlterTableAction): 
 			return "keeps"
 		case "storage":
 			locks.relOptions(table)
+			return "keeps"
+		case "setCompression":
+			locks.indexes(table)
 			return "keeps"
 		case "dropColumn":
 			locks.droppedColumn(table, a.column)

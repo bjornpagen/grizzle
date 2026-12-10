@@ -6,7 +6,7 @@ import type { FieldId, NodeId, OccurrenceId, ParamId, VarId } from "#compiler/co
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	bodyPositionNames,
-	type ColumnDef,
+	type ColumnDefinition,
 	type CteBody,
 	isSetQuery,
 	type ObjectName,
@@ -65,7 +65,7 @@ export const emptyNameMap: NameMap = []
 
 /** A carrier's declaration: its columns, of any width, each typed as its values travel (write/carriers). */
 export interface CarrierDeclaration {
-	readonly columns: ReadonlyArray<ColumnDef>
+	readonly columns: ReadonlyArray<ColumnDefinition>
 }
 
 /**

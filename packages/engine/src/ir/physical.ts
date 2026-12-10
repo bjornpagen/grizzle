@@ -30,7 +30,12 @@ import {
 	type ArmField,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
-import type { Collation, ColumnDefinition, QualifiedFunctionRef } from "#compiler/sql/ast.ts"
+import type {
+	Collation,
+	ColumnCompression,
+	ColumnDefinition,
+	QualifiedFunctionRef
+} from "#compiler/sql/ast.ts"
 import { arrayOf, cUtf8Collation, namedType, numericType, types } from "#compiler/sql/build.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
@@ -451,6 +456,48 @@ export const sessionTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => 
 	return b.carrier === "bits"
 		? types.bit(codecOf(names.codes, b.roster).width)
 		: baseTypeRef(names, t)
+}
+
+/**
+ * The compression a column holding values of `t` takes (sql/ast.ts ColumnCompression), by its base carrier, which every
+ * type a column of it names (fieldColumnType, lawColumnType: a domain, a pattern's, a roster's, the base) stores as:
+ * default for a type PostgreSQL stores plain (a fixed-width builtin, a closed id's smallint, an exact integer within
+ * bigint) or external (pgvector's vector, STORAGE external, which it never compresses); lz4 for every varlena it may
+ * compress, its typstorage main (numeric, inet, cidr) or extended (text, bytea, bit(n), the ranges, tsvector, a
+ * variant's composite).
+ */
+export const scalarCompression = (t: ScalarType): ColumnCompression => {
+	const b = baseOf(t)
+	switch (b.carrier) {
+		case "int2":
+		case "int4":
+		case "int8":
+		case "float4":
+		case "float8":
+		case "money":
+		case "bool":
+		case "uuid":
+		case "date":
+		case "code":
+		case "vector":
+			return "default"
+		case "exactInteger":
+			return int8Exact(b.digits) ? "default" : "lz4"
+		case "numeric":
+		case "exactMoney":
+		case "inet":
+		case "cidr":
+		case "text":
+		case "bytes":
+		case "sha256":
+		case "bits":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "tsvector":
+		case "variant":
+			return "lz4"
+	}
 }
 
 /** The column type of a scalar, with the fixed collation when the type is builtin text. */

@@ -317,6 +317,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   whole, where a rehearsal on a full-memory local copy ran the slowest step in 265 s against 1 h 50 min live. Fix: the
   guidance prices a folder by the rows its transaction rewrites and the pages it reads.
 
+- **BYTES-SLICED-LZ4 (decision).** grizzle delivers a bytes value in 16 MiB chunks (codec/delivery.ts
+  bytesChunkLength), each a slice of the stored value, and a compressed value's slice decompresses it from its start,
+  so a delivery's decompression is quadratic in its chunks under either method; under lz4 each slice also fetches the
+  whole compressed datum (detoast.c detoast_attr_slice bounds the fetch by pglz_maximum_compressed_size alone), and
+  lz4_compress_datum refuses a value within about 4 MiB of 1 GiB (LZ4_compressBound past MaxAllocSize, XX000) where
+  pglz stores it uncompressed. The bytes columns state lz4 like every compressible type, which is what stock
+  PostgreSQL 19 built with lz4 does by default and what codec/delivery.ts's evidence was measured under. The bound is
+  STORAGE EXTERNAL on a bytes column: each chunk a slice of O(chunk) bytes read and none decompressed, its values never
+  compressed. Bjorn decides whether bytes give up compression for that.
+
 ### Served files and the live wire
 
 - **SERVED-CODEGEN.** A login's served file (`served/<login>.json`) holds concrete SQL text (`Prepared<EmittedText>`,

@@ -13,7 +13,7 @@ import { compareIdentities, type Identity, identity } from "#compiler/core/ident
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
 import { keyFieldNames, type NativeOf, type StoredDerivedRelation } from "#compiler/ir/law.ts"
-import { fieldColumnType } from "#compiler/ir/physical.ts"
+import { fieldColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
@@ -43,7 +43,7 @@ import type {
 	Revoke,
 	ManifestAlterTable
 } from "#compiler/sql/ast.ts"
-import { columnKey } from "#compiler/sql/build.ts"
+import { columnKey, compressionsStated } from "#compiler/sql/build.ts"
 
 /**
  * What a derived key's proof is resolved against, each registered once where its key is: the laws each table constraint
@@ -334,7 +334,17 @@ const viewObjects = (
 		{
 			kind: "storedTable",
 			ident: b.qualifiedOf("table", name, b.names.relationNamed(name)),
-			ddl: [create, keyed, revoke],
+			ddl: [
+				create,
+				...compressionsStated(
+					view,
+					a.heading.flatMap((c) =>
+						scalarCompression(c.type) === "lz4" ? [b.names.column(name, c.name)] : []
+					)
+				),
+				keyed,
+				revoke
+			],
 			reasons: [enforcement(`derived relation ${name}`), ...primaryPlan.reasons],
 			phase: "structure"
 		},

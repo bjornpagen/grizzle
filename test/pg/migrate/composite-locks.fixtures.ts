@@ -121,17 +121,25 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 			kind: "createTable",
 			table: n.t,
 			columns: [
-				{ name: "n", type: types.integer, collation: "default", generated: { kind: "plain" } },
+				{
+					name: "n",
+					type: types.integer,
+					collation: "default",
+					compression: "default",
+					generated: { kind: "plain" }
+				},
 				{
 					name: "v",
 					type: typeIn(schema, "r2", false),
 					collation: "default",
+					compression: "default",
 					generated: { kind: "plain" }
 				},
 				{
 					name: "e",
 					type: typeIn(schema, "e", false),
 					collation: "default",
+					compression: "default",
 					generated: { kind: "plain" }
 				}
 			],
@@ -146,7 +154,13 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 			kind: "createTable",
 			table: n.p,
 			columns: [
-				{ name: "k", type: types.integer, collation: "default", generated: { kind: "plain" } }
+				{
+					name: "k",
+					type: types.integer,
+					collation: "default",
+					compression: "default",
+					generated: { kind: "plain" }
+				}
 			],
 			primaryKey: {
 				kind: "primaryKey",
@@ -167,11 +181,18 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 				kind: "createTable",
 				table: n.h,
 				columns: [
-					{ name: "k", type: types.integer, collation: "default", generated: { kind: "plain" } },
+					{
+						name: "k",
+						type: types.integer,
+						collation: "default",
+						compression: "default",
+						generated: { kind: "plain" }
+					},
 					{
 						name: "a",
 						type: typeIn(schema, "d", true),
 						collation: "default",
+						compression: "default",
 						generated: { kind: "plain" }
 					}
 				],
@@ -209,6 +230,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 							name: "z",
 							type: typeIn(schema, "r2", false),
 							collation: "default",
+							compression: "default",
 							generated: { kind: "plain" }
 						}
 					}
@@ -224,6 +246,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 						column: "n",
 						type: types.bigint,
 						collation: "default",
+						compression: "default",
 						using: { kind: "expr", expr: tableCol("n") }
 					}
 				]

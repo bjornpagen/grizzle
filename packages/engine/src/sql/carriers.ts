@@ -7,7 +7,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { ColumnDef, Expr, FromSource } from "#compiler/sql/ast.ts"
+import type { ColumnDefinition, Expr, FromSource } from "#compiler/sql/ast.ts"
 import { arrays, call, cast, lit, types } from "#compiler/sql/build.ts"
 import { type CarrierName, carrierName, carrierPrefix } from "#compiler/sql/naming.ts"
 
@@ -65,13 +65,13 @@ const settingValue = (carrier: CarrierName, column: string | undefined): Expr =>
  * bit varying, no array of a bit(n) being a type grizzle names (sql/ast.ts TypeRef), and is read back cast to its
  * bit(n), its one length (sql/print.ts printUnnested).
  */
-export const travelling = (definition: ColumnDef): TypeRef => {
+export const travelling = (definition: ColumnDefinition): TypeRef => {
 	const type = definition.type
 	return type.kind === "builtin" && type.name === "bit" ? types.varbit : type
 }
 
 /** The array type a carrier column of `definition` travels as: its elements' (`travelling`). */
-export const travellingArray = (definition: ColumnDef): TypeRef => {
+export const travellingArray = (definition: ColumnDefinition): TypeRef => {
 	const type = travelling(definition)
 	switch (type.kind) {
 		case "named":
@@ -92,7 +92,7 @@ export const travellingArray = (definition: ColumnDef): TypeRef => {
  */
 export const carrierReading = (
 	carrier: CarrierName,
-	columns: ReadonlyArray<ColumnDef>,
+	columns: ReadonlyArray<ColumnDefinition>,
 	alias: string
 ): FromSource => {
 	if (!isNonEmpty(columns)) {

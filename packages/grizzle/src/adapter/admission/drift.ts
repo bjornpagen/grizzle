@@ -1173,6 +1173,10 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					containerIdent(c),
 					parts([
 						C.catalogCall("format_type", [a.col("atttypid"), a.col("atttypmod")]),
+						C.caseOfOrNull(a.col("attcompression"), [
+							{ when: C.letter("l"), result: C.text("compression lz4") },
+							{ when: C.letter("p"), result: C.text("compression pglz") }
+						]),
 						collationOf(names, a.col("attcollation")),
 						notNull(
 							(nn) =>

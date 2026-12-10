@@ -582,6 +582,7 @@ const guardedColumn = (name: string, generated: ColumnGeneration): ColumnDef => 
 	name,
 	type: types.integer,
 	collation: "default",
+	compression: "default",
 	generated
 })
 

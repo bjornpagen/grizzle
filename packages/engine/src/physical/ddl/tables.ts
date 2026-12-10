@@ -26,7 +26,7 @@ import {
 	scalarKeySet,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
-import { fieldColumnType, lawColumnType } from "#compiler/ir/physical.ts"
+import { fieldColumnType, lawColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import { baseOf, rangeOf } from "#compiler/ir/scalar.ts"
 import type { NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import { addColumnChecks, columnChecks } from "#compiler/physical/ddl/column-checks.ts"
@@ -98,6 +98,7 @@ const plannedTables = (b: InstallBuilder): ReadonlyArray<PlannedTable> =>
 					name: b.names.column(name, c.name),
 					type,
 					collation,
+					compression: scalarCompression(c.type),
 					generated: fieldGeneration(b, r, c)
 				}
 			})
@@ -737,6 +738,7 @@ const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): ManifestAlte
 					name: o.column,
 					type,
 					collation,
+					compression: scalarCompression(o.field.type),
 					generated:
 						o.value.kind === "drawn"
 							? { kind: "plain" }

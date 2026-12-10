@@ -26,10 +26,9 @@ import {
 } from "#compiler/lower/conservative/types.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import type { OperandSelect, Select } from "#compiler/sql/ast.ts"
-import { types } from "#compiler/sql/build.ts"
+import { columnDefinition, types } from "#compiler/sql/build.ts"
 import { freshNames } from "#compiler/sql/naming.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
-import { carrierColumnDef } from "#compiler/write/carriers/carriers.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
 import { closed, decodedSchema, f, relation } from "#test/support/fixtures/ir/desc.ts"
 import {
@@ -90,10 +89,10 @@ export const optionsFor = (
 						kind: "carrier",
 						carrier: unitCarrierName(1),
 						table: [
-							carrierColumnDef("c1", types.uuid),
-							carrierColumnDef("c2", types.uuid),
-							carrierColumnDef("c3", types.smallint),
-							carrierColumnDef("c4", types.bigint)
+							columnDefinition("c1", types.uuid),
+							columnDefinition("c2", types.uuid),
+							columnDefinition("c3", types.smallint),
+							columnDefinition("c4", types.bigint)
 						],
 						columns: [
 							{ field: "id", column: "c1" },

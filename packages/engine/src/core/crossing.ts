@@ -798,6 +798,29 @@ const columnFacetsNamed = everyNode((node) => {
 		: node
 })
 
+/** A recorded column as one that states its compression: default where it states none (compressionsStated). */
+const compressionDefault = (column: unknown): unknown =>
+	isPlainRecord(column) && !Object.hasOwn(column, "compression")
+		? { ...column, compression: "default" }
+		: column
+
+/**
+ * Each recorded column states its compression (sql/ast.ts ColumnCompression): default, attcompression '\0', which every
+ * column of an installation drafted before grizzle stated compression holds, a CREATE TABLE's and an added one's, so
+ * the migration generate drafts from the crossed record sets lz4 on each column of a type PostgreSQL may compress
+ * (deploy/diff/diff.ts compressionStated), a catalog update that rewrites no row.
+ */
+const compressionsStated = everyNode((node) => {
+	if (node["kind"] === "createTable") {
+		return isList(node["columns"])
+			? { ...node, columns: node["columns"].map(compressionDefault) }
+			: node
+	}
+	return addsColumn.has(node["kind"])
+		? { ...node, column: compressionDefault(node["column"]) }
+		: node
+})
+
 /** A recorded alias, a string, as the variant `arm` names it (sql/ast.ts TargetName, CteAlias), `none` where absent. */
 const aliasStated = (alias: unknown, none: string): unknown =>
 	typeof alias === "string" ? { kind: "as", alias } : { kind: none }
@@ -1384,6 +1407,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-FRAME-BORROW gave PL/pgSQL its integer FOR (sql/ast.ts PlStatement `forRange`), which the borrow function walks its arrays by, which moved the record's type and no record: a committed snapshot records a PL/pgSQL function by its header and its source's digest (deploy/snapshot/recorded.ts RecordedFunction), never its body",
 		step: unchanged
+	},
+	{
+		pin: "355c6540c2ed8ae488e0c54adb4541570a5c66b7",
+		from: "14:60f4d7ebae34148ce28e3275121ac12a91b4203b69c37a831b5db7dc842e0d58",
+		to: "14:01c22350529069d49fd10623140bbb980df37220f4d7889561325d67f3475915",
+		change:
+			"lane TOAST-LZ4 stated each column's TOAST compression (sql/ast.ts ColumnDef `compression`, ColumnCompression), lz4 on every column of a type PostgreSQL may compress, where every column took the writing session's default_toast_compression: each recorded column states default, attcompression '\\0', as its installation holds it",
+		step: compressionsStated
 	}
 ]
 

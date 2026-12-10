@@ -693,6 +693,7 @@ const alterationTouches = (
 			case "dropColumn":
 			case "alterColumnType":
 			case "setExpression":
+			case "setCompression":
 				columns.add(at(table, a.column))
 				break
 			case "addConstraint":

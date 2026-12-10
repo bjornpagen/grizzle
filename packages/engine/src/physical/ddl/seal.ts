@@ -67,7 +67,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier, RelationIdent } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
-import { lawColumnType } from "#compiler/ir/physical.ts"
+import { lawColumnType, scalarCompression } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -96,6 +96,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	binary,
+	builtinColumn,
 	call,
 	col,
 	cte,
@@ -202,9 +203,15 @@ const foundingTable = (
 	const columns: NonEmptyReadonlyArray<ColumnDef> = [
 		...mapNonEmpty(keys, (f): ColumnDef => {
 			const { type, collation } = lawColumnType(b.names, f.type)
-			return { name: f.column, type, collation, generated: { kind: "plain" } }
+			return {
+				name: f.column,
+				type,
+				collation,
+				compression: scalarCompression(f.type),
+				generated: { kind: "plain" }
+			}
 		}),
-		{ name: founderColumn, type: types.xid8, collation: "default", generated: { kind: "plain" } }
+		builtinColumn(founderColumn, types.xid8)
 	]
 	return {
 		kind: "createTable",

@@ -49,6 +49,7 @@ const integer = (name: string): ColumnDef => ({
 	name,
 	type: types.integer,
 	collation: "default",
+	compression: "default",
 	generated: { kind: "plain" }
 })
 

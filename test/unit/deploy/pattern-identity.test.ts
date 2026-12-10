@@ -126,7 +126,8 @@ export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLang
 	})
 
 /** Whether a statement does work over stored rows or an index: a table, column or constraint added, dropped,
- * re-expressed or validated, an index built or dropped, a stored derived relation's table created or filled. */
+ * re-expressed or validated, an index built or dropped, a stored derived relation's table created or filled. A SET
+ * COMPRESSION, which a table the rule judge makes takes after its creation, is the catalog's alone. */
 const worksOverRows = (st: SqlStatement): boolean =>
 	st.kind === "createTable" ||
 	st.kind === "createIndex" ||
@@ -140,7 +141,8 @@ const worksOverRows = (st: SqlStatement): boolean =>
 				a.kind !== "enableRowSecurity" &&
 				a.kind !== "disableRowSecurity" &&
 				a.kind !== "replicaIdentity" &&
-				a.kind !== "alterConstraintDeferral"
+				a.kind !== "alterConstraintDeferral" &&
+				a.kind !== "setCompression"
 		))
 
 /**
@@ -189,7 +191,7 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
 				original:
-					'\t\t\t\t\tcanonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })',
+					'\t\t\t\t\tcanonicalEquals(\n\t\t\t\t\t\t{ ...heldDefinition(readThrough(d)), name: "" },\n\t\t\t\t\t\t{ ...heldDefinition(definition), name: "" }\n\t\t\t\t\t)',
 				replacement: "\t\t\t\t\tfalse",
 				why: "A generated law column is not found by its definition, so one a declared rename names otherwise is dropped and drawn again, a rewrite of its table, where it is renamed."
 			},
