@@ -108,7 +108,7 @@ export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = prope
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: "\t\t\t\t\twitnessContext(entry, share.stated)\n",
+				original: "\t\t\t\t\twitnessContext(entry, () => share.stated)\n",
 				replacement: "\t\t\t\t\tunshared\n",
 				why: "A share's refused statement is judged over the rows of the call's empty bind, as before QP-PUBFACTS' report: the host finds no row it states, and Enough's refusal of the short node is answered `unreported`, as AL3's of qti-pie's import was."
 			}

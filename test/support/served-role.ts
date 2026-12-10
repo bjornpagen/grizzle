@@ -1,6 +1,6 @@
 import { Array as Arr, Data, Effect, Result } from "effect"
 import { changeCall } from "#adapter/apply/collect.ts"
-import { hostInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
+import { encodedInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
@@ -130,7 +130,10 @@ export const runEntry = <R>(
 			changeCall("the suite's ChangeSet", entry, params),
 			inputApplyError
 		)
-		const inputs = yield* Effect.mapError(hostInputs(entry, call), inputApplyError)
+		const inputs = yield* Effect.mapError(
+			encodedInputs(entry, call, reads.success.runs),
+			inputApplyError
+		)
 		if (inputs.kind === "rejected") {
 			return applyOutcome.invariantRejected(
 				{ kind: "every", laws: [inputs.refused] },

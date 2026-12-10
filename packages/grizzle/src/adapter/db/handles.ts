@@ -5,11 +5,10 @@ import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import {
-	drawnCall,
 	type HostCall,
-	hostInputs,
 	hostRejection,
 	inputApplyError,
+	preparedCall,
 	runWrite,
 	runWriteShares
 } from "#adapter/apply/run.ts"
@@ -632,12 +631,12 @@ const applyChange = (
 	Effect.gen(function* () {
 		const frame = dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice)
 		const lease = Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason }))
-		const drawn = yield* Effect.mapError(
-			drawnCall(change.entry, host, change.reads),
+		const prepared = yield* Effect.mapError(
+			preparedCall(change.entry, host, change.reads),
 			inputApplyError
 		)
-		if (drawn.kind === "shared") {
-			const { shared } = drawn
+		if (prepared.kind === "shared") {
+			const { shared } = prepared
 			return yield* lease.pipe(
 				Effect.flatMap((session) =>
 					runWriteShares(session, frame, change.entry, shared, change.reads)
@@ -645,10 +644,10 @@ const applyChange = (
 				Effect.scoped
 			)
 		}
-		const inputs = yield* Effect.mapError(hostInputs(change.entry, drawn.whole), inputApplyError)
-		if (inputs.kind === "rejected") {
-			return hostRejection(inputs)
+		if (prepared.kind === "rejected") {
+			return hostRejection(prepared)
 		}
+		const inputs = prepared
 		return yield* lease.pipe(
 			Effect.flatMap((session) => runWrite(session, frame, change.entry, inputs, change.reads)),
 			Effect.scoped

@@ -102,6 +102,8 @@ import {
 	hostJudgement,
 	inForce,
 	interpretRows,
+	messageMaxBytes,
+	once,
 	slotPlace,
 	statementRelations,
 	writeBatching,
@@ -227,6 +229,44 @@ export const sessionTransport = (session: Pick<Session, "messageMaxBytes">): Tra
 	messageBytes: session.messageMaxBytes
 })
 
+/**
+ * How a call's write is bound, under its declared parameters `host`: the facts of `members` normalized and filled, and
+ * its statements' values, each statement's encoded where it is written (bind.ts BoundStatement). `host` holds every
+ * bound value under its private name with its Stream collected, so the statements bind the same values the read-backs
+ * read; the raw bindings would hand them an uncollected Stream.
+ */
+const binder =
+	(entry: WriteEntry, members: MemberFacts, host: HostParams) => (): ReturnType<typeof bindWrite> =>
+		bindWrite(entry.program, { members, params: host, transport: inForce(bindFrame) })
+
+/**
+ * A call's write as `bound` binds it: its bound write, or the laws' rejection its host met as it bound it, by the
+ * installation's law, with its witness; or the refusal of one of its values.
+ */
+const boundWrite = (
+	entry: WriteEntry,
+	bound: ReturnType<typeof bindWrite>
+): Result.Result<
+	| { readonly kind: "bound"; readonly bound: BoundWrite }
+	| Extract<HostInputs, { readonly kind: "rejected" }>,
+	InputFailure
+> => {
+	if (!bound.ok) {
+		return Result.fail(valuesFailure(bound.error))
+	}
+	if (bound.value.kind === "invariant-rejected") {
+		return Result.succeed({
+			kind: "rejected",
+			refused: entry.witness.laws.hostRefused({
+				relation: bound.value.relation,
+				law: bound.value.law
+			}),
+			witness: bound.value.witness
+		} as const)
+	}
+	return Result.succeed({ kind: "bound", bound: bound.value } as const)
+}
+
 /** The first half of an application: everything before any SQL (see the header). */
 export const hostInputs = (
 	entry: WriteEntry,
@@ -234,33 +274,93 @@ export const hostInputs = (
 ): Effect.Effect<HostInputs, InputFailure> =>
 	Effect.gen(function* () {
 		const host = yield* declaredParams(entry.program.params, call.params, call.bound)
-		/**
-		 * `host` holds every bound value under its private name with its Stream collected, so the statements bind the
-		 * same values the read-backs read; the raw bindings would hand them an uncollected Stream.
-		 */
-		const bound = bindWrite(entry.program, {
-			members: call.members,
-			params: host,
-			transport: inForce(bindFrame)
-		})
-		if (!bound.ok) {
-			return yield* Effect.fail(valuesFailure(bound.error))
-		}
-		if (bound.value.kind === "invariant-rejected") {
-			return {
-				kind: "rejected",
-				refused: entry.witness.laws.hostRefused({
-					relation: bound.value.relation,
-					law: bound.value.law
-				}),
-				witness: bound.value.witness
-			} as const
+		const bound = yield* Effect.fromResult(boundWrite(entry, binder(entry, call.members, host)()))
+		if (bound.kind === "rejected") {
+			return bound
 		}
 		const ready = executionInputs(entry.codecs, host)
 		if (Result.isFailure(ready)) {
 			return yield* Effect.fail(ready.failure)
 		}
-		return { kind: "bound", bound: bound.value, ...ready.success } as const
+		return { kind: "bound", bound: bound.bound, ...ready.success } as const
+	})
+
+/**
+ * One application of a write as its flight carries it (`encodedInputs`): its read-backs' execution inputs; its
+ * statements as its first attempt sends them, cut into batched executions (`writeStatements`), the one encoding of its
+ * facts the application holds while its flight runs; and its write bound again from its call where one is read
+ * (`again`), a function of the call as its first bind was (bind.ts bindWrite), so no row the bind filled is held past the
+ * encoding: the statements uncut, which a cut flight a statement refused is sent again as, and the rows a refusal is
+ * judged over.
+ */
+export interface EncodedInputs extends ExecutionInputs {
+	readonly kind: "encoded"
+	readonly written: WrittenStatements
+	readonly again: () => BoundWrite
+}
+
+/** A call's write as its first attempt sends it, or the laws' rejection its host met (`firstWritten`). */
+type FirstWritten =
+	| { readonly kind: "written"; readonly written: WrittenStatements }
+	| Extract<HostInputs, { readonly kind: "rejected" }>
+
+/**
+ * A call's write bound by `bind` and its statements written as its first attempt sends them (`flightTransports`,
+ * cutting, under the message bound every session holds), or the laws' rejection its host met, or the refusal of a value:
+ * the bound rows are this function's alone, so nothing holds them once it returns.
+ */
+const firstWritten = (
+	entry: WriteEntry,
+	bind: () => ReturnType<typeof bindWrite>,
+	runs: ReadBackRuns
+): Result.Result<FirstWritten, InputFailure> =>
+	Result.flatMap(boundWrite(entry, bind()), (bound): Result.Result<FirstWritten, InputFailure> =>
+		bound.kind === "rejected"
+			? Result.succeed(bound)
+			: Result.map(
+					writeStatements(bound.bound.sent, flightTransports({ messageMaxBytes }, runs, true)),
+					(written) => ({ kind: "written", written }) as const
+				)
+	)
+
+/**
+ * The first half of an application whose flight holds one encoding of its facts (`EncodedInputs`): its write bound from
+ * `call` and written as its first attempt sends it, then bound again from `call` only where it is read. `call` holds
+ * the facts as the call's one read of them left them (shares.ts drawShares `whole`), whose bind takes that read's reads
+ * and reads no fact again, so a caller's fact is read once however often the write is bound; neither bind's rows are
+ * held while the flight runs.
+ */
+export const encodedInputs = (
+	entry: WriteEntry,
+	call: HostCall,
+	runs: ReadBackRuns
+): Effect.Effect<
+	EncodedInputs | Extract<HostInputs, { readonly kind: "rejected" }>,
+	InputFailure
+> =>
+	Effect.gen(function* () {
+		const host = yield* declaredParams(entry.program.params, call.params, call.bound)
+		const bind = binder(entry, call.members, host)
+		const first = yield* Effect.fromResult(firstWritten(entry, bind, runs))
+		if (first.kind === "rejected") {
+			return first
+		}
+		const ready = executionInputs(entry.codecs, host)
+		if (Result.isFailure(ready)) {
+			return yield* Effect.fail(ready.failure)
+		}
+		return {
+			kind: "encoded",
+			written: first.written,
+			again: () => {
+				const again = bind()
+				if (!again.ok || again.value.kind !== "bound") {
+					return defect("a write bound again from the call its first bind bound")
+				}
+				return again.value
+			},
+			...ready.success
+		} as const
 	})
 
 /** The outcome a classified failure means. */
@@ -542,6 +642,14 @@ export interface BoundReads<R> {
 	readonly read: (row: Row) => R
 }
 
+/** A write's statements as one attempt sends them (`writeStatements`): each execution's statement and what it is, its
+ * prepared statement, and whether some statement's facts were cut into batched executions (bind.ts batchedExecutions). */
+interface WrittenStatements {
+	readonly sent: ReadonlyArray<SentStatement>
+	readonly statements: ReadonlyArray<PreparedStatement>
+	readonly cut: boolean
+}
+
 /**
  * The statements a call sends (bind.ts BoundWrite `sent`) as each executes under its transport, in the order they are
  * sent, each by the statement it executes (SentStatement): one execution of most, a staged statement's carriers' emptyings and fills before it, and
@@ -551,15 +659,7 @@ export interface BoundReads<R> {
 export const writeStatements = (
 	bound: ReadonlyArray<BoundStatement>,
 	transportOf: (statement: FlightStatement) => Transport
-): Result.Result<
-	{
-		readonly sent: ReadonlyArray<SentStatement>
-		readonly statements: ReadonlyArray<PreparedStatement>
-		/** Whether some statement's facts were cut into batched executions (bind.ts batchedExecutions). */
-		readonly cut: boolean
-	},
-	InputFailure
-> => {
+): Result.Result<WrittenStatements, InputFailure> => {
 	const sent: Array<SentStatement> = []
 	const statements: Array<PreparedStatement> = []
 	let cut = false
@@ -581,17 +681,20 @@ export const writeStatements = (
 }
 
 /**
- * How a refusal of a write's statement is judged on the host, over `stated`, the rows the statements fill (bind.ts
- * BoundWrite `stated`): its witness the stated row that breaks the law.
+ * How a refusal of a write's statement is judged on the host, over the rows the statements fill (bind.ts BoundWrite
+ * `stated`), which `stated` gives the first time a refusal is judged: its witness the stated row that breaks the law.
  */
-const witnessContext = (entry: WriteEntry, stated: StatedRows): WitnessContext => ({
-	violation: entry.witness.classify,
-	statement: (at) => ({
-		relations: statementRelations(entry.program.prepared.witness, at),
-		judge: (refuser) => hostJudgement(entry.program.prepared.witness, stated, at, refuser),
-		above: (owner) => aboveJudgement(entry.program.prepared.witness, stated, at, owner)
-	})
-})
+const witnessContext = (entry: WriteEntry, stated: () => StatedRows): WitnessContext => {
+	const rows = once(stated)
+	return {
+		violation: entry.witness.classify,
+		statement: (at) => ({
+			relations: statementRelations(entry.program.prepared.witness, at),
+			judge: (refuser) => hostJudgement(entry.program.prepared.witness, rows(), at, refuser),
+			above: (owner) => aboveJudgement(entry.program.prepared.witness, rows(), at, owner)
+		})
+	}
+}
 
 /**
  * The read-backs sent behind a write's statements, a riding one's statements being parts of the write statement it rides,
@@ -599,7 +702,7 @@ const witnessContext = (entry: WriteEntry, stated: StatedRows): WitnessContext =
  */
 const sentReadBacks = <R>(
 	reads: BoundReads<R>,
-	inputs: BoundInputs
+	inputs: ExecutionInputs
 ): Effect.Effect<
 	{
 		readonly sent: ReadonlyArray<Extract<ReadBackRun, { readonly kind: "sent" }>>
@@ -681,39 +784,37 @@ export const runWrite = <R>(
 	session: SealedSession,
 	frame: Frame,
 	entry: WriteEntry,
-	inputs: BoundInputs,
+	inputs: EncodedInputs,
 	reads: BoundReads<R>
 ): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
 	Effect.gen(function* () {
 		const flight = entry.program
-		/** A refusal judged over the rows the ChangeSet states as the write statements fill them. */
-		const context = witnessContext(entry, inputs.bound.stated)
+		/** A refusal judged over the rows the ChangeSet states as the write statements fill them, bound again for it. */
+		const context = witnessContext(entry, () => inputs.again().stated)
 		const { sent: sentBacks, backs } = yield* sentReadBacks(reads, inputs)
-		/** The write's flight, its statements carried as `cutting` says (flightTransports). */
-		const attempt = (cutting: boolean) =>
-			Effect.gen(function* () {
-				const writes = writeStatements(
-					inputs.bound.sent,
-					flightTransports(session, reads.runs, cutting)
-				)
-				if (Result.isFailure(writes)) {
-					return yield* inputApplyError(writes.failure)
-				}
-				const ran = yield* Effect.result(
-					runFramed(session, frame, [...writes.success.statements, ...backs.statements])
-				)
-				return { writes: writes.success, ran }
-			})
+		/** The write's flight of `writes`, its statements as an attempt sends them. */
+		const attempt = (writes: WrittenStatements) =>
+			runFramed(session, frame, [...writes.statements, ...backs.statements]).pipe(
+				Effect.result,
+				Effect.map((ran) => ({ writes, ran }))
+			)
+		/** The write's statements uncut (flightTransports), bound again from its call. */
+		const uncut = Effect.suspend(() =>
+			writeStatements(inputs.again().sent, flightTransports(session, reads.runs, false)).pipe(
+				Effect.fromResult,
+				Effect.mapError(inputApplyError)
+			)
+		)
 		/**
 		 * A batched flight a statement refused is sent again whole, in a transaction of its own, the first having changed
 		 * nothing: a refusal judges the call's facts all at once, its witness the least of every fact's (protocol.ts),
 		 * which the executions cut alone would choose among their own facts. A refusal at COMMIT reads the same deltas
 		 * either way, and stands.
 		 */
-		const first = yield* attempt(true)
+		const first = yield* attempt(inputs.written)
 		const { writes, ran } =
 			first.writes.cut && Result.isFailure(first.ran) && first.ran.failure._tag === "BatchRefused"
-				? yield* attempt(false)
+				? yield* Effect.flatMap(uncut, attempt)
 				: first
 		/** Every statement the write sends but the read-backs, by its index in its flight. */
 		const sent = writes.sent
@@ -819,7 +920,7 @@ export interface SharedCall {
  * A call as its application binds it: bound `whole`, the call its whole bind binds, the caller's; or `shared`, its
  * shares (shares.ts drawShares).
  */
-export type DrawnCall =
+type DrawnCall =
 	| { readonly kind: "whole"; readonly whole: HostCall }
 	| { readonly kind: "shared"; readonly shared: SharedCall }
 
@@ -828,7 +929,7 @@ export type DrawnCall =
  * read-back rides one of them (shares.ts drawShares): none where they fit one share, or the write is no such write,
  * which the call binds whole; or the first refusal of the call's one read of its facts, as its bind would meet it.
  */
-export const drawnCall = <R>(
+const drawnCall = <R>(
 	entry: WriteEntry,
 	call: HostCall,
 	reads: BoundReads<R>
@@ -851,6 +952,25 @@ export const drawnCall = <R>(
 		return read.kind === "shared"
 			? { kind: "shared", shared: { shares: read.shares, empty } }
 			: { kind: "whole", whole: read.whole }
+	})
+
+/**
+ * A call as its application carries it: drawn in shares (`drawnCall`), or bound and written whole (`encodedInputs`),
+ * the call's one read of its facts let go of once its statements are written; or the laws' rejection its host met.
+ */
+export const preparedCall = <R>(
+	entry: WriteEntry,
+	call: HostCall,
+	reads: BoundReads<R>
+): Effect.Effect<
+	| { readonly kind: "shared"; readonly shared: SharedCall }
+	| EncodedInputs
+	| Extract<HostInputs, { readonly kind: "rejected" }>,
+	InputFailure
+> =>
+	Effect.gen(function* () {
+		const drawn = yield* drawnCall(entry, call, reads)
+		return drawn.kind === "shared" ? drawn : yield* encodedInputs(entry, drawn.whole, reads.runs)
 	})
 
 /** Each relation's counts of `counts` added to those `into` holds, by relation. */
@@ -906,7 +1026,7 @@ export const runWriteShares = <R>(
 		 * the opening's prologue and the closing flight's statements and COMMIT, which no share states, over the call's
 		 * empty facts.
 		 */
-		const unshared = witnessContext(entry, empty.bound.stated)
+		const unshared = witnessContext(entry, () => empty.bound.stated)
 		const { backs } = yield* sentReadBacks(reads, empty)
 		const counts = new Map<string, RelationCounts>()
 		const read = (share: SentShare, outcomes: ReadonlyArray<BatchOutcome>): void => {
@@ -942,7 +1062,7 @@ export const runWriteShares = <R>(
 				const unconfirmed = flightFailure<R>(
 					failure,
 					share.sent,
-					witnessContext(entry, share.stated)
+					witnessContext(entry, () => share.stated)
 				)
 				const hidden = failure._tag === "BatchRefused" ? hiddenAt(failure, share.sent) : undefined
 				return yield* hidden === undefined
@@ -1087,7 +1207,7 @@ const hiddenShares = (
 								kind: "refused",
 								failure: refused.failure,
 								origin: statementOrigin(at.batch.sent, refused.index),
-								context: witnessContext(entry, at.batch.stated)
+								context: witnessContext(entry, () => at.batch.stated)
 							}
 				)
 			)
