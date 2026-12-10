@@ -1717,6 +1717,31 @@ export const literalMember = (
 ): boolean | undefined => valueMember(hostOfLiteral(baseOf(type).carrier, literal), type, patterns)
 
 /**
+ * Whether a host value of a level's base meets that one level's own refinement, apart from every level below it, or
+ * undefined where the evaluator cannot decide it: a domain's predicate, a variant's arms (variantMembership), a
+ * structural text's pattern, as the one CHECK PostgreSQL installs for that level tests it (a domain's own CHECK, a range
+ * endpoint's CHECK of one domain of its chain, physical/range/storage.ts rangeEndpoints).
+ */
+export const levelMember = (
+	value: HostValue,
+	level: ScalarType,
+	patterns: PatternReads
+): boolean | undefined => {
+	const { domain } = level
+	if (domain !== undefined) {
+		const holds = predicateHolds(domain.predicate, value, patterns)
+		return holds.ok ? holds.value : undefined
+	}
+	const base = baseOf(level)
+	if (base.carrier === "variant") {
+		const member = variantMembership(hostOf("variant", value), base.variant, patterns)
+		return member.ok ? member.value : undefined
+	}
+	const pattern = regexRefOf(level)
+	return pattern === undefined || regexHolds(patterns, pattern, value)
+}
+
+/**
  * Whether a host value is a value of `type`'s refinements at every level (membership), or undefined where the
  * evaluator cannot decide it: what the host judges a stored value against when a domain refused it.
  */

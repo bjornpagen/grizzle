@@ -43,6 +43,7 @@ import {
 	noValueLeaf,
 	type EvalStop,
 	compiledExpr,
+	levelMember,
 	type SqlResult,
 	type SqlValue,
 	sqlNull,
@@ -813,6 +814,9 @@ export interface RowReading {
 export interface Judge {
 	readonly reading: (relation: JudgedTable, row: JudgedRow) => RowReading
 	readonly member: (value: HostValue, type: ScalarType) => boolean | undefined
+	/** Whether a value meets one level's own refinement alone, apart from the levels below it
+	 * (scalar/compute/evaluate.ts levelMember). */
+	readonly levelMember: (value: HostValue, level: ScalarType) => boolean | undefined
 }
 
 /** An evaluation's result as the judge states it (Evaluated): its value, NULL, or the evaluator's stop. */
@@ -912,7 +916,8 @@ export const judgeOf = (table: ClosedTable, patterns: PatternReads): Judge => {
 	}
 	return {
 		reading,
-		member: (value, type) => valueMember(value, type, patterns)
+		member: (value, type) => valueMember(value, type, patterns),
+		levelMember: (value, level) => levelMember(value, level, patterns)
 	}
 }
 
@@ -958,18 +963,23 @@ const checked = (e: Evaluated): Verdict => {
 	}
 }
 
+/** A verdict's word of one level's own refinement, decided or not (Judge levelMember). */
+const ownVerdict = (member: boolean | undefined): Verdict =>
+	member === undefined ? "unjudged" : member ? "holds" : "breaks"
+
 /**
- * Whether a value breaks one level of its type, the level `at`, as that level's domain or endpoint CHECK judges it: it
- * is a value of every level below `at` and not of `at`. A value outside a lower level is that level's refusal.
+ * How a value meets one level of its type, the level `at`, as that level's domain CHECK meets it, which PostgreSQL tests
+ * only of a value inside every level below `at`: `precluded`, the value is outside a lower level, whose own CHECK refuses
+ * it first, so `at`'s never meets it; else `at`'s own refinement's verdict (ownVerdict).
  */
-const breaksLevel = (judge: Judge, value: HostValue, at: ScalarType): Verdict => {
+const breaksLevel = (judge: Judge, value: HostValue, at: ScalarType): Verdict | "precluded" => {
 	const below = at.domain?.base
 	const inner = below === undefined ? true : judge.member(value, below)
-	const whole = judge.member(value, at)
-	if (inner === undefined || whole === undefined || !inner) {
-		return "unjudged"
-	}
-	return whole ? "holds" : "breaks"
+	return inner === undefined
+		? "unjudged"
+		: !inner
+			? "precluded"
+			: ownVerdict(judge.levelMember(value, at))
 }
 
 /** The levels of a type, outermost first: the type, then each domain's base. */
@@ -1070,7 +1080,7 @@ const verdictOf = (judge: Judge, test: CheckTest): ((reading: RowReading) => Ver
 				return value.kind === "value"
 					? firstBreak(
 							endpointsOf(test.range, value.value).map((endpoint) =>
-								breaksLevel(judge, endpoint, test.level)
+								ownVerdict(judge.levelMember(endpoint, test.level))
 							)
 						)
 					: "unjudged"
@@ -1214,12 +1224,9 @@ const domainRow = (
 				return []
 			}
 			const value = reading.field(field.name)
+			const met = value.kind === "value" ? breaksLevel(judge, value.value, level) : undefined
 			const verdict: Verdict =
-				value.kind === "value"
-					? breaksLevel(judge, value.value, level)
-					: value.kind === "null"
-						? "holds"
-						: "unjudged"
+				met === "precluded" || value.kind === "null" ? "holds" : (met ?? "unjudged")
 			return [{ ...at, verdict }]
 		})
 	})
