@@ -26,11 +26,11 @@ export const noServedStatementIsDdl = boxAgreement(finite(word(servedDdlBox)), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/write/program/artifact.ts",
-			original: "\t\t\treadonly step: Exclude<WriteStep, SingleStep>\n\t\t\treadonly ast: Dml\n",
+			file: "packages/engine/src/write/insert/statement.ts",
+			original: "export interface Built<R> {\n\treadonly ast: Dml\n",
 			replacement:
-				'\t\t\treadonly step: Exclude<WriteStep, SingleStep>\n\t\t\treadonly ast: import("#compiler/sql/ast.ts").SqlStatement\n',
-			why: "An artifact's statement holds any statement, as it did, so a DDL statement, a transaction's control and a stored table's fill reach a served file; the program fails, each refusal's directive at that door unused."
+				'export interface Built<R> {\n\treadonly ast: import("#compiler/sql/ast.ts").SqlStatement\n',
+			why: "A builder's statement holds any statement (write/insert/statement.ts Built, its AST any SqlStatement), so a DDL statement, a transaction's control and a stored table's fill pass the first door from a builder to a served file; the program fails, each refusal's directive at that door unused."
 		}
 	]
 })
