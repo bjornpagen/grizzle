@@ -34,7 +34,7 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
+import { exactType } from "#compiler/scalar/registry.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import {
 	Account,

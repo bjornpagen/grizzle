@@ -16,6 +16,7 @@ import {
 	type RosterCodec
 } from "#compiler/ir/codes.ts"
 import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
+import { type ArmCarrier, admitsAt } from "#compiler/ir/positions.ts"
 import {
 	baseOf,
 	type Carrier,
@@ -91,8 +92,15 @@ type PlainCarrier = Exclude<
 /** One field of a variant's arm as a spec reads it: its name and its own type's spec. */
 export interface VariantFieldSpec {
 	readonly name: string
-	readonly spec: CarrierSpec
+	readonly spec: ArmFieldSpec
 }
+
+/** The spec of a variant arm's field: an arm carrier's (ir/positions.ts ArmCarrier), as its type is. */
+export type ArmFieldSpec = CarrierSpec & { readonly carrier: ArmCarrier }
+
+/** Whether a spec is an arm carrier's (ArmFieldSpec), as carrierPositions states it. */
+export const isArmFieldSpec = (spec: CarrierSpec): spec is ArmFieldSpec =>
+	admitsAt(spec.carrier, "armField")
 
 /**
  * One arm of a variant as a spec reads it: its fields in declared order, each with `at`, the attribute of the variant's

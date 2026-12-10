@@ -1,4 +1,4 @@
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import {
@@ -19,6 +19,7 @@ import { Numeric, type NumericTypmod } from "#compiler/scalar/values/decimal.ts"
 import { numericOwnBound } from "#compiler/scalar/values/fault.ts"
 import { convertComponent, convertDouble, convertReal } from "#compiler/scalar/values/float.ts"
 import type {
+	ArmFieldSpec,
 	CarrierHost,
 	CarrierSpec,
 	SpecOf,
@@ -114,37 +115,31 @@ export const recordAttributeTexts = (text: OutputText): ReadonlyArray<OutputText
  * The conversion of one attribute of a variant's composite (ir/scalar.ts VariantType), as record_out writes it: its
  * type's own output, which its carrier's conversion reads, but a digest's, which record_out writes as byteaout's hex
  * under the bytea_output every role runs with (core/digest.ts sha256FromText), never as the wire text its own column's
- * delivery sends. A bytes attribute is a defect: no arm holds one (scalar/registry.ts armFieldRefusal).
+ * delivery sends. Its spec is an arm carrier's (ArmFieldSpec): no arm holds bytes, money, a vector, a search document
+ * or a variant (ir/positions.ts carrierPositions).
  */
-const attributeConversion = (spec: CarrierSpec): ((text: OutputText) => unknown) => {
+const attributeConversion = (spec: ArmFieldSpec): ((text: OutputText) => unknown) => {
 	switch (spec.carrier) {
 		case "sha256":
 			return (text) => sha256FromText(text)
-		case "bytes":
-			defect("no variant arm holds bytea")
 		case "bits":
 		case "bool":
 		case "cidr":
 		case "code":
 		case "date":
 		case "exactInteger":
-		case "exactMoney":
 		case "float4":
 		case "float8":
 		case "inet":
 		case "int2":
 		case "int4":
 		case "int8":
-		case "money":
 		case "numeric":
 		case "range4":
 		case "range8":
 		case "rangeDate":
 		case "text":
-		case "tsvector":
 		case "uuid":
-		case "variant":
-		case "vector":
 			return textConversion(spec)
 	}
 }

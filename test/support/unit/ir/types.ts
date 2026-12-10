@@ -17,9 +17,8 @@ import { Option } from "effect"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { type FieldDesc, pgScalarNames } from "#compiler/ir/desc.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
-import { numericValue } from "#compiler/scalar/registry.ts"
+import { numericValue, exactType } from "#compiler/scalar/registry.ts"
 import {
 	numericMaxFractionDigits,
 	numericMaxIntegerDigits,

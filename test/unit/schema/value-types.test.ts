@@ -105,8 +105,10 @@ export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnRea
 				},
 				{
 					file: "packages/engine/src/schema/relation.ts",
-					original: '\t\tbuilderRefusal("accumulated", valueType)',
-					replacement: '\t\tmalformed("accumulated", valueType)',
+					original:
+						'\t\tbuilderRefusal(\n\t\t\t"accumulated",\n\t\t\t"an accumulated field is of a value type',
+					replacement:
+						'\t\tmalformed(\n\t\t\t"accumulated",\n\t\t\t"an accumulated field is of a value type',
 					why: "An accumulated field's written type refused as a malformed description, not by the rule the types name."
 				},
 				{

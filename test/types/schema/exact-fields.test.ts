@@ -29,10 +29,10 @@ export const exactFields = boxAgreement(finite(word(exactFieldsBox)), {
 			why: "An exact integer field is typed a bigint's, so a query's exact sum is refused where it is written into it, as into a plain field, and its directive-free cell fails; the program fails."
 		},
 		{
-			file: "packages/engine/src/types/fields/constructors.ts",
-			original: '[Sql] extends ["exact integer" | "exact money"]',
-			replacement: "[Sql] extends [never]",
-			why: "A domain over an exact field typechecks, and its directive is unused; the program fails."
+			file: "packages/engine/src/ir/positions.ts",
+			original: "\texactInteger: { domainBase: noExactDomain,",
+			replacement: '\texactInteger: { domainBase: "admitted",',
+			why: "A domain over an exact integer typechecks (the roster admits it as a domain's base), and its directive is unused; the program fails."
 		}
 	]
 })

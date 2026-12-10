@@ -15,7 +15,7 @@ import { makeIdSupply } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
+import { exactType } from "#compiler/scalar/registry.ts"
 import {
 	defaultGenConfig,
 	fullCaseSwarms,

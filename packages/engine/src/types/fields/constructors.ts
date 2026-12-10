@@ -1,6 +1,8 @@
 import type { HostKeysOf, HostMint } from "#compiler/core/brand.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
-import type { RangeSql, RangeSqlOver } from "#compiler/scalar/compute/tables.ts"
+import type { AdmittedAt, carrierPositions, Position } from "#compiler/ir/positions.ts"
+import type { RangeSqlOver } from "#compiler/scalar/compute/tables.ts"
+import type { carrierSql } from "#compiler/scalar/registry.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"
 import type {
 	DomainOf,
@@ -32,14 +34,12 @@ import type {
 	MintKey,
 	NamedId,
 	NoWriting,
-	NotDigest,
 	NotInstant,
 	NotStoredOnly,
 	RangeEndpointLike,
 	FixedRangeField,
 	RangeField,
 	RangeWidthOf,
-	StoredOnlySql,
 	SubsetHandles,
 	ArmChecks,
 	VariantArms,
@@ -48,7 +48,6 @@ import type {
 } from "#compiler/types/fields/field.ts"
 import type { AnyClosedRelation, AnyRoster, HandleOf } from "#compiler/types/schema/relation.ts"
 import type { ClosedSlots, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
-import type { VectorField } from "#compiler/types/vector/vector.ts"
 
 /**
  * The signatures of the field descriptor constructors: domain, range and closedId, the runtime values of
@@ -93,9 +92,7 @@ export type DomainConstructor = <
 	name: Name,
 	base: B &
 		NoWriting &
-		NotStoredOnly<B["sql"]> &
-		NotExactBase<B["sql"]> &
-		NotDigest<B["sql"]> &
+		PositionAdmits<B["sql"], "domainBase"> &
 		NotInstantBase<B> &
 		UniqueKey<NoInfer<K>> &
 		KeyApart<NoInfer<K>, B> &
@@ -146,13 +143,21 @@ export type UniqueKey<K extends symbol> = symbol extends K
 		? unknown
 		: Refusal<"a host's key is one unique symbol: a union of keys mints under each of them, another module's among them, with one alone held">
 
+/** The carriers whose descriptors are of SQL type Sql (scalar/registry.ts carrierSql): a range's three among them. */
+type CarriersOfSql<Sql> = {
+	readonly [C in keyof typeof carrierSql]: [(typeof carrierSql)[C]] extends [Sql] ? C : never
+}[keyof typeof carrierSql]
+
 /**
- * A domain's base that is no exact value, arithmetic's own type of any size (exactInteger, exactMoney), which no
- * domain is over: a domain bounds an integer or an amount over int8, numeric(p, s) or money.
+ * A descriptor of SQL type Sql where it takes the position P (ir/positions.ts carrierPositions), the one roster
+ * its runtime builder reads: refused, by the roster's refusal, where no carrier of Sql is admitted there; nothing where
+ * one is, a descriptor of a wide Sql among them, whose builder judges its carrier.
  */
-export type NotExactBase<Sql> = [Sql] extends ["exact integer" | "exact money"]
-	? Refusal<"no domain is over an exact value of any size: declare it over int8, numeric(p, s) or money">
-	: unknown
+export type PositionAdmits<Sql, P extends Position> = [CarriersOfSql<Sql>] extends [never]
+	? unknown
+	: [CarriersOfSql<Sql> & AdmittedAt<P>] extends [never]
+		? Refusal<Exclude<(typeof carrierPositions)[CarriersOfSql<Sql>][P], "admitted">>
+		: unknown
 
 /** A domain's base or a range's endpoint that is no instant, which no caller brands (NotInstant). */
 export type NotInstantBase<B> = NotInstant<DomainOf<B>>
@@ -186,9 +191,6 @@ export type ClosedIdConstructor = <
 	subset?: Subset & SubsetStated<C, Subset>
 ) => ClosedIdField<C, SubsetHandles<C, Subset>>
 
-/** The SQL types no arm's field is of (scalar/registry.ts armFieldRefusal). */
-type UnarmedSql = "bytea" | "tsvector" | "vector" | "money" | "exact money" | "variant"
-
 /**
  * variant(name, roster, arms, checks?): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
  * name, every handle or some, each a record of typed fields; a field of it holds one arm's handle under `tag` and that
@@ -219,8 +221,8 @@ export type ArmsAdmitted<C, Arms> = [keyof Arms] extends [never]
 				readonly [H in keyof Arms]: {
 					readonly [F in keyof Arms[H]]: F extends "tag"
 						? Refusal<"a variant arm's field is named apart from tag, which names its arm">
-						: Arms[H][F] extends { readonly sql: UnarmedSql }
-							? Refusal<"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money">
+						: Arms[H][F] extends { readonly sql: infer Sql }
+							? PositionAdmits<Sql, "armField"> & NamedId<Arms[H][F]>
 							: NamedId<Arms[H][F]>
 				}
 			}
@@ -257,16 +259,14 @@ export type DrawnConstructor = <const F extends FieldBase>(
 ) => DrawnField<F>
 
 /**
- * An accumulated field is of a value type: no range, no vector, and no field of a writing of its own; and no bytes, which
- * grizzle never fills (NotStoredOnly).
+ * An accumulated field is of a value type: no field of a writing of its own, and of a carrier the roster admits as
+ * accumulated (ir/positions.ts carrierPositions), read off its SQL type, through every domain: no range, vector,
+ * search document or bytes.
  */
-export type Accumulable<F> = F extends
-	| RangeField<unknown, unknown, RangeSql>
-	| VectorField<number>
-	| { readonly writing: WritingTag }
+export type Accumulable<F> = F extends { readonly writing: WritingTag }
 	? Refusal<"an accumulated field is of a value type: no range, vector or field of a writing of its own">
-	: F extends { readonly sql: StoredOnlySql }
-		? NotStoredOnly<StoredOnlySql>
+	: F extends { readonly sql: infer Sql }
+		? PositionAdmits<Sql, "accumulated">
 		: unknown
 
 /**

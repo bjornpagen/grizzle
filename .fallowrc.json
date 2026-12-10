@@ -397,7 +397,7 @@
 			{
 				"name": "dsl-ir",
 				"patterns": [
-					"packages/engine/src/ir/{cells,clock,codes,desc,expr,fold,instant,pattern,pattern-space,proof,rel,scalar,scalar-shape,search,shape,slots}.ts"
+					"packages/engine/src/ir/{cells,clock,codes,desc,expr,fold,instant,pattern,pattern-space,positions,proof,rel,scalar,scalar-shape,search,shape,slots}.ts"
 				]
 			},
 			{

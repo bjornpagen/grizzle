@@ -31,6 +31,8 @@ import {
 	admitHandles,
 	admitSubsetHandle,
 	admitted,
+	type ArmFieldSpec,
+	isArmFieldSpec,
 	parseValue,
 	type CarrierHost,
 	type CarrierSpec,
@@ -160,6 +162,17 @@ export const carrierSpecOf = (descriptor: ScalarType, codes: Codebook): CarrierS
 }
 
 /**
+ * The spec of a variant arm's field: an arm carrier's (scalar/values/identity.ts ArmFieldSpec), since its type was
+ * admitted as an arm field's (scalar/registry.ts armFieldRefusal, the roster's armField); another is a defect.
+ */
+const armSpecOf = (type: ScalarType, codes: Codebook): ArmFieldSpec => {
+	const spec = carrierSpecOf(type, codes)
+	return isArmFieldSpec(spec)
+		? spec
+		: defect(`a variant arm's field admitted as an arm carrier's, not ${spec.carrier}`)
+}
+
+/**
  * The spec of a variant under an installation's codes: its tag's roster's codes, and each arm's fields' specs at their
  * attributes of its composite, in its layout under those codes (ir/codes.ts variantLayout).
  */
@@ -172,7 +185,7 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
 			Object.freeze({
 				fields: Object.freeze(
 					arm.fields.map(({ field, ...place }) =>
-						Object.freeze({ ...place, name: field.name, spec: carrierSpecOf(field.type, codes) })
+						Object.freeze({ ...place, name: field.name, spec: armSpecOf(field.type, codes) })
 					)
 				)
 			})

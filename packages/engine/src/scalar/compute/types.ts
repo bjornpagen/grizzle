@@ -29,7 +29,7 @@ import {
 	definedIdOf
 } from "#compiler/scalar/compute/registry.ts"
 import { nativeCapabilities, type PlainCarrier } from "#compiler/scalar/native.ts"
-import { numericValue } from "#compiler/scalar/registry.ts"
+import { exactType, numericValue } from "#compiler/scalar/registry.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 
 /**
@@ -46,15 +46,6 @@ export const moneyDigits = int8Digits - moneyFractionDigits
 
 /** A registered result: a plain carrier, numeric, or an exact one, whose bound the lowering derives. */
 export type ResultCarrier = PlainCarrier | "numeric" | ExactValueCarrier
-
-/** The exact type of `carrier` whose values lie below 10^digits (ir/scalar.ts ExactType), frozen. */
-export const exactType = (carrier: ExactValueCarrier, digits: number): ScalarType =>
-	Object.freeze({
-		carrier,
-		caps: capabilitySet(nativeCapabilities[carrier]),
-		domain: undefined,
-		digits
-	})
 
 /** Whether a type is a computed numeric (ir/scalar.ts NumericBound): numeric of no typmod. */
 export const isComputedNumeric = (t: ScalarType): boolean =>

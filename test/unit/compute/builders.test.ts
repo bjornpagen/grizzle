@@ -24,7 +24,8 @@ import { int8Max, int8Min } from "#compiler/core/integers.ts"
 import { sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { type ScalarTerm } from "#compiler/scalar/compute/term.ts"
-import { exactType, sameCarrier } from "#compiler/scalar/compute/types.ts"
+import { sameCarrier } from "#compiler/scalar/compute/types.ts"
+import { exactType } from "#compiler/scalar/registry.ts"
 import { testPg, testRange, v } from "#test/support/unit/compute/support.ts"
 import {
 	binary,

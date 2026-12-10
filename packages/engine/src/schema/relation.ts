@@ -14,7 +14,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
-import type { Refused } from "#compiler/core/refusals.ts"
 import {
 	isDrawnType,
 	builtNode,
@@ -42,6 +41,7 @@ import {
 	type SlotsDesc,
 	type Writing
 } from "#compiler/ir/desc.ts"
+import { carrierPositions } from "#compiler/ir/positions.ts"
 import {
 	handlesInOrder,
 	Roster as IrRoster,
@@ -357,13 +357,15 @@ export const accumulatedField = <F extends FieldBase>(
 	start: unknown,
 	rest: ReadonlyArray<unknown>
 ): AccumulatedField<F> => {
-	const valueType: Refused =
-		"an accumulated field is of a value type: no range, vector or field of a writing of its own"
 	const described = valueTypeOf(type, "accumulated type", () =>
-		builderRefusal("accumulated", valueType)
+		builderRefusal(
+			"accumulated",
+			"an accumulated field is of a value type: no range, vector or field of a writing of its own"
+		)
 	)
-	if (described.desc.kind === "range" || described.desc.kind === "vector") {
-		throw builderRefusal("accumulated", valueType)
+	const admission = carrierPositions[described.scalar.carrier].accumulated
+	if (admission !== "admitted") {
+		throw builderRefusal("accumulated", admission)
 	}
 	admitMintKey(
 		described.desc,

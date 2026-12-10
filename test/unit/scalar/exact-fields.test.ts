@@ -35,8 +35,7 @@ import { wireScalarOf } from "#compiler/live/member.ts"
 import { parseScalar } from "#compiler/live/wire.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
-import { bareEnv, describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { bareEnv, describeField, scalarTypeOf, exactType } from "#compiler/scalar/registry.ts"
 import { converterOf } from "#compiler/scalar/values/convert.ts"
 import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -163,8 +162,8 @@ export const anExactFieldIsArithmeticsExactTypeAtNumericsOwnLimitAndHoldsEveryVa
 		kills: [
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original: "\t\tdigits: numericMaxIntegerDigits\n\t})",
-				replacement: "\t\tdigits: 18\n\t})",
+				original: '\texactInteger: exactType("exactInteger", numericMaxIntegerDigits),',
+				replacement: '\texactInteger: exactType("exactInteger", 18),',
 				why: "An exact field is the exact value of a bigint's digits, not numeric's own limit: its type differs, and a computed value of more digits enters no field; the typing property fails."
 			},
 			{

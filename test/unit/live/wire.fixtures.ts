@@ -42,13 +42,21 @@ import {
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { moneyFractionDigits, Numeric } from "#compiler/scalar/values/decimal.ts"
 import { binary32Max } from "#compiler/scalar/values/float.ts"
-import { type CarrierSpec } from "#compiler/scalar/values/identity.ts"
+import {
+	type ArmFieldSpec,
+	type CarrierSpec,
+	isArmFieldSpec
+} from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cidrValues, inetValues } from "#test/support/net-values.ts"
 import { type WrittenCarrier, writtenCarriers } from "#test/support/unit/codec/wild.fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
+
+/** An arm field's spec, which every variant the fixture draws holds of an arm carrier (scalar/values/identity.ts ArmFieldSpec). */
+const armFieldSpecOf = (spec: CarrierSpec): ArmFieldSpec =>
+	isArmFieldSpec(spec) ? spec : assert.fail(`an arm field of ${spec.carrier}, which no arm holds`)
 
 export type Feature =
 	| `the carrier ${Carrier}`
@@ -549,7 +557,7 @@ export const carrierSpecOf = (spec: WireScalar): CarrierSpec => {
 							fields: Arr.map(arm.fields, ({ field, ...place }) => ({
 								...place,
 								name: field.name,
-								spec: carrierSpecOf(field.spec)
+								spec: armFieldSpecOf(carrierSpecOf(field.spec))
 							}))
 						}
 					])

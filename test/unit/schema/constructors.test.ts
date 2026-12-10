@@ -554,14 +554,7 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
 				name: "one row per key of the roster, against the drawn fields, each named defect refused"
 			},
 			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/scalar/registry.ts",
-					original: '\tif (base.carrier === "bytes") {',
-					replacement: '\tif (base.carrier !== "bytes") {',
-					why: "Operator mutant 1b031d5ecd at packages/engine/src/scalar/registry.ts:761 in domainOver: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
-				}
-			]
+			kills: []
 		}
 	)
 
@@ -712,14 +705,14 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 				},
 				{
 					file: "packages/engine/src/scalar/literal.ts",
-					original: '\t\t\tif (Object.is(value, -0)) {\n\t\t\t\treturn Result.ok({ float: "-0" })',
-					replacement: "\t\t\tif (Object.is(value, -0)) {\n\t\t\t\treturn Result.ok(0)",
+					original: '\t\t\t\t: Object.is(value, -0)\n\t\t\t\t\t? { float: "-0" }\n',
+					replacement: "\t\t\t\t: Object.is(value, -0)\n\t\t\t\t\t? 0\n",
 					why: "A field's -0 read as +0, as the literal rule read it before c067533e8: a closed row, a selection and a check operand each hold +0 where the caller wrote -0; the property fails."
 				},
 				{
 					file: "packages/engine/src/scalar/literal.ts",
-					original: '\t\t\tif (Object.is(value, -0)) {\n\t\t\t\treturn Result.ok({ float: "-0" })',
-					replacement: '\t\t\tif (value === 0) {\n\t\t\t\treturn Result.ok({ float: "-0" })',
+					original: '\t\t\t\t: Object.is(value, -0)\n\t\t\t\t\t? { float: "-0" }\n',
+					replacement: '\t\t\t\t: value === 0\n\t\t\t\t\t? { float: "-0" }\n',
 					why: "A field's +0 read as -0, the sign a zero must keep turned the other way: every construction site holds -0 where the caller wrote 0; the property fails."
 				}
 			]

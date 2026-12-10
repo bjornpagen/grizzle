@@ -28,7 +28,7 @@ import {
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { castOf } from "#compiler/scalar/compute/registry.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
+import { exactType } from "#compiler/scalar/registry.ts"
 import { foldInputOf, keyedFoldInput } from "#test/support/fixtures/ir/fold.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import {

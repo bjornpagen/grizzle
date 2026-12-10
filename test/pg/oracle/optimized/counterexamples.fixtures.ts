@@ -14,7 +14,7 @@ import {
 	type RelNode,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { exactType } from "#compiler/scalar/compute/types.ts"
+import { exactType } from "#compiler/scalar/registry.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { boolType, canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { aggregateOpId, aggregateResult, compareOpId } from "#test/support/oracle/gen/ops.ts"

@@ -41,7 +41,6 @@ import {
 } from "#compiler/scalar/compute/tables.ts"
 import {
 	commonType,
-	exactType,
 	isComputedNumeric,
 	meets as engineMeets,
 	meetingType,
@@ -54,7 +53,8 @@ import {
 	carrierSql,
 	numericOwnLimits,
 	scalarTypeOf,
-	type SqlTag
+	type SqlTag,
+	exactType
 } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"

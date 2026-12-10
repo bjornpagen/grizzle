@@ -209,7 +209,6 @@ import {
 import { type Typing, typed, untyped } from "#compiler/scalar/compute/term.ts"
 import {
 	compatible,
-	exactType,
 	familyDigits,
 	isComputedNumeric,
 	literalNumeric,
@@ -233,7 +232,7 @@ import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { srcsetSources } from "#compiler/scalar/regex/srcset.ts"
 import { stretchSource } from "#compiler/scalar/regex/stretch.ts"
 import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
-import { hasCapability, numericOwnLimits, rangeType } from "#compiler/scalar/registry.ts"
+import { hasCapability, numericOwnLimits, rangeType, exactType } from "#compiler/scalar/registry.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 /**
  * How checkQuery reads a query: by a root role (RootRole) that carries nothing beside its kind, every one but a

@@ -109,14 +109,14 @@ export const schemas = agreement(
 			{
 				file: "packages/engine/src/scalar/values/convert.ts",
 				original: "\t\t? bigint\n\t\t: Numeric\n",
-				replacement: "\t\t? Numeric\n\t\t: Numeric\n",
-				why: "numeric(p, 0)'s host is a Numeric again, where the engine reads a bigint (types/fields NumericHostOf); the numericAtScaleZero situation's case fails."
+				replacement: "\t\t? bigint & {}\n\t\t: Numeric\n",
+				why: "numeric(p, 0)'s host is another type than the bigint the engine reads (types/fields NumericHostOf), one every bigint a caller writes or reads still meets, so every other program types: the numericAtScaleZero situation's case fails."
 			},
 			{
 				file: "packages/engine/src/scalar/values/convert.ts",
-				original: "\t\t: Numeric\n",
-				replacement: "\t\t: Numeric | bigint\n",
-				why: "numeric(p, s)'s host forgets its scale at a literal scale other than 0, Numeric | bigint, where the engine reads a Numeric (types/fields NumericHostOf); the kept numeric(7, 2) case fails."
+				original: "\t\t? bigint\n\t\t: Numeric\n",
+				replacement: "\t\t? bigint\n\t\t: Numeric & { readonly scaleForgotten?: never }\n",
+				why: "numeric(p, s)'s host at a literal scale other than 0 is another type than the Numeric the engine reads (types/fields NumericHostOf), one every Numeric a caller writes or reads still meets, so every other program types: the kept numeric(7, 2) case fails."
 			},
 			{
 				file: "packages/engine/src/types/schema/schema.ts",
@@ -155,14 +155,15 @@ export const schemas = agreement(
 			},
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original: "\t\t\treturn t.domain === undefined ? unnamedIdRefusal : undefined\n",
-				replacement: "\t\t\treturn undefined\n",
+				original:
+					'\treturn t.carrier === "uuid" && t.domain === undefined ? unnamedIdRefusal : undefined\n',
+				replacement: "\treturn undefined\n",
 				why: "A variant arm's field is a bare uuid again in the engine (scalar/registry.ts armFieldRefusal), where the types refuse it as no column holds one: the unnamedIdProbe's arm is admitted by the engine and the agreement's program fails."
 			},
 			{
 				file: "packages/engine/src/types/fields/constructors.ts",
-				original: "\t\t\t\t\t\t\t: NamedId<Arms[H][F]>\n",
-				replacement: "\t\t\t\t\t\t\t: unknown\n",
+				original: '? PositionAdmits<Sql, "armField"> & NamedId<Arms[H][F]>\n',
+				replacement: '? PositionAdmits<Sql, "armField">\n',
 				why: "The types admit a variant arm's field of a bare uuid (types/fields/constructors.ts ArmsAdmitted), where the engine refuses it: the unnamedIdProbe's arm typechecks under its directive and the agreement's program fails."
 			}
 		]

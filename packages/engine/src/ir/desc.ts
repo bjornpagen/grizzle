@@ -50,6 +50,7 @@ import type { CalendarDate } from "#compiler/ir/date.ts"
 import type { DecimalValue } from "#compiler/ir/decimal.ts"
 import { isInstantDesc } from "#compiler/ir/instant.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
+import { declaredAdmits } from "#compiler/ir/positions.ts"
 import { type Fact, factNames, factsSorted } from "#compiler/ir/proof.ts"
 import { armArgument, type DeltaSide, seriesArguments, type TextSplit } from "#compiler/ir/rel.ts"
 import {
@@ -4268,8 +4269,9 @@ const holdsFromZero = (e: ExprDesc): boolean => {
  * Whether a field's writing is of a type it may write, the rule each writing's builder proves of its type and the decoder
  * holds a decoded declaration to: the clock's instant is of instant's type, and an instant field is written by the
  * clock or stored by its caller as a read delivered it (instant.stored); a drawn field is of a type grizzle draws
- * (isDrawnType); a place is a natural; and an accumulated field is of a value type a fold combines or a copy carries,
- * no range or vector. A generated or a caller's field may be of any column type.
+ * (isDrawnType); a place is a natural; and an accumulated field is of a type the roster admits as accumulated, through
+ * every domain (ir/positions.ts declaredAdmits): no range, vector, search document or bytes. A generated or a
+ * caller's field may be of any column type.
  */
 const writingTypeHolds = (decl: FieldDecl): boolean => {
 	const instantTyped = isInstantDesc(decl.type)
@@ -4283,7 +4285,7 @@ const writingTypeHolds = (decl: FieldDecl): boolean => {
 		case "place":
 			return decl.type.kind === "domain" && decl.type.name === naturalName
 		case "accumulated":
-			return !instantTyped && decl.type.kind !== "range" && decl.type.kind !== "vector"
+			return !instantTyped && declaredAdmits(decl.type, "accumulated")
 		case "generated":
 			return !instantTyped
 	}
@@ -4292,7 +4294,7 @@ const writingTypeHolds = (decl: FieldDecl): boolean => {
 const fieldDeclShape: S.Shape<FieldDecl> = S.refine(
 	S.struct({ type: fieldDescShape, writing: writingShape }),
 	writingTypeHolds,
-	"a field of a type its writing writes: the clock's instant of instant's type, written by the clock or its caller; a drawn field a natural or a domain over an integer; a place a natural; an accumulated field no range or vector"
+	"a field of a type its writing writes: the clock's instant of instant's type, written by the clock or its caller; a drawn field a natural or a domain over an integer; a place a natural; an accumulated field of a type the roster admits as accumulated"
 )
 
 /**

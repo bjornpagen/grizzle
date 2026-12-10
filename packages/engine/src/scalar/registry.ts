@@ -37,6 +37,7 @@ import type {
 } from "#compiler/ir/desc.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
+import { admitsAt, carrierPositions } from "#compiler/ir/positions.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
 import {
 	baseOf,
@@ -49,7 +50,6 @@ import {
 	type DomainInfo,
 	type DeclaredType,
 	type ExactValueCarrier,
-	isExactValue,
 	inRosterOrder,
 	isRosterSubset,
 	languageOctets,
@@ -98,8 +98,8 @@ const tieBreakingCarriers: ReadonlySet<Carrier> = new Set<Carrier>([
 
 /**
  * Whether a type has a total order that an order grizzle completes may break ties by (logical/order.ts completeOrder):
- * an admitted order (the ordering capability), a closed id's codes, a set's bits, one bit per code of its roster, bytes
- * or a search document. A closed id's codes are history and never move, and so are a set's bits, so an unordered
+ * an admitted order (the ordering capability), a closed id's codes, a set's bits, one bit per code of its roster, bytes,
+ * a search document, or a variant, whose record order, its tag's code then its arm's fields, breaks ties alone. A closed id's codes are history and never move, and so are a set's bits, so an unordered
  * roster's closed id, or a set, which no stated order reads, still breaks a tie the caller left open, the same way on
  * every run. Bytes and a search document hold no key and no parameter carries one (storedOnly, searchedOnly), so only
  * a keyless heading's completion appends one, after every field that tells its rows apart, and PostgreSQL's B-tree
@@ -211,7 +211,7 @@ type DescriptorMembers = Readonly<Record<string, unknown>> & Columned<unknown>
  * equality operator and default B-tree, hash and GiST operator classes (GiST over btree_gist for scalars, range_ops
  * for ranges), and the sum, avg, min, max, bool_and and bool_or aggregates. The registry admits less than the catalog
  * offers where the language does: pgvector's sum(vector) and avg(vector) are no aggregates of the language
- * (aggregate.ts), and the only range endpoints are integer and bigint.
+ * (aggregate.ts), and the only range endpoints are int4, int8 and date.
  *
  * A domain keeps its base's capabilities: a domain has its base's operators, and arithmetic on it yields the base.
  * Every vector has vectorDistance: its
@@ -576,7 +576,7 @@ const brandedText = (b: Branded): string => {
 		case "copy":
 			return "a field descriptor a builder made: a copy of one (an object spread) is none, because a descriptor's host type is its builder's"
 		case "unbranded":
-			return "a field descriptor a builder made: int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, uuid, bytea, exactInteger, exactMoney, str.regex, domain, range, closedId or vector"
+			return "a field descriptor a builder made: one of public/fields.ts's, or a str.regex, str.and or str.bytes text"
 	}
 }
 
@@ -676,15 +676,16 @@ export const numericValue = (bound: NumericBound): ScalarType => numericOfBound(
 export const numericOwnLimits: NumericValueType = numericOfBound(numericOwnBound)
 
 /**
- * `carrier`'s exact value at numeric's own limit, frozen, its keys in the decoder's order (ir/scalar-shape.ts), so a
- * declared type and the same type an operation makes (scalar/compute/types.ts exactType) are alike.
+ * `carrier`'s exact value of at most `digits` digits (of the amount, for money), frozen, its keys in the decoder's order
+ * (ir/scalar-shape.ts): the one constructor of an exact type, so a declared type and the same type an operation makes are
+ * alike.
  */
-const exactAtOwnLimit = (carrier: ExactValueCarrier): DeclaredType =>
+export const exactType = (carrier: ExactValueCarrier, digits: number): DeclaredType =>
 	Object.freeze({
 		carrier,
 		caps: capabilitiesOf(carrier),
 		domain: undefined,
-		digits: numericMaxIntegerDigits
+		digits
 	})
 
 /**
@@ -693,8 +694,8 @@ const exactAtOwnLimit = (carrier: ExactValueCarrier): DeclaredType =>
  * delivers lies within, so an exact value of any bound is written into the field as it is.
  */
 const exactFieldTypes: { readonly [C in ExactValueCarrier]: DeclaredType } = {
-	exactInteger: exactAtOwnLimit("exactInteger"),
-	exactMoney: exactAtOwnLimit("exactMoney")
+	exactInteger: exactType("exactInteger", numericMaxIntegerDigits),
+	exactMoney: exactType("exactMoney", numericMaxIntegerDigits)
 }
 
 /**
@@ -807,50 +808,18 @@ const scalarAt = (
 	}
 }
 
-/** The refusal of an arm's field of a type no arm holds but a bare uuid (armFieldRefusal). */
-const unarmedRefusal: Refused =
-	"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money"
-
 /**
- * Why a type is no variant arm's field's, none for a type an arm holds: a variant (a sum is never an arm of another, so a
- * value has one tag), bytes, which are written and read back in chunks of their own, a search document, PostgreSQL's
- * parse of a row's texts, a vector, whose dimensions no record text states, and money, exact or not, which travels as
- * numeric text its statement converts, where a record attribute is read by its own type's input; and a bare uuid, as no
- * column is one (scalar/minted.ts unnamedIdRefusal), since an arm's field is stored as a column's value is and an id
- * says whose it is wherever it is stored. A domain over uuid names its system, and every other declared type is an
- * arm's.
+ * Why a type is no variant arm's field's, none for a type an arm holds: its carrier's armField refusal
+ * (ir/positions.ts carrierPositions), a variant, bytes, a search document, a vector or money, exact or not; and a
+ * bare uuid, as no column is one (scalar/minted.ts unnamedIdRefusal), since an arm's field is stored as a column's value
+ * is and an id says whose it is wherever it is stored. A domain over uuid names its system.
  */
 const armFieldRefusal = (t: DeclaredType): Refused | undefined => {
-	switch (t.carrier) {
-		case "variant":
-		case "bytes":
-		case "tsvector":
-		case "vector":
-		case "money":
-		case "exactMoney":
-			return unarmedRefusal
-		case "uuid":
-			return t.domain === undefined ? unnamedIdRefusal : undefined
-		case "bits":
-		case "bool":
-		case "cidr":
-		case "code":
-		case "date":
-		case "exactInteger":
-		case "float4":
-		case "float8":
-		case "inet":
-		case "int2":
-		case "int4":
-		case "int8":
-		case "numeric":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "sha256":
-		case "text":
-			return undefined
+	const admission = carrierPositions[t.carrier].armField
+	if (admission !== "admitted") {
+		return admission
 	}
+	return t.carrier === "uuid" && t.domain === undefined ? unnamedIdRefusal : undefined
 }
 
 /** The name no arm's field takes: the host value's discriminant, which names the arm itself. */
@@ -1198,6 +1167,9 @@ export const domainType = (
  * The domain `name` over `base` with `predicate`'s table, frozen with a frozen copy of its facts, so it holds no
  * array its caller made: a domain over a set, bytes, a search document or an exact value is refused.
  */
+/** Whether a declared type is a domain's base, its carrier one the roster admits there (carrierPositions `domainBase`). */
+const isDomainBase = (t: DeclaredType): t is DomainBase => admitsAt(t.carrier, "domainBase")
+
 const domainOver = (
 	name: DeclaredName,
 	base: DeclaredType,
@@ -1205,55 +1177,8 @@ const domainOver = (
 	predicate: ExprTable | undefined,
 	facts: ReadonlyArray<Fact>
 ): Result.Result<DomainInfo, CompileError> => {
-	if (base.carrier === "bits") {
-		return Result.err(
-			unsupported(
-				loc,
-				`domainBase: ${typeLabel(base)} is a set over a roster, whose hole and padding bits no predicate keeps apart; no domain is over one`
-			)
-		)
-	}
-	if (base.carrier === "bytes") {
-		return Result.err(
-			capabilityError(
-				loc,
-				"equality",
-				`${typeLabel(base)} is stored only, so no predicate reads it; no domain is over bytea`
-			)
-		)
-	}
-	if (base.carrier === "sha256") {
-		return Result.err(
-			unsupported(
-				loc,
-				`domainBase: ${typeLabel(base)} is a digest, whose one predicate is its length, which its domain holds; no domain is over one`
-			)
-		)
-	}
-	if (base.carrier === "tsvector") {
-		return Result.err(
-			capabilityError(
-				loc,
-				"textSearch",
-				`${typeLabel(base)} is a search document, PostgreSQL's parse of its row's texts, which no predicate reads; no domain is over one`
-			)
-		)
-	}
-	if (isExactValue(base)) {
-		return Result.err(
-			ruleRefused(
-				loc,
-				"no domain is over an exact value of any size: declare it over int8, numeric(p, s) or money"
-			)
-		)
-	}
-	if (base.carrier === "variant") {
-		return Result.err(
-			ruleRefused(
-				loc,
-				"no domain is over a variant: its domain holds its arms, and each arm field's type holds its own predicate"
-			)
-		)
+	if (!isDomainBase(base)) {
+		return Result.err(ruleRefused(loc, carrierPositions[base.carrier].domainBase))
 	}
 	return Result.ok(Object.freeze({ name, base, predicate, facts: Object.freeze([...facts]) }))
 }

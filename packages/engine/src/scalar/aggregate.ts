@@ -13,10 +13,10 @@ import {
 	typeLabel
 } from "#compiler/ir/scalar.ts"
 import { numericMaxDisplayScale } from "#compiler/scalar/compute/numeric.ts"
-import { exactNumericBound, exactType, familyDigits } from "#compiler/scalar/compute/types.ts"
+import { exactNumericBound, familyDigits } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { naturalType } from "#compiler/scalar/natural.ts"
-import { numericValue } from "#compiler/scalar/registry.ts"
+import { numericValue, exactType } from "#compiler/scalar/registry.ts"
 import { numericMaxIntegerDigits, resultDigits } from "#compiler/scalar/values/fault.ts"
 
 export type AggregateName = "count" | "sum" | "mean" | "min" | "max"

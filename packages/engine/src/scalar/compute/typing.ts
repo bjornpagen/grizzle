@@ -173,7 +173,6 @@ import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import {
 	commonType,
 	exactFamily,
-	exactType,
 	familyDigits,
 	isComputedNumeric,
 	meetingType,
@@ -211,7 +210,8 @@ import {
 	numericValue,
 	searchType,
 	storedOnly,
-	variantTagType
+	variantTagType,
+	exactType
 } from "#compiler/scalar/registry.ts"
 import { Numeric, moneyFractionDigits, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import {
