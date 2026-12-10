@@ -60,9 +60,9 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\tcall: call("unnest", [binary("||", variable(judgeNames.links), variable(judgeNames.slot))]),\n',
+					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.slot)))\n',
 				replacement:
-					'\t\t\t\tcall: call("unnest", [binary("||", variable(judgeNames.links), variable(judgeNames.netted))]),\n',
+					'\tdeletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.netted)))\n',
 				why: "The judge leaves the transaction's head: it stands in the judge's log past the COMMIT of the transaction that wrote it, where the next statement of that transaction would find it standing, log beside it and fire no judge."
 			},
 			{

@@ -2942,25 +2942,7 @@ export const addRules = (
 					security: "DEFINER",
 					body: {
 						declare: [],
-						body: [
-							{
-								kind: "modify",
-								statement: {
-									kind: "delete",
-									with: undefined,
-									table,
-									alias: "r1",
-									using: [],
-									where: {
-										kind: "equalsAny",
-										expr: col("r1", "ctid"),
-										array: variable(judgeNames.cleared),
-										schema: undefined
-									},
-									returning: []
-								}
-							}
-						]
+						body: [deletedAtTids(table, variable(judgeNames.cleared))]
 					}
 				},
 				revokeExecute(
@@ -4422,23 +4404,23 @@ const walked = (
 }
 
 /**
- * Every row of the log the judge walked and the transaction's slot deleted, by tuple id, once every part that reads what
- * they name ran, so no row is judged twice, the log holds none past its transaction's judge, and the next capture's row
- * takes the slot and arms the judge again (`anchored`): `DELETE FROM <log> AS r1 USING unnest(__links || __slot) AS r2
- * (c1) WHERE r1.ctid = r2.c1`, the slot named twice where it holds the one capture's row, which PostgreSQL deletes
- * once. The rows they name in their tables' rows go beside it (`addRules` rowsDeleted).
+ * The rows of `table` at the tuple ids `tids` holds deleted, the one form of a delete at tuple ids the judge sends:
+ * `DELETE FROM <table> AS r1 USING unnest(<tids>) AS r2 (c1) WHERE r1.ctid = r2.c1`, each row's tuple id equal to an
+ * earlier item's column, which the binder reads as a TID scan (sql/bind.ts Binder `atTid`), one heap fetch a row,
+ * never a read of the table whole, so its cost is the rows it deletes whatever else the table holds. A tuple id named
+ * twice is deleted once.
  */
-const claimDeleted = (log: JudgeLog): PlStatement => ({
+const deletedAtTids = (table: ObjectName, tids: Expr): PlStatement => ({
 	kind: "modify",
 	statement: {
 		kind: "delete",
 		with: undefined,
-		table: log.table,
+		table,
 		alias: "r1",
 		using: [
 			{
 				kind: "function",
-				call: call("unnest", [binary("||", variable(judgeNames.links), variable(judgeNames.slot))]),
+				call: call("unnest", [tids]),
 				alias: "r2",
 				columns: { kind: "named", names: ["c1"], ordinality: false },
 				lateral: false,
@@ -4449,6 +4431,15 @@ const claimDeleted = (log: JudgeLog): PlStatement => ({
 		returning: []
 	}
 })
+
+/**
+ * Every row of the log the judge walked and the transaction's slot deleted, by tuple id (`deletedAtTids`), once every
+ * part that reads what they name ran, so no row is judged twice, the log holds none past its transaction's judge, and
+ * the next capture's row takes the slot and arms the judge again (`anchored`): the slot named twice where it holds the
+ * one capture's row. The rows they name in their tables' rows go beside it (`addRules` rowsDeleted), by the same form.
+ */
+const claimDeleted = (log: JudgeLog): PlStatement =>
+	deletedAtTids(log.table, binary("||", variable(judgeNames.links), variable(judgeNames.slot)))
 
 /**
  * The judge (`addRules`, identity.ruleJudge), created before its log, whose trigger names it: its body names the

@@ -14,8 +14,8 @@
  *   but the catalogs, as PostgreSQL counts them within the transaction (pg_stat_xact_all_tables), each statement run
  *   under its routine's advice, and the plan laws hold over those routines (test/support/advice.ts), the range the
  *   index condition of Ref's read. A probe that read every reference would read more rows beside more keys and scan
- *   Ref whole. The judge reads its log only at the tuple ids of its transaction's own rows, each read a TID scan its
- *   advice fixes, and the measurement reads the log only by the judge's own claim (test/support/judge.ts nettedValue),
+ *   Ref whole. The judge reads its log and each judged table's rows only at the tuple ids of its transaction's own
+ *   rows, each read and each delete a TID scan its advice fixes, and the measurement reads the log only by the judge's own claim (test/support/judge.ts nettedValue),
  *   so the log is never scanned whole, which a read of one transaction's rows beside every other writer's would be.
  *   Every transaction grizzle sends is READ COMMITTED (test/support/advice.ts heldTransaction), which takes no
  *   predicate lock, so a scan's cost is its pages, never an SIRead lock.
@@ -105,6 +105,13 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 				original: "return [`TID_SCAN(",
 				replacement: "return [`SEQ_SCAN(",
 				why: "A read at tuple ids is advised whole: the judge's walk of its log and the read of its netted rows each scan the log whole, every other writer's captures with its own, so the transaction reads __judge_log whole."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: "body: [deletedAtTids(table, variable(judgeNames.cleared))]",
+				replacement:
+					'body: [{ kind: "modify", statement: { kind: "delete", with: undefined, table, alias: "r1", using: [], where: { kind: "equalsAny", expr: col("r1", "ctid"), array: variable(judgeNames.cleared), schema: undefined }, returning: [] } }]',
+				why: "A judged table's clearing function deletes its rows by ctid = ANY of its tuple ids, which the binder reads as no TID condition, so it is bound and advised whole: every judge scans the table's rows whole, every other writer's with its own."
 			},
 			{
 				file: "packages/engine/src/sql/suffix.ts",
