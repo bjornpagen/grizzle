@@ -51,20 +51,7 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsKeysAndCardinalityBoundsOver
 	holdsOn(sketchedCases(defaultGenConfig), {
 		situations: ["claimed at most one row", "claimed one row", "execution transaction"],
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
-				replacement: `\t\t\treturn inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : undefined`,
-				why: `Operator mutant (arm-swap) at packages/engine/src/ir/expr.ts:880 in literalProblem: \`inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${car\` becomes \`inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : und\`; the property fails (lane CATCH, grizzle 0baff5d6).`
-			},
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
-				replacement: `\t\t\treturn inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : undefined`,
-				why: `Operator mutant (arm-swap) at packages/engine/src/ir/expr.ts:880 in literalProblem: \`inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${car\` becomes \`inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : und\`; the property fails (lane CATCH, grizzle 0baff5d6).`
-			}
-		]
+		kills: []
 	})
 
 /** The logical analysis's claims hold on the facts keys, cardinality and determinism over cases with lateral sources, shared nodes, windows and approximate searches. */
@@ -170,18 +157,6 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRoote
 				original: "\t\treturn (this.#byNode.get(node)?.size ?? 0) > 1",
 				replacement: "\t\treturn this.of(node).length > 1",
 				why: "A node is labelled correlated by how many relations its evaluations made again, as before neon-r2 h-reference#a7, so a recursion's SelfRef, one relation per step and no outer tuple read, is claimed correlated."
-			},
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
-				replacement: `\t\t\treturn inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : undefined`,
-				why: `Operator mutant (arm-swap) at packages/engine/src/ir/expr.ts:880 in literalProblem: \`inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${car\` becomes \`inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : und\`; the property fails (lane CATCH, grizzle 0baff5d6).`
-			},
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
-				replacement: `\t\t\treturn inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : undefined`,
-				why: `Operator mutant (arm-swap) at packages/engine/src/ir/expr.ts:880 in literalProblem: \`inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${car\` becomes \`inRange(literal.value, range) ? \`\${literal.value} lies outside \${carrier}\` : und\`; the property fails (lane CATCH, grizzle 0baff5d6).`
 			}
 		]
 	})
@@ -268,7 +243,7 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsBareChildrenAlongDeclaredCon
 				original:
 					"\t\tif (fact.coverage || fact.to.relation !== relation || fact.to.selection.length > 0) {",
 				replacement: "\t\tif (fact.to.relation !== relation || fact.to.selection.length > 0) {",
-				why: "A range coverage proves a bare child (logical/attach.ts contained), which a parent covered apart from its target's range refutes; the bare-children property fails on rangeCoverageNarrowed."
+				why: "A range coverage proves a bare child (logical/attach.ts contained): S's fact over [2, 3), covered by T's over [0, 10) and equal to none, is delivered its T as one though no T fact is at its range, in facts that commit, as the oracle judges a PERIOD foreign key by coverage (support.ts containmentsHold); the property fails."
 			}
 		]
 	})
@@ -355,14 +330,7 @@ export const theLogicalAnalysisIsIdempotentAnnotatingTwiceStatesWhatAnnotatingOn
 	idempotentOn(provingCases, {
 		situations: ["delivered one"],
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/partition.ts",
-				original: "openedAs[block] = openedIn.length",
-				replacement: "{}",
-				why: "Operator mutant 7cb605f240 at packages/text/src/regex/partition.ts:86 in partitionOf: `openedAs[block] = openedIn.length` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
 
 /**

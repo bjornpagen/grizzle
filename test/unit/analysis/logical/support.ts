@@ -31,7 +31,12 @@ import { Identities, type Interned } from "#test/support/kernel/identity.ts"
 import { type KernelEnv, KeyKernel } from "#test/support/keys/kernel.ts"
 import { canonicallySpelled } from "#test/support/oracle/gen/domain.ts"
 import type { GenFacts, StoredRow } from "#test/support/oracle/gen/facts.ts"
-import { type GenRelation, type GenSchema, relationNamed } from "#test/support/oracle/gen/schema.ts"
+import {
+	type GenRelation,
+	type GenSchema,
+	rangeCoverage,
+	relationNamed
+} from "#test/support/oracle/gen/schema.ts"
 import {
 	noBindings,
 	outerReadsOf,
@@ -255,14 +260,33 @@ export const claimedVariants = (k: KeyProof): ReadonlyArray<KeySet> => {
 	return [k.key, ...swapped(k.key), ...alternatives, ...Arr.flatMap(alternatives, swapped)]
 }
 
-/** A stored fact's value of `field`, with its type: what a containment compares. */
-const factCell = (relation: GenRelation, row: StoredRow, field: string) => {
-	const i = Option.getOrThrowWith(
+/** The place of `field` among a relation's columns. */
+const fieldIndex = (relation: GenRelation, field: string): number =>
+	Option.getOrThrowWith(
 		Arr.findFirstIndex(relation.columns, (c) => c.name === field),
 		() => new Error(`${relation.name} has no field ${field}`)
 	)
+
+/** A stored fact's value of `field`, with its type: what a containment compares. */
+const factCell = (relation: GenRelation, row: StoredRow, field: string) => {
+	const i = fieldIndex(relation, field)
 	const column = defined(relation.columns[i])
 	return { value: literalOf(defined(row[i]).literal, column.type), type: column.type }
+}
+
+/** A half-open range [lo, hi) of a stored fact. */
+interface Span {
+	readonly lo: bigint
+	readonly hi: bigint
+}
+
+/** A stored fact's range of `field`, half-open: what a range coverage covers. */
+const factRange = (relation: GenRelation, row: StoredRow, field: string): Span => {
+	const literal = defined(row[fieldIndex(relation, field)]).literal
+	if (literal.kind !== "range") {
+		throw new Error(`${relation.name}.${field} holds a ${literal.kind}, no range`)
+	}
+	return { lo: literal.start, hi: literal.end }
 }
 
 /**
@@ -277,14 +301,35 @@ type CommitOf = "commits" | "refusedAtCommit"
 export const commitOf = (input: ReferenceInput): CommitOf =>
 	containmentsHold(input) ? "commits" : "refusedAtCommit"
 
-/** Whether the facts keep every declared containment of their schema, a containment's target fact agreeing field by field. */
+/**
+ * Whether the union of `spans` covers `range`: swept by their starts, each span reaching on from where the union so far
+ * ends, the union reaches past the range's end before a gap opens.
+ */
+const covered = (range: Span, spans: ReadonlyArray<Span>): boolean => {
+	let reach = range.lo
+	for (const s of Arr.sort(spans, (a: Span, b: Span) => (a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0))) {
+		if (s.lo > reach) {
+			break
+		}
+		reach = s.hi > reach ? s.hi : reach
+	}
+	return reach >= range.hi
+}
+
+/**
+ * Whether the facts keep every declared containment of their schema, as PostgreSQL's foreign key judges it: a plain
+ * containment's target fact agreeing field by field; a range coverage's (a PERIOD foreign key, rangeCoverage) target
+ * facts agreeing at its scalar fields, the union of their ranges covering the source's range.
+ */
 const containmentsHold = (input: ReferenceInput): boolean =>
 	Arr.every(input.schema.containments, (k) => {
 		const from = relationNamed(input.schema, k.from.relation)
 		const to = relationNamed(input.schema, k.to.relation)
-		return Arr.every(input.facts[k.from.relation] ?? [], (row) =>
-			Arr.some(input.facts[k.to.relation] ?? [], (target) =>
-				Arr.every(k.from.fields, (field, i) => {
+		const period = rangeCoverage(input.schema, k)
+		const scalars = period ? k.from.fields.length - 1 : k.from.fields.length
+		return Arr.every(input.facts[k.from.relation] ?? [], (row) => {
+			const targets = Arr.filter(input.facts[k.to.relation] ?? [], (target) =>
+				Arr.every(k.from.fields.slice(0, scalars), (field, i) => {
 					const source = factCell(from, row, field)
 					return equal(
 						source.value,
@@ -293,7 +338,14 @@ const containmentsHold = (input: ReferenceInput): boolean =>
 					)
 				})
 			)
-		)
+			if (!period) {
+				return targets.length > 0
+			}
+			return covered(
+				factRange(from, row, defined(k.from.fields[scalars])),
+				Arr.map(targets, (t) => factRange(to, t, defined(k.to.fields[scalars])))
+			)
+		})
 	})
 
 /**

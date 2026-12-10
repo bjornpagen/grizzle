@@ -171,6 +171,12 @@ export const theCanonicalDfaOfAnAlternationOfWordsHoldsExactlyItsWordsInOneState
 				replacement:
 					"\t\t\tout.push(codePointsText(prefix))\n\t\t\tout.push(codePointsText(prefix))",
 				why: "A finite language's members list each member twice (regex/dfa.ts membersWithin; it survived on text membership's claimed facts, which no repeat breaks): an alternation's members are its words twice over; the property fails."
+			},
+			{
+				file: "packages/text/src/regex/partition.ts",
+				original: "openedAs[block] = openedIn.length",
+				replacement: "{}",
+				why: "The alphabet's refinement opens a block and never records where its segments move (regex/partition.ts partitionOf; the census's operator mutant 7cb605f240): every segment of a set falls in block -1, so no word's automaton is made; the property fails."
 			}
 		]
 	})

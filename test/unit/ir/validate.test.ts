@@ -85,8 +85,14 @@ export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectFor
 			{
 				file: "test/support/oracle/dag-validate.ts",
 				original: "\treturn admitted && carrierOf(type) === signature.result",
-				replacement: "\treturn true",
+				replacement: "\treturn signature.operands.length >= 0",
 				why: "The validator types no operation or cast against its overload again (neon-r2 h-oracle-core#4): an operation retyped to a carrier its overload does not give stands, and the corruption retyping an operation goes unreported."
+			},
+			{
+				file: "packages/engine/src/ir/expr.ts",
+				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
+				replacement: "\t\t\treturn undefined",
+				why: "An integer literal past its carrier is admitted (ir/expr.ts literalProblem), the half of lane CATCH's arm-swap (grizzle 0baff5d6) a module can load under, since its other half, a literal within its carrier refused, refuses every schema at its load: the corruption's 2^70 goes unreported."
 			}
 		]
 	})
