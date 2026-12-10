@@ -2,12 +2,26 @@ import { Array as Arr, Data, Runtime } from "effect"
 import { CliError } from "effect/cli"
 
 /**
+ * What a usage error refuses: the value one flag or setting gives (`Flag`, its name as the message names it), or the
+ * request the inputs build together, an argument or the body read whole (`Request`).
+ */
+export type UsageSubject =
+	| { readonly _tag: "Flag"; readonly flag: string }
+	| { readonly _tag: "Request" }
+
+/** A usage error refusing the value `flag` gives. */
+export const flagSubject = (flag: string): UsageSubject => ({ _tag: "Flag", flag })
+
+/** A usage error refusing the request the inputs build together. */
+export const requestSubject: UsageSubject = { _tag: "Request" }
+
+/**
  * Flag or `--body` validation, mutually exclusive inputs, a refused header or cookie value,
  * binary output to a terminal.
  */
 export class UsageError extends Data.TaggedError("UsageError")<{
-	readonly flag?: string
 	readonly message: string
+	readonly subject: UsageSubject
 }> {
 	override readonly [Runtime.errorExitCode] = 2
 
@@ -31,18 +45,44 @@ export class CredentialMissing extends Data.TaggedError("CredentialMissing")<{
 }
 
 /**
+ * The media type a response states: its `Content-Type` essence, or none it sends.
+ */
+export type ResponseMediaType =
+	| { readonly _tag: "Unstated" }
+	| { readonly _tag: "Stated"; readonly essence: string }
+
+/**
+ * A response's request id: the value of the declared request-id header, or none, where the operation declares no such
+ * header or the response does not send it.
+ */
+export type RequestId =
+	| { readonly _tag: "Unidentified" }
+	| { readonly _tag: "Identified"; readonly id: string }
+
+/**
+ * What the run recorded of a `Retry-After` cap (design D-AD7): retrying never stopped at it, or stopped at the
+ * server's delay, in whole seconds rounded up.
+ */
+export type RetryCap =
+	| Readonly<{ _tag: "Uncapped" }>
+	| Readonly<{ _tag: "Capped"; seconds: number }>
+
+/** No retry stopped at the cap. */
+export const uncapped: RetryCap = { _tag: "Uncapped" }
+
+/**
  * The final status was not 2xx. Exits 3 for 401 and 403, otherwise 1. `matched` is the OpenAPI response key the status
  * matched (a status code 100-599, a range 1XX-5XX, or `default`), or `undeclared`; `body` is the response body, read
  * whole and scrubbed of the run's recorded values; `requestId` is the declared request-id header's value, scrubbed and
- * sanitized.
+ * sanitized; `retryCap` is the server's `Retry-After` delay where retrying stopped at the cap.
  */
 export class ApiResponseError extends Data.TaggedError("ApiResponseError")<{
 	readonly body: string
 	readonly matched: string
-	readonly mediaType?: string
+	readonly mediaType: ResponseMediaType
 	readonly operation: string
-	readonly requestId?: string
-	readonly retryAfterSeconds?: number
+	readonly requestId: RequestId
+	readonly retryCap: RetryCap
 	readonly status: number
 }> {
 	override get [Runtime.errorExitCode](): number {
@@ -125,12 +165,26 @@ export class RedirectRefused extends Data.TaggedError("RedirectRefused")<{
 }
 
 /**
+ * Where a response stream failed: at the item of the zero-based `index` its decoder was reading, or in the stream
+ * itself, its bytes read whole or its body gone idle, at no item.
+ */
+export type StreamItem =
+	| { readonly _tag: "AtItem"; readonly index: number }
+	| { readonly _tag: "WholeStream" }
+
+/** A failure at the item of the zero-based `index`. */
+export const atItem = (index: number): StreamItem => ({ _tag: "AtItem", index })
+
+/** A failure of the stream itself, at no item. */
+export const wholeStream: StreamItem = { _tag: "WholeStream" }
+
+/**
  * Sequential decoding failed, a response body stream went idle, a record's or an event field's bytes are no UTF-8
  * (`invalidText`), or an event stream sent an event its contract does not admit (`unexpectedEvent`) or data its event's
  * schema refuses (`invalidData`).
  */
 export class ResponseStreamError extends Data.TaggedError("ResponseStreamError")<{
-	readonly itemIndex?: number
+	readonly item: StreamItem
 	readonly reason:
 		| "truncated"
 		| "recordTooLarge"
@@ -143,9 +197,9 @@ export class ResponseStreamError extends Data.TaggedError("ResponseStreamError")
 	override readonly [Runtime.errorExitCode] = 5
 
 	override get [CliError.userMessage](): string {
-		return this.itemIndex === undefined
+		return this.item._tag === "WholeStream"
 			? `response stream failed: ${this.reason}`
-			: `response stream failed at item ${this.itemIndex}: ${this.reason}`
+			: `response stream failed at item ${this.item.index}: ${this.reason}`
 	}
 }
 

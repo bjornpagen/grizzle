@@ -22,6 +22,7 @@ import {
 	type PropertyName,
 	type SourceFile
 } from "typescript/ast"
+import { UsageError } from "#runtime-src/domain/errors.ts"
 import type * as Auth from "#runtime-src/runtime/auth.ts"
 import type * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import type * as Output from "#runtime-src/runtime/output.ts"
@@ -420,8 +421,8 @@ const failureOf = (error: unknown): Failure =>
 		? {
 				kind: "usage",
 				flag:
-					Predicate.hasProperty(error, "flag") && Predicate.isString(error.flag)
-						? Option.some(error.flag)
+					error instanceof UsageError && error.subject._tag === "Flag"
+						? Option.some(error.subject.flag)
 						: Option.none(),
 				message: error.message
 			}

@@ -64,7 +64,9 @@ const readBack = (request: Serialize.Request, kind: string): Effect.Effect<Read>
 							kind: "refused",
 							flag: cause.pipe(
 								Cause.findErrorOption,
-								Option.flatMap((error) => Option.fromUndefinedOr(error.flag))
+								Option.flatMap((error) =>
+									error.subject._tag === "Flag" ? Option.some(error.subject.flag) : Option.none()
+								)
 							)
 						}
 			),
@@ -304,7 +306,7 @@ export const formAssertion = property.explore(assertSpace, {
 			const verdict = yield* Effect.match(Serialize.assertFormData(assertOptions(form))(fields), {
 				onFailure: (error): Verdict => ({
 					kind: "refused",
-					flag: error.flag ?? "",
+					flag: error.subject._tag === "Flag" ? error.subject.flag : "",
 					message: error.message
 				}),
 				onSuccess: (passed): Verdict => {

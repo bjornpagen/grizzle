@@ -384,7 +384,7 @@ export const parsedReading = (chunks: ReadonlyArray<Uint8Array>, bound: number):
 		failure: Arr.head(
 			Arr.flatMap(all, (item) =>
 				item._tag === "ResponseStreamError"
-					? [{ reason: item.reason, itemIndex: item.itemIndex ?? -1 }]
+					? [{ reason: item.reason, itemIndex: item.item._tag === "AtItem" ? item.item.index : -1 }]
 					: []
 			)
 		)
@@ -979,7 +979,11 @@ export const actualOf = (control: ControlCase) =>
 							itemIndex: error.itemIndex,
 							retrySafe: error.retrySafe
 						}
-					: { kind: "stream error", reason: error.reason, itemIndex: error.itemIndex ?? -1 }
+					: {
+							kind: "stream error",
+							reason: error.reason,
+							itemIndex: error.item._tag === "AtItem" ? error.item.index : -1
+						}
 		})
 		return outcome(text, end)
 	})

@@ -173,8 +173,8 @@ export const transportReason = property.explore(clientFailures, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/response.ts",
 			original:
-				'{\n\tconst code = String(link.code ?? "")\n\n\treturn tlsCodes.has(code) || tlsCode.test(code) || tlsMessage.test(link.message ?? "")\n}',
-			replacement: "{ return false }",
+				"tlsCodes.has(link.code) || tlsCode.test(link.code) || tlsMessage.test(link.message)",
+			replacement: "false",
 			why: "No link reads as TLS, so a certificate failure reports dns or connect; the property fails (CATCH's evidence, mutant a3fd6b6fc8)."
 		}
 	]

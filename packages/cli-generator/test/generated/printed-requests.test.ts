@@ -199,15 +199,14 @@ export const jsonErrors = property.exhaust(finite(word(failures)), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original:
-				"\t\trequestId: api?.requestId === undefined ? undefined : singleLine(api.requestId, credentials),",
-			replacement: "\t\trequestId: undefined,",
+			original: '[["requestId", detail.requestId.id] as const]',
+			replacement: "[]",
 			why: "An API error's JSON leaves out the request id its response declared; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "\t\tretryAfter: api?.retryAfterSeconds,",
-			replacement: "\t\tretryAfter: undefined,",
+			original: '[["retryAfter", detail.retryCap.seconds] as const]',
+			replacement: "[]",
 			why: "A run stopped by a Retry-After past the timeout names no retryAfter in its JSON error; the property fails."
 		}
 	]

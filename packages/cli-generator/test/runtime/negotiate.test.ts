@@ -8,6 +8,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import type { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import {
 	acceptModel,
@@ -22,13 +23,14 @@ import {
 } from "#test/runtime/negotiate.fixtures.ts"
 
 /** A negotiation's effect as its result: the value, or the flag its UsageError names, its message kept for the echo law. */
-const negotiated = <A>(
-	effect: Effect.Effect<A, { readonly flag?: string; readonly message: string }>
-) =>
+const negotiated = <A>(effect: Effect.Effect<A, UsageError>) =>
 	Effect.match(effect, {
 		onFailure: (error) =>
 			[
-				{ kind: "refused", flag: error.flag ?? "" } satisfies Negotiated<A>,
+				{
+					kind: "refused",
+					flag: error.subject._tag === "Flag" ? error.subject.flag : ""
+				} satisfies Negotiated<A>,
 				Option.some(error.message)
 			] as const,
 		onSuccess: (value) =>

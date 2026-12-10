@@ -112,8 +112,9 @@ export const sequentialRecords = property.explore(bodies, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",
-			original: 'return Option.some(new ResponseStreamError({ itemIndex, reason: "invalidText" }))',
-			replacement: "return Option.none()",
+			original:
+				'Option.some(\n\t\t\t\tnew ResponseStreamError({ item: atItem(itemIndex), reason: "invalidText" })\n\t\t\t)',
+			replacement: "Option.none()",
 			why: "A JSON-seq line whose bytes are no UTF-8 is dropped from its record, so the record reads without it and no failure ends the stream; the property fails."
 		}
 	]

@@ -34,8 +34,9 @@ import {
 	Url,
 	UrlParams
 } from "effect/http"
-import { RedirectRefused, UsageError } from "#domain/errors.ts"
+import { flagSubject, RedirectRefused, UsageError } from "#domain/errors.ts"
 import type { TransportError } from "#domain/errors.ts"
+import type { RetryCap } from "#domain/errors.ts"
 import {
 	credentialHeaders,
 	credentialLikeResponseName,
@@ -46,7 +47,6 @@ import { Servers } from "#runtime/base-url.ts"
 import { asCliError, printStderr } from "#runtime/input.ts"
 import { queryWireForm, redactedPlaceholder } from "#runtime/redact.ts"
 import { mapClientError } from "#runtime/response.ts"
-import type { RetryCap } from "#runtime/response.ts"
 
 /**
  * The base of the jittered exponential wait before a retry when the server names none (runtime/client.ts backoff,
@@ -87,7 +87,7 @@ export const decodeWholeNumber = (text: string): Effect.Effect<number, Cause.NoS
 
 const invalidTimeout = (): UsageError =>
 	new UsageError({
-		flag: "--timeout",
+		subject: flagSubject("--timeout"),
 		message: "--timeout must be a whole number of seconds, 0 or more"
 	})
 
@@ -587,7 +587,7 @@ export const wouldRetry = (method: string, idempotencyKeyPresent: boolean): bool
 	idempotencyKeyPresent || idempotentMethods.has(method)
 
 const invalidRetries = (): UsageError =>
-	new UsageError({ flag: "--retries", message: "--retries must be a whole number" })
+	new UsageError({ subject: flagSubject("--retries"), message: "--retries must be a whole number" })
 
 /**
  * `--retries <n>`: how many times one run may retry, a whole number the caller gives. Retrying is

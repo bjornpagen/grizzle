@@ -32,6 +32,7 @@ import {
 	Stream,
 	String as Str
 } from "effect"
+import { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Input from "#runtime-src/runtime/input.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import * as Read from "#runtime-src/runtime/read.ts"
@@ -1096,8 +1097,8 @@ export const observed = (dir: ScratchDir, drawn: Merge, entry: "merge" | "struct
 				return {
 					kind: "refused",
 					flag:
-						Predicate.hasProperty(failure, "flag") && Predicate.isString(failure.flag)
-							? failure.flag
+						failure instanceof UsageError && failure.subject._tag === "Flag"
+							? failure.subject.flag
 							: "",
 					message:
 						Predicate.hasProperty(failure, "message") && Predicate.isString(failure.message)

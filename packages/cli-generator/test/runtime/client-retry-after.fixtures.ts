@@ -17,8 +17,8 @@ import {
 import { Array as Arr, DateTime, Effect, Fiber, Layer, Option, Ref, Sink, Stdio } from "effect"
 import { Headers, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
+import { uncapped } from "#runtime-src/domain/errors.ts"
 import * as Client from "#runtime-src/runtime/client.ts"
-import { uncapped } from "#runtime-src/runtime/response.ts"
 
 /** A `Retry-After` an answer carries: none, delay seconds, an HTTP date that many seconds after it, or text that is neither. */
 type RetryAfter =

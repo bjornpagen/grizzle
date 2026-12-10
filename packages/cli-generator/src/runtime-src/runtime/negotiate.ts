@@ -1,7 +1,7 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { Flag } from "effect/cli"
-import { UsageError } from "#domain/errors.ts"
+import { flagSubject, UsageError } from "#domain/errors.ts"
 import { isJsonFamily, mediaEssence as essence } from "#runtime/sequential.ts"
 
 /**
@@ -97,7 +97,7 @@ const matchDeclared = (declared: readonly string[], concrete: Concrete): Option.
 	)
 
 const refuse = (flag: string, reason: string) =>
-	Effect.fail(new UsageError({ flag, message: `${flag} ${reason}` }))
+	Effect.fail(new UsageError({ subject: flagSubject(flag), message: `${flag} ${reason}` }))
 
 const folded = (value: string): string => Str.toLowerCase(Str.trim(value))
 

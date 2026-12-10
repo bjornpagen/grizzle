@@ -42,6 +42,7 @@ import {
 } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
+import { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import {
 	PREFIX,
@@ -212,17 +213,22 @@ const environmentOf = (given: Settings): Readonly<Record<string, string>> => {
 }
 
 /**
- * The failures a send may end with here, each by its tag and the one field its contract names: the stream's reason, the
- * usage error's flag, the API error's status.
+ * The failures a send may end with here, beside a usage error, each by its tag and the one field its contract names:
+ * the stream's reason, the API error's status.
  */
 const DETAILS = {
 	ResponseStreamError: "reason",
-	UsageError: "flag",
 	ApiResponseError: "status"
 } as const
 
-/** A failure the harness erased to unknown, read as its tag and the field its tag names; another failure is named so. */
+/**
+ * A failure the harness erased to unknown, read as its tag and the field its tag names, a usage error's the flag it
+ * names; another failure is named so.
+ */
 const failureOf = (error: unknown): string => {
+	if (error instanceof UsageError) {
+		return error.subject._tag === "Flag" ? `UsageError ${error.subject.flag}` : "UsageError"
+	}
 	for (const [tag, field] of Record.toEntries(DETAILS)) {
 		if (Predicate.isTagged(error, tag)) {
 			const detail = Predicate.hasProperty(error, field) ? error[field] : undefined

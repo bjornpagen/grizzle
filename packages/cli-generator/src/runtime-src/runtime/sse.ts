@@ -14,7 +14,7 @@ import {
 } from "effect"
 import { Flag } from "effect/cli"
 import type { EventJson } from "#domain/errors.ts"
-import { eventJson, notJson, ResponseStreamError } from "#domain/errors.ts"
+import { atItem, eventJson, notJson, ResponseStreamError } from "#domain/errors.ts"
 import { parseJson } from "#runtime/json.ts"
 import { lineReader } from "#runtime/lines.ts"
 import type { Reader } from "#runtime/read.ts"
@@ -195,7 +195,7 @@ export const sseParser = (maxRecordBytes: number): SseParser => {
 	const fail = (reason: "invalidText" | "recordTooLarge" | "truncated"): ResponseStreamError => {
 		state.failed = true
 
-		return new ResponseStreamError({ itemIndex: state.index, reason })
+		return new ResponseStreamError({ item: atItem(state.index), reason })
 	}
 
 	const unmarked = (line: Uint8Array): Uint8Array => {
@@ -533,7 +533,9 @@ const eventLine = Effect.fnUntraced(function* eventLine(
 	const text =
 		data !== "text"
 			? yield* Effect.fromOption(compactJsonText(event.data)).pipe(
-					Effect.mapError(() => new ResponseStreamError({ itemIndex, reason: "invalidFraming" }))
+					Effect.mapError(
+						() => new ResponseStreamError({ item: atItem(itemIndex), reason: "invalidFraming" })
+					)
 				)
 			: Formatter.formatJson(event.data)
 	const type = event.type === "message" ? "" : `,"event":${Formatter.formatJson(event.type)}`
@@ -606,7 +608,7 @@ const eventSteps = (
 		reading.ended = true
 		const failure: Step = {
 			_tag: "Fail",
-			failure: new ResponseStreamError({ itemIndex, reason: "unexpectedEvent" })
+			failure: new ResponseStreamError({ item: atItem(itemIndex), reason: "unexpectedEvent" })
 		}
 
 		return settings.output === "bytes" ? [{ _tag: "Bytes", bytes: received }, failure] : [failure]
@@ -617,7 +619,7 @@ const eventSteps = (
 		reading.ended = true
 		const failure: Step = {
 			_tag: "Fail",
-			failure: new ResponseStreamError({ itemIndex, reason: "invalidData" })
+			failure: new ResponseStreamError({ item: atItem(itemIndex), reason: "invalidData" })
 		}
 
 		return settings.output === "bytes" ? [{ _tag: "Bytes", bytes: received }, failure] : [failure]
@@ -710,7 +712,7 @@ const haltSteps = (reading: Reading, settings: EventReading): ReadonlyArray<Step
 	const cut = reading.parser.halt()
 	const failures =
 		cut.length === 0 && hasLifecycle(settings.contract)
-			? [new ResponseStreamError({ itemIndex: reading.index, reason: "truncated" })]
+			? [new ResponseStreamError({ item: atItem(reading.index), reason: "truncated" })]
 			: cut
 
 	return Arr.map(failures, (failure): Step => ({ _tag: "Fail", failure }))

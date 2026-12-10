@@ -17,7 +17,7 @@ import {
 } from "effect"
 import { Flag, GlobalFlag, Prompt, TerminalCapabilities } from "effect/cli"
 import { Headers, HttpClientRequest, Url, UrlParams } from "effect/http"
-import { CredentialMissing, UsageError } from "#domain/errors.ts"
+import { CredentialMissing, flagSubject, requestSubject, UsageError } from "#domain/errors.ts"
 import type { Provenance } from "#runtime/base-url.ts"
 import {
 	StdinClaim,
@@ -232,7 +232,7 @@ export const credentialFileSetting = (scheme: string): FileSetting => {
 }
 
 const usage = (scheme: string, message: string): UsageError =>
-	new UsageError({ flag: `${schemeSlug(scheme)}-file`, message })
+	new UsageError({ subject: flagSubject(`${schemeSlug(scheme)}-file`), message })
 
 const credentialFromSource = (
 	scheme: string,
@@ -312,6 +312,7 @@ const certificateOf = (
 		Effect.mapBoth({
 			onFailure: () =>
 				new UsageError({
+					subject: requestSubject,
 					message: `cannot read ${definition.certEnv} or ${definition.keyEnv} for ${scheme}`
 				}),
 			onSuccess: Option.map((paths) => ({ definition, scheme, value: Redacted.make(paths.cert) }))

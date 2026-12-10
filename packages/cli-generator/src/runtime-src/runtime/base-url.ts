@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { Flag, GlobalFlag } from "effect/cli"
 import { Url } from "effect/http"
-import { UsageError } from "#domain/errors.ts"
+import { flagSubject, UsageError } from "#domain/errors.ts"
 import { asCliError } from "#runtime/input.ts"
 
 /**
@@ -132,7 +132,7 @@ export interface SelectionInput {
 }
 
 const usage = (flag: string, cause: string): UsageError =>
-	new UsageError({ flag, message: `${flag}: ${cause}` })
+	new UsageError({ subject: flagSubject(flag), message: `${flag}: ${cause}` })
 
 /**
  * The characters that end an authority: the path, query and fragment delimiters.

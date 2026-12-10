@@ -3,7 +3,7 @@ import type { FileSystem, Stdio } from "effect"
 import { Array as Arr, Bytes, Effect, Option, pipe, Stream, String as Str } from "effect"
 import { Base64, Hex } from "effect/encoding"
 import { HttpBody } from "effect/http"
-import { UsageError } from "#domain/errors.ts"
+import { flagSubject, requestSubject, UsageError } from "#domain/errors.ts"
 import type { StdinClaim } from "#runtime/input.ts"
 import { stdinOrFile } from "#runtime/input.ts"
 import { encoder } from "#runtime/redact.ts"
@@ -71,7 +71,7 @@ const escapeQuoted = (value: string, isName: boolean): string =>
 		Str.replaceAll('"', "%22")
 	)
 
-const refuse = (message: string) => new UsageError({ message })
+const refuse = (message: string) => new UsageError({ subject: requestSubject, message })
 
 const splitsHeader = (value: string): boolean =>
 	Str.includes("\r")(value) || Str.includes("\n")(value) || Str.includes("\u0000")(value)
@@ -279,7 +279,7 @@ export const positionalParts = (
 	}))
 
 const partUsage = (flag: string, cause: string) =>
-	new UsageError({ flag, message: `--${flag}: ${cause}` })
+	new UsageError({ subject: flagSubject(flag), message: `--${flag}: ${cause}` })
 
 /**
  * A file part's path, checked before any request as `--body-file`'s is: it exists, is a regular

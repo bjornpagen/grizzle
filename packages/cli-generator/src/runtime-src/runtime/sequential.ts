@@ -1,6 +1,6 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Result, Stream, String as Str } from "effect"
-import { ResponseStreamError } from "#domain/errors.ts"
+import { atItem, ResponseStreamError } from "#domain/errors.ts"
 import { isJsonText } from "#runtime/json.ts"
 import { joined, type LineReader, lineReader } from "#runtime/lines.ts"
 import { utf8Text } from "#runtime/utf8.ts"
@@ -295,7 +295,7 @@ const failed = (
 ): Framed => {
 	state.failed = true
 
-	return Result.fail(new ResponseStreamError({ itemIndex: state.itemIndex, reason }))
+	return Result.fail(new ResponseStreamError({ item: atItem(state.itemIndex), reason }))
 }
 
 /**
@@ -425,7 +425,7 @@ const closeRecord = (
 	const { bytes, itemIndex, line, record: ended } = state
 	const unended = Option.fromUndefinedOr(utf8Text(joined(line, noBytes)))
 	const failure = (reason: ResponseStreamError["reason"]) =>
-		Option.some(new ResponseStreamError({ itemIndex, reason }))
+		Option.some(new ResponseStreamError({ item: atItem(itemIndex), reason }))
 
 	state.bytes = 0
 	state.line = []
@@ -555,7 +555,9 @@ const appendRecord = (
 
 		if (!state.open) {
 			return Arr.some(Arr.drop(lines, index), holdsNonWhitespace)
-				? Option.some(new ResponseStreamError({ itemIndex, reason: "invalidFraming" }))
+				? Option.some(
+						new ResponseStreamError({ item: atItem(itemIndex), reason: "invalidFraming" })
+					)
 				: Option.none()
 		}
 
@@ -563,7 +565,9 @@ const appendRecord = (
 		const bytes = state.bytes + line.length + (endsAtLineFeed ? 1 : 0)
 
 		if (bytes > maxRecordBytes + 1) {
-			return Option.some(new ResponseStreamError({ itemIndex, reason: "recordTooLarge" }))
+			return Option.some(
+				new ResponseStreamError({ item: atItem(itemIndex), reason: "recordTooLarge" })
+			)
 		}
 
 		state.bytes = bytes
@@ -578,7 +582,9 @@ const appendRecord = (
 		state.line = []
 
 		if (text === undefined) {
-			return Option.some(new ResponseStreamError({ itemIndex, reason: "invalidText" }))
+			return Option.some(
+				new ResponseStreamError({ item: atItem(itemIndex), reason: "invalidText" })
+			)
 		}
 
 		const ended = `${text}\n`

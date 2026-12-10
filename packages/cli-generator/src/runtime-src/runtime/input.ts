@@ -21,7 +21,7 @@ import {
 import { Argument, CliError, Flag } from "effect/cli"
 import { Base64, Base64Url } from "effect/encoding"
 import { HttpBody } from "effect/http"
-import { UsageError } from "#domain/errors.ts"
+import { flagSubject, requestSubject, UsageError } from "#domain/errors.ts"
 import { InvalidJsonText, type JsonReviver, parseJson, parseRevivedJson } from "#runtime/json.ts"
 import type { MediaDeclaration } from "#runtime/negotiate.ts"
 import * as Negotiate from "#runtime/negotiate.ts"
@@ -144,7 +144,7 @@ export const stdinClaimLayer: Layer.Layer<StdinClaim> = Layer.effect(
 						Option.isSome(first)
 							? Effect.fail(
 									new UsageError({
-										flag,
+										subject: flagSubject(flag),
 										message: `--${flag}: standard input is already read by --${first.value}`
 									})
 								)
@@ -156,7 +156,7 @@ export const stdinClaimLayer: Layer.Layer<StdinClaim> = Layer.effect(
 )
 
 const usage = (flag: string, cause: string): UsageError =>
-	new UsageError({ flag, message: `--${flag}: ${cause}` })
+	new UsageError({ subject: flagSubject(flag), message: `--${flag}: ${cause}` })
 
 const cannotReadIn = (flag: string): UsageError => usage(flag, "cannot read the file or stdin")
 
@@ -717,7 +717,10 @@ export const numericArgument = (name: string, kind: NumericKind) =>
 	Argument.String(name).pipe(
 		Argument.withMetavar(kind),
 		Argument.mapEffect(
-			numericText(kind, (cause) => new UsageError({ message: `<${name}>: ${cause}` }))
+			numericText(
+				kind,
+				(cause) => new UsageError({ subject: requestSubject, message: `<${name}>: ${cause}` })
+			)
 		)
 	)
 
@@ -863,7 +866,11 @@ export const jsonFlag = (name: string) =>
 export const jsonArgument = (name: string) =>
 	Argument.String(name).pipe(
 		Argument.mapEffect(
-			parsedJson(() => asCliError(new UsageError({ message: `<${name}>: is not valid JSON` })))
+			parsedJson(() =>
+				asCliError(
+					new UsageError({ subject: requestSubject, message: `<${name}>: is not valid JSON` })
+				)
+			)
 		)
 	)
 
@@ -1414,7 +1421,7 @@ export const selectBody = <A extends Choosers<A>>(options: {
 
 		if (Option.isSome(misplaced)) {
 			return yield* new UsageError({
-				flag: misplaced.value,
+				subject: flagSubject(misplaced.value),
 				message: `--${misplaced.value}: does not apply to --content-type ${key}`
 			})
 		}

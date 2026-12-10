@@ -2,7 +2,8 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, String as Str } from "effect"
 import type { HttpClientError, HttpClientResponse } from "effect/http"
 import { Headers, UrlParams } from "effect/http"
-import { ApiResponseError, TransportError } from "#domain/errors.ts"
+import { ApiResponseError, TransportError, uncapped } from "#domain/errors.ts"
+import type { RequestId, ResponseMediaType, RetryCap } from "#domain/errors.ts"
 import type { ScrubEntry } from "#runtime/redact.ts"
 import { scrubAround } from "#runtime/redact.ts"
 import { mediaEssence } from "#runtime/sequential.ts"
@@ -59,10 +60,11 @@ export const isBodiless = (response: HttpClientResponse.HttpClientResponse): boo
 
 const isSuccess = (status: number): boolean => status >= 200 && status < 300
 
-const mediaTypeOf = (response: HttpClientResponse.HttpClientResponse): string | undefined =>
-	Option.map(Headers.get(response.headers, "content-type"), mediaEssence).pipe(
-		Option.getOrUndefined
-	)
+const mediaTypeOf = (response: HttpClientResponse.HttpClientResponse): ResponseMediaType =>
+	Option.match(Headers.get(response.headers, "content-type"), {
+		onNone: (): ResponseMediaType => ({ _tag: "Unstated" }),
+		onSome: (header) => ({ _tag: "Stated", essence: mediaEssence(header) })
+	})
 
 /**
  * The characters a request id loses: every control character (so LF and TAB too, which `sanitize`
@@ -79,16 +81,19 @@ const requestIdOf = (
 	table: ResponseTable,
 	response: HttpClientResponse.HttpClientResponse,
 	scrubbed: readonly ScrubEntry[]
-): string | undefined => {
-	if (table.requestIdHeader._tag === "Undeclared") {
-		return undefined
-	}
+): RequestId => {
+	const header =
+		table.requestIdHeader._tag === "Declared"
+			? Headers.get(response.headers, table.requestIdHeader.name)
+			: Option.none()
 
-	const header = Option.getOrUndefined(Headers.get(response.headers, table.requestIdHeader.name))
-
-	return header === undefined
-		? undefined
-		: scrubAround(header, scrubbed, Str.replaceAll(requestIdUnsafeText, ""))
+	return Option.match(header, {
+		onNone: (): RequestId => ({ _tag: "Unidentified" }),
+		onSome: (value) => ({
+			_tag: "Identified",
+			id: scrubAround(value, scrubbed, Str.replaceAll(requestIdUnsafeText, ""))
+		})
+	})
 }
 
 const locationNote = (response: HttpClientResponse.HttpClientResponse): string => {
@@ -98,17 +103,6 @@ const locationNote = (response: HttpClientResponse.HttpClientResponse): string =
 }
 
 /**
- * What the run recorded of a `Retry-After` cap (design D-AD7): retrying never stopped at it, or stopped at the
- * server's delay, in whole seconds rounded up.
- */
-export type RetryCap =
-	| Readonly<{ _tag: "Uncapped" }>
-	| Readonly<{ _tag: "Capped"; seconds: number }>
-
-/** No retry stopped at the cap. */
-export const uncapped: RetryCap = { _tag: "Uncapped" }
-
-/**
  * Build the error for a final non-2xx response. `Location` is redacted with the redacted-name list
  * of the running fiber (`UrlParams.CurrentRedactedNames`, which the runtime extends with every spec
  * `apiKey` name); outside a fiber only Effect's defaults apply. The body is read and scrubbed
@@ -116,7 +110,7 @@ export const uncapped: RetryCap = { _tag: "Uncapped" }
  * `Location` there instead. `scrubbed`, the run's full recorded list, is scrubbed from the request
  * id; it is required so a caller cannot silently skip the scrub.
  * `cap` is the server's `Retry-After` delay when retrying stopped at the cap (design D-AD7, 7.1; m3
- * P14), which sets `ApiResponseError.retryAfterSeconds`; `uncapped` leaves it unset.
+ * P14), which is `ApiResponseError.retryCap`.
  */
 export const toApiResponseError = (
 	table: ResponseTable,
@@ -125,23 +119,17 @@ export const toApiResponseError = (
 	scrubbed: readonly ScrubEntry[],
 	cap: RetryCap
 ): ApiResponseError => {
-	const key = matchResponse(table.responses, response.status)
-	const mediaType = mediaTypeOf(response)
-	const requestId = requestIdOf(table, response, scrubbed)
 	const redirect = response.status >= 300 && response.status < 400 ? locationNote(response) : ""
 
-	const base = {
+	return new ApiResponseError({
 		body: body === "" ? redirect : body,
-		matched: key,
+		matched: matchResponse(table.responses, response.status),
+		mediaType: mediaTypeOf(response),
 		operation: table.operation,
+		requestId: requestIdOf(table, response, scrubbed),
+		retryCap: cap,
 		status: response.status
-	} as const
-	const withMediaType = mediaType === undefined ? base : { ...base, mediaType }
-	const withRequestId = requestId === undefined ? withMediaType : { ...withMediaType, requestId }
-
-	return new ApiResponseError(
-		cap._tag === "Capped" ? { ...withRequestId, retryAfterSeconds: cap.seconds } : withRequestId
-	)
+	})
 }
 
 /**
@@ -161,14 +149,14 @@ export const classify = (
 	)
 
 /**
- * The fields of a failure cause that identify a transport failure, each `undefined` where the cause
- * has none. A system error's `code` is a string, a `DOMException`'s a legacy number.
+ * The texts of a failure cause that identify a transport failure, each empty where the cause states
+ * none. A system error's `code` is a string, a `DOMException`'s a legacy number, read as its digits.
  */
 interface CauseLink {
 	readonly cause: unknown
-	readonly code: string | number | undefined
-	readonly message: string | undefined
-	readonly name: string | undefined
+	readonly code: string
+	readonly message: string
+	readonly name: string
 }
 
 const isText = (field: unknown): field is string | undefined =>
@@ -190,7 +178,7 @@ const causeLinkOf = (value: unknown): Option.Option<CauseLink> => {
 	const { cause, code, message, name } = value
 
 	return isCode(code) && isText(message) && isText(name)
-		? Option.some({ cause, code, message, name })
+		? Option.some({ cause, code: String(code ?? ""), message: message ?? "", name: name ?? "" })
 		: Option.none()
 }
 
@@ -238,14 +226,10 @@ const isTimeout = (link: CauseLink): boolean => link.name === "TimeoutError"
 
 const isAbort = (link: CauseLink): boolean => link.name === "AbortError"
 
-const isTls = (link: CauseLink): boolean => {
-	const code = String(link.code ?? "")
+const isTls = (link: CauseLink): boolean =>
+	tlsCodes.has(link.code) || tlsCode.test(link.code) || tlsMessage.test(link.message)
 
-	return tlsCodes.has(code) || tlsCode.test(code) || tlsMessage.test(link.message ?? "")
-}
-
-const isDns = (link: CauseLink): boolean =>
-	dnsCodes.has(String(link.code ?? "")) || dnsMessage.test(link.message ?? "")
+const isDns = (link: CauseLink): boolean => dnsCodes.has(link.code) || dnsMessage.test(link.message)
 
 type TransportReason = TransportError["reason"]
 

@@ -35,14 +35,19 @@ import {
 	ApiResponseError,
 	CredentialMissing,
 	eventJson,
+	flagSubject,
 	notJson,
 	OutputError,
 	RedirectRefused,
+	requestSubject,
 	ResponseStreamError,
 	StreamEventError,
 	TransportError,
-	UsageError
+	uncapped as noRetryCap,
+	UsageError,
+	wholeStream
 } from "#domain/errors.ts"
+import type { RequestId, RetryCap } from "#domain/errors.ts"
 import type { Credential, Placeholder, SecurityRequirement } from "#runtime/auth.ts"
 import {
 	allowCredentialsForBaseUrl,
@@ -110,8 +115,7 @@ import {
 	isBodiless,
 	mapClientError,
 	matchResponse,
-	toApiResponseError,
-	uncapped as noRetryCap
+	toApiResponseError
 } from "#runtime/response.ts"
 import type { RequestIdHeader } from "#runtime/response.ts"
 import {
@@ -496,7 +500,7 @@ const writeStream = <E, R>(
 
 			if (yield* stdio.stdoutIsTerminal) {
 				return yield* new UsageError({
-					flag: "output",
+					subject: flagSubject("output"),
 					message:
 						"refusing to write binary output to a terminal; use --output <path> or --output -"
 				})
@@ -567,7 +571,8 @@ export const readErrorBody = <E, R>(
 		Stream.mkUint8Array,
 		Effect.flatMap((read) =>
 			Option.match(Option.fromUndefinedOr(utf8Text(read)), {
-				onNone: () => Effect.fail(new ResponseStreamError({ reason: "invalidText" })),
+				onNone: () =>
+					Effect.fail(new ResponseStreamError({ item: wholeStream, reason: "invalidText" })),
 				onSome: (text) => Effect.succeed(scrubbedAndSanitized(text, credentials))
 			})
 		)
@@ -671,12 +676,12 @@ export const renderError = (
 	methodRetried: boolean
 ): string => {
 	const capped =
-		error._tag === "ApiResponseError" && error.retryAfterSeconds !== undefined
-			? [cappedSentence(error.retryAfterSeconds)]
+		error._tag === "ApiResponseError" && error.retryCap._tag === "Capped"
+			? [cappedSentence(error.retryCap.seconds)]
 			: []
 	const requestId =
-		error._tag === "ApiResponseError" && error.requestId !== undefined
-			? [`Request ID: ${singleLine(error.requestId, credentials)}`]
+		error._tag === "ApiResponseError" && error.requestId._tag === "Identified"
+			? [`Request ID: ${singleLine(error.requestId.id, credentials)}`]
 			: []
 	const body = errorBodyOf(error, credentials)
 
@@ -809,7 +814,10 @@ const errorFormatName = (envPrefix: string): string => `${envPrefix}_ERROR_FORMA
  */
 const envErrorFormat = Effect.fnUntraced(function* readErrorFormat(envPrefix: string) {
 	const name = errorFormatName(envPrefix)
-	const invalid = new UsageError({ flag: name, message: `${name} must be text or json` })
+	const invalid = new UsageError({
+		subject: flagSubject(name),
+		message: `${name} must be text or json`
+	})
 	const env = yield* Config.option(Config.Literals(errorFormats, name)).pipe(
 		Effect.mapError(() => invalid)
 	)
@@ -900,51 +908,115 @@ const recordedCredentials: Effect.Effect<readonly ScrubEntry[], never, RunCreden
 	RunCredentials.pipe(Effect.service, Effect.flatMap(Ref.get))
 
 /**
- * The fields of the `--error-format json` object (design 7.4), in alphabetical order; an `undefined` field is left out.
- * The error's body is printed as `body`, a string, or, for a failure event whose contract says its data is JSON, as
- * `data`, that JSON text printed as the value it is, never both.
+ * What the `--error-format json` object carries of the error's body: nothing, for an empty body; the body, printed as
+ * `body`, a string; or, for a failure event whose contract says its data is JSON, that JSON text, printed as `data`,
+ * the value it is.
  */
-interface ErrorFields {
-	readonly carried?:
-		| Readonly<{ key: "body"; text: string }>
-		| Readonly<{ key: "data"; json: string }>
-		| undefined
-	readonly kind: string
-	readonly matched?: string | undefined
-	readonly message: string
-	readonly operation?: string | undefined
-	readonly requestId?: string | undefined
-	readonly retryAfter?: number | undefined
-	readonly status?: number | undefined
-}
+type Carried =
+	| Readonly<{ _tag: "Bodiless" }>
+	| Readonly<{ _tag: "Body"; text: string }>
+	| Readonly<{ _tag: "Data"; json: string }>
 
 /**
- * One line holding `{"error":{...}}`, keys alphabetical, a field that is `undefined` left out, written by Effect's
- * writer of JSON (`Formatter.formatJson`), JSON.stringify's text of a value of strings and numbers. Every string arrives scrubbed and sanitized; the JSON escaping covers the characters
- * sanitizing keeps (design 7.4, C5). `data`, already one compact JSON text, is written as it is, first, so its numbers
- * and key order stay as the server sent them.
+ * What the `--error-format json` object says of the error beyond its kind and message (design 7.4): nothing, for a
+ * class that carries no operation; the operation; or, for an `ApiResponseError`, the operation, the matched key, the
+ * status, the request id and the capped `Retry-After`.
+ */
+type ErrorDetail =
+	| Readonly<{ _tag: "Plain" }>
+	| Readonly<{ _tag: "Operation"; operation: string }>
+	| Readonly<{
+			_tag: "Api"
+			matched: string
+			operation: string
+			requestId: RequestId
+			retryCap: RetryCap
+			status: number
+	  }>
+
+/** The fields of the `--error-format json` object. */
+interface ErrorFields {
+	readonly carried: Carried
+	readonly detail: ErrorDetail
+	readonly kind: string
+	readonly message: string
+}
+
+type JsonMember = readonly [string, string | number]
+
+/** The members the error's detail states: each field it holds, a request id or cap only where it has one. */
+const detailMembers = (detail: ErrorDetail): ReadonlyArray<JsonMember> => {
+	switch (detail._tag) {
+		case "Plain":
+			return []
+		case "Operation":
+			return [["operation", detail.operation]]
+		case "Api":
+			return [
+				["matched", detail.matched],
+				["operation", detail.operation],
+				["status", detail.status],
+				...(detail.requestId._tag === "Identified"
+					? [["requestId", detail.requestId.id] as const]
+					: []),
+				...(detail.retryCap._tag === "Capped"
+					? [["retryAfter", detail.retryCap.seconds] as const]
+					: [])
+			]
+	}
+}
+
+const byKey = Order.mapInput(Order.String, (member: JsonMember) => member[0])
+
+/**
+ * One line holding `{"error":{...}}`, keys alphabetical, written by Effect's writer of JSON (`Formatter.formatJson`),
+ * JSON.stringify's text of a value of strings and numbers. Every string arrives scrubbed and sanitized; the JSON
+ * escaping covers the characters sanitizing keeps (design 7.4, C5). `data`, already one compact JSON text, is written
+ * as it is, first, so its numbers and key order stay as the server sent them.
  */
 const jsonLine = (fields: ErrorFields): string => {
 	const { carried } = fields
-	const members: ReadonlyArray<readonly [string, string | number | undefined]> = [
-		["body", carried?.key === "body" ? carried.text : undefined],
-		["kind", fields.kind],
-		["matched", fields.matched],
-		["message", fields.message],
-		["operation", fields.operation],
-		["requestId", fields.requestId],
-		["retryAfter", fields.retryAfter],
-		["status", fields.status]
-	]
-	const text = Formatter.formatJson(
-		Rec.fromEntries(
-			Arr.flatMap(members, ([key, value]) => (value === undefined ? [] : [[key, value] as const]))
-		)
+	const members: ReadonlyArray<JsonMember> = Arr.sort(
+		[
+			...(carried._tag === "Body" ? [["body", carried.text] as const] : []),
+			["kind", fields.kind],
+			["message", fields.message],
+			...detailMembers(fields.detail)
+		],
+		byKey
 	)
+	const text = Formatter.formatJson(Rec.fromEntries(members))
 
-	return carried?.key === "data"
+	return carried._tag === "Data"
 		? `{"error":{"data":${carried.json},${Str.slice(1)(text)}}`
 		: `{"error":${text}}`
+}
+
+/** What the JSON object says of `error` beyond its kind and message, its texts on one line each. */
+const detailOf = (error: KnownError, credentials: readonly ScrubEntry[]): ErrorDetail => {
+	switch (error._tag) {
+		case "ApiResponseError":
+			return {
+				_tag: "Api",
+				matched: error.matched,
+				operation: singleLine(error.operation, credentials),
+				requestId:
+					error.requestId._tag === "Identified"
+						? { _tag: "Identified", id: singleLine(error.requestId.id, credentials) }
+						: error.requestId,
+				retryCap: error.retryCap,
+				status: error.status
+			}
+		case "CredentialMissing":
+		case "StreamEventError":
+			return { _tag: "Operation", operation: singleLine(error.operation, credentials) }
+		case "OutputError":
+		case "RedirectRefused":
+		case "ResponseStreamError":
+		case "TransportError":
+		case "UsageError":
+			return { _tag: "Plain" }
+	}
 }
 
 const terminalPunctuation: Readonly<RegExp> = regex("[.!?]$", "u")
@@ -971,31 +1043,19 @@ const renderErrorJson = (
 	credentials: readonly ScrubEntry[],
 	methodRetried: boolean
 ): string => {
-	const api = error._tag === "ApiResponseError" ? error : undefined
 	const body = errorBodyOf(error, credentials)
-	const operation =
-		error._tag === "ApiResponseError" ||
-		error._tag === "CredentialMissing" ||
-		error._tag === "StreamEventError"
-			? singleLine(error.operation, credentials)
-			: undefined
-
 	const data = error._tag === "StreamEventError" ? error.dataJson : notJson
 
 	return jsonLine({
 		carried:
 			data._tag === "Json"
-				? { key: "data", json: data.text }
+				? { _tag: "Data", json: data.text }
 				: body === ""
-					? undefined
-					: { key: "body", text: body },
+					? { _tag: "Bodiless" }
+					: { _tag: "Body", text: body },
+		detail: detailOf(error, credentials),
 		kind: error._tag,
-		matched: api?.matched,
-		message: withHint(singleLine(error[CliError.userMessage], credentials), error, methodRetried),
-		operation,
-		requestId: api?.requestId === undefined ? undefined : singleLine(api.requestId, credentials),
-		retryAfter: api?.retryAfterSeconds,
-		status: api?.status
+		message: withHint(singleLine(error[CliError.userMessage], credentials), error, methodRetried)
 	})
 }
 
@@ -1014,6 +1074,8 @@ const renderCliErrorJson = (
 	return only === undefined
 		? undefined
 		: jsonLine({
+				carried: { _tag: "Bodiless" },
+				detail: { _tag: "Plain" },
 				kind: errors.length === 1 ? only._tag : error._tag,
 				message: Arr.join(
 					Arr.map(errors, (each) => singleLine(rawMessage(each), credentials)),
@@ -1090,7 +1152,12 @@ const renderCause = <E>(
 		credentials
 	)
 	const rendered = json
-		? jsonLine({ kind: "Internal", message: `${line}; internal error, please report` })
+		? jsonLine({
+				carried: { _tag: "Bodiless" },
+				detail: { _tag: "Plain" },
+				kind: "Internal",
+				message: `${line}; internal error, please report`
+			})
 		: `Error: ${line}\ninternal error, please report`
 
 	return printStderr(rendered).pipe(Effect.andThen(Effect.fail(new InternalError())))
@@ -1506,7 +1573,7 @@ const withheldNotice = (headers: readonly Credential[], certificate: boolean): s
  */
 const invalidIdleTimeout = (source: string): UsageError =>
 	new UsageError({
-		flag: source,
+		subject: flagSubject(source),
 		message: `${source} must be a whole number of seconds, 1 or more`
 	})
 
@@ -1595,7 +1662,7 @@ const bodyOf = (
 	}
 
 	const body = response.stream.pipe(
-		Stream.mapError(() => new ResponseStreamError({ reason: "truncated" }))
+		Stream.mapError(() => new ResponseStreamError({ item: wholeStream, reason: "truncated" }))
 	)
 
 	switch (idle._tag) {
@@ -1606,7 +1673,8 @@ const bodyOf = (
 			return body.pipe(
 				Stream.timeoutOrElse({
 					duration: Duration.seconds(idle.seconds),
-					orElse: () => Stream.fail(new ResponseStreamError({ reason: "idleTimeout" }))
+					orElse: () =>
+						Stream.fail(new ResponseStreamError({ item: wholeStream, reason: "idleTimeout" }))
 				})
 			)
 		}
@@ -1820,7 +1888,7 @@ type Piece = Result.Result<Uint8Array, UsageError>
  * bytes are no UTF-8: it is printed as no other text than the bytes hold.
  */
 const notTextBody = (): UsageError =>
-	new UsageError({ message: "the request body is not UTF-8 text" })
+	new UsageError({ subject: requestSubject, message: "the request body is not UTF-8 text" })
 
 /**
  * `notTextBody` as the piece that ends the view.
@@ -2175,7 +2243,9 @@ const dryRunBody = (
 	if (boundary !== undefined) {
 		return summarizeMultipart(
 			body.stream.pipe(
-				Stream.mapError(() => new UsageError({ message: "cannot read the request body" }))
+				Stream.mapError(
+					() => new UsageError({ subject: requestSubject, message: "cannot read the request body" })
+				)
 			),
 			boundary,
 			recorded,
@@ -2189,7 +2259,9 @@ const dryRunBody = (
 
 	return printsAsText(mediaType)
 		? body.stream.pipe(
-				Stream.mapError(() => new UsageError({ message: "cannot read the request body" })),
+				Stream.mapError(
+					() => new UsageError({ subject: requestSubject, message: "cannot read the request body" })
+				),
 				scrubStream(recorded)
 			)
 		: line(`<binary body, ${body.contentLength} bytes>`)

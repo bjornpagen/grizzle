@@ -229,7 +229,7 @@ export const writtenIn = (dir: ScratchDir, written: Written) =>
 								onNone: () => "a defect",
 								onSome: (error) =>
 									error._tag === "ResponseStreamError"
-										? `${error._tag} ${error.reason} ${error.itemIndex ?? -1}`
+										? `${error._tag} ${error.reason} ${error.item._tag === "AtItem" ? error.item.index : -1}`
 										: error._tag
 							})
 						)

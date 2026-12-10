@@ -12,7 +12,7 @@ import {
 } from "effect"
 import type { Schema, Stream } from "effect"
 import { Headers, HttpBody, HttpClientRequest, UrlParams } from "effect/http"
-import { UsageError } from "#domain/errors.ts"
+import { flagSubject, requestSubject, UsageError } from "#domain/errors.ts"
 import {
 	JsonNull,
 	JsonNumber,
@@ -87,7 +87,8 @@ type Refusal = Effect.Effect<never, UsageError>
 /**
  * Messages name the parameter and the rule, never the value.
  */
-const refuse = (message: string): Refusal => Effect.fail(new UsageError({ message }))
+const refuse = (message: string): Refusal =>
+	Effect.fail(new UsageError({ subject: requestSubject, message }))
 
 const scalarText = (name: string, value: Scalar): Effect.Effect<string | undefined, UsageError> => {
 	if (value instanceof JsonNumber) {
@@ -1538,7 +1539,7 @@ const positionalOverflow = (
 		fieldValues(fields, name).length > files
 			? Option.some(
 					new UsageError({
-						flag,
+						subject: flagSubject(flag),
 						message: `--${flag}: this part takes at most ${String(files)} file${files === 1 ? "" : "s"}`
 					})
 				)
@@ -1715,7 +1716,7 @@ export const assertFormData =
 			const { flag, slot } = named.value
 
 			return yield* new UsageError({
-				flag,
+				subject: flagSubject(flag),
 				message: seen.sent.has(slot)
 					? `--${flag}: does not match the request body schema`
 					: `--${flag}: this request needs it`
@@ -1830,7 +1831,10 @@ const partFlag = "part"
 const partCount = (count: number) => `${count} part${count === 1 ? "" : "s"}`
 
 const partCountError = (bound: string) =>
-	new UsageError({ flag: partFlag, message: `--${partFlag}: this body takes ${bound}` })
+	new UsageError({
+		subject: flagSubject(partFlag),
+		message: `--${partFlag}: this body takes ${bound}`
+	})
 
 /**
  * The positional body's evaluation. With no item rule a part beyond the position rules has no rule
@@ -2147,7 +2151,7 @@ const carries = (field: string, pairName: string): boolean =>
 const refuseField = (field: string, mediaType: string): Refusal =>
 	Effect.fail(
 		new UsageError({
-			flag: "--body",
+			subject: flagSubject("--body"),
 			message: `property ${field} is refused for ${mediaType} and cannot be set through --body or --body-file`
 		})
 	)

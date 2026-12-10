@@ -173,18 +173,24 @@ const clientCertificateStatements = (): readonly Statement[] => {
 	/** `parts` are joined: the printer has no nested `+` (printer.ts `check`, `Plus`). */
 	const unreadable = arrow(
 		[
+			stringParam("name"),
 			{
 				name: fixedIdentifier("parts"),
 				type: typeReadonlyArray(typeKeyword("string"))
 			}
 		],
-		newExpr(path("UsageError"), [obj([["message", fn("Arr.join", path("parts"), str(""))]])])
+		newExpr(path("UsageError"), [
+			obj([
+				["message", fn("Arr.join", path("parts"), str(""))],
+				["subject", fn("flagSubject", path("name"))]
+			])
+		])
 	)
 	const fileNamed = (tail: readonly Expr[]): Expr =>
-		fn("unreadable", arr([str("the file named by "), path("name"), ...tail]))
+		fn("unreadable", path("name"), arr([str("the file named by "), path("name"), ...tail]))
 	const cannotRead = arrow(
 		[],
-		fn("unreadable", arr([str("cannot read the file named by "), path("name")]))
+		fn("unreadable", path("name"), arr([str("cannot read the file named by "), path("name")]))
 	)
 	const whole = piped(fn("Stream.mapError", fn("fs.stream", path("path")), cannotRead), [
 		path("Stream.decodeText"),
@@ -248,7 +254,14 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		piped(fn("Auth.clientCertificatePaths", path("scheme")), [
 			fn(
 				"Effect.mapError",
-				arrow([], fn("unreadable", arr([str("cannot read the setting "), path("scheme.certEnv")])))
+				arrow(
+					[],
+					fn(
+						"unreadable",
+						path("scheme.certEnv"),
+						arr([str("cannot read the setting "), path("scheme.certEnv")])
+					)
+				)
 			),
 			fn(
 				"Effect.flatMap",
@@ -369,7 +382,7 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 					renamed("effect", "Array", "Arr"),
 					renamed("effect", "Record", "Rec"),
 					named("./api/security.ts", ["security"]),
-					named("./domain/errors.ts", ["UsageError"])
+					named("./domain/errors.ts", ["flagSubject", "UsageError"])
 				],
 				afterMain: [namespace("./runtime/auth.ts", "Auth")],
 				statements: clientCertificateStatements()

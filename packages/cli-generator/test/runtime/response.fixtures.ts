@@ -419,8 +419,14 @@ export const actualOf = (answer: Answer) =>
 								matched: error.matched,
 								status: error.status,
 								operation: error.operation,
-								mediaType: Option.fromUndefinedOr(error.mediaType),
-								requestId: Option.fromUndefinedOr(error.requestId),
+								mediaType:
+									error.mediaType._tag === "Stated"
+										? Option.some(error.mediaType.essence)
+										: Option.none(),
+								requestId:
+									error.requestId._tag === "Identified"
+										? Option.some(error.requestId.id)
+										: Option.none(),
 								exitCode: Runtime.getErrorExitCode(error),
 								locationRedacted:
 									Str.includes("REDACTED")(error.body) && !Str.includes("=SECRET")(error.body)

@@ -35,9 +35,11 @@ import {
 import {
 	ApiResponseError,
 	CredentialMissing,
+	requestSubject,
 	TransportError,
 	UsageError
 } from "#runtime-src/domain/errors.ts"
+import type { RequestId, RetryCap } from "#runtime-src/domain/errors.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import { RunCredentials, type ScrubEntry } from "#runtime-src/runtime/redact.ts"
 
@@ -240,16 +242,17 @@ const failureOf = (
 				new ApiResponseError({
 					body: textOf(raised.body),
 					matched: raised.matched,
+					mediaType: { _tag: "Unstated" },
 					operation: raised.operation,
-					status: raised.status,
-					...Option.match(raised.requestId, {
-						onNone: () => ({}),
-						onSome: (parts) => ({ requestId: textOf(parts) })
+					requestId: Option.match(raised.requestId, {
+						onNone: (): RequestId => ({ _tag: "Unidentified" }),
+						onSome: (parts) => ({ _tag: "Identified", id: textOf(parts) })
 					}),
-					...Option.match(raised.retryAfter, {
-						onNone: () => ({}),
-						onSome: (seconds) => ({ retryAfterSeconds: seconds })
-					})
+					retryCap: Option.match(raised.retryAfter, {
+						onNone: (): RetryCap => ({ _tag: "Uncapped" }),
+						onSome: (seconds) => ({ _tag: "Capped", seconds })
+					}),
+					status: raised.status
 				})
 			)
 		case "TransportError":
@@ -264,7 +267,9 @@ const failureOf = (
 				new CredentialMissing({ alternatives: raised.alternatives, operation: raised.operation })
 			)
 		case "UsageError":
-			return Effect.fail(new UsageError({ message: textOf(raised.message) }))
+			return Effect.fail(
+				new UsageError({ message: textOf(raised.message), subject: requestSubject })
+			)
 		case "defect":
 			return Effect.die(new Error(textOf(raised.message)))
 	}

@@ -43,7 +43,12 @@ import {
 } from "effect"
 import { CliError } from "effect/cli"
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
-import { ApiResponseError, OutputError, TransportError } from "#runtime-src/domain/errors.ts"
+import {
+	ApiResponseError,
+	OutputError,
+	TransportError,
+	uncapped
+} from "#runtime-src/domain/errors.ts"
 import * as Auth from "#runtime-src/runtime/auth.ts"
 import type { Credential } from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
@@ -348,8 +353,10 @@ export const printsOf = (scene: Scene) =>
 			new ApiResponseError({
 				body: text,
 				matched: "401",
+				mediaType: { _tag: "Unstated" },
 				operation: "users.get",
-				requestId: text,
+				requestId: { _tag: "Identified", id: text },
+				retryCap: uncapped,
 				status: 401
 			}),
 			entries,
@@ -700,7 +707,10 @@ export const bodyPrintsOf = (body: Body) =>
 			new ApiResponseError({
 				body: bodyText(body),
 				matched: "404",
+				mediaType: { _tag: "Unstated" },
 				operation: "users.get",
+				requestId: { _tag: "Unidentified" },
+				retryCap: uncapped,
 				status: 404
 			}),
 			BODY_RECORDED,

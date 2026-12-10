@@ -45,6 +45,7 @@ import { operationHelp } from "#emit/help.ts"
 import { fixedDocumentUri, isHeaderName, isMethodToken, isPathTemplate } from "#model/brands.ts"
 import type { Operation, Origin, SecurityScheme } from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
+import { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Auth from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import { Transport } from "#runtime-src/runtime/client.ts"
@@ -661,9 +662,7 @@ const failureOf = (exit: Exit.Exit<ReadonlyArray<Auth.Credential>, unknown>): Ch
 	return {
 		kind: "usage",
 		flag:
-			Predicate.hasProperty(failure, "flag") && Predicate.isString(failure.flag)
-				? failure.flag
-				: "",
+			failure instanceof UsageError && failure.subject._tag === "Flag" ? failure.subject.flag : "",
 		message:
 			Predicate.hasProperty(failure, "message") && Predicate.isString(failure.message)
 				? failure.message
@@ -1234,7 +1233,11 @@ export const actualAttached = (drawn: Placement) =>
 		const attached: Attached = {
 			origins,
 			request: Result.isFailure(result)
-				? { kind: "refused", flag: result.failure.flag ?? "", message: result.failure.message }
+				? {
+						kind: "refused",
+						flag: result.failure.subject._tag === "Flag" ? result.failure.subject.flag : "",
+						message: result.failure.message
+					}
 				: {
 						kind: "sent",
 						url: result.success.url,

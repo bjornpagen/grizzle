@@ -408,7 +408,10 @@ export const actualOf = (body: Body) =>
 				onFailure: (cause) =>
 					cause.pipe(
 						Cause.findErrorOption,
-						Option.map((error) => [error.reason, error.itemIndex ?? -1] as const)
+						Option.map(
+							(error) =>
+								[error.reason, error.item._tag === "AtItem" ? error.item.index : -1] as const
+						)
 					)
 			})
 		}

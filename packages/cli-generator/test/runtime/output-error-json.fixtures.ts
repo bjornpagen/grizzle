@@ -24,7 +24,7 @@ import {
 } from "effect"
 import { CliConfig, CliError, CliOutput, Command, Flag } from "effect/cli"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import { UsageError } from "#runtime-src/domain/errors.ts"
+import { requestSubject, UsageError } from "#runtime-src/domain/errors.ts"
 import * as Auth from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import { Transport } from "#runtime-src/runtime/client.ts"
@@ -147,7 +147,7 @@ const actionOf = (step: Step) =>
 				path: Serialize.path("/users", []),
 				query: []
 			}).pipe(Effect.flatMap(Output.send(metaOf(step.sent.method), Negotiate.byDeclaration)))
-		: Effect.fail(new UsageError({ message: "invalid body" }))
+		: Effect.fail(new UsageError({ message: "invalid body", subject: requestSubject }))
 
 /**
  * The CLI, as the generator emits one: a root registering `--error-format` with one command, `act`, whose run records the
