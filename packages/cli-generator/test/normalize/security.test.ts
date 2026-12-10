@@ -140,9 +140,8 @@ export const securityRules = property.explore(securitySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original:
-				"nodeOption(resolution, schemes).pipe(\n\t\tOption.filter(isObject),\n\t\tOption.match({ onNone: (): string[] => [], onSome: (map) => Record.keys(map) })\n\t)",
-			replacement: "nodeOption(resolution, schemes).pipe(Option.filter(isObject))",
+			original: "Option.match({ onNone: (): string[] => [], onSome: (map) => Record.keys(map) })",
+			replacement: "Option.match({ onNone: (): string[] => [], onSome: (): string[] => [] })",
 			why: "The declared schemes' names are never listed, so no scheme is modelled and every requirement names an undeclared one; the property fails (CATCH's evidence, mutant dadf3d56a5)."
 		}
 	]
