@@ -1901,22 +1901,27 @@ export const mixed = (bodies: MixedParts, options: MixedOptions): RequestBody =>
 })
 
 /**
- * An Encoding Object's RFC 6570 fields for one form-urlencoded property. With none of the three the
- * property is encoded by its default `contentType` (design 6.3).
+ * How one form-urlencoded property is encoded (design 6.3): by its default `contentType`, where its Encoding Object
+ * sets none of `style`, `explode` and `allowReserved` (`ByContentType`), else by RFC 6570 under those fields, the query
+ * defaults filled in by the generator (`Styled`).
  */
-export interface FormEncoding {
-	readonly allowReserved?: boolean
-	/**
-	 * With `style: deepObject` only: the bracket convention, as `QueryOptions.brackets`.
-	 */
-	readonly brackets?: boolean
-	readonly explode?: boolean
-	/**
-	 * With `style: deepObject` only: a scalar as one pair, as `QueryOptions.scalars`.
-	 */
-	readonly scalars?: boolean
-	readonly style?: QueryStyle
+export type FormEncoding = { readonly _tag: "ByContentType" } | StyledEncoding
+
+/**
+ * A property's RFC 6570 fields: its style, explode and allowReserved, and, with `style: deepObject` only, the bracket
+ * convention and the scalar switch, as `QueryOptions.brackets` and `QueryOptions.scalars`.
+ */
+export interface StyledEncoding {
+	readonly _tag: "Styled"
+	readonly allowReserved: boolean
+	readonly brackets: boolean
+	readonly explode: boolean
+	readonly scalars: boolean
+	readonly style: QueryStyle
 }
+
+/** A property encoded by its default `contentType`. */
+export const byContentType: FormEncoding = { _tag: "ByContentType" }
 
 /**
  * The declared properties of a form-urlencoded body in document order, each with its Encoding
@@ -1980,11 +1985,6 @@ const formCodec = (allowReserved: boolean): PairCodec => ({
 	value: formEncoder(allowReserved)
 })
 
-const hasStyle = (encoding: FormEncoding) =>
-	encoding.style !== undefined ||
-	encoding.explode !== undefined ||
-	encoding.allowReserved !== undefined
-
 /**
  * The pairs one property sends. `members` marks pairs named by the value's members (an exploded
  * object or `deepObject`) rather than by the property itself.
@@ -1998,21 +1998,18 @@ const noPairs: PropertyPairs = { members: false, pairs: [] }
 
 /**
  * RFC 6570 expansion with percent-encoding disabled decides delimiters, explode and value text; the
- * form encoder then encodes each name and value once. Missing fields take the query defaults.
+ * form encoder then encodes each name and value once.
  */
 const styledPairs = (
 	name: string,
 	value: Json,
-	encoding: FormEncoding
+	encoding: StyledEncoding
 ): Effect.Effect<PropertyPairs, UsageError> =>
 	Effect.gen(function* styledExpansion() {
-		const style = encoding.style ?? "form"
-		const options = {
-			allowReserved: encoding.allowReserved ?? false,
-			explode: encoding.explode ?? style === "form"
-		}
+		const { style } = encoding
+		const options = { allowReserved: encoding.allowReserved, explode: encoding.explode }
 
-		if (bracketed(style, value, encoding.brackets === true, encoding.scalars === true)) {
+		if (bracketed(style, value, encoding.brackets, encoding.scalars)) {
 			const pairs = yield* bracketPairs(name, value, formCodec(options.allowReserved))
 
 			return pairs === undefined ? noPairs : { members: true, pairs }
@@ -2028,7 +2025,7 @@ const styledPairs = (
 			return noPairs
 		}
 
-		if (style === "deepObject" && !deepObjectTakes(text, encoding.scalars === true)) {
+		if (style === "deepObject" && !deepObjectTakes(text, encoding.scalars)) {
 			return yield* refuse(`property ${name} is not an object, which deepObject requires`)
 		}
 
@@ -2096,7 +2093,7 @@ export const urlEncode = (
 		const declared = new Set(Arr.map(options.properties, ([name]) => name))
 		const undeclared = Arr.map(
 			Arr.filter(Rec.keys(value), (name) => !declared.has(name)),
-			(name) => [name, {}] as const
+			(name) => [name, byContentType] as const
 		)
 		const encodeName = formEncoder(false)
 		const declaredNames = new Set(Arr.map([...declared], encodeName))
@@ -2114,9 +2111,10 @@ export const urlEncode = (
 				return yield* refuse("a form property has a name with no UTF-8 form")
 			}
 
-			const sent = hasStyle(encoding)
-				? yield* styledPairs(name, property.value, encoding)
-				: yield* contentPairs(name, property.value)
+			const sent =
+				encoding._tag === "Styled"
+					? yield* styledPairs(name, property.value, encoding)
+					: yield* contentPairs(name, property.value)
 
 			for (const pair of sent.pairs) {
 				const pairName = pairNameOf(pair)

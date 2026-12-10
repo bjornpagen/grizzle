@@ -8,14 +8,15 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Effect, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { Headers } from "effect/http"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import {
 	type FormFeature,
 	formFeatures,
 	formModel,
-	formSpace
+	formSpace,
+	runtimeEncoding
 } from "#test/runtime/serialize-form.fixtures.ts"
 import { bodyBytes, expanded, outcomeOf, SECRET } from "#test/runtime/serialize.fixtures.ts"
 
@@ -70,7 +71,13 @@ export const formBody = property.explore(formSpace, {
 				const actual = yield* expanded(
 					Serialize.querystring("q", form.mediaType, value, {
 						required: form.required,
-						properties: form.properties
+						properties: Arr.map(
+							form.properties,
+							([name, encoding]): readonly [string, Serialize.FormEncoding] => [
+								name,
+								runtimeEncoding(encoding)
+							]
+						)
 					}).expand
 				)
 				assert.deepEqual(actual.outcome, outcomeOf(expected))
@@ -82,7 +89,13 @@ export const formBody = property.explore(formSpace, {
 				return
 			}
 			const options = {
-				properties: form.properties,
+				properties: Arr.map(
+					form.properties,
+					([name, encoding]): readonly [string, Serialize.FormEncoding] => [
+						name,
+						runtimeEncoding(encoding)
+					]
+				),
 				refused: Option.getOrElse(form.refused, () => ({})),
 				required: form.required
 			}
@@ -175,12 +188,6 @@ export const formBody = property.explore(formSpace, {
 			original: '\tmediaEssence(mediaType) === "application/x-www-form-urlencoded"',
 			replacement: '\tmediaEssence(mediaType) !== "application/x-www-form-urlencoded"',
 			why: "Form-urlencoded querystring content is written by the text codec and any other by the form encoder; the property fails (CATCH's evidence, mutant 0315b2f785)."
-		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: '\t\t\texplode: encoding.explode ?? style === "form"',
-			replacement: '\t\t\texplode: encoding.explode ?? style !== "form"',
-			why: "A property with no explode takes explode true exactly when its style is not form, so a form list is joined; the property fails (CATCH's evidence, mutant f3d6d3d188)."
 		}
 	]
 })

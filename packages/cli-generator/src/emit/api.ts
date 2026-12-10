@@ -1376,29 +1376,39 @@ interface BodyParts {
 	readonly fields: readonly Field[]
 }
 
+/** A property encoded by its default `contentType` (`runtime/serialize.ts` `byContentType`). */
+const byContentType = obj([["_tag", str("ByContentType")]])
+
 /**
- * One form-urlencoded property's Encoding Object fields: those its rule sets, a style always a query
- * style, since normalize refuses any other (parameters.ts formStyleRefusal, design 6.3); none for a
- * property with no rule. An explicit Encoding `contentType` has no runtime input yet.
+ * One form-urlencoded property's encoding (`runtime/serialize.ts` `FormEncoding`): by its default `contentType` where
+ * its rule sets none of `style`, `explode` and `allowReserved` or it has no rule, else styled by the fields its rule
+ * sets and the query defaults for the rest (style `form`, explode exactly for `form`, allowReserved off), a style
+ * always a query style, since normalize refuses any other (parameters.ts formStyleRefusal, design 6.3). An explicit
+ * Encoding `contentType` has no runtime input yet.
  */
 const formEncoding = (alternative: Pick<MediaAlternative, "encoding">, name: string): Expr =>
 	Option.match(ruleNamed(alternative.encoding, name), {
-		onNone: () => obj([]),
+		onNone: () => byContentType,
 		onSome: ([rule]) => {
 			const { serialization } = rule
+			if (
+				serialization === undefined ||
+				(serialization.style === undefined &&
+					serialization.explode === undefined &&
+					serialization.allowReserved === undefined)
+			) {
+				return byContentType
+			}
+
+			const style = serialization.style ?? "form"
 
 			return obj([
-				...(serialization?.allowReserved === undefined
-					? []
-					: ([["allowReserved", bool(serialization.allowReserved)]] as const)),
+				["_tag", str("Styled")],
+				["allowReserved", bool(serialization.allowReserved ?? false)],
 				brackets(rule.nonStandard),
-				...(serialization?.explode === undefined
-					? []
-					: ([["explode", bool(serialization.explode)]] as const)),
+				["explode", bool(serialization.explode ?? style === "form")],
 				scalars(rule.nonStandardScalars),
-				...(serialization?.style === undefined
-					? []
-					: ([["style", str(serialization.style)]] as const))
+				["style", str(style)]
 			])
 		}
 	})

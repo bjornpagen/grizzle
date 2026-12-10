@@ -86,8 +86,17 @@ const formValue: Gen<Json> = (source) => {
 	return level(2)(source)
 }
 
+/** An Encoding Object's RFC 6570 fields and switches as a document states them, each one it leaves out absent. */
+type DrawnEncoding = Readonly<{
+	allowReserved?: boolean
+	brackets?: boolean
+	explode?: boolean
+	scalars?: boolean
+	style?: QueryStyle
+}>
+
 /** An Encoding Object as drawn: no RFC 6570 field at all, or some of them, the bracket and scalar switches beside. */
-const encodingSpace: Gen<FormEncoding> = weighted<FormEncoding>([
+const encodingSpace: Gen<DrawnEncoding> = weighted<DrawnEncoding>([
 	[3, constant({})],
 	[
 		3,
@@ -120,7 +129,7 @@ type Through = "body" | "querystring"
 type FormCase = Readonly<{
 	through: Through
 	mediaType: string
-	properties: ReadonlyArray<readonly [string, FormEncoding]>
+	properties: ReadonlyArray<readonly [string, DrawnEncoding]>
 	value: Option.Option<Json>
 	refused: Option.Option<Readonly<Record<string, ReadonlyArray<string>>>>
 	required: boolean
@@ -216,10 +225,29 @@ const formCodec = (allowReserved: boolean): PairCodec => ({
 })
 
 /** Whether an Encoding Object sets any RFC 6570 field, which takes the property off its default content type. */
-const hasStyle = (encoding: FormEncoding): boolean =>
+const hasStyle = (encoding: DrawnEncoding): boolean =>
 	encoding.style !== undefined ||
 	encoding.explode !== undefined ||
 	encoding.allowReserved !== undefined
+
+/**
+ * An Encoding Object as the generator emits it to the runtime (emit/api.ts formEncoding): by its content type where it
+ * sets no RFC 6570 field, else styled with the query defaults, style form, explode exactly for form, allowReserved off.
+ */
+export const runtimeEncoding = (encoding: DrawnEncoding): FormEncoding => {
+	if (!hasStyle(encoding)) {
+		return { _tag: "ByContentType" }
+	}
+	const style = encoding.style ?? "form"
+	return {
+		_tag: "Styled",
+		allowReserved: encoding.allowReserved ?? false,
+		brackets: encoding.brackets === true,
+		explode: encoding.explode ?? style === "form",
+		scalars: encoding.scalars === true,
+		style
+	}
+}
 
 /** No pair at all. */
 const nothing: Styled = { pairs: [], members: false }
@@ -228,7 +256,7 @@ const nothing: Styled = { pairs: [], members: false }
  * A property under its Encoding Object's RFC 6570 fields (design 6.3): the query's rules with the form's codec, a
  * missing style form, a missing explode true exactly for form.
  */
-const styledProperty = (name: string, value: Json, encoding: FormEncoding): Read<Styled> => {
+const styledProperty = (name: string, value: Json, encoding: DrawnEncoding): Read<Styled> => {
 	const style = encoding.style ?? "form"
 	const allowReserved = encoding.allowReserved ?? false
 	return Result.map(
@@ -297,7 +325,7 @@ const isJsonObject = (value: Json): value is JsonObject =>
  */
 const urlEncodeModel = (
 	value: JsonObject,
-	properties: ReadonlyArray<readonly [string, FormEncoding]>
+	properties: ReadonlyArray<readonly [string, DrawnEncoding]>
 ): Read<string> => {
 	const declared = Arr.map(properties, ([name]) => name)
 	const undeclared = Arr.map(
@@ -435,21 +463,21 @@ export type FormFeature =
 	| "form querystring sent"
 
 /** Every property a form sends, by name, with its value and encoding: declared first, then undeclared. */
-const propertiesOf = (form: FormCase): ReadonlyArray<readonly [string, Json, FormEncoding]> =>
+const propertiesOf = (form: FormCase): ReadonlyArray<readonly [string, Json, DrawnEncoding]> =>
 	Option.match(form.value, {
-		onNone: (): ReadonlyArray<readonly [string, Json, FormEncoding]> => [],
-		onSome: (held): ReadonlyArray<readonly [string, Json, FormEncoding]> => {
+		onNone: (): ReadonlyArray<readonly [string, Json, DrawnEncoding]> => [],
+		onSome: (held): ReadonlyArray<readonly [string, Json, DrawnEncoding]> => {
 			if (!isJsonObject(held)) {
 				return []
 			}
 			const declared = Arr.map(form.properties, ([name]) => name)
 			const undeclared = Arr.map(
 				Arr.filter(Rec.keys(held), (name) => !Arr.contains(declared, name)),
-				(name): readonly [string, FormEncoding] => [name, {}]
+				(name): readonly [string, DrawnEncoding] => [name, {}]
 			)
 			return Arr.flatMap([...form.properties, ...undeclared], ([name, encoding]) =>
 				Option.match(Rec.get(held, name), {
-					onNone: (): ReadonlyArray<readonly [string, Json, FormEncoding]> => [],
+					onNone: (): ReadonlyArray<readonly [string, Json, DrawnEncoding]> => [],
 					onSome: (value) => [[name, value, encoding] as const]
 				})
 			)
@@ -463,7 +491,7 @@ export const formFeatures = (form: FormCase): ReadonlyArray<FormFeature> => {
 	const properties = propertiesOf(form)
 	const styled = Arr.filter(properties, ([, , encoding]) => hasStyle(encoding))
 	const plain = Arr.filter(properties, ([, , encoding]) => !hasStyle(encoding))
-	const alone = (name: string, value: Json, encoding: FormEncoding): Read<Styled> =>
+	const alone = (name: string, value: Json, encoding: DrawnEncoding): Read<Styled> =>
 		hasStyle(encoding) ? styledProperty(name, value, encoding) : contentProperty(name, value)
 	const each = Arr.map(
 		properties,
@@ -478,7 +506,7 @@ export const formFeatures = (form: FormCase): ReadonlyArray<FormFeature> => {
 		onNone: () => false,
 		onSome: (held) => isJsonObject(held) && Result.isSuccess(urlEncodeModel(held, form.properties))
 	})
-	const style = (encoding: FormEncoding) => encoding.style ?? "form"
+	const style = (encoding: DrawnEncoding) => encoding.style ?? "form"
 	const stringsIn = (value: Json): ReadonlyArray<string> =>
 		Predicate.isString(value)
 			? [value]
@@ -748,7 +776,7 @@ const plainText: Gen<string> = (source) =>
 
 /** A form body of one or two declared properties, the first under `encoding` holding `value`. */
 const oneProperty =
-	(encoding: FormEncoding, value: Gen<Json>, beside: ReadonlyArray<string>): Gen<FormCase> =>
+	(encoding: DrawnEncoding, value: Gen<Json>, beside: ReadonlyArray<string>): Gen<FormCase> =>
 	(source) => ({
 		through: "body",
 		mediaType: FORM,

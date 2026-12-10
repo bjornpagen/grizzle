@@ -680,8 +680,18 @@ const tableOf = (seen: Array<string>): Serialize.Alternatives<TableBodies> => ({
 		return Serialize.urlEncoded(contentType, body, {
 			refused: {},
 			properties: [
-				["name", {}],
-				["tags", { explode: false }]
+				["name", Serialize.byContentType],
+				[
+					"tags",
+					{
+						_tag: "Styled",
+						allowReserved: false,
+						brackets: false,
+						explode: false,
+						scalars: false,
+						style: "form"
+					}
+				]
 			],
 			required: true
 		})
