@@ -93,7 +93,7 @@ import type {
 } from "#names/index.ts"
 import { formMedia } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
-import { readingOf } from "#names/plan.ts"
+import { parentGroup, readingOf } from "#names/plan.ts"
 import type { FlagSource, PartOptionKind, PlannedParameter } from "#names/plan.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
@@ -2266,11 +2266,11 @@ const moduleFile = (
 const groupPrefix = (group: PlannedGroup, byTag: ReadonlyMap<string, PlannedGroup>): string => {
 	const names = [group.name]
 	const seen = new Set([group.tag])
-	let parent = group.parent === undefined ? undefined : byTag.get(group.parent)
-	while (parent !== undefined && !seen.has(parent.tag)) {
-		names.unshift(parent.name)
-		seen.add(parent.tag)
-		parent = parent.parent === undefined ? undefined : byTag.get(parent.parent)
+	let parent = parentGroup(group.parent, byTag)
+	while (Option.isSome(parent) && !seen.has(parent.value.tag)) {
+		names.unshift(parent.value.name)
+		seen.add(parent.value.tag)
+		parent = parentGroup(parent.value.parent, byTag)
 	}
 
 	return `${Arr.join(names, " ")} `

@@ -251,14 +251,36 @@ export interface ApiNames {
 export const rootNamespace: SafeIdentifier = fixedSafeIdentifier("Root")
 
 /**
- * One command group from a tag; `parent` is the parent tag of a 3.2 chain and `namespace` the api
- * namespace alias the group's `cli/` modules import, planned once and unique across api modules.
+ * Where a group sits: at the top level, under the root command (`top`), or nested under the group of its parent
+ * tag (`nested`), a 3.2 tag `parent` or the segment before it in a naming extension's path.
+ */
+export type GroupParent =
+	| { readonly kind: "nested"; readonly tag: string }
+	| { readonly kind: "top" }
+
+/** The place of a top-level group. */
+export const topLevel: GroupParent = { kind: "top" }
+
+/** Whether a group sits directly under the group keyed `tag`. */
+export const isChildOf = (group: { readonly parent: GroupParent }, tag: string): boolean =>
+	group.parent.kind === "nested" && group.parent.tag === tag
+
+/** The group a group sits under, among `byTag`; none for a top-level group. */
+export const parentGroup = <Group>(
+	parent: GroupParent,
+	byTag: ReadonlyMap<string, Group>
+): Option.Option<Group> =>
+	parent.kind === "top" ? Option.none() : Option.fromUndefinedOr(byTag.get(parent.tag))
+
+/**
+ * One command group from a tag; `parent` is where it sits and `namespace` the api namespace alias the group's `cli/`
+ * modules import, planned once and unique across api modules.
  */
 export interface PlannedGroup {
 	readonly commands: readonly PlannedCommand[]
 	readonly name: string
 	readonly namespace: SafeIdentifier
-	readonly parent?: string
+	readonly parent: GroupParent
 	readonly segment: SafeFileSegment
 	readonly tag: string
 }

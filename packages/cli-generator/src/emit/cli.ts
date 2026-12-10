@@ -2590,8 +2590,8 @@ const keptGroups = (built: readonly BuiltGroup[]): readonly KeptGroup[] => {
 		}
 
 		kept.push({ children: Arr.reverse(children), commands, group })
-		if (group.parent !== undefined) {
-			childrenOf.getOrInsertComputed(group.parent, () => []).push(group)
+		if (group.parent.kind === "nested") {
+			childrenOf.getOrInsertComputed(group.parent.tag, () => []).push(group)
 		}
 	}
 
@@ -2670,7 +2670,7 @@ export const emitCli = (
 			groupFile(group, commands, children, namespaces)
 		)
 		const rootModule = yield* rootFile(
-			Arr.flatMap(kept, ({ group }) => (group.parent === undefined ? [group] : [])),
+			Arr.flatMap(kept, ({ group }) => (group.parent.kind === "top" ? [group] : [])),
 			rootCommands,
 			plan,
 			config,

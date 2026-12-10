@@ -35,13 +35,15 @@ import {
 	isWholeBodyFlag,
 	makeCollector,
 	overrideSite,
+	parentGroup,
 	reservedEnvNames,
 	rootNamespace,
 	siteOf,
 	partKeysOf,
 	skipHint,
 	suffixedAdmitted,
-	suffixedIdentifier
+	suffixedIdentifier,
+	topLevel
 } from "#names/plan.ts"
 import type {
 	Code,
@@ -55,6 +57,7 @@ import type {
 	DraftPositional,
 	Finding,
 	GroupNameSource,
+	GroupParent,
 	Namer,
 	OverrideSite,
 	PlannedCertificate,
@@ -115,7 +118,7 @@ interface GroupNode {
 	readonly label: string
 	readonly name: string
 	readonly notes: readonly FoldNote[]
-	readonly parent: string | undefined
+	readonly parent: GroupParent
 	readonly segment: SafeFileSegment
 	readonly tag: string
 }
@@ -157,6 +160,9 @@ interface Drafted extends Named {
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 const root = ""
+
+/** The container a group's parent is: the root's, or its parent group's, keyed by its tag. */
+const containerOf = (parent: GroupParent): string => (parent.kind === "top" ? root : parent.tag)
 
 const withHint = (hint: string | undefined, options: ReportOptions): ReportOptions =>
 	hint === undefined ? options : { ...options, hint }
@@ -254,7 +260,7 @@ const matchOverrides = (
 	return sites
 }
 
-const groupNode = (tag: string, parent: string | undefined): Result.Result<GroupNode, Code> => {
+const groupNode = (tag: string, parent: GroupParent): Result.Result<GroupNode, Code> => {
 	const name = foldKebab(tag)
 	if (Result.isFailure(name)) {
 		return Result.fail(code("TAG-02", "empty-name"))
@@ -286,7 +292,11 @@ const makeChains = (api: Api) => {
 	const declared = new Map(Arr.map(api.tags, (tag) => [tag, parents.get(tag)] as const))
 	const nodes = new Map<string, Result.Result<GroupNode, Code>>()
 	const nodeOf = (tag: string): Result.Result<GroupNode, Code> => {
-		const node = nodes.getOrInsertComputed(tag, () => groupNode(tag, declared.get(tag)))
+		const node = nodes.getOrInsertComputed(tag, () => {
+			const parent = declared.get(tag)
+
+			return groupNode(tag, parent === undefined ? topLevel : { kind: "nested", tag: parent })
+		})
 
 		return node
 	}
@@ -302,7 +312,7 @@ const makeChains = (api: Api) => {
 			}
 
 			const { parent } = node.success
-			if (parent !== undefined && !declared.has(parent)) {
+			if (parent.kind === "nested" && !declared.has(parent.tag)) {
 				return Result.fail(code("TAG-06", "unknown-parent"))
 			}
 
@@ -312,7 +322,7 @@ const makeChains = (api: Api) => {
 
 			visited.add(current)
 			chain.push(node.success)
-			current = parent
+			current = parent.kind === "nested" ? parent.tag : undefined
 		}
 
 		return Result.succeed(Arr.reverse(chain))
@@ -336,7 +346,7 @@ const extensionNode = (
 	path: Arr.NonEmptyReadonlyArray<KebabName>,
 	label: string,
 	name: Folded<KebabName>,
-	parent: string | undefined
+	parent: GroupParent
 ): Result.Result<GroupNode, Code> => {
 	const segment = fileSegmentOf(joinKebab(path))
 	if (Result.isFailure(segment)) {
@@ -366,7 +376,7 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 	return (segments: readonly string[]): Result.Result<readonly GroupNode[], Code> => {
 		const chain: GroupNode[] = []
 		const above: KebabName[] = []
-		let parentTag: string | undefined = undefined
+		let parent = topLevel
 		for (const label of segments) {
 			const name = foldKebab(label)
 			if (Result.isFailure(name)) {
@@ -378,7 +388,7 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 			const tagged = tagAt(key)
 			const node: Result.Result<GroupNode, Code> =
 				tagged === undefined
-					? (nodes.get(key) ?? extensionNode(key, path, label, name.success, parentTag))
+					? (nodes.get(key) ?? extensionNode(key, path, label, name.success, parent))
 					: Result.succeed(tagged)
 			nodes.set(key, node)
 			if (Result.isFailure(node)) {
@@ -387,7 +397,7 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 
 			chain.push(node.success)
 			above.push(name.success.name)
-			parentTag = node.success.tag
+			parent = { kind: "nested", tag: node.success.tag }
 		}
 
 		return Result.succeed(chain)
@@ -694,7 +704,7 @@ const checkGroups = (
 	}
 	const reserved = (node: GroupNode): boolean =>
 		reservedCommandNames.has(node.name) ||
-		(node.parent === undefined && authorCommands.has(node.name))
+		(node.parent.kind === "top" && authorCommands.has(node.name))
 	for (const candidate of candidates) {
 		const { groupHint: hint, operation, tagPointer } = candidate
 		for (const node of candidate.chain) {
@@ -781,9 +791,12 @@ const nameCommands = (
 		return entry === undefined ? [] : [entry]
 	})
 	const firstSite = makeFirstSite(candidates)
-	const siblings = new Map<string | undefined, Map<string, GroupNode>>()
+	const siblings = new Map<string, Map<string, GroupNode>>()
 	for (const node of groupNodesOf(candidates)) {
-		const names = siblings.getOrInsertComputed(node.parent, () => new Map<string, GroupNode>())
+		const names = siblings.getOrInsertComputed(
+			containerOf(node.parent),
+			() => new Map<string, GroupNode>()
+		)
 		names.getOrInsert(node.name, node)
 	}
 
@@ -812,8 +825,7 @@ const nameCommands = (
 			)
 		}
 
-		const parent = entry.container === root ? undefined : entry.container
-		const sibling = siblings.get(parent)?.get(entry.name)
+		const sibling = siblings.get(entry.container)?.get(entry.name)
 		if (sibling !== undefined) {
 			collector.report(
 				entry.operation,
@@ -1241,10 +1253,10 @@ const namespaceOf = (node: GroupNode, blocked: (candidate: string) => boolean): 
 /** The depth of a group in its chain: 0 for a top-level group. */
 const depthOf = (node: GroupNode, byTag: ReadonlyMap<string, GroupNode>): number => {
 	let depth = 0
-	let { parent } = node
-	while (parent !== undefined) {
+	let above = parentGroup(node.parent, byTag)
+	while (Option.isSome(above)) {
 		depth += 1
-		parent = byTag.get(parent)?.parent
+		above = parentGroup(above.value.parent, byTag)
 	}
 
 	return depth
@@ -1341,11 +1353,9 @@ const planGroup = (
 		),
 		name: node.name,
 		namespace,
+		parent: node.parent,
 		segment: node.segment,
 		tag: node.tag
-	}
-	if (node.parent !== undefined) {
-		group.parent = node.parent
 	}
 
 	return group

@@ -91,17 +91,17 @@ export const commandNames = property.explore(namesSpace, {
 		{
 			file: "packages/cli-generator/src/generate.ts",
 			original:
-				"\t\t...Arr.map(group.commands, (command) => ({ command, path: [...namesOf(group), command.name] })),\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (child) => child.parent === group.tag),\n\t\t\twalk\n\t\t)",
+				"\t\t...Arr.map(group.commands, (command) => ({ command, path: [...namesOf(group), command.name] })),\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (child) => isChildOf(child, group.tag)),\n\t\t\twalk\n\t\t)",
 			replacement:
-				"\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (child) => child.parent === group.tag),\n\t\t\twalk\n\t\t),\n\t\t...Arr.map(group.commands, (command) => ({ command, path: [...namesOf(group), command.name] }))",
+				"\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (child) => isChildOf(child, group.tag)),\n\t\t\twalk\n\t\t),\n\t\t...Arr.map(group.commands, (command) => ({ command, path: [...namesOf(group), command.name] }))",
 			why: "A group's child groups are walked before its own commands, so the order is not design 8.3's; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/generate.ts",
 			original:
-				"\treturn [\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (group) => group.parent === undefined),\n\t\t\twalk\n\t\t),\n\t\t...Arr.map(plan.root, (command) => ({ command, path: [command.name] }))\n\t]",
+				'\treturn [\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (group) => group.parent.kind === "top"),\n\t\t\twalk\n\t\t),\n\t\t...Arr.map(plan.root, (command) => ({ command, path: [command.name] }))\n\t]',
 			replacement:
-				"\treturn [\n\t\t...Arr.map(plan.root, (command) => ({ command, path: [command.name] })),\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (group) => group.parent === undefined),\n\t\t\twalk\n\t\t)\n\t]",
+				'\treturn [\n\t\t...Arr.map(plan.root, (command) => ({ command, path: [command.name] })),\n\t\t...Arr.flatMap(\n\t\t\tArr.filter(plan.groups, (group) => group.parent.kind === "top"),\n\t\t\twalk\n\t\t)\n\t]',
 			why: "The root's commands are listed before the groups', so the order is not design 8.3's; the property fails."
 		},
 		{

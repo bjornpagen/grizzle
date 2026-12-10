@@ -38,7 +38,7 @@ import { fixedNamespaces, groupModuleNames, rootModuleNames } from "#names/domai
 import { foldIdentifier, isSafeFileSegment, isSafeIdentifier } from "#names/fold.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand } from "#names/index.ts"
-import { apiNameList } from "#names/plan.ts"
+import { apiNameList, isChildOf } from "#names/plan.ts"
 import { reservedFlagNames, reservedIdentifiers } from "#names/reserved.ts"
 import { branded } from "#test/support/brands.ts"
 
@@ -476,7 +476,9 @@ export const brokenLawsOf = (
 		...Arr.map(duplicates(namespaces), (ns) => `namespace ${ns} twice`),
 		...Arr.map(duplicates(segments), (segment) => `segment ${segment} twice`),
 		...Arr.map(
-			duplicates(Arr.map(plan.groups, (g) => `${g.parent ?? ""}/${g.name}`)),
+			duplicates(
+				Arr.map(plan.groups, (g) => `${g.parent.kind === "nested" ? g.parent.tag : ""}/${g.name}`)
+			),
 			(path) => `group ${path} twice under one parent`
 		),
 		...Arr.flatMap(plan.groups, (g) => {
@@ -709,7 +711,7 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 			"a root binding avoided"
 		),
 		...when(
-			Arr.some(plan.groups, (g) => g.parent !== undefined),
+			Arr.some(plan.groups, (g) => g.parent.kind === "nested"),
 			"a parent chain nested"
 		),
 		...when(
@@ -745,7 +747,7 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 				(g) =>
 					g.namespace !== pascalOf(g.name) &&
 					Arr.isReadonlyArrayNonEmpty(g.commands) &&
-					Arr.some(plan.groups, (child) => child.parent === g.tag)
+					Arr.some(plan.groups, (child) => isChildOf(child, g.tag))
 			),
 			"a parent's namespace suffixed"
 		),

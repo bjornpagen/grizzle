@@ -25,6 +25,7 @@ import type { JsonPointer } from "#model/pointer.ts"
 import { foldKebab, words } from "#names/fold.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
+import { isChildOf } from "#names/plan.ts"
 import type { CommandNameSource, GroupNameSource } from "#names/plan.ts"
 import { branded } from "#test/support/brands.ts"
 
@@ -235,7 +236,7 @@ const visiblePath = (
 	groups: ReadonlyArray<PlannedGroup>
 ): ReadonlyArray<string> =>
 	Option.match(
-		Arr.findFirst(groups, (other) => other.tag === group.parent),
+		Arr.findFirst(groups, (other) => isChildOf(group, other.tag)),
 		{ onNone: () => [group.name], onSome: (parent) => [...visiblePath(parent, groups), group.name] }
 	)
 

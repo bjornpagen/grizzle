@@ -27,6 +27,7 @@ import type { Api, Operation } from "#model/entities.ts"
 import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
+import { isChildOf, parentGroup } from "#names/plan.ts"
 import { normalize } from "#normalize/index.ts"
 import type { NormalizeError } from "#normalize/index.ts"
 import { distinctDiagnostics } from "#normalize/operations.ts"
@@ -397,22 +398,21 @@ interface CommandAt {
  */
 const commandOrder = (plan: NamePlan): readonly CommandAt[] => {
 	const byTag = new Map(Arr.map(plan.groups, (group) => [group.tag, group] as const))
-	const namesOf = (group: PlannedGroup): readonly string[] => {
-		const parent = group.parent === undefined ? undefined : byTag.get(group.parent)
-
-		return [...(parent === undefined ? [] : namesOf(parent)), group.name]
-	}
+	const namesOf = (group: PlannedGroup): readonly string[] => [
+		...Arr.flatMap(Option.toArray(parentGroup(group.parent, byTag)), namesOf),
+		group.name
+	]
 	const walk = (group: PlannedGroup): readonly CommandAt[] => [
 		...Arr.map(group.commands, (command) => ({ command, path: [...namesOf(group), command.name] })),
 		...Arr.flatMap(
-			Arr.filter(plan.groups, (child) => child.parent === group.tag),
+			Arr.filter(plan.groups, (child) => isChildOf(child, group.tag)),
 			walk
 		)
 	]
 
 	return [
 		...Arr.flatMap(
-			Arr.filter(plan.groups, (group) => group.parent === undefined),
+			Arr.filter(plan.groups, (group) => group.parent.kind === "top"),
 			walk
 		),
 		...Arr.map(plan.root, (command) => ({ command, path: [command.name] }))
