@@ -121,10 +121,8 @@ import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
  * pg_get_indexdef, pg_get_functiondef, pg_get_triggerdef, pg_get_viewdef, pg_get_statisticsobjdef, pg_get_expr and
  * format_type) with its owner and its state: an index not valid, a not-null not valid, a trigger not enabled, row security on a
  * table. The
- * schemas read are the judged ones (deploy/admission/roles.ts judgedSchemas), each theory role's among them whether or
- * not the manifest creates it: a role's schema stands only where the role holds a query entry, so one a previous
- * installation left, with its views, is read too, and its every fact is unexpected. The
- * two descriptions are compared key by key: a key only the snapshot's has is missing, one only the installed schema's
+ * schemas read are the judged ones (deploy/admission/roles.ts judgedSchemas): the installed schema and every schema the
+ * manifest creates, a role's schema of views exactly where the role holds a query entry. The two descriptions are compared key by key: a key only the snapshot's has is missing, one only the installed schema's
  * has is unexpected, and a key both have with two definitions differs. Deparsed text is compared only with deparsed
  * text from the same server, so no model of PostgreSQL's deparser exists anywhere. A column and a statistics object's
  * column list are read so that the attribute order a migrated table differs from a fresh one by never enters a

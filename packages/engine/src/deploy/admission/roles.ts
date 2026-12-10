@@ -101,7 +101,7 @@ export interface ExpectedPolicy {
  *   precedence over its own at login); the database's own defaults are its owner's, none of them grizzle's (it sets no
  *   database default). grizzle never issues a session-level SET.
  * - Privileges, as PostgreSQL itself judges them: what the role may do to each object of the judged schemas
- *   (judgedSchemas: the installed schema, every schema of views and every role's), and to each other schema the
+ *   (judgedSchemas: the installed schema and every schema the manifest creates), and to each other schema the
  *   snapshot grants on, through its own grants, PUBLIC's and every
  *   role it inherits from (has_*_privilege), is exactly what the manifest grants it, a column-level privilege
  *   (GRANT ... (<columns>)) judged on each column beyond what the role holds on the whole table. An expected privilege
@@ -214,26 +214,19 @@ const typesOf = <F extends PrivilegeFamily>(
 const privilegeKey = (p: ExpectedPrivilege): string => canonicalTextOf(p)
 
 /**
- * The schemas the installation's objects are judged in, and every role's privileges on them: the installed schema, every
- * schema the manifest creates, in its order (each level's, each level's of whole views and each role's of query views),
- * then the schema of each theory role it creates that it creates no schema for, named as its role is
- * (core/identity.ts identity.roleSchema), in its order: a role's schema stands exactly when the role holds a query
- * entry, so one a previous installation created for a role that holds none, its views with it, is judged too, and found
- * where it still stands, never left unread.
+ * The schemas the installation's objects are judged in, and every role's privileges on them: the installed schema, then
+ * every schema the manifest creates, in its order (each level's, each level's of whole views and each role's of query
+ * views). Those are the installation's own schemas, a role's schema of views among them exactly where the role holds a
+ * query entry, named once where the manifest creates it (core/identity.ts identity.roleSchema); a role holding none
+ * has no schema, so none is named for it.
  */
 export const judgedSchemas = (
 	statements: ReadonlyArray<ManifestStatement>,
 	schema: string
-): ReadonlyArray<string> => {
-	const created = [
-		schema,
-		...statements.flatMap((s) => (s.kind === "createSchema" && s.name !== schema ? [s.name] : []))
-	]
-	const roleSchemas = statements.flatMap((s) =>
-		s.kind === "grantRole" && !created.includes(s.role) ? [s.role] : []
-	)
-	return [...created, ...new Set(roleSchemas)]
-}
+): ReadonlyArray<string> => [
+	schema,
+	...statements.flatMap((s) => (s.kind === "createSchema" && s.name !== schema ? [s.name] : []))
+]
 
 const namesRole = (grantees: ReadonlyArray<Grantee>, role: string): boolean =>
 	grantees.some((g) => g.kind === "role" && g.name === role)
