@@ -42,6 +42,14 @@ export const changeSet = agreement(
 				reason:
 					"a put whose query reads a parameter, applied with none: the engine bound it where the types refuse the call (re-derived over 17031b2d's ChangeSet members by the kill that drops hostRows' scalar-parameter refusal; first found beside a tree's node inserted at one key twice with different rows, where bind judged the key before it read the parameters, TEST_SEED=3)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/types/changeset/changeset.test.ts#changeSet:1ffffffffffffffffffffffffffffffffffffffffffffffffffffffff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"a served once of a ChangeSet inserting Task, called with facts {}: the oracle admitted the member left out, where FactsBy requires every array member, [] for none, and the served runtime refuses the omission as factShape (floor seed 0x525f6cc3)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
