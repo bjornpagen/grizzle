@@ -135,15 +135,13 @@ export const fieldFlags = property.explore(steeredAt(caseGen, AIMS), {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
 			original:
-				'Flag.String(name).pipe(\n\t\tFlag.withMetavar("path|-"),\n\t\tFlag.optional,\n\t\tFlag.withDescription(secretHelp(description))\n\t)',
-			replacement:
-				"Flag.String(name).pipe(Flag.optional, Flag.withDescription(secretHelp(description)))",
+				'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.optional, Flag.withDescription(help))',
+			replacement: "Flag.String(name).pipe(Flag.optional, Flag.withDescription(help))",
 			why: "A secret-file flag loses its `path|-` label, so help no longer says the value is a path; the property fails (CATCH's evidence, mutant 29eb91b5ad)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
-			original:
-				'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(secretHelp(description)))',
+			original: 'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(help))',
 			replacement: 'Flag.String(name).pipe(Flag.withMetavar("path|-"))',
 			why: "A secret part's flag loses its description and note, so help never says the value is read from a file and never echoed; the property fails (CATCH's evidence, mutant 1cd3545b30)."
 		},

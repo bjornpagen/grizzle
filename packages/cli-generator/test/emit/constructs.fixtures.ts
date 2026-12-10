@@ -550,8 +550,8 @@ const DESCRIPTIONS: Arr.NonEmptyReadonlyArray<string> = [
 /** The emitted description argument of a secret flag: none, or the description as a string literal. */
 const describedBy = (description: Option.Option<string>): string =>
 	Option.match(description, {
-		onNone: () => "Option.none()",
-		onSome: (text) => `Option.some(${textOf(text)})`
+		onNone: () => "Input.secretFileNote",
+		onSome: (text) => `Input.secretHelp(${textOf(text)})`
 	})
 
 /**
@@ -1091,7 +1091,7 @@ const twoMediaPlant =
 			commanded: true,
 			emitted: [
 				holds(
-					`key: Input.secretPartFlag("key", Option.some(${textOf(description)})).pipe(Flag.optional)`
+					`key: Input.secretPartFlag("key", Input.secretHelp(${textOf(description)})).pipe(Flag.optional)`
 				),
 				lacks(`Flag.String("key")`)
 			]

@@ -95,15 +95,13 @@ export const commandLine = property.explore(
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
 				original:
-					'Flag.String(name).pipe(\n\t\tFlag.withMetavar("path|-"),\n\t\tFlag.optional,\n\t\tFlag.withDescription(secretHelp(description))\n\t)',
-				replacement:
-					"Flag.String(name).pipe(Flag.optional, Flag.withDescription(secretHelp(description)))",
+					'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.optional, Flag.withDescription(help))',
+				replacement: "Flag.String(name).pipe(Flag.optional, Flag.withDescription(help))",
 				why: "A secret-file flag's help label is `string`, not `path|-`; the property fails (EOCG-EMIT's handoff, mutant 29eb91b5ad)."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
-				original:
-					'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(secretHelp(description)))',
+				original: 'Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(help))',
 				replacement: 'Flag.String(name).pipe(Flag.withMetavar("path|-"))',
 				why: "A secret part's flag loses its help, so neither the description nor the never-echoed note is shown; the property fails (EOCG-EMIT's handoff, mutant 1cd3545b30)."
 			},

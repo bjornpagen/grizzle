@@ -287,6 +287,10 @@ const withGiven = (extra: Given): Gen<Line> =>
 	}))
 
 /** Command lines, with a constructed case for each situation a plain draw reaches rarely. */
+
+/** A secret flag's help as the emitted entry passes it: the note alone, or after the drawn description. */
+const secretHelpOf = Option.match({ onNone: () => Input.secretFileNote, onSome: Input.secretHelp })
+
 export const lines = {
 	space: weighted<Line>([
 		[12, line],
@@ -565,8 +569,8 @@ const entryCommand = (drawn: Line, seen: Array<HandedValues>) => {
 			old: Flag.String("old").pipe(Flag.optional, Input.deprecated("old")),
 			olds: Flag.String("olds").pipe(Flag.atLeast(0), Input.deprecated("olds")),
 			quiet: Flag.Boolean("quiet").pipe(Flag.optional, Input.deprecated("quiet")),
-			password: Input.secretFileFlag("password-file", drawn.passwordHelp),
-			avatar: Input.secretPartFlag("avatar", drawn.avatarHelp).pipe(Flag.optional)
+			password: Input.secretFileFlag("password-file", secretHelpOf(drawn.passwordHelp)),
+			avatar: Input.secretPartFlag("avatar", secretHelpOf(drawn.avatarHelp)).pipe(Flag.optional)
 		},
 		(values) =>
 			Effect.gen(function* () {

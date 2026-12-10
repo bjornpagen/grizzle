@@ -571,37 +571,33 @@ export class SecretField {
 	}
 }
 
-const secretFileNote = "Read the value from a file or stdin (-); it is never echoed"
+/**
+ * The help of a secret flag of a property that states no description: the note that the value is read from a file or
+ * stdin.
+ */
+export const secretFileNote = "Read the value from a file or stdin (-); it is never echoed"
 
 /**
- * A secret flag's help: the property's description, when it has one, then the secret-file note.
+ * The help of a secret flag of a property that states `description`: the description, then the secret-file note.
  */
-const secretHelp = (description: Option.Option<string>): string =>
-	Option.match(description, {
-		onNone: () => secretFileNote,
-		onSome: (text) => `${text} ${secretFileNote}`
-	})
+export const secretHelp = (description: string): string => `${description} ${secretFileNote}`
 
 /**
  * A secret-file field flag, `--<prop>-file <path|->`. `Flag.String` keeps `-` literal; the value
- * is a path, so argv never holds the secret. Help shows the property's description, when it has
- * one, then the note that the value is read from a file or stdin.
+ * is a path, so argv never holds the secret. `help` is `secretHelp` of the property's description, or
+ * `secretFileNote` where it states none.
  */
-export const secretFileFlag = (name: string, description: Option.Option<string>) =>
-	Flag.String(name).pipe(
-		Flag.withMetavar("path|-"),
-		Flag.optional,
-		Flag.withDescription(secretHelp(description))
-	)
+export const secretFileFlag = (name: string, help: string) =>
+	Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.optional, Flag.withDescription(help))
 
 /**
  * A multipart `format: password` part's flag, `--<part> <path|->` (ruling DR4): a file part, so
- * argv holds a path, never the secret. Help reads as `secretFileFlag`'s. The caller adds the
+ * argv holds a path, never the secret. `help` is as for `secretFileFlag`. The caller adds the
  * presence step (`Flag.optional`, or `Flag.atLeast` for a repeated part); a read failure names
  * the flag, never the path (`Multipart.fileBody`).
  */
-export const secretPartFlag = (name: string, description: Option.Option<string>) =>
-	Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(secretHelp(description)))
+export const secretPartFlag = (name: string, help: string) =>
+	Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(help))
 
 export type Fields = Readonly<
 	Record<string, Option.Option<Json | FileField | SecretField> | readonly Json[]>

@@ -223,15 +223,15 @@ const descriptionStep = (combinator: string, description: Option.Option<string>)
 	)
 
 /**
- * A secret flag's description argument: `Option.some` of the sanitized description, or
- * `Option.none()` when the property has none with text.
+ * A secret flag's help argument: `Input.secretHelp` of the sanitized description, or
+ * `Input.secretFileNote` when the property has none with text.
  */
 const secretDescription = (description: Option.Option<string>): Expr =>
 	description.pipe(
 		Option.flatMap(describedBy),
 		Option.match({
-			onNone: () => fn("Option.none"),
-			onSome: (text) => fn("Option.some", text)
+			onNone: () => path("Input.secretFileNote"),
+			onSome: (text) => fn("Input.secretHelp", text)
 		})
 	)
 

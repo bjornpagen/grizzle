@@ -302,6 +302,9 @@ export const numericRuns = (kind: "integer" | "number" | "int64", name: string, 
 		help: runNumeric(kind, name, ["--help"])
 	})
 
+/** A secret flag's help as the emitted entry passes it: the note alone, or after the description. */
+const helpText = Option.match({ onNone: () => Input.secretFileNote, onSome: Input.secretHelp })
+
 /** The help of a secret flag of `kind` named `name` with `description`. */
 export const secretHelp = (
 	kind: "secret-file" | "secret-part",
@@ -309,8 +312,8 @@ export const secretHelp = (
 	description: Option.Option<string>
 ) =>
 	kind === "secret-file"
-		? helpOf(Input.secretFileFlag(name, description))
-		: helpOf(Input.secretPartFlag(name, description).pipe(Flag.optional))
+		? helpOf(Input.secretFileFlag(name, helpText(description)))
+		: helpOf(Input.secretPartFlag(name, helpText(description)).pipe(Flag.optional))
 
 /** The note a secret flag's help ends with. */
 export const SECRET_NOTE = "Read the value from a file or stdin (-); it is never echoed"
