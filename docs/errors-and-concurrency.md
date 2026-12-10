@@ -433,14 +433,18 @@ fails with its `CallError`, by its `_tag`:
 
 `Db.open` contacts nothing, so a connection that can't be had is the first call's failure, never the open's.
 
+**`RecordsUnserved`** is thrown by `recordedOf(served, stem)` where the login's served file carries no records of `stem`
+(`login`, `stem`): none of its programs reads or writes their relations, or `grizzle generate` has not written the file
+since they joined them.
+
 A call's `CallError` is read from the reason that failed it, each reason a class of grizzle's own
 (adapter/live/call-error.ts), and a member's `explain`, `explainAnalyze` and `measure` fail with the `CallError` its `once` would:
 
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | the server's `ServerError`, 53200 and 54001 among them; `BeginRefused` and `RollbackRefused`, the server's refusal of a transaction's BEGIN or ROLLBACK, with its report; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
-| `CredentialRefused`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused` | `credentialRefused` |
-| `CredentialUnavailable`; `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
+| `CredentialRefused`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused`; `PasswordAsked`, a password asked over a Unix socket or a WebSocket; `BearerUnoffered`, `BearerChannelUnverified`, `BearerMalformed` and `BearerRefused`, an OAUTHBEARER startup the server did not offer, over a channel it did not verify, with a token that is no b64token, or refused | `credentialRefused` |
+| `CredentialUnavailable`; `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
 | `ConnectionLost`, `CommitLost`                                                                                                                                               | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |
@@ -448,7 +452,12 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | `LawRejected`, the laws a domain's or a pattern's domain discharges, which refused a value a statement cast to it; `InputRejected`, below                                 | `refused`       |
 | `TransientFailure`, its reason the `CallError`'s `reason`                                                                                                                    | `transient`     |
 | `StaleSnapshot`: `Migrating` or `Migrated` ([Deploying](operations.md#deploying))                                                                                                         | `stale`         |
-| a COMMIT sent and never answered: the change may have committed                                                                                                              | `commitUnknown` |
+| `CommitUnknown`, a COMMIT sent and never answered: the change may have committed                                                                                             | `commitUnknown` |
+| a live read's source, or `LeaderFailed`, its leader's candidacy failed, by its reason: `ListenerLost`, its listener's session lost, `sessionLost`; `SourceInvalidated`, its replication slot invalidated, `slotInvalidated`; `SourceClosed`, its layer released, `layerReleased`; its leader's `ReplicationEnded`, `leaderFailed`, and `CommitLost` or `ReplicationSilent`, `sessionLost`; its leader's `ServerError`, `BatchRefused`, `BeginRefused`, `CommitRefused` and `RollbackRefused` by their SQLSTATE | `unavailable`, or by the SQLSTATE |
+| a live read's source: `UnreadableAnswer`, `DriverFailure`, `SecretUnreadable`, `InputTooLarge`, `StatementTooLarge`, and its leader's `LeaderDied`, `MessageUnreadable`, `ChangesUnroutable` and `SenderTimeoutUnreadable`, causes every candidacy meets again; `Unsourced`, a layer whose login's served file holds no live source | `failed` |
+| a live read's `SourceMigrated`, a migration of the installation                                                                                                              | `stale`         |
+| a live read's `TokenExpired`, its token's expiry while it streamed                                                                                                           | `tokenExpired`  |
+| the HTTP door's: `RouteUnserved`, `route`; `TokenUnreadable` and `TokenAbsent`, `tokenRefused`; `BodyUnreadable`, `BodyNoJson` and `InputUnparsed`, `input`; `WireAbsent`, a wire header naming no digest, `input`, and `WireOther`, one naming another form of the member, `stale` | as listed       |
 | an `OpenError` of a call that opened its own Db, over HTTP: `VerifierUnavailable` `unavailable`, its reason `verifierUnavailable`; every other token reason `tokenRefused`; a role no layer serves `route`; the rest `failed` | as listed       |
 
 **`InputRejected`** is a ChangeSet member's `explain` of a call whose `once` would be `refused` before any SQL, by two
@@ -482,7 +491,7 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `MalformedDescription`                          | the rule `what` your schema or program breaks                                                            |
 | `MalformedArtifact`                             | what grizzle reads back (the snapshot, a migration folder or its meta.json, the ledger's rows) malformed at the path `at` |
 | `ArtifactFormat`                                | a committed snapshot, a migration's `meta.json` or a served file, `artifact`, of another format than this grizzle's, `expected`: `recorded`, what its `format` member holds, `{ kind: "none" }` or `{ kind: "recorded", text }` |
-| `UnsupportedOperation`, `UnsupportedLawFamily`  | a `capability` grizzle lacks, such as a parameter's value of a pattern no stored field declares, naming the parameter and the pattern ([Limits](limits.md#limits)) |
+| `UnsupportedOperation`, `UnsupportedLawFamily`  | a `capability` grizzle lacks, by its `kind`, with the facts it names ([Limits](limits.md#limits)) |
 | `ResourceBound`                                 | its `bound`                                                                                              |
 | `OutsideRole`                                   | the `role` and the `access` it doesn't hold                                                              |
 | `DuplicateIdentity`                             | the `earlier` declaration                                                                                |
@@ -503,14 +512,25 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 | `StaleDerivedRead`                              | a write (`op`) of `member` changing a stored row's column (`changed`: `relation`, `column`, and `by`: `put`, `owner` or `member`), which the cascade carries into `copies`, read by `reader` (`{ kind, family, relation, column }`: a fold, a predecessor, a last or a tree's copy), which grizzle cannot refill for `cause`: `{ kind: "query" }`, a put from a query; `{ kind: "queryCascade", relation }`, a put from a query whose cascade reaches rows of `relation` a refill rewrites, `reader` being that refill's value; `{ kind: "cycle", refills }`, refills reaching a family they refill again; `{ kind: "immutable", relation }`, a refill of a closed owner's family or a closed relation's rows; `{ kind: "tree", tree }`, a refill of the values of the tree `tree` (`{ owner, count }`), which grizzle draws only when a node is written; `{ kind: "chained", refill }`, a refill of a value that reads what the refill of the family `refill` (`{ owner, count }`) itself changes; or `{ kind: "edit", family }`, a refill of a value of `family` (`{ owner, count }`) that a family member's own put, delete or append reaches beyond the two values such a write refills |
 | `UnfillableField`                               | the `relation`'s `field`, the `law` filling it, the `source` column it reads along `axis` of its `family`, and why that column is filled `later` |
 | `UnwritableRelation`                            | the `relation` no write fills, and its `cause`                                                           |
-| `BorrowRefused`                                 | the change `member` (`login`, `role`, `member`) with sites no borrow proves, each of its `faults` with its `statement`, `relation` and `kind` ([READ COMMITTED writes](#read-committed-writes)) |
+| `BorrowRefused`                                 | `refused`, every change member with sites no borrow proves, in login, role and member order: each its `member` (`login`, `role`, `member`) and its `faults`, each with its `statement`, `relation` and `kind` ([READ COMMITTED writes](#read-committed-writes)) |
 | `LockOrderCycle`                                | the `cycle` of edges between locks the installation's borrows need in order, each with the member that needs it |
 | `UnrankedLock`                                  | the `lock` a ChangeSet compiled outside generate borrows that the installation's lock order does not rank |
 | `ReadBackCrossesStatements`                     | the read-back `read`, `delta` (`relation`, `side`), a side of a table's delta no one statement makes whole, and the `crossing`: `{ kind: "several", makers }`, the statements that each make rows of it, or `{ kind: "netted", maker, against }`, the one that makes it and those that make the side it nets against; each maker `{ kind: "action", stratum, action }` or `{ kind: "family", stratum }` |
 | `UnorderableStratum`                            | the `cycle` of a stratum's writes (`{ relation, op }`: an insert, put or delete, or a family's insert, update or delete of its members' rows or count of its owners), each of which immediate keys order before the next and the last before the first, so no order of the stratum's statements keeps them all |
 | `UnstatedKey`                                   | a put or delete (`op`) of a `relation` whose `key` (`{ kind, fields }`: its primary key, or, of a put alone, a declared one it compares) holds fields grizzle writes (`unstated`) |
 | `UndeclaredDrop`                                | the name a migration would drop, which no `--drop` or `--rename` declares                                |
-| `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `DomainLiteral` | a `capability` sentence |
+| `Misdeclared`                                   | a `--drop` or `--rename` the previous snapshot and the target do not bear out, by its `kind`: `dropUnheld`, `dropKept`, `renameUnheld`, `renameUndeclared`, `renameAcross`, `renamedTwice`, `renamedOnto` or `writesUndeclared`, with the names it speaks of |
+| `LevelRefused`                                  | the `statement`, stated at `level`, that reaches `relation` of the level `below` under it by the rule `reach`: `decides`, `changing` or `terms` |
+| `FragmentRefused`                               | the `statement` of a schema listing the `fragment` that decides how the fragment's `relation` is written |
+| `InstantRefused`, `PlaceRefused`                | the instant or place `field` of `relation` and the `rule` it breaks, as the schema declares it or as a ChangeSet writes it |
+| `UninstalledDomain`                             | the `domain` a statement casts to that its installation installs none of: `{ kind: "domain", domain }`, `{ kind: "param", param, pattern }` or `{ kind: "text", pattern }` |
+| `UninstalledFunction`                           | the library function `fn` a statement calls that its installation installs none of |
+| `UninstalledIndex`                              | the `request` on `relation` a statement reads through that no index its installation holds serves, and `why`: `{ kind: "unindexed" }`, `{ kind: "unheld" }`, or `{ kind: "refused", refusal }`, the reason its table refuses it |
+| `MissingDiscriminant`                           | the union's `discriminant` fault: `{ kind: "unbound" }`, no shared field bound to a literal in every head, or `{ kind: "alike", fields }`, shared literal fields alike between arms of different headings |
+| `AttachedParentUnbound`                         | the `attachment` whose child reads none of its `parent`'s columns |
+| `AttachedPage`                                  | the parent `variable` that correlates a page over a query an attachment reads to its parent |
+| `DescribedHeadingMismatch`                      | a member query's `mismatch` with its relation's heading, by its `kind`: an `attachment` on its result, several `headings`, other `fields` than the `expected` ones, or a column's `type` |
+| `DomainLiteral`                                 | a literal of `type` that its regex refinement or its domain (`by`) refuses |
 
 **`EncodingFailure`**'s reason is its codec's fault word, never the value, the word of the exact parse that refused it:
 `numericScale` for a `Numeric` past its field's scale and `float4Inexact` for a `number` no binary32 value is among them;
@@ -519,8 +539,9 @@ of a call's input it refuses: `envelope`, no record of exactly `params` and `fac
 `params`, params that are no record; `undeclared`, with `program` and `parameter`, a key of the params that names none of the member's
 parameters, `assignByGradeBypassingGate declares no parameter titles`, so a parameter misspelled, or one another
 member takes, is refused as itself and never binds nothing; `facts`, facts given to a member that takes none;
-`window`, `size` or `anchor`, a paged member's window, a position that is no safe integer of at least 0 among its
-anchor's faults.
+`window`, a paged member's window that is no record of exactly an anchor and a size; `size`, a window's size that is
+no safe integer of at least 1; `anchor`, an anchor that is no start, end, or after or before with one key value per
+column of the page's order, each its column's.
 
 </details>
 
@@ -624,8 +645,8 @@ reads it again once every lock is held, in a statement sent in the same flight, 
 no commit raced is never so refused. A ChangeSet compiled outside generate (a test's) whose lock the order does not rank is refused,
 `UnrankedLock`: serve it from a workload of the login and run `grizzle generate`.
 
-**Reading a refusal.** `BorrowRefused` names the ChangeSet by its login, role and name, and each fault by the
-statement it sits in, by its place among the statements a call sends, and the relation it reads, writes or checks:
+**Reading a refusal.** `BorrowRefused` names every ChangeSet generate refuses, in one refusal, each by its login, role and
+name, and each of its faults by the statement it sits in, by its place among the statements a call sends, and the relation it reads, writes or checks:
 
 | Fault              | What fails                                                                                                   | Fix                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |

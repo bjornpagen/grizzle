@@ -11,18 +11,20 @@ const { active, lintConfig } = standard(toolchain)
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
  * chose. The bench catalog's gate ids; the texts the grizzle skill documents; the repository's src modules and its
  * packages' entry points; the SQLSTATEs and failure sources a live call's error reads, and the live model's key forms;
- * the scalar namespace's plain descriptors and the ScalarTypes the test fixtures export; the world model's invalid kinds;
- * the registry's native operations and its operations over two sets; the integer carriers; the declared names the naming
- * door refuses and its alias pairs; the rules of a valid DAG the reference evaluator reads and the fields that tell
- * variant operations apart; and each type-tier box (test/types): the source's own roster of cells a box agreement
- * or a cost gate exhausts (every setting a config reader admits, every kind of a builder, every kind of base a domain
- * is over, every directive the README states, every probe of a scale program, every dimension a cost gate measures).
+ * the scalar namespace's plain descriptors and the ScalarTypes the test fixtures export; the world model's invalid
+ * kinds; the registry's native operations and its operations over two sets; the integer carriers; the error reasons the
+ * reference names; the declared names the naming door refuses and its alias pairs; the rules of a valid DAG the
+ * reference evaluator reads and the fields that tell variant operations apart; and each type-tier box (test/types): the
+ * source's own roster of cells a box agreement or a cost gate exhausts (every setting a config reader admits, every
+ * kind of a builder, every kind of base a domain is over, every directive the README states, every probe of a scale
+ * program, every dimension a cost gate measures).
  */
 const DICTIONARY_MINTS = [
 	"test/types/served/ddl.dictionary.ts",
 	"test/types/schema/closed-subset.dictionary.ts",
 	"test/types/schema/signatures.dictionary.ts",
 	"test/unit/dev/old-names.dictionary.ts",
+	"test/unit/docs/error-reasons.dictionary.ts",
 	"test/types/schema/variant-subset.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",
 	"test/pg/served/sealed-claims.dictionary.ts",

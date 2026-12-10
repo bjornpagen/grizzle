@@ -1098,7 +1098,7 @@ and no fix line follows it.
   exclusively from before its first read until it commits, one that only reads them holds it shared, all its locks
   taken in one statement in the installation's one lock order. `grizzle generate` reads every statement each
   ChangeSet sends and proves each site it reads, writes or checks; a ChangeSet with a site no borrow proves is refused,
-  `BorrowRefused`, naming the login, role and member and, for each fault, `statement N, relation R: <what fails>:
+  `BorrowRefused`, naming every refused member by its login, role and member and, for each of its faults, `statement N, relation R: <what fails>:
   <fix>`. The faults and their fixes:
   - `update`, `delete`: an update or delete of a relation outside every unit, whose rows no lock holds, so only an insert writes it: declare the unit the relation's primary key leads with, declare the relation mutable in it, and bind the unit's key to the call's parameters, input or context
   - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over them of an insert-only relation that holds the unit's fields
