@@ -515,7 +515,6 @@ export const path = (template: string, parameters: readonly PathParameter[]): Pa
 type QueryStyle = "deepObject" | "form" | "pipeDelimited" | "spaceDelimited"
 
 export interface QueryOptions {
-	readonly allowEmptyValue?: boolean
 	readonly allowReserved: boolean
 	/**
 	 * `deepObject` only: send nested values in the bracket convention (design 6.1, D-OQ1 (b)). True
@@ -661,9 +660,6 @@ const composePairs = (
 	return [`${key}=${flat(text, codec.joiners[style])}`]
 }
 
-const isEmptyCompound = (value: Nested) =>
-	isNestedList(value) ? value.length === 0 : !isScalar(value) && Rec.isEmptyReadonlyRecord(value)
-
 type Leaf = readonly [keys: readonly string[], text: string]
 
 /**
@@ -755,19 +751,15 @@ const bracketed = (style: QueryStyle, value: Nested, brackets: boolean, scalars:
 const deepObjectTakes = (text: Text, scalars: boolean) =>
 	text.kind === "object" || (scalars && text.kind === "primitive")
 
-const nothingSent = (
+/**
+ * A parameter that sends no value, a styled or a content-based one: an optional one sends nothing and a required one
+ * is refused.
+ */
+const absentValue = (
 	name: string,
-	value: Nested,
-	options: QueryOptions
-): Effect.Effect<string | undefined, UsageError> => {
-	if (options.allowEmptyValue === true && isEmptyCompound(value)) {
-		return Effect.succeed(`${encodeUnreserved(name)}=`)
-	}
-
-	return options.required
-		? refuse(`parameter ${name} is required and has no value`)
-		: Effect.undefined
-}
+	options: { readonly required: boolean }
+): Effect.Effect<undefined, UsageError> =>
+	options.required ? refuse(`parameter ${name} is required and has no value`) : Effect.undefined
 
 const queryStyled =
 	(style: QueryStyle) =>
@@ -780,7 +772,7 @@ const queryStyled =
 			if (bracketed(style, value, options.brackets, options.scalars)) {
 				const pairs = yield* bracketPairs(name, value, queryCodec(options.allowReserved))
 
-				return pairs === undefined ? yield* nothingSent(name, value, options) : Arr.join(pairs, "&")
+				return pairs === undefined ? yield* absentValue(name, options) : Arr.join(pairs, "&")
 			}
 
 			if (!isFlat(value)) {
@@ -790,7 +782,7 @@ const queryStyled =
 			const text = yield* toText(name, value, false)
 
 			if (text === undefined) {
-				return yield* nothingSent(name, value, options)
+				return yield* absentValue(name, options)
 			}
 
 			if (style === "deepObject" && !deepObjectTakes(text, options.scalars)) {
@@ -2252,13 +2244,6 @@ const isFormMedia = (mediaType: string) =>
 	mediaEssence(mediaType) === "application/x-www-form-urlencoded"
 
 /**
- * A content-based parameter with no value: an optional one sends nothing and a required one is
- * refused.
- */
-const absentContent = (name: string, options: ContentOptions) =>
-	options.required ? refuse(`parameter ${name} is required and has no value`) : Effect.undefined
-
-/**
  * The text a content-based parameter's value has before any location encoding: its codec's text,
  * JSON compact and text as is. The one codec for `querystring` and every `content` parameter.
  */
@@ -2292,7 +2277,7 @@ export const querystring = (
 ): QueryParameter => ({
 	expand: Effect.gen(function* querystringExpansion() {
 		if (value === undefined) {
-			return yield* absentContent(name, options)
+			return yield* absentValue(name, options)
 		}
 
 		if (isFormMedia(mediaType)) {
@@ -2325,7 +2310,7 @@ export const queryContent = (
 		}
 
 		if (value === undefined) {
-			return yield* absentContent(name, options)
+			return yield* absentValue(name, options)
 		}
 
 		const text = yield* contentText(name, mediaType, value)
@@ -2352,7 +2337,7 @@ export const headerContent = (
 		}
 
 		if (value === undefined) {
-			return yield* absentContent(name, options)
+			return yield* absentValue(name, options)
 		}
 
 		const text = yield* contentText(name, mediaType, value)
@@ -2382,7 +2367,7 @@ export const cookieContent = (
 		}
 
 		if (value === undefined) {
-			return yield* absentContent(name, options)
+			return yield* absentValue(name, options)
 		}
 
 		const text = yield* contentText(name, mediaType, value)

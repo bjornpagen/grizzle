@@ -662,7 +662,6 @@ type QueryCase = Readonly<{
 	explode: boolean
 	allowReserved: boolean
 	required: boolean
-	allowEmptyValue: boolean
 	brackets: boolean
 	scalars: boolean
 }>
@@ -877,17 +876,9 @@ export const styledModel = (
 	)
 }
 
-/** Whether a value is a list or object with nothing in it, which `allowEmptyValue` sends as `name=`. */
-const isEmptyCompound = (value: Nested): boolean =>
-	Option.match(itemsOf(value), {
-		onSome: Arr.isReadonlyArrayEmpty,
-		onNone: () => !isScalar(value) && membersOf(value).length === 0
-	})
-
 /**
  * A query parameter's expansion, none, or its refusal: a name with no UTF-8 form is refused; a value that sends no
- * pair sends `name=` under `allowEmptyValue` when it is an empty list or object, else nothing, or a refusal when
- * required.
+ * pair sends nothing, or a refusal when required.
  */
 export const queryModel = (parameter: QueryCase): Read<Option.Option<string>> => {
 	if (holdsLone(parameter.name)) {
@@ -899,11 +890,7 @@ export const queryModel = (parameter: QueryCase): Read<Option.Option<string>> =>
 			Option.match(styled, {
 				onSome: (sent) => Result.succeed(Option.some(pairsText(sent.pairs))),
 				onNone: (): Read<Option.Option<string>> =>
-					parameter.allowEmptyValue && isEmptyCompound(parameter.value)
-						? Result.succeed(Option.some(`${strictly(parameter.name)}=`))
-						: parameter.required
-							? refused
-							: Result.succeed(Option.none())
+					parameter.required ? refused : Result.succeed(Option.none())
 			})
 	)
 }
@@ -1367,7 +1354,6 @@ const queryDrawn: Gen<QueryCase> = (source) => {
 		explode: boolean(source),
 		allowReserved: boolean(source),
 		required: boolean(source),
-		allowEmptyValue: boolean(source),
 		brackets: style === "deepObject" && boolean(source),
 		scalars: style === "deepObject" && boolean(source)
 	}
@@ -1420,7 +1406,6 @@ export type QueryFeature =
 	| "scalar under deepObject"
 	| "reserved character passed"
 	| "percent triplet passed"
-	| "empty value sent"
 	| "nothing sent"
 	| "required value refused"
 	| "delimiter refused"
@@ -1465,7 +1450,6 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 			"percent triplet passed",
 			sent && parameter.allowReserved && Arr.some(strings, (piece) => Str.includes("%2")(piece))
 		],
-		["empty value sent", sent && parameter.allowEmptyValue && isEmptyCompound(parameter.value)],
 		["nothing sent", Result.isSuccess(read) && Option.isNone(read.success)],
 		[
 			"required value refused",

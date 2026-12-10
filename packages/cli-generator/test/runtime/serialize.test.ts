@@ -216,7 +216,7 @@ const queryStyles = {
 /**
  * A query parameter expands to its reference's pairs, sends nothing, or is refused as the reference says. It replaces
  * seventy example cases (form, allowReserved, the delimited styles, deepObject with brackets and scalars, its bracketed
- * member names, allowEmptyValue); its budget is 280 drawn parameters, its floor 70, steered up to 280.
+ * member names); its budget is 280 drawn parameters, its floor 70, steered up to 280.
  */
 export const queryExpansion = property.explore(querySpace, {
 	needs: {},
@@ -233,7 +233,6 @@ export const queryExpansion = property.explore(querySpace, {
 		"scalar under deepObject",
 		"reserved character passed",
 		"percent triplet passed",
-		"empty value sent",
 		"nothing sent",
 		"required value refused",
 		"delimiter refused",
@@ -458,10 +457,8 @@ export const contentParameters = property.explore(contentSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original:
-				"const absentContent = (name: string, options: ContentOptions) =>\n\toptions.required",
-			replacement:
-				"const absentContent = (name: string, options: ContentOptions) =>\n\t!options.required",
+			original: "): Effect.Effect<undefined, UsageError> =>\n\toptions.required ? refuse(",
+			replacement: "): Effect.Effect<undefined, UsageError> =>\n\t!options.required ? refuse(",
 			why: "An absent content value is refused when optional and sends nothing when required; the property fails (CATCH's evidence, mutant 2840e0a0e8)."
 		},
 		{
@@ -475,9 +472,9 @@ export const contentParameters = property.explore(contentSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value === undefined) {\n\t\t\treturn yield* absentContent(name, options)\n\t\t}\n',
+				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value === undefined) {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n',
 			replacement:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value !== undefined) {\n\t\t\treturn yield* absentContent(name, options)\n\t\t}\n',
+				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value !== undefined) {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n',
 			why: "A present cookie content value is read as absent and an absent one runs on into the codec; the property fails (CATCH's evidence, mutant b1506d168f)."
 		}
 	]
