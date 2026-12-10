@@ -3603,8 +3603,6 @@ export type LoweringFault =
 	| { readonly kind: "pinnedPlain" }
 	| { readonly kind: "comparisonOperand"; readonly fn: string }
 	| { readonly kind: "connectiveOperand"; readonly op: string }
-	| { readonly kind: "oneArgument"; readonly fn: string }
-	| { readonly kind: "windowDefault"; readonly fn: string }
 	| { readonly kind: "windowColumns" }
 	| { readonly kind: "pageRoot" }
 	| { readonly kind: "pageOrder" }
@@ -3672,10 +3670,6 @@ const loweringFaultText = (f: LoweringFault): string => {
 			return `an operand of the comparison ${f.fn}`
 		case "connectiveOperand":
 			return `an operand of ${f.op}`
-		case "oneArgument":
-			return `${f.fn} over one argument`
-		case "windowDefault":
-			return `${f.fn} with its offset and default, so it never yields NULL`
 		case "windowColumns":
 			return "a window over a relation with columns"
 		case "pageRoot":

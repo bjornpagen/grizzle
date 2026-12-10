@@ -1155,8 +1155,8 @@ const isClosed = (root: RelNode): boolean => {
  * - Recursive is the least fixed point of its step over its base, iterated until no new state appears;
  * - Window is each input tuple with its function's value over its partition in the window's order: an ordinal, the
  *   neighbouring tuple's value with the default past the edge, or a count, sum, mean or extreme over the tuple's frame
- *   (its ROWS frame, or the tuples up to its last peer, or the whole partition) and over the frame's tuples its filter
- *   holds of;
+ *   (its ROWS frame, or the tuples up to its last peer, or the whole partition), a count over the frame's tuples its
+ *   predicate holds of;
  * - OrderedSetAggregate is each group's percentile or mode over the group's values sorted as WITHIN GROUP orders;
  * - Context, Delta, Forbid and Produce are declined: a context's claims are no input of a query case, a delta lives
  *   only in a write's read-back, a law's violation query is judged by the law host model, and a range producer by the
@@ -1766,7 +1766,7 @@ export class Reference {
 	 * Each input tuple and its window function's value over its partition in the window's order, as PostgreSQL computes
 	 * it, at its out column's type: an ordinal or a neighbour over the whole partition; an aggregate over the row's frame,
 	 * the ROWS frame the node states, or by default the rows up to the row's last peer where the window orders, the whole
-	 * partition where it does not, and over the frame's rows the filter holds of. An aggregate other than count over a
+	 * partition where it does not, and a count over the frame's rows its predicate holds of (CountedOver). An aggregate other than count over a
 	 * frame with no row is NULL, which the reference states no value for, so it declines.
 	 */
 	window(node: NodeOf<"Window">, scope: Bindings): ReadonlyArray<Row> {
@@ -1798,9 +1798,6 @@ export class Reference {
 		const outType = columnNamed(layoutOf(node.heading), node.out, node.id).type
 		const at = (e: ScalarExpr, row: Row): Value =>
 			this.expr(e, bind(scope, [[node.input.id, tupleOf(input, row)]]))
-		/** The value a function reads, its first argument: every function that reads one has it (dag-validate.ts). */
-		const [first] = node.args
-		const read = (): ScalarExpr => defined(first, `${node.id}: the value ${node.fn} reads`)
 		const out: Array<Row> = []
 		for (const { members } of partitions) {
 			const rows = Arr.sort(members, ordered)
@@ -1835,7 +1832,7 @@ export class Reference {
 				}
 				return "preceding" in bound ? i - Number(bound.preceding) : i + Number(bound.following)
 			}
-			/** The rows of the frame of the row at `i` that the filter holds of. */
+			/** The rows of the frame of the row at `i`. */
 			const framed = (i: number): ReadonlyArray<Row> => {
 				const [from, to] =
 					node.frame !== undefined
@@ -1843,13 +1840,7 @@ export class Reference {
 						: keys.length > 0
 							? [0, lastPeer(i)]
 							: [0, rows.length - 1]
-				const frame = rows.slice(Math.max(0, from), Math.max(0, Math.min(rows.length - 1, to) + 1))
-				const filter = node.filter
-				return filter === undefined
-					? frame
-					: Arr.filter(frame, (r) =>
-							this.truth(filter, bind(scope, [[node.input.id, tupleOf(input, r)]]))
-						)
+				return rows.slice(Math.max(0, from), Math.max(0, Math.min(rows.length - 1, to) + 1))
 			}
 			for (const [i, row] of rows.entries()) {
 				const value = ((): Value => {
@@ -1860,13 +1851,24 @@ export class Reference {
 							return BigInt(Arr.filter(rows, (peer) => ordered(peer, row) < 0).length + 1)
 						case "denseRank":
 							return dense[i] ?? 1n
-						case "count":
-							return BigInt(framed(i).length)
+						case "count": {
+							const counted = node.counted
+							return BigInt(
+								counted.kind === "every"
+									? framed(i).length
+									: Arr.filter(framed(i), (r) =>
+											this.truth(
+												counted.predicate,
+												bind(scope, [[node.input.id, tupleOf(input, r)]])
+											)
+										).length
+							)
+						}
 						case "min":
 						case "max":
 						case "sum":
 						case "avg": {
-							const arg = read()
+							const [arg] = node.args
 							const values = Arr.map(framed(i), (r) => at(arg, r))
 							if (!Arr.isReadonlyArrayNonEmpty(values)) {
 								return referenceUnsupported(`a ${node.fn} over an empty frame of ${node.id}`)
@@ -1875,22 +1877,14 @@ export class Reference {
 						}
 						case "lag":
 						case "lead": {
-							const [, offset, fallback] = node.args
-							if (offset === undefined) {
-								referenceUnsupported(`the offset ${node.fn} defaults to at ${node.id}`)
-							}
+							const [value, offset, fallback] = node.args
 							const k = at(offset, row)
 							if (typeof k !== "bigint") {
 								referenceUnsupported(`an integer offset of ${node.id}`)
 							}
 							const neighbour = rows[node.fn === "lag" ? i - Number(k) : i + Number(k)]
 							if (neighbour !== undefined) {
-								return at(read(), neighbour)
-							}
-							if (fallback === undefined) {
-								referenceUnsupported(
-									`the NULL ${node.fn} defaults to past its partition at ${node.id}`
-								)
+								return at(value, neighbour)
 							}
 							return at(fallback, row)
 						}
@@ -2412,8 +2406,8 @@ export class Reference {
 						return literalOf(identity.value.value, c.type)
 					}
 					const spec = agg.value
-					const arg = spec.fn === "count" ? undefined : spec.args[0]
-					const values = Arr.flatMap(members, (m) => {
+					/** Each member's tuple, as many times as it repeats. */
+					const repeated = Arr.flatMap(members, (m) => {
 						const tuple = tupleOf(boundLayout, m)
 						const repeats = Arr.reduce(
 							node.bound.repeats,
@@ -2421,13 +2415,19 @@ export class Reference {
 							(times, r) =>
 								times * asBigint(defined(tuple.get(r), `${node.id}: a repeat column ${r}`))
 						)
-						const value =
-							arg === undefined ? true : this.expr(arg, bind(scope, [[node.input.id, tuple]]))
-						return Array.from({ length: Number(repeats) }, () => value)
+						return Array.from({ length: Number(repeats) }, () => tuple)
 					})
+					const bound = (tuple: Tuple): Bindings => bind(scope, [[node.input.id, tuple]])
 					if (spec.fn === "count") {
-						return coerce(aggregate({ fn: spec.fn, count: values.length }), c.type)
+						const counted = spec.counted
+						const held =
+							counted.kind === "every"
+								? repeated
+								: Arr.filter(repeated, (tuple) => this.truth(counted.predicate, bound(tuple)))
+						return coerce(aggregate({ fn: spec.fn, count: held.length }), c.type)
 					}
+					const arg = spec.args[0]
+					const values = Arr.map(repeated, (tuple) => this.expr(arg, bound(tuple)))
 					if (!Arr.isReadonlyArrayNonEmpty(values)) {
 						return assert.fail(`${node.id}: an empty group, which no input row makes`)
 					}

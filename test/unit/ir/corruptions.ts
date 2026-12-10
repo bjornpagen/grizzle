@@ -9,20 +9,22 @@ import { exprPresentation, sortedUnique, type TableExpr } from "#compiler/ir/exp
 import { heldKey } from "#compiler/ir/keys.ts"
 import type { Exact, OperandPremise, OperationProof } from "#compiler/ir/proof.ts"
 import {
+	aggregateExprs,
 	type DagTable,
 	type Heading,
 	type HeadingColumn,
+	headingOrder,
 	type Identified,
 	inputsOf,
-	headingOrder,
-	type KeySet,
 	keptRowsOf,
+	type KeySet,
 	type KindOver,
 	type NodeMeta,
 	type RelKind,
+	soleOrder,
 	type TableNode,
 	type TableRefs,
-	soleOrder
+	windowExprs
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { fitRange } from "#compiler/scalar/compute/lower.ts"
@@ -277,12 +279,12 @@ const evaluatedOver = (
 		case "Group":
 			return {
 				input: n.input,
-				exprs: Arr.flatMap(n.aggs, (a) => (a.filter === undefined ? a.args : [...a.args, a.filter]))
+				exprs: Arr.flatMap(n.aggs, aggregateExprs)
 			}
 		case "Produce":
 			return { input: n.input, exprs: n.args }
 		case "Window":
-			return { input: n.input, exprs: n.filter === undefined ? n.args : [...n.args, n.filter] }
+			return { input: n.input, exprs: windowExprs(n) }
 		case "OrderedSetAggregate":
 			return { input: n.input, exprs: n.fractions }
 		case "Call":
@@ -1425,11 +1427,7 @@ const scope: ReadonlyArray<DagCorruption> = [
 		sites: (dag) =>
 			Arr.flatMap(ofKind(dag, "Group"), (g) =>
 				Arr.flatMap(g.aggs, (a, i) => {
-					const [c] = columnsRead(
-						dag,
-						g.input,
-						a.filter === undefined ? a.args : [...a.args, a.filter]
-					)
+					const [c] = columnsRead(dag, g.input, aggregateExprs(a))
 					if (c === undefined || !g.bound.columns.includes(c)) {
 						return []
 					}
@@ -1762,7 +1760,7 @@ const internal: ReadonlyArray<DagCorruption> = [
 									...w,
 									args: [...w.args, extra.value, extra.value, extra.value]
 								}),
-								atNode(w.id),
+								shapeAtNode(w.id),
 								w.fn
 							)
 						]
@@ -1856,7 +1854,12 @@ const internal: ReadonlyArray<DagCorruption> = [
 			return [
 				...Arr.map(
 					Arr.filter(ofKind(dag, "Window"), (w) => w.fn !== "count"),
-					(w) => site(withNode(dag, w.id, { ...w, filter: flag }), atNode(w.id), "window")
+					(w) =>
+						site(
+							withNode(dag, w.id, { ...w, counted: { kind: "where", predicate: flag } }),
+							shapeAtNode(w.id),
+							"window"
+						)
 				),
 				...Arr.flatMap(ofKind(dag, "Group"), (g) =>
 					Arr.flatMap(g.aggs, (a, i) =>
@@ -1866,9 +1869,11 @@ const internal: ReadonlyArray<DagCorruption> = [
 									site(
 										withNode(dag, g.id, {
 											...g,
-											aggs: Arr.map(g.aggs, (b, j) => (j === i ? { ...b, filter: flag } : b))
+											aggs: Arr.map(g.aggs, (b, j) =>
+												j === i ? { ...b, counted: { kind: "where", predicate: flag } } : b
+											)
 										}),
-										atNode(g.id, "aggs", i),
+										shapeAtNode(g.id, "aggs", i),
 										"aggregate"
 									)
 								]

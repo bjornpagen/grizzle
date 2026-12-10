@@ -130,7 +130,7 @@ import {
 } from "#compiler/ir/law.ts"
 import { accumulations, type CombineFn, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
-import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
 import { irLiteral, literalAt } from "#compiler/scalar/compute/literal.ts"
@@ -3001,7 +3001,7 @@ const aggregateArms = (
 			column: value,
 			call:
 				overload.fn === "count" || x === undefined
-					? { fn: "count", args: [] }
+					? { fn: "count", args: [], counted: countedEvery }
 					: { fn: overload.fn, args: [b.col(facts, x)] },
 			op: OpId(overload.op)
 		}

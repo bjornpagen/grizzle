@@ -39,7 +39,7 @@ export const raised = dictionary([
 ] as const)
 
 /**
- * The aggregates a window states over its whole partition (ir/rel.ts windowFns, R28's partition aggregate: no order, no
+ * The aggregates a window states over its whole partition (ir/rel.ts WindowCallOver, R28's partition aggregate: no order, no
  * frame), each a group's aggregate as well (ir/rel.ts AggregateFn). The window functions are the domain, never cases a
  * person chose.
  */

@@ -215,7 +215,7 @@ export const aFoldReadingNothingOfASourceFoldsItIntoACountItsRowsStandFor = prop
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original:
-					'\t\t\t\treturn weight === undefined\n\t\t\t\t\t? over(call(overload.sql, terms))\n\t\t\t\t\t: binary("/", over(call("sum", weighted(terms))), countOf(undefined, window, repeats))\n',
+					'\t\t\t\treturn weight === undefined\n\t\t\t\t\t? over(call(overload.sql, terms))\n\t\t\t\t\t: binary("/", over(call("sum", weighted(terms))), countOf(countedEvery, window, repeats))\n',
 				replacement: "\t\t\t\treturn over(call(overload.sql, terms))\n",
 				why: "A mean reads each row once, an avg of its rows alone: a folded mean of an integer or a numeric is the rows' avg, whose quotient need not be the one over the rows repeated, and the property fails."
 			}

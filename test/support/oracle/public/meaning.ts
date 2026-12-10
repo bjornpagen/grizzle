@@ -34,15 +34,16 @@ import {
 	type AggregateIdentity,
 	type AggregateSpec,
 	type CompletedOrder,
-	type FoldOver,
 	conservativeMeta,
+	countedEvery,
+	type FoldOver,
 	type Heading,
 	type HeadingColumn,
 	headingOrder,
 	type Occurrence,
 	type RelNode,
-	unchosen,
 	type RootedDag,
+	unchosen,
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -1047,7 +1048,7 @@ class Translation {
 					fn: "count",
 					op: aggregateOpId("count", undefined),
 					args: [],
-					filter: undefined
+					counted: countedEvery
 				})
 			} else {
 				const fn = h.fn === "mean" ? "avg" : h.fn
@@ -1056,8 +1057,7 @@ class Translation {
 					name,
 					fn,
 					op: aggregateOpId(fn, arg.type),
-					args: [this.col(grouped.node, arg)],
-					filter: undefined
+					args: [this.col(grouped.node, arg)]
 				})
 			}
 			aggColumns.set(h, columnOf(name, h.type))

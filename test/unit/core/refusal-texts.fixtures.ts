@@ -385,8 +385,6 @@ const loweringKinds: { readonly [K in LoweringFault["kind"]]: K } = {
 	pinnedPlain: "pinnedPlain",
 	comparisonOperand: "comparisonOperand",
 	connectiveOperand: "connectiveOperand",
-	oneArgument: "oneArgument",
-	windowDefault: "windowDefault",
 	windowColumns: "windowColumns",
 	pageRoot: "pageRoot",
 	pageOrder: "pageOrder",
@@ -4110,20 +4108,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "inOperand" } } },
 		sentence: "the operand of an IN"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "lowering", fault: { kind: "oneArgument", fn: "count" } }
-		},
-		sentence: "count over one argument"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "lowering", fault: { kind: "windowDefault", fn: "lag" } }
-		},
-		sentence: "lag with its offset and default, so it never yields NULL"
 	},
 	{
 		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "windowColumns" } } },

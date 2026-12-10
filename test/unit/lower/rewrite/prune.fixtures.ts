@@ -6,7 +6,7 @@ import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { GeneratedRead } from "#compiler/ir/keys.ts"
-import { conservativeMeta, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 import { relationalRewrites } from "#compiler/lower/optimize/demand/phases.ts"
 import { prunePass } from "#compiler/lower/optimize/prune/index.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -89,7 +89,7 @@ type Aggregate = "total" | "n" | "top"
 /** Each aggregate of the fold over postings: a sum, a count and a max. */
 export const aggregates: Readonly<Record<Aggregate, AggregateSpec>> = {
 	total: { name: "total", fn: "sum", op: "sum(bigint)", args: ["amount"], type: T.numeric },
-	n: { name: "n", fn: "count", op: "count()", args: [], type: T.int8 },
+	n: { name: "n", fn: "count", op: "count()", args: [], counted: countedEvery, type: T.int8 },
 	top: { name: "top", fn: "max", op: "max(bigint)", args: ["amount"], type: T.int8 }
 }
 

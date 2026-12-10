@@ -7,7 +7,7 @@
 import { Array as Arr, Record } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { type TypedLiteral } from "#compiler/ir/expr.ts"
-import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type RelNode } from "#compiler/ir/rel.ts"
 import { foldKeyTwiceCase, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicallySpelled, int4Type, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
@@ -133,6 +133,7 @@ const selfSemiJoinCase = (): QueryCase => {
 		fn: "count",
 		op: aggregateOpId("count", undefined),
 		args: [],
+		counted: countedEvery,
 		type: aggregateResult("count", undefined)
 	}
 	return keptCase(

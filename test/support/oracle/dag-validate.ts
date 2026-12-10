@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { compileReasonText } from "#compiler/core/errors.ts"
 import { decodedFieldName, type FieldName } from "#compiler/core/field-name.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
@@ -61,12 +61,17 @@ import {
 } from "#compiler/ir/keys.ts"
 import type { NativeProof, OperationProof } from "#compiler/ir/proof.ts"
 import {
-	type AggregateFn,
+	aggregateExprs,
 	type CallFunction,
 	type CompletedOrder,
+	type CountedOver,
 	type DagTable,
+	deltaRowKeys,
+	type DeltaRows,
 	exprsOf,
 	fieldParams,
+	type FoldInput,
+	type FoldOverOf,
 	type FrameBound,
 	type GroupOrders,
 	type Heading,
@@ -74,16 +79,15 @@ import {
 	type Identified,
 	type InputSetInput,
 	inputsOf,
-	type FoldInput,
-	type KeySet,
 	keptRowsOf,
+	type KeySet,
 	type KindOver,
 	mapNode,
 	mergeOrder,
 	metaSpecOf,
 	type NodeMeta,
-	type OrderKey,
 	orderedSetFns,
+	type OrderKey,
 	type RelDag,
 	type RelKind,
 	type RelNode,
@@ -97,12 +101,9 @@ import {
 	type TextSplit,
 	type ValidDag,
 	type VarDecl,
-	type FoldOverOf,
+	windowExprs,
 	type WindowFn,
-	type WindowFrame,
-	windowFns,
-	deltaRowKeys,
-	type DeltaRows
+	type WindowFrame
 } from "#compiler/ir/rel.ts"
 import {
 	calledFunctionFields,
@@ -371,20 +372,6 @@ const describeHeading = (h: Heading): string =>
 
 const isBool = (t: ScalarType): boolean => baseOf(t).carrier === "bool"
 
-const windowArity: Readonly<Record<WindowFn, readonly [number, number]>> = {
-	rowNumber: [0, 0],
-	rank: [0, 0],
-	denseRank: [0, 0],
-	count: [0, 0],
-	sum: [1, 1],
-	avg: [1, 1],
-	min: [1, 1],
-	max: [1, 1],
-	/** LEAD(value [, offset [, default]]). */
-	lag: [1, 3],
-	lead: [1, 3]
-}
-
 /**
  * The nodes whose rows are `root`'s delivered rows, by label, outermost first: down the kept rows (rel.ts keptRowsOf)
  * and into the one arm of a union of one arm (dag.ts deliverySpine), each label read through the table.
@@ -486,7 +473,6 @@ const sameIds = (xs: ReadonlyArray<string>, ys: ReadonlyArray<string>): boolean 
 	xs.length === ys.length && Arr.every(xs, (x) => ys.includes(x))
 
 /** The exact number of arguments of each aggregate: count(*) has none, every other one. */
-const aggregateArity = (fn: AggregateFn): number => (fn === "count" ? 0 : 1)
 
 /**
  * The window functions whose result depends on the order of rows within a partition rather than only on their set, so
@@ -1977,19 +1963,14 @@ class Checker {
 		}
 	}
 
-	/** A group's aggregate: it reads the bound tuple only, takes its fold's arity, filters only a count by a boolean, and has a name of its own. */
+	/** A group's aggregate: it reads the bound tuple only, a count's predicate is boolean, and it has a name of its own; its arity and that only a count is filtered are its shape's. */
 	checkAggregate(
 		node: TableOf<"Group">,
 		a: TableOf<"Group">["aggs"][number],
 		path: ReadonlyArray<string | number>
 	): void {
 		/** The fold is defined over the distinct bound tuple, so it reads nothing outside it. */
-		const read = this.requireScope(
-			path,
-			node.input,
-			[...a.args, ...(a.filter === undefined ? [] : [a.filter])],
-			"an aggregate"
-		)
+		const read = this.requireScope(path, node.input, aggregateExprs(a), "an aggregate")
 		for (const c of new Set(read)) {
 			if (!node.bound.columns.includes(c)) {
 				this.report(
@@ -1999,23 +1980,8 @@ class Checker {
 				)
 			}
 		}
-		const arity = aggregateArity(a.fn)
-		if (a.args.length !== arity) {
-			this.report(
-				"an aggregate has its arity",
-				path,
-				`${arity} argument(s) for ${a.fn}, not ${a.args.length}`
-			)
-		}
-		if (a.filter !== undefined) {
-			if (a.fn !== "count") {
-				this.report(
-					"only a count is filtered",
-					path,
-					"a filter on count only; a conditional sum is sum(CASE ...)"
-				)
-			}
-			const t = this.exprType(a.filter)
+		if (a.fn === "count" && a.counted.kind === "where") {
+			const t = this.exprType(a.counted.predicate)
 			if (t !== undefined && !isBool(t)) {
 				this.report("a filter's predicate is boolean", path, "a boolean filter")
 			}
@@ -2198,20 +2164,7 @@ class Checker {
 			ordered,
 			"an order column"
 		)
-		this.requireScope(
-			[...path, "args"],
-			node.input,
-			[...node.args, ...(node.filter === undefined ? [] : [node.filter])],
-			"a window argument"
-		)
-		const [lo, hi] = windowArity[node.fn]
-		if (!Num.between(node.args.length, { minimum: lo, maximum: hi })) {
-			this.report(
-				"a window function has its arity",
-				path,
-				`${lo === hi ? lo : `${lo} to ${hi}`} argument(s) for ${node.fn}, not ${node.args.length}`
-			)
-		}
+		this.requireScope([...path, "args"], node.input, windowExprs(node), "a window argument")
 		const aggregate = windowAggregates.includes(node.fn)
 		const sensitive = orderSensitiveWindowFns.includes(node.fn)
 		if ((sensitive || node.fn === "rank" || node.fn === "denseRank") && ordered.length === 0) {
@@ -2250,19 +2203,16 @@ class Checker {
 				`${node.fn} over a window`
 			)
 		}
-		if (node.filter !== undefined) {
-			if (node.fn !== "count") {
-				this.report("only a count is filtered", path, "a filter on count only")
-			}
-			const t = this.exprType(node.filter)
+		if (node.fn === "count" && node.counted.kind === "where") {
+			const t = this.exprType(node.counted.predicate)
 			if (t !== undefined && !isBool(t)) {
 				this.report("a filter's predicate is boolean", path, "a boolean filter")
 			}
 		}
 		const value = node.args[0] === undefined ? undefined : this.exprType(node.args[0])
 		if (node.fn === "lag" || node.fn === "lead") {
-			const offset = node.args[1] === undefined ? undefined : this.exprType(node.args[1])
-			const fallback = node.args[2] === undefined ? undefined : this.exprType(node.args[2])
+			const offset = this.exprType(node.args[1])
+			const fallback = this.exprType(node.args[2])
 			if (offset !== undefined && baseOf(offset).carrier !== "int4") {
 				this.report(
 					"lead and lag take an integer offset and a default of the value's type",
@@ -2778,13 +2728,30 @@ const twoArgumentProducer = S.structStated(
 	{}
 )
 
+/** What a count counts (ir/rel.ts CountedOver): every row, or the rows its predicate holds of. */
+const countedShape = S.tagged<CountedOver<ExprId>>()("kind", {
+	every: S.struct({}),
+	where: S.struct({ predicate: exprIdShape })
+})
+
 /** One aggregate of a Group, past its function: its arguments as many as the function's arity. */
 const aggregateCase = <A>(args: S.Shape<A>) =>
-	S.structStated(
-		{ name: fieldNameShape, op: S.branded(OpId, S.nonEmptyString), args },
-		{ filter: exprIdShape },
-		{}
-	)
+	S.struct({ name: fieldNameShape, op: S.branded(OpId, S.nonEmptyString), args })
+
+/** A Window's fields beside its function and its arguments. */
+const windowFields = {
+	...common,
+	input: nodeIdShape,
+	partition: keySetShape,
+	order: orderShape,
+	op: S.branded(OpId, S.nonEmptyString),
+	out: fieldNameShape,
+	rule: S.nonEmptyString
+} as const
+
+/** A Window, past its function: its arguments as many as the function's arity. */
+const windowCase = <A>(args: S.Shape<A>) =>
+	S.structStated({ ...windowFields, args }, { frame: frameShape, ...commonStated }, {})
 
 /** An attachment decodes by what it delivers; a bare child and an option have no order. */
 const unorderedAttach = S.structStated(
@@ -2970,7 +2937,12 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			over: foldOverShape,
 			aggs: S.array(
 				S.tagged<TableOf<"Group">["aggs"][number]>()("fn", {
-					count: aggregateCase(S.empty(exprIdShape)),
+					count: S.struct({
+						name: fieldNameShape,
+						op: S.branded(OpId, S.nonEmptyString),
+						args: S.empty(exprIdShape),
+						counted: countedShape
+					}),
 					sum: aggregateCase(S.single(exprIdShape)),
 					avg: aggregateCase(S.single(exprIdShape)),
 					min: aggregateCase(S.single(exprIdShape)),
@@ -3034,21 +3006,22 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		commonStated,
 		{}
 	),
-	Window: S.structStated(
-		{
-			...common,
-			input: nodeIdShape,
-			partition: keySetShape,
-			order: orderShape,
-			fn: S.literalsShape(windowFns),
-			op: S.branded(OpId, S.nonEmptyString),
-			args: S.array(exprIdShape),
-			out: fieldNameShape,
-			rule: S.nonEmptyString
-		},
-		{ filter: exprIdShape, frame: frameShape, ...commonStated },
-		{}
-	),
+	Window: S.tagged<TableOf<"Window">>()("fn", {
+		rowNumber: windowCase(S.empty(exprIdShape)),
+		rank: windowCase(S.empty(exprIdShape)),
+		denseRank: windowCase(S.empty(exprIdShape)),
+		count: S.structStated(
+			{ ...windowFields, args: S.empty(exprIdShape), counted: countedShape },
+			{ frame: frameShape, ...commonStated },
+			{}
+		),
+		sum: windowCase(S.single(exprIdShape)),
+		avg: windowCase(S.single(exprIdShape)),
+		min: windowCase(S.single(exprIdShape)),
+		max: windowCase(S.single(exprIdShape)),
+		lag: windowCase(S.tripleShape(exprIdShape)),
+		lead: windowCase(S.tripleShape(exprIdShape))
+	}),
 	OrderedSetAggregate: S.structStated(
 		{
 			...common,
@@ -3175,7 +3148,7 @@ const conformed = (table: DagTable): DagTable => {
  * - a SelfRef is read only inside its Recursive's step: the step reaches it, and no node outside the step, the base
  *   included, reads it;
  * - the internal Window and OrderedSetAggregate nodes have their functions' arities, frames and headings (R26-R31,
- *   R41); a Group aggregate has its arity, and only count is filtered (R24);
+ *   R41), and a Group aggregate its arity, only a count filtered (R24), each arity and each filter the table's shape;
  * - a delivery node (an attachment, an ordered result) a root reaches lies on that root's delivered rows (dag.ts
  *   deliverySpine), so nothing is attached or ordered where no statement delivers it; checked once every other rule
  *   holds.

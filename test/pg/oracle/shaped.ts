@@ -7,7 +7,7 @@ import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
-import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import {
 	boolType,
@@ -150,6 +150,7 @@ export const counted: AggregateSpec = {
 	fn: "count",
 	op: aggregateOpId("count", undefined),
 	args: [],
+	counted: countedEvery,
 	type: aggregateResult("count", undefined)
 }
 

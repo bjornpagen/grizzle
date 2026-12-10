@@ -10,6 +10,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	conservativeMeta,
+	countedEvery,
 	type HeadingColumn,
 	type RelNode,
 	type VarDecl
@@ -113,6 +114,7 @@ const counted: AggregateSpec = {
 	fn: "count",
 	op: aggregateOpId("count", undefined),
 	args: [],
+	counted: countedEvery,
 	type: aggregateResult("count", undefined)
 }
 

@@ -54,7 +54,9 @@ import {
 import { drive, Fold } from "#compiler/ir/fold.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
+	aggregateForm,
 	conservativeMeta,
+	countedForm,
 	inputsOf,
 	type LiveRefs,
 	mapNode,
@@ -293,7 +295,15 @@ export const digestedFields = (node: TableNode): object => {
 		const { repeats: _repeats, ...unrepeated } = node.bound
 		const { over: _over, ...grouped } = node
 		const bound = node.bound.repeats.length === 0 ? unrepeated : node.bound
-		return node.over.kind === "groups" ? { ...grouped, bound } : { ...node, bound }
+		const aggs = node.aggs.map(aggregateForm)
+		return node.over.kind === "groups" ? { ...grouped, aggs, bound } : { ...node, aggs, bound }
+	}
+	if (node.kind === "Window") {
+		if (node.fn !== "count") {
+			return node
+		}
+		const { counted, ...over } = node
+		return { ...over, ...countedForm(counted) }
 	}
 	if (node.kind === "Delta") {
 		const { rows: _rows, ...digested } = node

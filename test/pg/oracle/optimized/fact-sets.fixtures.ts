@@ -4,7 +4,7 @@ import { constant, element, type Gen, steeredAtList } from "@bjornpagen/testing/
 import { Array as Arr } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
-import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type Heading, type RelNode } from "#compiler/ir/rel.ts"
 import { countOverload } from "#compiler/scalar/aggregate.ts"
 import { asc } from "#test/support/fixtures/ir/build.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -84,7 +84,16 @@ export const factSetCase = (c: FactSetCase): QueryCase => {
 					region,
 					["x", "n"],
 					["n"],
-					[{ name: "c", fn: "count", op: count.op, args: [], type: count.result }],
+					[
+						{
+							name: "c",
+							fn: "count",
+							op: count.op,
+							args: [],
+							counted: countedEvery,
+							type: count.result
+						}
+					],
 					conservativeMeta
 				)
 			}

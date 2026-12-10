@@ -158,8 +158,8 @@ export const theLoweringShapesOnPostgreSQL19R24TheConditionalCountAndSumAgreeWit
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/aggregate/index.ts",
-				original: "\t\t\treturn countOf(lowerExpr(cx, shape.predicate, scope), undefined, repeats)",
-				replacement: "\t\t\treturn countOf(undefined, undefined, repeats)",
+				original: '\t\t\t\t{ kind: "where", predicate: lowerExpr(cx, shape.predicate, scope) },',
+				replacement: '\t\t\t\t{ kind: "every" },',
 				why: "R24's conditional count lowers with no FILTER, counting every binding."
 			}
 		]

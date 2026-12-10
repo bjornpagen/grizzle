@@ -52,13 +52,15 @@ import {
 	type TypedLiteral,
 	type VariantOp
 } from "#compiler/ir/expr.ts"
-import type {
-	CompletedOrder,
-	DagTable,
-	FoldOverOf,
-	Heading,
-	KeySet,
-	TableNode
+import {
+	aggregateForm,
+	type CompletedOrder,
+	type DagTable,
+	type FoldOverOf,
+	type Heading,
+	type KeySet,
+	type TableNode,
+	windowCallForm
 } from "#compiler/ir/rel.ts"
 import {
 	type DomainInfo,
@@ -851,7 +853,7 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 					repeats: n.columns(bound.repeats)
 				},
 				keys: n.columns(keys),
-				aggs: aggs.map((a) => ({ ...a, name: n.column(a.name) }))
+				aggs: aggs.map((a) => ({ ...aggregateForm(a), name: n.column(a.name) }))
 			}
 		}
 		case "Produce": {
@@ -995,27 +997,21 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 				input,
 				partition,
 				order,
-				fn,
 				op,
-				args,
-				filter,
 				frame,
 				out,
 				rule,
-				...rest
+				...call
 			} = node
 			return {
-				...nothing(rest),
 				kind,
 				id,
 				heading: n.heading(heading),
 				input,
 				partition: n.columns(partition),
 				order: n.order(order),
-				fn,
+				...windowCallForm(call),
 				op,
-				args,
-				filter,
 				frame,
 				out: n.column(out),
 				rule

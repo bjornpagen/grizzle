@@ -8,11 +8,12 @@ import type { Grounds } from "#compiler/ir/evidence.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
 import { integerLiteral, OpId, sortedOps } from "#compiler/ir/expr.ts"
 import {
+	aggregateExprs,
 	type Cell,
 	conservativeMeta,
 	type EditRefs,
 	type KindOver,
-	type WindowFn,
+	type WindowCallOver,
 	type WindowFrame
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -288,11 +289,9 @@ export const restrict = (
 }
 
 interface WindowSpecOf {
-	readonly fn: WindowFn
 	readonly op: string
-	/** Builds the arguments and filter over the window's input node; a window without a FILTER clause has no filter. */
-	readonly args: (input: Cell) => ReadonlyArray<ScalarExpr>
-	readonly filter: ((input: Cell) => ScalarExpr) | undefined
+	/** Builds the function and its arguments over the window's input node, a count's what it counts. */
+	readonly call: (input: Cell) => WindowCallOver<ScalarExpr>
 	/** The frame, or undefined for the default one, which a ranking or offset function ignores. */
 	readonly frame: WindowFrame | undefined
 	readonly type: ScalarType
@@ -326,10 +325,8 @@ export const windowChain = (
 			input: current,
 			partition,
 			order: { keys: order },
-			fn: spec.fn,
+			...spec.call(current),
 			op: OpId(spec.op),
-			args: spec.args(current),
-			filter: spec.filter === undefined ? undefined : spec.filter(current),
 			frame: spec.frame,
 			out,
 			rule: spec.rule,
@@ -387,76 +384,90 @@ const rewriteSelfMatch = (
 			group.heading.find((h) => h.name === agg.name),
 			`an aggregate ${agg.name} in the heading`
 		).type
-		const reads = [...agg.args, ...(agg.filter === undefined ? [] : [agg.filter])].flatMap((a) =>
-			columnsRead(a)
-		)
+		const reads = aggregateExprs(agg).flatMap((a) => columnsRead(a))
 		demand(
 			reads.every((ref) => ref.node === m.filter.id && m.secondColumn.has(ref.name)),
 			`the fold ${agg.name} reading the second occurrence only`
 		)
-		const [summed] = agg.args
-		const conditional =
-			agg.fn === "sum" && summed !== undefined ? conditionalCountOf(summed) : undefined
-		if (agg.fn === "count" && agg.filter === undefined) {
-			specs.push({
-				agg: agg.name,
-				fn: "rowNumber",
-				op: "row_number()",
-				args: () => [],
-				filter: undefined,
-				frame: undefined,
-				type,
-				rule: "R26",
-				stem: "__ordinal",
-				cast: false
-			})
-			continue
-		}
-		/** A count's filter is set here, the unfiltered count being the ordinal above. */
-		const filtered = agg.fn === "count" ? agg.filter : conditional
-		if (filtered !== undefined) {
-			const p = filtered
-			/** count is bigint; the composition's sum is bigint over integer literals and numeric otherwise (R24). */
+		/**
+		 * A conditional count's running count of the rows `p` holds of (R41); count is bigint, and a sum's composition
+		 * (R24) bigint over integer literals and numeric otherwise.
+		 */
+		const runningCount = (p: ScalarExpr) => {
 			const cast = baseOf(type).carrier !== "int8"
 			specs.push({
 				agg: agg.name,
-				fn: "count",
 				op: "count()",
-				args: () => [],
-				filter: (input) => rebase(cx.ed, p, toSource(input)),
+				call: (input) => ({
+					fn: "count",
+					args: [],
+					counted: { kind: "where", predicate: rebase(cx.ed, p, toSource(input)) }
+				}),
 				frame: runningFrame,
 				type: cast ? plain.int8 : type,
 				rule: "R41",
 				stem: "__running",
 				cast
 			})
-			continue
 		}
-		const fn: WindowFn | undefined =
-			agg.fn === "sum" || agg.fn === "avg" || agg.fn === "min" || agg.fn === "max"
-				? agg.fn
-				: agg.fn === "boolAnd"
-					? "min"
-					: agg.fn === "boolOr"
-						? "max"
-						: undefined
-		demand(fn !== undefined, `a running form of ${agg.fn}`)
-		const arg = required(agg.args[0], `the argument of ${agg.name}`)
-		if (fn === "min" || fn === "max") {
-			demand(sameScalarType(arg.type, type), `${agg.name} at its value's type`)
+		/** The running fold `fn` of `arg`, an extreme at its value's type. */
+		const running = (fn: "sum" | "avg" | "min" | "max", arg: ScalarExpr) => {
+			if (fn === "min" || fn === "max") {
+				demand(sameScalarType(arg.type, type), `${agg.name} at its value's type`)
+			}
+			specs.push({
+				agg: agg.name,
+				op: agg.op,
+				call: (input) => ({ fn, args: [rebase(cx.ed, arg, toSource(input))] }),
+				frame: runningFrame,
+				type,
+				rule: "R41",
+				stem: "__running",
+				cast: false
+			})
 		}
-		specs.push({
-			agg: agg.name,
-			fn,
-			op: agg.op,
-			args: (input) => [rebase(cx.ed, arg, toSource(input))],
-			filter: undefined,
-			frame: runningFrame,
-			type,
-			rule: "R41",
-			stem: "__running",
-			cast: false
-		})
+		switch (agg.fn) {
+			case "count":
+				switch (agg.counted.kind) {
+					case "every":
+						specs.push({
+							agg: agg.name,
+							op: "row_number()",
+							call: () => ({ fn: "rowNumber", args: [] }),
+							frame: undefined,
+							type,
+							rule: "R26",
+							stem: "__ordinal",
+							cast: false
+						})
+						break
+					case "where":
+						runningCount(agg.counted.predicate)
+						break
+				}
+				break
+			case "sum": {
+				const [summed] = agg.args
+				const conditional = conditionalCountOf(summed)
+				if (conditional === undefined) {
+					running(agg.fn, summed)
+				} else {
+					runningCount(conditional)
+				}
+				break
+			}
+			case "avg":
+			case "min":
+			case "max":
+				running(agg.fn, agg.args[0])
+				break
+			case "boolAnd":
+				running("min", agg.args[0])
+				break
+			case "boolOr":
+				running("max", agg.args[0])
+				break
+		}
 	}
 	demand(specs.length > 0, "a fold to rewrite")
 	const chain = windowChain(cx, pre, m.partition, m.order, specs)

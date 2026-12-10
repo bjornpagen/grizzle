@@ -19,26 +19,37 @@
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import { ExprId } from "#compiler/core/ids.ts"
 import {
 	DagDigests,
 	DagTemplates,
+	derivationForm,
 	type NodeForm,
 	type TableOuterNames
 } from "#compiler/ir/dag-digest.ts"
-import { assembledDag, dagDigest, nodesByLabel, relNode, topoOrder } from "#compiler/ir/dag.ts"
+import {
+	assembledDag,
+	dagDigest,
+	nodesByLabel,
+	normalizeReach,
+	relNode,
+	topoOrder
+} from "#compiler/ir/dag.ts"
 import {
 	builtExpr,
 	type ExprSpec,
 	exprClosure,
 	type LiveArgs,
 	mapArgs,
+	ownCasesRank,
 	type ScalarExpr
 } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
+	type CountedOver,
 	exprsOf,
 	type LiveRefs,
 	mapNode,
@@ -55,6 +66,7 @@ import {
 	tableDigest,
 	tableUnits
 } from "#test/support/unit/ir/dag-digest.fixtures.ts"
+import { scalarTypes } from "#test/support/unit/ir/fixture.ts"
 
 /** Every sub-query's digest from its DAG's templates is its normal form's table's digest, and each node's and expression's template is written once for all of them. */
 export const everySubQuerysDigestFromItsDAGsTemplatesIsItsNormalFormsTablesDigestAndEachTemplateIsWrittenOnceForAllOfThem =
@@ -214,6 +226,152 @@ export const everyDigestOfADagIsOfWhatItsExpressionsComputeItsOperatorsFormedApa
 				original: 'export const exprPresentation: ReadonlyArray<"form"> = Object.freeze(["form"])',
 				replacement: 'export const exprPresentation: ReadonlyArray<"form"> = Object.freeze([])',
 				why: "An expression's form is part of its semantic identity: a DAG whose operators are formed apart from their overloads is of other digests, every derived relation's name moved by a form that means nothing."
+			}
+		]
+	})
+
+/** What the encoding property reaches: a count of every row and one of the rows a predicate holds of, in a group and in a window. */
+type EncodingFeature =
+	| "a group's count of every row"
+	| "a group's filtered count"
+	| "a window's count of every row"
+	| "a window's filtered count"
+
+/** The DAG `dag` with every count, a group's and a window's, counting the rows `true` holds of, its labels kept. */
+const filtered = (dag: RelDag): RelDag => {
+	let made = 0
+	const predicate = (): ScalarExpr => {
+		made += 1
+		return builtExpr(
+			{
+				kind: "literal",
+				value: { kind: "bool", value: true },
+				args: [],
+				type: scalarTypes.bool,
+				nonNull: "literal"
+			},
+			ExprId(`predicate#${made}`)
+		)
+	}
+	const nodes = new Fold<RelNode, RelNode>(function* (node) {
+		const spec = yield* mapNode<LiveRefs, SpecRefs>(node, {
+			expr: (e) => e,
+			var: (d) => d,
+			decl: (d) => d,
+			occurrence: (id) => id,
+			scope: (id) => id,
+			name: (id) => id,
+			meta: metaSpecOf
+		})
+		if (spec.kind === "Group") {
+			return relNode(node.id, {
+				...spec,
+				aggs: Arr.map(spec.aggs, (a) =>
+					a.fn === "count" ? { ...a, counted: { kind: "where", predicate: predicate() } } : a
+				)
+			})
+		}
+		if (spec.kind === "Window" && spec.fn === "count") {
+			return relNode(node.id, { ...spec, counted: { kind: "where", predicate: predicate() } })
+		}
+		return relNode(node.id, spec)
+	})
+	return assembledDag(Arr.map(dag.roots, (root) => nodes.of(root)))
+}
+
+/** A count's what it counts as the encoding writes it: the field `filter`, its predicate, where it counts the rows one holds of, and none where it counts every row. */
+const filterField = (
+	counted: CountedOver<ExprId>
+): { readonly filter: ExprId } | Readonly<Record<string, never>> =>
+	counted.kind === "every" ? {} : { filter: counted.predicate }
+
+/** Every form of a node writes a count's what it counts as the field filter, its predicate where it counts the rows one holds of and none where it counts every row, so a count's own variant moves no digest. */
+export const everyFormOfANodeWritesACountsWhatItCountsAsTheFieldFilterSoACountsOwnVariantMovesNoDigest =
+	property.explore(digestCaseGen, {
+		needs: {},
+		situations: [
+			"a group's count of every row",
+			"a group's filtered count",
+			"a window's count of every row",
+			"a window's filtered count"
+		] satisfies ReadonlyArray<Reached<EncodingFeature>>,
+		check: (_, c: Case<EncodingFeature>) => (k) =>
+			Effect.sync(() => {
+				for (const dag of [k.dag, filtered(k.dag)]) {
+					const normal = succeeded(
+						normalizeReach(dag, unnarrowed, dag.roots, k.outer, ownCasesRank)
+					)
+					for (const node of Rec.values(normal.nodes)) {
+						const form = derivationForm(node)
+						const read = (key: string): unknown => Reflect.get(form, key)
+						assert.equal(
+							Reflect.get(form, "counted"),
+							undefined,
+							`${node.kind} writes no field counted`
+						)
+						if (node.kind === "Group") {
+							assert.deepEqual(
+								Reflect.get(form, "aggs"),
+								Arr.map(node.aggs, (a) =>
+									a.fn === "count"
+										? { name: a.name, op: a.op, fn: a.fn, args: a.args, ...filterField(a.counted) }
+										: { name: a.name, op: a.op, fn: a.fn, args: a.args }
+								),
+								`the aggregates of ${node.id}`
+							)
+							for (const a of node.aggs) {
+								if (a.fn === "count") {
+									c.note(
+										a.counted.kind === "every"
+											? "a group's count of every row"
+											: "a group's filtered count"
+									)
+								}
+							}
+						}
+						if (node.kind === "Window" && node.fn === "count") {
+							assert.deepEqual(
+								{
+									fn: read("fn"),
+									args: read("args"),
+									filter: read("filter")
+								},
+								{ fn: node.fn, args: node.args, filter: undefined, ...filterField(node.counted) },
+								`the count of ${node.id}`
+							)
+							c.note(
+								node.counted.kind === "every"
+									? "a window's count of every row"
+									: "a window's filtered count"
+							)
+						}
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each node's derivation form, a count's what it counts written as the field filter (ir/rel.ts countedForm)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: '\tc.kind === "every" ? {} : { filter: c.predicate }',
+				replacement: '\tc.kind === "every" ? {} : { counted: c }',
+				why: "A count's what it counts is written as its own variant, the field counted, where the encoding writes the field filter: every share and evaluation key over a filtered count moves."
+			},
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original:
+					"\t\t? { name: a.name, op: a.op, fn: a.fn, args: a.args, ...countedForm(a.counted) }\n\t\t: a",
+				replacement: "\t\t? a\n\t\t: a",
+				why: "A group's count is written as it is held, its variant counted beside its arguments: every key over a group's count moves, filtered or not."
+			},
+			{
+				file: "packages/engine/src/ir/dag-digest.ts",
+				original: "\t\treturn { ...over, ...countedForm(counted) }",
+				replacement: "\t\treturn node",
+				why: "A window's count is written as it is held, its variant counted: every key over a window's count moves."
 			}
 		]
 	})

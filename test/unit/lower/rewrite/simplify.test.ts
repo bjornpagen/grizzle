@@ -33,7 +33,7 @@ import { Array as Arr, Effect, Number as Num } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import { conservativeMeta } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery } from "#compiler/ir/rel.ts"
 import { exactType } from "#compiler/scalar/registry.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import {
@@ -471,7 +471,9 @@ export const branchRemovalAFoldOverAnEmptyInputIsTheEmptyRelationWithKeysOrWitho
 					region,
 					["id", "account", "amount"],
 					keyed ? ["account"] : [],
-					[{ name: "n", fn: "count", op: "count()", args: [], type: T.int8 }],
+					[
+						{ name: "n", fn: "count", op: "count()", args: [], counted: countedEvery, type: T.int8 }
+					],
 					conservativeMeta
 				)
 				c.note(keyed ? "a fold by a key" : "a fold of no key")

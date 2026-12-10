@@ -3,7 +3,17 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
-import type { FrameBound, NodeOf, RelKind, RelNode, WindowFrame } from "#compiler/ir/rel.ts"
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
+import {
+	countedEvery,
+	type FrameBound,
+	mapCounted,
+	type NodeOf,
+	type RelKind,
+	type RelNode,
+	type WindowFrame,
+	windowExprs
+} from "#compiler/ir/rel.ts"
 import {
 	columnIn,
 	type ColumnMap,
@@ -64,10 +74,10 @@ const frameBound = (b: FrameBound): SqlFrameBound => {
 const frameOf = (frame: WindowFrame | undefined): WindowSpec["frame"] | undefined =>
 	frame === undefined ? undefined : { start: frameBound(frame.start), end: frameBound(frame.end) }
 
-/** The columns a window reads from its input: partition, order, and those its arguments and filter name. */
+/** The columns a window reads from its input: partition, order, and those its arguments and a count's predicate name. */
 const windowReads = (w: NodeOf<"Window">): ReadonlySet<string> => {
 	const read = new Set<string>([...w.partition, ...w.order.keys.map((k) => k.column)])
-	for (const e of exprClosure([...w.args, ...(w.filter === undefined ? [] : [w.filter])])) {
+	for (const e of exprClosure(windowExprs(w))) {
 		if (e.kind === "column") {
 			read.add(e.column.name)
 		}
@@ -91,18 +101,12 @@ const orderItems = (
  */
 const windowOverload = (
 	fn: "sum" | "avg" | "min" | "max",
-	w: NodeOf<"Window">,
+	arg: ScalarExpr,
 	at: string
-): { readonly overload: AggregateOverload; readonly zeros: ArgumentZeros } => {
-	const [arg] = w.args
-	if (arg === undefined) {
-		return refuseFault(at, { kind: "oneArgument", fn })
-	}
-	return {
-		overload: unwrap(unaryOverload(fn === "avg" ? "mean" : fn, arg.type, SourceLoc(at, []))),
-		zeros: argumentZeros({ fn, args: [arg] })
-	}
-}
+): { readonly overload: AggregateOverload; readonly zeros: ArgumentZeros } => ({
+	overload: unwrap(unaryOverload(fn === "avg" ? "mean" : fn, arg.type, SourceLoc(at, []))),
+	zeros: argumentZeros({ fn, args: [arg] })
+})
 
 /**
  * A window's call over its input's columns `map`: its partition and order are columns of its input (valid DAG). A
@@ -116,7 +120,7 @@ const windowCall = (cx: LowerContext, w: NodeOf<"Window">, map: ColumnMap, scope
 	const orderBy = orderItems(w.order.keys, map)
 	const frame = frameOf(w.frame)
 	const over: WindowSpec = { partitionBy, orderBy, frame }
-	const args = w.args.map((a) => lowerExpr(cx, a, scope))
+	const lower = (a: ScalarExpr): Expr => lowerExpr(cx, a, scope)
 	switch (w.fn) {
 		case "rowNumber":
 			return { ...call("row_number", []), over }
@@ -127,25 +131,22 @@ const windowCall = (cx: LowerContext, w: NodeOf<"Window">, map: ColumnMap, scope
 		case "count":
 			return aggregateExpr(
 				countOverload(),
-				[],
-				w.filter === undefined ? undefined : lowerExpr(cx, w.filter, scope),
+				{ fn: w.fn, args: [], counted: mapCounted(w.counted, lower) },
 				over,
-				argumentZeros({ fn: "count", args: [] }),
+				argumentZeros({ fn: w.fn, args: [], counted: countedEvery }),
 				[]
 			)
 		case "sum":
 		case "avg":
 		case "min":
 		case "max": {
-			const { overload, zeros } = windowOverload(w.fn, w, at)
-			return aggregateExpr(overload, args, undefined, over, zeros, [])
+			const [arg] = w.args
+			const { overload, zeros } = windowOverload(w.fn, arg, at)
+			return aggregateExpr(overload, { fn: w.fn, args: [lower(arg)] }, over, zeros, [])
 		}
 		case "lag":
 		case "lead":
-			if (args.length !== 3) {
-				return refuseFault(at, { kind: "windowDefault", fn: w.fn })
-			}
-			return { ...call(w.fn, args), over }
+			return { ...call(w.fn, w.args.map(lower)), over }
 	}
 }
 

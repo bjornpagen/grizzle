@@ -3,7 +3,14 @@ import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { AggregateCallOver, HeadingColumn, NodeOf } from "#compiler/ir/rel.ts"
+import {
+	type AggregateCallOver,
+	type CountedOver,
+	countedEvery,
+	type HeadingColumn,
+	mapAggregateCall,
+	type NodeOf
+} from "#compiler/ir/rel.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import {
 	type ColumnMap,
@@ -211,34 +218,39 @@ const weightOf = (repeats: ReadonlyArray<Expr>): Expr | undefined => {
 }
 
 /**
- * count(*) under `window`, of the rows `filter` holds where it is defined, over rows each standing for the product of
+ * count(*) under `window`, of the rows `counted` names (CountedOver), over rows each standing for the product of
  * `repeats` many contributions (ir/rel.ts FoldInput), none for a window's: the sum of that product over those rows, zero
  * where none holds, as count's bigint; with no repeats, count(*) itself.
  */
 export const countOf = (
-	filter: Expr | undefined,
+	counted: CountedOver<Expr>,
 	window: WindowSpec | undefined,
 	repeats: ReadonlyArray<Expr>
 ): Expr => {
 	const weight = weightOf(repeats)
 	if (weight === undefined) {
-		return { ...countStar(), filter, over: window }
+		return {
+			...countStar(),
+			filter: counted.kind === "every" ? undefined : counted.predicate,
+			over: window
+		}
 	}
-	const counted: Expr =
-		filter === undefined
+	const weighed: Expr =
+		counted.kind === "every"
 			? weight
 			: {
 					kind: "case",
-					whens: [{ when: filter, result: weight }],
+					whens: [{ when: counted.predicate, result: weight }],
 					else: lit.int(0, types.numeric)
 				}
-	return cast({ ...call("sum", [counted]), over: window }, types.bigint)
+	return cast({ ...call("sum", [weighed]), over: window }, types.bigint)
 }
 
 /**
  * An aggregate's SQL as its overload's lowering states it (scalar/aggregate.ts AggregateLowering): the one place an
  * overload becomes SQL, which every emitter calls, a grouped fold with no window and a running fold with its window.
- * Each aggregate call it writes takes `window` as its OVER, and count(*) takes `filter`, the one filtered aggregate. A
+ * Each aggregate call it writes takes `window` as its OVER, and count(*) counts what its call counts (CountedOver), the one
+ * filtered aggregate. A
  * float's zero work is done only where its argument may hold -0 (`zeros`, argumentZeros).
  *
  * Each row stands for the product of `repeats` many contributions (ir/rel.ts FoldInput), none for a window's, and a
@@ -249,12 +261,12 @@ export const countOf = (
  */
 export const aggregateExpr = (
 	overload: AggregateOverload,
-	args: ReadonlyArray<Expr>,
-	filter: Expr | undefined,
+	aggregated: AggregateCallOver<Expr>,
 	window: WindowSpec | undefined,
 	zeros: ArgumentZeros,
 	repeats: ReadonlyArray<Expr>
 ): Expr => {
+	const args = aggregated.args
 	const over = (c: Call): Call => ({ ...c, over: window })
 	const weight = weightOf(repeats)
 	const weighted = (terms: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
@@ -264,15 +276,15 @@ export const aggregateExpr = (
 	 * over the weighed count, as numeric_avg divides them, and a min's, a max's, bool_and's and bool_or's as it is.
 	 */
 	const nativeCall = (terms: ReadonlyArray<Expr>): Expr => {
-		switch (overload.fn) {
+		switch (aggregated.fn) {
 			case "count":
-				return countOf(filter, window, repeats)
+				return countOf(aggregated.counted, window, repeats)
 			case "sum":
 				return over(call(overload.sql, weighted(terms)))
 			case "avg":
 				return weight === undefined
 					? over(call(overload.sql, terms))
-					: binary("/", over(call("sum", weighted(terms))), countOf(undefined, window, repeats))
+					: binary("/", over(call("sum", weighted(terms))), countOf(countedEvery, window, repeats))
 			case "min":
 			case "max":
 			case "boolAnd":
@@ -296,7 +308,7 @@ export const aggregateExpr = (
 		case "exactMean":
 			return roundedMean(
 				exactTotal(lowering.exact),
-				countOf(undefined, window, repeats),
+				countOf(countedEvery, window, repeats),
 				lowering.exact,
 				argumentOf(args),
 				zeros,
@@ -321,8 +333,7 @@ const aggregateCall = (
 ): Expr =>
 	aggregateExpr(
 		groupAggregateOverload(agg, at),
-		agg.args.map((a) => lowerExpr(cx, a, scope)),
-		agg.filter === undefined ? undefined : lowerExpr(cx, agg.filter, scope),
+		mapAggregateCall(agg, (a) => lowerExpr(cx, a, scope)),
 		undefined,
 		argumentZeros(agg),
 		repeats

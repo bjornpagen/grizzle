@@ -329,38 +329,85 @@ export type HeadingGroup = HeadingGroupOver<RelNode>
 const aggregateFns = ["count", "sum", "avg", "min", "max", "boolAnd", "boolOr"] as const
 export type AggregateFn = (typeof aggregateFns)[number]
 
-/** An aggregate's function and its aggregated expressions, in argument order, as many as its arity. */
+/**
+ * What a count counts (AggregateCallOver and WindowCallOver `count`): `every` row, count(*), or the rows its `predicate`
+ * holds of, count(*) FILTER (WHERE predicate), R24's and R41's conditional count. Only a count is filtered: sum over no
+ * row is NULL, so a conditional sum is sum(CASE WHEN p THEN x ELSE 0 END) instead.
+ */
+export type CountedOver<E> =
+	| { readonly kind: "every" }
+	| { readonly kind: "where"; readonly predicate: E }
+
+/** A count of every row (CountedOver `every`), of any expressions. */
+export const countedEvery: CountedOver<never> = { kind: "every" }
+
+/** `c` with its predicate mapped by `f`. */
+export const mapCounted = <E, F>(c: CountedOver<E>, f: (e: E) => F): CountedOver<F> =>
+	c.kind === "every" ? c : { kind: "where", predicate: f(c.predicate) }
+
+/**
+ * What a count counts as every form of a node writes it (ir/dag-digest.ts digestedFields, ir/meaning-form.ts): the field
+ * `filter`, its predicate, where it counts the rows one holds of, and no field where it counts every row, as no other
+ * function writes one.
+ */
+export const countedForm = <E>(
+	c: CountedOver<E>
+): { readonly filter: E } | Readonly<Record<string, never>> =>
+	c.kind === "every" ? {} : { filter: c.predicate }
+
+/** A count's expressions: its predicate, where it counts the rows one holds of (CountedOver). */
+const countedExprs = <E>(c: CountedOver<E>): ReadonlyArray<E> =>
+	c.kind === "every" ? [] : [c.predicate]
+
+/** An aggregate's function and its aggregated expressions, in argument order, as many as its arity; a count's what it counts. */
 export type AggregateCallOver<E> =
-	| { readonly fn: "count"; readonly args: readonly [] }
+	| { readonly fn: "count"; readonly args: readonly []; readonly counted: CountedOver<E> }
 	| { readonly fn: Exclude<AggregateFn, "count">; readonly args: readonly [E] }
 
 export type AggregateSpecOver<E> = {
 	readonly name: FieldName
 	/** The native aggregate overload. */
 	readonly op: CatalogOpId
-	/**
-	 * count(*) FILTER (WHERE p), R24's conditional count, or undefined for an unfiltered aggregate. Only count is
-	 * filtered: sum over no row is NULL, so a conditional sum is sum(CASE WHEN p THEN x ELSE 0 END) instead.
-	 */
-	readonly filter: E | undefined
 } & AggregateCallOver<E>
 export type AggregateSpec = AggregateSpecOver<ScalarExpr>
 
-/** `a` with each of its expressions mapped by `f`, its arguments in order and then its filter, keeping its arity. */
-const mapAggregate = <E, F>(a: AggregateSpecOver<E>, f: (e: E) => F): AggregateSpecOver<F> => {
-	const filter = (): F | undefined => (a.filter === undefined ? undefined : f(a.filter))
+/** Whether `a` counts every row, count(*) of no filter (CountedOver `every`). */
+export const countsEveryRow = <E>(a: AggregateCallOver<E>): boolean =>
+	a.fn === "count" && a.counted.kind === "every"
+
+/** An aggregate's expressions: its arguments in order, then a count's predicate (CountedOver). */
+export const aggregateExprs = <E>(a: AggregateCallOver<E>): ReadonlyArray<E> =>
+	a.fn === "count" ? countedExprs(a.counted) : a.args
+
+/** An aggregate as every form of a node writes it: a count's what it counts its form (countedForm). */
+export const aggregateForm = <E>(a: AggregateSpecOver<E>) =>
+	a.fn === "count"
+		? { name: a.name, op: a.op, fn: a.fn, args: a.args, ...countedForm(a.counted) }
+		: a
+
+/** `a` with each of its expressions mapped by `f`, its arguments in order and then a count's predicate, keeping its arity. */
+export const mapAggregateCall = <E, F>(
+	a: AggregateCallOver<E>,
+	f: (e: E) => F
+): AggregateCallOver<F> => {
 	switch (a.fn) {
 		case "count":
-			return { ...a, args: [], filter: filter() }
+			return { fn: a.fn, args: [], counted: mapCounted(a.counted, f) }
 		case "sum":
 		case "avg":
 		case "min":
 		case "max":
 		case "boolAnd":
 		case "boolOr":
-			return { ...a, args: [f(a.args[0])], filter: filter() }
+			return { fn: a.fn, args: [f(a.args[0])] }
 	}
 }
+
+const mapAggregate = <E, F>(a: AggregateSpecOver<E>, f: (e: E) => F): AggregateSpecOver<F> => ({
+	name: a.name,
+	op: a.op,
+	...mapAggregateCall(a, f)
+})
 
 /**
  * Why a recursive node terminates: projection over finite carrier relations, bounded computed state, or
@@ -399,22 +446,46 @@ export const piecesPerBinding = {
 } as const satisfies Readonly<Record<ProducerKind, "atMostOne" | "many" | "groupComponents">>
 
 /**
- * The window functions R26-R28 and R41 lower to: ordinals, the running and partition aggregates (avg is mean), and
- * LEAD/LAG with their offset and default (R27 writes LEAD(f, 1, f)).
+ * A window function and its arguments, in argument order, as many as its arity: the functions R26-R28 and R41 lower to,
+ * the ordinals with none, a count with what it counts (CountedOver), the running and partition aggregates (avg is
+ * mean) with the aggregated value, and LEAD/LAG with their value, offset and default (R27 writes LEAD(f, 1, f)).
  */
-export const windowFns = [
-	"rowNumber",
-	"rank",
-	"denseRank",
-	"count",
-	"sum",
-	"avg",
-	"min",
-	"max",
-	"lag",
-	"lead"
-] as const
-export type WindowFn = (typeof windowFns)[number]
+export type WindowCallOver<E> =
+	| { readonly fn: "rowNumber" | "rank" | "denseRank"; readonly args: readonly [] }
+	| { readonly fn: "count"; readonly args: readonly []; readonly counted: CountedOver<E> }
+	| { readonly fn: "sum" | "avg" | "min" | "max"; readonly args: readonly [E] }
+	| { readonly fn: "lag" | "lead"; readonly args: readonly [E, E, E] }
+export type WindowFn = WindowCallOver<unknown>["fn"]
+
+/** A window function's expressions: its arguments in order, then a count's predicate (CountedOver). */
+export const windowExprs = <E>(w: WindowCallOver<E>): ReadonlyArray<E> =>
+	w.fn === "count" ? countedExprs(w.counted) : w.args
+
+/** A window function and its arguments as every form of a node writes them: a count's what it counts its form (countedForm). */
+export const windowCallForm = <E>(w: WindowCallOver<E>) =>
+	w.fn === "count"
+		? { fn: w.fn, args: w.args, ...countedForm(w.counted) }
+		: { fn: w.fn, args: w.args }
+
+/** `w`'s function and arguments with each expression mapped by `f`, in argument order, then a count's predicate. */
+const mapWindowCall = <E, F>(w: WindowCallOver<E>, f: (e: E) => F): WindowCallOver<F> => {
+	switch (w.fn) {
+		case "rowNumber":
+		case "rank":
+		case "denseRank":
+			return { fn: w.fn, args: [] }
+		case "count":
+			return { fn: w.fn, args: [], counted: mapCounted(w.counted, f) }
+		case "sum":
+		case "avg":
+		case "min":
+		case "max":
+			return { fn: w.fn, args: [f(w.args[0])] }
+		case "lag":
+		case "lead":
+			return { fn: w.fn, args: [f(w.args[0]), f(w.args[1]), f(w.args[2])] }
+	}
+}
 
 /** One end of a ROWS frame (R41). */
 export type FrameBound =
@@ -1119,22 +1190,17 @@ export interface Forbid<R extends RefKinds> extends NodeCommon<R> {
 	readonly violation: R["node"]
 }
 
-export interface Window<R extends RefKinds> extends NodeCommon<R> {
+/** A window function over its input (WindowCallOver), its function and arguments beside its frame. */
+export type Window<R extends RefKinds> = WindowOver<R> & WindowCallOver<R["expr"]>
+
+interface WindowOver<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Window"
 	readonly input: R["node"]
 	readonly partition: KeySet
 	/** Empty for a partition aggregate over the whole partition (R28: COUNT(*) OVER (PARTITION BY key)). */
 	readonly order: CompletedOrder
-	readonly fn: WindowFn
 	/** The native function or aggregate overload. */
 	readonly op: CatalogOpId
-	/**
-	 * In argument order: none for the ordinals and count(*), the aggregated value, or LEAD/LAG's value, offset
-	 * and default.
-	 */
-	readonly args: ReadonlyArray<R["expr"]>
-	/** count(*) FILTER (WHERE p) OVER (...), R41's conditional count, or undefined for an unfiltered one. */
-	readonly filter: R["expr"] | undefined
 	/** The ROWS frame, or undefined for the function's default frame. */
 	readonly frame: WindowFrame | undefined
 	readonly out: FieldName
@@ -1753,14 +1819,7 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 		}
 		case "Window": {
 			const input: S["node"] = yield n.input
-			const args = n.args.map((e) => m.expr(e))
-			return {
-				...n,
-				input,
-				args,
-				filter: n.filter === undefined ? undefined : m.expr(n.filter),
-				meta: m.meta(n.meta)
-			}
+			return { ...n, ...mapWindowCall(n, (e) => m.expr(e)), input, meta: m.meta(n.meta) }
 		}
 		case "OrderedSetAggregate": {
 			const input: S["node"] = yield n.input
@@ -2072,12 +2131,12 @@ export const rowExprsOf = <N, E>(n: NodeOver<EdgeExprRefs<N, E>>): RowExprs<N, E
 		case "Group":
 			return {
 				input: n.input,
-				exprs: n.aggs.flatMap((a) => (a.filter === undefined ? a.args : [...a.args, a.filter]))
+				exprs: n.aggs.flatMap(aggregateExprs)
 			}
 		case "Produce":
 			return { input: n.input, exprs: n.args }
 		case "Window":
-			return { input: n.input, exprs: n.filter === undefined ? n.args : [...n.args, n.filter] }
+			return { input: n.input, exprs: windowExprs(n) }
 		case "OrderedSetAggregate":
 			return { input: n.input, exprs: n.fractions }
 	}

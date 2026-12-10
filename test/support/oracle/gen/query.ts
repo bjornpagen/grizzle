@@ -42,9 +42,10 @@ import {
 import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
 import {
 	type AggregateSpec,
-	type CompletedOrder,
 	builtSides,
+	type CompletedOrder,
 	conservativeMeta,
+	countedEvery,
 	exprsOf,
 	type Heading,
 	type HeadingColumn,
@@ -59,7 +60,8 @@ import {
 	type SpecRefs,
 	type TakeBound,
 	unchosen,
-	type VarDecl
+	type VarDecl,
+	type WindowCallOver
 } from "#compiler/ir/rel.ts"
 import { checkerEvidence } from "#compiler/logical/annotate.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
@@ -2331,12 +2333,12 @@ class QueryResolver {
 			const argType = used?.type
 			const op = aggregateOpId(fn, argType)
 			if (fn === "count") {
-				aggs.push({ name, fn, op, args: [], filter: undefined })
+				aggs.push({ name, fn, op, args: [], counted: countedEvery })
 			} else {
 				if (used === undefined) {
 					throw new Error(`${fn} without an argument`)
 				}
-				aggs.push({ name, fn, op, args: [this.col(input.node, used)], filter: undefined })
+				aggs.push({ name, fn, op, args: [this.col(input.node, used)] })
 			}
 			aggHeading.push(column(name, aggregateResult(fn, argType)))
 		}
@@ -2663,16 +2665,27 @@ class QueryResolver {
 		const value =
 			orderable === undefined ? undefined : pickFrom([orderable, ...orderables], s.column)
 		const read = value === undefined ? undefined : this.col(input.node, value)
-		const args =
-			read === undefined ||
-			fn === "rowNumber" ||
-			fn === "rank" ||
-			fn === "denseRank" ||
-			fn === "count"
-				? []
-				: fn === "lag" || fn === "lead"
-					? [read, this.lit({ kind: "int", value: 1n }, int4Type), read]
-					: [read]
+		const call = ((): WindowCallOver<ScalarExpr> => {
+			switch (fn) {
+				case "rowNumber":
+				case "rank":
+				case "denseRank":
+					return { fn, args: [] }
+				case "count":
+					return { fn, args: [], counted: countedEvery }
+				case "min":
+				case "max":
+				case "lag":
+				case "lead": {
+					if (read === undefined) {
+						throw new Error(`${fn} over a heading with no ordered column`)
+					}
+					return fn === "min" || fn === "max"
+						? { fn, args: [read] }
+						: { fn, args: [read, this.lit({ kind: "int", value: 1n }, int4Type), read] }
+				}
+			}
+		})()
 		const ordinal = fn === "rowNumber" || fn === "rank" || fn === "denseRank" || fn === "count"
 		const out = freshName("w", new Set(Arr.map(h, (c) => c.name)))
 		const outType = ordinal || value === undefined ? int8Type : value.type
@@ -2684,13 +2697,11 @@ class QueryResolver {
 			input: input.node,
 			partition,
 			order,
-			fn,
+			...call,
 			op: OpId(windowOps[fn]),
-			args,
 			out,
 			rule: "generated",
 			heading,
-			filter: undefined,
 			frame: undefined
 		})
 		return { node: id, heading }

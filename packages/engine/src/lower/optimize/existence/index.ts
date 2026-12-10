@@ -10,9 +10,11 @@ import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive, type Fold } from "#compiler/ir/fold.ts"
 import {
+	aggregateExprs,
 	type Cell,
 	conditionOf,
 	type EditRefs,
+	countedEvery,
 	exprsOf,
 	type Heading,
 	keptRefs,
@@ -1717,9 +1719,9 @@ const unreadFactors = (cx: RewriteCx, group: GroupNode, folded: Folded): Readonl
 	}
 	const read = new Set([
 		...group.keys,
-		...columnReads(
-			group.aggs.flatMap((a) => [...a.args, ...(a.filter === undefined ? [] : [a.filter])])
-		).flatMap((r) => (r.node === group.input.id ? [r.name] : []))
+		...columnReads(group.aggs.flatMap(aggregateExprs)).flatMap((r) =>
+			r.node === group.input.id ? [r.name] : []
+		)
 	])
 	return factors.flatMap((o) => {
 		const key = group.bound.keyed.find((k) => k.occurrence === o.id)?.key
@@ -1770,7 +1772,7 @@ const foldFactors = (
 			},
 			over: { kind: "groups" },
 			keys: [],
-			aggs: [{ name, op: count.op, fn: "count", args: [], filter: undefined }],
+			aggs: [{ name, op: count.op, fn: "count", args: [], counted: countedEvery }],
 			heading: [{ name, type: count.result }],
 			meta: derivedMeta(region.meta),
 			loc: undefined

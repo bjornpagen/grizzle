@@ -10,13 +10,14 @@ import { describeOp, exprClosure, type ScalarExpr, type TypedLiteral } from "#co
 import {
 	type CallFunction,
 	type CompletedOrder,
+	type CountedOver,
 	exprsOf,
 	type FrameBound,
+	type GroupOrders,
 	type Heading,
 	type RelDag,
 	type RelNode,
-	type TakeBound,
-	type GroupOrders
+	type TakeBound
 } from "#compiler/ir/rel.ts"
 import { type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 
@@ -243,6 +244,8 @@ const printFrameBound = (b: FrameBound): string =>
 
 const printBody = (n: RelNode, printer: ExprPrinter): string => {
 	const e = (x: ScalarExpr) => printer.ref(x)
+	const printCounted = (c: CountedOver<ScalarExpr>): string =>
+		c.kind === "every" ? "" : ` filter ${e(c.predicate)}`
 	switch (n.kind) {
 		case "Base":
 			return `Base ${n.relation} as ${n.occurrence} pk${list(n.primaryKey)}${Arr.join(
@@ -305,7 +308,7 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 		case "Take":
 			return `Take ${n.input.id} ${printBound(n.bound)} by ${printOrders(n.orders)}${n.correlation.length > 0 ? ` per${list(Arr.map(n.correlation, (c) => `${c.column}=${e(c.expr)}`))}` : ""}`
 		case "Group":
-			return `Group ${n.input.id} bound${list(n.bound.columns)}${n.bound.repeats.length > 0 ? ` repeats${list(n.bound.repeats)}` : ""} keys${list(n.keys)} ${list(Arr.map(n.aggs, (a) => `${a.name}=${a.op}(${a.args.length === 0 ? "*" : Arr.join(Arr.map(a.args, e), ", ")})${a.filter === undefined ? "" : ` filter ${e(a.filter)}`}`))}`
+			return `Group ${n.input.id} bound${list(n.bound.columns)}${n.bound.repeats.length > 0 ? ` repeats${list(n.bound.repeats)}` : ""} keys${list(n.keys)} ${list(Arr.map(n.aggs, (a) => `${a.name}=${a.op}(${a.args.length === 0 ? "*" : Arr.join(Arr.map(a.args, e), ", ")})${a.fn === "count" ? printCounted(a.counted) : ""}`))}`
 		case "Produce":
 			return `Produce ${n.input.id} ${n.producer}(${Arr.join(Arr.map(n.args, e), ", ")}) as ${n.out} carry${list(n.carried)}`
 		case "Recursive":
@@ -330,7 +333,7 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 		case "Forbid":
 			return `Forbid ${n.lawId} ${n.violation.id}`
 		case "Window":
-			return `Window ${n.input.id} ${n.out}=${n.fn}/${n.op}(${Arr.join(Arr.map(n.args, e), ", ")})${n.filter === undefined ? "" : ` filter ${e(n.filter)}`} over${list(n.partition)} ${printOrder(n.order)}${n.frame === undefined ? "" : ` rows ${printFrameBound(n.frame.start)}..${printFrameBound(n.frame.end)}`} by ${n.rule}`
+			return `Window ${n.input.id} ${n.out}=${n.fn}/${n.op}(${Arr.join(Arr.map(n.args, e), ", ")})${n.fn === "count" ? printCounted(n.counted) : ""} over${list(n.partition)} ${printOrder(n.order)}${n.frame === undefined ? "" : ` rows ${printFrameBound(n.frame.start)}..${printFrameBound(n.frame.end)}`} by ${n.rule}`
 		case "OrderedSetAggregate":
 			return `OrderedSetAggregate ${n.input.id} ${list(n.outs)}=${n.fn}/${n.op}(${Arr.join(Arr.map(n.fractions, e), ", ")}) keys${list(n.keys)} ${printOrder(n.order)} by ${n.rule}`
 	}

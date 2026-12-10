@@ -1,7 +1,7 @@
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { ColumnRef } from "#compiler/ir/expr.ts"
 import { OpId } from "#compiler/ir/expr.ts"
-import { type Cell, conservativeMeta } from "#compiler/ir/rel.ts"
+import { type Cell, conservativeMeta, countsEveryRow } from "#compiler/ir/rel.ts"
 import type { CatalogContext } from "#compiler/lower/shapes/catalog/context.ts"
 import {
 	columnsRead,
@@ -49,7 +49,7 @@ export const tryMode = (cx: CatalogContext, cell: Cell): ModeResult => {
 		group.keys.length === 1 && group.aggs.length === 1 && value !== undefined && agg !== undefined,
 		"a count per value"
 	)
-	demand(agg.fn === "count" && agg.filter === undefined, "an unfiltered count")
+	demand(countsEveryRow(agg), "an unfiltered count")
 	const inputCell = group.input
 	const input = inputCell.current
 	demand(

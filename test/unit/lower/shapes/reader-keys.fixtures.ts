@@ -3,7 +3,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery, type RelNode } from "#compiler/ir/rel.ts"
 import {
 	armsIn,
 	atomsOf,
@@ -107,7 +107,9 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 					tasks,
 					["id", "account", "amount"],
 					["account", "amount"],
-					[{ name: "n", fn: "count", op: "count()", args: [], type: T.int8 }],
+					[
+						{ name: "n", fn: "count", op: "count()", args: [], counted: countedEvery, type: T.int8 }
+					],
 					conservativeMeta
 				)
 		}

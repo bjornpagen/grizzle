@@ -3,7 +3,14 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { OpId } from "#compiler/ir/expr.ts"
 import type { OperandPremise, OperationProof } from "#compiler/ir/proof.ts"
-import { type Cell, conservativeMeta, type EditRefs, type KindOver } from "#compiler/ir/rel.ts"
+import {
+	type Cell,
+	conservativeMeta,
+	countsEveryRow,
+	type EditRefs,
+	countedEvery,
+	type KindOver
+} from "#compiler/ir/rel.ts"
 import {
 	bindingsByVar,
 	boundColumns,
@@ -88,8 +95,7 @@ const foldedRows = (
 	return { source, column, key }
 }
 
-const countOf = (group: Group): FieldName | undefined =>
-	group.aggs.find((a) => a.fn === "count" && a.filter === undefined)?.name
+const countOf = (group: Group): FieldName | undefined => group.aggs.find(countsEveryRow)?.name
 
 interface ShareResult {
 	readonly inputs: ReadonlyArray<NodeId>
@@ -163,7 +169,6 @@ const groupedShare = (cx: CatalogContext, cell: Cell, region: Region): ShareResu
 		rule: "R28",
 		heading: [...heading, { name: out, type: bigintSumType }],
 		meta: conservativeMeta,
-		filter: undefined,
 		frame: undefined,
 		loc: undefined
 	})
@@ -267,11 +272,11 @@ const keyedShare = (cx: CatalogContext, cell: Cell, region: Region): ShareResult
 		fn: "count",
 		op: OpId("count()"),
 		args: [],
+		counted: countedEvery,
 		out,
 		rule: "R28",
 		heading: [...heading, { name: out, type: plain.int8 }],
 		meta: conservativeMeta,
-		filter: undefined,
 		frame: undefined,
 		loc: undefined
 	})

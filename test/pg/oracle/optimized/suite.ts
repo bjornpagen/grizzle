@@ -20,6 +20,7 @@ import { nativeEqualityKey, type OpId, type TypedLiteral } from "#compiler/ir/ex
 import { Fold } from "#compiler/ir/fold.ts"
 import {
 	conservativeMeta,
+	countedEvery,
 	inputsOf,
 	type NodeOf,
 	type RelDag,
@@ -317,6 +318,7 @@ const counted: AggregateSpec = {
 	fn: "count",
 	op: aggregateOpId("count", undefined),
 	args: [],
+	counted: countedEvery,
 	type: aggregateResult("count", undefined)
 }
 

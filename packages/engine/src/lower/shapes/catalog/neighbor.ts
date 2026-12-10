@@ -9,13 +9,15 @@ import {
 	type Cell,
 	conservativeMeta,
 	type EditRefs,
+	countedEvery,
 	type HeadingColumn,
 	inputsOf,
-	type KindOver,
 	keptRowsOf,
+	type KindOver,
 	type OccurrenceOver,
 	unchosen,
-	type VarDecl
+	type VarDecl,
+	type WindowCallOver
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
@@ -621,14 +623,15 @@ const successorRows = (
 	const leadSpecs = delivered.map((c) => {
 		const type = columnTypeOf(t.q, c)
 		return {
-			fn: "lead" as const,
 			op: "lead(anycompatible,integer,anycompatible)",
-			args: (input: Cell) => [
-				colExpr(cx.ed, input, c, type),
-				litExpr(cx.ed, { kind: "int", value: 1n }, plain.int4),
-				colExpr(cx.ed, input, c, type)
-			],
-			filter: undefined,
+			call: (input: Cell): WindowCallOver<ScalarExpr> => ({
+				fn: "lead",
+				args: [
+					colExpr(cx.ed, input, c, type),
+					litExpr(cx.ed, { kind: "int", value: 1n }, plain.int4),
+					colExpr(cx.ed, input, c, type)
+				]
+			}),
 			frame: undefined,
 			type,
 			rule: "R27" as const,
@@ -636,10 +639,8 @@ const successorRows = (
 		}
 	})
 	const presence = {
-		fn: "count" as const,
 		op: "count()",
-		args: () => [],
-		filter: undefined,
+		call: (): WindowCallOver<ScalarExpr> => ({ fn: "count", args: [], counted: countedEvery }),
 		frame: { unit: "rows" as const, start: { following: 1n }, end: { following: 1n } },
 		type: plain.int8,
 		rule: "R27" as const,
@@ -825,10 +826,8 @@ const numberedParents = (
 		ordered.map((column) => ({ column, dir: "asc" as const })),
 		[
 			{
-				fn: "rowNumber",
 				op: "row_number()",
-				args: () => [],
-				filter: undefined,
+				call: () => ({ fn: "rowNumber", args: [] }),
 				frame: undefined,
 				type: plain.int8,
 				rule: "R42",
@@ -910,10 +909,8 @@ const asOfPass = (
 		[...prefix, ...rest],
 		[
 			{
-				fn: "rowNumber",
 				op: "row_number()",
-				args: () => [],
-				filter: undefined,
+				call: () => ({ fn: "rowNumber", args: [] }),
 				frame: undefined,
 				type: plain.int8,
 				rule: "R42",
@@ -1011,23 +1008,24 @@ const asOfPass = (
 		],
 		[
 			{
-				fn: "max",
 				op: "max(bigint)",
-				args: (input) => [
-					condExpr(
-						ed,
-						compareExpr(
+				call: (input) => ({
+					fn: "max",
+					args: [
+						condExpr(
 							ed,
-							"eq",
-							colExpr(ed, input, side, sideType),
-							litExpr(ed, { kind: "int", value: qSide }, sideType)
-						),
-						colExpr(ed, input, rank, plain.int8),
-						litExpr(ed, { kind: "int", value: 0n }, plain.int8),
-						plain.int8
-					)
-				],
-				filter: undefined,
+							compareExpr(
+								ed,
+								"eq",
+								colExpr(ed, input, side, sideType),
+								litExpr(ed, { kind: "int", value: qSide }, sideType)
+							),
+							colExpr(ed, input, rank, plain.int8),
+							litExpr(ed, { kind: "int", value: 0n }, plain.int8),
+							plain.int8
+						)
+					]
+				}),
 				frame: runningFrame,
 				type: plain.int8,
 				rule: "R42",

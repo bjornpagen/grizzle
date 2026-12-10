@@ -173,8 +173,7 @@ export const conditional = (
 				name: statedFieldName("passed"),
 				fn: "sum",
 				op: OpId("sum(integer)"),
-				args: [c],
-				filter: undefined
+				args: [c]
 			}
 		],
 		heading: [

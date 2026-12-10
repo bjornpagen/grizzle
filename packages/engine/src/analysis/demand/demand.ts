@@ -44,6 +44,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
+	aggregateExprs,
 	edgesOf,
 	type Heading,
 	inputsOf,
@@ -230,10 +231,7 @@ export const readerNeeds = <R extends RefKinds & { readonly expr: ScalarExpr }>(
 			return new Set([
 				...reader.bound.columns,
 				...reader.keys,
-				...exprColumns(
-					reader.aggs.flatMap((a) => [...a.args, ...(a.filter === undefined ? [] : [a.filter])]),
-					input.label
-				)
+				...exprColumns(reader.aggs.flatMap(aggregateExprs), input.label)
 			])
 		case "Base":
 		case "Closed":

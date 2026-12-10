@@ -7,6 +7,7 @@ import { OpId, canonicalPeeled } from "#compiler/ir/expr.ts"
 import {
 	type Cell,
 	conservativeMeta,
+	countsEveryRow,
 	type EditRefs,
 	type KindOver,
 	type OccurrenceOver,
@@ -325,10 +326,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		const match = found.value
 		const [only] = group.aggs
 		demand(group.aggs.length === 1 && only !== undefined, "an ordinal stage with the count alone")
-		demand(
-			only.fn === "count" && only.filter === undefined,
-			"an ordinal stage: the unfiltered count of the self-match"
-		)
+		demand(countsEveryRow(only), "an ordinal stage: the unfiltered count of the self-match")
 		demand(
 			match.shared.length === 0 &&
 				match.firstConstants.length === 0 &&
@@ -370,10 +368,7 @@ export const tryPercentile = (cx: CatalogContext, cell: Cell): PercentileResult 
 		)
 	}
 	demand(c.group.aggs.length === 1, "the group's unfiltered count")
-	const countName = required(
-		c.group.aggs.find((a) => a.fn === "count" && a.filter === undefined),
-		"the group's unfiltered count"
-	).name
+	const countName = required(c.group.aggs.find(countsEveryRow), "the group's unfiltered count").name
 	const ci = c.group.input.current
 	demand(ci.kind === "MatchRegion", "a count over one match")
 	const [cOcc] = ci.occurrences

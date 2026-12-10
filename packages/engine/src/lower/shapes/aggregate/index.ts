@@ -1,7 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { localCertificate } from "#compiler/ir/certificate.ts"
 import { integerLiteral, type ScalarExpr } from "#compiler/ir/expr.ts"
-import type { AggregateSpec, NodeOf } from "#compiler/ir/rel.ts"
+import { type AggregateSpec, mapAggregateCall, type NodeOf } from "#compiler/ir/rel.ts"
 import { type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
 
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -97,12 +97,15 @@ const aggregateCall = (
 ): Expr => {
 	switch (shape.kind) {
 		case "conditionalCount":
-			return countOf(lowerExpr(cx, shape.predicate, scope), undefined, repeats)
+			return countOf(
+				{ kind: "where", predicate: lowerExpr(cx, shape.predicate, scope) },
+				undefined,
+				repeats
+			)
 		case "native":
 			return aggregateExpr(
 				overload,
-				agg.args.map((a) => lowerExpr(cx, a, scope)),
-				agg.filter === undefined ? undefined : lowerExpr(cx, agg.filter, scope),
+				mapAggregateCall(agg, (a) => lowerExpr(cx, a, scope)),
 				undefined,
 				argumentZeros(agg),
 				repeats

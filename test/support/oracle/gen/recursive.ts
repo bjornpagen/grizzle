@@ -15,6 +15,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import {
 	conservativeMeta,
+	countedEvery,
 	type Heading,
 	type HeadingColumn,
 	headingOrder,
@@ -1160,7 +1161,7 @@ class GraphQueryBuilder {
 					fn: "count",
 					op: OpId("count"),
 					args: [],
-					filter: undefined
+					counted: countedEvery
 				}
 			],
 			heading

@@ -17,6 +17,7 @@ import type { ParamDecl } from "#compiler/ir/products.ts"
 import {
 	builtSides,
 	conservativeMeta,
+	countedEvery,
 	type Heading,
 	type HeadingColumn,
 	type RelNode,
@@ -464,10 +465,15 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 				name: statedFieldName("total"),
 				fn: "sum",
 				op: OpId("int8_sum"),
-				args: [x.col(match, "amount", scalarTypes.int8)],
-				filter: undefined
+				args: [x.col(match, "amount", scalarTypes.int8)]
 			},
-			{ name: statedFieldName("n"), fn: "count", op: OpId("count"), args: [], filter: undefined }
+			{
+				name: statedFieldName("n"),
+				fn: "count",
+				op: OpId("count"),
+				args: [],
+				counted: countedEvery
+			}
 		],
 		heading: heading(
 			["account", scalarTypes.uuid],
@@ -700,7 +706,6 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			["amount", scalarTypes.int8],
 			["ordinal", scalarTypes.int8]
 		),
-		filter: undefined,
 		frame: undefined,
 		loc: undefined,
 		meta: conservativeMeta
@@ -726,7 +731,6 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			["amount", scalarTypes.int8],
 			["next", scalarTypes.int8]
 		),
-		filter: undefined,
 		frame: undefined,
 		loc: undefined,
 		meta: conservativeMeta
@@ -747,7 +751,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			["amount", scalarTypes.int8],
 			["present", scalarTypes.int8]
 		),
-		filter: undefined,
+		counted: countedEvery,
 		loc: undefined,
 		meta: conservativeMeta
 	})

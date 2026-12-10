@@ -553,7 +553,7 @@ export class ViolationBuilder {
 			),
 			over: { kind: "groups" },
 			keys: keys.map((c) => c.name),
-			aggs: aggs.map((a) => ({ name: a.column.name, op: a.op, filter: undefined, ...a.call })),
+			aggs: aggs.map((a) => ({ name: a.column.name, op: a.op, ...a.call })),
 			heading: [
 				...keys.map((c) => ({ name: c.name, type: c.type })),
 				...aggs.map((a) => ({ name: a.column.name, type: a.column.type }))

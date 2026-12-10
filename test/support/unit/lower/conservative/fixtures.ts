@@ -15,8 +15,9 @@ import {
 import type { GeneratedRead } from "#compiler/ir/keys.ts"
 import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
 import type {
-	AggregateCallOver,
+	AggregateFn,
 	AggregateSpecOver,
+	CountedOver,
 	CompletedOrder,
 	Heading,
 	HeadingColumn,
@@ -199,15 +200,17 @@ export const plainRegion: RegionOptions = {
 }
 
 /**
- * One aggregate of a group: its output, function, operator, argument columns and type, and for a count its condition
- * over the bound tuple.
+ * One aggregate of a group: its output, function, operator, argument columns and type, and for a count what it counts,
+ * its condition over the bound tuple.
  */
-type AggregateBase = {
+export type AggregateSpec = {
 	readonly name: string
 	readonly op: string
 	readonly type: ScalarType
-} & AggregateCallOver<string>
-export type AggregateSpec = AggregateBase | (AggregateBase & { readonly filter: ScalarExpr })
+} & (
+	| { readonly fn: "count"; readonly args: readonly []; readonly counted: CountedOver<ScalarExpr> }
+	| { readonly fn: Exclude<AggregateFn, "count">; readonly args: readonly [string] }
+)
 
 /** Relational nodes. */
 export class Q {
@@ -437,10 +440,15 @@ export class Q {
 			),
 			keys: Arr.map(keys, (k) => statedFieldName(k)),
 			aggs: Arr.map(aggs, (a): AggregateSpecOver<ScalarExpr> => {
-				const filter = "filter" in a ? a.filter : undefined
 				switch (a.fn) {
 					case "count":
-						return { name: statedFieldName(a.name), fn: a.fn, op: OpId(a.op), args: [], filter }
+						return {
+							name: statedFieldName(a.name),
+							fn: a.fn,
+							op: OpId(a.op),
+							args: [],
+							counted: a.counted
+						}
 					case "sum":
 					case "avg":
 					case "min":
@@ -451,8 +459,7 @@ export class Q {
 							name: statedFieldName(a.name),
 							fn: a.fn,
 							op: OpId(a.op),
-							args: [this.col(input, a.args[0])],
-							filter
+							args: [this.col(input, a.args[0])]
 						}
 				}
 			}),

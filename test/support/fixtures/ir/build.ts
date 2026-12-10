@@ -38,6 +38,7 @@ import {
 	type CompletedOrder,
 	conservativeMeta,
 	type DeclaredKey,
+	countedEvery,
 	type Heading,
 	type HeadingColumn,
 	headingOrder,
@@ -744,7 +745,7 @@ export class Ir {
 					fn: overload.fn,
 					op: OpId(overload.op),
 					args: [],
-					filter: undefined
+					counted: countedEvery
 				}
 				return { spec, type: overload.result }
 			}
@@ -753,8 +754,7 @@ export class Ir {
 				name: statedFieldName(a.name),
 				fn: overload.fn,
 				op: OpId(overload.op),
-				args: [a.arg],
-				filter: undefined
+				args: [a.arg]
 			}
 			return { spec, type: overload.result }
 		})

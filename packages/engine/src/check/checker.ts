@@ -127,7 +127,6 @@ import { aggregateIdentity } from "#compiler/ir/monoid.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
-	type FoldOver,
 	type AggregateSpec,
 	armArgument,
 	builtSides,
@@ -136,7 +135,9 @@ import {
 	conservativeMeta,
 	type Correlation,
 	decodedPathHeading,
+	countedEvery,
 	type FoldInput,
+	type FoldOver,
 	type GroupOrders,
 	type Heading,
 	type HeadingColumn,
@@ -6241,7 +6242,6 @@ class RuleCheck {
 			const spec: AggregateSpec = {
 				name: column,
 				op: OpId(overload.op),
-				filter: undefined,
 				...call
 			}
 			return { name, spec, column: { name: column, type: overload.result } }
@@ -6344,7 +6344,7 @@ class RuleCheck {
 		at: SourceLoc
 	): { readonly overload: AggregateOverload; readonly call: AggregateCallOver<ScalarExpr> } {
 		if (head.fn === "count") {
-			return { overload: countOverload(), call: { fn: "count", args: [] } }
+			return { overload: countOverload(), call: { fn: "count", args: [], counted: countedEvery } }
 		}
 		const env = this.env(over, at)
 		const arg = unwrap(

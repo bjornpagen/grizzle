@@ -15,6 +15,7 @@ import { DecimalText } from "#compiler/ir/decimal.ts"
 import { type ExprSpec, OpId, rangeOp, type ScalarExpr, type VariantOp } from "#compiler/ir/expr.ts"
 import {
 	conservativeMeta,
+	countedEvery,
 	type Heading,
 	headingOrder,
 	type orderedSetFns,
@@ -434,10 +435,10 @@ export const partitionValues = (fn: PartitionAggregate): PartitionValues => {
 		input,
 		partition: [],
 		order: { keys: [] },
-		fn,
+		...(fn === "count"
+			? { fn, args: [], counted: countedEvery }
+			: { fn, args: [windowed.col(input, "v")] }),
 		op,
-		args: fn === "count" ? [] : [windowed.col(input, "v")],
-		filter: undefined,
 		frame: undefined,
 		out: statedFieldName("a"),
 		rule: "R28",
@@ -448,7 +449,7 @@ export const partitionValues = (fn: PartitionAggregate): PartitionValues => {
 	const grouped = new Q()
 	const aggregate: AggregateSpec =
 		fn === "count"
-			? { name: "a", fn, op, type, args: [] }
+			? { name: "a", fn, op, type, args: [], counted: countedEvery }
 			: { name: "a", fn, op, type, args: ["v"] }
 	const group = grouped.group(amounts(grouped), ["v"], [], [aggregate], conservativeMeta)
 	const at = (relation: RelationValue, index: number): ReadonlyArray<ValueIdentity> =>

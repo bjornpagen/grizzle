@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import { conservativeMeta } from "#compiler/ir/rel.ts"
+import { conservativeMeta, countedEvery } from "#compiler/ir/rel.ts"
 import {
 	generatedRules,
 	type OptimizedFeature,
@@ -81,6 +81,7 @@ const counted: AggregateSpec = {
 	fn: "count",
 	op: aggregateOpId("count", undefined),
 	args: [],
+	counted: countedEvery,
 	type: aggregateResult("count", undefined)
 }
 
