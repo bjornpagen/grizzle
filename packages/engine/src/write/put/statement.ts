@@ -9,7 +9,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
-import { factNe, typedEq } from "#compiler/ir/compare.ts"
+import { changedRow, factNe, typedEq, updatedValues } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
 import { type ColumnKey, fieldColumnKey, fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
@@ -399,7 +399,7 @@ const putReach = (
 				mapNonEmpty(head.pk, (field) => ({ field, column: head.inputs.of(field) }))
 			),
 			[
-				factNe(
+				changedRow(
 					{
 						fields: head.payload,
 						typeOf: (f) => f.type,
@@ -491,6 +491,16 @@ export const buildUpsert = <T extends StatementText>(
 			check === undefined
 				? undefined
 				: { check, marker: w.cx.supply.column(internal("same-key marker")) }
+		/** Each payload field's value over the occupant it updates: its own stored datum where unchanged. */
+		const updated = updatedValues(
+			{
+				fields: payload,
+				typeOf: (f) => f.type,
+				left: (f) => col(r3, column(f)),
+				right: (f) => ({ kind: "excluded", column: column(f) })
+			},
+			w.names
+		)
 		const insert: Insert = {
 			kind: "insert",
 			with: { kind: "none" },
@@ -518,13 +528,10 @@ export const buildUpsert = <T extends StatementText>(
 					set: assignments(
 						w.generation(relation.name),
 						r3,
-						mapNonEmpty(payload, (f): Assignment => ({
-							column: column(f),
-							value: { kind: "excluded", column: column(f) }
-						}))
+						mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: updated(f) }))
 					),
 					where: [
-						factNe(
+						changedRow(
 							{
 								fields: payload,
 								typeOf: (f) => f.type,
@@ -701,11 +708,18 @@ export const buildUpdateFrom = <T extends StatementText>(
 				],
 				region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 			},
-			(t): UpdateBody => ({
-				from: [cteRef(r1)],
-				where: putReach(w, head, t, r4 === undefined ? [] : [noSharedKey(r4)]),
-				set: mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: inCol(f) }))
-			}),
+			(t): UpdateBody => {
+				/** Each payload field's value over the row it updates: its own stored datum where unchanged. */
+				const updated = updatedValues(
+					{ fields: payload, typeOf: (f) => f.type, left: (f) => col(t, column(f)), right: inCol },
+					w.names
+				)
+				return {
+					from: [cteRef(r1)],
+					where: putReach(w, head, t, r4 === undefined ? [] : [noSharedKey(r4)]),
+					set: mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: updated(f) }))
+				}
+			},
 			[]
 		)
 		const text = (alias: string) =>

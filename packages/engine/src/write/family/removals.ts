@@ -54,7 +54,7 @@ import {
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
+import { changedRow, factFieldEq, typedEq, updatedValues } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
@@ -3555,6 +3555,16 @@ const mergedWrite = (
 			}
 		])
 	}
+	/** Each set column's value over the owner it updates: its own stored datum where unchanged (compare.ts updatedValues). */
+	const updated = updatedValues(
+		{
+			fields: setList,
+			typeOf: (s) => s.type,
+			left: (s) => col(t2, s.column),
+			right: (s) => col(a2, columnAt(rows, s.key))
+		},
+		w.names
+	)
 	ctes.push(
 		cte(update, {
 			kind: "update",
@@ -3564,10 +3574,7 @@ const mergedWrite = (
 			set: assignments(
 				w.generation(name),
 				t2,
-				mapNonEmpty(setList, (s): Assignment => ({
-					column: s.column,
-					value: col(a2, columnAt(rows, s.key))
-				}))
+				mapNonEmpty(setList, (s): Assignment => ({ column: s.column, value: updated(s) }))
 			),
 			from: [
 				{
@@ -3587,10 +3594,14 @@ const mergedWrite = (
 				),
 				...keyedAmong(w, name, t2, rows.name, shapedHeld(relation, rows)),
 				...(merged.replaced.kind === "unflagged" ? [] : [not(col(a2, merged.replaced.column))]),
-				or(
-					mapNonEmpty(setList, (s) =>
-						not(factFieldEq(s.type, col(t2, s.column), col(a2, columnAt(rows, s.key)), w.names))
-					)
+				changedRow(
+					{
+						fields: setList,
+						typeOf: (s) => s.type,
+						left: (s) => col(t2, s.column),
+						right: (s) => col(a2, columnAt(rows, s.key))
+					},
+					w.names
 				)
 			],
 			returning: parts.flatMap((p) => [

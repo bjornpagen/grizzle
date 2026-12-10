@@ -107,6 +107,40 @@ export const fewValued: Readonly<Record<Carrier, boolean>> = {
 }
 
 /**
+ * Whether a stored value of each carrier is a varlena (pg_type's typlen -1), which PostgreSQL may store compressed or
+ * out of line, so two equal values may be two datums: a numeric, a text, a bytea, a digest's bytea, a network address,
+ * a bit string, a range, a vector, a search document, an exact carrier's numeric, and a variant's composite. Every other
+ * carrier is fixed-width (schema/representability.ts isFixedWidth), its equal values one datum.
+ */
+export const storedVarlena: Readonly<Record<Carrier, boolean>> = {
+	int2: false,
+	int4: false,
+	int8: false,
+	numeric: true,
+	float4: false,
+	float8: false,
+	money: false,
+	bool: false,
+	uuid: false,
+	date: false,
+	inet: true,
+	cidr: true,
+	text: true,
+	bytes: true,
+	sha256: true,
+	code: false,
+	bits: true,
+	range4: true,
+	range8: true,
+	rangeDate: true,
+	vector: true,
+	tsvector: true,
+	exactInteger: true,
+	exactMoney: true,
+	variant: true
+}
+
+/**
  * Whether a column of each carrier routes a change by its value (logical/routes.ts Routes): PostgreSQL's `::text` of a
  * stored value, under any writer's session settings, is the codec's canonical text of the value (codec/scalar.ts
  * ScalarCodec text), so a change's text and a bound parameter's text are equal exactly when the values are. A date's

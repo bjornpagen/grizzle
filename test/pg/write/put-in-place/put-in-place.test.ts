@@ -8,9 +8,13 @@
  * and an insert half deleted every changed row and inserted it again, a new entry in every index and a dead tuple each,
  * on whatever page the free space map gave it.
  *
+ * An unchanged field of a changed row is given the stored datum, never an equal one afresh (ir/compare.ts
+ * updatedValues): each child's note, a text PostgreSQL stores out of line, keeps the TOAST value it had, where an equal
+ * value assigned afresh is a new datum to heap_update and to its toaster, its chunks written again on every put.
+ *
  * The budget: the put's statements hold no DELETE and one ON CONFLICT DO UPDATE; Latest's page holds a heap-only tuple
  * for each changed row and its primary key's leaf one entry for each child, read as stored (pageinspect), never a clock;
- * and Latest holds exactly the facts put.
+ * each note's TOAST value id is the one stored before the put; and Latest holds exactly the facts put.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -41,9 +45,9 @@ export const aPutOfAnExistingKeyUpdatesItsRowInPlaceAHeapOnlyTupleWithNoNewIndex
 				),
 		oracle: {
 			kind: "universal",
-			name: "a structural budget: no DELETE, one ON CONFLICT DO UPDATE, a heap-only tuple for each changed row, one primary key entry for each child, and Latest holding exactly the facts put"
+			name: "a structural budget: no DELETE, one ON CONFLICT DO UPDATE, a heap-only tuple for each changed row, one primary key entry for each child, each note's TOAST value the stored one, and Latest holding exactly the facts put"
 		},
-		box: "eight or 32 stored children, one or eight of them changing their tick, put from an array or from a query of a relation parameter",
+		box: "eight or 32 stored children, each with a TOAST-sized note, one or eight of them changing their tick, put from an array or from a query of a relation parameter",
 		kept: [],
 		kills: [
 			{
@@ -53,6 +57,14 @@ export const aPutOfAnExistingKeyUpdatesItsRowInPlaceAHeapOnlyTupleWithNoNewIndex
 				replacement:
 					'\t\t\t\t\t\t\t\ttarget: "deleteThenInsert",\n\t\t\t\t\t\t\t\treason: "rangeKey",\n\t\t\t\t\t\t\t\tdiffering: set\n',
 				why: "The old lowering of every put but an enumerated one: the displacing DELETE of each changed row and the insert half, which inserts it again, a tuple no HOT chain holds, a new entry in the primary key and a dead tuple each, and two statements where one does."
+			},
+			{
+				file: "packages/engine/src/ir/compare.ts",
+				original:
+					"\t\t\t\t\twhens: [{ when: factFieldEq(type, left(f), right(f), names), result: left(f) }],\n",
+				replacement:
+					"\t\t\t\t\twhens: [{ when: factFieldEq(type, left(f), right(f), names), result: right(f) }],\n",
+				why: "Every payload field assigned the fact's value afresh (SET p = EXCLUDED.p): an unchanged note is a new datum to heap_update and its toaster, its TOAST chunks written again on every put."
 			}
 		]
 	})

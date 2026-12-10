@@ -1,4 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { TypeSchema } from "#compiler/core/literal.ts"
 import type { Direction } from "#compiler/core/order.ts"
@@ -7,7 +11,8 @@ import {
 	baseOf,
 	type NonIdentityCarrier,
 	nonIdentityCarrierOf,
-	type ScalarType
+	type ScalarType,
+	storedVarlena
 } from "#compiler/ir/scalar.ts"
 import type { Expr, FromItem, OrderItem, SelectCore, SetCore, Target } from "#compiler/sql/ast.ts"
 import {
@@ -178,6 +183,61 @@ export const factFieldEq = (
 	right: Expr,
 	names: OperatorNames
 ): Expr => factEq({ fields: [type], typeOf: (t) => t, left: () => left, right: () => right }, names)
+
+/**
+ * The value an UPDATE assigns each of the fields `sides.fields` of each stored row it reaches, `left` the stored row's and
+ * `right` its fact's, where it reaches a row only where the two are two facts (factNe): each field that is the stored
+ * row's own (factFieldEq) keeps the stored value itself, every other takes the fact's. PostgreSQL 19.0's heap_update
+ * decides which columns changed by comparing raw datums (heapam.c HeapDetermineColumnsInfo, datumIsEqual), and its
+ * toaster keeps an out-of-line value only where the new tuple holds the very pointer the old one did (toast_helper.c
+ * toast_tuple_init): an equal value assigned afresh, inline and uncompressed, is a changed column to both, so an index
+ * over it takes a new entry, the update is no heap-only tuple, and its TOAST chunks are written again. The stored value
+ * is the stored datum, compressed or out of line as it stands, so no unchanged field is given a new one.
+ *
+ * Only a varlena's equal values can be two datums (ir/scalar.ts storedVarlena): a fixed-width value equal to the stored
+ * one is its bytes, so it takes the fact's value as it is. A row of one field differs from its fact at that field, as
+ * the UPDATE reaches it, so the field takes the fact's value.
+ */
+export const updatedValues = <F>(
+	sides: RowSides<F>,
+	names: OperatorNames
+): ((field: F) => Expr) => {
+	const { fields, typeOf, left, right } = sides
+	if (fields.length === 1) {
+		return right
+	}
+	return (f) => {
+		const type = typeOf(f)
+		return storedVarlena[baseOf(type).carrier]
+			? {
+					kind: "case",
+					whens: [{ when: factFieldEq(type, left(f), right(f), names), result: left(f) }],
+					else: right(f)
+				}
+			: right(f)
+	}
+}
+
+/**
+ * Whether a stored row is a fact other than the one an UPDATE writes over it (factNe), its fixed-width fields compared
+ * before its varlena ones (ir/scalar.ts storedVarlena): PostgreSQL evaluates the comparison's OR left to right and stops
+ * at the first field that differs, so a row whose fixed-width field changed is found changed before any varlena field
+ * is read, and an unchanged varlena, compressed or out of line, is decompressed once, by the value the UPDATE assigns it
+ * (`updatedValues`), not twice.
+ */
+export const changedRow = <F>(sides: RowSides<F>, names: OperatorNames): Expr =>
+	factNe(
+		{
+			...sides,
+			fields: sortNonEmpty(
+				sides.fields,
+				(a, b) =>
+					Number(storedVarlena[baseOf(sides.typeOf(a)).carrier]) -
+					Number(storedVarlena[baseOf(sides.typeOf(b)).carrier])
+			)
+		},
+		names
+	)
 
 /** Whether two rows of one heading are two facts (factEq's negation): unequal, or a float field -0 in one and +0 in the other. */
 export const factNe = <F>(sides: RowSides<F>, names: OperatorNames): Expr => {
