@@ -52,12 +52,40 @@ interface StreamOptions {
 const streamOptions: StreamOptions = { proto_version: protocolVersion }
 
 /**
- * CREATE_REPLICATION_SLOT <slot> LOGICAL pgoutput (SNAPSHOT 'nothing'): the installation's slot, permanent, of
- * PostgreSQL's own output plugin, exporting no snapshot, since no stream reads its first rows through one.
+ * The option every slot of an installation holds, the one text CREATE_REPLICATION_SLOT and ALTER_REPLICATION_SLOT state
+ * it by: FAILOVER true, so a standby that synchronizes slots (sync_replication_slots) keeps the slot, at its position,
+ * and a promoted standby streams it on. On a primary with no such standby the slot holds the flag and nothing reads it:
+ * PostgreSQL 19 (REL_19_0) reads it where a standby's slot sync fetches the primary's failover slots (slotsync.c, `WHERE
+ * failover and NOT temporary`) and where a walsender of a failover slot waits for the standbys synchronized_standby_slots
+ * names (walsender.c NeedToWaitForStandbys), none where that setting is empty (slot.c StandbySlotsHaveCaughtup). It
+ * refuses the flag only on a standby and on a temporary slot (slot.c ReplicationSlotCreate, ReplicationSlotAlter), and
+ * the installation's slot is neither: a leader reaches the primary, and the slot is permanent.
+ */
+const failoverOption = "FAILOVER true"
+
+/**
+ * CREATE_REPLICATION_SLOT <slot> LOGICAL pgoutput (SNAPSHOT 'nothing', FAILOVER true): the installation's slot,
+ * permanent, of PostgreSQL's own output plugin, exporting no snapshot, since no stream reads its first rows through
+ * one, and a failover slot (failoverOption).
  */
 export const createSlotTemplate: SlotText = {
 	before: "CREATE_REPLICATION_SLOT ",
-	after: " LOGICAL pgoutput (SNAPSHOT 'nothing')"
+	after: ` LOGICAL pgoutput (SNAPSHOT 'nothing', ${failoverOption})`
+}
+
+/**
+ * ALTER_REPLICATION_SLOT <slot> (FAILOVER true): the installation's slot, where it stands, made a failover slot
+ * (failoverOption) where it is not one, at the position it stands at, whoever made it: PostgreSQL 19 sets the flag on the
+ * slot it acquires and saves it, and changes nothing where it is set (slot.c ReplicationSlotAlter). It acquires the slot
+ * waiting for a walsender that still holds it to release it (ReplicationSlotAcquire, nowait false), as the walsender of
+ * a leader that ended does from the moment its advisory lock is released until its slot is (before_shmem_exit runs
+ * ShutdownPostgres, which releases advisory locks, before ReplicationSlotShmemExit), so the stream started after it
+ * finds the slot free; and it refuses a slot invalidated since the leader's check, which the next candidacy's check
+ * finds invalidated.
+ */
+export const alterSlotTemplate: SlotText = {
+	before: "ALTER_REPLICATION_SLOT ",
+	after: ` (${failoverOption})`
 }
 
 /**

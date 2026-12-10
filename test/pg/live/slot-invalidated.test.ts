@@ -45,8 +45,8 @@ export const aSlotInvalidatedIsMadeAgainByTheLeaderSoALiveReadRegisteredAfterItS
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/live/leader.ts",
-				original: "\t\t\treturn [running.dropSlot, running.createSlot]\n",
-				replacement: "\t\t\treturn [running.createSlot]\n",
+				original: "\t\t\t\treplication.run(candidacy.dropSlot),\n",
+				replacement: "",
 				why: "The leader makes the slot over an invalidated one without dropping it, as leader.ts did, which PostgreSQL refuses (42710), so no read registers again; the property fails."
 			}
 		]

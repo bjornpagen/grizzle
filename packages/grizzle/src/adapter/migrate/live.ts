@@ -77,7 +77,14 @@ export const liveSourceRefusal = (
 const self = C.from("pg_roles", "s")
 const rdsReplication = C.from("pg_roles", "x")
 
-/** Whether the migration identity may give the REPLICATION attribute: it is a superuser or holds it. */
+/**
+ * Whether the migration identity may give the REPLICATION attribute: it is a superuser or holds it. PostgreSQL 19 lets a
+ * role that is no superuser give it where the role also holds CREATEROLE and ADMIN OPTION on the login (REL_19_0
+ * src/backend/commands/user.c AlterRole), and both hold for the decoder login whenever its folders ran: they create it
+ * as the migration identity, which needs CREATEROLE (CreateRole), and CreateRole makes a creator that is no superuser an
+ * admin of the role it creates. So an identity like PlanetScale's `postgres`, NOSUPERUSER with REPLICATION and
+ * CREATEROLE, gives the attribute (test/pg/migrate/decoder-again.test.ts, whose owner is such a role).
+ */
 export const attributeGrantColumn: C.CatalogExpr = C.asText(
 	C.exists(
 		C.query(

@@ -9,6 +9,10 @@
  * name (core/identity.ts liveSource), without the right; and migrates the two drafts in one apply, or each in an apply
  * of its own.
  *
+ * The migration identity is the test cluster's owner, no superuser, holding REPLICATION and CREATEROLE (as PlanetScale's
+ * `postgres` does), so the right is given by a role that is no superuser, as its admin by creating the login
+ * (adapter/migrate/live.ts attributeGrantColumn); the case reads that it is such a role.
+ *
  * Oracle: the specification, read off PostgreSQL's catalog: every apply succeeds, its drift check admitting the
  * catalog, which judges each login's replication right (admission/roles.ts), and the decoder login, standing again,
  * holds the right.
@@ -94,6 +98,15 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 					}
 					const decoder = live.role
 					const s = yield* Substrate
+					const [identity] = yield* s.admin.queryValues(
+						"SELECT r.rolsuper, r.rolreplication, r.rolcreaterole FROM pg_catalog.pg_roles AS r WHERE r.rolname = CURRENT_USER",
+						[]
+					)
+					assert.deepEqual(
+						identity,
+						[false, true, true],
+						"the migration identity is no superuser and holds REPLICATION and CREATEROLE"
+					)
 					const [held] = yield* s.admin.queryValues(
 						"SELECT r.rolreplication FROM pg_catalog.pg_roles AS r WHERE r.rolname = $1::text",
 						[decoder]
@@ -118,6 +131,12 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 				original: '\t\t\t\tdrop(kind, actionOf({ kind: "revokeConnect", role: name }))\n',
 				replacement: "",
 				why: "The decoder login keeps the CONNECT its sign-in granted it, so the drafted folder that removes the live source cannot drop it (2BP01)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/live.ts",
+				original: '\t\t\t\tC.or([self.col("rolsuper"), self.col("rolreplication")])\n',
+				replacement: '\t\t\t\tself.col("rolsuper")\n',
+				why: "The survey takes only a superuser for one that may give the REPLICATION attribute, so a migration identity that is no superuser but holds REPLICATION and CREATEROLE, as PlanetScale's postgres, gives the decoder login no right, and the apply is refused."
 			},
 			{
 				file: "packages/engine/src/sql/catalog.ts",

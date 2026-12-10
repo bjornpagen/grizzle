@@ -4,6 +4,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import {
+	alterSlotTemplate,
 	createSlotTemplate,
 	dropSlotTemplate,
 	slotStateWords,
@@ -140,6 +141,7 @@ export const servedLiveOf = (
 			)
 		),
 		createSlot: createSlotTemplate,
+		alterSlot: alterSlotTemplate,
 		dropSlot: dropSlotTemplate,
 		start: startTemplate(publication),
 		check: preparedRead(

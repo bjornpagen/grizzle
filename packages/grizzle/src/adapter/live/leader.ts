@@ -73,7 +73,9 @@ import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
  * read (live/notify.ts WalPosition), since a slot made now holds no change from before it, so a live read registered
  * over an earlier slot must end, and none registered over the slot it then makes: that slot stands past the position
  * (live/listen.ts heardInvalidation). Then it drops an invalidated slot, since PostgreSQL makes none of a name one
- * holds, and makes the slot (making). Holding the slot, made or found, it fans out `stands`, which releases every
+ * holds, and makes the slot, a failover slot; where the slot stands, it alters it into a failover slot at the position
+ * it stands at, which loses no change and so ends no read (making; engine live/replication.ts alterSlotTemplate), so
+ * the slot it streams is a failover slot whoever made it. Holding the slot, made or found, it fans out `stands`, which releases every
  * source waiting for the slot (live/listen.ts), a candidacy that made the slot and ended before it said so among them,
  * since the next one says so; then streams the slot from the position it last confirmed. Each transaction arrives whole at its commit (live/pgoutput.ts, live/changes.ts), and a round takes every
  * transaction that arrived while the round before it ran, so rounds are paced by the stream and the fan-out alone:
@@ -192,6 +194,7 @@ export interface Candidacy {
 	readonly source: Extract<ServedLive, { readonly kind: "source" }>
 	readonly slot: string
 	readonly createSlot: ReplicationCommand
+	readonly alterSlot: ReplicationCommand
 	readonly dropSlot: ReplicationCommand
 	readonly start: ReplicationCommand
 	readonly tables: LiveTables
@@ -233,22 +236,6 @@ export const slotCheckOf = (rows: ReadonlyArray<ReadonlyArray<string>>): SlotChe
 		)
 	}
 	return { slot: slot.value, now: position.value }
-}
-
-/**
- * The replication commands a leader makes its slot with, by the state its check found it in: none where it stands; it
- * dropped, then made, where it stands invalidated, since PostgreSQL makes no slot of a name an invalidated one holds;
- * made where none stands.
- */
-const making = (running: Candidacy, slot: SlotState): ReadonlyArray<ReplicationCommand> => {
-	switch (slot.kind) {
-		case "stands":
-			return []
-		case "invalidated":
-			return [running.dropSlot, running.createSlot]
-		case "absent":
-			return [running.createSlot]
-	}
 }
 
 /**
@@ -524,6 +511,33 @@ const rounds = (
 }
 
 /**
+ * The steps a leader takes to hold its slot, a failover slot, by the state its check found it in: altered where it
+ * stands, at its position, so no read ends; where it stands invalidated, `invalidated` fanned out, then it dropped, since
+ * PostgreSQL makes no slot of a name an invalidated one holds, and made; where none stands, `invalidated` fanned out and
+ * it made.
+ */
+const making = (
+	leading: Leading,
+	replication: ReplicationSession,
+	check: SlotCheck
+): ReadonlyArray<Effect.Effect<void, LeaderReason>> => {
+	const { candidacy } = leading
+	const invalidate = fanout(leading, [{ kind: "invalidated", before: check.now }])
+	switch (check.slot.kind) {
+		case "stands":
+			return [replication.run(candidacy.alterSlot)]
+		case "invalidated":
+			return [
+				invalidate,
+				replication.run(candidacy.dropSlot),
+				replication.run(candidacy.createSlot)
+			]
+		case "absent":
+			return [invalidate, replication.run(candidacy.createSlot)]
+	}
+}
+
+/**
  * The slot streamed from the position it last confirmed, each message `heard`; a stream the server refuses checks the
  * slot, and one that no longer stands is fanned out as `invalidated` before the refusal ends the candidacy.
  */
@@ -559,8 +573,8 @@ const streamed = (
 /**
  * One candidacy (see the header): the lock waited for on its replication connection alone, so a candidacy waiting for
  * the leadership holds one session of the server, then its ordinary session, and its deadline read on the replication
- * connection, the slot made where none stands, or dropped and made where it stands invalidated, and `invalidated`
- * fanned out for it, the secret read, `stands`
+ * connection, the secret read, the slot made where none stands, or dropped and made where it stands invalidated, with
+ * `invalidated` fanned out for it, or altered where it stands (making), `stands`
  * fanned out, then the stream and its rounds under the deadline, until either fails or the deadline passes.
  */
 export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason> =>
@@ -582,12 +596,8 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 				secretOf
 			)
 			const leading: Leading = { session, candidacy: running, secret }
-			const commands = making(running, check.slot)
-			if (Arr.isReadonlyArrayNonEmpty(commands)) {
-				yield* fanout(leading, [{ kind: "invalidated", before: check.now }])
-				for (const command of commands) {
-					yield* replication.run(command)
-				}
+			for (const step of making(leading, replication, check)) {
+				yield* step
 			}
 			yield* fanout(leading, [{ kind: "stands" }])
 			const delivered: Delivered = {
