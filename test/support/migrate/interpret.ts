@@ -3968,6 +3968,7 @@ class Model {
 					refuse("42883", `the function ${printObjectName(s.name)} handed over does not exist`)
 				}
 				return
+			case "revokeConnect":
 			case "adoptRole":
 			case "endHolders":
 				return

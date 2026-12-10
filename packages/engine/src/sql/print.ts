@@ -2915,6 +2915,10 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`GRANT ${printRole(statement.role)} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
 			)
+		case "revokeConnect":
+			return out.line(
+				`REVOKE CONNECT ON DATABASE :${quoteIdent(databaseVariable)} FROM ${printRole(statement.role)}`
+			)
 		case "endHolders":
 			return writeEndHolders(out, mapNonEmpty(statement.roles, printRoleName))
 		case "packConstant":
@@ -3111,6 +3115,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createDeclaredFunction":
 		case "createRowType":
 		case "alterRowType":
+		case "revokeConnect":
 		case "adoptRole":
 		case "endHolders":
 		case "packConstant":

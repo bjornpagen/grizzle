@@ -14,7 +14,6 @@ import { Base64 } from "effect/encoding"
 import { roleTooLong } from "#adapter/admission/drift.ts"
 import { readHost } from "#adapter/engine.ts"
 import {
-	ConnectsUnrevoked,
 	type LoginRight,
 	type MigrateError,
 	SignInFailed,
@@ -26,23 +25,12 @@ import {
 	SignInUnread,
 	stopped
 } from "#adapter/migrate/errors.ts"
-import {
-	apartRow,
-	apartRows,
-	decidingFailure,
-	type MigrationSession
-} from "#adapter/migrate/session.ts"
+import { apartRow, apartRows, type MigrationSession } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, SignIn } from "#adapter/types/config.ts"
-import { type ApartAnswer, oneShotStatement } from "#adapter/wire/batch.ts"
+import type { ApartAnswer } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
-import {
-	C,
-	emitCatalog,
-	installationRoleOf,
-	manifestStatements,
-	roleInSpace
-} from "#compiler/plan/migrate.ts"
+import { C, emitCatalog, manifestStatements, roleInSpace } from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
@@ -349,79 +337,6 @@ export const unalterableRead: CatalogQuery<UnalterableLogin> = {
 		return role === undefined || Option.isNone(held) ? undefined : { role, right: held.value }
 	}
 }
-
-/**
- * The roles that hold CONNECT on the database the session is in by a grant of their own, but its owner, who holds every
- * privilege on it: each login a sign-in granted it to (signInBlock), and any role granted it by hand.
- */
-export const connectHoldersRead: CatalogQuery<string> = (() => {
-	const d = C.from("pg_database", "d")
-	const x = C.fromFunction(
-		C.catalogCall("aclexplode", [d.col("datacl")]),
-		"x",
-		["grantor", "grantee", "privilege_type", "is_grantable"],
-		true
-	)
-	return {
-		sql: emitCatalog(
-			C.query(
-				[C.asText(C.catalogCall("pg_get_userbyid", [x.col("grantee")]))],
-				[C.crossJoin(d.item, x.item)],
-				C.and([
-					C.eq(d.col("datname"), C.catalogCall("current_database", [])),
-					C.not(C.eq(x.col("grantee"), C.literal(0n, "oid"))),
-					C.not(C.eq(x.col("grantee"), d.col("datdba"))),
-					C.eq(C.asText(x.col("privilege_type")), C.text("CONNECT"))
-				])
-			)
-		),
-		what: "a role name",
-		row: ([role]) => role
-	}
-})()
-
-/**
- * The roles among `holders` (connectHoldersRead) whose CONNECT a migrate that runs a folder revokes before its first
- * file: every role of the targets' installation (core/identity.ts installationRoleOf over their levels) that holds one,
- * since a folder may drop any login, and its DROP ROLE refuses a role the database depends on (2BP01). The sign-in after
- * the files grants each login of the targets its CONNECT again (signInBlock), and while the files run no Db call runs
- * (the fence), so no login is kept out of a database it serves.
- */
-export const installationConnects = (
-	session: MigrationSession,
-	targets: ReadonlyArray<{ readonly snapshot: DeploySnapshot }>,
-	holders: ReadonlyArray<string>
-): ReadonlyArray<string> => {
-	const roleOf = installationRoleOf(
-		session.installation.roles,
-		new Set(Arr.flatMap(targets, (t) => Arr.map(t.snapshot.levels, (l) => l.schema)))
-	)
-	return Arr.filter(holders, (role) => roleOf(role) !== undefined)
-}
-
-/**
- * Revokes the CONNECT of each of `roles` (installationConnects) in one transaction of the session, before any file runs;
- * nothing where there is none; a refusal is ConnectsUnrevoked, nothing of any folder run.
- */
-export const revokeConnects = (
-	session: MigrationSession,
-	roles: ReadonlyArray<string>
-): Effect.Effect<void, MigrateError> =>
-	Arr.isReadonlyArrayNonEmpty(roles)
-		? session
-				.transaction([
-					{
-						stage: { kind: "connects" },
-						statement: oneShotStatement(emitCatalog(C.connectsRevokedBlock(roles)), [])
-					}
-				])
-				.pipe(
-					Effect.asVoid,
-					Effect.mapError((failure) =>
-						stopped(new ConnectsUnrevoked({ roles, failure: decidingFailure(failure) }))
-					)
-				)
-		: Effect.void
 
 /** A login's sign-in, resolved before any file runs: its role, and how it signs in, a password by its verifier. */
 type Resolved =

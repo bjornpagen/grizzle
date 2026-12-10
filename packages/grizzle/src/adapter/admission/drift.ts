@@ -1722,6 +1722,7 @@ const inScratch = (
 		case "createRole":
 		case "alterRole":
 		case "grantRole":
+		case "revokeConnect":
 		case "adoptRole":
 		case "grant":
 		case "grantColumns":

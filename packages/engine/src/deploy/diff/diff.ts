@@ -3846,9 +3846,13 @@ class Differ {
 		const drop = (kind: Dropped, d: Action): void => {
 			this.removal(dropOrder[kind], order, d)
 		}
-		/** A role's drop: the end of every session that holds a temporary object of it, then its DROP ROLE, which
-		 * PostgreSQL refuses (2BP01) while one stands (sql/ast.ts EndHolders). */
-		const dropRole = (kind: Dropped, name: string): void => {
+		/** A role's drop: a login's CONNECT on the database revoked (sql/ast.ts RevokeConnect), the end of every session
+		 * that holds a temporary object of it, then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands
+		 * (sql/ast.ts EndHolders). */
+		const dropRole = (kind: Dropped, name: string, login: boolean): void => {
+			if (login) {
+				drop(kind, actionOf({ kind: "revokeConnect", role: name }))
+			}
 			drop(kind, actionOf({ kind: "endHolders", roles: [name] }))
 			drop(kind, actionOf({ kind: "drop", object: "ROLE", name, ifExists: false }))
 		}
@@ -3967,7 +3971,7 @@ class Differ {
 						)
 					}
 				}
-				dropRole(v.kind, v.create.name)
+				dropRole(v.kind, v.create.name, false)
 				return
 			case "immutableTrigger":
 			case "lawTrigger":
@@ -4014,7 +4018,7 @@ class Differ {
 			}
 			case "role":
 			case "decoder":
-				dropRole(v.kind, v.create.name)
+				dropRole(v.kind, v.create.name, v.create.login)
 				return
 			case "liveSecret":
 				drop(

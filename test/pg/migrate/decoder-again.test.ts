@@ -111,10 +111,10 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t? installationConnects(session, checked, connectHolders)\n",
-				replacement: "\t\t\t? []\n",
-				why: "The decoder login keeps the CONNECT its sign-in granted it, so the folder that removes the live source cannot drop it (2BP01)."
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: '\t\t\t\tdrop(kind, actionOf({ kind: "revokeConnect", role: name }))\n',
+				replacement: "",
+				why: "The decoder login keeps the CONNECT its sign-in granted it, so the drafted folder that removes the live source cannot drop it (2BP01)."
 			},
 			{
 				file: "packages/engine/src/sql/catalog.ts",

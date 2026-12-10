@@ -3003,6 +3003,17 @@ export interface AdoptRole {
 }
 
 /**
+ * REVOKE CONNECT ON DATABASE :"DBNAME" FROM <role>: the login's own CONNECT on the database, which migrate's sign-in
+ * grants every login (sql/catalog.ts signInBlock), a pg_shdepend row that DROP ROLE refuses (2BP01), revoked in the
+ * transaction that drops the login, right before its DROP ROLE (deploy/diff/diff.ts dropRole), so exactly the logins a
+ * migration drops lose it.
+ */
+export interface RevokeConnect {
+	readonly kind: "revokeConnect"
+	readonly role: string
+}
+
+/**
  * The end of every session that holds a temporary object of one of `roles`, by stem, which a migration sends right
  * before the role's DROP ROLE (sql/print.ts writeEndHolders, the one text of it, which uninstall's sends too: sql/catalog.ts
  * UninstallStatement). Any object a transaction under the role makes in its session's temporary schema is the role's, and stands until its session ends; PostgreSQL refuses DROP ROLE (2BP01) while one stands. Such a
@@ -3115,6 +3126,7 @@ export type Ddl =
 	| CreateRowType
 	| AlterRowType
 	| AdoptRole
+	| RevokeConnect
 	| EndHolders
 	| PackConstant
 	| CreateConstant
@@ -3195,6 +3207,7 @@ export type ManifestStatement =
 					| "handOverFunction"
 					| "createRowType"
 					| "adoptRole"
+					| "revokeConnect"
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeLog"

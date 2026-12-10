@@ -1195,6 +1195,7 @@ class Indexed {
 			case "handOverFunction":
 			case "createRowType":
 			case "alterRowType":
+			case "revokeConnect":
 			case "adoptRole":
 			case "endHolders":
 			case "packConstant":

@@ -619,20 +619,6 @@ export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): 
 	]
 })
 
-/**
- * The DO block that revokes, from each of `roles`, its CONNECT on the database the session is in: the installation's
- * logins that hold one and that the snapshot a migrate applies no longer creates, before any file runs, so the folder's
- * DROP ROLE of each finds no dependency on the database (2BP01), as the sign-in granted each its CONNECT
- * (signInBlock).
- */
-export const connectsRevokedBlock = (roles: NonEmptyReadonlyArray<string>): DoBlock => ({
-	kind: "do",
-	declare: [],
-	body: mapNonEmpty(roles, (role) =>
-		formatted("REVOKE CONNECT ON DATABASE %I FROM %I", [thisDatabase, lit.text(role, types.text)])
-	)
-})
-
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
 export type CatalogStatement =
 	| CatalogSelect

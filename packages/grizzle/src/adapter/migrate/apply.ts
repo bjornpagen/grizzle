@@ -126,9 +126,6 @@ import {
 	signInFactsOf,
 	signInFactsRead,
 	unalterableRead,
-	connectHoldersRead,
-	installationConnects,
-	revokeConnects,
 	snapshotLogins
 } from "#adapter/migrate/sign-in.ts"
 import {
@@ -556,8 +553,7 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
  * The survey step's reads of the session, apart, before every schema's: its role, the server's settings and its loaded
  * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery), then what the
  * logins' sign-in reads of the server (sign-in.ts signInFactsRead), then which of the targets' logins standing the
- * migration identity may not alter (unalterableRead), then which roles hold their own CONNECT on the database
- * (connectHoldersRead).
+ * migration identity may not alter (unalterableRead).
  */
 const sessionReads = (
 	checked: ReadonlyArray<Checked>
@@ -567,8 +563,7 @@ const sessionReads = (
 	oneShotStatement(signInFactsRead.sql, []),
 	oneShotStatement(unalterableRead.sql, [
 		textArrayParam(Arr.dedupe(Arr.flatMap(checked, (c) => c.logins)))
-	]),
-	oneShotStatement(connectHoldersRead.sql, [])
+	])
 ]
 
 /**
@@ -687,7 +682,6 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		readonly planned: ReadonlyArray<Planned>
 		readonly given: C.ReplicationGiven
 		readonly signIn: SignInFacts
-		readonly connectHolders: ReadonlyArray<string>
 	},
 	MigrateError,
 	Scope.Scope
@@ -741,10 +735,6 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const signIn = yield* Effect.fromResult(
 		signInFactsOf(sentAnswer(answers, 2), sentAnswer(answers, 3))
 	)
-	const connectHolders = yield* apartRows(connectHoldersRead, sentAnswer(answers, 4)).pipe(
-		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
-		Effect.fromResult
-	)
 	const surveyed: Array<readonly [Checked, Standing]> = []
 	for (const [[c, at], lock] of Arr.zip(schemas, step.locks)) {
 		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, lock, answers, at, user))])
@@ -785,7 +775,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
-	return { planned, given, signIn, connectHolders }
+	return { planned, given, signIn }
 })
 
 /** An apply's transaction by the locks it holds, as its folders state them (LockedTransaction). */
@@ -1620,25 +1610,18 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 
 /**
  * Applies every checked target on a session: plans every schema and resolves every login's sign-in (sign-in.ts), then
- * where any folder runs, revokes the CONNECT of every role of the installation that holds one (installationConnects),
- * which a folder's DROP ROLE of it would refuse, then runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then
+ * runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then
  * checks every schema's drift, recording each one's proofs once its check found no drift, under its apply lock.
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
-	const { planned, given, signIn, connectHolders } = yield* surveyAll(session, checked)
+	const { planned, given, signIn } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
 		session,
 		Arr.flatMap(checked, (c) => c.logins),
 		signIn
-	)
-	yield* revokeConnects(
-		session,
-		Arr.some(planned, (p) => Arr.isReadonlyArrayNonEmpty(p.plan.runs))
-			? installationConnects(session, checked, connectHolders)
-			: []
 	)
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
