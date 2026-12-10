@@ -1782,7 +1782,7 @@ const compile = (
 		const restriction = claimedWorld.restricted.get(membership.target.name)
 		return (
 			restriction?.on.every((p) =>
-				claimedColumn(claimedWorld, restriction.owner.unit, root, p.left)
+				claimedColumn(claimedWorld, restriction.owner.unit, root, p.left.name)
 			) === true
 		)
 	}

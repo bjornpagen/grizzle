@@ -40,9 +40,9 @@ const kills = Object.freeze([
 	},
 	{
 		file: "packages/engine/src/types/derived/derived.ts",
-		original: "\tReadsNoParams<Q> extends false\n\t\t? never",
-		replacement: "\tNoParams<Q> extends never\n\t\t? never",
-		why: "A definition's parameters are decided by a test whose result is the definition itself (NoParams): the test of the query instantiates it, its base with it, so each derived relation's definition check costs every base relation."
+		original: "\tReadsNoParams<Q> extends false\n",
+		replacement: "\t(keyof ParamsOf<Q> extends never ? Q : never) extends never\n",
+		why: "A definition's parameters are decided by a test whose result is the definition itself: the test of the query instantiates it, its base with it, so each derived relation's definition check costs every base relation."
 	}
 ])
 

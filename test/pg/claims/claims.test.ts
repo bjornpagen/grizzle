@@ -597,7 +597,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			{
 				file: "packages/engine/src/ir/derived.ts",
 				original:
-					"\t\t\treturn restriction?.owner.unit === unit && restriction.on.some((p) => p.left === column)",
+					"\t\t\treturn restriction?.owner.unit === unit && restriction.on.some((p) => p.left.name === column)",
 				replacement: "\t\t\treturn true",
 				why: "A write whose child a relation of no unit gives is proven inside the claims: an assign of a class's children writes another child's assignment where it is outsideWorld."
 			},

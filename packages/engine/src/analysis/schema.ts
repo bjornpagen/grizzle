@@ -121,7 +121,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { closedCell, type ClosedTable, closedValues } from "#compiler/ir/rel.ts"
+import { asHeadingColumn, closedCell, type ClosedTable, closedValues } from "#compiler/ir/rel.ts"
 import {
 	enteredType,
 	equalityIsIdentity,
@@ -369,26 +369,47 @@ export type RealityReading =
 type CheckedWorld = RealityWorld | RoleWorld
 
 /**
- * The pairs at which the owner of `unit` meets a relation whose fields `fields` hold the unit's key, one per field of
- * the unit's heading, in its order (schema/own.ts UnitMember, analysis/theory/unit.ts DeclaredMember): each the field
- * of the relation holding that heading field (`left`) and the owner's head field of the heading field's name
- * (`right`), an owner's head being its unit's heading by name (schema/scope.ts UnitOwner). Fields of another arity than
- * the heading are ownership's defect, so no pair is dropped and no key read short.
+ * The pairs at which the owner of `unit` meets a relation whose fields `fields`, of its heading `heading`, hold the unit's
+ * key, one per field of the unit's heading, in its order (schema/own.ts UnitMember, analysis/theory/unit.ts
+ * DeclaredMember): each the field of the relation holding that heading field (`left`) and the owner's head field of the
+ * heading field's name (`right`), an owner's head being its unit's heading by name (schema/scope.ts UnitOwner). Fields
+ * of another arity than the heading, or outside it, are ownership's defect, so no pair is dropped and no key read short.
  */
 const unitPairs = (
 	unit: OwnedUnit,
-	fields: NonEmptyReadonlyArray<FieldName>
-): NonEmptyReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }> => {
+	fields: NonEmptyReadonlyArray<FieldName>,
+	heading: ReadonlyArray<LawField>,
+	relation: string
+): NonEmptyReadonlyArray<{ readonly left: LawField; readonly right: FieldName }> => {
 	if (fields.length !== unit.heading.length) {
 		defect(
 			`the fields ${fields.join(", ")} holding the key of unit ${unit.name}, one per field of its heading`
 		)
 	}
-	return mapNonEmpty(unit.heading, (h, i) => ({
-		left: defined(fields[i], `the field holding the key field ${h.field} of unit ${unit.name}`),
-		right: statedFieldName(h.field)
-	}))
+	return mapNonEmpty(unit.heading, (h, i) => {
+		const name = defined(
+			fields[i],
+			`the field holding the key field ${h.field} of unit ${unit.name}`
+		)
+		return {
+			left: defined(
+				heading.find((f) => f.name === name),
+				`the unit ${unit.name}'s key field ${name} of ${relation}`
+			),
+			right: statedFieldName(h.field)
+		}
+	})
 }
+
+/** The restriction of a relation's rows to those `owner` meets at `pairs` (ir/derived.ts Restriction): each pair's
+ * field as a column of its table. */
+const restrictionOf = (
+	owner: Owning,
+	pairs: NonEmptyReadonlyArray<{ readonly left: LawField; readonly right: FieldName }>
+): Restriction => ({
+	owner,
+	on: mapNonEmpty(pairs, (p) => ({ left: asHeadingColumn(p.left), right: p.right }))
+})
 
 /**
  * What a role's world holds of each stored relation (ir/derived.ts WorldRows, schema/scope.ts): for each unit its claims
@@ -410,19 +431,31 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema<RealityWorld>): WorldR
 				base,
 				`role ${role.name} owner of ${unit.name}`,
 				owner.query,
-				unit.name,
 				role.loc,
 				session
 			)
 		).checked
 		const owning: Owning = { unit: unit.name, dag: checked.dag }
 		for (const member of unit.members) {
-			restricted.set(member.relation, { owner: owning, on: unitPairs(unit, member.fields) })
+			const target = ordinaryOf(base, member.relation)
+			restricted.set(
+				member.relation,
+				restrictionOf(owning, unitPairs(unit, member.fields, target.heading, member.relation))
+			)
 		}
 		for (const [name, holding] of base.holdings()) {
-			const held = holding.kind === "stored" ? holding.relation.unit : undefined
-			if (held?.kind === "unit" && held.declared.unit === unit.name) {
-				restricted.set(name, { owner: owning, on: unitPairs(unit, held.declared.fields) })
+			if (holding.kind !== "stored") {
+				continue
+			}
+			const held = holding.relation.unit
+			if (held.kind === "unit" && held.declared.unit === unit.name) {
+				restricted.set(
+					name,
+					restrictionOf(
+						owning,
+						unitPairs(unit, held.declared.fields, holding.relation.fields, name)
+					)
+				)
 			}
 		}
 	}
@@ -567,13 +600,10 @@ const claimsMemberships = (
 	for (const { unit, owner } of role.scope) {
 		for (const member of unit.members) {
 			const target = ordinaryOf(base, member.relation)
-			const on = mapNonEmpty(unitPairs(unit, member.fields), ({ left, right }) => ({
-				field: defined(
-					target.heading.find((f) => f.name === left),
-					`the unit ${unit.name}'s key field ${left} of its member ${member.relation}`
-				),
-				right
-			}))
+			const on = mapNonEmpty(
+				unitPairs(unit, member.fields, target.heading, member.relation),
+				({ left, right }) => ({ field: left, right })
+			)
 			memberships.set(member.relation, {
 				target,
 				fields: mapNonEmpty(on, (p) => p.field),
@@ -1402,7 +1432,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					known,
 					units,
 					keys: definition.read.keys.map((k) => k.fields),
-					analyze: () => analyzeDerivedRelation(this, subject, definition),
+					analyze: (unit) => analyzeDerivedRelation(this, subject, definition, unit),
 					deltaBound: (admitted) =>
 						deltaBoundOf({
 							name: subject.name,
@@ -1425,7 +1455,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						return {
 							query: rows.query,
 							definition: live.query(rows.query),
-							analyze: () =>
+							analyze: (unit) =>
 								Result.flatMap(
 									checkClosedImport(
 										this,
@@ -1436,7 +1466,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 									(checked) =>
 										Result.flatMap(
 											derivedDefinition(this.containments, rows, checked, analyses),
-											(extended) => analyzeDerivedRelation(this, rows, extended)
+											(extended) => analyzeDerivedRelation(this, rows, extended, unit)
 										)
 								)
 						}
@@ -2497,7 +2527,7 @@ const roleDefinitions = (
 			const r = schema.owned.relations[relation]
 			return r?.kind === "derived"
 				? Result.map(
-						shapedDefinition(schema, `derived ${relation}`, r.desc.query, relation, r.loc, session),
+						shapedDefinition(schema, `derived ${relation}`, r.desc.query, r.loc, session),
 						(shaped) => shaped.checked
 					)
 				: Result.err(

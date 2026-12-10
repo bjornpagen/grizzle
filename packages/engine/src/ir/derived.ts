@@ -1,6 +1,11 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import {
@@ -20,6 +25,7 @@ import {
 	conservativeMeta,
 	edgesOf,
 	exprsOf,
+	type HeadingColumn,
 	keptRefs,
 	type LiveRefs,
 	mapNode,
@@ -102,29 +108,77 @@ const worldRestrictions = (world: WorldRows, relation: string): ReadonlyArray<Re
 	return own === undefined ? beyond : [own, ...beyond]
 }
 
-/** The most paths a restricted relation reaches a table's columns along (`carriedRestrictions`), past which the table
- * is read through its definition. */
-const carriedBound = 64
+/** A restriction's identity: its unit and each pair of its columns, so two restrictions of one unit at the same columns
+ * are one. */
+const restrictionKey = (r: Restriction): ReadonlyArray<string> => [
+	r.owner.unit,
+	...r.on.flatMap((p) => [p.left.name, p.right])
+]
 
-/** `read` with every field it restricts at the column of the node above that `at` gives it, each restriction once and
- * at most `carriedBound` of them; undefined where `read` is, where `at` gives a field none, or past the bound. */
+/** `read`'s restrictions each once (`restrictionKey`), in their first order. */
+const restrictionSet = (
+	read: ReadonlyArray<Restriction>
+): TupleMap<ReadonlyArray<string>, Restriction> => {
+	const kept = new TupleMap<ReadonlyArray<string>, Restriction>()
+	for (const r of read) {
+		if (!kept.has(restrictionKey(r))) {
+			kept.set(restrictionKey(r), r)
+		}
+	}
+	return kept
+}
+
+/** `read` with every field it restricts at the column of the node above that `at` gives it, each restriction once;
+ * undefined where `read` is, or where `at` gives a field none. A restriction is a unit at some of a relation's columns,
+ * so the restrictions a node carries are bounded by the schema's units and their columns, and none is dropped. */
 const carriedThrough = (
 	read: ReadonlyArray<Restriction> | undefined,
 	at: (column: FieldName) => FieldName | undefined
 ): ReadonlyArray<Restriction> | undefined => {
-	const kept = new Map<string, Restriction>()
-	for (const r of read ?? []) {
-		const lefts = r.on.map((p) => at(p.left))
+	if (read === undefined) {
+		return undefined
+	}
+	const carried: Array<Restriction> = []
+	for (const r of read) {
+		const lefts = r.on.map((p) => at(p.left.name))
 		if (lefts.includes(undefined)) {
 			return undefined
 		}
-		const on = mapNonEmpty(r.on, (p, i) => ({
-			left: defined(lefts[i], "a column of each field a carried restriction reads"),
-			right: p.right
-		}))
-		kept.set(JSON.stringify([r.owner.unit, on]), { owner: r.owner, on })
+		carried.push({
+			owner: r.owner,
+			on: mapNonEmpty(r.on, (p, i) => ({
+				left: {
+					name: defined(lefts[i], "a column of each field a carried restriction reads"),
+					type: p.left.type
+				},
+				right: p.right
+			}))
+		})
 	}
-	return read === undefined || kept.size > carriedBound ? undefined : [...kept.values()]
+	return [...restrictionSet(carried).values()]
+}
+
+/** The restrictions every one of `arms` carries alike, at the same columns: a union's rows over the world are each
+ * arm's, so they are its rows under one set of restrictions exactly where every arm's set is that one; undefined
+ * otherwise, or where an arm's is. */
+const carriedAlike = (
+	arms: NonEmptyReadonlyArray<ReadonlyArray<Restriction> | undefined>
+): ReadonlyArray<Restriction> | undefined => {
+	const [first, ...rest] = arms
+	if (first === undefined) {
+		return undefined
+	}
+	const set = restrictionSet(first)
+	for (const arm of rest) {
+		if (arm === undefined) {
+			return undefined
+		}
+		const other = restrictionSet(arm)
+		if (other.size !== set.size || [...other.keys()].some((k) => !set.has(k))) {
+			return undefined
+		}
+	}
+	return [...set.values()]
 }
 
 /**
@@ -135,11 +189,12 @@ const carriedThrough = (
  * every row and undefined where what it holds is no restriction of them (`rows`). Each restriction is carried up every
  * path from its Base to the root, at the column of each node that holds, in every row, the value of the field it
  * restricts: a region's variable a binding of the field joins, a projection's kept column, a filter's own, a group's
- * key, so each group's rows are the world's or none is, and a semi-join's, an anti-join's or a difference's left, its
- * right reading no restricted row. A row of the root is then the world's exactly where each restriction holds at it:
- * every row it stems from holds each field a restriction reads at the root's column of it. Undefined where a restricted
- * row reaches the root otherwise: through a constant, a computed column, an aggregate's value, a negation, a take, a
- * union or any other node, or along more than `carriedBound` paths.
+ * key, so each group's rows are the world's or none is, a semi-join's, an anti-join's or a difference's left, its
+ * right reading no restricted row, and a union's column where every arm carries the same restrictions at it
+ * (`carriedAlike`). A row of the root is then the world's exactly where each restriction holds at it: every row it
+ * stems from holds each field a restriction reads at the root's column of it. Undefined where a restricted row reaches
+ * the root otherwise: through a constant, a computed column, an aggregate's value, a negation, a take, a union whose
+ * arms carry different restrictions, or any other node.
  */
 export const carriedRestrictions = (
 	root: RelNode,
@@ -176,6 +231,13 @@ export const carriedRestrictions = (
 					appendAll(read, carried)
 				}
 				return carriedThrough(read, (column) => column)
+			}
+			case "Union": {
+				const arms: Array<ReadonlyArray<Restriction> | undefined> = []
+				for (const arm of unionArms(node.groups)) {
+					arms.push(yield arm)
+				}
+				return isNonEmpty(arms) ? carriedAlike(arms) : undefined
 			}
 			case "ProjectSet": {
 				const kept = new Map<FieldName, FieldName>()
@@ -220,7 +282,6 @@ export const carriedRestrictions = (
 			case "SelfRef":
 			case "Step":
 			case "Take":
-			case "Union":
 			case "Window": {
 				for (const input of edgesOf(node)) {
 					const read = yield input
@@ -234,12 +295,14 @@ export const carriedRestrictions = (
 	}).of(root)
 
 /**
- * The rows a world holds of one stored relation: those a row of its unit's owner meets at `on`, each pair a field of
- * the relation holding the unit's key (`left`) and the owner's head field of that key (`right`).
+ * The rows a world holds of one stored relation: those a row of its unit's owner meets at `on`, each pair a column of
+ * the relation's table holding the unit's key (`left`) and the owner's head field of that key (`right`). A column of the
+ * table no reader's heading holds, the unit a stored relation's head hides (analysis/theory/unit.ts HiddenUnit), is
+ * still its table's, read beside the heading (`servedDag`).
  */
 export interface Restriction {
 	readonly owner: Owning
-	readonly on: NonEmptyReadonlyArray<{ readonly left: FieldName; readonly right: FieldName }>
+	readonly on: NonEmptyReadonlyArray<{ readonly left: HeadingColumn; readonly right: FieldName }>
 }
 
 /**
@@ -259,7 +322,7 @@ export const claimedColumn = (
 	switch (node.kind) {
 		case "Base": {
 			const restriction = world.restricted.get(node.relation)
-			return restriction?.owner.unit === unit && restriction.on.some((p) => p.left === column)
+			return restriction?.owner.unit === unit && restriction.on.some((p) => p.left.name === column)
 		}
 		case "MatchRegion": {
 			const classOf = regionVarClasses(node)
@@ -441,30 +504,42 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 	/**
 	 * `node` as its world reads it: a Base over a relation the world restricts read as a region under the label
 	 * `regionOf` gave it of an occurrence of each restriction's owner, its head fields bound to the variables of the
-	 * fields the restriction reads, and of the Base itself, each of its columns bound to a variable of its name; the
-	 * region's heading is the Base's.
+	 * columns the restriction reads, and of the Base itself, each of its columns bound to a variable of its name, its
+	 * heading its own and each column a restriction reads that no reader's heading holds (Restriction); the region's
+	 * heading is the Base's own.
 	 */
 	const worldBase = (node: RelNode): RelNode => {
-		const restrictions =
-			node.kind === "Base" ? worldRestrictions(rows.world, node.relation) : noRestrictions
 		const label = regionOf.get(node.id)
-		if (restrictions.length === 0 || label === undefined) {
+		if (node.kind !== "Base" || label === undefined) {
 			return node
 		}
-		const vars = node.heading.map((c): VarDecl => ({
-			id: supply.variable(),
-			name: c.name,
-			type: c.type
-		}))
-		const varOf = (column: string): VarDecl =>
-			defined(
-				vars.find((v) => v.name === column),
-				"a variable of each column of a restricted relation"
+		const restrictions = worldRestrictions(rows.world, node.relation)
+		const names = new Set(node.heading.map((c) => c.name))
+		const beside = new Map<FieldName, HeadingColumn>()
+		for (const p of restrictions.flatMap((r) => r.on)) {
+			if (!names.has(p.left.name)) {
+				beside.set(p.left.name, p.left)
+			}
+		}
+		const read: RelNode =
+			beside.size === 0
+				? node
+				: relNode(node.id, {
+						...node,
+						heading: [...node.heading, ...beside.values()],
+						meta: conservativeMeta
+					})
+		const vars = new Map(
+			read.heading.map(
+				(c) => [c.name, { id: supply.variable(), name: c.name, type: c.type }] as const
 			)
+		)
+		const varOf = (column: HeadingColumn): VarDecl =>
+			vars.get(column.name) ?? defect("a variable of each column of a restricted relation's table")
 		return relNode(label, {
 			kind: "MatchRegion",
 			scope: supply.scope(),
-			vars,
+			vars: [...vars.values()],
 			occurrences: [
 				...restrictions.map((restriction) => ({
 					id: supply.occurrence(),
@@ -474,8 +549,8 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 				})),
 				{
 					id: supply.occurrence(),
-					source: node,
-					bindings: vars.map((v) => ({ column: v.name, var: v })),
+					source: read,
+					bindings: [...vars.values()].map((v) => ({ column: v.name, var: v })),
 					constants: []
 				}
 			],

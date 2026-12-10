@@ -36,7 +36,7 @@ export const analysesOf = (
 		const analyzed =
 			holding?.kind === "stored"
 				? Result.ok(holding.analysis)
-				: analyzeDerivedRelation(checked, canonical.subject, canonical.definition)
+				: analyzeDerivedRelation(checked, canonical.subject, canonical.definition, [])
 		if (!analyzed.ok) {
 			return analyzed
 		}

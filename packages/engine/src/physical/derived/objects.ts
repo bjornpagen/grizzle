@@ -3,7 +3,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis } from "#compiler/analysis/derived/analyze.ts"
-import { storedPrimaryKey, storedSecondaryKeys } from "#compiler/analysis/derived/storage.ts"
+import { storedSecondaryKeys } from "#compiler/analysis/derived/storage.ts"
 import type { CatalogKey } from "#compiler/analysis/physical/evidence.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
@@ -260,10 +260,10 @@ const viewObjects = (
 	const provenReasons = (premises: ReadonlyArray<Premise>): ReadonlyArray<PhysicalReason> => [
 		{ kind: "proof", premises: premiseLaws(proofs, premises) }
 	]
-	/** Its primary key, led by its unit, as its holding chose it (analysis/derived/storage.ts storedPrimaryKey), and every
-	 * other proven key, each a unique index of its own. */
-	const primary = storedPrimaryKey(a.keys, stored.unit.kind === "unit" ? stored.unit.fields : [])
-	const secondary = storedSecondaryKeys(a.keys, primary)
+	/** Its primary key, led by its unit, as its analysis chose it (analysis/derived/analyze.ts StoredPrimaryKey), and
+	 * every other proven key, each a unique index of its own. */
+	const { primary } = a
+	const secondary = storedSecondaryKeys(a)
 	const keyFields = keyFieldNames(stored.primary)
 	/** The name the primary key is minted by at the naming door, whose index PostgreSQL names after it: a proven key's,
 	 * the one name every evidence catalog gives that key's index (laws/model/catalog.ts derivedEvidence, its `index`), or the
@@ -443,7 +443,7 @@ const viewObjects = (
  *   AS <definition> WITH NO DATA`, the definition being the compiler's ordinary lowering of the query
  *   (`lowerDefinition`), so each column has the type the definition delivers; then `ALTER TABLE <relation> ADD
  *   CONSTRAINT <key> PRIMARY KEY (<cols>)` over its narrowest inherited key, the full heading when no narrower key is
- *   proven, the fields carrying its declared unit first (analysis/derived/storage.ts storedPrimaryKey), which marks each of them NOT NULL,
+ *   proven, the fields carrying its declared unit first (analysis/derived/analyze.ts StoredPrimaryKey), which marks each of them NOT NULL,
  *   and `ALTER COLUMN <column> SET NOT NULL` of every other column, as no derived column is NULL, so the catalog holds
  *   every column NOT NULL as a base table's; then `REVOKE ALL ON TABLE <relation> FROM PUBLIC` at once, so PUBLIC never holds a
  *   privilege on it. It is created after the tables, roster domains, constants and lower stored relations its

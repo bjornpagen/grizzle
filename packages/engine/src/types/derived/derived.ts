@@ -169,16 +169,20 @@ type SchemaLevel<I> = I extends Invariant<infer S> ? LevelKeyOf<S> : never
 /** Whether the definition Q reads no parameter, decided off its parameters alone, never by a test of Q. */
 type ReadsNoParams<Q> = keyof ParamsOf<Q> extends never ? true : false
 
-/** The definition reads no parameter. */
-export type NoParams<Q> = ReadsNoParams<Q> extends true ? Q : never
-
 /** The fields of every arm of a union head, against the fields common to all of them. */
 type AnyKeyOf<H> = H extends unknown ? keyof H : never
 
+/** The names of the nested queries the arms of a definition Q attach, read off its phantom by key: never where it
+ * attaches none. */
+type DefinitionAttached<Q> = ArmsAttached<PhantomOf<Q>["arms" & keyof PhantomOf<Q>]>
+type ArmsAttached<Arms> = Arms extends UnionArms ? Arms[number]["attached"] : never
+
 /**
- * The refusal a view's definition carries: none for a parameterless query of one heading with at least one field. A
- * stored table holds one heading, since arms of different headings would be several heading groups; arms that differ only in
- * a literal discriminant's value share their fields and are one heading. A role's query entry is checked by it too
+ * The refusal a view's definition carries: none for a parameterless query of one heading with at least one field that
+ * attaches no nested query, the definitions the engine admits (analysis/derived/analyze.ts definitionShape). Its rows are
+ * one relation's, the same at every read, so it reads no parameter; a stored table holds flat facts of one heading, so it
+ * attaches nothing, and arms of different headings would be several heading groups; arms that differ only in a literal
+ * discriminant's value share their fields and are one heading. A role's query entry is checked by it too
  * (types/schema/world.ts).
  *
  * No check's subject is a naked type parameter, so none distributes and none is boxed in a tuple: a boxed check of a
@@ -186,12 +190,14 @@ type AnyKeyOf<H> = H extends unknown ? keyof H : never
  */
 export type DefinitionShape<Q> =
 	ReadsNoParams<Q> extends false
-		? never
+		? Refusal<"a derived definition reads no parameter: its rows are one relation's, the same at every read">
 		: keyof HeadOf<Q> extends never
 			? Refusal<"a derived definition has at least one field">
-			: AnyKeyOf<HeadOf<Q>> extends keyof HeadOf<Q>
-				? unknown
-				: Refusal<"a derived definition has one heading: a stored table holds one heading group">
+			: DefinitionAttached<Q> extends never
+				? AnyKeyOf<HeadOf<Q>> extends keyof HeadOf<Q>
+					? unknown
+					: Refusal<"a derived definition has one heading: a stored table holds one heading group">
+				: Refusal<"a derived definition attaches no nested query: a stored table holds flat facts">
 
 /**
  * The refusal a derived definition carries: a view's (DefinitionShape), and any context it reads, since no session's

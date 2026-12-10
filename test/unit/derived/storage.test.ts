@@ -285,9 +285,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					'\tconst analyzed = analyze()\n\tif (!analyzed.ok) {\n\t\treturn live({ kind: "unrepresentable", refusal: analyzed.error.reason })\n\t}\n',
+					'\tconst analyzed = analyze(unit.kind === "unit" ? unit.fields : [])\n\tif (!analyzed.ok) {\n\t\treturn live({ kind: "unrepresentable", refusal: analyzed.error.reason })\n\t}\n',
 				replacement:
-					'\tconst analyzed = analyze()\n\tif (analyzed.ok || !analyzed.ok) {\n\t\treturn live({ kind: "notUnitLocal", lacks: { condition: "noUnit", reads: "stored" } })\n\t}\n',
+					'\tconst analyzed = analyze(unit.kind === "unit" ? unit.fields : [])\n\tif (analyzed.ok || !analyzed.ok) {\n\t\treturn live({ kind: "notUnitLocal", lacks: { condition: "noUnit", reads: "stored" } })\n\t}\n',
 				why: "The inference disabled: every derived relation live, so no definition over content is kept at publish and every write and judge reads its holders again."
 			},
 			{

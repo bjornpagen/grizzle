@@ -54,7 +54,7 @@
  * level (analysis/schema.ts CheckedSchema), so a stored relation is one of the relations the levels above it read, and
  * every reader, a query, a rule, an upkeep and a role, reads the one decision.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis, DerivedSubject } from "#compiler/analysis/derived/analyze.ts"
@@ -121,8 +121,11 @@ export interface HoldingInput {
 	/** The keys its definition's rows are proven to have (analysis/derived/analyze.ts DerivedDefinition `read`), each
 	 * by its fields, which every reader reads it by, stored or live. */
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
-	/** Its derived analysis, run only where it is stored otherwise. */
-	readonly analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
+	/** Its derived analysis at the fields its head delivers its unit at, none for a relation frozen at the
+	 * installation, run only where it is stored otherwise. */
+	readonly analyze: (
+		unit: ReadonlyArray<FieldName>
+	) => Result.Result<DerivedRelationAnalysis, CompileError>
 	/** How the delta form of a definition, read live, stored at a unit, bounds its upkeep (analysis/theory/upkeep.ts
 	 * deltaBoundOf), over the one delta class its upkeep reads too: read only where its unit bounds no upkeep. */
 	readonly deltaBound: (admitted: Admitted) => DeltaBound
@@ -139,7 +142,9 @@ export interface HoldingInput {
 export interface ExtendedDefinition {
 	readonly query: QueryDesc
 	readonly definition: InferredQuery
-	readonly analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
+	readonly analyze: (
+		unit: ReadonlyArray<FieldName>
+	) => Result.Result<DerivedRelationAnalysis, CompileError>
 }
 
 /** A derived relation read live, for `why`. */
@@ -247,7 +252,7 @@ const keptHolding = (
 	held: Admitted | FrozenUnit,
 	keys: ReadonlyArray<ReadonlyArray<string>>,
 	rows: QueryDesc,
-	analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
+	analyze: (unit: ReadonlyArray<FieldName>) => Result.Result<DerivedRelationAnalysis, CompileError>
 ): DerivedHolding => {
 	const { owned, subject } = input
 	const unit: StoredHolding = held.kind === "admitted" ? held.stored : held
@@ -266,7 +271,7 @@ const keptHolding = (
 	if (bound.kind === "unbounded") {
 		return live(bound.why)
 	}
-	const analyzed = analyze()
+	const analyzed = analyze(unit.kind === "unit" ? unit.fields : [])
 	if (!analyzed.ok) {
 		return live({ kind: "unrepresentable", refusal: analyzed.error.reason })
 	}
@@ -426,73 +431,15 @@ const unfitCall =
 		return undefined
 	}
 
-/** A proven key of a derived relation (analysis/derived/analyze.ts), with its unique index's name and its proof. */
-type ProvenKey = DerivedRelationAnalysis["keys"][number]
-
-/**
- * A stored relation's primary key, led by the fields its head delivers its unit at (ir/unit.ts StoredUnit `fields`), so
- * the upkeep's delete of its rows at a unit, and every read of them at one, a stored relation's above it among them, is
- * a range of the key's index: `proven`, the first of its proven keys, narrowest first, that holds every unit field, its
- * fields reordered unit first; or `superkey`, where none holds them, the unit's fields and then the narrowest key's
- * others, a superkey of it. `named` are the fields the key is named by (core/identity.ts derivedKey): a proven key's
- * own, which name its unique index for every reader (laws/model/catalog.ts derivedEvidence), or the superkey's in
- * the heading's order, the code point order of their names, as a proven key's stand, so a superkey and the proven key
- * of the same fields it stands for where a proven key narrower than both appears are one name, one installed key.
- * Every proven key but a `proven` one keeps a unique index of its own.
- */
-export type StoredPrimaryKey =
-	| {
-			readonly kind: "proven"
-			readonly fields: NonEmptyReadonlyArray<FieldName>
-			readonly named: NonEmptyReadonlyArray<FieldName>
-			readonly key: ProvenKey
-	  }
-	| {
-			readonly kind: "superkey"
-			readonly fields: NonEmptyReadonlyArray<FieldName>
-			readonly named: NonEmptyReadonlyArray<FieldName>
-			readonly of: ProvenKey
-	  }
-
-/** The primary key of a stored relation of proven keys `keys`, narrowest first, at its unit's fields `unit`, none for
- * one frozen at the installation, whose primary key is its narrowest (StoredPrimaryKey). */
-export const storedPrimaryKey = (
-	keys: ReadonlyArray<ProvenKey>,
-	unit: ReadonlyArray<FieldName>
-): StoredPrimaryKey => {
-	const [narrowest] = keys
-	if (narrowest === undefined) {
-		defect("the proven keys of a derived relation, its heading's at least")
-	}
-	const led = (fields: NonEmptyReadonlyArray<FieldName>): NonEmptyReadonlyArray<FieldName> => {
-		const [first, ...rest] = [...unit, ...fields.filter((f) => !unit.includes(f))]
-		if (first === undefined) {
-			defect("a key of at least one field")
-		}
-		return [first, ...rest]
-	}
-	const holding = keys.find((k) => unit.every((f) => k.fields.includes(f)))
-	if (holding === undefined) {
-		const fields = led(narrowest.fields)
-		const [first, ...rest] = fields.toSorted(compareStrings)
-		if (first === undefined) {
-			defect("a key of at least one field")
-		}
-		return { kind: "superkey", fields, named: [first, ...rest], of: narrowest }
-	}
-	return { kind: "proven", fields: led(holding.fields), named: holding.fields, key: holding }
-}
-
-/** The proven keys of `keys` a stored relation keys by `primary` holds each a unique index of: all but its primary's. */
-export const storedSecondaryKeys = (
-	keys: ReadonlyArray<ProvenKey>,
-	primary: StoredPrimaryKey
-): ReadonlyArray<ProvenKey> => keys.filter((k) => primary.kind !== "proven" || k !== primary.key)
+/** The proven keys of a stored relation's analysis `a` that each keep a unique index of their own: all but its
+ * primary key's (analysis/derived/analyze.ts StoredPrimaryKey). */
+export const storedSecondaryKeys = (a: DerivedRelationAnalysis): DerivedRelationAnalysis["keys"] =>
+	a.keys.filter((k) => a.primary.kind !== "proven" || k !== a.primary.key)
 
 /**
  * A stored derived relation as the theory reads it (ir/law.ts StoredDerivedRelation): its analysis `a`'s heading as its
  * fields, each named as its table's column (physical/ddl/names.ts viewColumn) and written by its upkeep alone; its
- * primary key led by its unit (`storedPrimaryKey`), and every other proven key, each named by its index; its table
+ * primary key led by its unit (analysis/derived/analyze.ts StoredPrimaryKey), and every other proven key, each named by its index; its table
  * its table's identifier, its level and its admitted unit; and the digests its definition's head carries by lineage from the relations
  * it reads, each relation's by `relationDigests` (ir/law.ts StoredRelationOf `digests`), a text of its heading with its digest field.
  */
@@ -515,8 +462,8 @@ const storedRelationOf = (
 			fields.find((f) => f.name === name),
 			`the field ${name} of stored relation ${a.name}`
 		)
-	const primary = storedPrimaryKey(a.keys, unit.kind === "unit" ? unit.fields : [])
-	const secondary = storedSecondaryKeys(a.keys, primary)
+	const { primary } = a
+	const secondary = storedSecondaryKeys(a)
 	const primaryKey = primary.fields
 	const heading = new Set(fields.map((f) => f.name))
 	const digests = new Map(

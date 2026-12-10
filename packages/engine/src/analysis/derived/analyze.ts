@@ -1,9 +1,11 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
-	type NonEmptyReadonlyArray
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type SchemaContainments, viewDependencies } from "#compiler/analysis/derived/drawn.ts"
@@ -19,7 +21,7 @@ import type { SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, derivedRefused, ruleRefused } from "#compiler/core/errors.ts"
-import { declaredFieldName, statedFieldName } from "#compiler/core/field-name.ts"
+import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
 	type DeclaredName,
 	DeclaredNamespace,
@@ -29,6 +31,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import { labeledChildLoc, type SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { candidateKeyFields, type FieldDesc, type QueryDesc } from "#compiler/ir/desc.ts"
 import {
 	classMembers,
@@ -77,6 +80,8 @@ export interface DerivedRelationAnalysis {
 	readonly heading: NonEmptyReadonlyArray<DerivedColumn>
 	/** The inherited keys, narrowest first, each with its unique index's B-tree layout and name. */
 	readonly keys: ReadonlyArray<DerivedKey>
+	/** Its table's primary key, led by its unit's fields, laid out within the B-tree limit (`StoredPrimaryKey`). */
+	readonly primary: StoredPrimaryKey
 	/** Whether the one key is the whole heading because nothing narrower is proven. */
 	readonly wholeHeading: boolean
 	/** The definition's cardinality: at most one fact for an aggregate over no group key. */
@@ -100,6 +105,96 @@ interface DerivedKey extends DerivedKeyLayout {
 	 * that key is a key of the view through this key's index.
 	 */
 	readonly alternatives: ReadonlyArray<ViewAlternative>
+}
+
+/**
+ * A stored relation's primary key, led by the fields its head delivers its unit at (ir/unit.ts StoredUnit `fields`), so
+ * the upkeep's delete of its rows at a unit, and every read of them at one, a stored relation's above it among them, is
+ * a range of the key's index: `proven`, the first of its proven keys, narrowest first, that holds every unit field, its
+ * fields reordered unit first, whose layout is that key's, an entry's bytes being a function of its column set
+ * (schema/representability.ts btreeEntryBytes); or `superkey`, where none holds them, the unit's fields and then the
+ * narrowest key's others, a superkey of it, laid out on its own, since a set of two parts that each fit may not.
+ * `named` are the fields the key is named by (core/identity.ts derivedKey): a proven key's own, which name its unique
+ * index for every reader (laws/model/catalog.ts derivedEvidence), or the superkey's in the heading's order, the code
+ * point order of their names, as a proven key's stand, so a superkey and the proven key of the same fields it stands for
+ * where a proven key narrower than both appears are one name, one installed key. Every proven key but a `proven` one
+ * keeps a unique index of its own.
+ */
+export type StoredPrimaryKey =
+	| {
+			readonly kind: "proven"
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+			readonly named: NonEmptyReadonlyArray<FieldName>
+			readonly key: DerivedKey
+	  }
+	| {
+			readonly kind: "superkey"
+			readonly fields: NonEmptyReadonlyArray<FieldName>
+			readonly named: NonEmptyReadonlyArray<FieldName>
+			readonly of: DerivedKey
+			/** The largest B-tree entry its unique index can hold. */
+			readonly btreeBytes: number
+	  }
+
+/** `fields` led by the unit's fields `unit`: the unit's, then the others in their order. */
+const unitLed = (
+	unit: ReadonlyArray<FieldName>,
+	fields: NonEmptyReadonlyArray<FieldName>
+): NonEmptyReadonlyArray<FieldName> =>
+	isNonEmpty(unit)
+		? extendNonEmpty(
+				unit,
+				fields.filter((f) => !unit.includes(f))
+			)
+		: fields
+
+/**
+ * The primary key of a stored relation of the heading `columns` and the proven keys `keys`, narrowest first, at its
+ * unit's fields `unit` (StoredPrimaryKey), none for one frozen at the installation, whose primary key is its narrowest;
+ * or the refusal of a superkey whose unique index entry is unrepresentable (DerivedRefusal `unitKey`).
+ */
+const storedPrimaryKey = (
+	relation: string,
+	at: SourceLoc,
+	columns: NonEmptyReadonlyArray<DerivedColumn>,
+	keys: NonEmptyReadonlyArray<DerivedKey>,
+	unit: ReadonlyArray<FieldName>
+): Result.Result<StoredPrimaryKey, CompileError> => {
+	const holding = keys.find((k) => unit.every((f) => k.fields.includes(f)))
+	if (holding !== undefined) {
+		return Result.ok({
+			kind: "proven",
+			fields: unitLed(unit, holding.fields),
+			named: holding.fields,
+			key: holding
+		})
+	}
+	const [narrowest] = keys
+	const fields = unitLed(unit, narrowest.fields)
+	const column = (f: FieldName): DerivedColumn =>
+		defined(
+			columns.find((c) => c.name === f),
+			`the unit field ${f} of ${relation}'s heading`
+		)
+	const layout = derivedKeyLayout(mapNonEmpty(fields, column))
+	if (!layout.ok) {
+		return Result.err(
+			derivedRefused(at, {
+				kind: "unitKey",
+				relation,
+				key: fields,
+				unit,
+				fault: layout.error
+			})
+		)
+	}
+	return Result.ok({
+		kind: "superkey",
+		fields,
+		named: sortNonEmpty(fields, compareStrings),
+		of: narrowest,
+		btreeBytes: layout.value.btreeBytes
+	})
 }
 
 /**
@@ -142,13 +237,15 @@ export interface DerivedSubject {
 type Obstacle = "attachment" | "headingGroups"
 
 /**
- * Each obstacle's refusal of a definition of `relation` at `at`: an attachment, a derived refusal of its own; a union of
- * several heading groups, a rule the types name too.
+ * Each obstacle's refusal of a definition at `at`, a rule the types name too (types/derived/derived.ts DefinitionShape):
+ * an attachment, a nested set per fact, where a stored table holds flat facts; a union of several heading groups.
  */
-const obstacleRefusals: {
-	readonly [O in Obstacle]: (at: SourceLoc, relation: string) => CompileError
-} = {
-	attachment: (at, relation) => derivedRefused(at, { kind: "attachment", relation }),
+const obstacleRefusals: { readonly [O in Obstacle]: (at: SourceLoc) => CompileError } = {
+	attachment: (at) =>
+		ruleRefused(
+			at,
+			"a derived definition attaches no nested query: a stored table holds flat facts"
+		),
 	headingGroups: (at) =>
 		ruleRefused(at, "a derived definition has one heading: a stored table holds one heading group")
 }
@@ -237,20 +334,19 @@ export interface ShapedDefinition {
 }
 
 /**
- * The checked definition `checked` of the relation `relation`, refused at `at` where its delivered rows carry an
+ * The checked definition `checked` of the query `query`, refused at `at` where its delivered rows carry an
  * attachment or several heading groups (spineObstacle) or its heading is empty: the shape every derived definition
  * has, as its type says (types/derived/derived.ts DefinitionShape), whether or not anything stores its rows.
  */
 const definitionShape = (
 	checked: AdmittedQuery,
 	query: QueryDesc,
-	relation: string,
 	at: SourceLoc
 ): Result.Result<ShapedDefinition, CompileError> => {
 	const root = checked.dag.roots[0]
 	const obstacle = spineObstacle(query, root)
 	if (obstacle !== undefined) {
-		return Result.err(obstacleRefusals[obstacle](at, relation))
+		return Result.err(obstacleRefusals[obstacle](at))
 	}
 	const heading = root.heading
 	if (!isNonEmpty(heading)) {
@@ -260,19 +356,18 @@ const definitionShape = (
 }
 
 /**
- * The definition `query` of the relation `relation` (a role's reading of a derived relation, or a world entry's,
+ * The definition `query` (a role's reading of a derived relation, or a world entry's,
  * `label` naming it to the checker), checked in `session` and shaped (`definitionShape`).
  */
 export const shapedDefinition = (
 	schema: SchemaReading,
 	label: string,
 	query: QueryDesc,
-	relation: string,
 	at: SourceLoc,
 	session: CheckSession
 ): Result.Result<ShapedDefinition, CompileError> =>
 	Result.flatMap(checkDefinition(schema, label, query, session), (checked) =>
-		definitionShape(checked, query, relation, at)
+		definitionShape(checked, query, at)
 	)
 
 /**
@@ -290,7 +385,7 @@ export const analyzedDefinition = (
 	session: CheckSession,
 	analyses: SharedAnalyses
 ): Result.Result<AnalyzedDefinition, CompileError> => {
-	const shaped = shapedDefinition(schema, label, query, relation, at, session)
+	const shaped = shapedDefinition(schema, label, query, at, session)
 	if (!shaped.ok) {
 		return shaped
 	}
@@ -424,24 +519,22 @@ export const derivedDefinition = (
 	checked: AdmittedQuery,
 	analyses: SharedAnalyses
 ): Result.Result<DerivedDefinition, CompileError> =>
-	Result.flatMap(
-		definitionShape(checked, subject.query, subject.name, subject.loc),
-		({ root, heading }) =>
-			Result.map(analyzeLogical(checked.dag, analyses, keptNodes([root])), (analyzed) => {
-				const props = defined(analyzed.props.get(root), "a definition's root, kept")
-				return {
-					checked,
+	Result.flatMap(definitionShape(checked, subject.query, subject.loc), ({ root, heading }) =>
+		Result.map(analyzeLogical(checked.dag, analyses, keptNodes([root])), (analyzed) => {
+			const props = defined(analyzed.props.get(root), "a definition's root, kept")
+			return {
+				checked,
+				root,
+				analyzed,
+				heading,
+				read: definitionRead(
+					schema,
 					root,
-					analyzed,
 					heading,
-					read: definitionRead(
-						schema,
-						root,
-						heading,
-						inheritedKeys(root, heading, props.keys, props.prove, () => true)
-					)
-				}
-			})
+					inheritedKeys(root, heading, props.keys, props.prove, () => true)
+				)
+			}
+		})
 	)
 
 /**
@@ -468,7 +561,7 @@ export const derivedDefinition = (
  *
  * It refuses, each at the derived relation's location:
  *
- * - an attachment on the definition's delivered rows (UnsupportedOperation, attachment): an attached relation is a
+ * - an attachment on the definition's delivered rows (Refused, as the types refuse it): an attached relation is a
  *   nested set per fact, and a stored table holds flat facts, so the heading the view would hold is not the
  *   query's;
  * - a union of several heading groups as the definition (Refused, as the types refuse it): a view has one heading,
@@ -496,7 +589,8 @@ export const derivedDefinition = (
 export const analyzeDerivedRelation = (
 	schema: SchemaReading,
 	subject: DerivedSubject,
-	definition: DerivedDefinition
+	definition: DerivedDefinition,
+	unit: ReadonlyArray<FieldName>
 ): Result.Result<DerivedRelationAnalysis, CompileError> => {
 	const { name, loc } = subject
 	const at = loc
@@ -578,6 +672,13 @@ export const analyzeDerivedRelation = (
 			}
 		]
 	})
+	if (!isNonEmpty(keys)) {
+		return defect("the proven keys of a derived relation, its heading's at least")
+	}
+	const primary = storedPrimaryKey(name, at, columns, keys, unit)
+	if (!primary.ok) {
+		return primary
+	}
 	return Result.ok({
 		name,
 		table: subject.table,
@@ -587,6 +688,7 @@ export const analyzeDerivedRelation = (
 		query: checked,
 		heading: described.value,
 		keys,
+		primary: primary.value,
 		wholeHeading,
 		card: props.card,
 		read: {

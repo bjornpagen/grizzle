@@ -85,7 +85,7 @@ export {
 	writableNamesOf,
 	writesUnder
 } from "#compiler/schema/world.ts"
-export type { AnyDerived, Derived, NoParams } from "#compiler/types/derived/derived.ts"
+export type { AnyDerived, Derived } from "#compiler/types/derived/derived.ts"
 export type {
 	AnyRecords,
 	GeneratedRecords,

@@ -677,16 +677,16 @@ export interface Undeclared {
 /**
  * Why derived analysis refused a derived relation (analysis/derived), the cause of a DerivedRefused CompileError
  * (core/errors.ts):
- * - `attachment`: the definition attaches a nested relation to its facts: a stored table holds flat facts.
  * - `undeclared`: a field whose type is a domain or a variant the schema declares nowhere.
  * - `inheritedKey`: an inherited key narrower than the heading whose unique index entry is unrepresentable.
  * - `wholeHeading`: the whole heading, the one key when no narrower key is proven, whose unique index entry is
  *   unrepresentable.
  * - `oneFact`: a definition of at most one fact none of whose fields is a representable one-column key; `fault` is
  *   the first field's.
+ * - `unitKey`: the primary key a stored table installs, its unit's fields `unit` and then its narrowest proven key's
+ *   others, which no proven key holds, whose unique index entry is unrepresentable though each part's is.
  */
 export type DerivedRefusal =
-	| { readonly kind: "attachment"; readonly relation: string }
 	| {
 			readonly kind: "undeclared"
 			readonly relation: string
@@ -709,6 +709,13 @@ export type DerivedRefusal =
 			readonly kind: "oneFact"
 			readonly relation: string
 			readonly fields: readonly [string, ...Array<string>]
+			readonly fault: InheritedKeyFault
+	  }
+	| {
+			readonly kind: "unitKey"
+			readonly relation: string
+			readonly key: Names
+			readonly unit: Names
 			readonly fault: InheritedKeyFault
 	  }
 
@@ -932,8 +939,6 @@ export const keyFaultText = (name: string, fault: IndexFault): string => {
 /** A derived refusal's capability. */
 export const derivedRefusalText = (cause: DerivedRefusal): string => {
 	switch (cause.kind) {
-		case "attachment":
-			return `derived relation ${cause.relation} over a definition that attaches a nested relation to its facts: a stored table holds flat facts`
 		case "undeclared":
 			return `a ${cause.declaration.kind} the schema declares; ${cause.declaration.name} is none`
 		case "inheritedKey":
@@ -950,6 +955,11 @@ export const derivedRefusalText = (cause: DerivedRefusal): string => {
 			const [first] = cause.fields
 			return `derived relation ${cause.relation} holds at most one fact, so any one of its fields (${list(cause.fields)}) is a key, but none has a representable unique index entry: ${keyFaultText(`inherited key (${first}) of derived relation ${cause.relation}`, cause.fault)}`
 		}
+		case "unitKey":
+			return keyFaultText(
+				`the primary key (${list(cause.key)}) of derived relation ${cause.relation}, its unit's fields (${list(cause.unit)}) beside its narrowest key, which none of its keys holds`,
+				cause.fault
+			)
 	}
 }
 

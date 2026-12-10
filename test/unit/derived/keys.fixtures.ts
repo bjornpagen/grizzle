@@ -1245,7 +1245,7 @@ interface ModelColumn {
 }
 
 /** A definition no view stores for a rule the types name too: a union of several heading groups, or no field. */
-type NamedObstacle = "headingGroups" | "emptyHeading"
+type NamedObstacle = "attachment" | "headingGroups" | "emptyHeading"
 
 type Expected =
 	| { readonly kind: "refused"; readonly cause: DerivedRefusal }
@@ -1302,7 +1302,11 @@ const storableModel = (c: StorableCase): Expected => {
 	const shape = c.shape
 	switch (shape.kind) {
 		case "attached":
-			return { kind: "refused", cause: { kind: "attachment", relation: "D" } }
+			return {
+				kind: "named",
+				feature: "attachment",
+				refusal: "a derived definition attaches no nested query: a stored table holds flat facts"
+			}
 		case "groups":
 			return {
 				kind: "named",
