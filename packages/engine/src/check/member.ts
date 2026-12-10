@@ -1,5 +1,6 @@
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
-import { refuse } from "#compiler/core/canonical.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
+import type { MemberWriting } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -39,13 +40,10 @@ const memberWrites = (writing: MemberColumn["writing"]["kind"]): boolean => {
 export const writtenHeading = (relation: MemberRelation): Heading =>
 	relation.heading.filter((c) => memberWrites(c.writing.kind))
 
-const names = (h: Heading): string => h.map((c) => c.name).join(", ")
-
-/** What a member's expected heading leaves out of its relation's, as its refusal names it. */
-const omitted = (relation: MemberRelation): string =>
-	relation.heading.some((c) => !memberWrites(c.writing.kind))
-		? ", the fields grizzle or PostgreSQL writes omitted"
-		: ""
+/** What a member's expected heading is of its relation's: the whole of it, or its written fields, the fields grizzle or
+ * PostgreSQL writes omitted. */
+const expectedHeading = (relation: MemberRelation): "whole" | "written" =>
+	relation.heading.some((c) => !memberWrites(c.writing.kind)) ? "written" : "whole"
 
 /**
  * The one way a member column of type `value` is written into a field of another type `field`: an exact value as it is
@@ -53,17 +51,17 @@ const omitted = (relation: MemberRelation): string =>
  * field, by Type.cast under a guard that proves it fits; a value into or out of a domain by Type.cast; any other
  * value, of another numeric typmod or range width among them, by Type.cast into the field's type.
  */
-const writtenOnly = (value: ScalarType, field: ScalarType): string => {
+const writtenOnly = (value: ScalarType, field: ScalarType): MemberWriting => {
 	if (isExactValue(value)) {
-		return `an exact value is written as it is into an exact field of its carrier, ${value.carrier}, and into any other field only by Type.cast under a guard that proves it fits`
+		return { kind: "exact", carrier: value.carrier }
 	}
 	if (isNumericValue(value)) {
-		return "a computed numeric is written into a field only by Type.cast under a guard that proves it fits"
+		return { kind: "computedNumeric" }
 	}
 	if (value.domain !== undefined || field.domain !== undefined) {
-		return "a value re-enters a domain only by Type.cast"
+		return { kind: "domain" }
 	}
-	return "a value is written into a field of another type only by Type.cast"
+	return { kind: "cast" }
 }
 
 /**
@@ -100,11 +98,11 @@ export const checkMemberHeading = (
 ): void => {
 	const root = query.dag.roots[0]
 	if (root.kind === "Union" && root.groups.length > 1) {
-		refuse(
-			"DescribedHeadingMismatch",
-			loc,
-			`a member of ${relation.name} with one heading; its arms deliver ${root.groups.length} headings`
-		)
+		refuseWith({
+			_tag: "DescribedHeadingMismatch",
+			at: loc,
+			mismatch: { kind: "headings", relation: relation.name, headings: root.groups.length }
+		})
 	}
 	const delivered = root.heading
 	const expected = relation.heading.filter((c) => memberWrites(c.writing.kind) || drawn.has(c.name))
@@ -118,20 +116,33 @@ export const checkMemberHeading = (
 	)
 	const extra = delivered.filter((c) => !expected.some((d) => d.name === c.name))
 	if (missing.length > 0 || extra.length > 0) {
-		refuse(
-			"DescribedHeadingMismatch",
-			loc,
-			`a member head of ${relation.name}'s heading (${names(expected)}${omitted(relation)}), not (${names(delivered)})`
-		)
+		refuseWith({
+			_tag: "DescribedHeadingMismatch",
+			at: loc,
+			mismatch: {
+				kind: "fields",
+				relation: relation.name,
+				expected: expected.map((c) => c.name),
+				heading: expectedHeading(relation),
+				delivered: delivered.map((c) => c.name)
+			}
+		})
 	}
 	for (const c of expected) {
 		const d = delivered.find((x) => x.name === c.name)
 		if (d !== undefined && !entersColumn(c.type, d.type)) {
-			refuse(
-				"DescribedHeadingMismatch",
-				loc,
-				`a member column ${c.name} of ${relation.name}'s type ${typeLabel(c.type)}, not ${typeLabel(d.type)}; ${writtenOnly(d.type, c.type)}`
-			)
+			refuseWith({
+				_tag: "DescribedHeadingMismatch",
+				at: loc,
+				mismatch: {
+					kind: "type",
+					relation: relation.name,
+					column: c.name,
+					declared: typeLabel(c.type),
+					delivered: typeLabel(d.type),
+					writing: writtenOnly(d.type, c.type)
+				}
+			})
 		}
 	}
 }

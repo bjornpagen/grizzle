@@ -74,8 +74,8 @@ export const aUnionOfRulesIsGroupedByHeadingTypedPerColumnToldApartByItsDiscrimi
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\t\tif (discriminant.length === 0 || clash) {",
-				replacement: "\t\t\tif (discriminant.length === 0) {",
+				original: "\t\t\tif (clash) {",
+				replacement: "\t\t\tif (clash && discriminant.length === 0) {",
 				why: "Discriminant literals that do not tell the heading groups apart are admitted (check/checker.ts union); the property fails."
 			}
 		]

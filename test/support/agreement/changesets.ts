@@ -2388,7 +2388,7 @@ const claimOf = (reason: CompileReason, spec: CaseSpec): Claim => {
 		}
 	}
 	if (reason._tag === "DescribedHeadingMismatch") {
-		return Str.startsWith("a member column")(reason.capability)
+		return reason.mismatch.kind === "type"
 			? {
 					kind: "refusal",
 					refusal:

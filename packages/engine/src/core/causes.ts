@@ -1250,6 +1250,94 @@ const literalOutsideText = (outside: LiteralOutside): string => {
 }
 
 /**
+ * Why no literal discriminant tells a union's arms of different headings apart (MissingDiscriminant): no field the
+ * arms share is bound to a literal in every head (`unbound`); or the shared literal fields, `fields`, hold literals
+ * alike between arms of different headings (`alike`).
+ */
+export type DiscriminantFault =
+	| { readonly kind: "unbound" }
+	| { readonly kind: "alike"; readonly fields: NonEmptyReadonlyArray<string> }
+
+/** A missing discriminant's sentence: the discriminant a union of headings needs. */
+export const discriminantFaultText = (fault: DiscriminantFault): string => {
+	switch (fault.kind) {
+		case "unbound":
+			return "a literal discriminant: arms of different headings share fields bound to a literal in every head"
+		case "alike":
+			return `discriminant literals (${fault.fields.join(", ")}) that differ between arms of different headings`
+	}
+}
+
+/**
+ * How a value of a member column is written into a field of another type (HeadingMismatch `type`): an exact value of
+ * `carrier` as it is into an exact field of its carrier, into any other only by Type.cast under a guard that proves
+ * it fits (`exact`); a computed numeric only by such a cast (`computedNumeric`); a value into or out of a domain only by
+ * Type.cast (`domain`); any other value only by Type.cast into the field's type (`cast`).
+ */
+export type MemberWriting =
+	| { readonly kind: "exact"; readonly carrier: string }
+	| { readonly kind: "computedNumeric" }
+	| { readonly kind: "domain" }
+	| { readonly kind: "cast" }
+
+/** The one way a member column's value is written into a field of another type, as its refusal names it. */
+const memberWritingText = (w: MemberWriting): string => {
+	switch (w.kind) {
+		case "exact":
+			return `an exact value is written as it is into an exact field of its carrier, ${w.carrier}, and into any other field only by Type.cast under a guard that proves it fits`
+		case "computedNumeric":
+			return "a computed numeric is written into a field only by Type.cast under a guard that proves it fits"
+		case "domain":
+			return "a value re-enters a domain only by Type.cast"
+		case "cast":
+			return "a value is written into a field of another type only by Type.cast"
+	}
+}
+
+/**
+ * Why a ChangeSet member's query is not its relation's heading (DescribedHeadingMismatch), of `relation`:
+ * - `attachment`: an attachment `attachment` on its result, which adds a field the heading lacks;
+ * - `headings`: its arms deliver `headings` headings, where a member has one;
+ * - `fields`: its head delivers the fields `delivered`, not `expected`, the fields a member writes, in heading order,
+ *   `heading` whether those are its relation's `whole` heading or its `written` fields, those grizzle or PostgreSQL
+ *   writes omitted;
+ * - `type`: its column `column` delivers `delivered`, not `declared`, the field's type (each a type label), which a
+ *   value of it is written into only as `writing` states (MemberWriting).
+ */
+export type HeadingMismatch =
+	| { readonly kind: "attachment"; readonly relation: string; readonly attachment: string }
+	| { readonly kind: "headings"; readonly relation: string; readonly headings: number }
+	| {
+			readonly kind: "fields"
+			readonly relation: string
+			readonly expected: ReadonlyArray<string>
+			readonly heading: "whole" | "written"
+			readonly delivered: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "type"
+			readonly relation: string
+			readonly column: string
+			readonly declared: string
+			readonly delivered: string
+			readonly writing: MemberWriting
+	  }
+
+/** A member's heading mismatch's sentence: the heading a member of its relation delivers, against what it delivers. */
+export const headingMismatchText = (m: HeadingMismatch): string => {
+	switch (m.kind) {
+		case "attachment":
+			return `a member head of ${m.relation}'s heading; attachment ${m.attachment} adds a field`
+		case "headings":
+			return `a member of ${m.relation} with one heading; its arms deliver ${m.headings} headings`
+		case "fields":
+			return `a member head of ${m.relation}'s heading (${m.expected.join(", ")}${m.heading === "written" ? ", the fields grizzle or PostgreSQL writes omitted" : ""}), not (${m.delivered.join(", ")})`
+		case "type":
+			return `a member column ${m.column} of ${m.relation}'s type ${m.declared}, not ${m.delivered}; ${memberWritingText(m.writing)}`
+	}
+}
+
+/**
  * What makes a description malformed (MalformedDescription), each with the facts its sentence names:
  * - `prose`: a rule in its own words, `sentence`, whose facts no field holds yet;
  * - `incomparableBinding`: a variable bound to `columns`, no one of whose types guarantees the others'

@@ -2022,14 +2022,15 @@ export class Checker {
 			})
 			discriminant = rostered.length > 0 && !clashes(rostered) ? rostered : literal
 			const clash = clashes(discriminant)
-			if (discriminant.length === 0 || clash) {
-				refuse(
-					"MissingDiscriminant",
-					loc,
-					discriminant.length === 0
-						? "a literal discriminant: arms of different headings share fields bound to a literal in every head"
-						: `discriminant literals (${discriminant.join(", ")}) that differ between arms of different headings`
-				)
+			if (!isNonEmpty(discriminant)) {
+				refuseWith({ _tag: "MissingDiscriminant", at: loc, discriminant: { kind: "unbound" } })
+			}
+			if (clash) {
+				refuseWith({
+					_tag: "MissingDiscriminant",
+					at: loc,
+					discriminant: { kind: "alike", fields: discriminant }
+				})
 			}
 		}
 		/**
@@ -2249,11 +2250,11 @@ export class Checker {
 		 */
 		const member = writtenTarget(scope.origin)
 		if (member !== undefined) {
-			refuse(
-				"DescribedHeadingMismatch",
-				loc,
-				`a member head of ${member.relation.name}'s heading; attachment ${desc.name} adds a field`
-			)
+			refuseWith({
+				_tag: "DescribedHeadingMismatch",
+				at: loc,
+				mismatch: { kind: "attachment", relation: member.relation.name, attachment: desc.name }
+			})
 		}
 		const heading = parent.heading
 		if (hasColumn(heading, attachment)) {
@@ -2282,13 +2283,14 @@ export class Checker {
 		 * and no product: the child is its own result, beside the parent's one row, as query(S).reads builds a record of
 		 * reads (query/build/query.ts readsOf).
 		 */
-		const crossProduct = use.columns.size === 0 && isNonEmpty(heading)
-		if (crossProduct) {
-			refuse(
-				"AttachedParentUnbound",
-				loc,
-				`a child that binds a parent variable: attachment ${desc.name} reads none of ${heading.map((c) => c.name).join(", ")}`
-			)
+		const unread = use.columns.size === 0
+		if (unread && isNonEmpty(heading)) {
+			refuseWith({
+				_tag: "AttachedParentUnbound",
+				at: loc,
+				attachment: desc.name,
+				parent: mapNonEmpty(heading, (c) => c.name)
+			})
 		}
 		/**
 		 * One correlation column per parent variable, named alike in every arm: the head key that delivers it, or the
@@ -4479,12 +4481,13 @@ class RuleCheck {
 		const pageRoot = origin.kind === "root" && origin.role.kind === "page"
 		for (const p of [...leaves.parents].toSorted(compareStrings)) {
 			if (!this.parents.has(p)) {
+				if (pageRoot) {
+					refuseWith({ _tag: "AttachedPage", at: this.loc, variable: p })
+				}
 				refuse(
-					pageRoot ? "AttachedPage" : "MalformedDescription",
+					"MalformedDescription",
 					this.loc,
-					pageRoot
-						? `a page over a query read by an attachment: parent variable ${p} correlates it to a parent, and a long child list is its own top-level query keyed by the parent`
-						: `a parent variable inside an attachment's own rules; ${p} is read outside one`
+					`a parent variable inside an attachment's own rules; ${p} is read outside one`
 				)
 			}
 		}

@@ -888,7 +888,7 @@ export interface TermTyping<R extends Refs> {
  * (catchRefusal, core/canonical.ts).
  */
 export const stop = (
-	reason: Extract<ProseTag, "MalformedDescription" | "UnsupportedOperation" | "DomainLiteral">,
+	reason: Extract<ProseTag, "MalformedDescription" | "UnsupportedOperation">,
 	loc: SourceLoc,
 	capability: string
 ): never => refuse(reason, loc, capability)

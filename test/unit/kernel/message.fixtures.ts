@@ -17,14 +17,9 @@ import {
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Option, String as Str } from "effect"
-import {
-	type Artifact,
-	CompileError,
-	malformedArtifact,
-	prose,
-	type ProseTag
-} from "#compiler/core/errors.ts"
+import { type Artifact, CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { type LocatedTag, locatedReasons, locatedTags } from "#test/support/kernel/located.ts"
 
 /** A tagged failure whose message is empty, and a server error it may be caused by. */
 class Server extends Data.TaggedError("Server")<{
@@ -248,17 +243,8 @@ const pathGen: Gen<ReadonlyArray<string | number>> = array(
 /** A location: a word for its label and a path. */
 const locGen: Gen<SourceLoc> = (source) => SourceLoc(source.draw(word), source.draw(pathGen))
 
-/** The reasons whose one fact is a sentence: the located refusals a builder states in its own words. */
-const proseTags: Arr.NonEmptyReadonlyArray<ProseTag> = [
-	"MalformedDescription",
-	"UnsupportedOperation",
-	"UnsupportedLawFamily",
-	"MissingDiscriminant",
-	"AttachedParentUnbound",
-	"AttachedPage",
-	"DescribedHeadingMismatch",
-	"DomainLiteral"
-]
+/** The located refusals a builder states (test/support/kernel/located.ts), each stating a drawn word. */
+const proseTags: Arr.NonEmptyReadonlyArray<LocatedTag> = locatedTags
 
 const artifacts: Arr.NonEmptyReadonlyArray<Artifact> = [
 	"snapshot",
@@ -277,7 +263,7 @@ const artifacts: Arr.NonEmptyReadonlyArray<Artifact> = [
 type CompileErrorSketch = (
 	| {
 			readonly kind: "prose"
-			readonly tag: ProseTag
+			readonly tag: LocatedTag
 			readonly at: SourceLoc
 			readonly text: string
 	  }
@@ -382,7 +368,7 @@ export const compileErrorSpace: Aimed<CompileErrorSketch, CompileErrorFeature> =
 export const compileErrorOf = (k: CompileErrorSketch): CompileError => {
 	switch (k.kind) {
 		case "prose":
-			return CompileError.make(prose(k.tag, k.at, k.text))
+			return CompileError.make(locatedReasons[k.tag](k.at, k.text))
 		case "collision":
 			return CompileError.make({
 				_tag: "IdentifierCollision",

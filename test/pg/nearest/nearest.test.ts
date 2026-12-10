@@ -297,8 +297,9 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\tconst crossProduct = use.columns.size === 0 && isNonEmpty(heading)",
-				replacement: "\t\tconst crossProduct = use.columns.size === 0",
+				original: "\t\tif (unread && isNonEmpty(heading)) {",
+				replacement:
+					'\t\tif (unread) {\n\t\t\trefuseWith({ _tag: "AttachedParentUnbound", at: loc, attachment: desc.name, parent: [desc.name] })\n\t\t}\n\t\tif (unread && isNonEmpty(heading)) {',
 				why: "An attachment under a parent of no columns that reads none of it is refused as a cross product, so no record of reads compiles; the fixture's login cannot be served."
 			},
 			{

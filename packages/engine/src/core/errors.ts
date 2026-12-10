@@ -11,11 +11,15 @@ import {
 	type DerivedReader,
 	type DerivedRefusal,
 	derivedRefusalText,
+	type DiscriminantFault,
+	discriminantFaultText,
 	type FamilyName,
 	type FillAxis,
 	type FilledLater,
 	type GeneratedRule,
 	generatedRuleText,
+	type HeadingMismatch,
+	headingMismatchText,
 	type InstantRule,
 	instantRuleText,
 	type KeyFault,
@@ -582,9 +586,15 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  * - `QueriedOwnerAppend`: a write at `at` of the owner of `family` from a query, its `op` an insert or a put, which may
  *   insert an owner of `family`, in a ChangeSet that appends `member` to that family.
  * - `UnstatedKey`: a put or a delete, `op`, of `relation`, whose `key` holds the fields `unstated`, which grizzle writes
- *   and no fact states: its primary key, which names no row then, or a declared key a put's same-key check compares.
- * - `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `DomainLiteral`:
- *   the rule `capability` names, a sentence nothing reads the parts of.
+ *   and no fact states (UnstatedKeyOf): its primary key, which names no row then, or a declared key a put's same-key
+ *   check compares.
+ * - `MissingDiscriminant`: a union whose arms of different headings no literal discriminant tells apart
+ *   (DiscriminantFault).
+ * - `AttachedParentUnbound`: the attachment `attachment` whose child reads none of its parent's columns, `parent`, so
+ *   it is the same child under every parent row.
+ * - `AttachedPage`: a page over a query an attachment reads, its parent variable `variable` correlating it to a parent.
+ * - `DescribedHeadingMismatch`: a ChangeSet member query whose result is not its relation's heading (HeadingMismatch).
+ * - `DomainLiteral`: a literal of the type `type` (a type label) that its regex refinement or its domain, `by`, refuses.
  * - `DuplicateIdentity`: a name declared twice differently (Duplicate), with the earlier declaration's location.
  * - `OutsideRole`: a program over `role` makes an access the role does not hold (RoleAccess).
  * - `IdentifierCollision`: two declarations whose `what` names, `declaration` and `otherDeclaration`, both convert to
@@ -728,15 +738,29 @@ export type CompileReason =
 			readonly family: FamilyName
 			readonly member: string
 	  }
-	| { readonly _tag: "MissingDiscriminant"; readonly at: SourceLoc; readonly capability: string }
-	| { readonly _tag: "AttachedParentUnbound"; readonly at: SourceLoc; readonly capability: string }
-	| { readonly _tag: "AttachedPage"; readonly at: SourceLoc; readonly capability: string }
+	| {
+			readonly _tag: "MissingDiscriminant"
+			readonly at: SourceLoc
+			readonly discriminant: DiscriminantFault
+	  }
+	| {
+			readonly _tag: "AttachedParentUnbound"
+			readonly at: SourceLoc
+			readonly attachment: string
+			readonly parent: NonEmptyReadonlyArray<string>
+	  }
+	| { readonly _tag: "AttachedPage"; readonly at: SourceLoc; readonly variable: string }
 	| {
 			readonly _tag: "DescribedHeadingMismatch"
 			readonly at: SourceLoc
-			readonly capability: string
+			readonly mismatch: HeadingMismatch
 	  }
-	| { readonly _tag: "DomainLiteral"; readonly at: SourceLoc; readonly capability: string }
+	| {
+			readonly _tag: "DomainLiteral"
+			readonly at: SourceLoc
+			readonly type: string
+			readonly by: "refinement" | "domain"
+	  }
 	| { readonly _tag: "DuplicateIdentity"; readonly at: SourceLoc; readonly duplicate: Duplicate }
 	| {
 			readonly _tag: "OutsideRole"
@@ -1044,15 +1068,10 @@ const readBackCrossingText = (
 }
 
 /**
- * The reasons a sentence states: those whose one fact is the sentence, and those whose sentence is one kind of their
- * fact, `prose`, beside the kinds that name their facts (Malformation, UnsupportedCapability, LawCapability). Built by prose (a
- * check's or builder's refusal helper).
+ * The reasons whose sentence is one kind of their fact, `prose`, beside the kinds that name their facts (Malformation,
+ * UnsupportedCapability, LawCapability). Built by prose (a check's or builder's refusal helper).
  */
-export type ProseTag =
-	| Extract<CompileReason, { readonly capability: string }>["_tag"]
-	| "MalformedDescription"
-	| "UnsupportedOperation"
-	| "UnsupportedLawFamily"
+export type ProseTag = "MalformedDescription" | "UnsupportedOperation" | "UnsupportedLawFamily"
 
 /**
  * A name a draft's declarations speak of, as `--rename` and `--drop` spell it (namedSpelling): a relation
@@ -1231,12 +1250,6 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 		case "UnsupportedOperation":
 		case "UnsupportedLawFamily":
 			return { _tag: tag, at, capability: { kind: "prose", sentence: text } }
-		case "MissingDiscriminant":
-		case "AttachedParentUnbound":
-		case "AttachedPage":
-		case "DescribedHeadingMismatch":
-		case "DomainLiteral":
-			return { _tag: tag, at, capability: text }
 	}
 }
 
@@ -1336,11 +1349,15 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "UnsupportedLawFamily":
 			return lawCapabilityText(reason.capability)
 		case "MissingDiscriminant":
+			return discriminantFaultText(reason.discriminant)
 		case "AttachedParentUnbound":
+			return `a child that binds a parent variable: attachment ${reason.attachment} reads none of ${reason.parent.join(", ")}`
 		case "AttachedPage":
+			return `a page over a query read by an attachment: parent variable ${reason.variable} correlates it to a parent, and a long child list is its own top-level query keyed by the parent`
 		case "DescribedHeadingMismatch":
+			return headingMismatchText(reason.mismatch)
 		case "DomainLiteral":
-			return reason.capability
+			return `a literal of ${reason.type}: the literal violates its ${reason.by === "refinement" ? "regex refinement" : "domain"}`
 		case "UnrepresentableKey": {
 			const [first, ...rest] = reason.keys
 			return [

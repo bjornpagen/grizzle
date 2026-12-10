@@ -744,11 +744,12 @@ class Lowering<R extends Refs> {
 		}
 		const member = literalMember(literal, to, this.env.patterns)
 		if (member === false) {
-			return stop(
-				"DomainLiteral",
+			return refuseWith({
+				_tag: "DomainLiteral",
 				at,
-				`a literal of ${typeLabel(to)}: the literal violates its ${to.domain === undefined ? "regex refinement" : "domain"}`
-			)
+				type: typeLabel(to),
+				by: to.domain === undefined ? "refinement" : "domain"
+			})
 		}
 		return member === true
 	}

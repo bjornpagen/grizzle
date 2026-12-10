@@ -1508,26 +1508,34 @@ type LiteralJudgment =
 	| { readonly kind: "shape" }
 
 /**
- * A literal's refusal at a typed slot: in a sentence, of `reason` (`prose`), or a literal compared at a type that does
- * not hold it as written (`outside`, a MalformedDescription's literalOutside).
+ * A literal's refusal at a typed slot: in a sentence, of `reason` (`prose`); a literal compared at a type that does
+ * not hold it as written (`outside`, a MalformedDescription's literalOutside); or a literal of `type` (a type label)
+ * its regex refinement or its domain, `by`, refuses (`violates`, DomainLiteral).
  */
 type LiteralRefusal =
 	| {
 			readonly kind: "prose"
-			readonly reason: "MalformedDescription" | "DomainLiteral" | "UnsupportedOperation"
+			readonly reason: "MalformedDescription" | "UnsupportedOperation"
 			readonly capability: string
 	  }
 	| { readonly kind: "outside"; readonly outside: LiteralOutside }
+	| { readonly kind: "violates"; readonly type: string; readonly by: "refinement" | "domain" }
 
 /** The reason a literal's refusal at a typed slot is, found at `at`. */
-export const literalRefusalReason = (refusal: LiteralRefusal, at: SourceLoc): CompileReason =>
-	refusal.kind === "prose"
-		? prose(refusal.reason, at, refusal.capability)
-		: {
+export const literalRefusalReason = (refusal: LiteralRefusal, at: SourceLoc): CompileReason => {
+	switch (refusal.kind) {
+		case "prose":
+			return prose(refusal.reason, at, refusal.capability)
+		case "outside":
+			return {
 				_tag: "MalformedDescription",
 				at,
 				what: { kind: "literalOutside", place: { kind: "slot" }, outside: refusal.outside }
 			}
+		case "violates":
+			return { _tag: "DomainLiteral", at, type: refusal.type, by: refusal.by }
+	}
+}
 
 /**
  * The pure evaluator of a check's scalar expression IR over exact carriers: the language's one semantics, on the host.
@@ -1608,9 +1616,9 @@ export const refined = (
 	}
 	if (!member.value) {
 		return Result.err({
-			kind: "prose",
-			reason: "DomainLiteral",
-			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.domain === undefined ? "regex refinement" : "domain"}`
+			kind: "violates",
+			type: typeLabel(type),
+			by: type.domain === undefined ? "refinement" : "domain"
 		})
 	}
 	return Result.ok(literal)

@@ -3,8 +3,9 @@
 import { AssertionError } from "@bjornpagen/testing/assert"
 import { aimed, type Aimed, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Result } from "effect"
-import { CompileError, type CompileReasonTag, prose, type ProseTag } from "#compiler/core/errors.ts"
+import { CompileError, type CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { type LocatedTag, locatedReasons, locatedTags } from "#test/support/kernel/located.ts"
 
 /**
  * What a thunk does: return, throw a located refusal or a collision (two CompileError variants), throw a look-alike
@@ -12,17 +13,8 @@ import { SourceLoc } from "#compiler/core/loc.ts"
  */
 const thunkOutcomes = ["returns", "a refusal", "a collision", "a look-alike", "an Error"] as const
 
-/** The reasons whose one fact is a sentence, each a located refusal a test plants. */
-const proseTags: Arr.NonEmptyReadonlyArray<ProseTag> = [
-	"MalformedDescription",
-	"UnsupportedOperation",
-	"UnsupportedLawFamily",
-	"MissingDiscriminant",
-	"AttachedParentUnbound",
-	"AttachedPage",
-	"DescribedHeadingMismatch",
-	"DomainLiteral"
-]
+/** The located refusals a test plants (test/support/kernel/located.ts). */
+const proseTags: Arr.NonEmptyReadonlyArray<LocatedTag> = locatedTags
 
 /** Every reason a planted thunk names: the located ones and the collision. */
 const namedTags: Arr.NonEmptyReadonlyArray<CompileReasonTag> = [...proseTags, "IdentifierCollision"]
@@ -35,7 +27,7 @@ type ThunkOutcome = (typeof thunkOutcomes)[number]
  */
 export const thunkOutcomeOf = (
 	outcome: ThunkOutcome,
-	located: ProseTag
+	located: LocatedTag
 ): { readonly kind: "returns" } | { readonly kind: "throws"; readonly value: unknown } => {
 	switch (outcome) {
 		case "returns":
@@ -43,7 +35,7 @@ export const thunkOutcomeOf = (
 		case "a refusal":
 			return {
 				kind: "throws",
-				value: CompileError.make(prose(located, SourceLoc("planted", []), "a planted refusal"))
+				value: CompileError.make(locatedReasons[located](SourceLoc("planted", []), "planted"))
 			}
 		case "a collision":
 			return {
@@ -102,7 +94,7 @@ export type PlantedFeature = "success" | "same reason" | "other reason"
 
 /** A planted failure, of the named reason or (`same` false) of the reason after it among the prose tags, never it. */
 const failureOf =
-	(same: boolean): Gen<Planted<ProseTag>> =>
+	(same: boolean): Gen<Planted<LocatedTag>> =>
 	(source) => {
 		const at = source.draw(int(0, proseTags.length - 1))
 		const named = Arr.getUnsafe(proseTags, at)
@@ -115,7 +107,7 @@ const failureOf =
 	}
 
 /** A planted outcome reaching `feature` on every draw. */
-const plantedAim = (feature: PlantedFeature): Gen<Planted<ProseTag>> => {
+const plantedAim = (feature: PlantedFeature): Gen<Planted<LocatedTag>> => {
 	switch (feature) {
 		case "success":
 			return (source) => ({ ...source.draw(plantedGen(proseTags)), outcome: 0 })
@@ -131,17 +123,20 @@ const plantedAim = (feature: PlantedFeature): Gen<Planted<ProseTag>> => {
  * pending situation drawn at it (plantedAim), so the steered phase reaches every situation in at most as many cases as
  * there are.
  */
-export const plantedSpace: Aimed<Planted<ProseTag>, PlantedFeature> = aimed(plantedGen(proseTags), {
-	success: plantedAim("success"),
-	"same reason": plantedAim("same reason"),
-	"other reason": plantedAim("other reason")
-})
+export const plantedSpace: Aimed<Planted<LocatedTag>, PlantedFeature> = aimed(
+	plantedGen(proseTags),
+	{
+		success: plantedAim("success"),
+		"same reason": plantedAim("same reason"),
+		"other reason": plantedAim("other reason")
+	}
+)
 
 /** A thunk's case: its outcome, whether it names the reason thrown, the located reason and another named reason. */
 interface ThunkCase {
 	readonly outcome: ThunkOutcome
 	readonly same: boolean
-	readonly located: ProseTag
+	readonly located: LocatedTag
 	readonly named: CompileReasonTag
 }
 

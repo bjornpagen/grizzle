@@ -13,9 +13,10 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Result } from "effect"
-import { CompileError, type CompileReasonTag, prose } from "#compiler/core/errors.ts"
+import { CompileError, type CompileReasonTag } from "#compiler/core/errors.ts"
 import { formatLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
+import { locatedReasons } from "#test/support/kernel/located.ts"
 import {
 	assertionFails,
 	type PlantedFeature,
@@ -46,7 +47,7 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 							? Result.succeed(7)
 							: Result.fail(
 									CompileError.make(
-										prose(failureReason, SourceLoc("planted", []), "a planted refusal")
+										locatedReasons[failureReason](SourceLoc("planted", []), "planted")
 									)
 								)
 					const matches = Result.isFailure(result) && result.failure.reason._tag === reason

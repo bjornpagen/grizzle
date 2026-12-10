@@ -3053,7 +3053,7 @@ const decidedOr = (thrown: unknown, term: Admitted["term"]): Verdict => {
 const isDomainLiteral = (thrown: unknown): boolean =>
 	thrown instanceof CompileError &&
 	thrown.reason._tag === "DomainLiteral" &&
-	Str.endsWith("violates its domain")(thrown.reason.capability)
+	thrown.reason.by === "domain"
 
 /** The Refusal the types state of a value its domain refuses where they decide it (scalar.ts Refutes). */
 const domainRefusal: ComputeRefusal =
