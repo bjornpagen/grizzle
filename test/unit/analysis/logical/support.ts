@@ -215,15 +215,16 @@ export const fixedNamesUnscoped = (dag: RelDag, kept: LogicalAnalysis["props"]):
 	const scopes = nodeScopes()
 	for (const node of topoOrder(dag)) {
 		const props = defined(kept.get(node), "every node's properties, kept")
-		const attach = props.attachment
+		const relative = props.relative
 		for (const [column, names] of props.fixed) {
 			for (const { name } of names) {
 				if (
 					name.kind === "outer" &&
 					scopes.of(node).outer.get(name.node)?.has(name.column) !== true &&
 					!(
-						attach?.parent.id === name.node &&
-						Arr.some(attach.correlation, (pair) => pair.parent === name.column)
+						relative.kind === "attachment" &&
+						relative.attach.parent.id === name.node &&
+						Arr.some(relative.attach.correlation, (pair) => pair.parent === name.column)
 					)
 				) {
 					return unsound(

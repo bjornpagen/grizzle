@@ -128,7 +128,13 @@ const keyQuery = (schema: unknown, target: KeyPosition): QueryValue => {
 			matched
 		)
 		return target.generations
-			.reduce((rule, g) => rule.where(generationMet(termExpr(vars[g.field]), g, params)), stated)
+			.reduce(
+				(rule, g) =>
+					rule.where(
+						generationMet(defined(termExpr(vars[g.field]), `the variable of ${g.field}`), g, params)
+					),
+				stated
+			)
 			.find(vars)
 	})
 }
@@ -144,7 +150,7 @@ const keyQuery = (schema: unknown, target: KeyPosition): QueryValue => {
  * derived digest probe, its comparison a filter unless its author states the digest's equality.
  */
 const generationMet = (
-	column: OpenExpr | undefined,
+	column: OpenExpr,
 	g: KeyGeneration,
 	params: ReadonlyMap<string, unknown>
 ): unknown => {
@@ -153,7 +159,7 @@ const generationMet = (
 	return predicateValue({
 		kind: "compare",
 		op: "eq",
-		left: defined(column, `the variable of ${g.field}`),
+		left: column,
 		right: overParams(g.expr, read)
 	})
 }

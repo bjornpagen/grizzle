@@ -177,8 +177,10 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 		kills: [
 			{
 				file: "packages/engine/src/live/keyed.ts",
-				original: '\t\t\t: { kind: "rows", first: this.#head, last: this.#tail }',
-				replacement: '\t\t\t: { kind: "rows", first: this.#head, last: this.#head }',
+				original:
+					'\t\treturn first.kind === "held" && last.kind === "held" ? { kind: "rows", first, last } : emptyEnds',
+				replacement:
+					'\t\treturn first.kind === "held" && last.kind === "held" ? { kind: "rows", first, last: first } : emptyEnds',
 				why: "A value's last entry is its first, so a keyset page's next anchor repeats the page."
 			},
 			{

@@ -455,14 +455,18 @@ const numericOf = (json: unknown, numeric: WireNumeric): Result.Result<Numeric, 
 }
 
 /**
- * An amount of money a caller's JSON spells, at most moneyFractionDigits fraction digits: a money field's within its
- * signed 64-bit count of minor units (Money.fromDecimal, which rounds nothing at that scale), or an exact amount's below
- * 10^`integerDigits`.
+ * Which amounts of money a field holds: a money field's, within its signed 64-bit count of minor units, or an exact
+ * amount's, below 10^`integerDigits`.
  */
-const moneyOf = (
-	json: unknown,
-	integerDigits: number | undefined
-): Result.Result<Money, WireFaultKind> =>
+type AmountBound =
+	| { readonly kind: "money" }
+	| { readonly kind: "exact"; readonly integerDigits: number }
+
+/**
+ * An amount of money a caller's JSON spells, at most moneyFractionDigits fraction digits, within `bound`: a money
+ * field's by Money.fromDecimal, which rounds nothing at that scale, an exact amount's by its integer digits.
+ */
+const moneyOf = (json: unknown, bound: AmountBound): Result.Result<Money, WireFaultKind> =>
 	Result.flatMap(finiteDecimalOf(json), (value) => {
 		const parts = value.parts
 		if (parts.kind !== "finite") {
@@ -471,13 +475,16 @@ const moneyOf = (
 		if (parts.minScale > moneyFractionDigits) {
 			return Result.err("scale")
 		}
-		if (integerDigits !== undefined) {
-			return Result.map(decimalFits(value, integerDigits, moneyFractionDigits), (exact) =>
-				Money.exact(minorUnitsOf(exact))
-			)
+		switch (bound.kind) {
+			case "exact":
+				return Result.map(decimalFits(value, bound.integerDigits, moneyFractionDigits), (exact) =>
+					Money.exact(minorUnitsOf(exact))
+				)
+			case "money": {
+				const made = Money.fromDecimal(value)
+				return made.ok ? Result.ok(made.value) : Result.err("range")
+			}
 		}
-		const made = Money.fromDecimal(value)
-		return made.ok ? Result.ok(made.value) : Result.err("range")
 	})
 
 /** The minor units of a finite decimal of at most moneyFractionDigits fraction digits. */
@@ -785,7 +792,7 @@ const carrierWire: CarrierWires = {
 	money: {
 		schema: () => spelled(amounts(int8Min, int8Max, moneyFractionDigits)),
 		encode: (value) => value.toString(),
-		parse: (json) => moneyOf(json, undefined),
+		parse: (json) => moneyOf(json, { kind: "money" }),
 		decode: (json) => Money.fromOutput(trustedString(json)),
 		given: hostOf(isMoney)
 	},
@@ -989,7 +996,7 @@ const carrierWire: CarrierWires = {
 	exactMoney: {
 		schema: (spec) => spelled(decimals(spec.digits, moneyFractionDigits)),
 		encode: (value) => value.toString(),
-		parse: (json, spec) => moneyOf(json, spec.digits),
+		parse: (json, spec) => moneyOf(json, { kind: "exact", integerDigits: spec.digits }),
 		decode: (json) => Money.fromOutput(trustedString(json)),
 		given: hostOf(isMoney)
 	},

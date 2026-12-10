@@ -175,6 +175,9 @@ export interface ServedSpineAttachment extends ServedSpine {
 	readonly heads: ReadonlySet<string>
 }
 
+/** The spine of a statement off the delivered spine: it delivers no attachment, so none of its children carries one. */
+const offSpine: ServedSpine = { under: new Map() }
+
 /**
  * Whether an attachment's delivered child carries the child column `column`: every child column but the correlation
  * columns it does not carry (ServedCorrelation `carried`).
@@ -195,8 +198,8 @@ export const servedHeading = (heading: Heading): Heading => heading.map(asHeadin
  * every head key otherwise (check/checker.ts attach). A correlation column no head key delivers equals the parent's
  * value and is not part of the delivered child.
  */
-const servedAttach = (attach: CompiledAttach, scope: ServedSpine | undefined): ServedAttach => {
-	const heads = scope?.under.get(attach.name)?.heads
+const servedAttach = (attach: CompiledAttach, scope: ServedSpine): ServedAttach => {
+	const heads = scope.under.get(attach.name)?.heads
 	return {
 		name: attach.name,
 		correlation: attach.correlation.map((c) => ({
@@ -207,10 +210,7 @@ const servedAttach = (attach: CompiledAttach, scope: ServedSpine | undefined): S
 	}
 }
 
-const servedFused = (
-	fused: ServedFused<CompiledAttach>,
-	scope: ServedSpine | undefined
-): ServedFused => ({
+const servedFused = (fused: ServedFused<CompiledAttach>, scope: ServedSpine): ServedFused => ({
 	name: fused.name,
 	layout: {
 		columns: fused.layout.columns.map((c) => ({
@@ -244,10 +244,7 @@ const servedSpec = (spec: EmittedSpec): ServedSpec => ({
 })
 
 /** A delivered relation as the runtime reads its rows (ServedPart), its statement at `scope` on the delivered spine. */
-const servedPart = (
-	part: ServedPart<CompiledAttach>,
-	scope: ServedSpine | undefined
-): ServedPart => ({
+const servedPart = (part: ServedPart<CompiledAttach>, scope: ServedSpine): ServedPart => ({
 	role: servedRole(part.role),
 	heading: servedHeading(part.heading),
 	fused: part.fused.map((f) => servedFused(f, scope)),
@@ -285,16 +282,16 @@ export const servedProgram = <Slot>(
 })
 
 /**
- * A statement tree at `scope` on the delivered spine (none off it), each statement and each attachment as the runtime
+ * A statement tree at `scope` on the delivered spine (offSpine off it), each statement and each attachment as the runtime
  * reads it, an attachment's tree at its own place under the scope.
  */
 const servedTree = (
 	tree: ServedTree<ServedPart<CompiledAttach>, CompiledAttach>,
-	scope: ServedSpine | undefined
+	scope: ServedSpine
 ): ServedTree<ServedPart> => ({
 	statement: servedPart(tree.statement, scope),
 	attachments: tree.attachments.map((attached): ServedAttached<ServedPart> => ({
-		...servedTree(attached, scope?.under.get(attached.attach.name)),
+		...servedTree(attached, scope.under.get(attached.attach.name) ?? offSpine),
 		attach: servedAttach(attached.attach, scope)
 	}))
 })

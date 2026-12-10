@@ -131,8 +131,8 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
 			{
 				file: "packages/openapi/src/openapi.ts",
 				original:
-					'\t\t\t\t["x-stream", descriptor.next === undefined ? { role } : { role, next: descriptor.next }]',
-				replacement: '\t\t\t\t["x-stream", { role }]',
+					'\t\t\treturn [["x-stream", descriptor.next === "end" ? { role, next: descriptor.next } : { role }]]',
+				replacement: '\t\t\treturn [["x-stream", { role }]]',
 				why: "An answered read's ready does not say that `end` follows it."
 			},
 			{

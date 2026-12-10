@@ -33,9 +33,22 @@ const emptyEnds: Ends<never> = Object.freeze({ kind: "empty" })
 
 /** An entry as its value links it into order, which only the value that holds it changes, before it is shared. */
 interface Node<Row> extends Entry<Row> {
-	prev: Node<Row> | undefined
-	next: Node<Row> | undefined
+	prev: Place<Row>
+	next: Place<Row>
 }
+
+/**
+ * A value's ring: the place before its first entry and after its last, so every entry has a place on each side and a
+ * value with no row is its ring alone.
+ */
+class Ring<Row> {
+	readonly kind = "ring"
+	prev: Place<Row> = this
+	next: Place<Row> = this
+}
+
+/** A place in a value's order: its ring, or an entry. */
+type Place<Row> = Ring<Row> | Node<Row>
 
 /**
  * A read's value: its rows by key (keyOf under its key fields), in the read's order, its key's where it states none. A
@@ -45,8 +58,7 @@ interface Node<Row> extends Entry<Row> {
 export class KeyedList<Row extends object> implements Iterable<Row> {
 	readonly fields: KeyFields
 	readonly #nodes = new TextsMap<Node<Row>>()
-	#head: Node<Row> | undefined = undefined
-	#tail: Node<Row> | undefined = undefined
+	readonly #ring = new Ring<Row>()
 
 	private constructor(fields: KeyFields) {
 		this.fields = fields
@@ -69,7 +81,10 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 			if (value.#nodes.has(form)) {
 				defect("a read delivered two rows of one key: its served key fields are no key")
 			}
-			value.#link({ kind: "held", key, form, row, prev: undefined, next: undefined }, value.#tail)
+			value.#link(
+				{ kind: "held", key, form, row, prev: value.#ring, next: value.#ring },
+				value.#ring.prev
+			)
 		}
 		return value
 	}
@@ -85,9 +100,9 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 
 	/** The value's first entry and its last (Ends), each in constant time. */
 	get ends(): Ends<Row> {
-		return this.#head === undefined || this.#tail === undefined
-			? emptyEnds
-			: { kind: "rows", first: this.#head, last: this.#tail }
+		const first = this.#ring.next
+		const last = this.#ring.prev
+		return first.kind === "held" && last.kind === "held" ? { kind: "rows", first, last } : emptyEnds
 	}
 
 	/**
@@ -96,7 +111,7 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 	 * @yields each entry, in order
 	 */
 	*entries(): IterableIterator<Entry<Row>> {
-		for (let node = this.#head; node !== undefined; node = node.next) {
+		for (let node = this.#ring.next; node.kind === "held"; node = node.next) {
 			yield node
 		}
 	}
@@ -110,7 +125,7 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 	}
 
 	*[Symbol.iterator](): IterableIterator<Row> {
-		for (let node = this.#head; node !== undefined; node = node.next) {
+		for (let node = this.#ring.next; node.kind === "held"; node = node.next) {
 			yield node.row
 		}
 	}
@@ -122,8 +137,8 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 	 */
 	applying(changes: Iterable<ListChange<Row>>): KeyedList<Row> {
 		const value = new KeyedList<Row>(this.fields)
-		for (let node = this.#head; node !== undefined; node = node.next) {
-			value.#link({ ...node, prev: undefined, next: undefined }, value.#tail)
+		for (let node = this.#ring.next; node.kind === "held"; node = node.next) {
+			value.#link({ ...node, prev: value.#ring, next: value.#ring }, value.#ring.prev)
 		}
 		for (const change of changes) {
 			switch (change._tag) {
@@ -138,36 +153,20 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 		return value
 	}
 
-	/** Links `node` after `prev`, first where none, and indexes it. */
-	#link(node: Node<Row>, prev: Node<Row> | undefined): void {
-		const next = prev === undefined ? this.#head : prev.next
+	/** Links `node` after `prev`, first where `prev` is the ring, and indexes it. */
+	#link(node: Node<Row>, prev: Place<Row>): void {
+		const next = prev.next
 		node.prev = prev
 		node.next = next
-		if (prev === undefined) {
-			this.#head = node
-		} else {
-			prev.next = node
-		}
-		if (next === undefined) {
-			this.#tail = node
-		} else {
-			next.prev = node
-		}
+		prev.next = node
+		next.prev = node
 		this.#nodes.set(node.form, node)
 	}
 
 	/** Unlinks `node` and drops its index. */
 	#unlink(node: Node<Row>): void {
-		if (node.prev === undefined) {
-			this.#head = node.next
-		} else {
-			node.prev.next = node.next
-		}
-		if (node.next === undefined) {
-			this.#tail = node.prev
-		} else {
-			node.next.prev = node.prev
-		}
+		node.prev.next = node.next
+		node.next.prev = node.prev
 		this.#nodes.delete(node.form)
 	}
 
@@ -182,10 +181,11 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 		const key = keyOf(this.fields, row)
 		const form = formOf(key)
 		this.#remove(form)
-		const prev = after === null ? undefined : this.#nodes.get(formOf(after))
-		if (after !== null && prev === undefined) {
-			defect("an upsert follows a key its value does not hold")
-		}
-		this.#link({ kind: "held", key, form, row, prev: undefined, next: undefined }, prev)
+		const prev =
+			after === null
+				? this.#ring
+				: (this.#nodes.get(formOf(after)) ??
+					defect("an upsert follows a key its value does not hold"))
+		this.#link({ kind: "held", key, form, row, prev: this.#ring, next: this.#ring }, prev)
 	}
 }

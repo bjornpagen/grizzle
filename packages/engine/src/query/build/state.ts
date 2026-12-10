@@ -459,9 +459,11 @@ const relationKindOf = (value: Readonly<Record<string, unknown>>): OwnedKind | u
 		: undefined
 }
 
-/** Whether a relation kind is an ordinary relation's, a roster's or a closed relation's: none when there is no kind. */
-const isOrdinaryOrClosed = (kind: OwnedKind | undefined): boolean =>
-	kind === "relation" || kind === "closed" || kind === "closedRelation"
+/** Whether a relation-like source is an ordinary relation, a roster or a closed relation (relationKindOf). */
+const isOrdinaryOrClosed = (value: Readonly<Record<string, unknown>>): boolean => {
+	const kind = relationKindOf(value)
+	return kind === "relation" || kind === "closed" || kind === "closedRelation"
+}
 
 /**
  * What a rule reads of `value` it matches or negates: a registered source's own; a query's, written over its schema; a
@@ -528,7 +530,7 @@ export const sourceInfo = (value: unknown, label: string, env: ScalarEnv): Sourc
 			label: context.name
 		}
 	}
-	if (isOrdinaryOrClosed(relationKindOf(value))) {
+	if (isOrdinaryOrClosed(value)) {
 		const name = relationDescOf(value, label).name
 		return {
 			desc: { kind: "relation", name },
@@ -564,7 +566,7 @@ export const relationParam = <C extends Carriers>(
 				"a heading of field descriptors or an ordinary relation, not a derived relation"
 			)
 		}
-		if (isOrdinaryOrClosed(kind)) {
+		if (isOrdinaryOrClosed(headingArg)) {
 			const desc = relationDescOf(headingArg, label)
 			if (desc.kind !== "relation") {
 				throw malformed(

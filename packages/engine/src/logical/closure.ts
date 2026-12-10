@@ -399,8 +399,8 @@ class Closing<V, D> {
 	readonly #sequence: Array<number>
 	readonly #steps: Array<number>
 	readonly #fired: Array<number> = []
-	/** The values named so far, by position: none until a step names one. */
-	#named: Map<number, V> | undefined
+	/** The values named so far, by position. */
+	readonly #named = new Map<number, V>()
 	/**
 	 * Each row's marks: spent, every target it can reach reached; fired, a target reached by it; asked, asked in the
 	 * round of namings since a value it copies was last named, so asking it again names nothing; and touched, set back
@@ -475,7 +475,7 @@ class Closing<V, D> {
 			sequence: this.#sequence,
 			steps: this.#steps,
 			fired: this.#fired,
-			named: this.#named ?? namedNothing
+			named: this.#named
 		}
 	}
 
@@ -522,10 +522,9 @@ class Closing<V, D> {
 				source.kind === "value"
 					? source.value
 					: source.kind === "copy"
-						? this.#named?.get(source.at)
+						? this.#named.get(source.at)
 						: undefined
 			if (value !== undefined) {
-				this.#named ??= new Map()
 				this.#named.set(p, value)
 				added.push(p)
 			}
@@ -663,9 +662,6 @@ const askedMark = 4
 
 /** A row's mark that the closure running changed its mark or its count, so the closure sets it back when it ends. */
 const touchedMark = 8
-
-/** The values of a closure that named none. */
-const namedNothing: ReadonlyMap<number, never> = new Map<number, never>()
 
 /** Whether a closure holds every attribute of `targets`. */
 export const covers = <V, D>(c: Closure<V, D>, targets: Bits): boolean =>

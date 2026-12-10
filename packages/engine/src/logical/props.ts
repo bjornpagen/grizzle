@@ -11,6 +11,7 @@ import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
 import {
@@ -259,6 +260,14 @@ const occurrenceRows = (
  * So a node's minimal keys are its classes' keys, as many as the representatives have, never the product of every
  * choice of a column per class.
  */
+/** What a node's properties are relative to: its own rows, or an attachment whose child it is (relativeProps). */
+export type Relative =
+	| { readonly kind: "own" }
+	| { readonly kind: "attachment"; readonly attach: NodeOf<"Attach"> }
+
+/** A node's own properties' relative: no attachment's. */
+const ownProps: Relative = { kind: "own" }
+
 export interface Props {
 	/** The node the properties are of. */
 	readonly node: RelNode
@@ -268,10 +277,10 @@ export interface Props {
 	 */
 	readonly view: PropsView
 	/**
-	 * The attachment these are the properties relative to (relativeProps): its correlation fixes the node's correlated
-	 * columns per parent row. Undefined for a node's own properties.
+	 * What these are the properties relative to: the node's own, or an attachment's (relativeProps), whose correlation
+	 * fixes the node's correlated columns per parent row.
 	 */
-	readonly attachment: NodeOf<"Attach"> | undefined
+	readonly relative: Relative
 	/**
 	 * The columns of other nodes the node reads from outside it (ir/dag.ts nodeScopes), each one value per evaluation of
 	 * the node: what a name an input gives one of its columns must name to name one of the node's values (nameAt).
@@ -652,7 +661,7 @@ export const equalityOperands = (e: ScalarExpr): readonly [ScalarExpr, ScalarExp
 interface Table {
 	readonly node: { readonly id: NodeId }
 	readonly reading: StepsReading
-	readonly attachment: NodeOf<"Attach"> | undefined
+	readonly relative: Relative
 	readonly outer: OuterRefs
 	readonly columns: ReadonlyArray<FieldName>
 	readonly stated: Rows
@@ -798,13 +807,14 @@ const fixedOver = (
 ): ReadonlyMap<FieldName, ReadonlyArray<NamedValue>> => new FixedNames(props, reached).names
 
 /**
- * The names a step offers the column it fixes (`Fixing`), as data: its own value's name, if it names one; the names of
- * the column an equality reads, a list FixedNames grows as it goes; the names an input fixes the column a rule carries
- * to, with the step like the rule's over each name's derivation; or the names a union's arms agree on, each with every
- * arm's derivation.
+ * The names a step offers the column it fixes (`Fixing`), as data: its own value's name, or none where its own value
+ * names nothing (`opaque`); the names of the column an equality reads, a list FixedNames grows as it goes; the names an
+ * input fixes the column a rule carries to, with the step like the rule's over each name's derivation; or the names a
+ * union's arms agree on, each with every arm's derivation.
  */
 type Offers =
-	| { readonly kind: "own"; readonly name: FixedName | undefined }
+	| { readonly kind: "own"; readonly name: FixedName }
+	| { readonly kind: "opaque" }
 	| { readonly kind: "column"; readonly names: ReadonlyArray<NamedValue> }
 	| {
 			readonly kind: "input"
@@ -873,7 +883,10 @@ class Fixing {
 	 * The derivation steps that reach the step's determinants, and whether one of them reaches the column, once an offer
 	 * has needed them: every offer but an equality's reads them.
 	 */
-	#determinants: { readonly steps: ReadonlyArray<Dependency>; readonly reach: boolean } | undefined
+	readonly #determinants = new Lazy<{
+		readonly steps: ReadonlyArray<Dependency>
+		readonly reach: boolean
+	}>()
 
 	constructor(
 		column: FieldName,
@@ -930,14 +943,30 @@ class Fixing {
 	/** How many offers the step offers now. */
 	get offered(): number {
 		const offers = this.#offers
-		return offers.kind === "own" ? (offers.name === undefined ? 0 : 1) : offers.names.length
+		switch (offers.kind) {
+			case "own":
+				return 1
+			case "opaque":
+				return 0
+			case "column":
+			case "input":
+			case "arms":
+				return offers.names.length
+		}
 	}
 
 	#nameAt(i: number): FixedName {
 		const offers = this.#offers
-		return offers.kind === "own"
-			? defined(offers.name, "an offer the step counts")
-			: defined(offers.names[i], "an offer the step counts").name
+		switch (offers.kind) {
+			case "own":
+				return offers.name
+			case "opaque":
+				return defect("an offer the step counts: an opaque step counts none")
+			case "column":
+			case "input":
+			case "arms":
+				return defined(offers.names[i], "an offer the step counts").name
+		}
 	}
 
 	/** The steps before the step an offer makes, and whether one of them reaches the column. */
@@ -952,14 +981,16 @@ class Fixing {
 				defined(offers.names[i], "a name the equality's column holds").derivation.steps
 			)
 		}
-		this.#determinants ??= reaching(derivation(this.#reached, positions(this.#row.from)).steps)
-		return this.#determinants
+		return this.#determinants.read(() =>
+			reaching(derivation(this.#reached, positions(this.#row.from)).steps)
+		)
 	}
 
 	#stepAt(i: number): Dependency {
 		const offers = this.#offers
 		switch (offers.kind) {
 			case "own":
+			case "opaque":
 			case "column":
 				return this.#row.dependency
 			case "input":
@@ -984,6 +1015,8 @@ const fixingOf = (
 	switch (source.kind) {
 		case "own":
 			return offers({ kind: "own", name: source.name })
+		case "opaque":
+			return offers({ kind: "opaque" })
 		case "column":
 			return offers({ kind: "column", names: namesOf(source.column) })
 		case "input":
@@ -1087,7 +1120,8 @@ export class FixedNames {
  * like it that carries the column alone over another derivation of the input; or a union's arms, which agree on it.
  */
 type StepSource =
-	| { readonly kind: "own"; readonly name: FixedName | undefined }
+	| { readonly kind: "own"; readonly name: FixedName }
+	| { readonly kind: "opaque" }
 	| { readonly kind: "column"; readonly column: FieldName }
 	| {
 			readonly kind: "input"
@@ -1110,10 +1144,13 @@ type StepSources = ReadonlyArray<{
 	}>
 }>
 
-/** A step's own value, by the name it gives it (namedOf). */
-const own = (value: ValueAt): StepSource => ({ kind: "own", name: namedOf(value) })
-/** A step's own value that names nothing: what a hidden attribute holds. */
-const opaque: StepSource = { kind: "own", name: undefined }
+/** A step's own value that names nothing: a computation's, and what a hidden attribute holds. */
+const opaque: StepSource = { kind: "opaque" }
+/** A step's own value, by the name it gives it (namedOf), opaque where it names none. */
+const own = (value: ValueAt): StepSource => {
+	const name = namedOf(value)
+	return name === undefined ? opaque : { kind: "own", name }
+}
 
 /**
  * The input whose rows a node keeps, whose dependencies its `kept` rule carries (an intersection's right side's are its
@@ -1404,19 +1441,23 @@ const nameSourceOf = (
 	source: StepSource,
 	column: FieldName
 ): NameSource<FixedName> => {
-	const value = (name: FixedName | undefined): NameSource<FixedName> =>
-		name === undefined ? namesNone : { kind: "value", value: name }
 	switch (source.kind) {
 		case "own":
-			return value(source.name)
+			return { kind: "value", value: source.name }
+		case "opaque":
+			return namesNone
 		case "column": {
 			const at = props.stated.attributes.at.get(source.column)
 			return at === undefined ? namesNone : { kind: "copy", at }
 		}
-		case "input":
-			return value(firstNameAt(props, source.input, source.column))
-		case "arms":
-			return value(commonNames(source.arms, column)[0]?.name)
+		case "input": {
+			const name = firstNameAt(props, source.input, source.column)
+			return name === undefined ? namesNone : { kind: "value", value: name }
+		}
+		case "arms": {
+			const [first] = commonNames(source.arms, column)
+			return first === undefined ? namesNone : { kind: "value", value: first.name }
+		}
 	}
 }
 
@@ -1487,10 +1528,11 @@ const fixedWitnessValue = (props: Steps, witness: FixedWitness, column: FieldNam
 			return valueAt(corr.expr, new Set([node.input.node.id]))
 		}
 		case "attachCorrelation": {
-			const attach = props.attachment
-			if (attach?.id !== witness.attach) {
+			const relative = props.relative
+			if (relative.kind !== "attachment" || relative.attach.id !== witness.attach) {
 				defect("an attachment's correlation fixes a column of the child it relates")
 			}
+			const attach = relative.attach
 			const pair = defined(
 				attach.correlation[witness.index],
 				"an attachment correlation's index names one of its pairs"
@@ -2290,7 +2332,7 @@ type Reach =
  * What a node's properties are of: the node, its reading, its inputs' views in their places, and the attachment they
  * are relative to, if any.
  */
-interface Subject extends Pick<Props, "node" | "attachment" | "outer" | "distinct" | "factFields"> {
+interface Subject extends Pick<Props, "node" | "relative" | "outer" | "distinct" | "factFields"> {
 	readonly reading: PropsReading
 	readonly views: ViewReading
 	readonly scratch: PropsScratch
@@ -2301,10 +2343,7 @@ interface Subject extends Pick<Props, "node" | "attachment" | "outer" | "distinc
  * their properties as the node's are built or from their views as a child is revised relative to its parent
  * (relativeProps).
  */
-interface Finished extends Pick<
-	Props,
-	"node" | "attachment" | "outer" | "distinct" | "factFields"
-> {
+interface Finished extends Pick<Props, "node" | "relative" | "outer" | "distinct" | "factFields"> {
 	readonly reading: StepsReading
 	readonly views: ViewReading
 	readonly scratch: PropsScratch
@@ -2819,7 +2858,7 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	const steps: Steps = {
 		node,
 		reading: subject.reading,
-		attachment: subject.attachment,
+		relative: subject.relative,
 		outer: subject.outer,
 		columns,
 		stated
@@ -2899,7 +2938,7 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 		naming: table.naming,
 		node,
 		view: { node, reading: subject.views, provenance, fixed },
-		attachment: subject.attachment,
+		relative: subject.relative,
 		keys,
 		classes,
 		forest,
@@ -3101,7 +3140,7 @@ const leafProps = (
 		...read,
 		node: subject.node,
 		view: { node: subject.node, reading: subject.views, provenance, fixed: read.fixed },
-		attachment: undefined,
+		relative: ownProps,
 		outer: subject.outer,
 		provenance
 	}
@@ -3117,7 +3156,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		node,
 		reading,
 		views: viewsOf(reading),
-		attachment: undefined,
+		relative: ownProps,
 		outer: env.scope(node).outer,
 		distinct: distinctOf(node, reading),
 		factFields: factFieldsOf(node, reading),
@@ -4061,7 +4100,7 @@ const groupProps = (
 			node: alone,
 			reading,
 			views: viewsOf(reading),
-			attachment: subject.attachment,
+			relative: subject.relative,
 			outer: subject.outer,
 			distinct: distinctOf(alone, reading),
 			factFields: factFieldsOf(alone, reading),
@@ -4548,7 +4587,7 @@ export const relativeProps = (
 			node: child.node,
 			reading: child.view.reading,
 			views: child.view.reading,
-			attachment: attach,
+			relative: { kind: "attachment", attach },
 			outer: child.outer,
 			distinct: child.distinct,
 			factFields: child.factFields,

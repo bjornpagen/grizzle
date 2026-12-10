@@ -39,6 +39,8 @@ import { hostArguments } from "#compiler/query/build/host.ts"
 import {
 	isCallback,
 	newRuleContext,
+	plainArm,
+	type RuleArm,
 	type RuleContext,
 	recordVariables,
 	requireDeclared,
@@ -155,12 +157,12 @@ export const runRule = <S, F>(
 	schema: SchemaInfo,
 	callback: (r: Rule<S>) => F,
 	label: string,
-	selfToken: object | undefined
+	arm: RuleArm
 ): RuleRun<F> => {
 	if (!isCallback(callback)) {
 		throw malformed(label, "a rule callback, (r) => r.match(...).find({ ... })")
 	}
-	const ctx = newRuleContext(schema, selfToken)
+	const ctx = newRuleContext(schema, arm)
 	const loc = captureLoc(label, [])
 	const r = ruleValue<S, unknown, "no match", NoFacts, never, never>(ctx, [], [], loc)
 	const finished = withRule(ctx, () => callback(r))
@@ -236,7 +238,7 @@ const checkScope = (info: SourceInfo, ctx: RuleContext, label: string): void => 
 			}
 			return
 		case "self":
-			if (ctx.selfToken !== info.scope.token) {
+			if (ctx.arm.kind !== "recursive" || ctx.arm.token !== info.scope.token) {
 				throw malformed(label, "self matched in a recursive arm of its own definition")
 			}
 			return
@@ -565,7 +567,7 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 		interior: (rule) => {
 			hostArguments("r.interior", [rule])
 			requireActive(ctx, "r.interior")
-			const stage = runRule(ctx.schema, rule, "r.interior", undefined)
+			const stage = runRule(ctx.schema, rule, "r.interior", plainArm)
 			nonePending(stage.state.pending, "r.interior")
 			const id = `i${ctx.interiors.length}`
 			ctx.interiors.push({ id, arms: [stage.state.rule] })

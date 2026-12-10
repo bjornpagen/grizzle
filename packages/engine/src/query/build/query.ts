@@ -38,7 +38,7 @@ import {
 } from "#compiler/query/build/heading.ts"
 import { hostArguments } from "#compiler/query/build/host.ts"
 import { type RuleRun, type RuleValue, runRule } from "#compiler/query/build/rule.ts"
-import { isCallback, mintSite, type SchemaInfo } from "#compiler/query/build/scope.ts"
+import { isCallback, mintSite, plainArm, type SchemaInfo } from "#compiler/query/build/scope.ts"
 
 import {
 	type AttachedChild,
@@ -350,7 +350,7 @@ export const queryOf = <
 			const label = "Query.rule"
 			hostArguments(label, [rule])
 			const loc = captureLoc(label, [])
-			const arm = runRule(schema, rule, "rule", undefined)
+			const arm = runRule(schema, rule, "rule", plainArm)
 			const h = unionHeading([heading, arm.state.heading])
 			const c = unionCarriers(carriers, arm.finished.heading)
 			const qc: QueryCarriers<typeof c> =
@@ -809,7 +809,7 @@ const builderOf = <S>(info: SchemaInfo): QueryBuilder<S> => {
 		rule: (rule) => {
 			hostArguments("query.rule", [rule])
 			const loc = captureLoc("query.rule", [])
-			const arm = runRule(info, rule, "rule", undefined)
+			const arm = runRule(info, rule, "rule", plainArm)
 			const group = armGroup(arm)
 			return queryOf(
 				makeState(
@@ -969,13 +969,14 @@ const recursive = <S, const Row extends Record<string, FieldBase>>(
 	})
 	const baseRuns = mapNonEmpty(
 		baseArms,
-		(arm) => runRule(info, arm, `${label} base`, undefined).state
+		(arm) => runRule(info, arm, `${label} base`, plainArm).state
 	)
 	const recRuns = mapNonEmpty(recArms, (arm) => {
 		if (!isCallback(arm)) {
 			throw malformed(`${label} rec`, "a rule callback, (r, self) => r.match(...).find({ ... })")
 		}
-		return runRule(info, (r: Rule<S>) => arm(r, self), `${label} rec`, token).state
+		return runRule(info, (r: Rule<S>) => arm(r, self), `${label} rec`, { kind: "recursive", token })
+			.state
 	})
 	return makeState(
 		info,

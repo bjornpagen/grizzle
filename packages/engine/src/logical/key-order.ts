@@ -59,14 +59,14 @@ export const declaredKeyOrder =
 				keyOf.set(occurrence, key)
 			}
 		}
-		const rankOf = (origin: Origin | undefined): ReadonlyArray<number> | undefined => {
-			if (origin === undefined) {
-				return undefined
-			}
+		const rankOf = (origin: Origin): ReadonlyArray<number> | undefined => {
 			const key = keyOf.get(origin.base.occurrence)
 			return key === undefined ? undefined : [...origin.path, key.indexOf(origin.field)]
 		}
-		const ranked = placed.map((p) => ({ ...p, rank: rankOf(p.origin) }))
+		const ranked = placed.map((p) => ({
+			...p,
+			rank: p.origin === undefined ? undefined : rankOf(p.origin)
+		}))
 		const compareRanks = listOrder<number>((a, b) => a - b)
 		return ranked
 			.toSorted((a, b) => {

@@ -496,18 +496,16 @@ export const wireRefusals = { absent: "input", other: "stale" } as const satisfi
 export type Role = "item" | "ready" | "error" | "end"
 
 /**
- * An event's descriptor: its role, the members its payload holds, and the event that follows it where one event alone
- * may: an answered read's `ready` is followed by its `end` (`next`), since no change wakes it.
+ * An event's descriptor: its role and the members its payload holds, and a `ready`'s the event that follows it
+ * (`next`): a live read's a change, an answered read's its `end`, since no change wakes it.
  */
-export interface EventDescriptor {
-	readonly role: Role
-	readonly payload: EventPayload
-	readonly next?: "end"
-}
+export type EventDescriptor =
+	| { readonly role: Exclude<Role, "ready">; readonly payload: EventPayload }
+	| { readonly role: "ready"; readonly payload: EventPayload; readonly next: "change" | "end" }
 
 const reset = { role: "item", payload: { key: "fields" } } as const
 const remove = { role: "item", payload: { key: "key" } } as const
-const ready = { role: "ready", payload: {} } as const
+const ready = { role: "ready", payload: {}, next: "change" } as const
 const answeredReady = { role: "ready", payload: {}, next: "end" } as const
 const error = { role: "error", payload: { error: "error" } } as const
 const end = { role: "end", payload: {} } as const

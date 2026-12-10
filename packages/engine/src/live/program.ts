@@ -303,13 +303,15 @@ type ProgramByKey<X> = X extends unknown
 type RecordsByKey<X> = ByKeys<X> extends true ? DeliveredBy<ProgramByKey<X>> : RecordsOf<X>
 
 /**
- * What a program delivers (Delivering), read by key as the inference reads it: the member's type but undefined, and
- * unknown where it states none.
+ * What a program delivers (Delivering), read by key as the inference reads it: the records it states, and unknown where
+ * it states none.
  */
 type DeliveredBy<P> =
 	ByKeys<P> extends true
 		? DeliversKey extends keyof P
-			? Exclude<P[DeliversKey & keyof P], undefined>
+			? [P] extends [Delivering<infer A>]
+				? A
+				: unknown
 			: unknown
 		: [P] extends [Delivering<infer A>]
 			? A

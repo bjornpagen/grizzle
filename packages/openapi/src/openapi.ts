@@ -40,7 +40,6 @@ import {
 	type Parts,
 	type Retry,
 	regexRefOf,
-	type Role,
 	roleWitness,
 	routePath,
 	type ScalarType,
@@ -155,17 +154,13 @@ class LeafSchemas {
  * and for a `ready` the event that follows it where one alone may (an answered read's `end`, live/events.ts), so a
  * consumer knows the stream ends there.
  */
-const streamRole = (
-	role: Role,
-	descriptor: EventDescriptor
-): ReadonlyArray<readonly [string, Json]> => {
-	switch (role) {
+const streamRole = (descriptor: EventDescriptor): ReadonlyArray<readonly [string, Json]> => {
+	const { role } = descriptor
+	switch (descriptor.role) {
 		case "item":
 			return []
 		case "ready":
-			return [
-				["x-stream", descriptor.next === undefined ? { role } : { role, next: descriptor.next }]
-			]
+			return [["x-stream", descriptor.next === "end" ? { role, next: descriptor.next } : { role }]]
 		case "end":
 			return [["x-stream", { role }]]
 		case "error": {
@@ -247,7 +242,7 @@ const eventsOf = (
 			],
 			["required", ["event", "data"]],
 			["additionalProperties", false],
-			...streamRole(descriptor.role, descriptor)
+			...streamRole(descriptor)
 		])
 		return [name, `${prefix}.${name}`, item]
 	})

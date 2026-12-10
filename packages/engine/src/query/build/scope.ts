@@ -92,14 +92,13 @@ export interface SchemaInfo {
  */
 export interface RuleContext {
 	/**
-	 * The innermost rule callback running when this one started: the rule whose callback builds this rule, as an
-	 * interior stage, an imported query, a recursive arm or an attachment child. Rules nested this way must not share a
-	 * variable (see `sharedVariable`).
+	 * The rule callbacks running when this one started, innermost first: the rule whose callback builds this rule, as an
+	 * interior stage, an imported query, a recursive arm or an attachment child, then the rules enclosing it. Rules nested
+	 * this way must not share a variable (see `sharedVariable`).
 	 */
-	readonly parent: RuleContext | undefined
+	readonly enclosing: ReadonlyArray<RuleContext>
 	readonly schema: SchemaInfo
-	/** The recursive definition whose `self` this arm may match, for a recursive arm. */
-	readonly selfToken: object | undefined
+	readonly arm: RuleArm
 	/** The variables this rule's finished clauses use. */
 	readonly used: Set<VarRef>
 	/** The variables the finished rules nested in this one use, at any depth. */
@@ -164,15 +163,29 @@ const withFrame = <A>(frame: Frame, body: () => A): A => {
 	return body()
 }
 
-export const newRuleContext = (schema: SchemaInfo, selfToken: object | undefined): RuleContext => ({
-	parent: innermostRule(runningFrames()),
-	schema,
-	selfToken,
-	used: new Set(),
-	usedBelow: new Set(),
-	interiors: [],
-	active: false
-})
+/**
+ * What a rule's callback is an arm of: a plain rule, or a recursive definition's arm, which may match its definition's
+ * `self`, the definition known by its token.
+ */
+export type RuleArm =
+	| { readonly kind: "plain" }
+	| { readonly kind: "recursive"; readonly token: object }
+
+/** A plain rule's arm: of no recursive definition. */
+export const plainArm: RuleArm = { kind: "plain" }
+
+export const newRuleContext = (schema: SchemaInfo, arm: RuleArm): RuleContext => {
+	const parent = innermostRule(runningFrames())
+	return {
+		enclosing: parent === undefined ? [] : [parent, ...parent.enclosing],
+		schema,
+		arm,
+		used: new Set(),
+		usedBelow: new Set(),
+		interiors: [],
+		active: false
+	}
+}
 
 /** Runs `body` with `ctx` as the innermost active rule callback; the frame is left however body exits. */
 export const withRule = <A>(ctx: RuleContext, body: () => A): A => withFrame({ rule: ctx }, body)
@@ -235,7 +248,7 @@ export const sharedVariable = (ctx: RuleContext, ref: VarRef): boolean => {
 	if (ctx.usedBelow.has(ref)) {
 		return true
 	}
-	for (let up = ctx.parent; up !== undefined; up = up.parent) {
+	for (const up of ctx.enclosing) {
 		if (up.used.has(ref)) {
 			return true
 		}
@@ -247,7 +260,7 @@ export const sharedVariable = (ctx: RuleContext, ref: VarRef): boolean => {
 export const recordVariables = (ctx: RuleContext, refs: Iterable<VarRef>): void => {
 	for (const ref of refs) {
 		ctx.used.add(ref)
-		for (let up = ctx.parent; up !== undefined; up = up.parent) {
+		for (const up of ctx.enclosing) {
 			up.usedBelow.add(ref)
 		}
 	}
