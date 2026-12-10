@@ -1,6 +1,7 @@
 import { updatesOf } from "#compiler/core/privilege.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import { sentNames } from "#compiler/physical/ddl/names.ts"
 import { roleGrants } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.ts"
@@ -31,6 +32,7 @@ export const writeWorldOf = (world: ArtifactsWorld, laws: LawModel): WriteWorld 
  * workload planner's (program/workload/change.ts) and every test's alike, so no write compiles against a catalog the
  * planner would not derive. Its catalog is the installation's as `artifacts` serve it (program/schema.ts
  * SchemaArtifacts `catalog`): its law model under its installed names, beside the world views of the role it writes as.
+ * Its statements are a Db's, so they read its contexts as its prologue entered them (physical/ddl/names.ts sentNames).
  */
 export const writeOptionsOf = <S extends ParamSource>(
 	artifacts: SchemaArtifacts<S>,
@@ -40,7 +42,7 @@ export const writeOptionsOf = <S extends ParamSource>(
 ): PrepareWriteOptions => {
 	const world = artifacts.world
 	return {
-		names: artifacts.names,
+		names: sentNames(artifacts.names),
 		reads: artifacts.reads,
 		claims,
 		world: writeWorldOf(world, artifacts.laws),

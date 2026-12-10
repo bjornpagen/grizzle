@@ -75,7 +75,7 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 								const s = yield* Substrate
 								const { author: authorRole, desk } = postsAt(installed.declared)
 								const author = quoteIdent(installed.role(authorRole))
-								const schema = quoteIdent(installed.names.claimsReader.schema)
+								const schema = quoteIdent(installed.schema)
 								const relation = installed.names.relation("Post")
 								const post = `${quoteIdent(relation.schema)}.${quoteIdent(relation.name)}`
 								const columns = `${quoteIdent(installed.names.column("Post", "id"))}, ${quoteIdent(installed.names.column("Post", "by"))}`
@@ -207,7 +207,7 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `FROM (SELECT \${printFunctionName(source.reader)}() AS "s") AS "k"\``,
+				original: `FROM (SELECT \${printFunctionName(claims.reader)}() AS "s") AS "k"\``,
 				replacement: `FROM (SELECT \${inCatalog("current_setting")}('grizzle.claims'::text, true) AS "s") AS "k"\``,
 				why: "The context source reads the setting itself, which any SQL of the session sets: the tagged setting is no claims document, so the lawful insert is refused, and a forged document is read."
 			},
@@ -267,7 +267,7 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 								const installed = taken.value
 								const s = yield* Substrate
 								const { desk } = postsAt(installed.declared)
-								const schema = installed.names.claimsReader.schema
+								const schema = installed.schema
 								yield* s.superuser(
 									`ALTER ROLE ${quoteIdent(installed.as(desk).role)} SET track_functions = 'all'`
 								)

@@ -279,7 +279,7 @@ export const productionNames = (
 		closedRelations: new Map(),
 		closedIndex: new Map(),
 		refusal: refusalRef(schema),
-		claimsReader: claimsReaderRef(schema),
+		claims: { kind: "verified", reader: claimsReaderRef(schema) },
 		spellings: installedSpellings(codes.spellings, [])
 	}
 	return names

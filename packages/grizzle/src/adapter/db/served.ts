@@ -102,11 +102,11 @@ const tokenClaims = (
 > => {
 	switch (token.kind) {
 		case "tokenless":
-			return Effect.succeed(claimsOf(noFacts, attested, noExpiry))
+			return Effect.succeed(claimsOf(contexts, noFacts, attested, noExpiry))
 		case "token":
 			return Effect.flatMap(verified(token.verify, token.token), (payload) =>
 				tokenFacts(contexts, payload).pipe(
-					Result.map(({ facts, expiry }) => claimsOf(facts, attested, expiry)),
+					Result.map(({ facts, expiry }) => claimsOf(contexts, facts, attested, expiry)),
 					Effect.fromResult
 				)
 			)
@@ -256,7 +256,7 @@ export const servedContext = (
 	Effect.map(dbClaims(held.role.contexts, opening), (claims) => {
 		const login = held.sessions.login
 		return {
-			prologue: prologueOf(login.prologue, held.role.installed, claims.text, login.fingerprint),
+			prologue: prologueOf(login.prologue, held.role.installed, claims, login.fingerprint),
 			claims: claims.present,
 			expiry: claims.expiry,
 			subscriptions: held.sessions.subscriptions,

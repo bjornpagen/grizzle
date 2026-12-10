@@ -229,3 +229,48 @@ export const readmeSqlBlock = (checkout: string, at: number) =>
 		}
 		return block
 	})
+
+/**
+ * Who reads a context's claims in what `grizzle generate` drafts, by where it stands (engine ir/physical.ts
+ * ClaimsReading): an object the installation creates, which raw SQL of a login reaches, and a statement a login's
+ * served file holds, which only a Db sends.
+ */
+type ClaimsReader = "installed" | "served"
+
+/** Every reader of claims, in the order its census runs (claimReadsOf). */
+export const claimsReaderItems: ReadonlyArray<ClaimsReader> = ["installed", "served"]
+
+/** A call of the installation's claims reader, `"__claims"()`, as SQL prints it and as a served file's JSON quotes it. */
+const verifiedReads = ['"__claims"()', '\\"__claims\\"()'] as const
+
+/** A read of a claim a Db's prologue entered (engine core/parameters.ts claimSetting): its setting's name. */
+const enteredRead = "grizzle.__claim_"
+
+/**
+ * The census of `reader`'s claim reads in `generated`: the files that read claims the way the other reader does, which
+ * must be none (`crossed`), and how many files read them its own way (`own`), which must be some, so the census reads
+ * what the README's program reads. An installed object reads every claim through the claims reader, so the database
+ * enforces nothing on a claim a session states; a served statement reads every claim from the settings its Db's
+ * prologue entered, so it verifies no claims again.
+ */
+export const claimReadsOf = (
+	reader: ClaimsReader,
+	generated: Readonly<{ sql: ReadonlyArray<DraftedFile>; served: ReadonlyArray<ServedText> }>
+): Readonly<{ crossed: ReadonlyArray<string>; own: number }> => {
+	const readsVerified = (text: string) =>
+		Arr.some(verifiedReads, (read) => Str.includes(read)(text))
+	const readsEntered = (text: string) => Str.includes(enteredRead)(text)
+	const files: ReadonlyArray<{ readonly file: string; readonly text: string }> =
+		reader === "installed"
+			? Arr.map(generated.sql, ({ file, lines }) => ({ file, text: Arr.join(lines, "\n") }))
+			: generated.served
+	const [own, other] =
+		reader === "installed" ? [readsVerified, readsEntered] : [readsEntered, readsVerified]
+	return {
+		crossed: Arr.map(
+			Arr.filter(files, ({ text }) => other(text)),
+			({ file }) => file
+		),
+		own: Arr.filter(files, ({ text }) => own(text)).length
+	}
+}

@@ -9,7 +9,12 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import { type DerivedRows, servedQuery } from "#compiler/ir/derived.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
-import { type ColumnType, fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
+import {
+	type ColumnType,
+	fieldColumnType,
+	type InstalledNames,
+	type PhysicalNames
+} from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -45,7 +50,7 @@ import {
 
 /** What a stored definition is lowered under (lowerDefinition). */
 interface StoredDefinitionOptions {
-	readonly names: PhysicalNames
+	readonly names: InstalledNames
 	/** The installed key constraints the rewrites may rely on, named as ownership installs them. */
 	readonly catalog: EvidenceCatalog
 	/** How the definition reads the derived relations it reads: from a table, or through a definition (ir/derived.ts
@@ -317,7 +322,7 @@ export const lowerWorldView = (
 	relation: string,
 	query: WorldQuery,
 	options: {
-		readonly names: PhysicalNames
+		readonly names: InstalledNames
 		readonly catalog: EvidenceCatalog
 		readonly role: CheckedSchema<RoleWorld>
 		readonly analyses: SharedAnalyses

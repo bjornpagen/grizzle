@@ -67,6 +67,7 @@ import type {
 	EmittedText,
 	OutputRows,
 	Param,
+	ParamText,
 	SchemaFingerprint,
 	TransactionSnapshot
 } from "#compiler/plan/common.ts"
@@ -184,16 +185,35 @@ export type Uncommitting =
 	  }
 
 /**
+ * The claims each of a Db's transactions enters for the statements it sends (engine deploy/ledger/ledger.ts
+ * enterQuery `claimSettings`, `claimArrays`), two text[] parameters read in lockstep: the setting of every field of
+ * every context the Db's role declares (engine core/parameters.ts claimSetting), and each one's array of its claims,
+ * the field's text where the Db holds a fact of its context, `{}` where it holds none. Every statement the Db sends
+ * reads its contexts from them (engine sql/print.ts printEnteredContext), and nothing else of the claims.
+ */
+export interface EnteredClaims {
+	readonly settings: ParamText
+	readonly arrays: ParamText
+}
+
+/** A Db's claims as its prologue enters them: its document (db/claims.ts Claims `text`) and its entered claims. */
+export interface PrologueClaims {
+	readonly text: string
+	readonly entered: EnteredClaims
+}
+
+/**
  * What every transaction of a Db begins with, at the pipeline positions right after BEGIN, both run as the login (see
  * the header): `fence`, the ledger's ACCESS SHARE lock NOWAIT, and `enter`, the text of the first statement that takes
  * the transaction's snapshot, which calls the snapshot guard with `snapshot`, the fingerprint the Db was admitted at,
- * then takes on `role`, sets the Db's `claims` and, under an installation whose `planAdvice` is `pinned`, sets the
+ * then takes on `role`, enters the Db's `claims` (its document under the session's secret, and the settings its own
+ * statements read them from, PrologueClaims `entered`) and, under an installation whose `planAdvice` is `pinned`, sets the
  * transaction's own advice (Frame `advice`), each for the transaction. Built once per Db (prologueOf), at Db.open; its
  * `enter` is bound once per transaction (asDb), by its installation's PlanAdvice (enterOf).
  */
 export interface Prologue {
 	readonly role: string
-	readonly claims: string
+	readonly claims: PrologueClaims
 	readonly snapshot: SchemaFingerprint
 	readonly fence: PreparedStatement
 	readonly enter: Prepared<EmittedText>
@@ -217,7 +237,7 @@ export interface PrologueStatements {
 export const prologueOf = (
 	statements: PrologueStatements,
 	role: string,
-	claims: string,
+	claims: PrologueClaims,
 	snapshot: SchemaFingerprint
 ): Prologue => ({
 	role,
@@ -399,8 +419,8 @@ const asLogin: Principal<never, never> = {
 /**
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
  * session sealed under `secret` by name under its installation's PlanAdvice (core/parameters.ts enterValues): the Db's
- * snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, and, under `pinned` alone,
- * the transaction's advice.
+ * snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, under `pinned` alone the
+ * transaction's advice, and the claims the Db's own statements read (PrologueClaims `entered`).
  */
 export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
 	preparedStatement(
@@ -408,10 +428,12 @@ export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement 
 		enterValues(frame.prologue.planAdvice, {
 			snapshot: textParam(frame.prologue.snapshot),
 			secret: textParam(secret),
-			claims: textParam(frame.prologue.claims),
+			claims: textParam(frame.prologue.claims.text),
 			role: textParam(frame.prologue.role),
 			advice: textParam(frame.advice),
-			clock: textParam(clockText(frame.clock))
+			clock: textParam(clockText(frame.clock)),
+			claimSettings: frame.prologue.claims.entered.settings,
+			claimArrays: frame.prologue.claims.entered.arrays
 		})
 	)
 

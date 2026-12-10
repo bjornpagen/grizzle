@@ -76,7 +76,7 @@ import {
 	type OracleTemplate,
 	withConservative
 } from "#test/support/conservative.ts"
-import { ledgerPrologue, prologueStepOf } from "#test/support/flight/model.ts"
+import { ledgerPrologue, unclaimed, prologueStepOf } from "#test/support/flight/model.ts"
 import { type Installed, installGenerated, type Version } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
@@ -580,7 +580,7 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 		fixture.installed.schema,
 		ledger.value,
 		world.role,
-		"",
+		unclaimed,
 		fixture.installed.snapshot.fingerprint
 	)
 	const recorded: Array<VariantStatement> = []

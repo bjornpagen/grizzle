@@ -43,7 +43,7 @@ export {
 	type RoleSpace
 } from "#compiler/core/identity.ts"
 export { SchemaFingerprint } from "#compiler/core/ids.ts"
-export { enterValues } from "#compiler/core/parameters.ts"
+export { claimSetting, enterValues } from "#compiler/core/parameters.ts"
 export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 export { once } from "#compiler/core/lazy.ts"

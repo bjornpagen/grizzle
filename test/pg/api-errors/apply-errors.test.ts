@@ -100,7 +100,7 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 								const members = yield* load(programs)
 								const { pool, tap } = yield* tappedPool(
 									o.installed.as(o.server),
-									sealText(o.installed.names.claimsReader.schema)
+									sealText(o.installed.schema)
 								)
 								const tapped = { ...ctx, pool }
 
@@ -236,7 +236,7 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 								const members = yield* load(programs)
 								const { pool, tap } = yield* tappedPool(
 									o.installed.as(o.server),
-									sealText(o.installed.names.claimsReader.schema)
+									sealText(o.installed.schema)
 								)
 								const mark = tap.mark()
 								const change = member(members, c.form)

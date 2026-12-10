@@ -14,7 +14,7 @@ import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { pgCluster } from "#test/support/env.ts"
-import { fenceSql, ledgerPrologue, prologueIn } from "#test/support/flight/model.ts"
+import { fenceSql, ledgerPrologue, prologueIn, unclaimed } from "#test/support/flight/model.ts"
 import { sealSession } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
 import { openSession } from "#test/support/substrate/session.ts"
@@ -105,7 +105,7 @@ export const runCase = (x: EntryCase) =>
 		const prologue =
 			x.standing === "admitted"
 				? prologueIn(raw)
-				: ledgerPrologue(raw, ledger.value, "none", "", elsewhere)
+				: ledgerPrologue(raw, ledger.value, "none", unclaimed, elsewhere)
 		const frame: Frame =
 			x.path === "read"
 				? readFrame(prologue, noAdvice)

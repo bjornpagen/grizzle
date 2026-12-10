@@ -64,7 +64,9 @@ const answerOf = (planned: Planned): StatementAnswer => {
 const prologueAnswerOf = (step: FenceStep, answer: StepAnswer): StatementAnswer => {
 	switch (answer) {
 		case "answered":
-			return step === "guard" ? rows([["", flightPrologue.role, flightPrologue.claims]]) : rows([])
+			return step === "guard"
+				? rows([["", flightPrologue.role, flightPrologue.claims.text]])
+				: rows([])
 		case "refused":
 			return refusedAnswer(prologueRefusal)
 		case "migrating":

@@ -33,6 +33,8 @@ import {
 import {
 	type InstallNames,
 	roleReadNames,
+	sentNames,
+	type SentNames,
 	type WorldNames,
 	type NamedRole,
 	namedRole,
@@ -88,8 +90,9 @@ export interface SchemaArtifacts<
 	readonly fingerprint: SchemaFingerprint
 	/** The installed names of reality: the tables a write's statements write. */
 	readonly names: InstallNames
-	/** The names a query reads its relations under: reality's own, or a role's views (roleReadNames). */
-	readonly reads: PhysicalNames
+	/** The names a query reads its relations under: reality's own (sentNames), or a role's views (roleReadNames), its
+	 * contexts read as a statement a Db sends reads them (ir/physical.ts ClaimsReading `entered`). */
+	readonly reads: SentNames<PhysicalNames>
 	/** What the artifacts read as: reality, or a role with its checked schema and its installed names. */
 	readonly world: W
 	readonly laws: LawModel
@@ -338,7 +341,7 @@ export const plannedArtifacts = <S extends ParamSource>(
 			owned: plan.owned,
 			fingerprint: plan.owned.fingerprint,
 			names: plan.names,
-			reads: plan.names,
+			reads: sentNames(plan.names),
 			world: reality,
 			laws: basis.model,
 			checked: plan.checked,

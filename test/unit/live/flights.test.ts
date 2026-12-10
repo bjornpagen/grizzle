@@ -42,6 +42,7 @@ import { LayerReleased } from "#adapter/errors/failures.ts"
 import { makeSubscriptions, type Subscriptions } from "#adapter/live/subscriptions.ts"
 import { prologueOf } from "#adapter/wire/batch.ts"
 import { callErrors } from "#compiler/live/index.ts"
+import { unclaimed } from "#test/support/flight/model.ts"
 import { scriptedPool } from "#test/support/flight/scripted.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
@@ -137,7 +138,12 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 				Effect.gen(function* () {
 					notes.note(c.member)
 					notes.note(c.fault.kind)
-					const prologue = prologueOf(loaded.prologue, loadedApp.installed, "", loaded.fingerprint)
+					const prologue = prologueOf(
+						loaded.prologue,
+						loadedApp.installed,
+						unclaimed,
+						loaded.fingerprint
+					)
 					const registry = yield* Effect.flatMap(makeSubscriptions(silent), (live) => live.layer)
 					const registrations: Array<number> = []
 					const subscriptions: Subscriptions = {

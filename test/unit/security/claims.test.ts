@@ -88,7 +88,7 @@ export const theHostClaimsDecoderDecodesAVerifysObjectToExactlyTheOwnPropertyFac
 					const payload = payloadOf(draw)
 					const grizzle: Result.Result<Claims, PayloadRefused | ClaimRefused | ExpiryRefused> =
 						Result.map(tokenFacts(memberContexts, payload), ({ facts, expiry }) =>
-							claimsOf(facts, noFacts, expiry)
+							claimsOf(memberContexts, facts, noFacts, expiry)
 						)
 					const read = Option.liftThrowable(() => payloadFacts(docsBase, memberSpec, payload))()
 					if (Option.isNone(read)) {

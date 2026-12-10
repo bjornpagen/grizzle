@@ -74,7 +74,7 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 									role: Option.none(),
 									label: "claims reader"
 								})
-								const schema = installed.names.claimsReader.schema
+								const schema = installed.schema
 								const [sealed] = yield* reader.values(seal(schema), [])
 								const secret = String(defined(sealed?.[0], "the reader's seal"))
 								if (setting === "emptied by its transaction's end") {

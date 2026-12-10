@@ -84,6 +84,7 @@ import {
 	bodyPositionNames,
 	clauseFree,
 	closedSearchPath,
+	type ContextClaims,
 	type CreateFunction,
 	type Cte,
 	type CteBody,
@@ -5296,6 +5297,22 @@ const plannedBeneath = (source: FromSource): boolean => {
 }
 
 /**
+ * How PostgreSQL makes a context source's one row (sql/ast.ts ContextClaims): a verified read's, the claims document's
+ * subquery, by a plan of its own choosing; an entered read's, its function scan of the settings, at the scan itself,
+ * which no partial path reads (sql/plan.ts PlanScan `produced`).
+ */
+const contextRowScan = (
+	claims: ContextClaims
+): Extract<PlanScan<AccessIndexRequest>, { readonly kind: "rows" | "produced" }> => {
+	switch (claims.kind) {
+		case "verified":
+			return { kind: "rows" }
+		case "entered":
+			return { kind: "produced" }
+	}
+}
+
+/**
  * Whether every level of a derived table's body is planned beneath its reader (`plannedBeneath`): each core's entries
  * are, and no target of it reads a sublink, which PostgreSQL plans with the targets wherever it pulls the core up.
  */
@@ -7191,7 +7208,7 @@ class Binder {
 					kind: "joins",
 					name: { kind: "named", name: alias },
 					parallelism: this.#parallelism,
-					problem: { kind: "item", item: { alias: inner, scan: { kind: "rows" } } },
+					problem: { kind: "item", item: { alias: inner, scan: contextRowScan(source.claims) } },
 					appended: []
 				})
 				return rows({ ...source, inner, alias }, "set")

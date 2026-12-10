@@ -24,6 +24,7 @@ import {
 } from "#compiler/core/lines.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { claimSetting } from "#compiler/core/parameters.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
@@ -44,6 +45,7 @@ import {
 	type ColumnDefinition,
 	type CommentTarget,
 	type CompositeItem,
+	type ContextClaims,
 	type ContextSource,
 	type ConstantDefinition,
 	type CreateConstant,
@@ -671,8 +673,8 @@ const claimsMisshapen = `'strict $.* ? (@.type() != "object" || exists (@.* ? (@
  * judged where it is read (contextClaims), over the jsonb it parsed once. pg_input_is_valid reads its type's name as
  * text, so the name is pg_catalog's, qualified.
  */
-const claimsDocument = (source: ContextSource): string =>
-	`SELECT CASE WHEN "k"."s" <> ''${castTo("text")} THEN CASE WHEN "k"."s" IS JSON OBJECT WITH UNIQUE KEYS AND ${inCatalog("pg_input_is_valid")}("k"."s", ${quoteString(inCatalog("jsonb"))}${castTo("text")}) THEN "k"."s"${castTo("jsonb")} ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) END ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "absent" })}) END AS "j" FROM (SELECT ${printFunctionName(source.reader)}() AS "s") AS "k"`
+const claimsDocument = (source: ContextSource, claims: VerifiedClaims): string =>
+	`SELECT CASE WHEN "k"."s" <> ''${castTo("text")} THEN CASE WHEN "k"."s" IS JSON OBJECT WITH UNIQUE KEYS AND ${inCatalog("pg_input_is_valid")}("k"."s", ${quoteString(inCatalog("jsonb"))}${castTo("text")}) THEN "k"."s"${castTo("jsonb")} ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) END ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "absent" })}) END AS "j" FROM (SELECT ${printFunctionName(claims.reader)}() AS "s") AS "k"`
 
 /** A claim of a context source in the claims document `document`: its JSON string at `field`, cast to `type`. */
 const claimRead = (document: string, source: ContextSource, field: string, type: TypeRef): string =>
@@ -690,7 +692,7 @@ const claimRead = (document: string, source: ContextSource, field: string, type:
  * InitPlan, calling the claims reader once: when it is first read, or, under a parallel plan, in the leader before the
  * workers start.
  */
-const contextClaims = (source: ContextSource): string => {
+const contextClaims = (source: ContextSource, claims: VerifiedClaims): string => {
 	const context = `${quoteString(source.context)}${castTo("text")}`
 	const member = `("d"."j" -> ${context})`
 	const keys = `${quoteString(textArrayLiteral(source.columns.map((c) => c.field)))}${castToArray("text")}`
@@ -698,17 +700,34 @@ const contextClaims = (source: ContextSource): string => {
 		.map((c) => claimRead(`"d"."j"`, source, c.field, c.judged))
 		.join(", ")
 	const readable = `${member} ?& ${keys} AND (${member} - ${keys}) = '{}'${castTo("jsonb")} AND ${inCatalog("num_nonnulls")}(${reads}) = ${source.columns.length}`
-	return `(SELECT CASE WHEN ${inCatalog("jsonb_path_exists")}("d"."j", ${claimsMisshapen}) THEN ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) WHEN NOT ("d"."j" ? ${context}) OR (${readable}) THEN "d"."j" ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "member", context: source.context })}) END FROM (${claimsDocument(source)}) AS "d")`
+	return `(SELECT CASE WHEN ${inCatalog("jsonb_path_exists")}("d"."j", ${claimsMisshapen}) THEN ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "malformed" })}) WHEN NOT ("d"."j" ? ${context}) OR (${readable}) THEN "d"."j" ELSE ${inCatalog("to_jsonb")}(${refuseClaims(source.refusal, { kind: "member", context: source.context })}) END FROM (${claimsDocument(source, claims)}) AS "d")`
+}
+
+/** A context source's claims where an object the installation creates reads them (sql/ast.ts ContextClaims). */
+type VerifiedClaims = Extract<ContextClaims, { readonly kind: "verified" }>
+
+/**
+ * A context source (sql/ast.ts ContextSource) as a derived table, its claims read where they stand (ContextClaims),
+ * each column its claim, collated as the column is, planned apart under its alias (`plannedApart`), its one row,
+ * `inner`, its level's one item, whatever it estimates.
+ */
+const printContextSource = (source: ContextSource): string => {
+	const claims = source.claims
+	switch (claims.kind) {
+		case "verified":
+			return printVerifiedContext(source, claims)
+		case "entered":
+			return printEnteredContext(source)
+	}
 }
 
 /**
- * A context source (sql/ast.ts ContextSource) as a derived table: the claims document as the source reads it, once, as
- * the column "j" of its one row, `inner`, and each column its claim, collated as the column is, over the one row where
- * the document holds the context, planned apart under its alias (`plannedApart`), the row its level's one item,
- * whatever it estimates. The document's query calls the refusal function, which is VOLATILE, so PostgreSQL never pulls
- * the row up into the source, and the document stays one InitPlan however many columns are read.
+ * A context source over the verified claims: the claims document as the source reads it, once, as the column "j" of its
+ * one row, and each column its claim over the one row where the document holds the context. The document's query
+ * calls the refusal function, which is VOLATILE, so PostgreSQL never pulls the row up into the source, and the
+ * document stays one InitPlan however many columns are read.
  */
-const printContextSource = (source: ContextSource): string => {
+const printVerifiedContext = (source: ContextSource, claims: VerifiedClaims): string => {
 	const row = quoteIdent(source.inner)
 	const reads = source.columns.map((c) => {
 		const read = claimRead(`${row}."j"`, source, c.field, c.column.type)
@@ -717,9 +736,42 @@ const printContextSource = (source: ContextSource): string => {
 			: `${read} COLLATE ${printObjectName(c.column.collation)}`
 	})
 	return plannedApart(
-		`SELECT ${reads.join(", ")} FROM (SELECT ${contextClaims(source)} AS "j") AS ${row} WHERE ${row}."j" ? ${quoteString(source.context)}${castTo("text")}`,
+		`SELECT ${reads.join(", ")} FROM (SELECT ${contextClaims(source, claims)} AS "j") AS ${row} WHERE ${row}."j" ? ${quoteString(source.context)}${castTo("text")}`,
 		source.alias,
 		source.columns.map((c) => c.column.name)
+	)
+}
+
+/**
+ * A context source over the claims a Db's prologue entered: each field's setting (core/parameters.ts claimSetting), the
+ * text of an array of 0 or 1 claims, cast to the array of the type its claim is judged by, then of its column's type,
+ * so a claim its domain, pattern or roster refuses raises that error wherever the context is read, the arrays unnested
+ * in lockstep in one function scan under `inner`, which PostgreSQL reads once a statement (nodeFunctionscan.c), one row
+ * where the Db holds a fact of the context, none where it holds none:
+ *
+ *   (SELECT "r2"."c1", "r2"."c2" FROM ROWS FROM (pg_catalog.unnest(COALESCE(NULLIF(
+ *     pg_catalog.current_setting('grizzle.__claim_<d1>', true), ''), <refusal>::text)::<domain>[]::text[]
+ *     COLLATE pg_catalog.pg_c_utf8), pg_catalog.unnest(...)) AS "r2"("c1", "c2") OFFSET 0) AS "r1"("c1", "c2")
+ *
+ * A setting no prologue of the transaction entered is unset, or empty where an earlier transaction of the session set
+ * it: either is refused as absent claims through the source's refusal function, as a verified read refuses a
+ * transaction that entered no claims (claimsDocument), never read as no fact. The refusal is VOLATILE, so no plan
+ * evaluates it, a generic plan's or EXPLAIN's outside a Db's transaction included; only a statement that reads an
+ * absent setting raises it.
+ */
+const printEnteredContext = (source: ContextSource): string => {
+	const row = quoteIdent(source.inner)
+	const names = source.columns.map((c) => c.column.name)
+	const absent = refuseClaims(source.refusal, { kind: "absent" })
+	const calls = source.columns.map((c) => {
+		const setting = `COALESCE(NULLIF(${inCatalog("current_setting")}(${quoteString(claimSetting(source.context, c.field))}${castTo("text")}, true), ''${castTo("text")}), ${absent}${castTo("text")})`
+		const array = `${setting}::${arrayOf(c.judged)}::${arrayOf(c.column.type)}`
+		return `${inCatalog("unnest")}(${c.column.collation === "default" ? array : `${array} COLLATE ${printObjectName(c.column.collation)}`})`
+	})
+	return plannedApart(
+		`SELECT ${names.map((n) => `${row}.${quoteIdent(n)}`).join(", ")} FROM ROWS FROM (${calls.join(", ")}) AS ${row}(${printIdentList(names)})`,
+		source.alias,
+		names
 	)
 }
 

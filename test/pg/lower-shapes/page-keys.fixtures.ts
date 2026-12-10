@@ -1652,10 +1652,7 @@ const opened = (clone: RolledBack<Generated>) => {
 			`INSERT INTO ${names.table(ClerkAccount)} VALUES ('user_staff', 'staff')`,
 			`INSERT INTO ${names.table(Grant)} VALUES ('staff', ${String(names.code(Capability, "teacher"))})`,
 			`INSERT INTO ${names.table(QueueWorker)} VALUES (1, 1), (1, 2)`,
-			sealedEntrySql(
-				clone.value.installed.names.claimsReader.schema,
-				'{"Session":{"sub":"user_staff"}}'
-			)
+			sealedEntrySql(clone.value.installed.schema, { Session: { sub: "user_staff" } })
 		],
 		(sql) => clone.connection.query(sql, []),
 		{ discard: true }

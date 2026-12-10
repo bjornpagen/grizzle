@@ -13,6 +13,7 @@ import {
 	ExpiryRefused,
 	PayloadRefused
 } from "#adapter/errors/failures.ts"
+import type { EnteredClaims } from "#adapter/wire/batch.ts"
 import type {
 	ClaimLocation,
 	Codebook,
@@ -22,7 +23,14 @@ import type {
 	ScalarType
 } from "#compiler/plan/common.ts"
 import type { ScalarCodec } from "#compiler/plan/read.ts"
-import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
+import {
+	claimSetting,
+	defect,
+	defined,
+	jsonText,
+	scalarCodec,
+	textArrayParam
+} from "#compiler/plan/runtime.ts"
 
 /**
  * A Db's claims: the facts of the contexts its role declares, decoded once per Db.open, each from its context's source
@@ -89,12 +97,13 @@ const neverExpires: Expiry = Object.freeze({ kind: "never" })
 
 /**
  * A Db's claims: the setting's text, the contexts that hold a fact, by name, every claim of those facts, in the
- * setting's order, and the token's expiry.
+ * setting's order, the claims its transactions enter for its own statements (EnteredClaims), and the token's expiry.
  */
 export interface Claims {
 	readonly text: string
 	readonly present: ReadonlySet<string>
 	readonly values: ReadonlyArray<ClaimValue>
+	readonly entered: EnteredClaims
 	readonly expiry: Expiry
 }
 
@@ -455,10 +464,31 @@ export const attestedFacts = (
  * context is of one source: the setting's members in code-unit order of their contexts' names, so one set of facts
  * gives one text, and the token's expiry.
  */
-export const claimsOf = (token: SourceFacts, attested: SourceFacts, expiry: Expiry): Claims => {
+export const claimsOf = (
+	contexts: ReadonlyArray<TypedContext>,
+	token: SourceFacts,
+	attested: SourceFacts,
+	expiry: Expiry
+): Claims => {
 	const members = Arr.sort(
 		[...token.members, ...attested.members],
 		Order.mapInput(Order.String, ([name]: readonly [string, unknown]) => name)
+	)
+	const facts = new Map(
+		Arr.map(
+			members,
+			([name, values]) =>
+				[name, new Map(Arr.map(values, ({ field, text }) => [field, text] as const))] as const
+		)
+	)
+	const fields = Arr.flatMap(contexts, (context) =>
+		Arr.map(context.fields, (field) => ({
+			setting: claimSetting(context.name, field.name),
+			claims: Option.match(Option.fromUndefinedOr(facts.get(context.name)), {
+				onNone: () => [],
+				onSome: (fact) => [defined(fact.get(field.name), "a fact holds every field of its context")]
+			})
+		}))
 	)
 	return {
 		text: objectText(
@@ -473,6 +503,10 @@ export const claimsOf = (token: SourceFacts, attested: SourceFacts, expiry: Expi
 		),
 		present: new Set(Arr.map(members, ([name]) => name)),
 		values: Arr.flatMap(members, ([, values]) => values),
+		entered: {
+			settings: textArrayParam(Arr.map(fields, (f) => f.setting)),
+			arrays: textArrayParam(Arr.map(fields, (f) => textArrayParam(f.claims)))
+		},
 		expiry
 	}
 }

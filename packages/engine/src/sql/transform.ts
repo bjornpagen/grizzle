@@ -20,6 +20,7 @@ import type {
 	ClockInstant,
 	ColumnDef,
 	ColumnDefinition,
+	ContextClaims,
 	CommentTarget,
 	ConflictAction,
 	CountStar,
@@ -484,6 +485,18 @@ export class Transform {
 		return { ...c, filter, over }
 	}
 
+	/** A context source's claims (sql/ast.ts ContextClaims): a verified read's reader through `functionRef`. */
+	#contextClaims(claims: ContextClaims): ContextClaims {
+		switch (claims.kind) {
+			case "verified": {
+				const reader = this.#functionRef(claims.reader)
+				return reader === claims.reader ? claims : { ...claims, reader }
+			}
+			case "entered":
+				return claims
+		}
+	}
+
 	plainCall(c: Call): Call {
 		const fn = c.fn.kind === "qualified" ? this.#functionRef(c.fn) : c.fn
 		const args = this.exprs(c.args)
@@ -632,10 +645,10 @@ export class Transform {
 					return column === c.column && judged === c.judged ? c : { ...c, column, judged }
 				})
 				const refusal = this.#functionRef(item.refusal)
-				const reader = this.#functionRef(item.reader)
-				return columns === item.columns && refusal === item.refusal && reader === item.reader
+				const claims = this.#contextClaims(item.claims)
+				return columns === item.columns && refusal === item.refusal && claims === item.claims
 					? item
-					: { ...item, columns, refusal, reader }
+					: { ...item, columns, refusal, claims }
 			}
 		}
 	}

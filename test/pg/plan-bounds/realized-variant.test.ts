@@ -94,8 +94,8 @@ export const aChangeMembersCountAsItRanIsTheVariantItsDbRuns = property.exhaust(
 	kills: [
 		{
 			file: "packages/engine/src/sql/transform.ts",
-			original: "\t\t\t\tconst reader = this.#functionRef(item.reader)\n",
-			replacement: "\t\t\t\tconst reader = item.reader\n",
+			original: "\t\t\t\tconst reader = this.#functionRef(claims.reader)\n",
+			replacement: "\t\t\t\tconst reader = claims.reader\n",
 			why: "The walk of a statement passes over a context source's claims reader: a call reading Desk on a Db holding the desk runs the reader's queries as the installation's owner, which its count as it ran, read off the statements' reach, misses."
 		}
 	]

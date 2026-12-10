@@ -3,12 +3,15 @@
  * own, beside a bare login no installation holds, so a pool over it seals its sessions at their first lease as a
  * served login's pool does (adapter wire/pool.ts firstRead), and the seal statement such a pool sends.
  */
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import { type ApartFailure, oneShotStatement, rowsAlone } from "#adapter/wire/batch.ts"
 import { type SealedSession, type Session, sessionSecret } from "#adapter/wire/session.ts"
+import { textArrayParam } from "#compiler/codec/recordset.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { claimSetting } from "#compiler/core/parameters.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
+import { jsonText } from "#compiler/core/trusted.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	claimsEntryDdl,
@@ -75,11 +78,35 @@ export const sealSession = <S extends Session>(
 	}))
 
 /**
- * The statement a test's own session states its transaction's claims by, `text`, as the session's sealer: the seal of
- * `schema`'s session functions and the entry under its secret, in one statement, so a session sealed in a transaction
- * the case rolls back is unsealed again at its end, its row of the sealed sessions rolled back with it.
+ * The statement a test's own session states its transaction's claims by, `document`, as the session's sealer and as a Db's
+ * prologue enters them: the seal of `schema`'s session functions and the entry under its secret, then each claim of
+ * the document entered for the statements a Db sends (engine core/parameters.ts claimSetting), in one statement, so a
+ * session sealed in a transaction the case rolls back is unsealed again at its end, its row of the sealed sessions
+ * rolled back with it. The document holds every context the statements read, each member an object of strings.
  */
-export const sealedEntrySql = (schema: string, text: string): string => {
+export const sealedEntrySql = (
+	schema: string,
+	document: Readonly<Record<string, Readonly<Record<string, string>>>>
+): string => {
 	const at = quoteIdent(schema)
-	return `SELECT ${at}.${quoteIdent(claimsEntryName)}(${at}.${quoteIdent(sessionSealName)}(), ${quoteString(text)}::pg_catalog.text)`
+	const object = (members: ReadonlyArray<readonly [string, string]>): string =>
+		`{${Arr.join(
+			Arr.map(members, ([key, json]) => `${jsonText(key)}:${json}`),
+			","
+		)}}`
+	const text = object(
+		Arr.map(Rec.toEntries(document), ([context, fact]) => [
+			context,
+			object(Arr.map(Rec.toEntries(fact), ([field, claim]) => [field, jsonText(claim)]))
+		])
+	)
+	const entered = Arr.flatMap(Rec.toEntries(document), ([context, fact]) =>
+		Arr.map(
+			Rec.toEntries(fact),
+			([field, claim]) =>
+				`pg_catalog.set_config(${quoteString(claimSetting(context, field))}, ${quoteString(textArrayParam([claim]))}, true)`
+		)
+	)
+	const entry = `${at}.${quoteIdent(claimsEntryName)}(${at}.${quoteIdent(sessionSealName)}(), ${quoteString(text)}::pg_catalog.text)`
+	return `SELECT ${Arr.join([entry, ...entered], ", ")}`
 }

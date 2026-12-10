@@ -70,10 +70,9 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 						[]
 					)
 					yield* connection.query(
-						sealedEntrySql(
-							installed.names.claimsReader.schema,
-							`{"Session":{"sub":"${signedIn}","barred":"${String(barred)}"}}`
-						),
+						sealedEntrySql(installed.schema, {
+							Session: { sub: signedIn, barred: String(barred) }
+						}),
 						[]
 					)
 					const read = yield* servedRead(

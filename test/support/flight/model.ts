@@ -16,6 +16,7 @@ import {
 	type Prologue,
 	preparedStatement,
 	prologueOf,
+	type PrologueClaims,
 	readFrame,
 	runAlongside,
 	runFramed,
@@ -23,6 +24,7 @@ import {
 	type Uncommitting,
 	writeFrame
 } from "#adapter/wire/batch.ts"
+import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Interruption } from "#test/support/flight/drive.ts"
@@ -187,6 +189,12 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 	]
 }
 
+/** The claims of a Db whose role declares no context: an empty document, and no field entered. */
+export const unclaimed: PrologueClaims = {
+	text: "",
+	entered: { settings: textArrayParam([]), arrays: textArrayParam([]) }
+}
+
 /**
  * The prologue of a Db of `role` with `claims` at `snapshot` over a schema's ledger statements, as a layer builds it
  * (pool/registry.ts).
@@ -195,7 +203,7 @@ export const ledgerPrologue = (
 	schema: string,
 	ledger: Pick<LedgerStatements, "seal" | "fence">,
 	role: string,
-	claims: string,
+	claims: PrologueClaims,
 	snapshot: SchemaFingerprint
 ): Prologue => {
 	const enter = enterStatement(schema, "pinned")
@@ -221,7 +229,7 @@ export const prologueIn = (schema: string): Prologue => {
 	if (!ledger.ok) {
 		throw new Error(`the ledger statements of ${schema}: ${ledger.error.message}`)
 	}
-	return ledgerPrologue(schema, ledger.value, "none", "", flightSnapshot)
+	return ledgerPrologue(schema, ledger.value, "none", unclaimed, flightSnapshot)
 }
 
 /**

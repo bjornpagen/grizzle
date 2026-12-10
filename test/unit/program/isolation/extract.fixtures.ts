@@ -1647,7 +1647,10 @@ const fromSource = (
 							}
 						],
 						refusal: { kind: "qualified", schema: "app", name: NO_TABLE, volatility: "VOLATILE" },
-						reader: { kind: "qualified", schema: "app", name: NO_TABLE, volatility: "VOLATILE" },
+						claims: {
+							kind: "verified",
+							reader: { kind: "qualified", schema: "app", name: NO_TABLE, volatility: "VOLATILE" }
+						},
 						inner: `${p.alias}_row`,
 						alias: p.alias
 					}

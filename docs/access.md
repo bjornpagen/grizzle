@@ -336,8 +336,16 @@ a backend:
   transaction, to the document after a tag, a SHA-256 over the secret and the transaction's start, which no one without
   the secret computes. Every `Db` transaction's prologue enters its claims so, the one check of its key.
 - **`__claims()`** returns the transaction's claims document where the setting's tag is the one the session's secret
-  gives it at the transaction's start, and no claims otherwise. Every statement that reads a context reads it once,
-  however many rows it reads: one read of the backend's row by its key.
+  gives it at the transaction's start, and no claims otherwise. Every object the installation creates that reads a
+  context, a query entry's view, a filter or a probe, reads it through `__claims()` once a statement, however many rows
+  it reads: one read of the backend's row by its key.
+
+A `Db` verifies its claims once a transaction, in its prologue's entry, and its own statements read them from what it
+entered: the same prologue sets each field of every context its role declares in a setting of its own, local to the
+transaction (`grizzle.__claim_<digest>`, an array of the field's claim, empty where the `Db` holds no fact of the
+context), and every statement it sends reads its contexts there, with no call of `__claims()`, no probe, no digest and
+no JSON. Each claim is still cast to its field's type, its domain, pattern or roster included, where a statement reads
+it. A statement that reads a context in a transaction whose prologue entered no claims so is refused.
 
 So no SQL of a sealed session states its claims: a document it sets, by `set_config`, inside `query_to_xml`, by a
 `DO` block's `SET LOCAL` or in a statement's own CTE, carries no tag of the secret's; a tag it keeps from the entered
@@ -385,8 +393,8 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   view, a security-barrier view over the claims, holds raw SQL to them, so a session another sealed, which holds its
   claims and no password, reads its whole tables in full all the same.
 - **A session's claims are its sealer's.** Its pool seals each session as it first leases it and keeps the secret, and
-  every transaction enters its claims under it, so no SQL a session runs states or changes them
-  ([The claims](#the-claims)). The claims alone: the rest of a backend's state outlives a transaction, its session's
+  every transaction enters its claims under it, so no SQL a session runs states or changes them where the database
+  enforces them ([The claims](#the-claims)). The claims alone: the rest of a backend's state outlives a transaction, its session's
   settings, temporary tables, prepared statements and session advisory locks, which SQL a session runs can set and the
   next transaction on that backend meets.
 - **A login's sessions are one another's.** Any SQL of a session acts as its login once it returns to it, as
@@ -400,6 +408,12 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   `SET ROLE`, each granted to the login `WITH SET TRUE`, with that role's every privilege. So SQL you do not trust, an
   agent's tool among it, runs under a login of its own, never one an application's pool shares: its worst is all its
   login's roles may do, reading every statement text of its login's sessions and ending them.
+- **The login is the boundary of what claims enforce.** A claim a statement a `Db` sends reads, from the settings its
+  prologue entered, shapes that statement alone: its sender is the session's sealer, who could send any other SQL of
+  the login, so a setting SQL of the session states gains nothing SQL of the login lacks. Everything the database itself
+  enforces on claims, row security, a query entry's view, a filter, a probe, a rule's judge and a law, is an object the
+  installation creates, and reads them through `__claims()`, verified under the session's secret, never from those
+  settings ([The claims](#the-claims)).
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads
   its top-level `exp` as the `Db`'s expiry for every role, refusing any `exp` that is no finite number of seconds as

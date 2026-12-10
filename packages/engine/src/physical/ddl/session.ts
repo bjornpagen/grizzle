@@ -39,9 +39,12 @@
  * the backend's secret gives it at the transaction's start, and the empty text otherwise; NULL where no seal sealed the
  * backend. Any SQL may set the setting, but a document it writes carries no tag of the secret's, and one it copies
  * from another transaction carries the tag of that transaction's start: either reads as no claims, which a context
- * source refuses as absent (sql/print.ts claimsDocument). It is read once per statement as its InitPlan, one probe of
- * the table by its key and two SHA-256s of the document. It is PARALLEL RESTRICTED, since a parallel worker's pid is
- * its own, so a statement that reads the claims still plans in parallel, its leader reading them.
+ * source refuses as absent (sql/print.ts claimsDocument). Every object of the installation that reads a context, a
+ * query entry's view, a filter or a probe, reads it so (ir/physical.ts ClaimsReading `verified`), once per statement
+ * as its InitPlan, one probe of the table by its key and two SHA-256s of the document. It is PARALLEL RESTRICTED, since
+ * a parallel worker's pid is its own, so a statement that reads the claims still plans in parallel, its leader reading
+ * them. A statement a Db sends calls no reader: it reads the claims the Db's prologue entered beside its entry
+ * (ClaimsReading `entered`, deploy/ledger/ledger.ts enterQuery), since its sender is the session's sealer.
  *
  * Every login holds EXECUTE on all three and every role on the entry and the reader (physical/ddl/roles.ts), so a direct
  * writer enters and reads its claims after its SET ROLE as before it, and PUBLIC on none: the secret, never a grant, is

@@ -778,9 +778,7 @@ const filled = (
 			},
 			c.state
 		)
-		yield* run([
-			sealedEntrySql(installed.names.claimsReader.schema, '{"Session":{"sub":"user_1"}}')
-		])
+		yield* run([sealedEntrySql(installed.schema, { Session: { sub: "user_1" } })])
 		/** A read's statement, with its parameters (paramsOf): its run under its advice, and its rows. */
 		const reading = (read: Read) =>
 			Effect.map(

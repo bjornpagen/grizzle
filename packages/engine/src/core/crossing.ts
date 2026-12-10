@@ -859,6 +859,19 @@ const tokenLocated = (record: CrossedRecord): Result.Result<CrossedRecord, Compi
 }
 
 /**
+ * Each recorded context source reads its claims verified (sql/ast.ts ContextClaims): before it, a context source held
+ * its claims reader beside its refusal, and every one a committed record holds is an installed object's, a view's or
+ * a filter's, which reads the claims through that reader.
+ */
+const contextClaimsVerified = everyNode((node) => {
+	if (node["kind"] !== "context" || !("reader" in node) || !("inner" in node)) {
+		return node
+	}
+	const { reader, ...source } = node
+	return { ...source, claims: { kind: "verified", reader } }
+})
+
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
  * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
@@ -1285,6 +1298,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane ARRAY-AGG-NULL made array_agg a reference of its own (sql/ast.ts ArrayAggregateRef), out of the builtin roster, so every call of it is rowsArray's or groupArray's (sql/build.ts): a recorded call names it by that reference where it named the builtin array_agg",
 		step: arrayAggregates
+	},
+	{
+		pin: "dc411bcb45240716ca1fa9ddae1c55d191e76f8d",
+		from: "14:81f20fdec160f2c9d0d5e77b580c8a7258fa3c3411ec4ca289a7df32d32d5997",
+		to: "14:8b9062387b30ec7d4d66f973bd238f2bfdea510979b46927e0c847db19627597",
+		change:
+			"lane F-CLAIMS made where a context source reads its claims a member of its own (sql/ast.ts ContextClaims), verified through the claims reader for an object the installation creates, entered from a Db's prologue for a statement a Db sends: each recorded context source, an installed view's or filter's, reads them verified, its reader moved into its claims",
+		step: contextClaimsVerified
 	}
 ]
 

@@ -26,10 +26,12 @@ import type { HeadName } from "#compiler/ir/instant.ts"
 import type { ClosedTheoryRelation, DomainCheck } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
 import {
+	type EnteredReading,
 	installedAt,
 	missing,
 	type PhysicalNames,
-	type SelectionKey
+	type SelectionKey,
+	type VerifiedReading
 } from "#compiler/ir/physical.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { RegexRef, ScalarType } from "#compiler/ir/scalar.ts"
@@ -55,6 +57,11 @@ import { type OutsideProbe, probeIdentity } from "#compiler/write/insert/unique.
 import { refusalRef } from "#compiler/write/refusal.ts"
 
 export interface InstallNames extends PhysicalNames {
+	/**
+	 * Claims read verified: every object the installation creates reads them through its claims reader, and only a
+	 * statement a Db sends, under its sent names (sentNames), reads them as entered.
+	 */
+	readonly claims: VerifiedReading
 	/**
 	 * The identity of the root's PostgreSQL schema, which holds what is the installation's own, every level's alike:
 	 * its migrations ledger, its refusal, isolation and snapshot functions, its constants, its domain and text domains
@@ -430,6 +437,24 @@ export const worldNames = (named: NamedRole, names: InstallNames): WorldNames =>
 	}
 }
 
+/** A context's facts as a statement a Db sends reads them (ir/physical.ts ClaimsReading `entered`). */
+const enteredClaims: EnteredReading = Object.freeze({ kind: "entered" })
+
+/** `N`'s names as a statement a Db sends reads under them (sentNames): its claims entered. */
+export type SentNames<N extends PhysicalNames> = Omit<N, "claims"> & {
+	readonly claims: EnteredReading
+}
+
+/**
+ * The names a statement a Db sends over the installation `names` names reads and writes under: the installation's own,
+ * but its contexts read as entered (ir/physical.ts ClaimsReading), which only a statement a Db sends reads them as;
+ * every object the installation creates reads them verified, through `names` itself.
+ */
+export const sentNames = <N extends PhysicalNames>(names: N): SentNames<N> => ({
+	...names,
+	claims: enteredClaims
+})
+
 /** What a role reads its relations through: every relation of it is its view (`world`, the role's names, worldNames), a
  * whole entry's, and a stored derived relation's it reads in full (schema/own.ts OwnedRole `wholeDerived`), its
  * relation's whole view, whose columns are its table's (or its stored table's), and a query
@@ -439,12 +464,12 @@ export const worldNames = (named: NamedRole, names: InstallNames): WorldNames =>
  * extension stay the base's. A view
  * holds its heading's columns and no law column (physical/ddl/roles.ts wholeView, worldView), so it holds no selection
  * key a read could probe. Each member is stated here, none carried from the installation's names, so none of what a
- * table holds is read off a view. */
+ * table holds is read off a view. A role's statements are a Db's, so they read its contexts as entered (sentNames). */
 export const roleReadNames = (
 	names: InstallNames,
 	world: WorldNames,
 	role: OwnedRole
-): PhysicalNames => ({
+): SentNames<PhysicalNames> => ({
 	relation: world.view,
 	column: (relation, field) => {
 		const e = role.relations[relation]
@@ -479,7 +504,7 @@ export const roleReadNames = (
 	closedRelations: names.closedRelations,
 	closedIndex: names.closedIndex,
 	refusal: names.refusal,
-	claimsReader: names.claimsReader,
+	claims: enteredClaims,
 	declaredFunction: names.declaredFunction,
 	suffixed: names.suffixed
 })
@@ -744,7 +769,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		vectorSchema: vectorTypes(input.vectorSchema),
 		installed: new Set(levels.map(identifierOf)),
 		refusal: refusalRef(schema),
-		claimsReader: claimsReaderRef(schema),
+		claims: { kind: "verified", reader: claimsReaderRef(schema) },
 		declaredFunction: (name) => {
 			const fn = owned.functions[name] ?? missing(`physical: no declared function ${name}`)
 			const level = levels[fn.level] ?? missing(`physical: no installed level for function ${name}`)

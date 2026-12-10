@@ -1013,11 +1013,60 @@ const enteredAdvice: { readonly [M in PlanAdvice]: ReadonlyArray<Target> } = {
 }
 
 /**
+ * The claims a Db transaction enters for its own statements, its parameters `claimSettings` and `claimArrays`, each
+ * numbered by `numberOf`, read in lockstep (enterParameters): each field's setting (core/parameters.ts claimSetting) set local to the
+ * transaction to its claims' array's text, as the login, every field of every context the Db's role declares, `{}`
+ * where it holds no fact of the field's context, so every statement it sends reads its contexts as the claims it
+ * entered (ir/physical.ts ClaimsReading `entered`). count reads every row, so each setting is set once.
+ */
+const enteredClaims = (numberOf: (name: "claimSettings" | "claimArrays") => number): Expr => {
+	const alias = "a1"
+	const settings = "c1"
+	const values = "c2"
+	return {
+		kind: "subquery",
+		query: provedSelect(
+			"oneRow",
+			[
+				targetAs(
+					call("count", [
+						call("set_config", [col(alias, settings), col(alias, values), lit.bool(true)])
+					]),
+					"c1"
+				)
+			],
+			[
+				arrays(
+					{
+						kind: "columns",
+						columns: [
+							{
+								definition: { name: settings, type: types.text, collation: cUtf8Collation },
+								array: { placeholder: "value", number: numberOf("claimSettings") },
+								check: { kind: "base" }
+							},
+							{
+								definition: { name: values, type: types.text, collation: cUtf8Collation },
+								array: { placeholder: "value", number: numberOf("claimArrays") },
+								check: { kind: "base" }
+							}
+						],
+						ordinal: undefined
+					},
+					alias
+				)
+			],
+			[]
+		)
+	}
+}
+
+/**
  * A Db transaction's prologue statement over the ledger of `schema` (enterStatement): the guard's call, the
  * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role, under an
  * installation whose advice is `pinned` (enteredAdvice), the plan advice (sql/print.ts adviceSettingName), and the
- * instant a moved Db's call states (core/clock.ts movedClockSetting), each local to the transaction, its parameters
- * numbered by enterParameters of its PlanAdvice.
+ * instant a moved Db's call states (core/clock.ts movedClockSetting), each local to the transaction, and the claims the
+ * Db's own statements read (enteredClaims), its parameters numbered by enterParameters of its PlanAdvice.
  * PostgreSQL evaluates a target list in its order, so the entry runs before the role is taken on, as the login, which
  * alone holds EXECUTE on it. The advice is the transaction's, every statement and unit it may send joined
  * (sql/advice.ts transactionAdvice), set by every transaction before its first statement, so each plan and replan of
@@ -1043,7 +1092,8 @@ const enterOf = (
 			),
 			targetAs(localSetting("role", entered.number("role")), "c3"),
 			...enteredAdvice[planAdvice],
-			targetAs(localSetting(movedClockSetting, entered.number("clock")), "c5")
+			targetAs(localSetting(movedClockSetting, entered.number("clock")), "c5"),
+			targetAs(enteredClaims(entered.number), "c6")
 		],
 		[],
 		[]

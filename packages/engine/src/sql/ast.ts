@@ -1275,15 +1275,11 @@ export const levelConditions = (from: ReadonlyArray<FromItem>): ReadonlyArray<Ex
 	)
 
 /**
- * A context's one fact, read from the transaction's claims through `reader`, the installation's claims reader
- * (sql/print.ts printContextSource): one row when the claims hold
- * a member for `context` holding exactly the source's fields, each column its field's claim, the member's JSON string
- * at the field's key, read by the column's type and collated as the column is; no row when they hold no member for it;
- * and refused through `refusal`, the installation's refusal function, when the transaction entered no claims document
- * or one that is none, the
- * member holds any other keys, or a claim is no value of the type it is judged by (ContextColumn `judged`). Every
- * claim the statement reads at the source is a column reference to it, so the source reads the claims and judges the
- * member once, however many columns are read.
+ * A context's one fact (sql/print.ts printContextSource), read where its claims stand (ContextClaims): one row when the
+ * claims hold a fact of `context`, each column its field's claim, read by the column's type and collated as the column
+ * is; no row when they hold none; refused when the transaction entered no claims, or a claim is no value of the type
+ * it is judged by (ContextColumn `judged`). Every claim the statement reads at the source is a column reference to it,
+ * so the source reads the claims and judges them once, however many columns are read.
  */
 export interface ContextSource {
 	readonly kind: "context"
@@ -1293,17 +1289,36 @@ export interface ContextSource {
 	 * and the column it is delivered as.
 	 */
 	readonly columns: NonEmptyReadonlyArray<ContextColumn>
-	readonly refusal: QualifiedFunctionRef
-	/** The installation's claims reader (physical/ddl/session.ts), which the source reads the claims document through. */
-	readonly reader: QualifiedFunctionRef
 	/**
-	 * The alias of the claims document's one row inside the source, the one item of the source's own level, which
+	 * The installation's refusal function (write/refusal.ts), which the source refuses its claims through where its
+	 * transaction entered none, or a claims document that is none.
+	 */
+	readonly refusal: QualifiedFunctionRef
+	/** Where the source reads its claims (ContextClaims). */
+	readonly claims: ContextClaims
+	/**
+	 * The alias of the claims' one row inside the source, the one item of the source's own level, which
 	 * PostgreSQL plans apart under the source's alias (sql/print.ts printContextSource): an alias of the statement's, so
 	 * its advice names that row as it names every relation (sql/bind.ts).
 	 */
 	readonly inner: string
 	readonly alias: string
 }
+
+/**
+ * Where a context source reads its claims, by who reads them (ir/physical.ts ClaimsReading):
+ *
+ * - `verified`, an object the installation creates: the transaction's claims document through `reader`, the
+ *   installation's claims reader (physical/ddl/session.ts), as jsonb, its member for the context holding exactly the
+ *   source's fields, each the member's JSON string at the field's key; refused through the source's refusal function
+ *   when the transaction entered no claims document or one that is none, or the member holds any other keys.
+ * - `entered`, a statement a Db sends: each field's setting its prologue entered (core/parameters.ts claimSetting), an
+ *   array of the field's claim, none where the Db holds no fact of the context, unnested in lockstep; refused through
+ *   the source's refusal function where no prologue entered it.
+ */
+export type ContextClaims =
+	| { readonly kind: "verified"; readonly reader: QualifiedFunctionRef }
+	| { readonly kind: "entered" }
 
 /**
  * One field of a context source: the key of its claim in the context's member; the column it is delivered as, of its

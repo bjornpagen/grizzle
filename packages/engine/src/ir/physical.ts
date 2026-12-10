@@ -71,6 +71,38 @@ export const splitLibrary = (split: TextSplit): LibraryFn | undefined => {
 	}
 }
 
+/**
+ * Where a context's facts are read from (lower/conservative/claims contextSourceOf), by who reads them. The login is the
+ * trust boundary (docs/access.md "Security model"), so the two readers differ in what the database must enforce:
+ *
+ * - `verified`: an object the installation creates, a view, a filter, a probe or any other function, which raw SQL of
+ *   the login reaches and the database enforces claims through. It reads the transaction's claims document through the
+ *   installation's claims reader (physical/ddl/session.ts), which vouches for it under the session's secret: no SQL of
+ *   the session states those claims.
+ * - `entered`: a statement a Db sends, which shapes that statement alone and is sent by the session's sealer, who
+ *   could send any other SQL of the login. It reads the facts the Db's own transaction prologue entered, one
+ *   transaction-local setting per context field (core/parameters.ts claimSetting): no function call, no table
+ *   probe, no digest and no JSON (sql/ast.ts ContextClaims).
+ */
+export type ClaimsReading = VerifiedReading | EnteredReading
+
+/** Claims read through the installation's claims reader (ClaimsReading `verified`). */
+export interface VerifiedReading {
+	readonly kind: "verified"
+	readonly reader: QualifiedFunctionRef
+}
+
+/** Claims read from what a Db's prologue entered (ClaimsReading `entered`). */
+export interface EnteredReading {
+	readonly kind: "entered"
+}
+
+/**
+ * The names an object the installation creates is lowered under: its claims read verified (ClaimsReading), so no
+ * view, filter, probe or stored definition reads a claim a session's own SQL may state.
+ */
+export type InstalledNames = PhysicalNames & { readonly claims: VerifiedReading }
+
 /** How the declared names of one schema map to PostgreSQL objects, each qualified by its schema. */
 export interface PhysicalNames {
 	/** The table of a relation, or the table of a stored derived relation. */
@@ -193,11 +225,8 @@ export interface PhysicalNames {
 	 * setting through (sql/print.ts contextClaims).
 	 */
 	readonly refusal: QualifiedFunctionRef
-	/**
-	 * The installation's claims reader (physical/ddl/session.ts), which a context source reads its transaction's claims
-	 * through (sql/print.ts claimsDocument).
-	 */
-	readonly claimsReader: QualifiedFunctionRef
+	/** Where a context's facts are read from, by who reads them (ClaimsReading). */
+	readonly claims: ClaimsReading
 	/**
 	 * The text columns a B-tree holds the suffix key of (sql/suffix.ts StoredColumns), whose every suffix test a
 	 * statement reads as its key's range (seekingSuffixes): a judged read's own seeks' (physical/ddl/rules.ts), none for

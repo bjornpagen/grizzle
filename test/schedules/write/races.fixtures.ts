@@ -2375,7 +2375,7 @@ export const runInserterAlone = (
 		const tap = makeTap(s.cluster)
 		const pool = yield* poolFor(o.rig.installed.as(o.rig.worlds.server), {
 			...defaultPool,
-			seal: sealText(o.rig.installed.names.claimsReader.schema),
+			seal: sealText(o.rig.installed.schema),
 			transport: { kind: "given", transport: tap.transport },
 			pool: { kind: "kept", max: 1 },
 			session: servedSession

@@ -17,8 +17,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { readmePrograms, readmeSqlBlocks } from "#test/types/examples/generates.dictionary.ts"
 import {
+	claimsReaders,
+	readmePrograms,
+	readmeSqlBlocks
+} from "#test/types/examples/generates.dictionary.ts"
+import {
+	claimReadsOf,
 	draftedIn,
 	readmeGenerated,
 	readmeSqlBlock,
@@ -94,3 +99,47 @@ export const everySqlBlockOfTheReadmeIsSqlGrizzleDrafts = property.exhaust(readm
 		}
 	]
 })
+
+/**
+ * Every claim an object the installation creates reads is the claims reader's, verified under the session's secret,
+ * and no claim a statement a login serves reads is: docs/access.md "Security model", the login the trust boundary.
+ */
+export const everyClaimAnInstalledObjectReadsIsVerifiedAndEveryClaimAServedStatementReadsIsTheOneItsDbEntered =
+	property.exhaust(claimsReaders, {
+		box: "an object the installation creates and a statement a login serves",
+		needs: { readmeGenerated },
+		situations: [],
+		check:
+			({ readmeGenerated: generated }) =>
+			(reader) =>
+				Effect.gen(function* () {
+					const drafted = yield* generated
+					const reads = claimReadsOf(reader, drafted)
+					assert.deepEqual(
+						reads.crossed,
+						[],
+						`the files whose ${reader === "installed" ? "objects read a claim a Db entered" : "statements call the claims reader"}`
+					)
+					assert.ok(reads.own > 0, `no ${reader} claim read in the README's program`)
+				}),
+		oracle: {
+			kind: "specification",
+			name: 'docs/access.md "Security model": an installed object reads claims verified, a served statement as its Db entered them'
+		},
+		show: (reader) => reader,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/names.ts",
+				original: "\t...names,\n\tclaims: enteredClaims\n})",
+				replacement: "\t...names,\n\tclaims: names.claims as EnteredReading\n})",
+				why: "A statement a Db sends reads its claims through the claims reader again: a probe, two digests and a JSON parse per statement, the verification its prologue already did."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/names.ts",
+				original: '\t\tclaims: { kind: "verified", reader: claimsReaderRef(schema) },',
+				replacement: "\t\tclaims: enteredClaims as unknown as VerifiedReading,",
+				why: "An object the installation creates reads the claims a session's own SQL may set: a view or filter enforces claims no secret vouches for."
+			}
+		]
+	})
