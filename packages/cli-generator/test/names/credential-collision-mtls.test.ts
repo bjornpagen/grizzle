@@ -61,7 +61,8 @@ export const schemeCredentials = property.explore(credentialSpace, {
 			file: "packages/cli-generator/src/emit/entry.ts",
 			original:
 				'Arr.isReadonlyArrayNonEmpty(certificates) ? { _tag: "Certified" } : { _tag: "Plain" }',
-			replacement: '{ _tag: "Certified" }',
+			replacement:
+				'Arr.isReadonlyArrayNonEmpty(certificates) ? { _tag: "Certified" } : { _tag: "Certified" }',
 			why: "bin.ts builds the client-certificate pipeline whatever the plan holds, so a package whose mutual TLS scheme no command uses (declared beside a token scheme, or refused for a collision) reads certificate files over a security table that holds none; the property fails (neon-r2 cg-emit#5)."
 		},
 		{
