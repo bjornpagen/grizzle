@@ -179,6 +179,7 @@ import {
 	provedCore,
 	provedSelect,
 	qualifiedCall,
+	rowsArray,
 	select,
 	setOperation,
 	simpleSelect,
@@ -750,15 +751,7 @@ const removing = (
 						...select(
 							provedCore(
 								"oneRow",
-								[
-									targetAs(
-										firstNonNull([
-											call("array_agg", [col(r.alias, "c1")]),
-											lit.text("{}", r.into.type)
-										]),
-										"c1"
-									)
-								],
+								[targetAs(rowsArray(col(r.alias, "c1"), r.into.type), "c1")],
 								[cteRefAs(r.cte, r.alias)],
 								[]
 							)
@@ -4359,18 +4352,15 @@ const walked = (
 			"oneRow",
 			[
 				{
-					expr: firstNonNull([call("array_agg", [col("r5", "c1")]), lit.text("{}", tidArray)]),
+					expr: rowsArray(col("r5", "c1"), tidArray),
 					name: { kind: "derived" }
 				},
 				{
-					expr: firstNonNull([call("array_agg", [col("r5", "c4")]), lit.text("{}", tidArray)]),
+					expr: rowsArray(col("r5", "c4"), tidArray),
 					name: { kind: "derived" }
 				},
 				{
-					expr: firstNonNull([
-						call("array_agg", [col("r5", "c2")]),
-						lit.text("{}", arrayOf(log.tag))
-					]),
+					expr: rowsArray(col("r5", "c2"), arrayOf(log.tag)),
 					name: { kind: "derived" }
 				}
 			],
@@ -4642,10 +4632,7 @@ const logged = (
 								"oneRow",
 								[
 									{
-										expr: firstNonNull([
-											call("array_agg", [col("r2", "c1")]),
-											lit.text("{}", lockIds)
-										]),
+										expr: rowsArray(col("r2", "c1"), lockIds),
 										name: { kind: "derived" }
 									}
 								],

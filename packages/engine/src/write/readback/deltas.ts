@@ -178,7 +178,8 @@ export const deltaCte = (
  * transaction (carriers.ts StashOver `held`); none added where the statement returns none of the side:
  *
  *   SELECT FROM (SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', (COALESCE(NULLIF(pg_catalog.current_setting(
- *     'grizzle.__carrier_<k>_c1', true), ''), '{}')::uuid[] || pg_catalog.array_agg("r10"."c30"::uuid))::text, true) ...
+ *     'grizzle.__carrier_<k>_c1', true), ''), '{}')::uuid[] || COALESCE(pg_catalog.array_agg("r10"."c30"::uuid),
+ *     '{}'::uuid[]))::text, true) ...
  *     FROM (SELECT "r9"."c20", ... FROM "r9") AS "r10"("c30", ...)) AS "r11"("c31") OFFSET 1
  *
  * The statement reads it to its end once its writes have returned their rows, so once the statement has run the carrier

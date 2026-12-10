@@ -80,10 +80,10 @@ export const writeOracle = property.explore(perturbedRunGen, {
 		},
 		{
 			token: ReplayToken(
-				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.1.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
 			),
 			reason:
-				"a read-back of G0R1's removed facts at the owner, `a = $p0`, attaching G0R0, both deleted at that owner in one stratum their containment orders, over G0R0 {0, 0} and G0R1 {0}, p0 0, runs after the writes over its delta carried out of G0R1's deletion, whose carrier's fill is a data-modifying CTE no part of the statement reads, with no RETURNING",
+				"a read-back of G0R1's removed facts at the owner, `a = $p0`, attaching G0R0, both deleted at that owner in one stratum their containment orders, over G0R0 and G0R1 empty, p0 0, runs after the writes over its delta carried out of G0R1's deletion, whose carrier's fill is a data-modifying CTE no part of the statement reads, with no RETURNING; and that fill, the carrier's held array after the side's rows, states the rows' empty answer, COALESCE(array_agg(x), '{}'), where since 88e05ba6 it printed a bare array_agg in its ungrouped query, which the structural audit refuses (lane ARRAY-AGG-NULL)",
 			since: "2026-12-02"
 		},
 		{
@@ -152,6 +152,12 @@ export const writeOracle = property.explore(perturbedRunGen, {
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/sql/build.ts",
+			original: '\tfirstNonNull([call("array_agg", [value]), lit.text("{}", array)])',
+			replacement: '\tcall("array_agg", [value])',
+			why: "An ungrouped query's array of its rows states no empty answer (sql/build.ts rowsArray), so a carried side's fill, the held array after its statement's rows (write/carriers/carriers.ts carrierStash), prints a bare array_agg, NULL over no row: the structural audit refuses the optimized write statement of the kept read-back of G0R1's removed facts."
+		},
 		{
 			file: "packages/engine/src/physical/indexes/engine.ts",
 			original: "\t\t\trequest,\n\t\t\tfault:\n",

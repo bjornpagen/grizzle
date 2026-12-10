@@ -504,6 +504,15 @@ const plainCall = (fn: FunctionRef, args: ReadonlyArray<Expr>): Call => ({
 export const call = (name: BuiltinFunctionName, args: ReadonlyArray<Expr>): Call =>
 	plainCall({ kind: "builtin", name }, args)
 
+/**
+ * The array of `value` over the rows of an ungrouped query, of the array type `array`, its empty answer stated:
+ * `COALESCE(array_agg(value), '{}'::array)`, the empty array where the query reads no row, never NULL. Every array an
+ * ungrouped query aggregates is this one constructor's, so none prints a bare array_agg, whose answer over no row is
+ * NULL.
+ */
+export const rowsArray = (value: Expr, array: TypeRef): Expr =>
+	firstNonNull([call("array_agg", [value]), lit.text("{}", array)])
+
 /** The comparison each octet extent holds a value's octet_length to its bytes by (sql/ast.ts OctetExtent). */
 const octetComparison: {
 	readonly [E in OctetExtent]: (length: Expr, bytes: Expr) => Expr

@@ -2137,15 +2137,17 @@ const textLiteral = (e: Expr | undefined): string | undefined =>
 	e?.kind === "literal" && e.value.kind === "text" ? e.value.value : undefined
 
 /**
- * The column a carrier's fill aggregates into a setting's array, `COALESCE(array_agg(<column>), <empty>)`, or
- * `<held> || array_agg(<column>)` after the rows the carrier holds, through casts (write/carriers/carriers.ts
- * carrierStash, StashOver); none for any other value, a count's or the empty array's.
+ * The column a carrier's fill aggregates into a setting's array, `COALESCE(array_agg(<column>), <empty>)`
+ * (sql/build.ts rowsArray), alone or `<held> || COALESCE(...)` after the rows the carrier holds, through casts
+ * (write/carriers/carriers.ts carrierStash, StashOver); none for any other value, a count's or the empty array's.
  */
 const stashedColumn = (value: Expr): Expr | undefined => {
 	const u = uncast(value)
-	const aggregate = uncast(
-		u.kind === "coalesce" ? u.args[0] : u.kind === "binary" && u.op === "||" ? u.right : u
-	)
+	const rows = uncast(u.kind === "binary" && u.op === "||" ? u.right : u)
+	if (rows.kind !== "coalesce") {
+		return undefined
+	}
+	const aggregate = uncast(rows.args[0])
 	if (
 		aggregate.kind !== "call" ||
 		aggregate.fn.kind !== "builtin" ||

@@ -93,7 +93,6 @@ import {
 import {
 	arrayOf,
 	arrays,
-	call,
 	col,
 	columnDefinition,
 	core,
@@ -102,13 +101,12 @@ import {
 	definedCte,
 	definedRefAs,
 	derived,
-	firstNonNull,
 	keyedRead,
 	keyedSet,
-	lit,
 	operandSelect,
 	provedCore,
 	operandUnionAll,
+	rowsArray,
 	select,
 	setOperation,
 	target
@@ -583,16 +581,13 @@ export class KeyedLowering {
 		const columns = heading.map(() => cx.supply.column(origin))
 		const aggregates = heading.map((c) =>
 			target(
-				firstNonNull([
-					call("array_agg", [columnIn(copy.map, c.name)]),
-					lit.text(
-						"{}",
-						defined(
-							arrayOf(cx.baseTypeRef(c.type)),
-							"a base type's array: a set's is its roster's domain's"
-						)
+				rowsArray(
+					columnIn(copy.map, c.name),
+					defined(
+						arrayOf(cx.baseTypeRef(c.type)),
+						"a base type's array: a set's is its roster's domain's"
 					)
-				])
+				)
 			)
 		)
 		return {

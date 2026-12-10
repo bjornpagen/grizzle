@@ -55,7 +55,6 @@ import {
 	derived,
 	desc,
 	eq,
-	firstNonNull,
 	gt,
 	isIn,
 	lit,
@@ -63,6 +62,7 @@ import {
 	namedType,
 	notExists,
 	provedCore,
+	rowsArray,
 	select,
 	simpleSelect,
 	targetAs,
@@ -219,7 +219,7 @@ const deltaRowOf = (schema: string, delta: RuleDelta, values: NonEmptyReadonlyAr
  * where its cardinality is past 0 (`holdsRows`).
  */
 const aggregated = (schema: string, delta: RuleDelta, rows: Expr): Expr =>
-	firstNonNull([call("array_agg", [rows]), lit.text("{}", deltaArrayType(schema, delta))])
+	rowsArray(rows, deltaArrayType(schema, delta))
 
 /** That the array `array` holds a row: its cardinality is past 0, every array of the judge an array, never NULL. */
 export const holdsRows = (array: Expr): Expr =>

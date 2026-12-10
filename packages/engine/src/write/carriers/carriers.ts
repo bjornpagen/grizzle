@@ -49,11 +49,12 @@ import {
 	lit,
 	provedCore,
 	provedSelect,
+	rowCount,
+	rowsArray,
 	select,
 	target,
 	types,
-	unitTargets,
-	rowCount
+	unitTargets
 } from "#compiler/sql/build.ts"
 import {
 	carrierReading,
@@ -297,10 +298,10 @@ const heldSetting = (setting: string, none: FlightSetting["none"]): Expr =>
 /**
  * The query that fills `carrier` with the rows `source` delivers, each column in the carrier's order, read under
  * `names`, over what `over` says it holds (`StashOver`): one row, the call of set_config of each column's setting, local
- * to the transaction, to the text of the array of its values, each cast into the column's type, after the array the
- * carrier holds where `over` is `held`, the empty array where no row is; of a carrier of no column, its count of rows,
- * the greater of it and the count it holds where `held`, a set of one row at most. Its one aggregation reads every row
- * once, so the arrays hold the rows in one order, index by index.
+ * to the transaction, to the text of the array of its values, each cast into the column's type, the empty array where
+ * no row is (sql/build.ts rowsArray), after the array the carrier holds where `over` is `held`; of a carrier of no
+ * column, its count of rows, the greater of it and the count it holds where `held`, a set of one row at most. Its one
+ * aggregation reads every row once, so the arrays hold the rows in one order, index by index.
  */
 export const carrierStash = (
 	carrier: WriteCarrier,
@@ -315,13 +316,14 @@ export const carrierStash = (
 		)
 	const columns = carrier.declaration.columns
 	const aggregated = (c: ColumnDef, i: number): Expr =>
-		call("array_agg", [
-			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c))
-		])
+		rowsArray(
+			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c)),
+			travellingArray(c)
+		)
 	const valueOf = (c: ColumnDef, i: number): Expr => {
 		switch (over) {
 			case "nothing":
-				return firstNonNull([aggregated(c, i), lit.text("{}", travellingArray(c))])
+				return aggregated(c, i)
 			case "held":
 				return binary(
 					"||",
