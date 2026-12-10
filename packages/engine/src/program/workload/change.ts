@@ -4,6 +4,7 @@ import {
 	defectsKept,
 	defined
 } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
@@ -30,6 +31,12 @@ import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
+import {
+	type Variants,
+	variantChanges,
+	variantsMap,
+	variantsTraverse
+} from "#compiler/served/variants.ts"
 import { parseChangeSet, type ParsedChangeSet } from "#compiler/write/changeset/value.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import { fillContexts } from "#compiler/write/frontend/entry.ts"
@@ -70,34 +77,26 @@ interface PreparedEntry<S extends ParamSource> {
 }
 
 /**
- * A workload ChangeSet's variants, one entry `E` for each set of its fill contexts that may hold a fact, since a write
- * into a query entry compiles for the contexts a Db's claims hold (write/frontend/entry.ts): one entry with the
- * ChangeSet's reads decoder, or a split on one context into the variants for a Db holding a fact of it and one lacking
- * it. Each entry is compiled (ChangeEntry, CompiledVariants), or as a served file reads it (ServableEntry,
- * ServableVariants).
+ * A workload ChangeSet compiled once for a role and one set of its fill contexts: its entry `E` (ChangeEntry compiled,
+ * ServableEntry as a served file reads it, or the preparation of one) beside the ChangeSet's reads decoder, which its
+ * served form carries as data.
  */
-export type Variants<E> =
-	| { readonly kind: "form"; readonly entry: E; readonly decoder: RowDecoder<unknown> }
-	| {
-			readonly kind: "split"
-			readonly context: string
-			readonly holding: Variants<E>
-			readonly lacking: Variants<E>
-	  }
+export interface ChangeForm<E, R = unknown> {
+	readonly entry: E
+	readonly decoder: RowDecoder<R>
+}
 
 /** A workload ChangeSet compiled for each set of its fill contexts that may hold a fact (Variants, ChangeEntry). */
-export type CompiledVariants<S extends ParamSource = ParamSource> = Variants<ChangeEntry<S>>
+export type CompiledVariants<S extends ParamSource = ParamSource> = Variants<
+	ChangeForm<ChangeEntry<S>>
+>
 
-/** `variants` with each entry `f`'s of it, in the same splits. */
-const variantsMap = <A, B>(variants: Variants<A>, f: (entry: A) => B): Variants<B> =>
-	variants.kind === "form"
-		? Object.freeze({ kind: "form", entry: f(variants.entry), decoder: variants.decoder })
-		: Object.freeze({
-				kind: "split",
-				context: variants.context,
-				holding: variantsMap(variants.holding, f),
-				lacking: variantsMap(variants.lacking, f)
-			})
+/** `variants` with each form's entry `f`'s of it, its decoder kept. */
+const entriesMap = <A, B>(
+	variants: Variants<ChangeForm<A>>,
+	f: (entry: A) => B
+): Variants<ChangeForm<B>> =>
+	variantsMap(variants, (form) => Object.freeze({ entry: f(form.entry), decoder: form.decoder }))
 
 /**
  * A first compile's members a compile keeps (program/isolation/borrows.ts regroupedChanges): a ChangeSet's variants by
@@ -108,19 +107,17 @@ export type KeptMembers<E> = (
 	login: LoginName,
 	role: RoleName,
 	program: string
-) => Variants<E> | undefined
+) => Variants<ChangeForm<E>> | undefined
 
 /** A login's members a compile keeps (KeptMembers), by its role's name and the ChangeSet's. */
-export type RoleKept<E> = (role: RoleName, program: string) => Variants<E> | undefined
+export type RoleKept<E> = (role: RoleName, program: string) => Variants<ChangeForm<E>> | undefined
 
 /** No member kept: every member compiles. */
-export const noneKept = <E>(): Variants<E> | undefined => undefined
+export const noneKept = <E>(): Variants<ChangeForm<E>> | undefined => undefined
 
 /** The entries of `variants`, every form of its splits, holding side first. */
-export const variantsEntries = <E>(variants: Variants<E>): ReadonlyArray<E> =>
-	variants.kind === "form"
-		? [variants.entry]
-		: [...variantsEntries(variants.holding), ...variantsEntries(variants.lacking)]
+export const variantsEntries = <E>(variants: Variants<ChangeForm<E>>): NonEmptyReadonlyArray<E> =>
+	mapNonEmpty(variantChanges(variants), (form) => form.entry)
 
 /**
  * A ChangeSet compiled for a role as its runtime entry and the served file that holds it read it: its entry with its
@@ -138,7 +135,9 @@ export interface ServableEntry<S extends ParamSource = ParamSource> {
 }
 
 /** A workload ChangeSet's variants with each entry servable (Variants, ServableEntry). */
-export type ServableVariants<S extends ParamSource = ParamSource> = Variants<ServableEntry<S>>
+export type ServableVariants<S extends ParamSource = ParamSource> = Variants<
+	ChangeForm<ServableEntry<S>>
+>
 
 /**
  * One role of a login with its change members compiled, each a ChangeSet of the login's workloads that runs on it, by
@@ -151,7 +150,7 @@ export interface RoleMembers<S extends ParamSource, E> {
 	readonly artifacts: RoleArtifacts<S>
 	/** The names its statements are read back by (member-facts.ts extractNames), its view's (RoleView). */
 	readonly names: ExtractNames
-	readonly members: ReadonlyMap<string, Variants<E>>
+	readonly members: ReadonlyMap<string, Variants<ChangeForm<E>>>
 }
 
 /**
@@ -189,7 +188,7 @@ export const rolesEntries = <S extends ParamSource, A, B>(
 		named: role.named,
 		artifacts: role.artifacts,
 		names: role.names,
-		members: new Map([...role.members].map(([name, v]) => [name, variantsMap(v, f)] as const))
+		members: new Map([...role.members].map(([name, v]) => [name, entriesMap(v, f)] as const))
 	})
 
 /**
@@ -315,18 +314,9 @@ const entryOf = <S extends ParamSource>(
  * The variants of a workload ChangeSet (CompiledVariants) before they compile: each form's entry prepared once, where its
  * member's front end phase first reads it (PreparedEntry), and compiled from it.
  */
-type PreparedVariants<S extends ParamSource> =
-	| {
-			readonly kind: "form"
-			readonly entry: () => Result.Result<PreparedEntry<S>, CompileError>
-			readonly decoder: RowDecoder<unknown>
-	  }
-	| {
-			readonly kind: "split"
-			readonly context: string
-			readonly holding: PreparedVariants<S>
-			readonly lacking: PreparedVariants<S>
-	  }
+type PreparedVariants<S extends ParamSource> = Variants<
+	ChangeForm<() => Result.Result<PreparedEntry<S>, CompileError>>
+>
 
 /**
  * Where a form's front end comes from: compiled from its ChangeSet's Description, or the front end a workload's plan
@@ -366,7 +356,7 @@ const preparedVariants = <S extends ParamSource>(
 					)
 				: preparedParsed(artifacts, change, claims, clock, source)
 		)
-		return { kind: "form", entry, decoder: member.value.reads }
+		return { kind: "change", change: { entry, decoder: member.value.reads } }
 	}
 	const before = undecided.slice(0, -1)
 	return {
@@ -390,40 +380,24 @@ type ChangeMember = Extract<WorkloadProgram, { readonly kind: "changeSet" }>
 const variantsCompiled = <S extends ParamSource>(
 	variants: PreparedVariants<S>,
 	locks: LockPlan
-): Result.Result<CompiledVariants<S>, CompileError> => {
-	switch (variants.kind) {
-		case "form":
-			return Result.map(
-				Result.flatMap(variants.entry(), (prepared) =>
-					entryOf(prepared, prepared.prepared.compile(locks))
-				),
-				(entry): CompiledVariants<S> => ({ kind: "form", entry, decoder: variants.decoder })
-			)
-		case "split":
-			return Result.flatMap(variantsCompiled(variants.lacking, locks), (lacking) =>
-				Result.map(variantsCompiled(variants.holding, locks), (held): CompiledVariants<S> => ({
-					kind: "split",
-					context: variants.context,
-					holding: held,
-					lacking
-				}))
-			)
-	}
-}
+): Result.Result<CompiledVariants<S>, CompileError> =>
+	variantsTraverse(variants, (form) =>
+		Result.map(
+			Result.flatMap(form.entry(), (prepared) =>
+				entryOf(prepared, prepared.prepared.compile(locks))
+			),
+			(entry): ChangeForm<ChangeEntry<S>> => ({ entry, decoder: form.decoder })
+		)
+	)
 
 /** Prepared variants each prepared (PreparedVariants `entry`), lacking side first, or the first refusal in that order. */
 const variantsPrepared = <S extends ParamSource>(
 	variants: PreparedVariants<S>
-): Result.Result<void, CompileError> => {
-	switch (variants.kind) {
-		case "form":
-			return Result.map(variants.entry(), () => undefined)
-		case "split":
-			return Result.flatMap(variantsPrepared(variants.lacking), () =>
-				variantsPrepared(variants.holding)
-			)
-	}
-}
+): Result.Result<void, CompileError> =>
+	Result.map(
+		variantsTraverse(variants, (form) => form.entry()),
+		() => undefined
+	)
 
 /**
  * A login as its change members compile: its roles, parsed where the login was read (program/input.ts ParsedRole), in
@@ -647,10 +621,10 @@ const membersOf = <S extends ParamSource, E>(
 	installation: BorrowInstallation,
 	phases: Phases,
 	keep: (entry: ChangeEntry<S>) => E,
-	kept: (program: string) => Variants<E> | undefined,
+	kept: (program: string) => Variants<ChangeForm<E>> | undefined,
 	log: DefectLog
 ): Result.Result<RoleMembers<S, E>, ChangeRefused> => {
-	const members = new Map<string, Variants<E>>()
+	const members = new Map<string, Variants<ChangeForm<E>>>()
 	for (const program of base.programs) {
 		const earlier = kept(program.name)
 		if (earlier !== undefined) {
@@ -669,7 +643,7 @@ const membersOf = <S extends ParamSource, E>(
 				facts: (artifact) => compiledFacts(program.name, artifact, base.names)
 			}
 			return phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
-				Result.map(prepared.value.compile(locks), (variants) => variantsMap(variants, keep))
+				Result.map(prepared.value.compile(locks), (variants) => entriesMap(variants, keep))
 			)
 		})
 		if (!compiled.ok) {

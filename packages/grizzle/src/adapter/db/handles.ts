@@ -79,7 +79,8 @@ import {
 	encodeFailure,
 	type RouteKey,
 	slotPlace,
-	statedInstant
+	statedInstant,
+	variantOn
 } from "#compiler/plan/runtime.ts"
 import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
 
@@ -709,14 +710,8 @@ const changeWrite =
 		)
 
 /** The change a Db runs: the one compiled for the fill contexts its claims hold a fact of. */
-export const variantOf = (ctx: ServedDbContext, variants: LoadedVariants): LoadedChange => {
-	switch (variants.kind) {
-		case "change":
-			return variants.change
-		case "split":
-			return variantOf(ctx, ctx.claims.has(variants.context) ? variants.holding : variants.lacking)
-	}
-}
+export const variantOf = (ctx: ServedDbContext, variants: LoadedVariants): LoadedChange =>
+	variantOn(variants, (context) => ctx.claims.has(context))
 
 /**
  * The parse of a read member's input into its call (ParsedRead), by the member's kind: a read's, a key's and a paged

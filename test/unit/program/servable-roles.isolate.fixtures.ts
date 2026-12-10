@@ -4,12 +4,16 @@ import { isolate } from "@bjornpagen/testing/isolate"
 import { Record as Rec } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { noneKept, servableChanges, type ServableRole } from "#compiler/program/workload/change.ts"
+import {
+	noneKept,
+	servableChanges,
+	type ServableRole,
+	variantsEntries
+} from "#compiler/program/workload/change.ts"
 import { PreparedWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	changeLoginOf,
-	entriesOf,
 	installationOf,
 	type Program
 } from "#test/unit/program/prepared-once.fixtures.ts"
@@ -100,7 +104,7 @@ export const heldRoles = servableRolesIsolate.entry(
 			for (const role of roles) {
 				programs.push(role.members.size)
 				for (const variants of role.members.values()) {
-					for (const entry of entriesOf(variants)) {
+					for (const entry of variantsEntries(variants)) {
 						entries.push({
 							entry: fieldsOf(entry),
 							compiled: fieldsOf(entry.compiled),

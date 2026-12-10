@@ -115,8 +115,8 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 					draft.success.served.logins.get("app")?.roles.get("writer")?.members.get("remove"),
 					"the writer's remove"
 				)
-				assert.ok(variants.kind === "form", "remove compiles one form")
-				const atDeleted = Arr.flatMap(variants.entry.compiled.locks.borrows, (b) =>
+				assert.ok(variants.kind === "change", "remove compiles one form")
+				const atDeleted = Arr.flatMap(variants.change.entry.compiled.locks.borrows, (b) =>
 					b.lock.kind === "unit" &&
 					b.mode === "exclusive" &&
 					Arr.some(

@@ -23,6 +23,7 @@ import type {
 	ServedVariants
 } from "#compiler/served/forms.ts"
 import type { ServedSpec } from "#compiler/served/read.ts"
+import { type HeldContext, variantPaths } from "#compiler/served/variants.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 
 /**
@@ -57,15 +58,6 @@ export interface SentStatement {
 	readonly name: string
 	readonly sql: string
 	readonly step: SentStep
-}
-
-/**
- * A fill context of a ChangeSet as a variant of it is compiled for (served/forms.ts ServedVariants `split`): the
- * context, and whether a Db's claims hold a fact of it.
- */
-export interface HeldContext {
-	readonly context: string
-	readonly holding: boolean
 }
 
 /**
@@ -147,37 +139,20 @@ const changeStatements = (change: ServedChange): ReadonlyArray<SentStatement> =>
 const borrowedLocks = (change: ServedChange): ReadonlyArray<BorrowLock> =>
 	change.program.ranks.toSorted((a, b) => Number(a.rank - b.rank)).map((r) => r.lock)
 
-/** Each variant of a ChangeSet's decision, the contexts its path holds before it (CallStatements `change`). */
-const variantCalls = (
-	variants: ServedVariants,
-	contexts: ReadonlyArray<HeldContext>
-): ReadonlyArray<CallStatements> => {
-	switch (variants.kind) {
-		case "change": {
-			const [first, ...rest] = changeStatements(variants.change)
-			return first === undefined
-				? []
-				: [
-						{
-							call: { kind: "change", contexts, locks: borrowedLocks(variants.change) },
-							advice: variants.change.program.advice,
-							statements: [first, ...rest]
-						}
-					]
-		}
-		case "split":
-			return [
-				...variantCalls(variants.holding, [
-					...contexts,
-					{ context: variants.context, holding: true }
-				]),
-				...variantCalls(variants.lacking, [
-					...contexts,
-					{ context: variants.context, holding: false }
-				])
-			]
-	}
-}
+/** Each variant of a ChangeSet's decision, with the contexts its path holds (CallStatements `change`). */
+const variantCalls = (variants: ServedVariants): ReadonlyArray<CallStatements> =>
+	variantPaths(variants).flatMap(({ change, contexts }): ReadonlyArray<CallStatements> => {
+		const [first, ...rest] = changeStatements(change)
+		return first === undefined
+			? []
+			: [
+					{
+						call: { kind: "change", contexts, locks: borrowedLocks(change) },
+						advice: change.program.advice,
+						statements: [first, ...rest]
+					}
+				]
+	})
 
 /**
  * Every way a call of `member` runs (CallStatements): a read's or a key's one statement; a paged read's each window's
@@ -203,7 +178,7 @@ const memberStatements = (member: ServedMember): ReadonlyArray<CallStatements> =
 				statements: [programStatement(member.page.requests[window].program, "page")]
 			}))
 		case "change":
-			return variantCalls(member.variants, [])
+			return variantCalls(member.variants)
 	}
 }
 

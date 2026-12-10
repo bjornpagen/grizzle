@@ -30,6 +30,7 @@ import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { EntryKey } from "#compiler/runtime/write/witness.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedProgram, ServedReadBack, ServedSource } from "#compiler/served/read.ts"
+import type { Variants } from "#compiler/served/variants.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { AboveLaw, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
@@ -458,19 +459,8 @@ export interface ServedChange {
 	readonly members: ReadonlyArray<ArrayMember>
 }
 
-/**
- * A ChangeSet compiled for every set of its fill contexts that may hold a fact: a decision over those contexts, each
- * split by whether a Db's claims hold a fact of it, whose leaves are the changes compiled for the contexts the path
- * holds.
- */
-export type ServedVariants =
-	| { readonly kind: "change"; readonly change: ServedChange }
-	| {
-			readonly kind: "split"
-			readonly context: string
-			readonly holding: ServedVariants
-			readonly lacking: ServedVariants
-	  }
+/** A ChangeSet's variants as a served file holds them, each leaf its served change. */
+export type ServedVariants = Variants<ServedChange>
 
 /**
  * The key-law tables of a role's installation as data (adapter witness/keylaw.ts KeyLaws), cut to what the role's

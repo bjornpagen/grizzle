@@ -39,6 +39,7 @@ export type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 export { claimsKeyOf, entryKeyOf, fillContexts } from "#compiler/write/frontend/entry.ts"
 export {
 	type ChangeEntry,
+	type ChangeForm,
 	type ChangeRefused,
 	compileParsed,
 	type CompiledVariants,
@@ -146,3 +147,4 @@ export {
 	readChangeDetail,
 	readLawDetail
 } from "#compiler/runtime/write/refusal.ts"
+export { variantOn, variantsTraverse } from "#compiler/served/variants.ts"

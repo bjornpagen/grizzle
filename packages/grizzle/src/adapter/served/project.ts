@@ -1,6 +1,6 @@
 import { Array as Arr, Order, Record as Rec, Result } from "effect"
-import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
-import { toResult } from "#adapter/engine.ts"
+import type { WorkloadForm } from "#adapter/db/workload.ts"
+import { toEngine, toResult } from "#adapter/engine.ts"
 import type { RowsForm } from "#adapter/reader/reader.ts"
 import { servedPageOf } from "#adapter/served/forms.ts"
 import type { LayerRole } from "#adapter/served/login.ts"
@@ -12,13 +12,17 @@ import {
 	guardedRelations,
 	projectWrite,
 	type ReadCalled,
+	type ServableVariants,
 	type ServableWrite,
+	variantsEntries,
+	variantsTraverse,
 	writeAdvice
 } from "#compiler/plan/change.ts"
 import {
 	type CompileError,
 	defect,
 	identifierOf,
+	type InstalledSource,
 	type LoginDesc,
 	loginStem,
 	type CallerParamDecl,
@@ -157,36 +161,30 @@ const readOf = (
  * its advice reads through an index the installation does not hold.
  */
 const variantsOf = (
-	variants: ChangeVariants,
+	variants: ServableVariants<InstalledSource>,
 	resolve: IndexResolver
-): Result.Result<ServedVariants, UnservedMember | CompileError> => {
-	switch (variants.kind) {
-		case "form": {
-			const { entry, decoder } = variants.form
+): Result.Result<ServedVariants, UnservedMember | CompileError> =>
+	toResult(
+		variantsTraverse(variants, ({ entry, decoder }) => {
 			const compiled = entry.compiled
-			return Result.gen(function* () {
-				const members = yield* toResult(
-					servedMembers(compiled.binding.members, entry.change.opaque)
-				)
-				const advice = yield* toResult(writeAdvice(compiled, resolve))
-				const change: ServedChange = {
-					program: projectWrite(compiled, advice),
-					readBacks: compiled.readBacks,
-					decoder: decoder.form,
-					bound: entry.change.values,
-					members
-				}
-				return { kind: "change", change }
-			})
-		}
-		case "split":
-			return Result.gen(function* () {
-				const holding = yield* variantsOf(variants.holding, resolve)
-				const lacking = yield* variantsOf(variants.lacking, resolve)
-				return { kind: "split", context: variants.context, holding, lacking }
-			})
-	}
-}
+			return toEngine(
+				Result.gen(function* () {
+					const members = yield* toResult(
+						servedMembers(compiled.binding.members, entry.change.opaque)
+					)
+					const advice = yield* toResult(writeAdvice(compiled, resolve))
+					const change: ServedChange = {
+						program: projectWrite(compiled, advice),
+						readBacks: compiled.readBacks,
+						decoder: decoder.form,
+						bound: entry.change.values,
+						members
+					}
+					return change
+				})
+			)
+		})
+	)
 
 /**
  * One workload member of a role, served: a read's and a key's read, a paged read's read beside its page, served under
@@ -219,23 +217,28 @@ const memberOf = (
 	switch (member.kind) {
 		case "read":
 			return Result.map(
-				readOf(member.form, liveOf(member.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
 				(read): ServedMemberForm => ({ name, kind: "read", read })
 			)
 		case "key":
 			return Result.map(
-				readOf(member.form, liveOf(member.called), templateKey, resolve),
+				readOf(member.read.form, liveOf(member.read.called), templateKey, resolve),
 				(read): ServedMemberForm => ({ name, kind: "key", fields: member.fields, read })
 			)
 		case "paged":
 			return Result.gen(function* () {
 				const page = yield* servedPageOf(
-					member.form.page,
-					member.form.compiled.desc,
+					member.page,
+					member.read.form.compiled.desc,
 					names.codes,
 					resolve
 				)
-				const read = yield* readOf(member.form, liveOf(member.called), () => pageKey(page), resolve)
+				const read = yield* readOf(
+					member.read.form,
+					liveOf(member.read.called),
+					() => pageKey(page),
+					resolve
+				)
 				return { name, kind: "paged", read, page }
 			})
 		case "change":
@@ -256,10 +259,9 @@ const contextsOf = (role: LayerRole): ReadonlyArray<ServedContext> =>
 	}))
 
 /** Each compiled write of a ChangeSet's variants. */
-const variantsWrites = (variants: ChangeVariants): ReadonlyArray<ServableWrite> =>
-	variants.kind === "form"
-		? [variants.form.entry.compiled]
-		: [...variantsWrites(variants.holding), ...variantsWrites(variants.lacking)]
+const variantsWrites = (
+	variants: ServableVariants<InstalledSource>
+): ReadonlyArray<ServableWrite> => Arr.map(variantsEntries(variants), (entry) => entry.compiled)
 
 /**
  * The closed relations a login's served writes evaluate, each once by name (served/forms.ts ServedFile closed): every
@@ -334,9 +336,9 @@ const memberParams = (member: WorkloadForm): ReadonlyArray<CallerParamDecl> => {
 	switch (member.kind) {
 		case "read":
 		case "key":
-			return member.form.compiled.template.params
+			return member.read.form.compiled.template.params
 		case "paged":
-			return [...member.form.compiled.template.params, ...member.form.page.compiled.template.params]
+			return [...member.read.form.compiled.template.params, ...member.page.compiled.template.params]
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.params)
 	}
@@ -352,7 +354,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 		case "read":
 		case "key":
 		case "paged":
-			return member.form.compiled.template.clocked
+			return member.read.form.compiled.template.clocked
 		case "change":
 			return Arr.flatMap(variantsWrites(member.variants), (write) => write.clocked)
 	}

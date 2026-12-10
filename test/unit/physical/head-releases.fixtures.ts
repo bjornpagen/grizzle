@@ -28,7 +28,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import type { ServedChange, ServedVariants } from "#compiler/served/forms.ts"
+import { variantChanges } from "#compiler/served/variants.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledServed } from "#test/support/compiled-served.ts"
@@ -142,12 +142,6 @@ const headsIn = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<HeadOf>
 			: []
 	)
 
-/** Each change of a ChangeSet's variants, every set of its fill contexts'. */
-const changesOf = (variants: ServedVariants): ReadonlyArray<ServedChange> =>
-	variants.kind === "change"
-		? [variants.change]
-		: [...changesOf(variants.holding), ...changesOf(variants.lacking)]
-
 /** A write's target as a statement's text names it: `DELETE FROM` or `UPDATE`, its quoted table and its alias. */
 const targetText = regex('(?:DELETE FROM|UPDATE) "([^"]+)"\\."([^"]+)" AS "([^"]+)"', "g")
 
@@ -171,7 +165,7 @@ export const releasedOf = (cleared: Cleared): Released => {
 		compiledInstallation(built, owned, firstCodebook(rostersOf(owned)))
 	)
 	const changes = Arr.flatMap(compiledServed(app).file.roles, (r) =>
-		Arr.flatMap(r.members, (m) => (m.kind === "change" ? changesOf(m.variants) : []))
+		Arr.flatMap(r.members, (m) => (m.kind === "change" ? variantChanges(m.variants) : []))
 	)
 	return {
 		heads: headsIn(installation.statements),

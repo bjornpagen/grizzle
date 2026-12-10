@@ -387,7 +387,9 @@ export const servedChanges = (
 							.members
 					],
 					([name, variants]) =>
-						variants.kind === "form" ? [[name, variants.entry.compiled.choices] as const] : []
+						variants.kind === "change"
+							? [[name, variants.change.entry.compiled.choices] as const]
+							: []
 				)
 			)
 		}

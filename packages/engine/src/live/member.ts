@@ -55,8 +55,7 @@ import type {
 	ServedChange,
 	ServedRead,
 	ServedMemberForm,
-	ServedRoleForm,
-	ServedVariants
+	ServedRoleForm
 } from "#compiler/served/forms.ts"
 import {
 	carried,
@@ -65,6 +64,7 @@ import {
 	type ServedRoots,
 	type ServedTree
 } from "#compiler/served/read.ts"
+import { variantChanges } from "#compiler/served/variants.ts"
 
 /** A leaf of a member's shape as generate reads it: its codecs' scalar, and every scalar type its column holds. */
 export interface ServedLeaf {
@@ -569,15 +569,6 @@ const readsOf = (binding: Binding, change: ServedChange): Bound<WireRecord<Serve
 	return recordOf(binding, change.decoder, [layout])
 }
 
-/** The leaves of a ChangeSet's variants, in order. */
-const changesOf = (variants: ServedVariants): NonEmptyReadonlyArray<ServedChange> => {
-	if (variants.kind === "change") {
-		return [variants.change]
-	}
-	const [first, ...rest] = changesOf(variants.holding)
-	return [first, ...rest, ...changesOf(variants.lacking)]
-}
-
 /** A change's wire: its input and outcome over one of its variants' compiles. */
 const changeShape = (binding: Binding, change: ServedChange): Bound<MemberShape<ServedLeaf>> =>
 	Result.flatMap(changeInput(binding, change), (input) =>
@@ -662,7 +653,7 @@ export const memberShape = (
 			)
 		}
 		case "change": {
-			const [first, ...rest] = changesOf(member.variants)
+			const [first, ...rest] = variantChanges(member.variants)
 			return Result.flatMap(changeShape(binding, first), (shape) =>
 				Result.flatMap(
 					Result.each(rest, (change) => changeShape(binding, change)),

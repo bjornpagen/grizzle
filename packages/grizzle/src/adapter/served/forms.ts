@@ -5,7 +5,7 @@ import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
-import type { CompiledPage, ReadForm, RowsForm } from "#adapter/reader/reader.ts"
+import type { CompiledPage, RowsForm } from "#adapter/reader/reader.ts"
 import { paramCodecs } from "#adapter/reader/relations.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
@@ -48,7 +48,6 @@ import {
 	type SchemaFingerprint
 } from "#compiler/plan/common.ts"
 import {
-	type CompiledRead,
 	type CompiledTemplate,
 	pageAdvice,
 	pageOf,
@@ -92,20 +91,6 @@ export const rowsFormOf = <A>(
 	rows: ReadTemplate,
 	decoder: () => RowDecoder<A>
 ): RowsForm<A> => ({ query, decoder, compiled: rows.compiled })
-
-/**
- * The read form of a paged member's ordered query, from its read as the workload plan compiled it for a role
- * (`read`): its rows form (rowsFormOf) and its page's template beside them, which the projection serves under the
- * advice the role's installation gives it (served/project.ts).
- */
-export const readFormOf = <A>(
-	query: unknown,
-	read: Extract<CompiledRead, { readonly kind: "paged" }>,
-	decoder: () => RowDecoder<A>
-): ReadForm<A> => ({
-	...rowsFormOf(query, read.rows, decoder),
-	page: { compiled: read.page.compiled, template: read.page.page }
-})
 
 /**
  * A paged member's page as its served file holds it: its template served on its read's delivered spine, its statements'

@@ -43,7 +43,7 @@ const formOf = (member: WorkloadForm) => {
 		case "read":
 		case "paged":
 		case "key":
-			return member.called === "live" ? member.form : undefined
+			return member.read.called === "live" ? member.read.form : undefined
 		case "change":
 			return undefined
 	}

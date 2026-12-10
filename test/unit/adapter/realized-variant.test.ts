@@ -93,9 +93,8 @@ export const aChangeMembersCountAsItRanWalksTheVariantItsDbsClaimsSelect = prope
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/served/planned.ts",
-				original:
-					"\t\t\treturn variantOn(claims.has(variants.context) ? variants.holding : variants.lacking, claims)\n",
-				replacement: "\t\t\treturn variantOn(variants.holding, claims)\n",
+				original: "variantOn(member.variants, (context) => claims.has(context)).entry",
+				replacement: "variantOn(member.variants, () => true).entry",
 				why: "Every Db's count is of the variant a Db holding the desk runs, as the greatest over every variant read it: a Db holding none, whose variant sends other statements, is counted as one holding the desk."
 			}
 		]

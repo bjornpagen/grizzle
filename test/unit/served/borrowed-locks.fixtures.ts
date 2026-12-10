@@ -19,6 +19,7 @@ import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { ServedVariants } from "#compiler/served/forms.ts"
+import { variantChanges } from "#compiler/served/variants.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledSnapshot } from "#test/support/compiled-served.ts"
 
@@ -103,26 +104,20 @@ const byRank: Order.Order<{ readonly rank: bigint }> = Order.mapInput(Order.BigI
  * statement names, once, ordered by the rank the runtime binds it to (runtime/lower/slots.ts lockSlotOf, the served
  * write's rank of that kind).
  */
-const runtimeLocks = (variants: ServedVariants): ReadonlyArray<ReadonlyArray<BorrowLock>> => {
-	switch (variants.kind) {
-		case "split":
-			return [...runtimeLocks(variants.holding), ...runtimeLocks(variants.lacking)]
-		case "change": {
-			const write = variants.change.program
-			const slots = Arr.flatMap(write.statements, (s) =>
-				s.kind === "whole" && s.step.kind === "borrow" ? s.form.params : []
-			)
-			const named = Arr.flatMap(slots, (slot) =>
-				slot.kind === "lock" && slot.fact === "rank" ? [slot.lock] : []
-			)
-			const bound = Arr.map(Arr.dedupeWith(named, sameLock), (lock) => ({
-				lock,
-				rank: Option.getOrThrow(Arr.findFirst(write.ranks, (r) => sameLock(r.lock, lock))).rank
-			}))
-			return [Arr.map(Arr.sort(bound, byRank), (b) => b.lock)]
-		}
-	}
-}
+const runtimeLocks = (variants: ServedVariants): ReadonlyArray<ReadonlyArray<BorrowLock>> =>
+	Arr.map(variantChanges(variants), ({ program: write }) => {
+		const slots = Arr.flatMap(write.statements, (s) =>
+			s.kind === "whole" && s.step.kind === "borrow" ? s.form.params : []
+		)
+		const named = Arr.flatMap(slots, (slot) =>
+			slot.kind === "lock" && slot.fact === "rank" ? [slot.lock] : []
+		)
+		const bound = Arr.map(Arr.dedupeWith(named, sameLock), (lock) => ({
+			lock,
+			rank: Option.getOrThrow(Arr.findFirst(write.ranks, (r) => sameLock(r.lock, lock))).rank
+		}))
+		return Arr.map(Arr.sort(bound, byRank), (b) => b.lock)
+	})
 
 /** The census compiled under its login's snapshot, each of its variants' lock kinds by statementsOf and by the runtime. */
 export const borrowedBy = (c: Census): Effect.Effect<BorrowedBy> =>

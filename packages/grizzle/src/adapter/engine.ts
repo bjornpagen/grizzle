@@ -16,6 +16,12 @@ export const fromEngine = <A, E>(result: EngineResult<A, E>): Effect.Effect<A, E
 export const toResult = <A, E>(result: EngineResult<A, E>): Result.Result<A, E> =>
 	result.ok ? Result.succeed(result.value) : Result.fail(result.error)
 
+/** Effect's Result as the engine's, for an engine walk (a split tree's, served/variants.ts) over shell steps. */
+export const toEngine = <A, E>(result: Result.Result<A, E>): EngineResult<A, E> =>
+	Result.isSuccess(result)
+		? { ok: true, value: result.success }
+		: { ok: false, error: result.failure }
+
 /**
  * A read of a caller's value at the boundary, over Effect's Result, as the engine's hostRead (core/host.ts) reads one
  * over its own: reading runs the caller's code (a proxy's traps, a getter), and a throw refuses the value with `fault`

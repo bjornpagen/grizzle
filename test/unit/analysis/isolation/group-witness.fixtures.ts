@@ -235,9 +235,9 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 					"the writer's role"
 				)
 				const variants = defined(writerRole.members.get("addT"), "the writer's addT")
-				assert.ok(variants.kind === "form", "addT compiles one form")
+				assert.ok(variants.kind === "change", "addT compiles one form")
 				assert.deepEqual(
-					variants.entry.compiled.locks.borrows,
+					variants.change.entry.compiled.locks.borrows,
 					[],
 					`${Formatter.format(drawn)}: a writer whose row a whole check reads as one row of a match borrows nothing`
 				)

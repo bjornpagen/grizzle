@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
-import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
+import type { WorkloadForm } from "#adapter/db/workload.ts"
 import type { LayerRole } from "#adapter/served/login.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import { type DeclaredName, identifierOf, type HeldName } from "#compiler/core/identity.ts"
@@ -17,17 +17,18 @@ import type { CallerParamDecl, ClockParamDecl, ParamDecl } from "#compiler/ir/pr
 import { baseOf, type ScalarType, textOf } from "#compiler/ir/scalar.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
-import type { ServableWrite } from "#compiler/plan/change.ts"
+import {
+	type ServableVariants,
+	type ServableWrite,
+	variantsEntries
+} from "#compiler/plan/change.ts"
+import type { InstalledSource } from "#compiler/plan/common.ts"
+import { variantChanges } from "#compiler/plan/runtime.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
 import { usesLaws } from "#compiler/runtime/write/laws.ts"
 import type { CutText } from "#compiler/runtime/write/parted.ts"
-import type {
-	ServedMember,
-	ServedRoleForm,
-	ServedVariants,
-	ServedChange
-} from "#compiler/served/forms.ts"
+import type { ServedMember, ServedRoleForm } from "#compiler/served/forms.ts"
 
 /**
  * What a login's code can reach, computed from its compiled program and its installation and never through the
@@ -127,18 +128,12 @@ const decoderRosters = (form: DecoderForm): ReadonlyArray<string> => {
 	}
 }
 
-/** Each change of a ChangeSet's variants, every set of its fill contexts'. */
-const changesOf = (variants: ServedVariants): ReadonlyArray<ServedChange> =>
-	variants.kind === "change"
-		? [variants.change]
-		: [...changesOf(variants.holding), ...changesOf(variants.lacking)]
-
 /** The relations a role's ChangeSets write, every variant's (runtime/write/flight.ts ServedWrite written). */
 export const writtenBy = (role: ServedRoleForm): ReadonlySet<StoredRelationName> =>
 	new Set(
 		Arr.flatMap(role.members, (member) =>
 			member.kind === "change"
-				? Arr.flatMap(changesOf(member.variants), (change) =>
+				? Arr.flatMap(variantChanges(member.variants), (change) =>
 						Arr.map(change.program.written, (w) => w.relation)
 					)
 				: []
@@ -174,7 +169,7 @@ export const guardedBy = (role: ServedRoleForm): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(role.members, (member) =>
 			member.kind === "change"
-				? Arr.flatMap(changesOf(member.variants), (change) =>
+				? Arr.flatMap(variantChanges(member.variants), (change) =>
 						Arr.flatMap(change.program.statements, (statement) =>
 							Arr.flatMap(statementTexts(statement), (text) =>
 								Arr.map(Arr.fromIterable(Str.matchAll(movedLookup)(text)), (match) =>
@@ -203,7 +198,7 @@ const memberRosters = (member: ServedMember): ReadonlyArray<string> => {
 				...Arr.flatMap(member.page.comparators, (c) => typeRosters(c.type))
 			]
 		case "change":
-			return Arr.flatMap(changesOf(member.variants), (change) => [
+			return Arr.flatMap(variantChanges(member.variants), (change) => [
 				...decoderRosters(change.decoder),
 				...Arr.flatMap(change.program.params, paramRosters)
 			])
@@ -271,15 +266,14 @@ const memberParams = (member: ServedMember): ReadonlyArray<CallerParamDecl> => {
 		case "paged":
 			return member.read.params
 		case "change":
-			return Arr.flatMap(changesOf(member.variants), (change) => change.program.params)
+			return Arr.flatMap(variantChanges(member.variants), (change) => change.program.params)
 	}
 }
 
-/** A compiled ChangeSet's writes, one per variant (ChangeVariants), the forms its served variants were printed from. */
-const compiledWrites = (variants: ChangeVariants): ReadonlyArray<ServableWrite> =>
-	variants.kind === "form"
-		? [variants.form.entry.compiled]
-		: [...compiledWrites(variants.holding), ...compiledWrites(variants.lacking)]
+/** A compiled ChangeSet's writes, one per variant, the forms its served variants were printed from. */
+const compiledWrites = (
+	variants: ServableVariants<InstalledSource>
+): ReadonlyArray<ServableWrite> => Arr.map(variantsEntries(variants), (entry) => entry.compiled)
 
 /**
  * The parameters a compiled member binds to the database's clock (ClockParamDecl): a read's, some where it is clocked,
@@ -291,7 +285,7 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
 		case "read":
 		case "key":
 		case "paged":
-			return member.form.compiled.template.clocked
+			return member.read.form.compiled.template.clocked
 		case "change":
 			return Arr.flatMap(compiledWrites(member.variants), (write) => write.clocked)
 	}

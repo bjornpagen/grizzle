@@ -29,7 +29,7 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
  * SDK.
  *
  * A layer is built for one login: one credential and one pool, which serves every role of the login, and the login's
- * workloads, compiled once. Db.open(Web.roles.member) requires DbLayer<role, "transaction">, and the layer of a login
+ * workloads as its served file holds them, loaded once. Db.open(Web.roles.member) requires DbLayer<role, "transaction">, and the layer of a login
  * provides DbLayer<R, C> for each of its roles R, C its file's clock (DbLayerOf), so a role of another login, or of a
  * file of the other clock, does not open on it.
  *

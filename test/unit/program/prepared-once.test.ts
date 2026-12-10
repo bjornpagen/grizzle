@@ -42,12 +42,11 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { RoleName } from "#compiler/core/ids.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
-import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
+import { loginChanges, noneKept, variantsEntries } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	changeLoginOf,
-	entriesOf,
 	installationOf,
 	type Program,
 	programNames
@@ -110,7 +109,7 @@ export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(fini
 				c.note(held.length === 1 ? "one program of a role" : "several programs of a role")
 				const compiled = roles.get(RoleName(`writer${i}`))
 				assert.ok(compiled !== undefined, `role writer${i} compiled`)
-				const entries = Arr.flatMap([...compiled.members.values()], entriesOf)
+				const entries = Arr.flatMap([...compiled.members.values()], variantsEntries)
 				assert.equal(entries.length, held.length, "one entry per program")
 			}
 		}),
@@ -172,9 +171,9 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 			{
 				file: "packages/engine/src/program/workload/change.ts",
 				original:
-					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => variantsMap(variants, keep))\n",
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => entriesMap(variants, keep))\n",
 				replacement:
-					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => ({ ...variantsMap(variants, keep), prepared }))\n",
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => ({ ...entriesMap(variants, keep), prepared }))\n",
 				why: "A member keeps its prepared write past its compile, as a role's once-made variants kept each member's until the role compiled: at the role's second compile two prepared writes are alive, and once the login compiled the role holds one for each member, and the search fails."
 			},
 			{

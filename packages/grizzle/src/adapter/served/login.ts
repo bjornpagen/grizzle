@@ -1,8 +1,8 @@
 import { Array as Arr, Data, Effect, Record as Rec } from "effect"
 import { typedContext, type TypedContext } from "#adapter/db/claims.ts"
-import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
+import type { WorkloadForm } from "#adapter/db/workload.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { readFormOf, rowsFormOf } from "#adapter/served/forms.ts"
+import { rowsFormOf } from "#adapter/served/forms.ts"
 import {
 	type BorrowInstallation,
 	borrowRefused,
@@ -19,7 +19,6 @@ import {
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
-	type ServableVariants,
 	variantsEntries,
 	type MemberAt,
 	type WorkloadPlace,
@@ -268,24 +267,6 @@ export const workloadReach = ({
 }
 
 /**
- * A ChangeSet's variants as its login's change compile made them (program/workload/change.ts loginChanges), each entry
- * beside its reads decoder: the compile's static outputs, which the served file's load binds.
- */
-const changeVariants = (variants: ServableVariants<InstalledSource>): ChangeVariants => {
-	switch (variants.kind) {
-		case "form":
-			return { kind: "form", form: { entry: variants.entry, decoder: variants.decoder } }
-		case "split":
-			return {
-				kind: "split",
-				context: variants.context,
-				holding: changeVariants(variants.holding),
-				lacking: changeVariants(variants.lacking)
-			}
-	}
-}
-
-/**
  * The form of a read member that pages none, from its rows as the login's workload plan compiled them for the role
  * (engine program/workload/compile.ts loginReads): a query's or an ordered query's rows read as its own, a key's as its
  * relation's fact.
@@ -298,8 +279,7 @@ const rowsMemberForm = (member: RowsMember, rows: ReadTemplate): WorkloadForm =>
 			return {
 				name: member.name,
 				kind: "read",
-				called: readCalled(member.desc),
-				form: rowsFormOf(query, rows, () => query.rows)
+				read: { called: readCalled(member.desc), form: rowsFormOf(query, rows, () => query.rows) }
 			}
 		}
 		case "key": {
@@ -308,9 +288,8 @@ const rowsMemberForm = (member: RowsMember, rows: ReadTemplate): WorkloadForm =>
 			return {
 				name: member.name,
 				kind: "key",
-				called: readCalled(member.desc),
 				fields: target.fields,
-				form: rowsFormOf(member.query, rows, () => fact)
+				read: { called: readCalled(member.desc), form: rowsFormOf(member.query, rows, () => fact) }
 			}
 		}
 	}
@@ -327,8 +306,11 @@ const readForm = (read: CompiledRead): WorkloadForm => {
 			return {
 				name: member.name,
 				kind: "paged",
-				called: readCalled(member.desc),
-				form: readFormOf(query, read, () => query.rows)
+				read: {
+					called: readCalled(member.desc),
+					form: rowsFormOf(query, read.rows, () => query.rows)
+				},
+				page: { compiled: read.page.compiled, template: read.page.page }
 			}
 		}
 	}
@@ -355,7 +337,7 @@ const programForm = (
 	if (compiled === undefined) {
 		defect(`the change compile of program ${program.name}, which runs on its role`)
 	}
-	return { name: program.name, kind: "change", variants: changeVariants(compiled) }
+	return { name: program.name, kind: "change", variants: compiled }
 }
 
 /**

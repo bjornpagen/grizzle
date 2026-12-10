@@ -1159,9 +1159,7 @@ const loginWrites = (
 
 /** The writes of a ChangeSet's variants, every form it may be served in. */
 const variantWrites = (variants: ServableVariants): ReadonlyArray<ServableWrite> =>
-	variants.kind === "form"
-		? [variants.entry.compiled]
-		: [...variantWrites(variants.holding), ...variantWrites(variants.lacking)]
+	variantsEntries(variants).map((entry) => entry.compiled)
 
 /**
  * Every role of `served` and `reads` with what every statement its served programs may send reaches (RoleReach): each

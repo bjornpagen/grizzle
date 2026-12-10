@@ -5,7 +5,7 @@ import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads, HostCall } from "#adapter/apply/run.ts"
 import { faultAt } from "#adapter/connection/config.ts"
 import { contextOver, type TypedContext } from "#adapter/db/claims.ts"
-import { toResult } from "#adapter/engine.ts"
+import { toEngine, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
 	type CallInputRefused,
@@ -42,7 +42,9 @@ import {
 	type RoleSpace,
 	rosterCodebook,
 	MatcherTable,
-	closedTableOf
+	closedTableOf,
+	type Variants,
+	variantsTraverse
 } from "#compiler/plan/runtime.ts"
 import type {
 	MemberForm,
@@ -164,14 +166,7 @@ const changeCall = (
 			}
 
 /** A ChangeSet's variants by its fill contexts, each leaf loaded. */
-export type LoadedVariants =
-	| { readonly kind: "change"; readonly change: LoadedChange }
-	| {
-			readonly kind: "split"
-			readonly context: string
-			readonly holding: LoadedVariants
-			readonly lacking: LoadedVariants
-	  }
+export type LoadedVariants = Variants<LoadedChange>
 
 /**
  * One member of a role's workload, loaded (served/forms.ts ServedMember): its name, its wire as generate committed it
@@ -319,37 +314,12 @@ const loadVariants = (
 	codes: Codebook,
 	bind: BindContext,
 	patterns: PatternReads
-): Result.Result<LoadedVariants, CompileError> => {
-	switch (variants.kind) {
-		case "change":
-			return Result.map(
-				loadChange(name, variants.change, witness, closed, codes, bind, patterns),
-				(change): LoadedVariants => ({ kind: "change", change })
-			)
-		case "split":
-			return Result.gen(function* () {
-				const holding = yield* loadVariants(
-					name,
-					variants.holding,
-					witness,
-					closed,
-					codes,
-					bind,
-					patterns
-				)
-				const lacking = yield* loadVariants(
-					name,
-					variants.lacking,
-					witness,
-					closed,
-					codes,
-					bind,
-					patterns
-				)
-				return { kind: "split", context: variants.context, holding, lacking }
-			})
-	}
-}
+): Result.Result<LoadedVariants, CompileError> =>
+	toResult(
+		variantsTraverse(variants, (change) =>
+			toEngine(loadChange(name, change, witness, closed, codes, bind, patterns))
+		)
+	)
 
 /** One member of a role's workload, loaded. */
 const loadMember = (

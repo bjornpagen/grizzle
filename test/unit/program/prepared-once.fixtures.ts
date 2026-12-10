@@ -13,7 +13,6 @@ import {
 	installationWrites,
 	installedBorrows
 } from "#compiler/program/isolation/borrows.ts"
-import type { Variants } from "#compiler/program/workload/change.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -110,12 +109,6 @@ export const installationOf = (login: ReturnType<typeof changeLoginOf>): BorrowI
 		borrowFacts(login.artifacts),
 		succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
 	)
-
-/** The entries of `variants`, every form of its splits, in order. */
-export const entriesOf = <E>(variants: Variants<E>): ReadonlyArray<E> =>
-	variants.kind === "form"
-		? [variants.entry]
-		: [...entriesOf(variants.lacking), ...entriesOf(variants.holding)]
 
 /** A read of every Plain fact: the query program each workload of footprintsLoginOf's login holds beside its ChangeSets. */
 const plainRead = () =>

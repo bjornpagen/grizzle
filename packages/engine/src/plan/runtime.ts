@@ -180,3 +180,9 @@ export { memberWire, type ServedWire, type WireDigest } from "#compiler/live/mem
 export type { MemberShape, MemberWire, WireFault } from "#compiler/live/shape.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"
 export { closedTableOf } from "#compiler/runtime/write/fill.ts"
+export {
+	type Variants,
+	variantChanges,
+	variantOn,
+	variantsTraverse
+} from "#compiler/served/variants.ts"

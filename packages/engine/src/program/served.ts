@@ -29,8 +29,7 @@ import type {
 	ServedPageRequest,
 	ServedRead,
 	ServedReadLive,
-	ServedRoleForm,
-	ServedVariants
+	ServedRoleForm
 } from "#compiler/served/forms.ts"
 import {
 	type ServedSpine,
@@ -39,6 +38,7 @@ import {
 	servedSource
 } from "#compiler/served/read.ts"
 import { servedSpine } from "#compiler/served/spine.ts"
+import { variantChanges } from "#compiler/served/variants.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
@@ -272,7 +272,7 @@ export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet
 		for (const member of role.members) {
 			switch (member.kind) {
 				case "change":
-					for (const change of servedChanges(member.variants)) {
+					for (const change of variantChanges(member.variants)) {
 						read(change.decoder)
 					}
 					break
@@ -286,11 +286,3 @@ export const servedRosters = (roles: ReadonlyArray<ServedRoleForm>): ReadonlySet
 	}
 	return out
 }
-
-/** Each change of a ChangeSet's variants, every form it may be served in, holding side first. */
-const servedChanges = (
-	variants: ServedVariants
-): ReadonlyArray<Extract<ServedVariants, { readonly kind: "change" }>["change"]> =>
-	variants.kind === "change"
-		? [variants.change]
-		: [...servedChanges(variants.holding), ...servedChanges(variants.lacking)]

@@ -13,9 +13,9 @@ import {
 import { Array as Arr, Order } from "effect"
 import type { SnapshotCompiled } from "#adapter/served/compile.ts"
 import {
-	type ServableEntry,
 	type ServableVariants,
 	servableRoles,
+	variantOn,
 	variantsEntries
 } from "#compiler/plan/change.ts"
 import {
@@ -112,9 +112,9 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 			switch (form.kind) {
 				case "read":
 				case "key":
-					return { kind: "read", call: readCall(readStatements(form.form.compiled.template)) }
+					return { kind: "read", call: readCall(readStatements(form.read.form.compiled.template)) }
 				case "paged":
-					return { kind: "read", call: readCall(pageStatements(form.form.page.template)) }
+					return { kind: "read", call: readCall(pageStatements(form.page.template)) }
 				case "change":
 					return {
 						kind: "change",
@@ -182,16 +182,6 @@ export type RealizedLogin = ReadonlyMap<
 	ReadonlyMap<string, (claims: ReadonlySet<string>) => RealizedQueries>
 >
 
-/** The variant of `variants` a Db whose claims hold a fact of each context of `claims` runs. */
-const variantOn = (variants: ServableVariants, claims: ReadonlySet<string>): ServableEntry => {
-	switch (variants.kind) {
-		case "form":
-			return variants.entry
-		case "split":
-			return variantOn(claims.has(variants.context) ? variants.holding : variants.lacking, claims)
-	}
-}
-
 /**
  * The realized count of each change member of `compiled` (RealizedLogin), by role and member (`rolesOf`): what a call
  * of it counts as it ran, which a test holds its measured entries equal to.
@@ -212,7 +202,10 @@ export const realizedLogin = (compiled: SnapshotCompiled): RealizedLogin => {
 											realizedQueries(
 												graph,
 												role.session,
-												writeCall(variantOn(member.variants, claims).compiled),
+												writeCall(
+													variantOn(member.variants, (context) => claims.has(context)).entry
+														.compiled
+												),
 												of,
 												realization
 											)

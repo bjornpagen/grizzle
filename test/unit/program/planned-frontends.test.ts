@@ -50,7 +50,8 @@ import {
 	noneKept,
 	RoleViews,
 	servableEntry,
-	type ServableEntry
+	type ServableEntry,
+	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import {
 	compileWorkload,
@@ -62,7 +63,6 @@ import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	changeLoginOf,
-	entriesOf,
 	footprintsLoginOf,
 	installationOf,
 	rolesGen
@@ -178,8 +178,8 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 						const other = compiled.members.get(program)
 						assert.ok(other !== undefined, `${program} compiled alone`)
 						assert.deepEqual(
-							sqlOf(Arr.map(entriesOf(variants), servableEntry)),
-							sqlOf(Arr.map(entriesOf(other), servableEntry)),
+							sqlOf(Arr.map(variantsEntries(variants), servableEntry)),
+							sqlOf(Arr.map(variantsEntries(other), servableEntry)),
 							`${program}: every statement's SQL`
 						)
 					}

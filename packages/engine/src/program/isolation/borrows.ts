@@ -50,16 +50,17 @@ import type { ParsedRole } from "#compiler/program/input.ts"
 import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
+	type ChangeForm,
 	type ChangeLoginInput,
 	type KeptMembers,
 	noneKept,
-	type Variants,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload } from "#compiler/program/workload/value.ts"
 import type { OwnedRole, OwnedUnit } from "#compiler/schema/own.ts"
 import { writtenBy } from "#compiler/schema/reach.ts"
+import type { Variants } from "#compiler/served/variants.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
@@ -430,7 +431,7 @@ const groupedWrites = (
  */
 export const regroupedChanges = <
 	E extends { readonly compiled: { readonly locks: LockProof } },
-	R extends { readonly members: ReadonlyMap<string, Variants<E>> },
+	R extends { readonly members: ReadonlyMap<string, Variants<ChangeForm<E>>> },
 	X
 >(
 	writes: ReadonlyArray<InstalledWrite>,
@@ -467,7 +468,7 @@ export const regroupedChanges = <
 		if (grouped.size === 0) {
 			return Result.ok({ changes: first, writes })
 		}
-		const stale = (variants: Variants<E>): boolean =>
+		const stale = (variants: Variants<ChangeForm<E>>): boolean =>
 			variantsEntries(variants).some(
 				(e) =>
 					isNonEmpty(e.compiled.locks.groups) ||

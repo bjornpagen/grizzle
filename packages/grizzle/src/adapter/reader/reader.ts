@@ -22,8 +22,3 @@ export interface CompiledPage {
 	readonly compiled: CompiledTemplate
 	readonly template: PageTemplate
 }
-
-/** A paged member's ordered query compiled once for a role: its rows form and its page template. */
-export interface ReadForm<A> extends RowsForm<A> {
-	readonly page: CompiledPage
-}

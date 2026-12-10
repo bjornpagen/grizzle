@@ -30,7 +30,8 @@ import type { GroupRead, InstalledWrite } from "#compiler/core/certificate.ts"
 import { decoderOf } from "#compiler/core/decoder.ts"
 import { LoginName, RoleName } from "#compiler/core/ids.ts"
 import { regroupedChanges } from "#compiler/program/isolation/borrows.ts"
-import type { Variants } from "#compiler/program/workload/change.ts"
+import type { ChangeForm } from "#compiler/program/workload/change.ts"
+import type { Variants } from "#compiler/served/variants.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
 
 interface Member {
@@ -109,7 +110,7 @@ const runOf = (c: Case) => {
 	const compiled: Array<ReadonlyArray<string>> = []
 	const result = regroupedChanges<
 		Entry,
-		{ readonly members: ReadonlyMap<string, Variants<Entry>> },
+		{ readonly members: ReadonlyMap<string, Variants<ChangeForm<Entry>>> },
 		never
 	>(
 		writesOf(c),
@@ -140,7 +141,7 @@ const runOf = (c: Case) => {
 							}
 						}
 					}
-					return [name, { kind: "form", entry, decoder } as const] as const
+					return [name, { kind: "change", change: { entry, decoder } } as const] as const
 				})
 			)
 			compiled.push(made)
@@ -205,7 +206,7 @@ export const theGroupPrePassRecompilesExactlyTheMembersItsGroupsNameAndOnlyWhere
 				const role = result.value.changes.get(LoginName("login"))?.get(RoleName("role"))
 				const passes = Arr.map(c.members, (_, i) => {
 					const v = role?.members.get(`m${i}`)
-					return v?.kind === "form" ? v.entry.pass : -1
+					return v?.kind === "change" ? v.change.entry.pass : -1
 				})
 				assert.deepEqual(
 					passes,
