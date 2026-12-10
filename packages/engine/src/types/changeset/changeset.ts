@@ -926,7 +926,7 @@ export interface ChangeSetOf<
 	 * those queries' schemas (BoundOver), reads their contexts, and needs their own parameters, each the one parameter of
 	 * its name.
 	 */
-	bind<const Arg extends BindArgOf<Params>>(
+	bind<const Arg extends BindArgOf<Params, Arg>>(
 		params: Arg & OnlyParams<Arg, Params> & BoundRows<Arg, Params, S>
 	): ChangeSetOf<
 		BoundOver<S, Arg, Params>,
@@ -943,14 +943,15 @@ export interface ChangeSetOf<
 /**
  * What ChangeSet.bind takes for each parameter of P it names: a scalar parameter's value of its language; a relation
  * parameter's facts, an array or a Stream, or a source of its rows, a query or a bound query (BoundRows), which refuses
- * a source for a scalar parameter by name. Each value is a ParamValue or a source by construction. A ChangeSet with no
- * parameters takes NoParamsArg, an object with no key, as the builder refuses a value that is no record
- * (write/changeset/value.ts bindParams).
+ * a source for a scalar parameter by name, each one the argument names (Arg's keys), required. The argument is an
+ * object, its first member, so `42` and `"x"` are refused as no map. Each value is a ParamValue or a source by
+ * construction. A ChangeSet with no parameters takes NoParamsArg, an object with no key, as the builder refuses a
+ * value that is no record (write/changeset/value.ts bindParams).
  */
-type BindArgOf<P> = [keyof P] extends [never]
+type BindArgOf<P, Arg> = [keyof P] extends [never]
 	? NoParamsArg
-	: {
-			readonly [K in keyof P]?:
+	: object & {
+			readonly [K in keyof Arg & keyof P]:
 				| (ArgumentOf<P[K]> & ParamValue)
 				| Source<P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row> ? Row : unknown>
 		}

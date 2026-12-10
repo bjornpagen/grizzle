@@ -27,3 +27,22 @@ every key the term can reach.
 Consumers checked at this pin: metis 3df2facee and qti-pie d0b91de24 name no generated law in their refusal handling,
 use no `GeneratedLawId`, `notNull` or `GeneratedNull`, and wrap no generated field in `law(...)`. Neither needs a code
 change for this cut beyond the `C.at` refusals its own compile reports.
+
+## Field refusals are preconditions; variant arms, variant checks and bind arguments are required records
+
+Calls are unchanged. What changes is a few type spellings and one error message:
+
+- `NoWriting` is generic. A type of yours that bounded a field by it, `F extends FieldBase & NoWriting`, states it over
+  the argument: `<F extends FieldBase>(field: F & NoWriting<F>)`.
+- A field of a writing of its own (drawn, accumulated, generated, a place) passed as a domain's base, a range's
+  endpoint, generated's type, a context's field or a variant arm's field is refused with the named refusal "a value
+  type, which no field of a writing of its own is", where it was a `writing: never` mismatch.
+- `VariantArms<C>` is a record of an arm for every handle of C. A record of some arms is `VariantArms<C, H>`, H its
+  handles.
+- `variant(name, roster, arms, checks)`: `checks` is the record of the arms it checks, each required. A checks object
+  built of optional members (a spread of conditionals) is refused: call `variant` with the record of the arms you check.
+- `ChangeSet.bind(arg)`: `arg` is a record of the parameters it binds, each required. An argument whose own type has an
+  optional member (`{ p?: X }`) is refused: bind the parameters it holds.
+
+Consumers checked: metis and qti-pie name none of `NoWriting`, `NotRoster`, `VariantArms`, `ArmChecks`, and bind
+ChangeSets only with required-member records (metis delivery/programs.ts); neither needs a code change for this cut.
