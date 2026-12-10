@@ -38,8 +38,11 @@ const bodySpace = aimed(chunksGen, {
 const bytesOf = (stream: ReadableStream<Uint8Array>): Promise<ReadonlyArray<number>> =>
 	new Response(stream).arrayBuffer().then((buffer) => Arr.fromIterable(new Uint8Array(buffer)))
 
+/** A request a Node server reads, which holds its method and its target beside what nodeListener reads of every one. */
+type ServerRequest = NodeRequest & { readonly method: string; readonly url: string }
+
 /** A Node request of `chunks`, a POST, as node:http's request iterates its body. */
-const requestOf = (chunks: ReadonlyArray<ReadonlyArray<number>>): NodeRequest => ({
+const requestOf = (chunks: ReadonlyArray<ReadonlyArray<number>>): ServerRequest => ({
 	method: "POST",
 	url: "/echo",
 	rawHeaders: ["host", "localhost"],

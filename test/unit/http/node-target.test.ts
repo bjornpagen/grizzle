@@ -54,8 +54,11 @@ const targetText = (target: Target): string => {
 	}
 }
 
+/** A request a Node server reads, which holds its method and its target beside what nodeListener reads of every one. */
+type ServerRequest = NodeRequest & { readonly method: string; readonly url: string }
+
 /** A Node request of `target`, a POST with an empty body. */
-const requestOf = (target: string): NodeRequest => ({
+const requestOf = (target: string): ServerRequest => ({
 	method: "POST",
 	url: target,
 	rawHeaders: ["host", "localhost"],

@@ -38,9 +38,11 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
  * file compiled for one clock serves no Db opened for the other. No runtime value holds the phantom (core/phantom.ts).
  */
 export interface DbLayerService<in out R, in out C extends ServedClock> {
-	readonly [phantom]?:
-		| { readonly role: R; readonly clock: C; readonly serves: (serves: R, clock: C) => void }
-		| undefined
+	readonly [phantom]: {
+		readonly role: R
+		readonly clock: C
+		readonly serves: (serves: R, clock: C) => void
+	}
 }
 
 /** What the layer of login L's file of clock C provides: DbLayer<R, C> for every role R of the login. */
@@ -347,7 +349,7 @@ export type DbConfigShape<L> =
  * installation's base schema, is a phantom no runtime value holds, so the source of one installation serves no other's.
  */
 export interface LiveSourceService<in out B> {
-	readonly [phantom]?: { readonly base: B; readonly serves: (serves: B) => void } | undefined
+	readonly [phantom]: { readonly base: B; readonly serves: (serves: B) => void }
 }
 
 /** A login's base schema, the installation its live source serves. */

@@ -8,13 +8,20 @@ import type { HttpHandler } from "#http/handler.ts"
  * imports no Node module.
  */
 
-/** What nodeListener reads of a request of node:http or node:http2's compatibility API. */
+/**
+ * What nodeListener reads of a request of node:http or node:http2's compatibility API: its body and its headers, and
+ * its method and its target, which node:http's IncomingMessage types as a server's request alone holds (`method?:
+ * string | undefined`, `url?: string | undefined`, @types/node http.d.ts), so nodeListener reads each as the foreign
+ * value it is (textOf).
+ */
 export interface NodeRequest extends AsyncIterable<Uint8Array> {
-	readonly method?: string | undefined
-	readonly url?: string | undefined
 	/** The request's headers as received, name then value; node:http2's pseudo-headers (`:path`) among them. */
 	readonly rawHeaders: ReadonlyArray<string>
 }
+
+/** A member of a request read as the text it holds, its method or its target, or none where it holds no text. */
+const textOf = (value: unknown): Option.Option<string> =>
+	typeof value === "string" ? Option.some(value) : Option.none()
 
 /** What nodeListener writes of a response of node:http or node:http2's compatibility API. */
 export interface NodeResponse {
@@ -105,12 +112,11 @@ const bodyOf = (request: NodeRequest): ReadableStream<Uint8Array> => {
  * server's never is, one whose target is in another form, and one Fetch refuses (a method it forbids, such as TRACE)
  * are none.
  */
-const fetchRequest = (request: NodeRequest, signal: AbortSignal): Option.Option<Request> =>
-	Option.flatMap(
-		Option.all({
-			method: Option.fromNullishOr(request.method),
-			url: Option.flatMap(Option.fromNullishOr(request.url), originForm)
-		}),
+const fetchRequest = (request: NodeRequest, signal: AbortSignal): Option.Option<Request> => {
+	const stated: Option.Option<string> = "method" in request ? textOf(request.method) : Option.none()
+	const target: Option.Option<string> = "url" in request ? textOf(request.url) : Option.none()
+	return Option.flatMap(
+		Option.all({ method: stated, url: Option.flatMap(target, originForm) }),
 		({ method, url }) =>
 			Option.liftThrowable(
 				() =>
@@ -127,6 +133,7 @@ const fetchRequest = (request: NodeRequest, signal: AbortSignal): Option.Option<
 					})
 			)()
 	)
+}
 
 /** Writes `chunk`, then waits for the connection to drain when its buffer is full: the answer's backpressure. */
 const written = (response: NodeResponse, chunk: Uint8Array): Effect.Effect<void> =>
