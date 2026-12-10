@@ -83,7 +83,7 @@ export const containmentsAcrossRefiningTypesOfOneBaseCarrierAreInstalledAndCommi
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: '\t\t: { kind: "retype", to: to.desc, arg: term }',
+				original: '\t\t: { kind: "retype", to: target.desc, arg: term }',
 				replacement: "\t\t: term",
 				why: "A probe's guard binds the written relation's variable at the guarded relation's field of another refining type as it is, without the retype its equality proves: the checker refuses it as operands of one type, so the template installs nothing and no case runs."
 			},

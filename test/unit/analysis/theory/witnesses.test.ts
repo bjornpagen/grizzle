@@ -178,7 +178,7 @@ export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOc
 				{
 					file: "packages/engine/src/analysis/theory/query.ts",
 					original:
-						'\t\t...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", undefined, relation, memo)),\n',
+						'\t\t...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", "uncovered", relation, memo)),\n',
 					replacement: "",
 					why: "A write that adds or removes a breaking arm's facts read as breaking nothing (query.ts ruleOccurrences, probedTouches): its matches' writes are never captured."
 				},

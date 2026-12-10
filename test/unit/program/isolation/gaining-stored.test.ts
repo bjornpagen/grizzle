@@ -248,7 +248,7 @@ export const aStoredRelationThatOnlyGainsRowsIsChangedByNoCall = property.exhaus
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",
 			original:
-				"const closedIn = (u: DeltaInput, relation: string): boolean =>\n\tisClosedRelation(u.known.get(relation))\n",
+				"const closedIn = (u: DeltaInput, relation: string): boolean =>\n\tisClosedRelation((name) => u.known.get(name), relation)\n",
 			replacement: "const closedIn = (_u: DeltaInput, _relation: string): boolean => true\n",
 			why: "Every holder is closed: the join over an updated Form keeps a closed loss, its rows an update of Form moves unchanged, and is held; the property fails."
 		}

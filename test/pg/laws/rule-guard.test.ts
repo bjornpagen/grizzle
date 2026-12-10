@@ -83,9 +83,9 @@ export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = proper
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					'\t\t\tif (e?.kind !== "var" || unit.get(e.var) !== k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tthis.#at[k] = f',
+					'\t\t\tif (f === undefined || e?.kind !== "var" || unit.get(e.var) !== k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tthis.#at.set(k, f)',
 				replacement:
-					'\t\t\tif (e?.kind !== "var") {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tthis.#at[k] = f',
+					'\t\t\tif (f === undefined || e?.kind !== "var") {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tthis.#at.set(k, f)',
 				why: "An occurrence of the written relation that binds the unit's field to a variable other than the unit's carries it all the same: Linked's arm, which reaches the written node of package 2 through a match that binds the Mark's package to nothing of it, is guarded by Mark's rows at package 2, finds none, and the mark of package 1 over its cap is accepted."
 			},
 			{

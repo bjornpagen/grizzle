@@ -308,7 +308,7 @@ export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOf
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					'\t\t\t\t(side === "removed" && isClosedRelation(relations.get(r.relation))) ||\n',
+					'\t\t\t\t(side === "removed" && isClosedRelation((name) => relations.get(name), r.relation)) ||\n',
 				replacement: "\t\t\t\tfalse ||\n",
 				why: "A closed holder's removed rows read as some write's: a count of closed visits read as losing rows no served write removes, so a law over it stays refused, as metis's award key over SittingEnd was."
 			},

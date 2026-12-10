@@ -77,14 +77,14 @@ export const aCheckTheCompilerProvesEmitsNothingAndTheJudgeBreaksNoVerdict = pro
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: '\tside === "added" && memo.cover(arm, m) !== undefined\n\t\t? []\n',
+				original: '\tside === "added" && memo.cover(arm, m) !== "uncovered"\n\t\t? []\n',
 				replacement:
-					'\tside === "added" && memo.cover(arm, m) !== undefined\n\t\t? matchTouches(m, relation, side, depth, memo, loc)\n',
+					'\tside === "added" && memo.cover(arm, m) !== "uncovered"\n\t\t? matchTouches(m, relation, side, depth, memo, loc)\n',
 				why: "A covered occurrence is probed anyway inside a side another occurrence keeps: Mixed_within's probe of Kin's added rows holds its rule beside Kid's row too, the statement of a check Kid's rows already guarantee."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: '\t\t\tat((o) => yieldsAt(o.yields, "positive") && o.under === undefined),',
+				original: '\t\t\tat((o) => yieldsAt(o.yields, "positive") && o.under === "uncovered"),',
 				replacement: '\t\t\tat((o) => yieldsAt(o.yields, "positive")),',
 				why: "Every covered occurrence is still captured on the side of what a write adds, though no probe reads it: each insert of Test and Item writes a delta and arms the judge for no block."
 			},
@@ -123,7 +123,7 @@ export const aCheckTheCompilerProvesEmitsNothingAndTheJudgeBreaksNoVerdict = pro
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					"\t\t\t\t? m.groups.body.every((b) =>\n\t\t\t\t\t\tthrough(b, (h) => (m.groups.keys.includes(h) ? m.bindings[h] : undefined))\n\t\t\t\t\t)\n",
+					"\t\t\t\t? m.groups.body.every((b) =>\n\t\t\t\t\t\tthrough(b, (h) => (m.groups.keys.includes(h) ? varAt(m.bindings, h) : undefined))\n\t\t\t\t\t)\n",
 				replacement: "\t\t\t\t? true\n",
 				why: "A fold's groups count as pinned whatever its body reads: Lapsed's fold of the sitting's visits, grouped at the sitting alone, is covered by Pause, and a visit begun after the deadline beside another's pause is accepted."
 			},

@@ -61,8 +61,8 @@ export const aTargetsNegationASiblingArmRegainsByTheClockIsReadByNoProbe = prope
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: '\t\tyields === "negative" && memo.regained(arms, arm, n) !== undefined',
-				replacement: "\t\tfalse && memo.regained(arms, arm, n) !== undefined",
+				original: '\t\tyields === "negative" && memo.regained(arms, arm, n) !== "unregained"',
+				replacement: '\t\tfalse && memo.regained(arms, arm, n) !== "unregained"',
 				why: "No negation regained: Snap ⊆ Inside reads every row End gains, every response of the session again at its end, though its ended arm regains each."
 			}
 		]

@@ -344,47 +344,50 @@ export interface LiveEnv {
 /**
  * What each kind of node reads beyond a definition's own row, by itself: a negation below a disjunction, a negation or a
  * scalar expression, where it is no filter of the rule (check/scan.ts splitWhere), a parameter, a parent's column or a
- * VALUE; any other kind reads nothing beyond the row but through its children.
+ * VALUE; any other kind reads nothing beyond the row but through its children (`children`).
  */
-const foreignReads: { readonly [K in InferredExpr["kind"]]: ForeignRead | undefined } = {
+const foreignReads: { readonly [K in InferredExpr["kind"]]: ForeignRead | "children" } = {
 	absent: "absent",
 	exists: "exists",
 	param: "param",
 	parent: "parent",
 	value: "value",
-	var: undefined,
-	field: undefined,
-	literal: undefined,
-	compute: undefined,
-	cast: undefined,
-	base: undefined,
-	retype: undefined,
-	guarded: undefined,
-	cond: undefined,
-	cases: undefined,
-	variant: undefined,
-	when: undefined,
-	compare: undefined,
-	between: undefined,
-	in: undefined,
-	and: undefined,
-	or: undefined,
-	not: undefined,
-	allen: undefined,
-	pointIn: undefined,
-	call: undefined,
-	closedAt: undefined,
-	closedRow: undefined,
-	closedHas: undefined
+	var: "children",
+	field: "children",
+	literal: "children",
+	compute: "children",
+	cast: "children",
+	base: "children",
+	retype: "children",
+	guarded: "children",
+	cond: "children",
+	cases: "children",
+	variant: "children",
+	when: "children",
+	compare: "children",
+	between: "children",
+	in: "children",
+	and: "children",
+	or: "children",
+	not: "children",
+	allen: "children",
+	pointIn: "children",
+	call: "children",
+	closedAt: "children",
+	closedRow: "children",
+	closedHas: "children"
 }
 
 /** What an expression reads beyond a definition's own row (foreignReads), the first in description order, if any. */
-const foreignLeaf = (e: InferredExpr): ForeignRead | undefined =>
-	foreignReads[e.kind] ??
-	exprChildren(e).reduce<ForeignRead | undefined>(
-		(found, c) => found ?? foreignLeaf(c.term),
-		undefined
-	)
+const foreignLeaf = (e: InferredExpr): ForeignRead | undefined => {
+	const own = foreignReads[e.kind]
+	return own === "children"
+		? exprChildren(e).reduce<ForeignRead | undefined>(
+				(found, c) => found ?? foreignLeaf(c.term),
+				undefined
+			)
+		: own
+}
 
 /** Whether a filter holds a negation as a filter of its rule: it is one, or a conjunction one of whose conjuncts does. */
 const holdsNegation = (e: InferredExpr): boolean =>
@@ -1715,12 +1718,12 @@ interface ProbeArm extends Omit<SideArm, "matches"> {
 }
 
 /**
- * One row of a probe (`probeOf`): a candidate the write may break the rule at, over its region (none for an arm the
- * check over every row reads as it stands), as a rule deriving what the rule's meeting part reads of it (`meetings`):
+ * One row of a probe (`probeOf`): a candidate the write may break the rule at, over its region (`everyRow` for an arm
+ * the check over every row reads as it stands), as a rule deriving what the rule's meeting part reads of it (`meetings`):
  * each term under its pair's name and, for a key or a check, each heading field under its head name.
  */
 interface ProbeRow {
-	readonly region: Region | undefined
+	readonly region: Region | "everyRow"
 	readonly rule: InferredRule
 }
 
@@ -1731,7 +1734,7 @@ const rowFields = (rule: ProbedRule): ReadonlyArray<string> =>
 /** The row an arm of the rule's breaking side states over `region`: its facts as it stands, its conditions and negations among them. */
 const rowOf = (
 	rule: ProbedRule,
-	region: Region | undefined,
+	region: Region | "everyRow",
 	arm: ProbeArm,
 	loc: SourceLoc
 ): ProbeRow => ({
@@ -1823,9 +1826,9 @@ const meetings = (
 	}
 }
 
-/** `rule` read over `region` (`overRegion`), itself where it has none. */
-const overAny = (region: Region | undefined, rule: InferredRule, loc: SourceLoc): InferredRule =>
-	region === undefined ? rule : overRegion(region, rule, loc)
+/** `rule` read over `region` (`overRegion`), itself over every row. */
+const overAny = (region: Region | "everyRow", rule: InferredRule, loc: SourceLoc): InferredRule =>
+	region === "everyRow" ? rule : overRegion(region, rule, loc)
 
 /** The fresh variable a probe's meeting part reads its rows' field `name` in (`probeOf`). */
 const rowId = (name: string): string => `row.${name}`
@@ -2815,9 +2818,9 @@ class MovedMemo {
 	readonly #relation: string
 	readonly #proofs: Proofs
 	readonly #moved = new Map<string | InferredQuery, Map<string, ReadonlyArray<Moved>>>()
-	readonly #covers = new WeakMap<LiveArm, Map<ArmMatch, Cover | undefined>>()
-	readonly #assigned = new WeakMap<LiveArm, ReadonlyMap<StoredMatch, StoredCover | undefined>>()
-	readonly #regained = new WeakMap<Negation, Regained | undefined>()
+	readonly #covers = new WeakMap<LiveArm, Map<ArmMatch, Covering>>()
+	readonly #assigned = new WeakMap<LiveArm, ReadonlyMap<StoredMatch, StoredCovering>>()
+	readonly #regained = new WeakMap<Negation, Regained | "unregained">()
 
 	constructor(relation: string, proofs: Proofs) {
 		this.#relation = relation
@@ -2829,18 +2832,16 @@ class MovedMemo {
 		return this.#moved.getOrInsertComputed(key, () => new Map<string, ReadonlyArray<Moved>>())
 	}
 
-	/** How a sibling covers `m` in `arm` (`coverOf`), none where the walk's proofs are none. */
-	cover(arm: LiveArm, m: ArmMatch): Cover | undefined {
+	/** How a sibling covers `m` in `arm` (`coverOf`), `uncovered` where the walk's proofs are none. */
+	cover(arm: LiveArm, m: ArmMatch): Covering {
 		const proofs = this.#proofs
 		if (proofs.kind === "none") {
-			return undefined
+			return "uncovered"
 		}
-		const known = this.#covers.getOrInsertComputed(
-			arm,
-			() => new Map<ArmMatch, Cover | undefined>()
-		)
-		if (known.has(m)) {
-			return known.get(m)
+		const known = this.#covers.getOrInsertComputed(arm, () => new Map<ArmMatch, Covering>())
+		const cached = known.get(m)
+		if (cached !== undefined) {
+			return cached
 		}
 		const assigned = this.#assigned.getOrInsertComputed(arm, () =>
 			assignedCovers(arm, proofs.facts)
@@ -2852,23 +2853,21 @@ class MovedMemo {
 
 	/**
 	 * How a sibling among `arms` regains what `arm`'s negation `n` withdraws where a write adds a row of the written
-	 * relation (`regainedBy`), none where the walk's proofs are none or `n` negates another relation.
+	 * relation (`regainedBy`), `unregained` where none does, the walk's proofs are none or `n` negates another relation.
 	 */
-	regained(arms: ReadonlyArray<LiveArm>, arm: LiveArm, n: Negation): Regained | undefined {
+	regained(arms: ReadonlyArray<LiveArm>, arm: LiveArm, n: Negation): Regained | "unregained" {
 		const proofs = this.#proofs
 		if (
 			proofs.kind === "none" ||
 			n.source.kind !== "relation" ||
 			n.source.name !== this.#relation
 		) {
-			return undefined
+			return "unregained"
 		}
-		if (this.#regained.has(n)) {
-			return this.#regained.get(n)
-		}
-		const regained = regainedBy(arms, arm, n, proofs.facts)
-		this.#regained.set(n, regained)
-		return regained
+		return this.#regained.getOrInsertComputed(
+			n,
+			() => regainedBy(arms, arm, n, proofs.facts) ?? "unregained"
+		)
 	}
 }
 
@@ -3084,8 +3083,16 @@ const candidateRow = (rule: ProbedRule, arm: SideArm, c: Candidate, loc: SourceL
 	)
 
 /** The variable `e` is, if it is a bare one. */
-const varOf = (e: InferredExpr | undefined): string | undefined =>
-	e?.kind === "var" ? e.var : undefined
+const varOf = (e: InferredExpr): string | undefined => (e.kind === "var" ? e.var : undefined)
+
+/** The variable the term at `field` of `terms` is, if it holds a bare one there. */
+const varAt = (
+	terms: Readonly<Record<string, InferredExpr>>,
+	field: string
+): string | undefined => {
+	const term = terms[field]
+	return term?.kind === "var" ? term.var : undefined
+}
 
 /**
  * What a probe's walk proves the occurrences of the written relation it covers by (`coverOf`): `facts`, the schema's
@@ -3161,12 +3168,18 @@ export const lawProofs = (theory: {
 	)
 
 /**
- * Whether `relation` is closed: an ordinary relation no `mutable` opens, whose rows no served write updates or deletes,
- * and no writer its immutability guard stands before (physical/ddl/immutable.ts). A data step lifts the guard, and its
- * bracket re-checks what this premise spares (physical/ddl/recheck.ts).
+ * Whether the relation `name`, as `relations` holds it, is closed: an ordinary relation no `mutable` opens, whose rows
+ * no served write updates or deletes, and no writer its immutability guard stands before (physical/ddl/immutable.ts);
+ * a name `relations` holds no relation of is none. A data step lifts the guard, and its bracket re-checks what this
+ * premise spares (physical/ddl/recheck.ts).
  */
-export const isClosedRelation = (relation: TheoryRelation | undefined): boolean =>
-	relation?.kind === "relation" && !relation.mutable
+export const isClosedRelation = (
+	relations: (name: string) => TheoryRelation | undefined,
+	name: string
+): boolean => {
+	const relation = relations(name)
+	return relation?.kind === "relation" && !relation.mutable
+}
 
 /**
  * The proofs of `region`'s facts over the theory's `relations` (Proofs), each containment over every row of its source
@@ -3194,7 +3207,7 @@ export const proofsOf = (
 		facts: {
 			between: (from, to) => bySource.get(from)?.get(to) ?? [],
 			keys: region.keys,
-			closed: (relation) => isClosedRelation(relations(relation)),
+			closed: (relation) => isClosedRelation(relations, relation),
 			probed,
 			clock
 		}
@@ -3266,13 +3279,13 @@ const pinnedIn = (
 	pinning: Pinning,
 	pinned: (field: string, v: string) => boolean
 ): boolean => {
-	/** Whether arm `a`, read at `outer` (the binding of the reading match at each heading field), pins R. */
-	const through = (a: LiveArm, outer: (field: string) => InferredExpr | undefined): boolean =>
+	/** Whether arm `a`, read at `outer` (the variable the reading match binds at each heading field), pins R. */
+	const through = (a: LiveArm, outer: (field: string) => string | undefined): boolean =>
 		!negatesRelation(a, relation) &&
 		a.matches.every((o) =>
 			pinnedIn(o, relation, pinning, (field, w) =>
 				Object.entries(a.head).some(([h, e]) => {
-					const v = varOf(outer(h))
+					const v = outer(h)
 					return varOf(e) === w && v !== undefined && pinned(field, v)
 				})
 			)
@@ -3284,16 +3297,16 @@ const pinnedIn = (
 			}
 			const asked = pinning.kind === "read" ? Object.keys(m.bindings) : pinning.key
 			return asked.every((field) => {
-				const v = varOf(m.bindings[field])
+				const v = varAt(m.bindings, field)
 				return v !== undefined && pinned(field, v)
 			})
 		}
 		case "defined":
-			return m.arms.every((a) => through(a, (h) => m.bindings[h]))
+			return m.arms.every((a) => through(a, (h) => varAt(m.bindings, h)))
 		case "grouped":
 			return pinning.kind === "key"
 				? m.groups.body.every((b) =>
-						through(b, (h) => (m.groups.keys.includes(h) ? m.bindings[h] : undefined))
+						through(b, (h) => (m.groups.keys.includes(h) ? varAt(m.bindings, h) : undefined))
 					)
 				: !readsRelation(m, relation)
 	}
@@ -3320,7 +3333,7 @@ const coveredBy = (
 		/** The variable `s` binds at the field of F that the field `field` of R is paired with, none where G lacks it. */
 		const pin = (field: string): string | undefined => {
 			const p = c.pairs.find((x) => x.to === field)
-			return p === undefined ? undefined : varOf(s.bindings[p.from])
+			return p === undefined ? undefined : varAt(s.bindings, p.from)
 		}
 		const pinned = (field: string, v: string): boolean => pin(field) === v
 		if (pinnedIn(m, relation, { kind: "read" }, pinned)) {
@@ -3353,16 +3366,20 @@ const coveredBy = (
 const assignedCovers = (
 	arm: LiveArm,
 	laws: CoverFacts
-): ReadonlyMap<StoredMatch, StoredCover | undefined> => {
-	const assigned = new Map<StoredMatch, StoredCover | undefined>()
+): ReadonlyMap<StoredMatch, StoredCovering> => {
+	const assigned = new Map<StoredMatch, StoredCovering>()
 	/** Whether the chain of covers from `s` reaches `target`, by the assignment made so far. */
 	const reaches = (s: StoredMatch, target: StoredMatch): boolean => {
-		for (let at: StoredMatch | undefined = s; at !== undefined; at = assigned.get(at)?.by) {
+		for (let at = s; ;) {
 			if (at === target) {
 				return true
 			}
+			const next = assigned.get(at)
+			if (next === undefined || next === "uncovered") {
+				return false
+			}
+			at = next.by
 		}
-		return false
 	}
 	for (const m of arm.matches) {
 		if (m.kind !== "stored") {
@@ -3383,7 +3400,7 @@ const assignedCovers = (
 			}
 			chosen ??= { by: s, cover }
 		}
-		assigned.set(m, chosen)
+		assigned.set(m, chosen ?? "uncovered")
 	}
 	return assigned
 }
@@ -3393,6 +3410,12 @@ interface StoredCover {
 	readonly by: StoredMatch
 	readonly cover: Cover
 }
+
+/** A stored match's cover (StoredCover), or `uncovered` where no sibling covers it. */
+type StoredCovering = StoredCover | "uncovered"
+
+/** How a sibling covers a match (Cover), or `uncovered` where none does. */
+type Covering = Cover | "uncovered"
 
 /**
  * How a sibling of `m` in `arm` covers `m`'s reads of the written relation `relation` (Cover), none where none does or
@@ -3408,13 +3431,14 @@ const coverOf = (
 	m: ArmMatch,
 	relation: string,
 	laws: CoverFacts,
-	assigned: ReadonlyMap<StoredMatch, StoredCover | undefined>
-): Cover | undefined => {
+	assigned: ReadonlyMap<StoredMatch, StoredCovering>
+): Covering => {
 	if (!readsRelation(m, relation)) {
-		return undefined
+		return "uncovered"
 	}
 	if (m.kind === "stored") {
-		return assigned.get(m)?.cover
+		const stored = assigned.get(m) ?? "uncovered"
+		return stored === "uncovered" ? stored : stored.cover
 	}
 	let keyed: Cover | undefined
 	for (const s of arm.matches) {
@@ -3427,7 +3451,7 @@ const coverOf = (
 		}
 		keyed ??= c
 	}
-	return keyed
+	return keyed ?? "uncovered"
 }
 
 /**
@@ -3702,7 +3726,7 @@ const occurrenceTouches = (
 	memo: MovedMemo,
 	loc: SourceLoc
 ): ReadonlyArray<Touch> =>
-	side === "added" && memo.cover(arm, m) !== undefined
+	side === "added" && memo.cover(arm, m) !== "uncovered"
 		? []
 		: matchTouches(m, relation, side, depth, memo, loc)
 
@@ -3956,7 +3980,7 @@ export const everyRowProbe = (
 			const at = anchorAt(arm, stored)
 			const anchor = arm.matches[at]
 			if (anchor?.kind !== "stored") {
-				return rowOf(rule, undefined, arm, loc)
+				return rowOf(rule, "everyRow", arm, loc)
 			}
 			return candidateRow(
 				rule,
@@ -4362,22 +4386,27 @@ export type KeysOf = (relation: string) => ReadonlyArray<string> | undefined
 export type FieldsOf = (relation: string, field: string) => LawField | undefined
 
 /**
- * `term`, a value of the field `from`, as it stands at the field `to` its equality with `from` binds it to: itself where
- * the two types meet (scalar/compute/types.ts compatible); retyped to `to`'s type where they are two refinements of one
- * base carrier, which the equality proves it lies in (ir/desc.ts RetypeDesc); itself otherwise, which the checker
- * refuses as operands of two types.
+ * `term`, a value of the field `from`, as it stands at the field `to` its equality with `from` binds it to, each field
+ * as `fieldOf` holds it: itself where the two types meet (scalar/compute/types.ts compatible), or where `fieldOf` holds
+ * either field of no stored relation; retyped to `to`'s type where they are two refinements of one base carrier, which
+ * the equality proves it lies in (ir/desc.ts RetypeDesc); itself otherwise, which the checker refuses as operands of
+ * two types.
  */
 const standingAt = (
 	term: InferredExpr,
-	from: LawField | undefined,
-	to: LawField | undefined
-): InferredExpr =>
-	from === undefined ||
-	to === undefined ||
-	compatible(from.type, to.type) ||
-	!sameCarrier(from.type, to.type)
+	fieldOf: FieldsOf,
+	from: readonly [relation: string, field: string],
+	to: readonly [relation: string, field: string]
+): InferredExpr => {
+	const source = fieldOf(...from)
+	const target = fieldOf(...to)
+	return source === undefined ||
+		target === undefined ||
+		compatible(source.type, target.type) ||
+		!sameCarrier(source.type, target.type)
 		? term
-		: { kind: "retype", to: to.desc, arg: term }
+		: { kind: "retype", to: target.desc, arg: term }
+}
 
 /**
  * What a probe's guard reads (`probeGuard`): the stored relation `relation` every row of the probe reads as it stands
@@ -4490,8 +4519,9 @@ export const probeGuard = (
 												f,
 												standingAt(
 													varRef(guardId(k)),
-													fieldOf(relation, guard.delta[k] ?? f),
-													fieldOf(guard.relation, f)
+													fieldOf,
+													[relation, guard.delta[k] ?? f],
+													[guard.relation, f]
 												)
 											] as const
 									)
@@ -4616,29 +4646,29 @@ export const flippedYields = (yields: Yields): Yields =>
  */
 class Carry {
 	readonly #written: string
-	readonly #at: Array<string | undefined>
+	/** The unit's width, its positions 0 to width − 1. */
+	readonly #width: number
+	/** The field of the written relation that holds each position of the unit, by the position, once one does. */
+	readonly #at = new Map<number, string>()
 	/** Whether an arm reads the written relation at a polarity that yields a row, by the arm and the polarity. */
 	readonly #reads = new WeakMap<LiveArm, Map<Yields, boolean>>()
 
 	constructor(written: string, width: number) {
 		this.#written = written
-		this.#at = Array.from({ length: width }, () => undefined)
+		this.#width = width
 	}
 
 	/** The written relation's fields that hold each position of the unit, none where it is read nowhere. */
 	fields(): NonEmptyReadonlyArray<string> | undefined {
-		const [first, ...rest] = this.#at
-		if (first === undefined) {
-			return undefined
-		}
 		const out: Array<string> = []
-		for (const f of rest) {
+		for (let k = 0; k < this.#width; k++) {
+			const f = this.#at.get(k)
 			if (f === undefined) {
 				return undefined
 			}
 			out.push(f)
 		}
-		return [first, ...out]
+		return isNonEmpty(out) ? out : undefined
 	}
 
 	/**
@@ -4678,19 +4708,20 @@ class Carry {
 
 	/** Whether an occurrence of the written relation binding `bindings` binds every position of `unit` where the others do. */
 	#occurrence(bindings: InferredBindings, unit: ReadonlyMap<string, number>): boolean {
-		const at = [...this.#at]
+		const at = new Map(this.#at)
 		for (const [f, e] of Object.entries(bindings)) {
 			const k = e.kind === "var" ? unit.get(e.var) : undefined
-			if (k !== undefined && at[k] === undefined) {
-				at[k] = f
+			if (k !== undefined && !at.has(k)) {
+				at.set(k, f)
 			}
 		}
-		for (const [k, f] of at.entries()) {
+		for (let k = 0; k < this.#width; k++) {
+			const f = at.get(k)
 			const e = f === undefined ? undefined : bindings[f]
-			if (e?.kind !== "var" || unit.get(e.var) !== k) {
+			if (f === undefined || e?.kind !== "var" || unit.get(e.var) !== k) {
 				return false
 			}
-			this.#at[k] = f
+			this.#at.set(k, f)
 		}
 		return true
 	}
@@ -4837,28 +4868,25 @@ export const touchedOn = (touches: Touches, side: ProbeSide): ReadonlyArray<stri
 	}
 }
 
+/** The columns a side's occurrences of a relation bind (Touches), or `unread` where none reads it. */
+type SideRead = ReadonlyArray<string> | "unread"
+
 /** The Touches of the columns read on each side, undefined where neither reads any. */
-const touchesOf = (
-	added: ReadonlyArray<string> | undefined,
-	removed: ReadonlyArray<string> | undefined
-): Touches | undefined => {
-	if (added === undefined) {
-		return removed === undefined ? undefined : { kind: "removed", removed }
+const touchesOf = (added: SideRead, removed: SideRead): Touches | undefined => {
+	if (added === "unread") {
+		return removed === "unread" ? undefined : { kind: "removed", removed }
 	}
-	return removed === undefined ? { kind: "added", added } : { kind: "both", added, removed }
+	return removed === "unread" ? { kind: "added", added } : { kind: "both", added, removed }
 }
 
 /**
  * The columns `relation`'s matches among `reads` read, sorted, each once: of the matches the breaking arms read at one
  * polarity and the target's arms at the other (Polarity), at any depth.
  */
-const columnsOf = (
-	reads: ReadonlyArray<StoredMatch>,
-	relation: string
-): ReadonlyArray<string> | undefined => {
+const columnsOf = (reads: ReadonlyArray<StoredMatch>, relation: string): SideRead => {
 	const read = reads.filter((m) => m.relation === relation)
 	return read.length === 0
-		? undefined
+		? "unread"
 		: [...new Set(read.flatMap((m) => Object.keys(m.bindings)))].toSorted(compareStrings)
 }
 
@@ -4883,8 +4911,8 @@ export const touches = (rule: QueryRule, relation: string, proofs: Proofs): Touc
  * `sides`), each with the columns its occurrences there bind.
  */
 const wholeTouches = (rule: WholeRule, relation: string): Touches | undefined => {
-	const on = (side: ProbeSide): ReadonlyArray<string> | undefined =>
-		rule.sides.find((s) => s.relation === relation && s.side === side)?.columns
+	const on = (side: ProbeSide): SideRead =>
+		rule.sides.find((s) => s.relation === relation && s.side === side)?.columns ?? "unread"
 	return touchesOf(on("added"), on("removed"))
 }
 
@@ -4896,7 +4924,7 @@ const wholeTouches = (rule: WholeRule, relation: string): Touches | undefined =>
 interface Occurrence {
 	readonly match: StoredMatch
 	readonly yields: Yields
-	readonly under: Cover | undefined
+	readonly under: Covering
 }
 
 /**
@@ -4909,15 +4937,15 @@ const occurrencesOf = (
 	arms: ReadonlyArray<LiveArm>,
 	arm: LiveArm,
 	yields: Yields,
-	under: Cover | undefined,
+	under: Covering,
 	relation: string,
 	memo: MovedMemo
 ): ReadonlyArray<Occurrence> => [
 	...arm.matches.flatMap((m) =>
-		matchOccurrences(m, yields, under ?? memo.cover(arm, m), relation, memo)
+		matchOccurrences(m, yields, under === "uncovered" ? memo.cover(arm, m) : under, relation, memo)
 	),
 	...arm.negated.flatMap((n) =>
-		yields === "negative" && memo.regained(arms, arm, n) !== undefined
+		yields === "negative" && memo.regained(arms, arm, n) !== "unregained"
 			? []
 			: n.arms.flatMap((a) =>
 					occurrencesOf(n.arms, a, flippedYields(yields), under, relation, memo)
@@ -4929,7 +4957,7 @@ const occurrencesOf = (
 const matchOccurrences = (
 	m: ArmMatch,
 	yields: Yields,
-	under: Cover | undefined,
+	under: Covering,
 	relation: string,
 	memo: MovedMemo
 ): ReadonlyArray<Occurrence> => {
@@ -4958,8 +4986,8 @@ const ruleOccurrences = (
 	const breaking = breakingArms(rule)
 	const target = targetArms(rule)
 	return [
-		...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", undefined, relation, memo)),
-		...target.flatMap((a) => occurrencesOf(target, a, "negative", undefined, relation, memo))
+		...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", "uncovered", relation, memo)),
+		...target.flatMap((a) => occurrencesOf(target, a, "negative", "uncovered", relation, memo))
 	]
 }
 
@@ -4977,11 +5005,11 @@ const probedTouches = (rule: ProbedRule, relation: string, proofs: Proofs): Touc
 		read.flatMap((o) => (keep(o) ? [o.match] : []))
 	return touchesOf(
 		columnsOf(
-			at((o) => yieldsAt(o.yields, "positive") && o.under === undefined),
+			at((o) => yieldsAt(o.yields, "positive") && o.under === "uncovered"),
 			relation
 		),
 		proofs.kind === "facts" && proofs.facts.closed(relation)
-			? undefined
+			? "unread"
 			: columnsOf(
 					at((o) => yieldsAt(o.yields, "negative")),
 					relation
@@ -5017,7 +5045,7 @@ export const coversOf = (
 	return [
 		...ruleOccurrences(rule, relation, proofs).flatMap((o) => {
 			const c = o.under
-			return c === undefined || !yieldsAt(o.yields, "positive")
+			return c === "uncovered" || !yieldsAt(o.yields, "positive")
 				? []
 				: once(c, [
 						c.kind,
@@ -5029,7 +5057,7 @@ export const coversOf = (
 		...target.flatMap((a) =>
 			a.negated.flatMap((n) => {
 				const r = memo.regained(target, a, n)
-				return r === undefined ? [] : once(r, [r.kind, ...r.fields, "", ...r.clocks])
+				return r === "unregained" ? [] : once(r, [r.kind, ...r.fields, "", ...r.clocks])
 			})
 		)
 	]

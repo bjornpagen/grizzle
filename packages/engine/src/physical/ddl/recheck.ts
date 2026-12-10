@@ -219,7 +219,7 @@ export const addDataStepRecheck = (
 ): InstalledRecheck => {
 	const relations = b.model.theory.relations
 	const readsClosed = (names: Iterable<string>): boolean =>
-		[...names].some((name) => isClosedRelation(relations[name]))
+		[...names].some((name) => isClosedRelation((n) => relations[n], name))
 	/** Whether the upkeep `u`'s stored relation reads a closed relation, a holder or a relation it reads by reference,
 	 * whose rows only a data step removes or rewrites. */
 	const overClosed = (u: StoredUpkeep): boolean =>

@@ -304,7 +304,7 @@ const fieldIn =
  * served write removes, so no rule of its upkeep reads its side of what a write removes.
  */
 const closedIn = (u: DeltaInput, relation: string): boolean =>
-	isClosedRelation(u.known.get(relation))
+	isClosedRelation((name) => u.known.get(name), relation)
 
 /** The sides of `relation`'s writes the upkeep's rules read: what a write adds, and, where it is mutable, what it removes. */
 const sidesOf = (

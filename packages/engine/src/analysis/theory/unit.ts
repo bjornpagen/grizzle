@@ -2414,7 +2414,7 @@ const regionOf = (
 		const key = defined(holders.get(r.relation), "a region read's relation, a holder of its unit")
 		const fields = occurrenceFields(key, r)
 		const conditions = r.where.map(textOf)
-		const closed = isClosedRelation(relations.get(r.relation))
+		const closed = isClosedRelation((name) => relations.get(name), r.relation)
 		for (const side of sidesAt(reading.kind === "rule" ? r.polarity : reading.polarity)) {
 			if (side === "removed" ? closed || withdrawn.has(place) : proofs.has(place)) {
 				continue
@@ -4124,7 +4124,7 @@ const withdrawingOf = (
 	return reads.flatMap((r) =>
 		sidesAt(flippedYields(r.polarity)).flatMap((side): ReadonlyArray<HolderSide> => {
 			if (
-				(side === "removed" && isClosedRelation(relations.get(r.relation))) ||
+				(side === "removed" && isClosedRelation((name) => relations.get(name), r.relation)) ||
 				seen.has([r.relation, side])
 			) {
 				return []
