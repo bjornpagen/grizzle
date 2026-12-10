@@ -5,7 +5,7 @@ import * as Option from "effect/Option"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import type { WriteEntry } from "#adapter/apply/compile.ts"
+import type { WriteEntry } from "#adapter/apply/entry.ts"
 import {
 	type ReadBackRun,
 	type ReadBackRuns,

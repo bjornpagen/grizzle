@@ -1,5 +1,6 @@
 import { Array as Arr, Result } from "effect"
-import { type CompiledChange, installedEntry, type WriteEntry } from "#adapter/apply/compile.ts"
+import type { CompiledChange } from "#adapter/apply/compile.ts"
+import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
@@ -221,17 +222,20 @@ export const runtimeEntry = (
 	resolve: IndexResolver
 ): Result.Result<CompiledEntry, CompileError> =>
 	Result.map(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
-		installedEntry(entry, ({ compiled, schema, names, change }) => ({
-			program: flightOf(compiled, codes, advice),
-			compiled,
-			schema,
-			names,
-			witness: witness.declaring(paramDomainsOf(compiled.params)),
-			readBacks: readBacks(compiled.readBacks, codes),
-			codecs: paramCodecs(compiled.params, codes),
-			bind,
-			change
-		}))
+		installedEntry(
+			{ kind: "compiled", entry },
+			({ entry: { compiled, schema, names, change } }) => ({
+				program: flightOf(compiled, codes, advice),
+				compiled,
+				schema,
+				names,
+				witness: witness.declaring(paramDomainsOf(compiled.params)),
+				readBacks: readBacks(compiled.readBacks, codes),
+				codecs: paramCodecs(compiled.params, codes),
+				bind,
+				change
+			})
+		)
 	)
 
 /**

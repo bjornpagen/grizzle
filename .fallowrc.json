@@ -119,6 +119,7 @@
 				// holds their rules and a program over each entry to them (runtime.fixtures.ts runtimeZones).
 				"name": "adapter-runtime",
 				"patterns": [
+					"packages/grizzle/src/adapter/apply/entry.ts",
 					"packages/grizzle/src/adapter/apply/readback.ts",
 					"packages/grizzle/src/adapter/apply/run.ts",
 					"packages/grizzle/src/adapter/apply/shares.ts",

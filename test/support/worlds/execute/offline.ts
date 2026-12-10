@@ -28,7 +28,7 @@ export const parsedChange = (changes: unknown): ParsedChangeSet =>
 
 /**
  * The program of a ChangeSet compiled for a Db of a role under the contexts its claims hold a fact of, with no
- * PostgreSQL, as adapter/apply/compile.ts writeEntry compiles it: against the role's artifacts (the declared schema's
+ * PostgreSQL, as adapter/served/forms.ts writeEntry compiles it: against the role's artifacts (the declared schema's
  * own names), in the role's world. Its refusal is the CompileError db.apply raises before any SQL.
  */
 export const offlineCompile = (

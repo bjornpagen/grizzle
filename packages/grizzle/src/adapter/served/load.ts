@@ -1,6 +1,6 @@
 import * as Arr from "effect/Array"
 import * as Result from "effect/Result"
-import type { WriteEntry, WriteEntryParts } from "#adapter/apply/compile.ts"
+import { installedEntry, type WriteEntry } from "#adapter/apply/entry.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads, HostCall } from "#adapter/apply/run.ts"
 import { faultAt } from "#adapter/connection/config.ts"
@@ -37,7 +37,6 @@ import {
 	codeNames,
 	loadWrite,
 	memberFactsOf,
-	nominal,
 	recordsReader,
 	roleInSpace,
 	type RoleSpace,
@@ -285,15 +284,6 @@ const loadPage = (
 		}
 	})
 
-/**
- * A served file's program as its entry, branded as an installed plan's (apply/compile.ts WriteEntry): generate compiled
- * it under ParamSource `planned`, and a served compile under the snapshot's `recorded` parameter types
- * (served/compile.ts compileServed takes InstalledArtifacts), so the file a layer loads is the proof (loadChange). It
- * mints in the runtime the layer loads, so the runtime reaches no compile module for it.
- */
-export const loadedEntry = (parts: WriteEntryParts): WriteEntry =>
-	nominal<WriteEntryParts, WriteEntry>()(parts)
-
 /** A ChangeSet compiled for one set of its fill contexts, loaded: its entry, read by its role's `witness`, its write
  * prepared against the file's closed relations, each call read as the program `name` its workload serves it under. */
 const loadChange = (
@@ -306,13 +296,13 @@ const loadChange = (
 	patterns: PatternReads
 ): Result.Result<LoadedChange, CompileError> => {
 	const program = change.program
-	const entry = loadedEntry({
-		program: loadWrite(program, codes, closed, patterns),
+	const entry = installedEntry({ kind: "loaded", change }, (loaded) => ({
+		program: loadWrite(loaded.change.program, codes, closed, patterns),
 		witness,
-		readBacks: readBacks(change.readBacks, codes),
-		codecs: paramCodecs(program.params, codes),
+		readBacks: readBacks(loaded.change.readBacks, codes),
+		codecs: paramCodecs(loaded.change.program.params, codes),
 		bind
-	})
+	}))
 	return Result.map(servedReads(entry, change.decoder), (reads) => ({
 		entry,
 		reads,

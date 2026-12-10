@@ -137,7 +137,7 @@ type ViolationFields = Pick<
  * (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal).
  *
  * The classifier is the hook the transaction outcome mapping consumes (packages/grizzle/src/adapter/outcomes classifyServerError, whose
- * context every write entry fills from the layer's witness, packages/grizzle/src/adapter/apply/compile.ts): its answers are exactly that
+ * context every write entry fills from the layer's witness, packages/grizzle/src/adapter/apply/entry.ts): its answers are exactly that
  * mapping's `rejected` and `aborted` cases (ViolationClassifier), and `undefined` is its ExecutionFailure.
  *
  * A violation's meaning as a law outcome, a fact outside a query entry, a concurrent change a write statement met, or

@@ -7,9 +7,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * `planned` or `recorded` (program/schema.ts InstalledSource), and never over an `unserved` one, which names a pattern
  * parameter's own domain where no installation installs it. The types hold it: a role's artifacts and those of a login's roles'
  * change compile are InstalledArtifacts (adapter/served/role.ts RoleContext; adapter/served/login.ts plannedLoginRoles), runtimeEntry takes the servable form of a ChangeEntry compiled over them (program/workload/change.ts
- * servableEntry, ServableEntry), and runWrite's input, a WriteEntry, is minted by
- * that door or by a served file's load (adapter/apply/compile.ts installedEntry, adapter/served/load.ts loadedEntry)
- * alone; and a bench gate's compiled query, which the gate runner runs, holds InstalledArtifacts
+ * servableEntry, ServableEntry), and runWrite's input, a WriteEntry, is minted by one door over its proof, that compile
+ * or a served file's load (adapter/apply/entry.ts installedEntry, EntryProof) alone; and a bench gate's compiled query, which the gate runner runs, holds InstalledArtifacts
  * (bench/query/support/kit.ts Compiled).
  *
  * The box, exhausted and printed as one program the type batch checks disarmed: every source a harness has handed
@@ -19,7 +18,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * role's compile of a ChangeSet passes it, adapter/served/forms.ts writeEntry), each door handed the artifacts it holds
  * over the source: a role's door (RoleContext, a login's ServableRole) the role's, read through its views
  * (program/schema.ts roleArtifacts), the others reality's; reality's artifacts handed to each door that holds a role's;
- * and an entry's parts passed to runWrite, unminted and minted by loadedEntry.
+ * and an entry's parts passed to runWrite, unminted and minted by installedEntry over a served file's change.
  *
  * The oracle: a probe compiles exactly when its source is one an installation stands behind, reality's artifacts never
  * stand in for a role's, and an entry compiles exactly when a door minted it. Each refused probe stands under a `refused` directive: the domain is that it does not compile,
@@ -145,7 +144,7 @@ const cellLines = (cell: BoundaryCell, index: number): ReadonlyArray<string> => 
 			return cell.minted
 				? [
 						"// an entry's parts a served file's load minted",
-						`export const loaded${index} = runWrite(runArgs[0], runArgs[1], loadedEntry(parts), runArgs[3], runArgs[4])`
+						`export const loaded${index} = runWrite(runArgs[0], runArgs[1], installedEntry({ kind: "loaded", change }, () => parts), runArgs[3], runArgs[4])`
 					]
 				: [
 						"// an entry's parts no door minted",
@@ -173,6 +172,7 @@ const boundaryHeader: ReadonlyArray<string> = [
 	"export declare const entryRest: Tail<Parameters<typeof runtimeEntry>>",
 	"export declare const runArgs: Parameters<typeof runWrite<unknown>>",
 	"export declare const parts: WriteEntryParts",
+	"export declare const change: ServedChange",
 	"export declare const value: <A>(result: { readonly ok: true; readonly value: A } | { readonly ok: false }) => A",
 	'export declare const success: <A>(result: { readonly _tag: "Success"; readonly success: A } | { readonly _tag: "Failure" }) => A',
 	""
