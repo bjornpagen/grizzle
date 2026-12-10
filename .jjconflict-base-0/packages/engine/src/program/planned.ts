@@ -1,0 +1,682 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+/**
+ * The bound of the pg_stat_statements entries one call of a served program makes (docs/reads-and-writes.md "A call's planned queries are
+ * bounded"): every statement the call sends, by the user it runs as, and every query PostgreSQL plans behind them, which the
+ * installation's planned queries record (physical/planned/graph.ts PlannedGraph) and a walk from the call's own
+ * statements reaches: the functions they call, the views and policies they read, the domains they cast to, the
+ * triggers, referential actions and row checks of the relations they write, and so on from each of those.
+ *
+ * pg_stat_statements keys an entry by its user, its database, its query id and whether it ran at the top level
+ * (REL_19_0 contrib/pg_stat_statements pgssHashKey, `toplevel`), and counts each execution of it as a call. The bound
+ * counts the entries a call executes, those its calls count, never one its planning alone makes: a statement planned
+ * as one user and run as another, a PL/pgSQL simple expression (physical/planned/graph.ts `executed`), which runs
+ * outside the executor. So a call's entries are, on a session's first call, as a Db sends them (adapter wire/batch.ts,
+ * apply/stand-up.ts, wire/pool.ts):
+ *
+ * - its session's read of its reap window and its seal (deploy/ledger/ledger.ts sealQuery), as the login's own user, the
+ *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
+ * - BEGIN, the ledger's fence and the exclusion's LOCK, as the login, before its prologue enters the role; the prologue's
+ *   statement, run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
+ *   role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
+ *   stand-up's transaction sends the same texts; and a
+ *   refused write's diagnosis (adapter apply/run.ts diagnosedWitness), its statements again, its witness query and the
+ *   ROLLBACK that ends it, both as the role;
+ * - each statement it can send as the role: a write's stand-ups' calls, each of its statements in every form one call
+ *   can send (`statementTexts`), and each read-back sent behind them; a read's one statement;
+ * - every query the walk reaches from those statements: a definer function's as the installation's owner, an invoker's
+ *   as its caller, a trigger's and a referential action's as the owner, each at the top level where it fires at COMMIT.
+ *
+ * It is an upper bound: two queries the graph names apart may be one query id, and it counts every branch a body may
+ * take, a refusal's among them. A call that reaches an application's declared function, whose body grizzle never reads,
+ * has no bound (`declared`).
+ */
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { compareStrings } from "#compiler/core/order.ts"
+import type {
+	PlannedGraph,
+	PlannedHolds,
+	PlannedReach,
+	PlannedReachKey,
+	PlannedTrigger
+} from "#compiler/physical/planned/graph.ts"
+import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
+import type { ServableWrite } from "#compiler/write/program/served.ts"
+
+/**
+ * The users a call's entries run as: the login's own, its session user (`login`); the role its prologue enters (`role`);
+ * the installation's owner, every definer function's, table's and referential action's (`owner`).
+ */
+const plannedUsers = ["login", "role", "owner"] as const
+
+/** A user a call's entries run as (plannedUsers). */
+export type PlannedUser = (typeof plannedUsers)[number]
+
+/** A count of entries at the top level, as pg_stat_statements' `toplevel` keys them, and below it. */
+export interface Levels {
+	readonly top: number
+	readonly nested: number
+}
+
+/** The entries one call can make at most (`queries`), and that many by the user each runs as and its level (`by`), as
+ * pg_stat_statements keys them. */
+export interface PlannedEntries {
+	readonly queries: number
+	readonly by: { readonly [U in PlannedUser]: Levels }
+}
+
+/**
+ * The entries of one call by its outcome: one that succeeds (`succeeds`), which runs no RAISE and sends no refusal's
+ * statements, and one refused (`refused`), which plans the options of the one RAISE that ends it and, a write's,
+ * sends its failed flight's ROLLBACK and its diagnosis.
+ */
+export interface PlannedOutcomes {
+	readonly succeeds: PlannedEntries
+	readonly refused: PlannedEntries
+}
+
+/**
+ * The bound of one call's pg_stat_statements entries: `bounded`, a member's first call on a session (`first`), which
+ * counts the session's reap window's read and its seal, sent at its first lease, and the first run of each prepared
+ * utility statement it sends, and each later call of the member on the session (`warm`), which counts none of them,
+ * the hot path, each by its outcome (PlannedOutcomes); or `declared`, where it reaches an application's
+ * declared functions, by their printed names, whose bodies' queries grizzle cannot count.
+ */
+export type PlannedQueries =
+	| { readonly kind: "bounded"; readonly first: PlannedOutcomes; readonly warm: PlannedOutcomes }
+	| { readonly kind: "declared"; readonly functions: NonEmptyReadonlyArray<string> }
+
+/**
+ * One call as the bound reads it: its frame, a read's or a write's, the write's last statement where it sends one
+ * (runtime/write/flight.ts WriteImmediate); the texts
+ * its own statements can send at most past the frame; and what those statements reach.
+ */
+export interface PlannedCall {
+	readonly frame:
+		| { readonly kind: "read" }
+		| { readonly kind: "write"; readonly immediate: boolean }
+	readonly texts: number
+	readonly reach: Reach
+}
+
+/** The statements a session's first call sends at the top level as the login before its own (see the header), at the
+ * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
+const sessionFrame = ["the reap window's read", "the seal"] as const
+
+/**
+ * The prepared utility statements a call's frame sends at the top level as the login, each counted at its first run in
+ * the session alone: pg_stat_statements zeroes the query id of a utility statement's cached plan as it first runs it
+ * and never restores it (REL_19_0 contrib/pg_stat_statements/pg_stat_statements.c pgss_ProcessUtility), so a later run
+ * of the prepared statement stores no call. The fence, the ledger's lock (the shell's wire/batch.ts prologue `fence`).
+ */
+const preparedLoginFrame = ["the fence"] as const
+
+/** The statements every call's frame runs at the top level as the login, each a simple query parsed afresh each time:
+ * BEGIN; its prologue is planned as the login, which makes no call of it there, and runs as the role (`roleFrame`).
+ * A read sends no ROLLBACK: its one flight ends at COMMIT, which a failed statement's transaction answers ROLLBACK
+ * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
+const loginFrame = ["BEGIN"] as const
+
+/** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its failed
+ * flight ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
+const refusedLoginFrame = ["a failed flight's ROLLBACK"] as const
+
+/** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
+const roleFrame = ["the prologue's run", "COMMIT"] as const
+
+/** The statements a refused write sends as the role beside the frame's: its diagnosis query and the ROLLBACK that ends
+ * its flight (adapter apply/run.ts diagnosedWitness). */
+const refusedFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
+
+/** A call's outcome (PlannedOutcomes). */
+type Outcome = keyof PlannedOutcomes
+
+/** Which call of a member on a session a bound is of: its first, or any later one (PlannedQueries `first`, `warm`). */
+export type CallOf = "first" | "warm"
+
+/**
+ * The top-level entries a call's frame makes, one a statement it runs whose run pg_stat_statements counts (see the
+ * header): as the login, `loginFrame`'s, a first call's `sessionFrame`'s and `preparedLoginFrame`'s, and a refused
+ * write's `refusedLoginFrame`'s; as the role, `roleFrame`'s, a write's first call's SET CONSTRAINTS IMMEDIATE where it
+ * sends one, a prepared utility statement counted at its first run alone as the fence is, and a refused write's
+ * `refusedFrame`'s.
+ */
+const frameEntries = (
+	frame: PlannedCall["frame"],
+	of: CallOf,
+	outcome: Outcome
+): { readonly login: number; readonly role: number } => {
+	const first = of === "first"
+	const login = loginFrame.length + (first ? sessionFrame.length + preparedLoginFrame.length : 0)
+	switch (frame.kind) {
+		case "read":
+			return { login, role: roleFrame.length }
+		case "write": {
+			const refused = outcome === "refused"
+			return {
+				login: login + (refused ? refusedLoginFrame.length : 0),
+				role:
+					roleFrame.length +
+					(first && frame.immediate ? 1 : 0) +
+					(refused ? refusedFrame.length : 0)
+			}
+		}
+	}
+}
+
+/**
+ * The forms a single statement's parts can send in one call: its parts' every subset at most, and, where its facts are
+ * cut into batched executions (runtime/write/bind.ts batchCuts), one form an interval of its member slots holds facts
+ * of, the intervals of m slots a cut walks in order being 2m - 1 at most; one where it has no member slot.
+ */
+const partedTexts = (
+	form: Extract<ServedStatement, { readonly kind: "parted" }>["form"]
+): number => {
+	const parts = form.units.filter((u) => u.kind === "part").length
+	const members = new Set(
+		form.units.flatMap((u) => u.params.flatMap((p) => (p.kind === "member" ? [p.slot] : [])))
+	).size
+	return Math.min(2 ** parts, Math.max(1, 2 * members - 1))
+}
+
+/** The texts one call can send of `statement`: a whole statement's one text; a single statement's forms (`partedTexts`). */
+const statementTexts = (statement: ServedStatement): number => {
+	switch (statement.kind) {
+		case "whole":
+			return 1
+		case "parted":
+			return partedTexts(statement.form)
+	}
+}
+
+/** One call of a served write (see the header): its statements and its read-backs sent behind them. */
+export const writeCall = (write: ServableWrite): PlannedCall => ({
+	frame: { kind: "write", immediate: write.immediate.kind === "set" },
+	texts:
+		write.statements.reduce((sum, s) => sum + statementTexts(s), 0) +
+		write.readBacks.filter((r) => r.carried.kind === "sent").length,
+	reach: write.reach
+})
+
+/**
+ * One call of a served read, which sends one of `statements`: a read's or a key's one statement, a paged read's one
+ * window's (adapter page/execute.ts windowStatement), each its own text, so a call sends one text, and reaches what
+ * any of them reaches.
+ */
+export const readCall = (statements: NonEmptyReadonlyArray<SqlStatement>): PlannedCall => {
+	const reach = new ReachOf()
+	for (const s of statements) {
+		reach.statement(s)
+	}
+	return { frame: { kind: "read" }, texts: 1, reach: reach.reach() }
+}
+
+/** Whether `trigger` fires for a write's `event`: its event's, and an update of a column it names, if it names any. */
+const fires = (trigger: PlannedTrigger, event: WriteEvent): boolean => {
+	if (trigger.event !== event.kind) {
+		return false
+	}
+	return (
+		event.kind !== "update" ||
+		trigger.columns.length === 0 ||
+		event.columns.some((c) => trigger.columns.includes(c))
+	)
+}
+
+/** A reach of the call's own statements, as the graph's walk reads one. */
+const plannedOf = (r: Reach): PlannedReach => ({
+	queries: [],
+	raises: [],
+	calls: [...r.calls],
+	reads: [...r.relations],
+	types: [...r.types],
+	writes: r.writes,
+	guarded: []
+})
+
+/**
+ * The walk of the graph from a call's statements: each query it reaches, as pg_stat_statements keys its entry, by its
+ * user, its level and its number in the graph, the queries of each user and level apart; and each declared function it
+ * calls. Each reach is walked once for each user and level it runs at.
+ */
+/** A write's event of a table as a walk knows it (Walk `filled`): the table's printed name and the event's kind. */
+const eventKey = (table: string, event: WriteEvent["kind"]): string => `${event}\u0000${table}`
+
+/**
+ * The places among a transaction's firings a capture's tests tell apart (PlannedHolds `firing`): its first, its
+ * second, and its third, which every later one runs alike.
+ *
+ * @formatConstant the capture's log chaining's three cases (physical/ddl/rules.ts): the slot inserted, the slot found
+ *   without a head, the head found
+ */
+const captureSteps = 3
+
+/**
+ * How a walk of a reach decides its guarded branches (PlannedReach `guarded`): none, a rule capture fired by a write
+ * of no row, whose deltas hold none; each by whether it may hold of the call (`all`, Walk `may`); or each at the place
+ * among the transaction's firings of the capture whose firing walks it, its firing's tests decided by it.
+ */
+type Guards = "none" | "all" | number
+
+class Walk {
+	readonly entries: {
+		readonly [U in PlannedUser]: { readonly top: Set<number>; readonly nested: Set<number> }
+	} = {
+		login: { top: new Set(), nested: new Set() },
+		role: { top: new Set(), nested: new Set() },
+		owner: { top: new Set(), nested: new Set() }
+	}
+	/** Each RAISE reached, by the user and level it runs at: one of them at most runs in a call. */
+	readonly raises: {
+		readonly [U in PlannedUser]: {
+			readonly top: Array<ReadonlyArray<number>>
+			readonly nested: Array<ReadonlyArray<number>>
+		}
+	} = {
+		login: { top: [], nested: [] },
+		role: { top: [], nested: [] },
+		owner: { top: [], nested: [] }
+	}
+	readonly declared = new Set<string>()
+	/**
+	 * Each event a write the walk met wrote rows of a table at (`filled`), by `eventKey`: a captured delta of the added
+	 * side may hold rows where any did, since a capture nets a removed row into a nettable table's added delta at a
+	 * negative count (physical/ddl/rules.ts), one of the removed side only where a delete or an update did; a netted one
+	 * (PlannedHolds `standing`) only where an event leaving rows standing on its side did.
+	 */
+	readonly filled = new Set<string>()
+	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
+	firings = 0
+	readonly #graph: PlannedGraph
+	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
+	 * before filled. */
+	readonly #holding: ReadonlySet<string> | "every side"
+	/** The captures' firings the call may make as the walk decides their tests (`may`): those of a walk before, or none
+	 * known, every place among them possible. */
+	readonly #firings: number | "any"
+	/** Each reach walked, by its key or, for a call's own statements', itself, with each user and level it ran at. */
+	readonly #walked = new Map<PlannedReach | PlannedReachKey, Set<string>>()
+
+	constructor(
+		graph: PlannedGraph,
+		holding: ReadonlySet<string> | "every side",
+		firings: number | "any"
+	) {
+		this.#graph = graph
+		this.#holding = holding
+		this.#firings = firings
+	}
+
+	/**
+	 * Whether `when` may hold of some run of its body in the call (PlannedHolds), three-valued: false where it cannot, a
+	 * delta of a side no write of the call fills holding no row, a capture's place among the call's firings none of them
+	 * takes; undefined where it may. A capture's body runs once a firing, so its test holds where it holds at some firing
+	 * of the call's, the third and every later one alike (PlannedHolds `firing`).
+	 */
+	may(when: PlannedHolds): boolean | undefined {
+		const last = this.#firings === "any" ? captureSteps : Math.min(this.#firings, captureSteps)
+		const at = Array.from({ length: Math.max(last, 1) }, (_, k) => this.#mayAt(when, k + 1))
+		return at.includes(true) ? true : at.every((h) => h === false) ? false : undefined
+	}
+
+	/** Whether a write the walk holds of `table` at one of `events` may have written rows (`may`): false where none did. */
+	#wrote(table: string, events: ReadonlyArray<WriteEvent["kind"]>): boolean | undefined {
+		const holding = this.#holding
+		return holding === "every side" || events.some((e) => holding.has(eventKey(table, e)))
+			? undefined
+			: false
+	}
+
+	/** Whether `when` may hold at the `firing`th firing of a capture (`may`). */
+	#mayAt(when: PlannedHolds, firing: number): boolean | undefined {
+		switch (when.kind) {
+			case "firing":
+				return firing >= when.atLeast
+			case "rows":
+				return this.#wrote(
+					when.table,
+					when.side === "added" ? ["insert", "update", "delete"] : ["delete", "update"]
+				)
+			case "written":
+				return this.#wrote(when.table, ["insert", "update", "delete"])
+			case "standing":
+				return this.#wrote(
+					when.table,
+					when.side === "added" ? ["insert", "update"] : ["delete", "update"]
+				)
+			case "not": {
+				const of = this.#mayAt(when.of, firing)
+				return of === undefined ? undefined : !of
+			}
+			case "and": {
+				const of = when.of.map((h) => this.#mayAt(h, firing))
+				return of.includes(false) ? false : of.every((h) => h === true) ? true : undefined
+			}
+			case "or": {
+				const of = when.of.map((h) => this.#mayAt(h, firing))
+				return of.includes(true) ? true : of.every((h) => h === false) ? false : undefined
+			}
+		}
+	}
+
+	/** The reach of `key` in the graph's table of reaches (PlannedGraph `reaches`), walked as `reach` walks it. */
+	keyed(key: PlannedReachKey, user: PlannedUser, top: boolean, guards: Guards): void {
+		this.reach(
+			defined(this.#graph.reaches[key], `the planned reach ${key} the graph's table holds`),
+			user,
+			top,
+			key,
+			guards
+		)
+	}
+
+	/**
+	 * `reach`, its own queries run as `user` at the top level where `top`, everything they reach below it, once for each
+	 * user and level, by `by`, its key in the graph, or itself; its guarded branches as `guards` decides them (Guards).
+	 */
+	reach(
+		reach: PlannedReach,
+		user: PlannedUser,
+		top: boolean,
+		by: PlannedReach | PlannedReachKey,
+		guards: Guards
+	): void {
+		const at = `${user} ${String(top)} ${String(guards)}`
+		const walked = this.#walked.get(by) ?? new Set<string>()
+		if (walked.has(at)) {
+			return
+		}
+		walked.add(at)
+		this.#walked.set(by, walked)
+		const level = top ? "top" : "nested"
+		const entries = this.entries[user][level]
+		for (const query of reach.queries) {
+			entries.add(query)
+		}
+		for (const raise of reach.raises) {
+			this.raises[user][level].push(raise)
+		}
+		for (const name of reach.calls) {
+			this.call(name, user)
+		}
+		for (const name of reach.reads) {
+			const relation = this.#graph.relations[name]
+			if (relation !== undefined) {
+				this.keyed(relation.read, user, false, "all")
+			}
+		}
+		for (const name of reach.types) {
+			const domain = this.#graph.domains[name]
+			if (domain !== undefined) {
+				this.keyed(domain, user, false, "all")
+			}
+		}
+		for (const write of reach.writes) {
+			this.write(write.relation, write.event, user, true)
+		}
+		for (const branch of guards === "none" ? [] : reach.guarded) {
+			const may =
+				typeof guards === "number" ? this.#mayAt(branch.when, guards) : this.may(branch.when)
+			if (may !== false) {
+				this.keyed(branch.reach, user, top, guards)
+			}
+		}
+	}
+
+	/** A call of the function `name` by `caller`: none where the installation installs no such function, a builtin's. */
+	call(name: string, caller: PlannedUser): void {
+		const fn = this.#graph.functions[name]
+		if (fn === undefined) {
+			return
+		}
+		switch (fn.kind) {
+			case "declared":
+				this.declared.add(name)
+				return
+			case "definer":
+				return this.keyed(fn.reach, "owner", false, "all")
+			case "invoker":
+				return this.keyed(fn.reach, caller, false, "all")
+		}
+	}
+
+	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
+	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
+		if (rows) {
+			this.filled.add(eventKey(relation, event.kind))
+		}
+		const planned = this.#graph.relations[relation]
+		if (planned === undefined) {
+			return
+		}
+		if (rows && (event.kind === "insert" || event.kind === "update")) {
+			this.keyed(planned.row, writer, false, "all")
+		}
+		for (const trigger of planned.triggers) {
+			if (!fires(trigger, event) || !(rows || trigger.capture)) {
+				continue
+			}
+			/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
+			const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
+			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
+		}
+	}
+}
+
+/**
+ * A call of a write as it ran (`realizedQueries`), by its outcome: one that succeeds, with each event its own
+ * statements wrote rows of a table at (`writes`), by the table's printed name as a write names it (PlannedWrite
+ * `relation`), its statements' every other write having written no row, so a statement-level trigger of it fires all
+ * the same (a rule capture, PlannedTrigger `capture`), every row-level one and every row check none, and the texts its
+ * own statements sent (`texts`), each prepared statement's once, the forms its facts selected (`partedTexts`); or one
+ * refused, whose rows its rollback leaves no trace of, every write of its statements counted as one that may have
+ * written rows and every text its statements can send. What the graph's guards decide, every entry below the top
+ * level and every one as the owner, is counted of the realization alone, and its top-level entries as the role are its
+ * frame's (`frameEntries`), its own texts' and those the walk reaches there.
+ */
+export type PlannedRealization =
+	| {
+			readonly outcome: "succeeds"
+			readonly writes: ReadonlyArray<{
+				readonly relation: string
+				readonly event: "insert" | "update" | "delete"
+			}>
+			readonly texts: number
+	  }
+	| { readonly outcome: "refused" }
+
+/** The entries of one call as it ran (`realizedQueries`): its count, of its outcome; or the declared functions it
+ * reaches (PlannedQueries `declared`), whose bodies' queries grizzle cannot count. */
+export type RealizedEntries =
+	| { readonly kind: "counted"; readonly entries: PlannedEntries }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+
+/** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
+ * sealQuery), sent once at the session's first lease, and its transactions' prologue (enterQuery). */
+export interface PlannedSession {
+	readonly seal: SqlStatement
+	readonly prologue: SqlStatement
+}
+
+/**
+ * Which of a call's own writes wrote rows as a walk counts them: every one (`every`), as the bound counts a call, and a
+ * refused call as it ran; or those of a call that succeeded, each by its event and its table (`eventKey`).
+ */
+type Wrote = "every" | ReadonlySet<string>
+
+/** A call walked (`walkOf`): its walk, or the declared functions it reaches (PlannedQueries `declared`). */
+type Walked =
+	| { readonly kind: "walked"; readonly walk: Walk }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+
+/**
+ * The walk of `call` as the session's call `of` makes it (see the header) under the installation's planned queries
+ * `graph`, whose Db's own statements are `session`, its own writes having written rows as `wrote` says: the seal's
+ * queries, walked from its statement as the login, which sends it, on a session's first call alone; the prologue's
+ * and the call's on every call, the seal and the claims' entry each a definer's, the owner's; or the declared
+ * functions it reaches (PlannedQueries `declared`).
+ */
+const walkOf = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall,
+	of: CallOf,
+	wrote: Wrote
+): Walked => {
+	/** The walk of the call under the sides `holding` may hold rows (Walk `may`). */
+	const walkUnder = (
+		holding: ReadonlySet<string> | "every side",
+		firings: number | "any"
+	): Walk => {
+		const w = new Walk(graph, holding, firings)
+		if (of === "first") {
+			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+			w.reach(sealReach, "login", false, sealReach, "all")
+		}
+		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
+		w.reach(prologueReach, "role", false, prologueReach, "all")
+		/** The call's own statements: each write of them wrote rows where `wrote` says so. */
+		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
+		w.reach(callReach, "role", false, callReach, "all")
+		for (const write of call.reach.writes) {
+			w.write(
+				write.relation,
+				write.event,
+				"role",
+				wrote === "every" || wrote.has(eventKey(write.relation, write.event.kind))
+			)
+		}
+		return w
+	}
+	/**
+	 * The walk under the sides its own writes fill, its fixed point from every side: each walk under the sides the walk
+	 * before filled fills a subset of them, since a guard that may not hold under fewer sides reaches no write it did not
+	 * reach under more, so the sides shrink to the call's own, the judge's upkeeps' writes closed over among them.
+	 */
+	let walk = walkUnder("every side", "any")
+	for (;;) {
+		const next = walkUnder(walk.filled, walk.firings)
+		if (next.filled.size === walk.filled.size && next.firings === walk.firings) {
+			walk = next
+			break
+		}
+		walk = next
+	}
+	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
+	return first === undefined
+		? { kind: "walked", walk }
+		: { kind: "declared", functions: [first, ...rest] }
+}
+
+/**
+ * The entries of `call` walked as `walk`, the session's call `of`, of `outcome`: its frame's (`frameEntries`), its own
+ * `texts` as the role at the top level, and every query reached, by user and level, and a refused call's the most new
+ * ones one RAISE reached there plans, since the first RAISE a call runs ends it; a call that succeeds runs none.
+ */
+const entriesOf = (
+	walk: Walk,
+	call: PlannedCall,
+	of: CallOf,
+	outcome: Outcome,
+	texts: number
+): PlannedEntries => {
+	const frame = frameEntries(call.frame, of, outcome)
+	const reached = (user: PlannedUser, level: "top" | "nested"): number => {
+		const met = walk.entries[user][level]
+		return (
+			met.size +
+			(outcome === "refused"
+				? walk.raises[user][level].reduce(
+						(most, raise) => Math.max(most, raise.filter((q) => !met.has(q)).length),
+						0
+					)
+				: 0)
+		)
+	}
+	const by = {
+		login: {
+			top: frame.login + reached("login", "top"),
+			nested: reached("login", "nested")
+		},
+		role: {
+			top: frame.role + texts + reached("role", "top"),
+			nested: reached("role", "nested")
+		},
+		owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
+	}
+	return { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
+}
+
+/**
+ * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's own
+ * statements are `session`, the call `call`: a session's first call's and every later call's, each by its outcome,
+ * every write of the call's counted as one that wrote rows (`walkOf`, `entriesOf`).
+ */
+export const plannedQueries = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall
+): PlannedQueries => {
+	const first = walkOf(graph, session, call, "first", "every")
+	if (first.kind === "declared") {
+		return first
+	}
+	const warm = walkOf(graph, session, call, "warm", "every")
+	if (warm.kind === "declared") {
+		return warm
+	}
+	const outcomes = (walk: Walk, of: CallOf): PlannedOutcomes => ({
+		succeeds: entriesOf(walk, call, of, "succeeds", call.texts),
+		refused: entriesOf(walk, call, of, "refused", call.texts)
+	})
+	return {
+		kind: "bounded",
+		first: outcomes(first.walk, "first"),
+		warm: outcomes(warm.walk, "warm")
+	}
+}
+
+/**
+ * The entries of one call of a write as it ran (`realization`), its `of` of a session, of its outcome
+ * (RealizedEntries): what `plannedQueries` counts of the call, under the writes it made and the texts it sent alone,
+ * so the count is exact where the graph decides every branch the call met. `plannedQueries` is its greatest over every
+ * realization, the budget. A read writes nothing and sends its one text, so its count as it ran is its bound.
+ *
+ * Three data-path decisions the realization does not carry, each counted at its greatest: a refused call's, which ends
+ * at the RAISE that refuses it, whatever its statements would have reached or sent past it, the refused path no hot
+ * path takes, its budget `plannedQueries`'s; a body's test of a query's own answer, a row probe's `IF FOUND` past its
+ * violation query, which re-checks a candidate violation only where that query found one, the statement's own answer
+ * that a realization would only restate; and a context source's read of the claims document, an InitPlan PostgreSQL
+ * evaluates when a row first reaches it (sql/print.ts contextClaims), so its claims reader runs only where the
+ * statement's rows reach the context, the rows' own decision.
+ */
+export const realizedQueries = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall,
+	of: CallOf,
+	realization: PlannedRealization
+): RealizedEntries => {
+	const walked = walkOf(
+		graph,
+		session,
+		call,
+		of,
+		realization.outcome === "succeeds"
+			? new Set(realization.writes.map((w) => eventKey(w.relation, w.event)))
+			: "every"
+	)
+	return walked.kind === "declared"
+		? walked
+		: {
+				kind: "counted",
+				entries: entriesOf(
+					walked.walk,
+					call,
+					of,
+					realization.outcome,
+					realization.outcome === "succeeds" ? realization.texts : call.texts
+				)
+			}
+}

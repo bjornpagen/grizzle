@@ -1,0 +1,10 @@
+{
+	"subject_files": [
+		"packages/grizzle/src/adapter/wire/reap.ts",
+		"packages/grizzle/src/adapter/wire/failure.ts",
+		"packages/grizzle/src/adapter/wire/websocket.ts",
+		"packages/grizzle/src/adapter/pool/served.ts",
+		"packages/grizzle/src/adapter/pool/live.ts"
+	],
+	"reference_files": []
+}

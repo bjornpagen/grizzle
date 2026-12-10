@@ -1,0 +1,21 @@
+# Verdicts: w-rules-ddl-2
+Status: exhausted (Neon v2 exhausted on length, no answer; v3 none) | Cost: $0.00
+
+Neon answers used: none (v2 exhausted, v3 not run). Every question answered and every finding raised by the verifier (NCUT-b09) against origin/main fb02f4a4.
+
+## Questions
+
+| Q | Answer | Mechanism or finding |
+|---|---|---|
+| 1 | Holds | Captures (addCapture) are AFTER STATEMENT transition triggers per event a side needs; each capture logs to the installation's UNLOGGED log under the 64-bit xact id and the first capture's row arms the DEFERRABLE INITIALLY DEFERRED log trigger (anchored), so the judge runs once at COMMIT for every writer, the owner and direct SQL included. Savepoint rollback restores log, slot and head together (all heap rows of the same subxact) and PostgreSQL re-queues a deferred event fired in an aborted subxact. Row probes (addRowProbes) are deferred FOR EACH ROW constraint triggers on INSERT/DELETE/UPDATE OF the image columns, which PostgreSQL also fires for a generated column whose base column is assigned. Breaks only for TRUNCATE, which fires none of them: w-ddl-stored#own-1. |
+| 2 | Holds | captured() takes every transition row whose image (key + columns read, deltas.ts imageOf) the other transition table lacks, news counted +1/-1 (Z-set), olds as found; netted keeps images of positive sum, which are exactly those present at COMMIT and absent at start since the key bounds an image to one row. nettedRemoved runs only where news' image holds olds' (nettable) and otherwise olds stays un-netted, a superset. A row-probe's region is its event row; its news refusal requires the row to stand with that image (standing), its later event judging any new image. |
+| 3 | Holds | Every probe reads current state, so a superset region refuses nothing lawful; the rows holder refuses a news row only if it still stands with its image (standing), and an olds probe re-reads the target (a row deleted and re-inserted at its key leaves sources met). Upkeep strata run before rules and the judge walks the log again after each stratum (walked 'again'), so a rule over a stored relation reads it as kept. |
+
+## Findings
+
+| # | Finding | Verdict | Severity | Check & Evidence | Disposition |
+|---|---|---|---|---|---|
+| own-1 | An UPDATE that swaps two rows' keys (or images) captures nothing | DISPROVED | data | packages/engine/src/physical/ddl/deltas.ts :: captured: captured() anti-joins NEW and OLD transition rows by image; a swap leaves the multiset of images unchanged, and every rule (touches) and upkeep (held.read) reads only image columns, so the relation's state as the judge reads it did not change; the row probes compare OLD and NEW per row (addRowProbes moved) and capture the swap. | Drop |
+| own-2 | olds not netted where a part claims olds without news lets the judge probe rows the transaction put and removed | DISPROVED | refusal | packages/engine/src/physical/ddl/rules.ts :: claimedNetted: Removed-side probes test withdrawn facts against the state at COMMIT (a source still standing with no target, an unblocked fact standing); a row the transaction put and removed withdrew nothing from that state, so its probe finds no violation the state lacks. The superset costs reads only. | Drop |
+| own-3 | Row probes miss a column a BEFORE trigger changes (UPDATE OF fires on the SET list only) | DISPROVED | data | packages/engine/src/physical/ddl/rules.ts :: addRowProbes events: The only BEFORE row triggers grizzle installs are the immutability guards (sql/catalog.ts guard 'BEFORE UPDATE OR DELETE'), which never modify NEW; rows holders exist only for mutable targets. Generated image columns fire UPDATE OF when a base column is assigned (PostgreSQL ExecGetAllUpdatedCols). | Drop |
+| own-4 | The log's tuple-id chain breaks when a head row is updated | DISPROVED | data | packages/engine/src/physical/ddl/rules.ts :: logged / walked: Only the slot/head row is UPDATEd (its __last); no row links to the head, links (__prev) point at beside rows (never updated) or the first capture's row (moved once, before any walk: anchorMoved / 'first, freed'). Each walk reads the slot afresh through ON CONFLICT DO SELECT, and claimDeleted uses the slot tid of the last walk, after which phase B writes nothing. Within the transaction no deleted or updated tuple is pruned, so tids are stable. | Drop |

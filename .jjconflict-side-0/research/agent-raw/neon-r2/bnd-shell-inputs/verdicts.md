@@ -1,0 +1,92 @@
+# Verdicts: bnd-shell-inputs
+Status: stop | Cost: $1.17 (sum across all attempts)
+
+Checked against grizzle origin/main 7f53010b (packages/grizzle/src unchanged in these files since 1ae9e2d0 but for adapter/served/project.ts).
+
+| # | Finding | Verdict | Check & Evidence | Disposition |
+|---|---------|---------|------------------|-------------|
+| 1 | Migration folders checked twice (checkTree, parseTarget); parses memoized in module-level WeakMaps (`packages/grizzle/src/adapter/migrate/input.ts :: sources, standings, parseTarget; packages/grizzle/src/cli/files-check.ts :: checkTree, targetOf`) | PROVED | input.ts holds `const sources = new WeakMap<FolderTexts, FolderSource>()` and `const standings = new WeakMap<ReadMeta, WeakMap<SourceFile, RecordedStanding>>()`: caches of derived facts keyed by data, which CONTRIBUTING.md 'No module state' says are deleted ('a cache of a derived fact is never module state'). cli/migrate.ts runs checkFiles (checkTree: parseFolderName/committedChain, meta, orderFolderFiles, transactionControl) and then migrate(Arr.map(installations, targetOf)), whose apply.ts:496 parseTarget re-checks folder name, repeated folder, meta failure/foreign meta, repeated file, metaAmongFiles, orderFolderFiles and transactionControl over the same folders; checkTree's SchemaCheck keeps only `folders: number`. | Land |
+| 2 | A DbConfig's pool is read twice; PoolShape drops attach and poolBounds falls back to a kept pool (`packages/grizzle/src/adapter/connection/config.ts :: PoolShape, poolBounds, parsePool, typedSettings; packages/grizzle/src/adapter/pool/served.ts :: ownSettings, parseServedConfig`) | PROVED | parsePool reads `pool` from readCaller's copy and checks attach is a function, returning PoolShape {kind: 'closing', max} without it; pool/served.ts ownSettings reads `config.pool` a second time off the typed config for `attach`; poolBounds returns `{ max }` (a kept pool) when shape.kind === 'closing' && attach === undefined, a silent fallback reachable when the two reads differ (a getter). Neon's 'outside readHost' part is wrong: ownSettings runs inside readHost, and LiveSource's login is read in readHost (pool/live.ts liveLogin). `"snapshot"` in typedSettings is named by no BlockSettings (dead entry). | Land |
+| 3 | Config load hook never deregistered; readsNothingGenerated checked before installations load (`packages/grizzle/src/cli/main.ts :: configAt; packages/grizzle/src/cli/run.ts :: commandRan`) | DISPROVED | cli/compile-commands.ts compileCommand runs `readsNothingGenerated(loaded, installed, path)` again after loadedConfig(config) imports the installations, so installations' imports are held. configAt has one caller, main.ts (the process entry, once per process; git grep finds no test calling it), so hooks never stack; grizzle's and packages' modules in the closure are excluded by design since other draft inputs name them (draft-inputs.ts JSDoc). | Drop |
+| 4 | resolveConfigWith reads the foreign default export outside readHost and reads installations/connection twice (`packages/grizzle/src/cli/config.ts :: resolveConfigWith`) | PROVED | resolveConfigWith destructures `installations`, `migrations`, `rolePrefixBytes`, `connection` straight off `value` (no readHost/readCaller, unlike parseConnection), checks `typeof installationsSetting === 'function'` and `Effect.isEffect(connectionSetting)`, then returns `installations: typed.value.installations, connection: typed.value.connection` (typed.value is the same object, definedConfig returns it), a second read of each; a throwing getter escapes as a defect rather than a typed CliError (CONTRIBUTING.md: foreign input needs 'a narrowing reader of its own that fails closed with a typed error'). | Land |
+| 5 | Credentials and transport read off the block without Object.hasOwn; an invalid bearer is refused as a missing password (`packages/grizzle/src/adapter/connection/config.ts :: givenPassword, credentialed, parseConnection`) | PROVED | parseConnection reads `block.password`, `block.bearer`, `block.driver`, `block.transport` directly (inherited properties admitted) while presence in credentialed comes from readCaller's own `keys`; givenPassword maps a non-function to Option.none, so a directTls block `{ bearer: 123 }` with no password key falls to `faultAt(where, 'password', { kind: 'password' })`. CONTRIBUTING.md Hardened Node: 'a key from outside is read with Object.hasOwn'. The double transport-kind dispatch was not separately judged. | Land |
+| 6 | readText decodes non-fatally: invalid UTF-8 on disk becomes U+FFFD silently (`packages/grizzle/src/adapter/boundary/files.ts :: readText`) | PROVED | readText pipes fs.stream through Stream.decodeText; effect 4.1.4 dist/Channel.js decodeText is `new TextDecoder(encoding, options)` with options undefined (fatal false), so invalid bytes become U+FFFD; isWellFormedText checks UTF-16 surrogates only. A migration .sql with a stray Latin-1 byte is read, digested and sent as U+FFFD, while draft-inputs.ts hashes the raw bytes. | Land |
+| 7 | checkCommitted turns every readSchemaTree failure, I/O included, into a strayEntry finding (`packages/grizzle/src/cli/files-check.ts :: checkCommitted, checkTree`) | PROVED | checkCommitted: `if (Result.isFailure(read)) return { findings: [finding(schema, 'strayEntry', ..., read.failure.reason.message)] ... }` for any CliError of readSchemaTree (TreeUnread from a PlatformError, every TreeRefused fault: noMeta, halfSnapshot, notDirectory...), so kind and fix text are strayEntry's; checkTree's committed failure is `SnapshotFormat` or else unreadableSnapshot. | Land |
+| 8 | CommandLine admits a custom draft with declarations and phases on deploy commands (`packages/grizzle/src/cli/args.ts :: GenerateMode, DraftRequest, CommandLine, parsePlain`) | PROVED | DraftRequest is `{ mode: GenerateMode; schema; declared: Declarations }` with declared beside mode, though declaredOf returns noDeclarations for custom; generate.ts and draft-inputs.ts requestJson read request.declared whatever the mode. CommandLine's run arm carries `phases: boolean` for every Command, though only generate, draft-key and check scan `--phases` (parsePlain: `command === 'check' ? checkFlags : noFlags`). | Land |
+| 9 | PGREPLICATION check and role-prefix bound detached from the connection type (`packages/grizzle/src/cli/connection.ts :: ownerEnvironment, withinBound; packages/grizzle/src/adapter/connection/environment.ts :: startupVariableSet`) | DISPROVED | Every session-opening entry checks: DbLayer and LiveSource.layer both go through pool/served.ts configLayer, which runs loginEnvironment (startupVariableSet) on each build (pool/live.ts liveSourceLayer = configLayer(...)); the CLI's owner sessions take migrationConnection, which runs ownerEnvironment and withinBound. resolveConnection/runConnection/ownerEnvironment are exported for test/unit/cli/connection.test.ts only (git grep). Neon's LiveSource gap does not exist. | Drop |
+| 10 | draft-key holds every input file's whole bytes at once; directories listed twice (`packages/grizzle/src/cli/draft-inputs.ts :: DraftItem, filesUnder`) | PROVED | DraftItem is `{ label; bytes: Uint8Array }`; filesUnder does `items.push({ label, bytes: yield* fs.readFile(at) })` for every file under the migrations directory and grizzle's src, all held until draftKey's only use, `sha256Hex(item.bytes)` (line 324); filesUnder calls `fs.readDirectory(directory)` and then visibleEntries (which lists again) when visible. Served/openapi JSON under migrations is the size files.ts streams to avoid exhausting the heap. | Land |
+| 11 | CommittedSnapshot types derived and report as bare unknown (`packages/grizzle/src/adapter/boundary/snapshot.ts :: CommittedSnapshot`) | DISPROVED | Their only consumers are engine deploy/snapshot/build.ts derivedHolds (via cli/check.ts and cli/generate.ts), which compares `recorded.derived`/`recorded.report` by canonicalEquals against the compile's derivedForm/reportForm: the record is compared, never read, so `unknown` is the honest type, and the record object's fields are named, so a swap must be written out. CommittedSnapshot is minted only by readSnapshot after the seal holds. | Drop |
+| 12 | Two readers of laid-out files with different admission rules (`packages/grizzle/src/adapter/boundary/laid-out.ts :: readNamed; packages/grizzle/src/cli/files.ts :: readSchemaTree`) | PROVED | readSchemaTree checks every part's entryType is File and admits only manifest.json split, snapshot.json whole; readNamed (callers adapter/public/locks.ts, for manifest.json and meta.json) checks no entry type, so a directory entry named manifest.json fails as a PlatformError instead of MalformedArtifact. readNamed is never called for snapshot.json, so Neon's split-snapshot case is unreached. engine deploy/render/parts.ts LaidOutFile.entries is ReadonlyArray<string>, which forces files.ts's `entry === undefined` / `entry ?? file.name`. | Land |
+| 13 | stagingArea names scratch by process.pid; concurrent fibers would collide (`packages/grizzle/src/cli/files.ts :: scratchName, stagingArea`) | DISPROVED | stagingArea's only caller is cli/generate.ts draftFor, once per configured schema, each in its own schema directory; no two stagings share a directory in one process. CONTRIBUTING.md forbids process.env and console, not process.pid; the pid name is the documented hidden scratch (visibleEntries skips it). | Drop |
+
+## 1. Migration folders checked twice (checkTree, parseTarget); parses memoized in module-level WeakMaps
+
+Evidence: input.ts holds `const sources = new WeakMap<FolderTexts, FolderSource>()` and `const standings = new WeakMap<ReadMeta, WeakMap<SourceFile, RecordedStanding>>()`: caches of derived facts keyed by data, which CONTRIBUTING.md 'No module state' says are deleted ('a cache of a derived fact is never module state'). cli/migrate.ts runs checkFiles (checkTree: parseFolderName/committedChain, meta, orderFolderFiles, transactionControl) and then migrate(Arr.map(installations, targetOf)), whose apply.ts:496 parseTarget re-checks folder name, repeated folder, meta failure/foreign meta, repeated file, metaAmongFiles, orderFolderFiles and transactionControl over the same folders; checkTree's SchemaCheck keeps only `folders: number`.
+
+Proposed fix: Make the offline check return the parsed folders it proved (a CheckedTarget: folder name, ReadMeta, ordered files with ordinals and their split, control-free statements and standings) and have migrate take only that, leaving parseTarget the installation-dependent resolveVariables pass; delete the sources and standings WeakMaps and parseTarget's re-checks.
+
+Files: `packages/grizzle/src/adapter/migrate/input.ts`, `packages/grizzle/src/cli/files-check.ts`, `packages/grizzle/src/cli/migrate.ts`, `packages/grizzle/src/adapter/migrate/apply.ts`
+
+## 2. A DbConfig's pool is read twice; PoolShape drops attach and poolBounds falls back to a kept pool
+
+Evidence: parsePool reads `pool` from readCaller's copy and checks attach is a function, returning PoolShape {kind: 'closing', max} without it; pool/served.ts ownSettings reads `config.pool` a second time off the typed config for `attach`; poolBounds returns `{ max }` (a kept pool) when shape.kind === 'closing' && attach === undefined, a silent fallback reachable when the two reads differ (a getter). Neon's 'outside readHost' part is wrong: ownSettings runs inside readHost, and LiveSource's login is read in readHost (pool/live.ts liveLogin). `"snapshot"` in typedSettings is named by no BlockSettings (dead entry).
+
+Proposed fix: Read pool once: the closing arm of parsePool's result carries the attach function from that same read (typed through BlockSettings' generic), so PoolBounds comes out of the parse; delete PoolShape, poolBounds, ownSettings' second read of config.pool, and the dead `snapshot` entry of typedSettings.
+
+Files: `packages/grizzle/src/adapter/connection/config.ts`, `packages/grizzle/src/adapter/pool/served.ts`
+
+## 4. resolveConfigWith reads the foreign default export outside readHost and reads installations/connection twice
+
+Evidence: resolveConfigWith destructures `installations`, `migrations`, `rolePrefixBytes`, `connection` straight off `value` (no readHost/readCaller, unlike parseConnection), checks `typeof installationsSetting === 'function'` and `Effect.isEffect(connectionSetting)`, then returns `installations: typed.value.installations, connection: typed.value.connection` (typed.value is the same object, definedConfig returns it), a second read of each; a throwing getter escapes as a defect rather than a typed CliError (CONTRIBUTING.md: foreign input needs 'a narrowing reader of its own that fails closed with a typed error').
+
+Proposed fix: Read the export once through core/host.ts readCaller/readHost (own keys, one read each, a throw a SettingRefused) and build ResolvedConfig from the values checked in that read; delete the typed.value re-reads.
+
+Files: `packages/grizzle/src/cli/config.ts`, `packages/grizzle/src/adapter/config/define.ts`
+
+## 5. Credentials and transport read off the block without Object.hasOwn; an invalid bearer is refused as a missing password
+
+Evidence: parseConnection reads `block.password`, `block.bearer`, `block.driver`, `block.transport` directly (inherited properties admitted) while presence in credentialed comes from readCaller's own `keys`; givenPassword maps a non-function to Option.none, so a directTls block `{ bearer: 123 }` with no password key falls to `faultAt(where, 'password', { kind: 'password' })`. CONTRIBUTING.md Hardened Node: 'a key from outside is read with Object.hasOwn'. The double transport-kind dispatch was not separately judged.
+
+Proposed fix: Read each typed setting by Object.hasOwn once into a three-state slot (absent | invalid | function) inside the readHost read, so credentialed refuses an invalid bearer at `bearer` and an inherited value is absent; delete givenPassword's collapse of absent and invalid.
+
+Files: `packages/grizzle/src/adapter/connection/config.ts`
+
+## 6. readText decodes non-fatally: invalid UTF-8 on disk becomes U+FFFD silently
+
+Evidence: readText pipes fs.stream through Stream.decodeText; effect 4.1.4 dist/Channel.js decodeText is `new TextDecoder(encoding, options)` with options undefined (fatal false), so invalid bytes become U+FFFD; isWellFormedText checks UTF-16 surrogates only. A migration .sql with a stray Latin-1 byte is read, digested and sent as U+FFFD, while draft-inputs.ts hashes the raw bytes.
+
+Proposed fix: Decode with a fatal streaming UTF-8 decoder (Stream.decodeText with { fatal: true } or grizzle-text's own) and make a malformed byte a typed refusal in readText's error channel naming the file; delete the substitution path.
+
+Files: `packages/grizzle/src/adapter/boundary/files.ts`
+
+## 7. checkCommitted turns every readSchemaTree failure, I/O included, into a strayEntry finding
+
+Evidence: checkCommitted: `if (Result.isFailure(read)) return { findings: [finding(schema, 'strayEntry', ..., read.failure.reason.message)] ... }` for any CliError of readSchemaTree (TreeUnread from a PlatformError, every TreeRefused fault: noMeta, halfSnapshot, notDirectory...), so kind and fix text are strayEntry's; checkTree's committed failure is `SnapshotFormat` or else unreadableSnapshot.
+
+Proposed fix: Give readSchemaTree a closed error type (TreeUnread as a command failure, TreeRefused by fault) and map each fault to its own finding kind by an exhaustive switch, letting an I/O failure fail the command; delete the blanket strayEntry arm.
+
+Files: `packages/grizzle/src/cli/files.ts`, `packages/grizzle/src/cli/files-check.ts`
+
+## 8. CommandLine admits a custom draft with declarations and phases on deploy commands
+
+Evidence: DraftRequest is `{ mode: GenerateMode; schema; declared: Declarations }` with declared beside mode, though declaredOf returns noDeclarations for custom; generate.ts and draft-inputs.ts requestJson read request.declared whatever the mode. CommandLine's run arm carries `phases: boolean` for every Command, though only generate, draft-key and check scan `--phases` (parsePlain: `command === 'check' ? checkFlags : noFlags`).
+
+Proposed fix: Move `declared` onto GenerateMode's draft arm and `phases` onto the compile commands' arms only, so the custom mode and the deploy commands cannot carry them; delete noDeclarations as a filler (requestJson writes empty lists for custom from the type).
+
+Files: `packages/grizzle/src/cli/args.ts`, `packages/grizzle/src/cli/run.ts`, `packages/grizzle/src/cli/generate.ts`, `packages/grizzle/src/cli/draft-inputs.ts`, `packages/grizzle/src/cli/compile-commands.ts`
+
+## 10. draft-key holds every input file's whole bytes at once; directories listed twice
+
+Evidence: DraftItem is `{ label; bytes: Uint8Array }`; filesUnder does `items.push({ label, bytes: yield* fs.readFile(at) })` for every file under the migrations directory and grizzle's src, all held until draftKey's only use, `sha256Hex(item.bytes)` (line 324); filesUnder calls `fs.readDirectory(directory)` and then visibleEntries (which lists again) when visible. Served/openapi JSON under migrations is the size files.ts streams to avoid exhausting the heap.
+
+Proposed fix: Make DraftItem carry the SHA-256 digest, hashed incrementally over fs.stream per file, so no file's bytes outlive its hash, and list each directory once; draftKey's output stays byte-identical.
+
+Files: `packages/grizzle/src/cli/draft-inputs.ts`
+
+## 12. Two readers of laid-out files with different admission rules
+
+Evidence: readSchemaTree checks every part's entryType is File and admits only manifest.json split, snapshot.json whole; readNamed (callers adapter/public/locks.ts, for manifest.json and meta.json) checks no entry type, so a directory entry named manifest.json fails as a PlatformError instead of MalformedArtifact. readNamed is never called for snapshot.json, so Neon's split-snapshot case is unreached. engine deploy/render/parts.ts LaidOutFile.entries is ReadonlyArray<string>, which forces files.ts's `entry === undefined` / `entry ?? file.name`.
+
+Proposed fix: One reader of a laid-out artifact in laid-out.ts owns each artifact's layout (split or whole) and the File check, and readSchemaTree calls it; LaidOutFile.entries becomes NonEmptyReadonlyArray, deleting the undefined guard and fallback.
+
+Files: `packages/grizzle/src/adapter/boundary/laid-out.ts`, `packages/grizzle/src/cli/files.ts`, `packages/engine/src/deploy/render/parts.ts`

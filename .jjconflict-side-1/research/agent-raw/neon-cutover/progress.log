@@ -1,0 +1,19 @@
+b01 done: mig-declared#own-1 data (fixing), mig-diff-2#own-1 other
+b07 done: w-family-removals#own-1 data (NC-MEMBER-DELETE)
+b08 done: w-adapter-apply#own-1 data (NC-SHARE-READBACK); refusal w-runtime-fill#own-1 (read-only, unrun); other: w-adapter-apply#own-2 (open txn to pool after defect), w-runtime-flight#neon-A3, w-runtime-outcome#own-1, w-adapter-witness#own-1
+b03 partial: mig-roles-ddl#own-1 security, #own-2 data (NC-HEAD-GRANT)
+b03 done: roles own-1 sec, own-2 data (NC-HEAD-GRANT), own-3 refusal (queued to NC-HEAD-GRANT), admission own-1 other
+QUEUED fix: mig-apply#own-1 data (resume within no-transaction file)
+b02 done: mig-apply#own-1 data QUEUED; other: neon-Q1a, neon-A1, neon-A2, mig-input-errors#own-1; OPEN: mig-apply neon-Q3 (ledger lock wait), mig-drift own-1 (constant bodies), own-2 (foreign-role grants)
+MAIN DECIDED (after pin, queued): (1) ledger lock taken without waiting, answer busy naming holder (mig-apply neon-Q3); (2) drift compares every installation function body incl IMMUTABLE constants (mig-drift own-1); (3) drift reports grants on installation objects to roles the snapshot doesn't create (mig-drift own-2); (4) databaseEnsured sets preload on existing DB unless operations.md states it as an operator step -> then refusal names exact ALTER DATABASE line (mig-apply neon-A1)
+  (4) operations.md#Plan advice states the ALTER DATABASE operator step -> only make the advice refusal name the exact ALTER DATABASE line
+QUEUED fix: w-ddl-stored#own-1 data (TRUNCATE bypass)
+b13 done: c-batch#own-1 refusal -> NC-SESSION-TXN (with w-adapter-apply#own-2); other: c-pool#own-2, c-errors#own-1; OPEN: c-pool#own-1 (NAT drop)
+b09 done: w-ddl-stored#own-1 data QUEUED; other: w-rules-ddl-1#own-1 docs
+MAIN DECIDED (after pin): c-pool#own-1 NAT drop -> extend probe-before-use rule (operations.md silence window) to cover NAT idle drops by construction; c-pool#own-2 and c-errors#own-1 recorded, after pin
+b11 done: no data/security/refusal; other r-bind-2#own-1 (latent takenThrough DISTINCT/OFFSET)
+b10 done: other only; r-http-client#own-1 (unbounded body before token) recommended pin; served json leniencies A2-A4; http A1,A2,A4,A5,A6
+b06 done: w-borrow#own-1 refusal (shared-call deadlock) -> queued on NC-SHARE-READBACK
+b04 done: t-text-nfc#own-1 data (NC-NFC-CHECK, with R3-UTF8-3); other t-text-nfc#own-2 (unicode version host vs PG unchecked)
+b05 done: refusals w-frontend-rest#own-1, w-schedule#own-1 (NC-PLAN-REFUSALS); other w-frontend-1#own-1
+b12 done: r-optimize#own-1 data (NC-CLOSED-KEY). ALL 13 BATCHES DONE.

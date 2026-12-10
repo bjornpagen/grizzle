@@ -1,0 +1,28 @@
+{
+	"slice": "c-session",
+	"status": "none (v2 exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Per-statement Sync inside explicit BEGIN: refusal aborts, later 25P02, COMMIT answers ROLLBACK; refused BEGIN retires and its followers fail too."
+		},
+		{
+			"q": 2,
+			"answer": "Breaks",
+			"note": "SessionState never reads ReadyForQuery's transaction status; open transaction left on a reusable session by c-batch#own-1 (interruption, PROVED refusal) and w-adapter-apply#own-2 (defect)."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "pg pairs by Sync/ReadyForQuery queue; one answer per Query; index captured per position."
+		},
+		{
+			"q": 4,
+			"answer": "Holds",
+			"note": "execute retires then abandon cancels until drained or destroys on unreached cancel; retired sessions released closed."
+		}
+	],
+	"findings": []
+}

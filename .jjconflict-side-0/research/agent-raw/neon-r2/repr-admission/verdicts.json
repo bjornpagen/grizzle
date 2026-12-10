@@ -1,0 +1,102 @@
+{
+	"slice": "repr-admission",
+	"status": "stop",
+	"usd": 1.18,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Schema admission split across admit.ts, own.ts and CheckedSchema, discarding proofs",
+			"location": "packages/engine/src/schema/admit.ts :: admitted; packages/engine/src/analysis/schema.ts :: CheckedSchema.#closedInfo / #cells",
+			"verdict": "OPEN",
+			"evidence": "admit.ts admitted types each closed field and converts each cell (irLiteral), then returns recordAdmitted(r), raw LiteralDesc rows. CheckedSchema #closedInfo types the fields again (#typedFields, predicate env) and converts each cell again (#cells via admittedLiteral), judging refinements there, as #cells' doc says it should: base proved at admission, refinements judged with the compile's patterns. Holds: the work is done twice. Does not hold: rostersOf skipping checks (ownership refuses later) and #declaredPredicates skipping silently (documented). The #slot re-read duplicates round 1 theory-rest.5#6 (ADAPTED, fixed bddd0860, two-pass build left by decision).",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/schema/admit.ts",
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/analysis/schema.ts"
+			],
+			"options": "(a) One admission pass whose Owned carries typed fields (ScalarTypes with refinement tables), typed closed rows and resolved statement handles. CheckedSchema then only analyzes. Cost: pattern automata and predicate lowering on every own() caller, the light ones included (fullRoleDesc, describe, migration placement), and a broad change to the owned product. (b) Keep structural ownership and analysis typing as two stages, but have AdmittedClosedRelation carry its base-typed cells so #closedInfo and #slot stop converting them again. Cost: the two stages and the field re-typing stay; own() stays light."
+		},
+		{
+			"n": 2,
+			"title": "ownKey discards its KeyLayout proof; analysis re-derives the range field",
+			"location": "packages/engine/src/schema/own.ts :: ownKey / OwnedKey; packages/engine/src/analysis/schema.ts :: CheckedSchema.#ordinaryInfo keyName",
+			"verdict": "PROVED",
+			"evidence": "ownKey (own.ts:1214-1258) computes keyLayout / primaryLayout, sends a fault to the KeyLedger and returns {fields, primary, named, constraint, loc}, dropping verdict.value. #ordinaryInfo keyName (analysis/schema.ts:1710-1721) works the range out again with fields.filter(isRangeField), with a convention for two-range keys. Does not hold: 'an unrepresentable Owned is silently accepted'. Every compile end settles (program/schema.ts plannedModel, physical/install/plan.ts:351, program/install.ts:52, laws/model/model.ts:2284), and the deferral is documented (ownWith). The bit inconsistency was not tested.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/analysis/schema.ts",
+				"packages/engine/src/schema/representability.ts"
+			],
+			"fix": "OwnedKey holds its verdict as a union, proved with its KeyLayout or unrepresentable, which the ledger still accumulates. KeyName reads its range from the proved layout, deleting the isRangeField re-derivation and the 'first stands as its range' convention."
+		},
+		{
+			"n": 3,
+			"title": "roleOver over an installation leaks upper-level rosters, closed and derived relations into a lower-level role",
+			"location": "packages/engine/src/analysis/schema.ts :: CheckedSchema.roleOver / constructor role arm",
+			"verdict": "PROVED",
+			"evidence": "Probe f3.ts: role r0 is over level K (T); level N adds roster R1 and derived D1. Over checkedSchema(K), relation('R1') and relation('D1') are Refused. Over checkedSchema(N), r0.closed = [R1], relation('R1') gives closed and relation('D1') gives derived. Production path: physical/install/plan.ts:740 checkedRole(model.checked, ...) for every login's role, which roleOver's isOwnedLevelOf permits. Cause: #rosters comes from role.base (K), while read.base.closed and #definitions come from N. The 'within' sub-claim was not tested.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/analysis/schema.ts",
+				"packages/engine/src/physical/install/plan.ts",
+				"packages/engine/src/schema/own.ts"
+			],
+			"fix": "Read a role only over the reading of its own base level: over an installation, through the installation's within reading of role.base, so RoleWorld.base.owned === role.base by construction, typed CheckedSchema<RealityWorld>. This deletes roleOver's isOwnedLevelOf allowance."
+		},
+		{
+			"n": 4,
+			"title": "Role admission defers fallible checks and leaks Refusal",
+			"location": "packages/engine/src/analysis/schema.ts :: claimedRows / #world / #definitionOf; packages/engine/src/schema/own.ts :: ownRoleOf",
+			"verdict": "DISPROVED",
+			"evidence": "Refusal is kernel-internal control flow, caught at exported boundaries (core/canonical.ts Refusal doc). The deferred readers' consumers run inside catchRefusal (write/frontend/compile.ts:1192 around worldRows at :1704; planInstallation is catchRefusal), so no uncaught throw is shown. Making the scope check eager and checking it once duplicates round 1 theory-rest.4#1 (ADAPTED, open). A true minor sub-claim: ownRoleOf typeOf (own.ts:3149-3156) folds a scalarTypeOf error to undefined and reports it as ScopeRefused unitType; it belongs in theory-rest.4#1's lane.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/analysis/schema.ts", "packages/engine/src/schema/own.ts"]
+		},
+		{
+			"n": 5,
+			"title": "datumBound collapses unindexable kinds to undefined; lookupEntry returns bare indices",
+			"location": "packages/engine/src/schema/representability.ts :: datumBound / datumsBy / exactKeyFault / lookupEntry",
+			"verdict": "DISPROVED",
+			"evidence": "Probe f5.ts: domain(bytea) is refused at build ('no domain is over bytea'), domain(exactInteger) likewise ('no domain is over an exact value of any size'), and variant arms cannot hold bytes or tsvector (scalar/registry.ts isArmFieldType), so the bareDesc misdiagnoses cannot be reached. tsvector does give unboundedText, but with no equality ownKey refuses it first (UnsupportedOperation). lookupEntry's one caller (physical/indexes/coverage.ts fittingKeys) needs only the places. The Infinity bounds are internal arithmetic.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/schema/representability.ts"]
+		},
+		{
+			"n": 6,
+			"title": "ownUnits takes top from statement levels: a unit's admission depends on an unrelated upper-level statement",
+			"location": "packages/engine/src/schema/own.ts :: ownUnits / Owner.run / Owned.statementLevels / OwnedRelation",
+			"verdict": "PROVED",
+			"evidence": "Probe f6.ts: level 0 holds A(n) and unit U(id), which holds nothing; level 1 adds R(m, x). With no level-1 statement, own refuses MalformedDescription 'unit U holds no relation'. Add only key(R.x) at level 1 and the same U is admitted. own.ts:635 computes top = max over statements.map(s => s.level), the highest statement level, against the doc rule 'a unit stated at the schema's highest level'. The dummy keys, mutable and fields on the closed, closedRelation and derived arms also hold.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/own.ts"],
+			"fix": "Each owned statement becomes one record, {statement, level, entry}, replacing statementLevels and statementEntries. ownUnits takes the schema's top level (this.#levels.length - 1), deleting the defined(levels[at]) and defined(entries[at]) zip. The dummy fields go from the closed, closedRelation and derived arms, with exhaustive switches in ownedIdentities and fieldIds."
+		},
+		{
+			"n": 7,
+			"title": "Prototype-inheriting records let toString or constructor names pass admission and crash with a TypeError",
+			"location": "packages/engine/src/schema/own.ts :: Owned.relations / ownRoleOf; packages/engine/src/ir/desc.ts :: keyWriting",
+			"verdict": "PROVED",
+			"evidence": "Probe f7.ts: decodeRoleOver accepts a whole entry named toString, constructor, __proto__ or hasOwnProperty. ownRole and ownBuiltRole then throw TypeError 'Cannot read properties of undefined (reading kind)' out of their Result, where 'Nope' gives Refused. Cause: Owned.relations is a plain {} (Owner.#ownRelations), read as base.relations[e.name] (own.ts:3016). admitSchemaDesc (the program/input.ts door) with primaryKey ['toString'] also throws a TypeError, at ir/desc.ts keyWriting (:4083, r.fields[f] on an S.recordShape record), before ownKey: Neon named the wrong site, but the core holds.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/schema/own.ts",
+				"packages/engine/src/analysis/schema.ts",
+				"packages/engine/src/ir/shape.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"fix": "Owned.relations, OwnedRelation.fields, OwnedRole.relations and OwnedRole.contexts become ReadonlyMap. S.recordShape decodes into null-prototype records, so no lookup by an outside name meets an inherited member."
+		},
+		{
+			"n": 8,
+			"title": "Owned keys and checks follow written statement order, not canonical order",
+			"location": "packages/engine/src/schema/own.ts :: Owner.run / #ownRelations / ownLogin",
+			"verdict": "PROVED",
+			"evidence": "Probe f8.ts: R(z, y, x) with key(x), key(y) written x then y. ownBuilt gives keys [z, x, y], own(owned.desc) gives [z, y, x], under one fingerprint, and RelationInfo.keys differ the same way. Owner.run builds #ownRelations and ownUnits from this.#statements before sorting into 'ordered'. The fields sub-claim is unproven (field order agreed in the probe). Also holds: ownLogin re-owns its base once per role (own.ts:3306-3323).",
+			"disposition": "Land",
+			"files": ["packages/engine/src/schema/own.ts"],
+			"fix": "Owner.run sorts the checked statements into canonical (level, identity) order once, before #ownRelations and ownUnits, so keys, checks and units are canonical in ownBuilt and own(desc) alike, landing with #6's one-record statements. ownLogin passes its one owned base to ownRoleOf."
+		}
+	]
+}

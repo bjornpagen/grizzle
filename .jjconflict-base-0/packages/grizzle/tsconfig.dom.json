@@ -1,0 +1,20 @@
+{
+	"$schema": "../../node_modules/@effect/tsgo/schema.json",
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"lib": ["dom", "dom.iterable", "esnext"],
+		"noEmit": true
+	},
+	"references": [
+		{
+			"path": "../engine"
+		},
+		{
+			"path": "../openapi"
+		},
+		{
+			"path": "../text"
+		}
+	],
+	"include": ["src/http"]
+}

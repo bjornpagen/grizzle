@@ -1,0 +1,159 @@
+--- a/contrib/pg_plan_advice/pg_plan_advice.c
++++ b/contrib/pg_plan_advice/pg_plan_advice.c
+@@ -26,7 +26,10 @@
+ #include "funcapi.h"
+ #include "optimizer/planner.h"
+ #include "storage/dsm_registry.h"
++#include "common/hashfn.h"
+ #include "utils/guc.h"
++#include "utils/hsearch.h"
++#include "utils/memutils.h"
+ 
+ PG_MODULE_MAGIC_EXT(
+ 					.name = "pg_plan_advice",
+@@ -410,37 +413,109 @@
+ }
+ 
+ /*
++ * Parsed advice strings, by their text.
++ *
++ * Every planning in a backend reads the advice in force, and a function's
++ * SET clause puts the same text in force at every call, so a session plans
++ * many statements under one string. Parsing is a pure function of the text,
++ * and pgpa_build_trove() never writes the items it is given (it keeps the
++ * feedback flags in its own entries), so each distinct text is parsed once
++ * per backend and its items are shared by every trove built from it.
++ *
++ * An entry is found by the text's hash and then compared in full; texts of
++ * one hash are chained.
++ */
++typedef struct pgpa_parsed_advice
++{
++	char	   *text;
++	List	   *items;
++	char	   *error;
++	struct pgpa_parsed_advice *next;
++} pgpa_parsed_advice;
++
++typedef struct pgpa_parsed_bucket
++{
++	uint32		hash;
++	pgpa_parsed_advice *first;
++} pgpa_parsed_bucket;
++
++static HTAB *pgpa_parsed_cache = NULL;
++static MemoryContext pgpa_parsed_mcxt = NULL;
++
++/*
++ * Parse an advice string, or return the result of parsing the same text
++ * earlier in this backend. The result must not be modified.
++ */
++List *
++pgpa_parse_cached(const char *advice_string, char **error_p)
++{
++	uint32		hash = hash_bytes((const unsigned char *) advice_string,
++								  strlen(advice_string));
++	pgpa_parsed_bucket *bucket;
++	pgpa_parsed_advice *entry;
++	bool		found;
++	MemoryContext oldcontext;
++
++	if (pgpa_parsed_cache == NULL)
++	{
++		HASHCTL		ctl;
++
++		pgpa_parsed_mcxt = AllocSetContextCreate(TopMemoryContext,
++												 "pg_plan_advice parsed advice",
++												 ALLOCSET_DEFAULT_SIZES);
++		ctl.keysize = sizeof(uint32);
++		ctl.entrysize = sizeof(pgpa_parsed_bucket);
++		ctl.hcxt = pgpa_parsed_mcxt;
++		pgpa_parsed_cache = hash_create("pg_plan_advice parsed advice", 64,
++										&ctl,
++										HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
++	}
++
++	bucket = hash_search(pgpa_parsed_cache, &hash, HASH_ENTER, &found);
++	if (!found)
++		bucket->first = NULL;
++	for (entry = bucket->first; entry != NULL; entry = entry->next)
++	{
++		if (strcmp(entry->text, advice_string) == 0)
++		{
++			*error_p = entry->error;
++			return entry->items;
++		}
++	}
++
++	oldcontext = MemoryContextSwitchTo(pgpa_parsed_mcxt);
++	entry = palloc_object(pgpa_parsed_advice);
++	entry->text = pstrdup(advice_string);
++	entry->items = pgpa_parse(advice_string, &entry->error);
++	entry->next = bucket->first;
++	bucket->first = entry;
++	MemoryContextSwitchTo(oldcontext);
++
++	*error_p = entry->error;
++	return entry->items;
++}
++
++/*
+  * Check hook for pg_plan_advice.advice
+  */
+ static bool
+ pg_plan_advice_advice_check_hook(char **newval, void **extra, GucSource source)
+ {
+-	MemoryContext oldcontext;
+-	MemoryContext tmpcontext;
+ 	char	   *error;
+ 
+ 	if (*newval == NULL)
+ 		return true;
+ 
+-	tmpcontext = AllocSetContextCreate(CurrentMemoryContext,
+-									   "pg_plan_advice.advice",
+-									   ALLOCSET_DEFAULT_SIZES);
+-	oldcontext = MemoryContextSwitchTo(tmpcontext);
+-
+ 	/*
+-	 * It would be nice to save the parse tree that we construct here for
+-	 * eventual use when planning with this advice, but *extra can only point
+-	 * to a single guc_malloc'd chunk, and our parse tree involves an
+-	 * arbitrary number of memory allocations.
++	 * The parse tree can't be kept in *extra, which can only point to a
++	 * single guc_malloc'd chunk, so it's kept by its text instead, where the
++	 * planner finds it (pgpa_parse_cached).
+ 	 */
+-	(void) pgpa_parse(*newval, &error);
++	(void) pgpa_parse_cached(*newval, &error);
+ 
+ 	if (error != NULL)
+ 		GUC_check_errdetail("Could not parse advice: %s", error);
+ 
+-	MemoryContextSwitchTo(oldcontext);
+-	MemoryContextDelete(tmpcontext);
+-
+ 	return (error == NULL);
+ }
+ 
+--- a/contrib/pg_plan_advice/pg_plan_advice.h
++++ b/contrib/pg_plan_advice/pg_plan_advice.h
+@@ -59,6 +59,7 @@
+ 
+ /* Function prototypes (for use by pg_plan_advice itself) */
+ extern MemoryContext pg_plan_advice_get_mcxt(void);
++extern List *pgpa_parse_cached(const char *advice_string, char **error_p);
+ extern bool pg_plan_advice_should_explain(ExplainState *es);
+ extern char *pg_plan_advice_get_supplied_query_advice(PlannerGlobal *glob,
+ 													  Query *parse,
+--- a/contrib/pg_plan_advice/pgpa_planner.c
++++ b/contrib/pg_plan_advice/pgpa_planner.c
+@@ -256,7 +256,7 @@
+ 		 * and we can't be sure whether that's valid. (Plus, having an error
+ 		 * check here seems like a good idea anyway, just for safety.)
+ 		 */
+-		advice_items = pgpa_parse(supplied_advice, &error);
++		advice_items = pgpa_parse_cached(supplied_advice, &error);
+ 		if (error)
+ 			ereport(WARNING,
+ 					errmsg("could not parse supplied advice: %s", error));

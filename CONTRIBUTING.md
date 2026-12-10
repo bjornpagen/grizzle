@@ -360,13 +360,16 @@ holds this section to, member by member:
     Brands are type-only and unchecked, each minted by one function. If TypeScript cannot prove a type claim, use the
     plainer type it can check rather than adding machinery to keep the claim alive.
 
-- **Total records.** No optional or default parameter: absence is a variant, an `Option`, or `T | undefined` for
-  "nothing found". The plugin's `no-optional-parameter` and `no-default-parameter` hold every file to it, except the
-  type layer (`packages/engine/src/types/**`) and the type tests. A public input has no optional property either: a
-  caller who leaves a key out states nothing, so absence is a variant the type names. Public is what a package's
-  `exports` map publishes, but its `./internal/` subpaths; an input is any type a caller hands it through those
-  modules, as a parameter of an exported function or constructor, of a method of what one returns, or a callback's
-  return. Review holds it: no lint reads it.
+- **Total records.** No optional or default parameter: absence is a variant whose arms name its states, or the reader
+  reads the relation that holds the fact ("No optional"). Only a lookup's result, consumed at once by its caller, is an
+  `Option` (or `T | undefined` for "nothing found"): no field, parameter, record member or type alias of a package's
+  source holds an `Option`, `| undefined` or a `?` mark (test/unit/dev/optional-members.test.ts, a ratchet while the cut
+  finishes). The plugin's `no-optional-parameter` and `no-default-parameter` hold every file to it, except the type
+  layer (`packages/engine/src/types/**`) and the type tests. A public input has no optional property either: a caller
+  who leaves a key out states nothing, so absence is a variant the type names. Public is what a package's `exports` map
+  publishes, but its `./internal/` subpaths; an input is any type a caller hands it through those modules, as a
+  parameter of an exported function or constructor, of a method of what one returns, or a callback's return. Review
+  holds it: no lint reads it.
 - **The engine is pure.** It is the Effect-free code of `oxlint.config.ts`. Its `no-restricted-imports` refuses a
   runtime load of `effect` or `@effect/*` in `packages/engine` (an `import type` passes, through `allowTypeImports`),
   any Node module there but `node:crypto`, the driver and a platform's SDK. Its `no-restricted-globals` refuses its
@@ -568,20 +571,22 @@ holds this section to, member by member:
   - **Defensive code stays deleted.** No cleanup of an older format's leftovers and no reader of other formats returns:
     what a crossing carries it states, and its fuzz property proves it.
 
-- **No optional: nothing in grizzle means "maybe a value" (2026-12-09).** No delivery, type, parameter, field, input
-  or output of grizzle's language states a value that may be absent: an attachment delivers every child (`"array"`) or
+- **No optional: nothing in grizzle means "maybe a value" (2026-12-09).** No delivery, type, parameter, field, input or
+  output of grizzle's language states a value that may be absent: an attachment delivers every child (`"array"`) or
   exactly one (`"one"`), and the delivery that meant "at most one", an option, is deleted with every proof that existed
   to produce it and is no literal anywhere in the tree (test/unit/dev/old-names.test.ts). A list of at most one is that
   delivery in disguise and is no replacement. Each absence is one of two things, decided by what the absence means in
   the domain: an enum, a variant whose arms name the states and each carry their own fields (an attempt is Pending, or
   Processed carrying its record, never "processed: maybe"); or a representation fix, the reader reading the relation
   that holds the fact (processed attempts as their own read), so no maybe is left to express. A defaulted or omittable
-  parameter or field is the same "maybe" and becomes a required field or a variant with named arms. Bjorn, verbatim,
-  2026-12-09: "optional type is banned from Grizzle. Make sure optional is fully fucking gone. Do you understand me?
-  Fully fucking gone, and never reintroduce optional. This goes against why we removed nullables."; "Extremely good,
-  hard cutover. No optional types allowed"; "My problem with optional isn't what it's lowered to; it's the fucking
-  semantics of optional, right? Either use an enum or fix the fucking representation and don't get the fucking
-  bullshit"; "nothing may mean maybe a value". Why:
+  parameter or field is the same "maybe" and becomes a required field or a variant with named arms; no field, parameter,
+  record member or type alias of a package's source holds an Option, `| undefined` or a `?` mark;
+  test/unit/dev/optional-members.test.ts holds each package to at most the sites the cut has left, a bound that only
+  goes down, and none where it states no bound. Bjorn, verbatim, 2026-12-09: "optional type is banned from Grizzle. Make
+  sure optional is fully fucking gone. Do you understand me? Fully fucking gone, and never reintroduce optional. This
+  goes against why we removed nullables."; "Extremely good, hard cutover. No optional types allowed"; "My problem with
+  optional isn't what it's lowered to; it's the fucking semantics of optional, right? Either use an enum or fix the
+  fucking representation and don't get the fucking bullshit"; "nothing may mean maybe a value". Why:
   - **It is a nullable by another name.** grizzle has no nullable columns because a value that may be missing is a row
     that may be missing (docs/schema.md); an optional delivery or parameter put the null back one level up, in the
     reader's hands, where every consumer branched on it.

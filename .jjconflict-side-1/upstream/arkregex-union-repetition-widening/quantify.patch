@@ -1,0 +1,54 @@
+--- a/out/quantify.d.ts
++++ b/out/quantify.d.ts
+@@ -1,4 +1,5 @@
+ import type { contains, parseNonNegativeInteger, Scanner } from "./_util/index.js";
++import type { unionToTuple } from "./_util/unionToTuple.js";
+ import type { isAsciiDigits, stripLeadingZeroes } from "./escape.ts";
+ import type { UnicodeFlag } from "./regex.ts";
+ import type { appendString, s, State } from "./state.ts";
+@@ -64,14 +65,14 @@
+ ] extends [s] ? false : true : never;
+ type tryFastPath<pattern extends string, min extends number, max extends number | null> = max extends 0 ? "" : string extends pattern ? string : [pattern, `${number}`] extends [`${number}`, pattern] ? max extends null ? string : min extends 0 ? "" | `${number}` : `${number}` : min extends 0 ? max extends 1 ? "" | pattern : max extends number ? loopFromZero<pattern, max, "", []> : // max is null, all we can do is append ${string}
+ "" | appendString<pattern> : loopUntilMin<pattern, min, max, "", []>;
+-type loopFromZero<base extends string, max extends number, acc extends string, repetitions extends 1[]> = repetitions["length"] extends max ? acc : repetitions["length"] extends 2 ? isUnionString<base> extends true ? string : loopFromZeroUnchecked<base, max, acc | `${acc}${base}`, [
++type loopFromZero<base extends string, max extends number, acc extends string, repetitions extends 1[]> = repetitions["length"] extends max ? acc : repetitions["length"] extends 2 ? exceedsUnionLimit<base, 0, max> extends true ? string : loopFromZeroUnchecked<base, max, acc | `${acc}${base}`, [
+     ...repetitions,
+     1
+ ]> : loopFromZero<base, max, acc | `${acc}${base}`, [...repetitions, 1]>;
+ type loopFromZeroUnchecked<base extends string, max extends number, acc extends string, repetitions extends 1[]> = repetitions["length"] extends max ? acc : loopFromZeroUnchecked<base, max, acc | `${acc}${base}`, [...repetitions, 1]>;
+-type loopUntilMin<base extends string, min extends number, max extends number | null, acc extends string, repetitions extends 1[]> = repetitions["length"] extends min ? max extends number ? loopUntilMax<base, min, max, acc, repetitions> : repetitions["length"] extends 0 ? acc | appendString<`${acc}${base}`> : appendString<acc> : repetitions["length"] extends 2 ? isUnionString<base> extends true ? appendString<acc> : loopUntilMinUnchecked<base, min, max, `${acc}${base}`, [...repetitions, 1]> : loopUntilMin<base, min, max, `${acc}${base}`, [...repetitions, 1]>;
++type loopUntilMin<base extends string, min extends number, max extends number | null, acc extends string, repetitions extends 1[]> = repetitions["length"] extends min ? max extends number ? loopUntilMax<base, min, max, acc, repetitions> : repetitions["length"] extends 0 ? acc | appendString<`${acc}${base}`> : appendString<acc> : repetitions["length"] extends 2 ? exceedsUnionLimit<base, min, max> extends true ? appendString<acc> : loopUntilMinUnchecked<base, min, max, `${acc}${base}`, [...repetitions, 1]> : loopUntilMin<base, min, max, `${acc}${base}`, [...repetitions, 1]>;
+ type loopUntilMinUnchecked<base extends string, min extends number, max extends number | null, acc extends string, repetitions extends 1[]> = repetitions["length"] extends min ? max extends number ? loopUntilMaxUnchecked<base, min, max, acc, repetitions> : repetitions["length"] extends 0 ? acc | appendString<`${acc}${base}`> : appendString<acc> : loopUntilMinUnchecked<base, min, max, `${acc}${base}`, [...repetitions, 1]>;
+-type loopUntilMax<base extends string, min extends number, max extends number, acc extends string, repetitions extends 1[]> = repetitions["length"] extends max ? acc : repetitions["length"] extends 2 ? isUnionString<base> extends true ? appendString<acc> : loopUntilMaxUnchecked<base, min, max, acc | `${acc}${base}`, [
++type loopUntilMax<base extends string, min extends number, max extends number, acc extends string, repetitions extends 1[]> = repetitions["length"] extends max ? acc : repetitions["length"] extends 2 ? exceedsUnionLimit<base, min, max> extends true ? appendString<acc> : loopUntilMaxUnchecked<base, min, max, acc | `${acc}${base}`, [
+     ...repetitions,
+     1
+ ]> : loopUntilMax<base, min, max, acc | `${acc}${base}`, [...repetitions, 1]>;
+@@ -79,6 +80,27 @@
+     ...repetitions,
+     1
+ ]>;
++
++/**
++ * Whether repeating a union `base` from `min` to `max` times (max null: unbounded, `min` copies then a string) writes
++ * as many members as TypeScript's union limit or more, 100,000, past which the checker refuses a union as too complex
++ * to represent (TS2590). Below it the repetition is written out exactly; at it and past, widened as before.
++ */
++type exceedsUnionLimit<base extends string, min extends number, max extends number | null> = languageSize<`${unionToTuple<base>["length"]}`, `${min}`, max extends number ? `${max}` : "unbounded"> extends "over" ? true : false;
++type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
++type DigitTuple = { "0": []; "1": [0]; "2": [0, 0]; "3": [0, 0, 0]; "4": [0, 0, 0, 0]; "5": [0, 0, 0, 0, 0]; "6": [0, 0, 0, 0, 0, 0]; "7": [0, 0, 0, 0, 0, 0, 0]; "8": [0, 0, 0, 0, 0, 0, 0, 0]; "9": [0, 0, 0, 0, 0, 0, 0, 0, 0] };
++type Ten = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
++type addDigits<a extends Digit, b extends Digit, c extends 0 | 1> = [...DigitTuple[a], ...DigitTuple[b], ...(c extends 1 ? [0] : [])] extends infer t extends 0[] ? t extends [...Ten, ...infer r extends 0[]] ? [`${r["length"]}`, 1] : [`${t["length"]}`, 0] : never;
++type reversed<s extends string, written extends string = ""> = s extends `${infer h}${infer r}` ? reversed<r, `${h}${written}`> : written;
++type addReversed<a extends string, b extends string, c extends 0 | 1, written extends string> = a extends `${infer ha extends Digit}${infer ra}` ? (b extends `${infer hb extends Digit}${infer rb}` ? [hb, rb] : ["0", ""]) extends [infer hb extends Digit, infer rb extends string] ? addDigits<ha, hb, c> extends [infer d extends string, infer c2 extends 0 | 1] ? addReversed<ra, rb, c2, `${d}${written}`> : never : never : b extends `${infer hb extends Digit}${infer rb}` ? addDigits<"0", hb, c> extends [infer d extends string, infer c2 extends 0 | 1] ? addReversed<"", rb, c2, `${d}${written}`> : never : c extends 1 ? `1${written}` : written;
++type saturated<n extends string> = n extends `${string}${string}${string}${string}${string}${infer sixth}${string}` ? sixth extends "" ? n : "over" : n;
++type add<a extends string, b extends string> = "over" extends a | b ? "over" : saturated<addReversed<reversed<a>, reversed<b>, 0, "">>;
++type timesDigit<a extends string, t extends 0[], acc extends string = "0"> = t extends [0, ...infer r extends 0[]] ? timesDigit<a, r, add<acc, a>> : acc;
++type timesTen<a extends string> = a extends "over" ? "over" : a extends "0" ? "0" : saturated<`${a}0`>;
++type multiply<a extends string, b extends string, acc extends string = "0"> = "over" extends a | b ? "over" : b extends `${infer h extends Digit}${infer r}` ? multiply<a, r, add<timesTen<acc>, timesDigit<a, DigitTuple[h]>>> : acc;
++type languageSize<b extends string, min extends string, max extends string, k extends 0[] = [], p extends string = "1", sum extends string = "0"> = p extends "over" ? "over" : max extends "unbounded" ? `${k["length"]}` extends min ? p : languageSize<b, min, max, [...k, 0], multiply<p, b>, sum> : reachedMin<k, min> extends true ? add<sum, p> extends infer next extends string ? `${k["length"]}` extends max ? next : languageSize<b, min, max, [...k, 0], multiply<p, b>, next> : never : languageSize<b, min, max, [...k, 0], multiply<p, b>, sum>;
++type reachedMin<k extends 0[], min extends string> = min extends `${k["length"]}` ? true : k extends [0, ...infer r extends 0[]] ? reachedMin<r, min> : false;
++
+ export type QuantifyingChar = "*" | "+" | "?";
+ export declare const writeUnmatchedQuantifierError: <quantifier extends string>(quantifier: quantifier) => writeUnmatchedQuantifierError<quantifier>;
+ export type writeUnmatchedQuantifierError<quantifier extends string> = `Quantifier ${quantifier} requires a preceding token`;

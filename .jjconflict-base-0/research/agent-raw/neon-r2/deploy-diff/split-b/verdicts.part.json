@@ -1,0 +1,97 @@
+[
+	{
+		"n": 1,
+		"title": "Unchecked flat (Slot, Draft) plan representation leaves step preconditions unverified",
+		"location": "packages/engine/src/deploy/diff/plan.ts :: Step, Draft, Slot",
+		"verdict": "DISPROVED",
+		"evidence": "Duplicate of round-1 docs/review/neon-2026-12-08/deploy-rest.2.md finding 1, REJECTED, Status: 'wrong — no reachable pairing: Differ.push folds every alterTable statement drafted in a table slot into its table's one alteration (alteredBy), an alteration is drafted only through alter(TableSlot), and placeholders arise only in Structure's alteration; the DROP DEFAULT now comes from alterationStatements alone (823e7e2d)'. No commit touched deploy/diff since 1ae9e2d0. The new sub-claims have no reachable instance either: CREATE INDEX CONCURRENTLY is drafted only by diff.ts Differ.buildConcurrently into indexes.concurrent; fill only by Differ.setAside (structure.fill via stepsOf); violation only into setup/structure.recheck/validate; zones only into setup (zoneChecks); a loss only by schemaObject with its CREATE SCHEMA. The plan-level 'simulating verifier' is a proposal, not a defect: render/generate.ts assertFolderCreatesHeld and locks/demand.ts StandingIndexes already replay the plan's creations, and the migrate suites apply drafts on PostgreSQL 19 as oracle.",
+		"disposition": "Drop",
+		"files": ["packages/engine/src/deploy/diff/plan.ts", "packages/engine/src/deploy/diff/diff.ts"]
+	},
+	{
+		"n": 2,
+		"title": "Fixed category drop order in publish.removed cannot satisfy RESTRICT dependencies",
+		"location": "packages/engine/src/deploy/diff/diff.ts :: dropOrder, Differ.remove, Differ.draftRemovals",
+		"verdict": "DISPROVED",
+		"evidence": "The order is diff.ts dropOrder (policy 0, view 1, worldFunction 2, foreignKey/lawTrigger/immutableTrigger 3, keys and checks 4, indexes 5, roles and view schemas 6, storedTable 9, functions 11, lawColumn 12, column 13, table 14, domain/rowType 15, constant/functionOwner 16, schema 17), then reverse install order within a rank (draftRemovals). Each claimed failing instance is unreachable: (a) a dropped table's CHECK is dropped in publish.drop before publish.removed (remove, case check); every trigger ranks 3, before every function; a generated field cannot call a declared function (check/generated.ts foreignKind returns 'call' as notRowLocal, so generatedRule refuses it); the library functions a generation or CHECK calls are constants (physical/ddl/library.ts), rank 16, after columns, tables and domains; a domain CHECK reads constants, rank 16 after domain 15; grizzle's law and upkeep functions are plpgsql (rules.ts, definer.ts), which record no dependency on the tables they read. (b) Roles own nothing (sql/ast.ts AdoptRole: the migration identity owns every object; the function owner, which owns declared functions, ranks 16 with its grants revoked first); a dropped grantee's privileges on dropped objects are revoked in publish.grants (Differ.grants: revoked() keeps a privilege only when its grantee is kept), and the roles' policies, views and world functions are dropped in structure.drop (dropWorlds). (c) Within a kind, reverse install order puts a view before what it reads, a function before what it calls, and foreign keys all go in publish.drop. The plan.ts slots doc's category list ('indexes, roles and schemas of views, views, functions, …') is a loose paraphrase of dropOrder, but no DROP it orders fails.",
+		"disposition": "Drop",
+		"files": ["packages/engine/src/deploy/diff/diff.ts", "packages/engine/src/deploy/diff/plan.ts"]
+	},
+	{
+		"n": 3,
+		"title": "Late teardowns leave live dependents and stale triggers across earlier Structure mutations",
+		"location": "packages/engine/src/deploy/diff/diff.ts :: Differ.takenByReplacement, Differ.unguard, Differ.visit (lawTrigger)",
+		"verdict": "OPEN",
+		"evidence": "Part (a) is refuted: a foreign key or constraint over a column Structure converts, sets aside or drops and adds again is taken in structure.drop (takenByReplacement, dropReplaced), and Taken has priority over removed in the Differ constructor's fate (taken.get(...) ?? ...), so a removed table's foreign key onto a converted key is dropped before the conversion; a removed foreign key onto a key the target swaps is 'unbound' and dropped in publish.attach right before that key; a set-aside column's settle drops a column already stripped the same way. Part (b) for the steps grizzle drafts is refuted: a placeholder fills every row at ADD COLUMN (no UPDATE), a fill writes only the new aside column and the backfill only new columns, a column the backfill revalues has what it could break taken first (takenByReplacement 'revalued'), and every stored table above a table whose column the migration writes again is recreated (viewDropsOf over rewrittenTables). What remains is a reviewer's own UPDATE in structure.immediate: only the immutability guards are dropped (unguard), so the previous installation's capture triggers (rules.ts, createTransitionTrigger on every UPDATE of the table), judge and law functions stand until Validate/validate.retrigger, and removed CHECKs until publish.drop. A reviewer's step that writes a column a removed or changed law reads meets the old law; one that writes a column a recreated stored table reads would run that table's old upkeep while the table is dropped (structure.drop) or not yet created (structure.views). No test witnesses or refutes the second; it was not run here. Whether data steps run under the previous installation's laws is a design choice operations.md half-states ('Change or delete those rows in a data step first: preferably a custom migration drafted before the removal').",
+		"disposition": "Owner decision",
+		"files": [
+			"packages/engine/src/deploy/diff/diff.ts",
+			"packages/engine/src/physical/ddl/rules.ts",
+			"docs/operations.md"
+		],
+		"options": "(1) Keep the draft's data steps under the previous installation's laws and judge (today): no extra lock or statement, the old laws keep guarding the reviewer's step; cost: a step lawful under the target but not the previous laws is refused, and a step writing a column a recreated stored table reads may meet that table's old upkeep while the table is absent, which needs a witness test and, if red, a refusal or a slot move. (2) Take away, in structure.drop when Structure holds a reviewer's step, every previous capture trigger, law trigger and removed or changed CHECK the target does not keep as is, so the step runs under no old law and the target's laws judge it (recheck, Validate): cost: more ACCESS EXCLUSIVE drops in Structure, the re-check/validation must cover every such law over every row, and the steps grizzle drafts, which meet none of this, pay it too unless gated on a reviewer's step."
+	},
+	{
+		"n": 4,
+		"title": "Placeholder UPDATE and DROP DEFAULT in Action.alteration conflict with structure.immediate",
+		"location": "packages/engine/src/deploy/diff/plan.ts :: Action (alteration doc)",
+		"verdict": "PROVED",
+		"evidence": "Only the doc is wrong; the behaviour is right. plan.ts Action's `alteration` bullet says the DROP DEFAULT of each placeholder column runs 'after the reviewer's optional UPDATE'. But render/sql.ts spellAlteration spells alterationStatements' ALTER TABLE and then, at once, its DROP DEFAULT, both in the structure slot, and its placeholderNote sends the reviewer's UPDATE 'right after the SET CONSTRAINTS ALL IMMEDIATE below' (structure.immediate, diff.ts checkedAtOnce). So the DROP DEFAULT runs before the UPDATE. Neon's behavioural horn fails. The placeholder DEFAULT has already written every existing row at ADD COLUMN, so dropping it before the UPDATE loses nothing. A placeholder table counts as a data step (diff.ts dataSteps adds every table whose structure alteration holds addColumnPlaceholder), so unguard and SET CONSTRAINTS ALL IMMEDIATE come before the reviewer's UPDATE and recheck comes after it. The proposed restructuring of the IR has no defect behind it (see round-1 deploy-rest.2.md finding 1, REJECTED).",
+		"disposition": "Land",
+		"files": ["packages/engine/src/deploy/diff/plan.ts"],
+		"fix": "Correct plan.ts Action `alteration`'s doc: the placeholder columns' DROP DEFAULT follows the ALTER TABLE at once, in structure, and the reviewer's UPDATE goes after SET CONSTRAINTS ALL IMMEDIATE among the data steps (as render/sql.ts spellAlteration and alterationStatements state). No IR change."
+	},
+	{
+		"n": 5,
+		"title": "TableSlot coalescing and bundling keys with foreign keys can violate cross-table preconditions",
+		"location": "packages/engine/src/deploy/diff/diff.ts :: Differ.alter, Differ.foreignKey, Differ.apart",
+		"verdict": "DISPROVED",
+		"evidence": "A foreign key is never in the structure slot beside its table's keys. Differ.foreignKey drafts a new or changed foreign key in structure.constraints, after every structure-slot CREATE TABLE and key, or in publish.references (validated in revalidate) when its referenced key is attached or replaced in Publish (afterKey: attached.has or replaces). So (a) two new tables, in either order, and (b) mutual foreign keys between new tables both find their keys standing. (c) A foreign key onto a concurrently replaced key goes after publish.attach, and one onto a key structure.constraints adds again (constrainedKeys) is its own statement after that key (apart), never hoisted into its table's earlier alteration. The only foreign-key statement in structure is the dropConstraint of a redefined one. Within one ALTER TABLE, PostgreSQL itself runs the subcommands pass by pass (plan.ts alterTablePasses, tablecmds.c). The drops that order matters for (constraints before columns) are separate structure.drop statements (dropReplaced), not subcommands of one alteration. The four passes alterationPass never returns are kept on purpose: round-1 deploy-rest.2.md finding 5, Status 'fixed 823e7e2d — … the twelve passes stay as tablecmds.c lists them, as the verdict asks'.",
+		"disposition": "Drop",
+		"files": ["packages/engine/src/deploy/diff/diff.ts", "packages/engine/src/deploy/diff/plan.ts"]
+	},
+	{
+		"n": 6,
+		"title": "structure.stored fills a new stored table before structure.recheck refills the kept stored table it reads",
+		"location": "packages/engine/src/deploy/diff/diff.ts :: Differ.view, Differ.recheck; packages/engine/src/physical/ddl/recheck.ts :: overClosed (refills)",
+		"verdict": "PROVED",
+		"evidence": "Found by reading main's source, not run. Reachable case: an immutable relation R; a stored derived relation V1 over R whose meaning does not change (kept: diff.ts keptViews, not in viewDropsOf); the target adds a stored derived relation V2 over V1 and a placeholder column on any table, so the draft holds a reviewer's step; the reviewer's UPDATE or DELETE removes a row of R. Order of events: (1) The step runs in structure.immediate. The judge reads no row a write removes from an immutable relation (physical/ddl/recheck.ts header), so V1's table still holds the facts derived from the removed row. (2) Differ.view creates V2 in structure.views and fills it in structure.stored with fillStatement(v.create). That fill reads V1 by its table ('a definition's import among them, which its definition reads by its table as its fill does', recheck.ts; physical/derived/objects.ts), so V2 copies V1's stale rows. (3) Only in structure.recheck is V1 MERGEd back to its definition. (4) Nothing then corrects V2. recheck.ts lists a refill only for an upkeep that is overClosed (reads an immutable relation or one by reference); V2 reads only V1, a stored relation, which isClosedRelation (kind 'relation' && !mutable) rejects, so V2 has no refill. V2's own upkeep triggers and functions are created in Validate (rules.ts, phase 'validate'), so V1's MERGE does not propagate into V2 during Structure. The migration commits with V2 not equal to its definition. This breaks plan.ts's own claim for structure.stored ('once every row it reads is written, so no committed state holds a view the target declares unpopulated'). The steps grizzle drafts cannot reach it: every stored table above a table they rewrite is recreated (viewDropsOf over rewrittenTables).",
+		"disposition": "Land",
+		"files": [
+			"packages/engine/src/deploy/diff/diff.ts",
+			"packages/engine/src/physical/ddl/recheck.ts",
+			"packages/engine/src/deploy/diff/plan.ts"
+		],
+		"fix": "Make Structure's stored tables one bottom-up pass in the judge's upkeep order after the data steps. Each target stored table is either filled (new or recreated) or MERGE-refilled (kept, and over an immutable relation or over a table refilled in this pass when a reviewer's step's writes are unknown), and each comes after every stored table it reads. structure.recheck then holds only the rule checks. This deletes the separate structure.stored/recheck refill ordering and the assumption, in Differ.recheck's filter (prev.has, !recreatedViews), that a new table's fill reads rows already settled. Add a witness to test/pg/migrate/data-step-recheck: a kept V1 over a closed relation, a new V2 over V1, and a reviewer's DELETE. It should be red today."
+	},
+	{
+		"n": 7,
+		"title": "Cross-step lifecycles (Swap, SetAside, KeptView, asidesOf, --writes) are detached into unbranded side-tables",
+		"location": "packages/engine/src/deploy/diff/plan.ts :: Swap, SetAside, KeptView; diff.ts :: Differ.foreignKey",
+		"verdict": "DISPROVED",
+		"evidence": "Swap spelling its schema and table as bare strings duplicates round-1 deploy-rest.2.md finding 7 (ADAPTED, use ObjectName; no Status line, still open at main). The round-1 verdict already rejected the extra brands for SetAside, KeptView and zones, and nothing here adds a defect. (a) The swapped index is handled: Swap's doc and render/advise.ts stepReads keep data steps off `of` until the swap. (b) A --writes foreign key whose referenced key is replaced concurrently: Differ.foreignKey sends it, when afterKey holds, to publish.references NOT VALID, validated in revalidate, after its key is attached. It is absent between Structure and Publish, but migrations are downtime ('every Db call fails at once with a stale CallError … From the first file until the last commits', docs/operations.md), as for every replaced key's foreign key (rebind). (c) A swap is pushed by swapName beside its build, keptViews is derived once from the two manifests (one entry per stored table, round-1 finding 6, Status 'wrong'), and a fill is generated with its aside column in Differ.setAside. No case was found where they disagree.",
+		"disposition": "Drop",
+		"files": ["packages/engine/src/deploy/diff/plan.ts", "packages/engine/src/deploy/diff/diff.ts"]
+	},
+	{
+		"n": 8,
+		"title": "draftedStatements silently drops fill, violation and zones",
+		"location": "packages/engine/src/deploy/diff/plan.ts :: draftedStatements",
+		"verdict": "DISPROVED",
+		"evidence": "Its doc states the omission: 'none for a fill, a law's violation report or a roster's zones, which create nothing'. Every caller reads only what a draft creates or renames: diff.ts Differ.comments (touchedTargets), render/generate.ts assertFolderCreatesHeld, locks/demand.ts StandingIndexes.ran (learn/settle of indexes), and the test fixtures' catalog replays. The lock count does not go through it: locks/demand.ts draftSteps switches over every Draft kind and counts a fill as {kind: 'fill', table} and a violation as {kind: 'check', query}. Zones run a PERFORM of timezone() that reads no relation. So no consumer under-counts. The related round-1 finding (deploy-rest.2.md 3, the missing DROP DEFAULT) is fixed in 823e7e2d (alterationStatements is the one reading).",
+		"disposition": "Drop",
+		"files": [
+			"packages/engine/src/deploy/diff/plan.ts",
+			"packages/engine/src/deploy/locks/demand.ts"
+		]
+	},
+	{
+		"n": 9,
+		"title": "Role creation in publish.roles follows function and view creation",
+		"location": "packages/engine/src/deploy/diff/diff.ts :: Differ.visit (functionOwner, decoder, role, view/worldFunction/policy), Differ.worldWithin",
+		"verdict": "DISPROVED",
+		"evidence": "The function owner is created in setup (visit, case functionOwner: this.sql('setup', o.ddl)). Declared functions are created and handed over to it (sql/ast.ts HandOverFunction) in setup, after it in install order. Only logins, theory roles (roleObject) and the decoder are created in publish.roles. Nothing before Publish names one of them. A role's view, world function or policy is created in structure.worlds only when its schema or role stood before the migration (worldWithin: prev.has the schema / the role); otherwise it goes to publish.worlds, after publish.roles. Grants to new roles are in publish.grants (regrantWorld grants in Structure only to grantees the previous installation holds). The publication in the publish slot and the live secret table in structure name no role. No role is renamed by a migration (worlds.test.ts: 'no migration recreates a login or a role'; a login rename is ALTER ROLE RENAME and keeps its OID). SECURITY DEFINER functions run under the function owner from setup on.",
+		"disposition": "Drop",
+		"files": ["packages/engine/src/deploy/diff/diff.ts"]
+	}
+]

@@ -1,0 +1,23 @@
+{
+	"slice": "r-print",
+	"status": "none (v2 exhausted, no Neon answer)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Precedence (print.ts levels: or < and < not < is < compare < between < other < add < mul < collate < negate < cast < atom) matches PostgreSQL's table; comparisons non-associative (both sides wrapTighter), OPERATOR(schema.op) at 'any other operator', BETWEEN's low bound wrapped below COLLATE, IS TRUE over a parenthesized non-atom, unary minus never printed as `--`. The operator list holds no `^` (the one operator above `* /`). Literals other than a nonnegative int4 and booleans print typed; negative numbers parenthesized; -0, NaN and infinities are floatSpecial, quoted."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Identifiers via quoteIdent (quotes doubled), strings via quoteString (only `'` special; PostgreSQL 19 reads every standard string conforming) or E'' escapeString (backslash doubled, controls and separators as escapes); bit strings X'' over hex digits only; user data travels as typed placeholders, never in text; advice identifiers quoted per pgpa_scanner."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "passedThrough folds only an outer core of no WHERE/GROUP/HAVING/DISTINCT ON over one derived table whose query is one clause-free core of no DISTINCT/GROUP/HAVING; an inner target read twice must be a column or literal; an unread computed target is dropped only where no inner target computes (call/sublink), so an aggregate's one row and an SRF's rows stay; placeholder and VOLATILE targets keep their order (sequenced)."
+		}
+	],
+	"findings": []
+}

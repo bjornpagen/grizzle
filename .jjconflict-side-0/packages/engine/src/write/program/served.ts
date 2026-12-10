@@ -1,0 +1,325 @@
+/**
+ * A compiled write as a served file holds it (runtime/write/flight.ts ServedWrite): `projectWrite` takes from the
+ * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
+ * process runs it, so every application runs the served form.
+ */
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { Advice } from "#compiler/core/advice.ts"
+import { unwrap } from "#compiler/core/canonical.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { prepared } from "#compiler/core/prepared.ts"
+import type { Codebook } from "#compiler/ir/codes.ts"
+import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
+import type { ClosedTable } from "#compiler/ir/rel.ts"
+import type {
+	DeclaredValue,
+	LockRank,
+	RelationColumn,
+	ServedSlot,
+	SlotColumn,
+	WriteParamSlot
+} from "#compiler/lower/conservative/types.ts"
+import type { HostBinding } from "#compiler/runtime/write/bind.ts"
+import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
+import {
+	type FlightSetting,
+	type FlightWrite,
+	loadWrite,
+	type NothingRecorded,
+	type ServedPartedForm,
+	type ServedStatement,
+	type ServedWrite,
+	type ServedWriteForm,
+	type WriteImmediate
+} from "#compiler/runtime/write/flight.ts"
+import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
+import type { ServedReadBack } from "#compiler/served/read.ts"
+import { servedReadBacks } from "#compiler/served/spine.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
+import type { EmittedText } from "#compiler/sql/ast.ts"
+import { call, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
+import { costChosen, emit } from "#compiler/sql/emit.ts"
+import type { PlanResolver } from "#compiler/sql/index-ref.ts"
+import { emptyNameMap } from "#compiler/sql/naming.ts"
+import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
+import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
+import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
+import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
+import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
+import { decideBinding } from "#compiler/write/program/decide.ts"
+import { partedOf } from "#compiler/write/program/single.ts"
+
+/** A relation input's column as its encoder reads it: its name and type. */
+const slotColumn = (column: RelationColumn): SlotColumn =>
+	Object.freeze({ name: column.name, type: column.type })
+
+/** A declared parameter's placeholder as a served file holds it (ServedSlot): a relation's columns each its name and
+ * type. */
+const servedDeclared = (value: DeclaredValue): ServedSlot<DeclaredValue> => {
+	switch (value.kind) {
+		case "scalar":
+			return value
+		case "relation":
+			return Object.freeze({ ...value, columns: Object.freeze(value.columns.map(slotColumn)) })
+	}
+}
+
+/** A placeholder as a served file holds it (ServedSlot): each column of a relation input its name and type, an
+ * admission's the placeholder it admits as one is held. */
+const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
+	switch (slot.kind) {
+		case "scalar":
+		case "lock":
+			return slot
+		case "relation":
+		case "member":
+			return Object.freeze({ ...slot, columns: Object.freeze(slot.columns.map(slotColumn)) })
+		case "nestedRows":
+			return Object.freeze({
+				kind: slot.kind,
+				placeholder: slot.placeholder,
+				number: slot.number,
+				stratum: slot.stratum,
+				relation: slot.relation,
+				rows: slot.rows,
+				part: slot.part,
+				columns: Object.freeze(slot.columns.map(slotColumn))
+			})
+		case "admission":
+			return Object.freeze({ ...slot, admits: servedDeclared(slot.admits) })
+	}
+}
+
+/** A form's data: its text, named here (core/prepared.ts), and its placeholders. */
+const servedWriteForm = (form: {
+	readonly sql: EmittedText
+	readonly params: ReadonlyArray<WriteParamSlot>
+}): ServedWriteForm =>
+	Object.freeze({
+		text: prepared(form.sql),
+		params: Object.freeze(form.params.map(servedWriteSlot))
+	})
+
+/** A single statement's form as data: its text by its units (write/program/single.ts partedOf), each placeholder's slot
+ * as data. */
+const servedPartedForm = (
+	s: Extract<ArtifactStatement, { readonly kind: "parted" }>
+): ServedPartedForm => {
+	const parted = partedOf(s.ast, s.bound, s.spec.paramSlots.map(servedWriteSlot), s.units)
+	return Object.freeze({ units: mapNonEmpty(parted.units, (unit) => Object.freeze(unit)) })
+}
+
+/** A statement of the artifact as its served write holds it: none of a read-back's, which the read-back's own program
+ * runs; a single statement's by its units, any other's whole. */
+const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> => {
+	switch (s.kind) {
+		case "whole":
+			return s.step.kind === "readBack"
+				? []
+				: [
+						Object.freeze({
+							kind: "whole",
+							step: s.step,
+							form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
+						})
+					]
+		case "parted":
+			return [Object.freeze({ kind: "parted", step: s.step, form: servedPartedForm(s) })]
+	}
+}
+
+/**
+ * A compiled write as everything past its compile reads it: its application and the served file that holds it
+ * (projectWrite, flightOf; adapter/served/project.ts), the installation's grants (program/workload/compile.ts
+ * servedReaches) and its role's classifier (adapter/served/project.ts refusalsOf). What its flight was proved by
+ * (write/program/compile.ts LockProof) and the rank of each lock kind it borrows (lower/conservative/types.ts LockRank),
+ * which certification gives it; its statements as its application runs them, but the read-backs', which their own
+ * programs run, each its text, parts and slots (ServedStatement); its read-backs
+ * as its served file holds them (served/spine.ts servedReadBacks); its declared and clocked
+ * parameters, its binding; and of its front end the schema it compiled against, the relations it writes and the codes it reads. A compiled write's
+ * artifact holds each statement's SQL AST beside its text, which its certification's facts read and nothing after
+ * (program/isolation/member-facts.ts), so the servable write holds no AST, no schedule, no placement and no analysis:
+ * what the installation reads of its statements is the plan they were bound with (`plan`), which names aliases,
+ * index requests and join methods alone.
+ */
+export interface ServableWrite {
+	readonly locks: LockProof
+	readonly ranks: ReadonlyArray<LockRank>
+	readonly immediate: WriteImmediate
+	readonly statements: ReadonlyArray<ServedStatement>
+	readonly readBacks: ReadonlyArray<ServedReadBack>
+	/** The statement setting what its flight's statements set for later ones to its text over nothing
+	 * (`nothingRecordedOf`). */
+	readonly nothingRecorded: NothingRecorded
+	readonly params: ReadonlyArray<CallerParamDecl>
+	readonly clocked: ReadonlyArray<ClockParamDecl>
+	readonly binding: Binding
+	readonly frontend: Pick<WriteFrontend, "schema" | "written" | "codes">
+	/**
+	 * The plan of every statement its flight may send, each bound under its transaction's one scope (sql/bind.ts), so no
+	 * two of them share an alias: each statement, the read-backs' own and the admission among them, a single statement's
+	 * every unit. The installation asks an index for each of its requests and resolves them (physical/install/compile.ts),
+	 * and generate prints its advice, the one its transaction sends whichever of its statements and units a call sends,
+	 * since an atom of an unsent one targets no relation of the call's (sql/advice.ts).
+	 */
+	readonly plan: ReadPlan<AccessIndexRequest>
+	/**
+	 * What every statement its flight may send reaches as PostgreSQL runs it (sql/reach.ts), read off each statement's
+	 * AST before the AST goes: each statement, the read-backs' own and the admission among them, which a bound of the
+	 * queries one call plans follows into the installation (program/planned.ts).
+	 */
+	readonly reach: Reach
+}
+
+/**
+ * Every setting `artifact`'s flight sets for a later statement of it to read (runtime/write/flight.ts ServedWrite
+ * `settings`): each carrier's (write/carriers/carriers.ts carrierSettings), the carriers in their ordinals' order, its
+ * own and every staged one; then, where a guard follows its borrow statement, the settings that statement records the
+ * locks it took in for the guard (runtime/write/steps.ts borrowedSettings), each the empty array's text where it takes
+ * none (write/borrow/statement.ts).
+ */
+const flightSettings = (artifact: WriteArtifact): ReadonlyArray<FlightSetting> => [
+	...artifact.carriers.flatMap(carrierSettings),
+	...(artifact.statements.some((s) => s.step.kind === "borrow" && s.step.statement === "guard")
+		? [borrowedSettings.ids, borrowedSettings.exclusive].map((name): FlightSetting => ({
+				name,
+				none: "{}"
+			}))
+		: [])
+]
+
+/**
+ * The statement setting each of `settings` to its text over nothing (runtime/write/flight.ts NothingRecorded), local
+ * to the transaction, printed under no advice: none where `settings` holds none.
+ */
+const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecorded =>
+	isNonEmpty(settings)
+		? {
+				kind: "set",
+				text: unwrap(
+					emit(
+						provedSelect(
+							"oneRow",
+							settings.map((setting, at) =>
+								targetAs(
+									call("set_config", [
+										lit.text(setting.name, types.text),
+										lit.text(setting.none, types.text),
+										lit.bool(true)
+									]),
+									`c${String(at + 1)}`
+								)
+							),
+							[],
+							[]
+						),
+						emptyNameMap,
+						costChosen
+					)
+				).text
+			}
+		: { kind: "none" }
+
+/** `compiled` as everything past its compile reads it (ServableWrite). */
+export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
+	const { artifact } = compiled
+	const statementAsts = artifact.statements.map((s) => s.ast)
+	const reach = new ReachOf()
+	for (const ast of statementAsts) {
+		reach.statement(ast)
+	}
+	return Object.freeze({
+		locks: compiled.locks,
+		ranks: compiled.ranks,
+		immediate: compiled.immediate,
+		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
+		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
+		nothingRecorded: Object.freeze(nothingRecordedOf(flightSettings(artifact))),
+		params: compiled.params,
+		clocked: compiled.clocked,
+		binding: compiled.binding,
+		frontend: Object.freeze({
+			schema: compiled.frontend.schema,
+			written: compiled.frontend.written,
+			codes: compiled.frontend.codes
+		}),
+		plan: joinPlans(artifact.statements.map((s) => s.spec.plan)),
+		reach: reach.reach()
+	})
+}
+
+/**
+ * The data an application of `compiled` reads (`ServedWrite`): its declared parameters, its binding, what its flight
+ * sends last (WriteImmediate), the rank of each lock kind it borrows, its statements but the read-backs', which the
+ * read-backs' own programs run, the statements one call sends, its own and its read-backs' after the last stratum, the
+ * settings its statements set for later ones to read, and its written relations' headings.
+ */
+export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWrite =>
+	Object.freeze({
+		params: compiled.params,
+		binding: compiled.binding,
+		immediate: compiled.immediate,
+		ranks: compiled.ranks,
+		statements: compiled.statements,
+		sends:
+			compiled.statements.length +
+			compiled.readBacks.filter((read) => read.carried.kind === "sent").length,
+		nothingRecorded: compiled.nothingRecorded,
+		written: Object.freeze(
+			compiled.frontend.written.map((r) =>
+				Object.freeze({
+					relation: r.name,
+					heading: Object.freeze(
+						r.heading.map((f) => Object.freeze({ name: f.name, type: f.type }))
+					)
+				})
+			)
+		),
+		advice
+	})
+
+/**
+ * What a write of `compiled` is planned under (runtime/write/flight.ts ServedWrite `advice`): the plan of every
+ * statement its flight may send (ServableWrite `plan`), each read resolved by the installation that serves it
+ * (`resolve`), refused as UninstalledIndex where it holds no index a read reads through (sql/advice.ts
+ * transactionAdvice).
+ */
+export const writeAdvice = (
+	compiled: ServableWrite,
+	resolve: PlanResolver
+): Result.Result<Advice, CompileError> => transactionAdvice([compiled.plan], resolve)
+
+/** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
+ * `advice` (`writeAdvice`), and loaded, as a served one is. */
+export const flightOf = (compiled: ServableWrite, codes: Codebook, advice: Advice): FlightWrite =>
+	loadWrite(
+		projectWrite(compiled, advice),
+		codes,
+		compiled.frontend.schema.closedTable(),
+		compiled.frontend.schema.patterns
+	)
+
+/**
+ * A write's host half compiled in process from its front end, no statement built (runtime/write/bind.ts HostBinding):
+ * its declared parameters and its binding (decide.ts decideBinding), prepared under the installation's codes, the
+ * closed table and the patterns `patterns` as a loaded write's is (runtime/write/binding.ts prepareBinding). What an
+ * insertion preview binds its rows by (program/preview.ts), which reads no statement.
+ */
+export const hostBindingOf = (
+	frontend: WriteFrontend,
+	codes: Codebook,
+	closed: ClosedTable,
+	patterns: PatternReads
+): HostBinding => {
+	const binding = decideBinding(frontend)
+	return Object.freeze({
+		binding,
+		prepared: prepareBinding(binding, callerParams(frontend.params), codes, closed, patterns),
+		codes
+	})
+}
