@@ -256,11 +256,12 @@ export const stratumRefill = (
 			})
 		)
 	}
-	if (closure.cycle !== undefined) {
+	const [cycle] = closure.cycles
+	if (cycle !== undefined) {
 		return Result.err(
-			stale(closure.cycle.path, closure.cycle.path.reader, {
+			stale(cycle.path, cycle.path.reader, {
 				kind: "cycle",
-				refills: mapNonEmpty(closure.cycle.refills, (f) => f.id)
+				refills: mapNonEmpty(cycle.refills, (f) => f.id)
 			})
 		)
 	}

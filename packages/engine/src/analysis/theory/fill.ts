@@ -512,10 +512,10 @@ const draftAt = (
 	})
 	/**
 	 * What the column `key` waits on, its reads' waits among them, or the first refusal its reads give. `reader` is the
-	 * column whose reads reached it, none for a column the layout's own order reaches first: a generated field is filled
-	 * by no law, so a cycle closing at one is refused at the column that reads it, whose source it is.
+	 * column whose reads reached it, `layout` for a column the layout's own order reaches first: a generated field is
+	 * filled by no law, so a cycle closing at one is refused at the column that reads it, whose source it is.
 	 */
-	const waitsOf = (key: string, reader: Entry | undefined): Result.Result<Waits, Unfillable> => {
+	const waitsOf = (key: string, reader: Entry | "layout"): Result.Result<Waits, Unfillable> => {
 		const known = waited.get(key)
 		if (known !== undefined) {
 			return Result.ok(known)
@@ -536,7 +536,9 @@ const draftAt = (
 				return Result.err(
 					entry.rule.kind === "generated"
 						? refusal(
-								defined(reader, `the column reading ${entry.name}, which closes a cycle`),
+								reader === "layout"
+									? defect(`the column reading ${entry.name}, which closes a cycle`)
+									: reader,
 								entry.column,
 								{ kind: "cycle" }
 							)
@@ -559,7 +561,7 @@ const draftAt = (
 	}
 	const columns = new Map<string, DraftColumn>()
 	for (const [key, entry] of entries) {
-		const waits = waitsOf(key, undefined)
+		const waits = waitsOf(key, "layout")
 		if (!waits.ok) {
 			return waits
 		}

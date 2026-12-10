@@ -79,7 +79,7 @@ export interface PhysicalProps {
 	readonly realization: Realization
 	/**
 	 * Why the fragment's rows, as realized, hold no two equal facts under identity equality, where a float's -0 and +0
-	 * are two values (values/identity.ts factIdentity), or undefined where nothing proves it: its whole heading's native
+	 * are two values (values/identity.ts factIdentity), or `unproved` where nothing proves it: its whole heading's native
 	 * identification, or its relation parameters' sets of facts read whole (rules.ts factsOf). It discharges a consumer
 	 * that observes repeats by counting or delivering each row (analyze.ts obligations): a fold's contributions, a
 	 * bound, row numbering, a step's per-row reads, the program's result, an attached child, each of which reads -0 and
@@ -87,7 +87,7 @@ export interface PhysicalProps {
 	 * DISTINCT, a join or a lookup compares under PostgreSQL's equality, which holds -0 and +0 equal, so every key, every
 	 * elision and every uniqueness proof reads `dependencies` alone.
 	 */
-	readonly facts: Justification | undefined
+	readonly facts: Justification | "unproved"
 }
 
 /**
@@ -98,15 +98,6 @@ export const keyedBy = (
 	props: PhysicalProps,
 	columns: Iterable<string>
 ): Identification | undefined => props.dependencies.identification(columns)
-
-/**
- * Whether `columns` identify a row without the fragment's own duplicate elimination: then removing that elimination
- * still leaves at most one row per value of `columns`.
- */
-export const plainKeyedBy = (
-	props: PhysicalProps,
-	columns: Iterable<string>
-): Identification | undefined => props.plain.identification(columns)
 
 /**
  * The canonical minimal key of the fragment among `columns`, with its proof, when they identify a row (fds.ts
@@ -125,4 +116,4 @@ export const keyAmong = (
  * (test/support/oracle/verify/rows.ts).
  */
 export const deliversSet = (props: PhysicalProps): boolean =>
-	props.uniqueness.kind !== "none" || props.facts !== undefined
+	props.uniqueness.kind !== "none" || props.facts !== "unproved"

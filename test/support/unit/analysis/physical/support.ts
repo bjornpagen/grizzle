@@ -297,7 +297,7 @@ export const soundness = (
 			...(owed.kind === "none" && !uniqueOn(rel.heading, rel.rows, p.columns)
 				? [{ node: id, claim: "nothing owed" }]
 				: []),
-			...(p.facts !== undefined && !distinctFactsOn(rel.heading, rel.rows, p.columns)
+			...(p.facts !== "unproved" && !distinctFactsOn(rel.heading, rel.rows, p.columns)
 				? [{ node: id, claim: "distinct facts" }]
 				: []),
 			...(p.uniqueness.kind === "plain" &&

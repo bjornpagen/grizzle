@@ -111,9 +111,9 @@ export const aLevelReadWithinItsInstallationReadsEachRelationAsItReadsItAloneThe
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\t\tif (relation !== undefined) {\n\t\t\t\t\tadmit(relation)\n\t\t\t\t}\n",
+				original: '\t\t\t\tif (relation !== "inPlace") {\n\t\t\t\t\tadmit(relation)\n\t\t\t\t}\n',
 				replacement:
-					'\t\t\t\tadmit(defined(relation, "the canonical relation of a served closed import"))\n',
+					'\t\t\t\tadmit(relation === "inPlace" ? defect("the canonical relation of a served closed import") : relation)\n',
 				why: "A level read within takes every served closed import for one admission made a canonical relation of: one no derived relation may have, which its installation holds none of, is a defect where the level read alone holds none, so the property fails."
 			},
 			{

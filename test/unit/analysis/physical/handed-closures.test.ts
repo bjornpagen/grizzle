@@ -1,6 +1,6 @@
 /**
  * The closures a physical analysis hands out are made outside its scopes (analysis/physical/analyze.ts nodeAnalysisOf,
- * propsOf, realizationIn, contributionIn, propsStep, FoldedRules): V8 holds every variable a closure of a scope captures
+ * propsOf, realizationIn, propsStep, FoldedRules): V8 holds every variable a closure of a scope captures
  * in that scope's one context, and keeps a closure an analysis made past the analysis through its own metadata (a
  * hidden class's constructor, an allocation site's boilerplate) once the code that made it is optimized, which a unit
  * run never reaches; a closure made in analysisOver's scope kept that scope's context, the env and the edges and the
@@ -60,7 +60,7 @@ export const aPhysicalAnalysissOfIsMadeOutsideItsScopeReadingNeitherTheEnvNorThe
 				file: "packages/engine/src/analysis/physical/analyze.ts",
 				original: "\t\tof: nodeAnalysisOf(props, env.realization, observedNodes(order, edges)),\n",
 				replacement:
-					"\t\tof: (node) => ({ props: props.of(node), realization: realizationOf(env.realization, node), observed: observedNodes(order, edges).has(node), contribution: contributionIn(props)(node) }),\n",
+					"\t\tof: (node) => ({ props: props.of(node), realization: realizationOf(env.realization, node), observed: observedNodes(order, edges).has(node) }),\n",
 				why: "analysisOver hands out a closure of its own scope, reading the env and the edges, so a placement's plan that keeps the analysis keeps analysisOver's context and every memo in it."
 			}
 		]

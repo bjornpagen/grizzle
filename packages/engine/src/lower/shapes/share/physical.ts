@@ -132,7 +132,7 @@ export const shapeFactsFromPlan = (
 			const uniqueness = propsOf(node).uniqueness
 			return uniqueness.kind === "none" ? undefined : uniqueness
 		},
-		distinctFacts: (node) => propsOf(node).facts !== undefined,
+		distinctFacts: (node) => propsOf(node).facts !== "unproved",
 		rows: deliveredRowsKey(analysis),
 		keyedBy: (node, columns) => keyedBy(propsOf(node), columns),
 		fixed: (node) => propsOf(node).fixed,

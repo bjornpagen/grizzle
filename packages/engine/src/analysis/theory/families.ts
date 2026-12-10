@@ -359,11 +359,14 @@ export const treeShape = (
 	 * the tree's shape where it is none, as the types refuse it (types/schema/statements.ts SelfFamily): a tree's interval
 	 * is natural's arithmetic, which its parent, index and count pair with.
 	 */
-	const drawnOfTree = (f: LawField | undefined): LawField =>
-		f?.writing.kind === "drawn" && isNaturalDesc(f.desc) ? f : refuseNamed(loc, familySides.tree)
-	/** A tree's interval field by its name, drawn by its one depth-first walk. */
-	const interval = (name: "start" | "end"): LawField =>
-		drawnOfTree(t.fields.find((g) => g.name === name))
+	const drawnOfTree = (f: LawField): LawField =>
+		f.writing.kind === "drawn" && isNaturalDesc(f.desc) ? f : refuseNamed(loc, familySides.tree)
+	/** A tree's interval field by its name, drawn by its one depth-first walk, refused as the tree's shape where the
+	 * relation has none of that name. */
+	const interval = (name: "start" | "end"): LawField => {
+		const f = t.fields.find((g) => g.name === name)
+		return f === undefined ? refuseNamed(loc, familySides.tree) : drawnOfTree(f)
+	}
 	const start = interval("start")
 	/** A root field is a caller field, or a key generation of the relation, the root's generated over the reads its
 	 * caller states and every member's its parent's, its key's CHECK proving it the member's own reads' generation. */

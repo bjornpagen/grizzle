@@ -1,4 +1,3 @@
-import { type Contribution, contributionOf } from "#compiler/analysis/contribution/contribution.ts"
 import {
 	type ConsumerEdge,
 	classifyEdges,
@@ -75,8 +74,6 @@ export interface PhysicalNode {
 	readonly realization: Realization
 	/** Whether the node's repeats reach an observing consumer through preserving ones. */
 	readonly observed: boolean
-	/** A catalog fold's contribution (an OrderedSetAggregate, a Window); no other node has one. */
-	readonly contribution: Contribution | undefined
 }
 
 export interface PhysicalAnalysis {
@@ -222,15 +219,7 @@ const realizationIn =
 	(node: RelNode): Realization =>
 		realizationOf(placed, node)
 
-/** A node's contribution (contribution.ts): an ordered-set aggregate's or a window's, over its input's properties. */
-const contributionIn =
-	(props: PropsUnder) =>
-	(n: RelNode): Contribution | undefined =>
-		n.kind === "OrderedSetAggregate" || n.kind === "Window"
-			? contributionOf(n, props.of(n.input))
-			: undefined
-
-/** What the analysis knows of a node (PhysicalAnalysis `of`): its properties, realization, observation and contribution. */
+/** What the analysis knows of a node (PhysicalAnalysis `of`): its properties, realization and observation. */
 const nodeAnalysisOf =
 	(
 		props: PropsUnder,
@@ -240,8 +229,7 @@ const nodeAnalysisOf =
 	(node) => ({
 		props: props.of(node),
 		realization: realizationOf(placed, node),
-		observed: observed.has(node),
-		contribution: contributionIn(props)(node)
+		observed: observed.has(node)
 	})
 
 /** Each node's physical properties under `env`, none carried (PropsUnder). */
@@ -355,7 +343,7 @@ const analysisOver = (
 		 * its own, however many rounds of a placement read the edge.
 		 */
 		const found = input.facts
-		if (found === undefined) {
+		if (found === "unproved") {
 			return [{ edge, heading, discharged: false }]
 		}
 		/** An attached child is judged per parent binding. */

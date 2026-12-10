@@ -254,7 +254,7 @@ const obligations = (
 ): ReadonlyArray<VerificationProblem> =>
 	Arr.flatMap(observingEdges(dag, a.order, roots), (o): ReadonlyArray<VerificationProblem> => {
 		const props = a.of(o.input).props
-		return keyedBy(props, props.columns) !== undefined || props.facts !== undefined
+		return keyedBy(props, props.columns) !== undefined || props.facts !== "unproved"
 			? []
 			: [
 					problem(

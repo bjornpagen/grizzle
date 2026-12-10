@@ -315,16 +315,17 @@ const reachedBy = (
 /**
  * The refills a set of changes needs, closed over the changes the refills make: every path, the paths of each change
  * before those of the refills it reaches; every way each change cascades into a member's copy; the refilled families,
- * each after every refill whose change reaches it; and, when the refills close a cycle, the refills on it in the order
- * each reaches the next, with the path that closes it.
+ * each after every refill whose change reaches it; and each cycle the refills close, the refills on it in the order
+ * each reaches the next, with the path that closes it, in the order the walk meets them.
  */
 export interface Closure {
 	readonly paths: ReadonlyArray<RefillPath>
 	readonly carried: ReadonlyArray<Carried>
 	readonly refills: ReadonlyArray<Family>
-	readonly cycle:
-		| { readonly path: RefillPath; readonly refills: NonEmptyReadonlyArray<Family> }
-		| undefined
+	readonly cycles: ReadonlyArray<{
+		readonly path: RefillPath
+		readonly refills: NonEmptyReadonlyArray<Family>
+	}>
 }
 
 /** The closure of `roots` among `families` (`Closure`), the relations of `replaced` re-placed (`reachedBy`). */
@@ -360,7 +361,7 @@ export const closureOf = (
 	const order: Array<Family> = []
 	const done = new Set<FamilyKey>()
 	const stack: Array<FamilyKey> = []
-	const cycles: Array<NonNullable<Closure["cycle"]>> = []
+	const cycles: Array<Closure["cycles"][number]> = []
 	const familyOf = (key: FamilyKey): Family =>
 		defined(refilled.get(key), `the refilled family ${key} a refill reaches`)
 	const visit = (key: FamilyKey): void => {
@@ -392,7 +393,7 @@ export const closureOf = (
 	for (const key of refilled.keys()) {
 		visit(key)
 	}
-	return { paths, carried, refills: order.toReversed(), cycle: cycles[0] }
+	return { paths, carried, refills: order.toReversed(), cycles }
 }
 
 /**

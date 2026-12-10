@@ -364,10 +364,8 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 			},
 			{
 				file: "packages/engine/src/analysis/physical/rules.ts",
-				original:
-					"\t\t\treturn input.heading.every((c) => copied.has(c.name) || constant(c)) ? props.facts : undefined\n",
-				replacement:
-					"\t\t\treturn input.heading.every((c) => copied.has(c.name)) ? props.facts : undefined\n",
+				original: "\t\t\treturn input.heading.every((c) => copied.has(c.name) || constant(c))\n",
+				replacement: "\t\t\treturn input.heading.every((c) => copied.has(c.name))\n",
 				why: "A projection that reads the parameter in place of the column a filter fixes at it copies no longer every column (lower/optimize/propagate): its rows are no facts, placement puts a DISTINCT on the filtered read, and -0 and +0 at its variable are one row, as at 3afa2a647."
 			}
 		]

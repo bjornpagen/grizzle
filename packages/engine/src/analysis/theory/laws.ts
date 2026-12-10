@@ -740,7 +740,7 @@ interface Pin {
 /**
  * The sides a family's laws read, each resolved once where its law is kept: the members over their group, over their
  * slots and over their predecessors' slots, and the owner over its key, over its count and over its last slot. The
- * slot sides are an ordered family's, whose index is a field.
+ * slot sides are an ordered family's, whose index is a field (`ordered`); an unordered family has none (`unordered`).
  */
 interface FamilySides {
 	readonly witness: NonEmptyReadonlyArray<HeadingColumn>
@@ -749,11 +749,12 @@ interface FamilySides {
 	readonly counted: ResolvedSide
 	readonly slots:
 		| {
+				readonly kind: "ordered"
 				readonly at: ResolvedSide
 				readonly before: ResolvedSide
 				readonly last: ResolvedSide
 		  }
-		| undefined
+		| { readonly kind: "unordered" }
 }
 
 /**
@@ -793,7 +794,8 @@ type FoldSides =
 			readonly members: ResolvedSide
 			/** The owner over its key and its end. */
 			readonly owner: ResolvedSide
-			readonly x: LawField | undefined
+			/** What each member steps the fold by (FamilyFold `step`): one, or its field's value. */
+			readonly step: FamilyFold["step"]
 			readonly identity: TypedLiteral
 	  }
 	| {
@@ -954,8 +956,9 @@ export class LawSides {
 			counted: ownerSide([...keys, fieldTermOf(f.count)]),
 			slots:
 				index === undefined
-					? undefined
+					? { kind: "unordered" }
 					: {
+							kind: "ordered",
 							at: memberSide([...group, { kind: "field", field: index }]),
 							before: memberSide([...group, { kind: "pred", field: index }]),
 							last: ownerSide([...keys, { kind: "pred", field: f.count.name }])
@@ -1135,7 +1138,7 @@ export class LawSides {
 					aggregate,
 					members: stepping,
 					owner: ownerSide([...keys, fieldTermOf(p.end)], []),
-					x,
+					step: fold.step,
 					identity: p.identity
 				}
 			}
@@ -1174,8 +1177,8 @@ export class Normalizer {
 	readonly #families = new Map<FamilyKey, FamilyEntry>()
 	/** Which statement names each drawn and accumulated field. */
 	readonly #namings = new Namings()
-	/** The families once `resolve` has lowered their folds, by key. */
-	#resolved: ReadonlyMap<FamilyKey, Family> | undefined
+	/** The families `resolve` has lowered the folds of, by key: none before it runs. */
+	#resolved: ReadonlyMap<FamilyKey, Family> = new Map()
 
 	/** The sides this normalization resolves its laws' sides by. */
 	readonly #sides: LawSides
@@ -1795,7 +1798,7 @@ export class Normalizer {
 
 	/** The family `id` resolved: its axes and folds complete, which only `resolve` makes. */
 	#resolvedFamily(id: FamilyName): Family {
-		const family = this.#resolved?.get(familyKey(id))
+		const family = this.#resolved.get(familyKey(id))
 		if (family === undefined) {
 			defect("a family law's violation is written after the theory resolves its families")
 		}
@@ -2180,7 +2183,7 @@ export const lawViolation = (
 				b,
 				env,
 				d.domain,
-				d.owned.desc.predicate,
+				d.owned,
 				d.uses,
 				() => sides.type(d.owned.desc.base, d.owned.loc),
 				loc
@@ -2535,11 +2538,12 @@ const domainViolation = (
 	b: ViolationBuilder,
 	env: SidesEnv,
 	name: string,
-	predicate: ExprDesc | undefined,
+	owned: OwnedDeclaredDomain,
 	uses: ReadonlyArray<DeclaredDomainUse>,
 	base: () => ScalarType,
 	loc: SourceLoc
 ): RelNode => {
+	const { predicate } = owned.desc
 	const arms = uses.map((use) => {
 		const region = b.scan(use.rel, [use.field], [])
 		const columnType = use.field.type
@@ -2985,24 +2989,24 @@ const aggregateArms = (
 	members: ResolvedSide,
 	owner: ResolvedSide,
 	aggregate: "count" | "sum" | "max",
-	x: LawField | undefined,
+	step: FamilyFold["step"],
 	identityLiteral: TypedLiteral,
 	loc: SourceLoc
 ): readonly [RelNode, RelNode] => {
 	const facts = sideFacts(b, env, members, loc)
 	const groupFields = mapNonEmpty(members.terms, (t) => t.column)
 	const overload =
-		aggregate === "count" || x === undefined
+		aggregate === "count" || step.kind === "one"
 			? countOverload()
-			: unwrap(unaryOverload(aggregate, x.type, loc))
+			: unwrap(unaryOverload(aggregate, step.field.type, loc))
 	const value: HeadingColumn = { name: grizzleFieldName("aggregate#"), type: overload.result }
 	const grouped = b.group(facts, members.rel.fields, groupFields, [
 		{
 			column: value,
 			call:
-				overload.fn === "count" || x === undefined
+				overload.fn === "count" || step.kind === "one"
 					? { fn: "count", args: [], counted: countedEvery }
-					: { fn: overload.fn, args: [b.col(facts, x)] },
+					: { fn: overload.fn, args: [b.col(facts, step.field)] },
 			op: OpId(overload.op)
 		}
 	])
@@ -3118,14 +3122,14 @@ const familyArms = (
 ): NonEmptyReadonlyArray<RelNode> => {
 	const w = (node: RelNode): RelNode => witnessed(b, node, s.witness)
 	const orphan = w(lemma(b, env, [s.group, s.owner], loc))
-	if (s.slots === undefined) {
+	if (s.slots.kind === "unordered") {
 		const [unequal, off] = aggregateArms(
 			b,
 			env,
 			s.group,
 			s.counted,
 			"count",
-			undefined,
+			{ kind: "one" },
 			zeroLiteral,
 			loc
 		)
@@ -3223,7 +3227,7 @@ const foldArms = (
 				s.members,
 				s.owner,
 				s.aggregate,
-				s.x,
+				s.step,
 				s.identity,
 				loc
 			)

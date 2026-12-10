@@ -455,10 +455,10 @@ const placed: DraftDedup = { kind: "placed" }
 /**
  * Why an InputSet's rows are a set of facts (`factSet`): a declared relation parameter's or a member slot's, whose
  * placeholder's codec forms them by their identity, and a bound relation parameter's carrier, whose fill forms them so
- * (write/carriers/carriers.ts memberRows), each resting on its parameter; none for a row, one fact, which its own rule
- * proves (atMostOneFact).
+ * (write/carriers/carriers.ts memberRows), each resting on its parameter; `unproved` for a row, one fact, which its own
+ * rule proves (atMostOneFact).
  */
-const placeholderFacts = (node: NodeOf<"InputSet">): Justification | undefined => {
+const placeholderFacts = (node: NodeOf<"InputSet">): Justification | "unproved" => {
 	const input = node.input
 	switch (input.kind) {
 		case "declared":
@@ -467,7 +467,7 @@ const placeholderFacts = (node: NodeOf<"InputSet">): Justification | undefined =
 		case "bound":
 			return factSet(node, input.param)
 		case "row":
-			return undefined
+			return "unproved"
 	}
 }
 
@@ -576,7 +576,7 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
  * joins two occurrences at a float variable compares them under PostgreSQL's equality, which delivers one of its
  * occurrences' values for both: it proves nothing.
  */
-const factsOf = (node: RelNode, cx: RuleContext): Justification | undefined => {
+const factsOf = (node: RelNode, cx: RuleContext): Justification | "unproved" => {
 	switch (node.kind) {
 		case "InputSet":
 			return placeholderFacts(node)
@@ -603,7 +603,9 @@ const factsOf = (node: RelNode, cx: RuleContext): Justification | undefined => {
 			 */
 			const constant = (c: HeadingColumn): boolean =>
 				props.fixed.has(c.name) && equalityIsIdentity(c.type)
-			return input.heading.every((c) => copied.has(c.name) || constant(c)) ? props.facts : undefined
+			return input.heading.every((c) => copied.has(c.name) || constant(c))
+				? props.facts
+				: "unproved"
 		}
 		case "MatchRegion":
 			return regionFacts(node, cx)
@@ -624,15 +626,15 @@ const factsOf = (node: RelNode, cx: RuleContext): Justification | undefined => {
 		case "ApproximateNearest":
 		case "Attach":
 		case "Forbid":
-			return undefined
+			return "unproved"
 	}
 }
 
 /** A region's facts (factsOf): its occurrences' joined, where each reads its source's every column into its heading. */
-const regionFacts = (node: NodeOf<"MatchRegion">, cx: RuleContext): Justification | undefined => {
+const regionFacts = (node: NodeOf<"MatchRegion">, cx: RuleContext): Justification | "unproved" => {
 	const heading = new Set(node.heading.map((c) => c.name))
 	if (!node.vars.every((v) => heading.has(v.name))) {
-		return undefined
+		return "unproved"
 	}
 	const bindings = node.occurrences.flatMap((o) => o.bindings)
 	const shared = (v: VarDecl): boolean =>
@@ -640,14 +642,14 @@ const regionFacts = (node: NodeOf<"MatchRegion">, cx: RuleContext): Justificatio
 		node.equalities.some((e) => e.a.id === v.id || e.b.id === v.id) ||
 		node.correlated.some((c) => c.var.id === v.id)
 	if (node.vars.some((v) => !equalityIsIdentity(v.type) && shared(v))) {
-		return undefined
+		return "unproved"
 	}
 	const justs: Array<Justification> = []
 	for (const o of node.occurrences) {
 		const read = new Set([...o.bindings.map((b) => b.column), ...o.constants.map((k) => k.column)])
 		const facts = cx.props(o.source).facts
-		if (facts === undefined || !o.source.heading.every((c) => read.has(c.name))) {
-			return undefined
+		if (facts === "unproved" || !o.source.heading.every((c) => read.has(c.name))) {
+			return "unproved"
 		}
 		justs.push(facts)
 	}
@@ -1119,7 +1121,7 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
 			 */
 			const apart = node.heading.some((c) => !equalityIsIdentity(c.type))
 			const facts = placeholderFacts(node)
-			if (!apart && facts !== undefined) {
+			if (!apart && facts !== "unproved") {
 				fds.identify(columns, facts)
 			}
 			return finish(node, cx, {

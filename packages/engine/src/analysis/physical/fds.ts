@@ -3,6 +3,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { CoercionIdentity, ElisionReason } from "#compiler/ir/certificate.ts"
 import type { EvidenceContext, Grounds, Premise } from "#compiler/ir/evidence.ts"
@@ -494,8 +495,8 @@ class FactClosing {
 	readonly #points = new Map<string, Step>()
 	readonly #waiting: Int32Array
 	readonly #pointWaiting: Int32Array
-	/** The ranges of `at` each implication has already counted as pointed, once one has been. */
-	#pointedAt: Map<number, Set<string>> | undefined
+	/** The ranges of `at` each implication has already counted as pointed, by the implication: none at first. */
+	readonly #pointedAt = new Map<number, Set<string>>()
 	/** The facts learned, in the order learned: each one's name, a column or a range, and whether it is a point. */
 	readonly #queue: Array<string> = []
 	readonly #queuedPoints: Array<boolean> = []
@@ -599,7 +600,6 @@ class FactClosing {
 		if (this.#waitingFor(i) < 0) {
 			return
 		}
-		this.#pointedAt ??= new Map()
 		const seen = this.#pointedAt.get(i) ?? new Set<string>()
 		if (seen.has(range)) {
 			return
@@ -803,16 +803,6 @@ export class Dependencies {
 		])
 	}
 
-	determines(start: Iterable<string>, targets: Iterable<string>): boolean {
-		const d = this.closure(start)
-		for (const t of targets) {
-			if (!d.columns.has(t)) {
-				return false
-			}
-		}
-		return true
-	}
-
 	/**
 	 * Whether the start identifies at most one row, and on its strongest proof: the one that holds in the least
 	 * demanding evidence context, found by closing under the dependencies of each context in turn, least demanding
@@ -901,11 +891,12 @@ export interface HeadingIdentified {
  */
 class Questioning {
 	readonly #table: Dependencies
-	#waiting: Waiting | undefined = undefined
+	/** The index the question's closures read the table through (`#index`), built at its first closure. */
+	readonly #waiting = new Lazy<Waiting>()
 	/** Each admission's counts a closure starts from (`#counts`), by the stage it closes through, built at its first. */
 	readonly #starts = new Map<Admission, Counts>()
 	/** Each attribute's deriving implications (`#derivers`), built at the question's first key reduction. */
-	#deriving: ReadonlyMap<string, ReadonlyArray<number>> | undefined = undefined
+	readonly #deriving = new Lazy<ReadonlyMap<string, ReadonlyArray<number>>>()
 
 	constructor(table: Dependencies) {
 		this.#table = table
@@ -913,8 +904,7 @@ class Questioning {
 
 	/** The index the question's closures read the table through, built at its first closure. */
 	#index(): Waiting {
-		this.#waiting ??= indexed(this.#table.implications, this.#table.points)
-		return this.#waiting
+		return this.#waiting.read(() => indexed(this.#table.implications, this.#table.points))
 	}
 
 	/**
@@ -1034,16 +1024,15 @@ class Questioning {
 	/** Each attribute's deriving implications, by index, in the table's order: built at the question's first key
 	 * reduction. */
 	#derivers(): ReadonlyMap<string, ReadonlyArray<number>> {
-		if (this.#deriving === undefined) {
+		return this.#deriving.read(() => {
 			const deriving = new Map<string, Array<number>>()
 			for (const [i, imp] of this.#table.implications.entries()) {
 				for (const t of imp.to) {
 					deriving.getOrInsertComputed(t, () => []).push(i)
 				}
 			}
-			this.#deriving = deriving
-		}
-		return this.#deriving
+			return deriving
+		})
 	}
 }
 

@@ -922,9 +922,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	readonly #imports: ReadonlyMap<string, ReadonlyArray<CanonicalRelation>>
 	/** The canonical relation of each served program's closed import reality serves (RealityWorld `served`), by the
-	 * import, as its admission admitted it (`admitServed`), none for one no derived relation may have for its
-	 * definition: what a level read within the installation holds of the installation's. A role's are its base's. */
-	readonly #served: ReadonlyMap<QueryDesc, CanonicalRelation | undefined>
+	 * import, as its admission admitted it (`admitServed`), `inPlace` for one no derived relation may have for its
+	 * definition, which its reader reads in place: what a level read within the installation holds of the
+	 * installation's. A role's are its base's. */
+	readonly #served: ReadonlyMap<QueryDesc, CanonicalRelation | "inPlace">
 	/**
 	 * The digest of each query a derived relation's definition or a served program imports under an empty bind map, at any
 	 * depth (schema/walk.ts queryUses closedImports), by the import, as its admission formed it: the canonical relation it is, which a reading
@@ -1197,7 +1198,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			const tables = new Set<DagDigest>()
 			const derived: Array<DerivedRelationAnalysis> = []
 			const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
-			const served = new Map<QueryDesc, CanonicalRelation | undefined>()
+			const served = new Map<QueryDesc, CanonicalRelation | "inPlace">()
 			const admit = (c: CanonicalRelation): void => {
 				if (canonical.has(c.digest)) {
 					return
@@ -1235,14 +1236,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				)
 			}
 			for (const q of read.served) {
-				if (!installation.#served.has(q)) {
-					defect(
-						"a level read within its installation serves only closed imports the installation serves"
-					)
-				}
-				const relation = installation.#served.get(q)
+				const relation = defined(
+					installation.#served.get(q),
+					"a level read within its installation serves only closed imports the installation serves"
+				)
 				served.set(q, relation)
-				if (relation !== undefined) {
+				if (relation !== "inPlace") {
 					admit(relation)
 				}
 			}
@@ -1316,7 +1315,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
 		this.#imports = imports
-		const served = new Map<QueryDesc, CanonicalRelation | undefined>()
+		const served = new Map<QueryDesc, CanonicalRelation | "inPlace">()
 		this.#served = served
 		const importForms = new Map<InferredQuery, DagDigest>()
 		this.#importForms = importForms
@@ -1635,7 +1634,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 							[]
 						),
 						level: servedLevel(owned, q)
-					}))
+					})) ?? "inPlace"
 				)
 			}
 			this.#reached =
