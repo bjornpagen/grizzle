@@ -2,7 +2,7 @@
  * The one fold engine over a graph of direct references: a node's value from its inputs' values, every node once.
  *
  * A step is a generator: it yields each input whose value it reads and receives that value back, and returns its own.
- * The engine keeps its frames on the heap, a linked chain of suspended steps, so a fold of any depth (a 50,000-node
+ * The engine keeps its frames on the heap, a stack of suspended steps, so a fold of any depth (a 50,000-node
  * chain) never deepens the call stack. A value it has computed is kept for the life of the fold, keyed by the node
  * itself: a node read twice is computed once. That memo is the traversal's state, as a walk's seen-set is, and lives
  * exactly as long as the Fold value its caller holds; it is no cache.
@@ -13,11 +13,10 @@
  */
 export type FoldStep<V, A> = (vertex: V) => Generator<V, A, A>
 
-/** A suspended step: the vertex it computes, its generator, and the step waiting on its value. */
+/** A suspended step: the vertex it computes and its generator. The step waiting on its value is the frame below it. */
 interface Frame<V, A> {
 	readonly vertex: V
 	readonly step: Generator<V, A, A>
-	readonly parent: Frame<V, A> | undefined
 }
 
 /** A value the fold computed, boxed so a value that is itself undefined is told from a miss. */
@@ -39,23 +38,26 @@ export class Fold<V, A> {
 		if (known !== undefined) {
 			return known.value
 		}
-		let frame: Frame<V, A> = { vertex: root, step: this.#open(root), parent: undefined }
+		const waiting: Array<Frame<V, A>> = []
+		let frame: Frame<V, A> = { vertex: root, step: this.#open(root) }
 		let sent: Computed<A> | undefined
 		for (;;) {
 			const next = sent === undefined ? frame.step.next() : frame.step.next(sent.value)
 			if (next.done === true) {
 				const computed: Computed<A> = { value: next.value }
 				this.#values.set(frame.vertex, computed)
-				if (frame.parent === undefined) {
+				const parent = waiting.pop()
+				if (parent === undefined) {
 					return next.value
 				}
-				frame = frame.parent
+				frame = parent
 				sent = computed
 			} else {
 				const input = next.value
 				const memo = this.#values.get(input)
 				if (memo === undefined) {
-					frame = { vertex: input, step: this.#open(input), parent: frame }
+					waiting.push(frame)
+					frame = { vertex: input, step: this.#open(input) }
 					sent = undefined
 				} else {
 					sent = memo
