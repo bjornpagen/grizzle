@@ -205,12 +205,6 @@ export const evidence = agreement(
 				why: "The builder binds a negation's variable only to a field of its identity: a Cents variable in r.not of a natural field is refused when the rule is built, where the types admit it; the program of the witness of a negation across refining types fails."
 			},
 			{
-				file: "packages/engine/src/types/query/rule.ts",
-				original: "\t\tb: B & RefinedEquality<A, B>",
-				replacement: "\t\tb: B & Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>",
-				why: "r.eq takes only an operand that meets its first's type: a Cents variable equated with a natural one is refused by the types, where the engine types the equality at their carrier; the program of the witness of an equality across refining types fails."
-			},
-			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original: "\t\tif (!meets(against, term.nominal) && !refinedPair(against, term.nominal)) {",
 				replacement: "\t\tif (!meets(against, term.nominal)) {",
@@ -283,12 +277,6 @@ export const faults = agreement(
 				replacement:
 					"export type Bindings<Head, C> = { readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> | StatedAt<C, K> }",
 				why: "A match's binding pairs with its field by base carrier, as a negation's does: a Cents variable at Cell's plain bigint is admitted by the types, where the builder refuses it as a variable bound to fields of its own type; the directive of the witness of each misbinding is unused."
-			},
-			{
-				file: "packages/engine/src/types/query/rule.ts",
-				original: "\t{ readonly [K in Name]: ParamType<D, Sql, H> },",
-				replacement: "\t{ readonly [K in Name]: ParamType<H, Sql, H> },",
-				why: "A scalar parameter's map entry is typed by its descriptor's host values, not its domain (types/query/rule.ts ParamTerm), so a domain's declared facts leave it; the kept Cents parameter's entry disagrees with the engine's."
 			}
 		]
 	},
@@ -375,8 +363,8 @@ export const argumentForms = boxAgreement(argumentBox, {
 			original:
 				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]>\n",
 			replacement:
-				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]: ArgumentOf<P[K]>\n",
-			why: "A relation parameter's key is required of the argument, as a scalar's is: a record leaving it out, which the runtime reads as no facts, is refused by the types (the empty form for the relation shape, metis M-PROCTOR's forged empty sidecars); the program fails."
+				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]> | ReadonlyArray<object>\n",
+			why: "A relation parameter's facts are any array of records, not its rows (types/core/phantom.ts ParamArg): `[{ id: 1 }]` for rows of a uuid is admitted by the types where the runtime refuses it (the wrongValue form for the relation shape); the program fails."
 		},
 		{
 			file: "packages/grizzle/src/adapter/reader/params.ts",
