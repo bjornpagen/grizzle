@@ -302,15 +302,20 @@ type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : Refusal<"page needs 
 export type PagedConstructor = <const O>(ordered: O & PagedArgument<O>) => Paged<O>
 
 /**
- * What answered takes: a read, a query, an ordered query, a paged one or a relation's key; a ChangeSet, a clocked one
- * and an answered member are refused with the Refusal that names what it takes. Which schema the read is over is the
- * workload's to judge (ProgramAt).
+ * What answered takes, by what it is: a read, a query, an ordered query, a paged one, or a relation's key (a stored or
+ * closed relation, or a Key over one), as answeredMember admits (program/workload/value.ts isAnswerableRead); any other
+ * value, a ChangeSet, a clocked one and an answered member among them, is refused with the Refusal that names what it
+ * takes. Which schema the read is over is the workload's to judge (ProgramAt).
  */
-type AnsweredArgument<X> = X extends Answered<unknown> | AnyChangeSet | Clocked<unknown, unknown>
-	? Refusal<"answered takes a read: a query, an ordered query, a paged one or a relation's key">
-	: unknown
+type AnsweredArgument<X> = X extends
+	| QueryBase
+	| OrderedBase
+	| Paged<OrderedBase>
+	| AnyRelation
+	| AnyClosed
+	| KeyOn<AnyRelation>
+	? unknown
+	: Refusal<"answered takes a read: a query, an ordered query, a paged one or a relation's key">
 
 /** answered(read): the workload member that answers the read `read` once, never live (Answered). */
-export type AnsweredConstructor = <const X extends object>(
-	read: X & AnsweredArgument<X>
-) => Answered<X>
+export type AnsweredConstructor = <const X>(read: X & AnsweredArgument<X>) => Answered<X>
