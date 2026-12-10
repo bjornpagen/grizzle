@@ -382,6 +382,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Refusals that say less than they could
 
+- **OPERAND-ORDER.** A comparison's builder refuses every JavaScript boolean among its operands when it builds the
+  call (`scalar/compute/builders.ts` `comparison` and `between`, `booleanLiteral` before `call.operand`) and types the
+  operands only at `finishPredicate`, where TypeScript checks a call's arguments in order and reports the first it
+  refuses. So `Logic.between(cell.small, 0n, true)` and `Logic.between(cell.small, cell.int, true)` are refused for the
+  boolean by the engine and for the lower bound by the types (`test/types/compute/compute.test.ts#compute`, token
+  `:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.4.2.0.0.0.0.1.5.0.1.e`,
+  red since its generator reached it at b4e5fe29). Fix by construction: the engine types a call's operands in call
+  order, each judged whole (its boolean refusal, then its type opposite the term) before the next, so its refusal
+  names the first bad argument TypeScript names; the rules' and row checks' `between` (`query/build/terms.ts`,
+  `schema/terms.ts`) refuse both bounds' booleans first alike. Moving only the boolean check per operand is not enough:
+  a typed term opposite is type-checked only at `finishPredicate`.
 - **FAMILY-REMOVALS-UNIQUE-WITNESS.** Every insert probes each unique object it does not arbitrate in its own
   statement, a family's additions and a planner's row insert included (`write/family/statements.ts` `candidateGate`),
   so a stated row meeting one is refused with its key. A family's removals statement does not
