@@ -2,7 +2,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { isRefined } from "#compiler/ir/scalar.ts"
 import { admitLiteral } from "#compiler/scalar/compute/evaluate.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 
 /**
  * The host's judgement of a refined type's values, the test-only copy of the bind-time check grizzle deleted when

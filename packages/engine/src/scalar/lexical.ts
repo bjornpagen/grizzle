@@ -1,9 +1,14 @@
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import type { ParseForm } from "#compiler/ir/proof.ts"
-import type { NumericTypmod, ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	type NumericTypmod,
+	type ScalarType,
+	type TextBytes,
+	unboundedBytes,
+	withinOctets
+} from "#compiler/ir/scalar.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import { greatestFinite } from "#compiler/scalar/values/float.ts"
@@ -122,8 +127,8 @@ const doubleExponentMax = binary64Digits - 1 - doubleMantissaDigits
  *
  * - an integer carrier: xs:integer's `[+-]?[0-9]+` within the carrier's range;
  * - an exact integer of `digits` digits: xs:integer's `[+-]?[0-9]+` of at most `digits` UTF-8 bytes beside the
- *   pattern (formOctets), so at most `digits` digits and every member below 10^digits in magnitude, which the type
- *   holds; a regex counts no run past regexMaxRepeat, and a field's digits are numeric's own limit;
+ *   pattern (formBytes), so at most `digits` digits and every member below 10^digits in magnitude, which the type
+ *   holds, a field's digits being numeric's own limit, 131,072, which no counted run of the pattern's automaton holds;
  * - numeric(p, s), 0 <= s <= p: xs:decimal's `[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)` with at most p - s integer digits
  *   and s fraction digits besides leading and trailing zeros, so the typmod neither rounds nor overflows;
  * - double precision: xs:double's mantissa, exponent, `INF`, `-INF` and `NaN` (XML Schema 1.0, which has no `+INF`),
@@ -141,8 +146,8 @@ const doubleExponentMax = binary64Digits - 1 - doubleMantissaDigits
  * And one more, the parse Text.parseNumeric reads (`numericText`): every decimal text,
  * `[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)` of any digits (the grammar of XML Schema 1.1's xs:decimal lexical space), within
  * numericTextMaxBytes UTF-8 bytes, so plain numeric holds each member's value, the one xs:decimal's lexical mapping
- * gives it, exactly. Its pattern is the grammar alone, and the byte bound cuts it beside the pattern (formOctets), as
- * str.bytes cuts a pattern: a regex counts no run past regexMaxRepeat, and numeric's limits are runs of digits.
+ * gives it, exactly. Its pattern is the grammar alone, and the byte bound cuts it beside the pattern (formBytes), as
+ * str.bytes cuts a pattern, since numeric's limits are a count of its digits, not of a run.
  */
 export type LexicalTarget =
 	| { readonly kind: "integer"; readonly carrier: "int2" | "int4" | "int8" }
@@ -159,13 +164,10 @@ export type LexicalValue = bigint | Numeric | number | boolean | CalendarDate
 
 /**
  * Whether numeric(p, s) has a decimal form: a scale from 0 to the precision, so every value is a numeral of p - s
- * integer and s fraction digits, each count a counted repetition PostgreSQL's regex compiler takes (regexMaxRepeat).
+ * integer and s fraction digits, each count a counted repetition of the form's pattern.
  */
 const decimalWritable = ({ precision, scale }: NumericTypmod): boolean =>
-	scale >= 0 &&
-	scale <= precision &&
-	scale <= regexMaxRepeat &&
-	precision - scale - 1 <= regexMaxRepeat
+	scale >= 0 && scale <= precision
 
 /**
  * The lexical target of a parse's form (ir/proof.ts ParseForm): its target type's own, every double's text, or every
@@ -364,22 +366,24 @@ export const formSource = (target: LexicalTarget): string => {
 }
 
 /**
- * The byte bound a form holds its members within beside its pattern, as str.bytes holds a pattern's: numericText's,
- * numericTextMaxBytes; an exact integer's, its digits; none for every other form, whose pattern alone is the form.
+ * The byte bound a form holds its members within beside its pattern, as str.bytes holds a pattern's, where a count of
+ * digits bounds it that no run of its pattern counts within the analysis's bounds: numericText's, numericTextMaxBytes
+ * UTF-8 bytes; an exact integer's, its digits, its sign among them, so every member is below 10^digits in magnitude;
+ * every other form's pattern alone is the form, its bytes unbounded beside it.
  */
-export const formOctets = (target: LexicalTarget): number | undefined => {
+export const formBytes = (target: LexicalTarget): TextBytes => {
 	switch (target.kind) {
 		case "numericText":
-			return numericTextMaxBytes
+			return withinOctets(numericTextMaxBytes)
 		case "exactInteger":
-			return target.digits
+			return withinOctets(target.digits)
 		case "integer":
 		case "decimal":
 		case "double":
 		case "boolean":
 		case "date":
 		case "float8Text":
-			return undefined
+			return unboundedBytes
 	}
 }
 

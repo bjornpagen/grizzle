@@ -322,7 +322,7 @@ export type PreconditionKind = ScalarPrecondition | "held"
  * number, Num.nonzero, Num.nonnegative, Num.positive, Num.isFinite, or Num.within between the bounds
  * the operation is defined within, a recursion's state column narrowed by its step's cast among them (`stateWithin`,
  * whose other remedy is a counter a literal bounds); over a text, Text.matches against the target's pattern, its
- * lexical form, the decimal text of a double (float8Text) or a decimal text of at most `bytes` (numericText), or a bound on its UTF-8 bytes at the target's
+ * lexical form, the decimal text of a double (float8Text) or a decimal text within numericText's bytes (numericText), or a bound on its UTF-8 bytes at the target's
  * str.bytes bound or a form's, Num.within(Text.octetLength(x), 0, bytes), where octetLength stands; for an operand's
  * fraction digits, which no guard bounds, a value whose type has none, an integer's, numeric(p, 0)'s or a parse into
  * the integer target itself (`integral`);
@@ -347,7 +347,7 @@ export type GuardTest =
 			readonly target: string
 	  }
 	| { readonly kind: "matches"; readonly pattern: "float8Text" }
-	| { readonly kind: "matches"; readonly pattern: "numericText"; readonly bytes: number }
+	| { readonly kind: "matches"; readonly pattern: "numericText" }
 	| { readonly kind: "octets"; readonly bytes: number }
 	| { readonly kind: "integral"; readonly target: string }
 	| { readonly kind: "typed" }
@@ -372,13 +372,11 @@ const matchesText = (
 		case "target":
 			return `a text whose type's pattern lies inside ${remedy.target}'s, or ${when(`Text.matches(${operand}, pattern)`)}, pattern the Text.pattern of the source ${remedy.target} is refined by`
 		case "lexicalForm":
-			return `a text whose type proves ${remedy.target}'s lexical form, str.regex(lexicalForm(${remedy.target}).source) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(${remedy.target}))`)}`
+			return `a text whose type proves ${remedy.target}'s lexical form, str.matches(lexicalForm(${remedy.target})) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(${remedy.target}))`)}`
 		case "float8Text":
-			return `a text whose type proves a double's decimal text, str.regex(float8Text.source) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
-		case "numericText": {
-			const within = `Logic.when(Num.within(Text.octetLength(x), 0, ${remedy.bytes}), () => …, <your value>)`
-			return `a text whose type proves a decimal text of at most ${remedy.bytes} bytes, str.bytes(${remedy.bytes}, str.regex(numericText.source)) or a refinement of it, or, where octetLength stands, Logic.when(Text.matches(${operand}, numericText), (x) => ${within}, <your value>), its inner branch's ${operation} reading x`
-		}
+			return `a text whose type proves a double's decimal text, str.matches(float8Text) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
+		case "numericText":
+			return `a text whose type proves a decimal text, str.matches(numericText) or a refinement of it, or ${when(`Text.matches(${operand}, numericText)`)}`
 	}
 }
 

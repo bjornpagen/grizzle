@@ -13,7 +13,8 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { xmlSchemaBlocks } from "@bjornpagen/grizzle-text/regex/xml"
+import { charSet, complement, has, intersection } from "@bjornpagen/grizzle-text/regex/charset"
+import { xmlChar, xmlSchemaBlocks } from "@bjornpagen/grizzle-text/regex/xml"
 import { xsdCategoryNames } from "@bjornpagen/grizzle-text/regex/xsd"
 import { millisPerDay, wallCycle } from "#compiler/core/clock.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
@@ -985,7 +986,8 @@ const decodedPathDefinition = (): LibraryBody => {
  * The classes of a pattern's characters the recognizer's table reads (xsdPatternDefinition), each a column of it, in
  * the order of `xsdClassKeys` for the first fifteen: the metacharacters and punctuation Appendix F reads by themselves,
  * then the decimal digits, the letters of the single-character escapes no metacharacter spells (n, r, t), those of the
- * multi-character escapes, those of the category escapes (p, P), and every other character.
+ * multi-character escapes, those of the category escapes (p, P), every code point outside XML's Char, which no XML Schema
+ * pattern holds and every state refuses, and every other character.
  */
 const xsdClasses = [
 	"\\",
@@ -1007,10 +1009,14 @@ const xsdClasses = [
 	"entry",
 	"multi",
 	"property",
+	"nonXml",
 	"other"
 ] as const
 
 type XsdClass = (typeof xsdClasses)[number]
+
+/** The classes of the characters an XML Schema pattern may hold, each of which some state reads. */
+type XmlClass = Exclude<XsdClass, "nonXml">
 
 /** Each character a class other than `other` holds, and its class. */
 const xsdClassKeys: ReadonlyArray<readonly [string, XsdClass]> = [
@@ -1022,15 +1028,24 @@ const xsdClassKeys: ReadonlyArray<readonly [string, XsdClass]> = [
 ]
 
 /**
- * The class of each ASCII code point, by the code point: the table the recognizer finds a character's class in, every
- * character past it of class `other`, as every character no key names.
+ * The class of each ASCII code point, by the code point: the table the recognizer finds a character's class in, a code
+ * point no key names `nonXml` outside XML's Char and `other` within it.
  *
  * @formatConstant the ASCII code points, 0 to 127
  */
 const asciiClasses: ReadonlyArray<XsdClass> = Array.from({ length: 0x80 }, (_, point) => {
 	const keyed = xsdClassKeys.find(([key]) => key.codePointAt(0) === point)
-	return keyed === undefined ? "other" : keyed[1]
+	return keyed === undefined ? (has(xmlChar, point) ? "other" : "nonXml") : keyed[1]
 })
+
+/**
+ * The code points past ASCII outside XML's Char that a text of PostgreSQL's UTF-8 can hold, U+FFFE and U+FFFF, every one
+ * of class `nonXml`, as the rest past ASCII are of class `other`.
+ */
+const nonXmlBeyondAscii = intersection(
+	complement(xmlChar),
+	charSet([[asciiClasses.length, 0x10ffff]])
+)
 
 /**
  * The recognizer's states, each a row of its table, what the reader (regex/xsd.ts) is reading: a branch where no
@@ -1121,7 +1136,7 @@ const entryEscapes: ReadonlySet<XsdClass> = new Set([
 ])
 
 /** A branch's move, where no quantifier stands: `|`, a group, an escape, a class, a closing bracket or an atom. */
-const branchMove = (c: XsdClass): Move => {
+const branchMove = (c: XmlClass): Move => {
 	switch (c) {
 		case "\\":
 			return ["escape", "none"]
@@ -1154,7 +1169,7 @@ const branchMove = (c: XsdClass): Move => {
 }
 
 /** A class's move once it holds a member: its `]`, a `-`, an escape, or a character that may begin a range. */
-const membersMove = (c: XsdClass): Move => {
+const membersMove = (c: XmlClass): Move => {
 	switch (c) {
 		case "]":
 			return ["atom", "closeClass"]
@@ -1184,8 +1199,15 @@ const membersMove = (c: XsdClass): Move => {
 	}
 }
 
-/** A state's move on a character of class `c`: the table's cell, written as the reader reads (regex/xsd.ts Reader). */
-const moveOf = (state: XsdState, c: XsdClass): Move => {
+/**
+ * A state's move on a character of class `c`: the table's cell, written as the reader reads (regex/xsd.ts Reader), a
+ * code point outside XML's Char refused in every state.
+ */
+const moveOf = (state: XsdState, c: XsdClass): Move =>
+	c === "nonXml" ? refused : xmlMove(state, c)
+
+/** A state's move on a character an XML Schema pattern may hold (moveOf). */
+const xmlMove = (state: XsdState, c: XmlClass): Move => {
 	switch (state) {
 		case "branch":
 			return branchMove(c)
@@ -1220,7 +1242,7 @@ const moveOf = (state: XsdState, c: XsdClass): Move => {
 		case "most":
 			return c === "digit" ? ["most", "mostAdd"] : c === "}" ? ["branch", "ordered"] : refused
 		case "classOpen":
-			return c === "^" ? ["classEmpty", "none"] : moveOf("classEmpty", c)
+			return c === "^" ? ["classEmpty", "none"] : xmlMove("classEmpty", c)
 		case "classEmpty":
 			return c === "]" || c === "["
 				? refused
@@ -1298,7 +1320,7 @@ const cp = (ch: string): number => ch.charCodeAt(0)
  * integer array (`t`, MATERIALIZED, so it is computed once and never per row of the recursion, as an inlined CTE would
  * be), whose element any row reads in constant time; a recursive query then reads them in order, one row a character,
  * each row the state and the registers after it: a character's class by an ASCII table (asciiClasses, every other
- * character of class `other`), the move by its place in two integer arrays, the state's row and the class's column,
+ * character of class `nonXml` outside XML's Char, nonXmlBeyondAscii, and `other` within it), the move by its place in two integer arrays, the state's row and the class's column,
  * and the registers by what the move does (xsdOps); a refusal ends it. The text is a member where the last row stands
  * in a branch or after an atom with every group closed. A category escape's name is one of the General_Category values
  * or `Is` and a block of XML Schema's table, which grizzle-text's own tables give, and a count's numerals are compared
@@ -1444,7 +1466,15 @@ const xsdPatternDefinition = (): LibraryBody => {
 								integers(asciiClasses.map((k) => placeOf(xsdClasses, k))),
 								binary("+", c, integer(1))
 							),
-							integer(placeOf(xsdClasses, "other"))
+							nonXmlBeyondAscii.reduce<Expr>(
+								(past, [lo, hi]) =>
+									when(
+										and([ge(c, integer(lo)), le(c, integer(hi))]),
+										integer(placeOf(xsdClasses, "nonXml")),
+										past
+									),
+								integer(placeOf(xsdClasses, "other"))
+							)
 						])
 					]
 				],

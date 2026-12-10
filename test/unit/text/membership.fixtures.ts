@@ -16,7 +16,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { analyzeText, type TextRefinement } from "#compiler/text/refinement.ts"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
+import { analyzeText } from "#compiler/text/refinement.ts"
 import { pickGen } from "#test/support/pick.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import {

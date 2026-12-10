@@ -31,7 +31,7 @@ import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { owning } from "#test/support/policy.ts"
 
-const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
+const Name = str.and(str.bytes(64), str.regex("^[a-z_0-9]+$"))
 
 const Session = context.claims("Session", { sub: Name })
 

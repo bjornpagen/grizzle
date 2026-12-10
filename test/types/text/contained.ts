@@ -341,3 +341,42 @@ export const handwrittenProgram = (
 		]
 	}
 ]
+
+/**
+ * A Text.pattern source of a type no single literal is, which Text.pattern admits where it is called, as it does a source
+ * typed string: its kind and its type as the program declares it.
+ */
+type PatternSourceKind = Readonly<{ kind: "string" | "template" | "union"; type: string }>
+
+/** The cells of patternSourceKinds, minted as a dictionary in its door (test/types/text/regex.dictionary.ts). */
+export const patternSourceItems: Arr.NonEmptyReadonlyArray<PatternSourceKind> = [
+	{ kind: "string", type: "string" },
+	{ kind: "template", type: `\`^\${string}$\`` },
+	{ kind: "union", type: '"^a$" | "^b+$"' }
+]
+
+/** The program over a batch of source kinds: each a source of its type passed to Text.pattern. */
+export const patternSourceProgram = (
+	cases: Arr.NonEmptyReadonlyArray<PatternSourceKind>,
+	entry: Entry
+): Program => [
+	{
+		file: "sources.ts",
+		parts: [
+			{
+				owner: batchOwned,
+				lines: [
+					`import { Text } from ${jsonText(entry("packages/engine/src/public/compute.ts"))}`,
+					"export { Text }"
+				]
+			},
+			...Arr.map(cases, (c, at) => ({
+				owner: caseOwned(at),
+				lines: [
+					`declare const source${at}: ${c.type}`,
+					`export const pattern${at} = Text.pattern(source${at})`
+				]
+			}))
+		]
+	}
+]

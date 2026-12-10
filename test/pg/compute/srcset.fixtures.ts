@@ -24,19 +24,25 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const characters = ["a", ".", ",", " ", "\t", "\f", "(", ")", "é", "😀"] as const
 
 /** A text of those characters, within 64 bytes: what every drawn text is. */
-const Drawn = str.bytes(64, regexField<string>("^[a.,\\t\\f ()é😀]*$", ["u"]))
+const Drawn = str.and(str.bytes(64), regexField<string>("^[a.,\\t\\f ()é😀]*$", ["u"]))
 
 /** A lead or a trail as the HTML Standard reads one: ASCII whitespace and commas, within the text's 64 bytes. */
-const Gap = str.bytes(64, regexField<string>("^[\\t\\n\\f\\r ,]*$", ["u"]))
+const Gap = str.and(str.bytes(64), regexField<string>("^[\\t\\n\\f\\r ,]*$", ["u"]))
 
 /** A url: a run of no ASCII whitespace that starts and ends with no comma, within the text's 64 bytes. */
-const Url = str.bytes(
-	64,
+const Url = str.and(
+	str.bytes(64),
 	regexField<string>("^[^\\t\\n\\f\\r ,](?:[^\\t\\n\\f\\r ]*[^\\t\\n\\f\\r ,])?$", ["u"])
 )
 
-/** A descriptor: empty, or an ASCII whitespace and then any characters, within the text's 64 bytes. */
-const Descriptor = str.bytes(64, regexField<string>("^(?:[\\t\\n\\f\\r ].*)?$", ["su"]))
+/**
+ * A descriptor: empty, or an ASCII whitespace and then every character to the first comma outside parentheses, a `(`
+ * holding every character to the first `)` after it, or to the end where none closes it, within the text's 64 bytes.
+ */
+const Descriptor = str.and(
+	str.bytes(64),
+	regexField<string>("^(?:[\\t\\n\\f\\r ](?:[^,(]|\\([^)]*\\)?)*)?$", ["u"])
+)
 
 /** Each srcset read, by its id. */
 const Written = relation("Written", { id: int4, text: Drawn }, ["id"])

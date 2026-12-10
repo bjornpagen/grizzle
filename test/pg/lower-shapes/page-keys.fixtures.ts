@@ -87,10 +87,10 @@ import { outputRows, textsOfParams } from "#test/support/wire.ts"
 const Clerk = str.regex("^user_[0-9A-Za-z]{1,64}$")
 
 /** A person, as metis's TimebackUser, and a learner as the ledger keys it, of another refinement, as metis's Child. */
-const Person = str.bytes(1020, str.regex("^.{1,255}$", "su"))
-const Learner = str.bytes(69, str.regex("^.+$", "su"))
-const Name = str.bytes(200, str.regex("^.+$", "su"))
-const Email = str.bytes(320, str.regex("^.+@.+$", "su"))
+const Person = str.and(str.bytes(1020), str.regex("^.{1,255}$", "su"))
+const Learner = str.and(str.bytes(69), str.regex("^.+$", "su"))
+const Name = str.and(str.bytes(200), str.regex("^.+$", "su"))
+const Email = str.and(str.bytes(320), str.regex("^.+@.+$", "su"))
 
 /** The signed-in Clerk user, as metis's Session. */
 const Session = context.claims("Session", { sub: Clerk })

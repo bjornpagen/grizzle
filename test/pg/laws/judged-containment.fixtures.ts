@@ -574,7 +574,7 @@ const others = 200
 const rowsPerTest = 50
 
 /** A child's own field: a wide text, so its key's index is wider than the sibling index over (n, test). */
-const Wide = str.bytes(96, str.regex("^[a-z0-9]{1,96}$"))
+const Wide = str.and(str.bytes(96), str.regex("^[a-z0-9]{1,96}$"))
 
 /** The budget's target: a test, mutable inside its own unit, which its children, mutable too, sit in. */
 const Test = relation("Test", { test: int4, v: int4 }, ["test"])

@@ -23,10 +23,7 @@ export const bytesGen: Gen<number> = oneOf([
 
 /** The typing of Text.parseNumeric(t) for a column t of any text within `bytes` UTF-8 bytes. */
 export const parsedOver = (bytes: number): Result.Result<TermTyping<Spelled>, CompileError> => {
-	const t = field(
-		describedDesc(str.bytes(bytes, str.regex("^.*$", "su")), "a bounded text"),
-		"text"
-	)
+	const t = field(describedDesc(str.bytes(bytes), "a bounded text"), "text")
 	return typeWith(
 		spelledExpr(computeCore.parseNumeric(v("t", t)).expr),
 		{ t: { kind: "column", type: t.scalar } },

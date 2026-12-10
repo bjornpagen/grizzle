@@ -1,5 +1,5 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type CharSet,
@@ -10,6 +10,7 @@ import {
 	intersection,
 	isAdmittedCodePoint,
 	maxUtf8Width,
+	sameCharSet,
 	size,
 	union,
 	utf8Classes,
@@ -17,12 +18,12 @@ import {
 } from "@bjornpagen/grizzle-text/regex/charset"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { end, type LiveNode, type RegexNode, seq, start } from "@bjornpagen/grizzle-text/regex/ir"
-import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
 import { alphabetOf, anchoredAt, anyText, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import type { CharMapFault } from "#compiler/core/causes.ts"
-import { memberNode, type PatternAutomata, sameSet } from "#compiler/scalar/regex/patterns.ts"
+import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /**
  * PostgreSQL's translate(x, from, to) as Text.translate states it: its character map, its value over a text, and the
@@ -85,11 +86,8 @@ const whole = (node: LiveNode): RegexNode => {
 	])
 }
 
-/** The flags every image is read under: its sets are explicit classes, so no dot is left for a flag to read. */
-export const imageFlags: RegexFlags = sourceFlags
-
 /**
- * The image of a pattern's language under a map, as two sources in grizzle's grammar under imageFlags, the exact one
+ * The image of a pattern's language under a map, as two sources in grizzle's grammar under sourceFlags, the exact one
  * first. The image of a language is the image of its whole-value form (whole): every class and code point of it
  * rewritten as its image, so a value of the image is exactly the image of a value of the language, its prefix and
  * suffix included, and a language whose lengths are bounded keeps its bounds. Where the map moves no code point out of
@@ -106,21 +104,27 @@ const imageSources = (
 	const print = (n: RegexNode): string => printSource(n, (set) => imageOfSet(set, map))
 	const within = print(node)
 	return {
-		exact: sameSet(imageOfSet(domain, map), domain) ? within : print(whole(node)),
+		exact: sameCharSet(imageOfSet(domain, map), domain) ? within : print(whole(node)),
 		within
 	}
 }
 
 /**
- * The image of one pattern's language under a map (imageSources), its parse read from `patterns`: a member of a text
- * type's conjunction (ir/scalar.ts textPatterns), whose image holds the image of every value of the conjunction.
+ * The candidate conjunctions the image of one pattern's language under a map is stated by (imageSources), the tightest
+ * first, its parse read from `patterns`: the exact image, then, where it differs, the image of the pattern alone; the
+ * first the text analysis admits states the member's image (scalar/compute/typing.ts firstAdmitted). The pattern is a
+ * member of a text type's conjunction (ir/scalar.ts textPatterns), whose image holds the image of every value of it.
  */
 export const imageOf = (
 	pattern: PatternSource,
 	map: CharMap,
 	patterns: PatternAutomata
-): { readonly exact: string; readonly within: string } =>
-	imageSources(memberNode(pattern, patterns), map)
+): NonEmptyReadonlyArray<Patterns> => {
+	const { exact, within } = imageSources(memberNode(pattern, patterns), map)
+	return exact === within
+		? [[{ source: within, flags: sourceFlags }]]
+		: [[{ source: exact, flags: sourceFlags }], [{ source: within, flags: sourceFlags }]]
+}
 
 /**
  * A kind of character a text holds: the UTF-8 bytes it takes and the most bytes its image under a map takes. The empty

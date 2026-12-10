@@ -186,7 +186,7 @@ const fits = (v: unknown): boolean => typeof v === "string" && v.length <= piece
 const tokenField = str.regex("^[a-c]{0,2}$")
 
 /** A refined cell's piece, the token doubled: a text of any pattern of at most three bytes, keyText's form. */
-const pieceField = str.bytes(pieceBytes, str.regex("^.*$", "su"))
+const pieceField = str.bytes(pieceBytes)
 
 /** A plane kind's field. */
 const fieldOf = (rosters: Rosters, p: PlaneKind): FieldBase => {

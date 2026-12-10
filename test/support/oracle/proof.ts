@@ -13,7 +13,14 @@ import type {
 	Precondition,
 	PreconditionProof
 } from "#compiler/ir/proof.ts"
-import { type ScalarType, baseOf, integerTypmodOf, octetsOf, textOf } from "#compiler/ir/scalar.ts"
+import {
+	type ScalarType,
+	baseOf,
+	bytesOctets,
+	integerTypmodOf,
+	octetsOf,
+	textOf
+} from "#compiler/ir/scalar.ts"
 import {
 	compareExact,
 	insideRange,
@@ -34,7 +41,7 @@ import { nativeHolds } from "#compiler/scalar/compute/native.ts"
 import { binaryCoercion, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { domainLevels, tableNumber } from "#compiler/scalar/compute/typing.ts"
 import {
-	formOctets,
+	formBytes,
 	formSource,
 	type LexicalTarget,
 	parseTargetOf
@@ -404,7 +411,7 @@ const proofHolds = (proof: PreconditionProof, site: ProofSite): boolean =>
 			}
 			case "lexical": {
 				const form = parseTargetOf(precondition.form, node.type)
-				const octets = form === undefined ? undefined : formOctets(form)
+				const octets = form === undefined ? undefined : bytesOctets(formBytes(form))
 				return (
 					form !== undefined &&
 					Arr.some(

@@ -1,5 +1,3 @@
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { NodeId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -12,9 +10,10 @@ import {
 	textInfoBounds,
 	textOf,
 	textPatterns,
-	typeLabel
+	typeLabel,
+	unboundedBytes,
+	withinOctets
 } from "#compiler/ir/scalar.ts"
-import { bytesWithin } from "#compiler/scalar/regex/inclusion.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /**
@@ -187,30 +186,21 @@ export const generatedTypeRule = (
 }
 
 /**
- * Whether the text analysis proves that no value is of both texts' types: their patterns' conjunction is the empty
- * language (text/refinement.ts analyzeText, which refuses exactly such a conjunction within the DFA bounds, read as the
- * compile's table analyzes it), or no member of it, the empty text among them, takes at most the tighter of their byte
- * bounds (scalar/regex/inclusion.ts bytesWithin). Past the analysis's bounds it proves nothing, and the domain's CHECK
- * stays the judge.
+ * Whether the text analysis proves that no value is of both texts' types: their patterns' conjunction within the tighter
+ * of their byte bounds is no admitted text's (text/refinement.ts withinBytes, which refuses exactly such a language
+ * within the DFA bounds, read as the compile's table analyzes it). Past the analysis's bounds it proves nothing, and the
+ * domain's CHECK stays the judge.
  */
 const disjointTexts = (a: TextInfo, b: TextInfo, patterns: PatternAutomata): boolean => {
-	const both: Patterns = [...textPatterns(a), ...textPatterns(b)]
-	if (!patterns.language(both).ok) {
-		return true
-	}
-	const bounds = [textInfoBounds(a), textInfoBounds(b)].flatMap((t) =>
+	const [first, ...rest] = [textInfoBounds(a), textInfoBounds(b)].flatMap((t) =>
 		t === undefined ? [] : [t.bytes]
 	)
-	if (!isNonEmpty(bounds)) {
-		return false
-	}
-	const [first, ...rest] = bounds
-	const octets = rest.reduce((tightest, n) => Math.min(tightest, n), first)
-	if (both.every((p) => patterns.parse(p).matcher.matches(""))) {
-		return false
-	}
-	const within = bytesWithin(both, octets, patterns)
-	return within.kind === "within" && within.bytes === 0
+	return !patterns.language(
+		[...textPatterns(a), ...textPatterns(b)],
+		first === undefined
+			? unboundedBytes
+			: withinOctets(rest.reduce((tightest, n) => Math.min(tightest, n), first))
+	).ok
 }
 
 /**

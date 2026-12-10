@@ -17,7 +17,13 @@ import {
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { type FieldDesc, pgScalarNames } from "#compiler/ir/desc.ts"
-import { type DeclaredType, languageOfText, languageWithin, textOf } from "#compiler/ir/scalar.ts"
+import {
+	type DeclaredType,
+	languageOctets,
+	languageOfText,
+	textOf,
+	withinOctets
+} from "#compiler/ir/scalar.ts"
 import { int4, int8, numeric } from "#compiler/public/fields.ts"
 import { str } from "#compiler/public/text.ts"
 import { Numeric, type DecimalParts, type FiniteParts } from "#compiler/scalar/values/decimal.ts"
@@ -235,8 +241,8 @@ export const reached = (value: unknown): ReadonlyArray<object> => {
 const bytesDesc = (source: string, flags: "u" | "su", bytes: number): FieldDesc => ({
 	kind: "text",
 	patterns: [{ source, flags }],
-	bytes,
-	language: languageWithin(succeeded(textLookup([{ source, flags }])), bytes)
+	bytes: languageOctets(succeeded(textLookup([{ source, flags }], withinOctets(bytes)))),
+	language: succeeded(textLookup([{ source, flags }], withinOctets(bytes)))
 })
 
 /** The roster the closed id and the set descriptors are over. */

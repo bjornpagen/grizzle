@@ -35,8 +35,8 @@ type Target = "own" | "wider"
 
 const targetGen: Gen<Target> = (source) => source.draw(element(["own", "wider"] as const))
 
-const keyText = str.bytes(64, str.regex("^.*$", "su"))
-const wideText = str.bytes(128, str.regex("^.*$", "su"))
+const keyText = str.bytes(64)
+const wideText = str.bytes(128)
 
 /** The schema of one generated field of the key text, its collapse of `x` cast into the key text itself (`own`) or
  * into a wider text (`wider`), which `w` is of, or written as it is. */

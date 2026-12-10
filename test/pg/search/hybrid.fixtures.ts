@@ -49,7 +49,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
  *   hold it.
  */
 const Prose = str.regex("^.*$", "su")
-const QueryText = str.bytes(4096, str.regex("^.*$", "su"))
+const QueryText = str.bytes(4096)
 const Embedding = vector(dimensions)
 
 /** Who a lesson intervenes for: a gap's remediation, an extension past it, or both. */

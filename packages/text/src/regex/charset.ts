@@ -200,6 +200,14 @@ export const intersection = (a: CharSet, b: CharSet): CharSet => {
 
 export const isEmpty = (set: CharSet): boolean => set.length === 0
 
+/** Whether two sets are one: a set's interval list is its canonical form (charSet), so they are one interval by interval. */
+export const sameCharSet = (a: CharSet, b: CharSet): boolean =>
+	a.length === b.length &&
+	a.every(([lo, hi], i) => {
+		const [otherLo, otherHi] = entry(b, i)
+		return otherLo === lo && otherHi === hi
+	})
+
 export const has = (set: CharSet, cp: number): boolean => {
 	let lo = 0
 	let hi = set.length - 1

@@ -1,8 +1,8 @@
 /** What the properties of differential.test.ts read: the families' cases and agreement, and the edges of the limits. */
 import * as RegexIr from "@bjornpagen/grizzle-text/regex/ir"
 import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
+import { areMaxRepeat } from "@bjornpagen/grizzle-text/regex/print"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
@@ -25,11 +25,12 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { admitIr } from "#compiler/ir/pattern.ts"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import { createDomain } from "#compiler/physical/ddl/domains.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { textDomainDefinition } from "#compiler/text/membership.ts"
-import { analyzeText, type TextRefinement } from "#compiler/text/refinement.ts"
+import { analyzeText } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { accepts } from "#test/support/fixtures/ir/scalar.ts"
 import { labelledTextDomain } from "#test/support/kernel/naming.ts"
@@ -149,13 +150,13 @@ const repeatedOf =
 	(body: Gen<string>): Gen<Growth> =>
 	(source) => {
 		const drawnBody = source.draw(body)
-		const inner = source.draw(int(1, regexMaxRepeat))
+		const inner = source.draw(int(1, areMaxRepeat))
 		const exact = source.draw(boolean)
 		const anchored = source.draw(boolean)
 		return {
 			at: (n) =>
 				`${anchored ? "^" : ""}(?:(?:${drawnBody}){${inner}}){${exact ? n : `0,${n}`}}${anchored ? "$" : "b"}`,
-			top: regexMaxRepeat
+			top: areMaxRepeat
 		}
 	}
 
@@ -164,7 +165,7 @@ const colorfulGen: Gen<Growth> = (source) => {
 	const points = source.draw(uniqueKeys(widePoint, { min: 2, max: 2_048 }))
 	const quantifier = source.draw(element(["", "?", "{0,255}", "{1,255}", "{255}", "*"]))
 	const spelled = Arr.join(Arr.map(points, escaped), "")
-	return { at: (n) => `${spelled}(?:[${spelled}]${quantifier}){${n}}b`, top: regexMaxRepeat }
+	return { at: (n) => `${spelled}(?:[${spelled}]${quantifier}){${n}}b`, top: areMaxRepeat }
 }
 
 /** An alternation of n hundred words of a drawn alphabet: the states a match reads, and colors as the alphabet is wide. */
@@ -192,7 +193,7 @@ const nestingGen: Gen<Growth> = (source) => {
 
 /** An alternation of an anchor on either side of a wide class's counted run, n times, two anchors to move each time. */
 const anchorsGen: Gen<Growth> = (source) => {
-	const run = `${source.draw(element([".", "[a-z]", "\\W"]))}{1,${source.draw(int(1, regexMaxRepeat))}}`
+	const run = `${source.draw(element([".", "[a-z]", "\\W"]))}{1,${source.draw(int(1, areMaxRepeat))}}`
 	return { at: (n) => `(?:^|${run}|$){${n}}b`, top: 64 }
 }
 
@@ -212,7 +213,7 @@ const colorsGen: Gen<Growth> = (source) => {
 /** A counted run of a nullable body, the shape whose empty paths copy arcs. */
 const nullableNestGen: Gen<Growth> = repeatedOf(
 	(source) =>
-		`(?:${source.draw(element(["a|", "a|b?", "a?", "(?:a|)"]))}){${source.draw(int(2, regexMaxRepeat))}}`
+		`(?:${source.draw(element(["a|", "a|b?", "a?", "(?:a|)"]))}){${source.draw(int(2, areMaxRepeat))}}`
 )
 
 /**

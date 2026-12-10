@@ -2,7 +2,6 @@ import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { type AreAtom, isAlternation, piecesOf, printableIntervals } from "#text/regex/are.ts"
 import type { CharSet, Interval } from "#text/regex/charset.ts"
 import { folded, type LiveNode, type RegexNode } from "#text/regex/ir.ts"
-import { regexMaxRepeat } from "#text/regex/parse.ts"
 
 /**
  * The one printer of the regex IR, in three dialects: PostgreSQL's ARE (toAre), which a domain's CHECK and a query's
@@ -98,6 +97,25 @@ const pairOrRangeOf =
 		hi === lo + 1 ? `${char(lo)}${char(hi)}` : `${char(lo)}-${char(hi)}`
 
 /**
+ * PostgreSQL's explicit repetition limit: its regex compiler refuses a `{m}`, `{m,}` or `{m,n}` whose bound is above it
+ * (regcomp.c scannum, against DUPMAX, which is _POSIX2_RE_DUP_MAX). regguts.h defines it only where <limits.h> does
+ * not, and POSIX fixes it at the same value (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/limits.h.html,
+ * "{_POSIX2_RE_DUP_MAX} Maximum number of repeated occurrences of a BRE or ERE interval expression; [...] Value:
+ * 255"), so every platform's build has it. It binds the ARE alone, which spells a count past it as pieces within it
+ * (quantified); grizzle's grammar and XML Schema's read any count.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0's regex compiler
+ * @unit repetitions
+ * @scope each bound of a counted repetition in one ARE grizzle prints
+ * @constraint compile-time constant
+ * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/regex/regguts.h#L95
+ * @quote #define _POSIX2_RE_DUP_MAX 255
+ * @verified 2026-11-20
+ */
+export const areMaxRepeat = 255
+
+/**
  * PostgreSQL's ARE: each class a bracket expression of code point ranges, which PostgreSQL compares by code point, the
  * surrogate gap closed (are.ts printableIntervals), and `^` and `$` as ARE's absolute `\A` and `\Z`, so the ARE newline
  * mode never matters.
@@ -107,7 +125,7 @@ const areDialect: Dialect = {
 	run: pairOrRangeOf(areChar),
 	intervals: printableIntervals,
 	anchors: { start: "\\A", end: "\\Z" },
-	mostCount: regexMaxRepeat
+	mostCount: areMaxRepeat
 }
 
 /**
@@ -132,8 +150,7 @@ const ecmaDialect: Dialect = {
 const sourceDialect = (setOf: (s: CharSet) => CharSet): Dialect => ({
 	...ecmaDialect,
 	run: pairOrRangeOf(bracedChar),
-	intervals: setOf,
-	mostCount: regexMaxRepeat
+	intervals: setOf
 })
 
 /** A set in a dialect: its one code point as itself, else a class of the intervals the dialect prints it as. */
@@ -149,7 +166,7 @@ const setText = (dialect: Dialect, set: CharSet): string => {
 
 /**
  * A piece's quantifier, as every dialect spells one: none for once, `?`, `*`, `+`, or its counts in braces, which ARE
- * accepts up to 255. The builder makes no repetition of exactly one count or of none and one (ir.ts RegexBuilder.repeat
+ * accepts up to areMaxRepeat. The builder makes no repetition of exactly one count or of none and one (ir.ts RegexBuilder.repeat
  * writes them out as their body and an optional), so `?` is an optional's and every counted repetition's braces read
  * back as the repetition.
  */
@@ -166,9 +183,9 @@ const quantifier = (min: number, max: number | "unbounded"): string => {
 /**
  * An atom repeated `min` to `max` times in a dialect whose counts say at most `most`: the atom and its quantifier, or,
  * past `most`, the atom `most` times, as often as the least count holds that many, then optional runs of at most `most`
- * copies up to the greatest, each its own piece, as PostgreSQL's `RE_DUP_MAX` and grizzle's parser (parse.ts
- * regexMaxRepeat) take no count above 255: a repetition a builder makes past it, a facet's length among them, prints as
- * pieces whose counts each read back, `x{0,300}` as `x{0,255}x{0,45}`.
+ * copies up to the greatest, each its own piece, as PostgreSQL's `RE_DUP_MAX` (areMaxRepeat) takes no count above
+ * 255: a repetition past it, a declared one's or a facet's length among them, prints in the ARE as pieces whose counts
+ * each PostgreSQL reads, `x{0,300}` as `x{0,255}x{0,45}`.
  */
 const quantified = (
 	atom: string,

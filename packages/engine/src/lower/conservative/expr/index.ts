@@ -14,10 +14,12 @@ import {
 	describeOp,
 	type ExprOf,
 	type MatchExpr,
+	type PatternTable,
 	type ScalarExpr,
 	rangeLiteralText,
 	type TypedLiteral
 } from "#compiler/ir/expr.ts"
+import type { AdmittedSpelling } from "#compiler/ir/pattern.ts"
 import {
 	fieldColumnType,
 	baseTypeRef as physicalBaseType,
@@ -453,7 +455,7 @@ export interface PatternLowering {
 	readonly lower: (e: ScalarExpr) => Expr
 	readonly whole: (e: ScalarExpr) => Expr | undefined
 	readonly are: (read: ScalarExpr & { readonly kind: "closedAt" }) => Expr
-	readonly spelling: (spelling: string) => string
+	readonly spelling: (spelling: AdmittedSpelling) => AdmittedSpelling
 }
 
 /**
@@ -465,7 +467,7 @@ export const matchOperands = (expr: MatchExpr, lowering: PatternLowering): Reado
 	if (subject === undefined || pattern === undefined || expr.args.length !== 2) {
 		defect("a Text.matches node reads its subject and its pattern")
 	}
-	return [lowering.lower(subject), patternAre(pattern, lowering)]
+	return [lowering.lower(subject), patternAre(pattern, expr.patterns, lowering)]
 }
 
 /**
@@ -480,18 +482,33 @@ export const matchOperands = (expr: MatchExpr, lowering: PatternLowering): Reado
  * no other pattern (scalar/compute/typing.ts patternParts), so the match translates nothing as it runs and states no
  * table of translations.
  */
-const patternAre = (pattern: ScalarExpr, lowering: PatternLowering): Expr => {
+/**
+ * The admitted spelling of a Text.matches pattern whose text `text` is, as its match node's table holds it
+ * (ir/expr.ts PatternTable): every value the pattern operand can take, each admitted where the node was typed, a literal
+ * and a folded closed read among them.
+ */
+const heldSpelling = (table: PatternTable, text: string): AdmittedSpelling =>
+	defined(
+		table.find((p) => p.spelling === text),
+		"a Text.matches pattern's text is a value its node's table holds"
+	).spelling
+
+const patternAre = (pattern: ScalarExpr, table: PatternTable, lowering: PatternLowering): Expr => {
 	const whole = lowering.whole(pattern)
 	if (whole !== undefined) {
 		if (whole.kind !== "literal" || whole.value.kind !== "text") {
 			defect("a folded Text.matches pattern is a text literal")
 		}
-		return lit.text(matchAre(lowering.spelling(whole.value.value)), types.text)
+		return lit.text(matchAre(lowering.spelling(heldSpelling(table, whole.value.value))), types.text)
 	}
 	switch (pattern.kind) {
 		case "literal":
 			return lit.text(
-				matchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),
+				matchAre(
+					lowering.spelling(
+						heldSpelling(table, hostOf("text", hostOfLiteral("text", pattern.value)))
+					)
+				),
 				types.text
 			)
 		case "closedAt":
@@ -500,8 +517,8 @@ const patternAre = (pattern: ScalarExpr, lowering: PatternLowering): Expr => {
 			const [when, result, otherwise] = pattern.args
 			return {
 				kind: "case",
-				whens: [{ when: lowering.lower(when), result: patternAre(result, lowering) }],
-				else: patternAre(otherwise, lowering)
+				whens: [{ when: lowering.lower(when), result: patternAre(result, table, lowering) }],
+				else: patternAre(otherwise, table, lowering)
 			}
 		}
 		case "column":

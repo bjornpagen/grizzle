@@ -207,7 +207,7 @@ export const foldSql = (mode: "query" | "check"): string => {
 
 /** A text whose pattern bounds it within the key texts' 428 bytes, and one whose pattern bounds no length. */
 const anyText = str.regex("^.*$", "su")
-const Key = str.bytes(428, anyText)
+const Key = str.and(str.bytes(428), anyText)
 
 /**
  * The repro, under `name`: Attr's `lexical` is text whose type bounds no bytes, and Folded the facts whose tag is that

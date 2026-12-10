@@ -88,10 +88,10 @@ const keyedRelation = (
 ): AnyRelation => generatedRelation(name, fields, primaryKey, generation, [])
 
 /** A piece of text a fold concatenates: at most sixteen bytes, any characters. */
-const Piece = str.bytes(16, str.regex("^.*$", "su"))
+const Piece = str.bytes(16)
 
 /** A bounded caller text a key may hold: at most sixty-four bytes, any characters. */
-const Name = str.bytes(64, str.regex("^.*$", "su"))
+const Name = str.bytes(64)
 
 /** An unbounded caller text, as a document's path is: no key may hold it, only a generation over it. */
 const Body = str.regex("^.*$", "su")
@@ -101,7 +101,7 @@ const Body = str.regex("^.*$", "su")
  * value against its bound on every write (check/generated.ts typeRule: a generation is of its column's type but for
  * the pattern and byte bound).
  */
-const Generated = str.bytes(256, str.regex("^.*$", "su"))
+const Generated = str.bytes(256)
 
 const caller = (field: string, form: Form): Readable => ({ field, writing: "caller", form })
 

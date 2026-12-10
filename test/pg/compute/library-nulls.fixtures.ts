@@ -15,7 +15,7 @@ import {
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
 import { libraryOf, nativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { sameBytes } from "#compiler/scalar/values/bytes.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -232,7 +232,7 @@ export const hostValue = (call: LoweredCall, row: NullRow): LibraryValue => {
 				closed: () => undefined,
 				param: noParamLeaf
 			},
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		`the host evaluates ${call.fn}`
 	)

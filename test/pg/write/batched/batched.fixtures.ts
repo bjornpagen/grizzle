@@ -39,7 +39,7 @@ import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
-const Text = str.bytes(512, str.regex("^.*$", "su"))
+const Text = str.bytes(512)
 
 /**
  * Nodes of documents, wide as edullm's qti.node is: keyed (doc, path, at), and by `seq` alone, a second key, so its

@@ -45,8 +45,8 @@ const BaseType = closed.unordered("BaseType", [
 ])
 
 /** A QTI identifier, and a text of a variable's value, each held by a B-tree key. */
-const Identifier = str.bytes(64, str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
-const Text = str.bytes(256, str.regex("^.*$", "su"))
+const Identifier = str.and(str.bytes(64), str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
+const Text = str.bytes(256)
 
 /** Each base type's fields, as the ledger's leaf states them. */
 const leaf = {

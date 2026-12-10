@@ -64,7 +64,7 @@ import { int4Carrier, setOf, Tag } from "#test/support/pg/fin/folds.ts"
  * deletes an owner's only member or names an owner no write stored.
  */
 
-const Name = str.bytes(16, str.regex("^.*$", "su"))
+const Name = str.bytes(16)
 
 export const Owner = relation(
 	"Owner",

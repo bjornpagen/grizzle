@@ -20,7 +20,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { refusalOf } from "#test/support/substrate.ts"
 
-const Short = str.bytes(16, str.regex("^.*$", "su"))
+const Short = str.bytes(16)
 
 /**
  * A multiple's bag in the ledger's shape: each value of a variable once, by identity, beside how many times it is

@@ -1,4 +1,6 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -8,73 +10,51 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { utf8Width } from "@bjornpagen/grizzle-text/regex/charset"
 import { type TextBounds, textBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import {
+	bytesWithinDfa,
+	type CanonicalDfa,
 	dfaKey,
+	fewestBytes,
 	intersectionDfa,
 	isUniversal,
 	longest,
 	membersWithin
 } from "@bjornpagen/grizzle-text/regex/dfa"
-import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
-import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
-import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
+import { regexDfaLimits, regexDfaMaxStates } from "@bjornpagen/grizzle-text/regex/limits"
+import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { codePoints } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Known, knownOf, ownKey } from "#compiler/ir/pattern.ts"
+import { compareStrings } from "#compiler/core/order.ts"
+import {
+	type Known,
+	knownOf,
+	ownKey,
+	type PatternAnalysis,
+	type TextCheck,
+	type TextRefinement,
+	type Testing
+} from "#compiler/ir/pattern.ts"
 import {
 	finiteCheck,
 	languageKey,
+	octetsCheck,
 	type PatternCheck,
 	type PatternLanguage,
 	patternsText,
-	type RegexKey,
-	regexCheck
+	regexCheck,
+	type TextBytes,
+	type TextLanguage,
+	unboundedBytes
 } from "#compiler/ir/scalar.ts"
 import { refusalAt } from "#compiler/scalar/regex/admit.ts"
 import { CompilePatterns, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import type { TextLookup } from "#compiler/scalar/registry.ts"
 import { structuralBounds } from "#compiler/text/bounds.ts"
 
-/**
- * How PostgreSQL enforces the refinement: no check for a tautology over admitted text, else its language's enforcement
- * (ir/scalar.ts PatternCheck), with the bounds it proves on every member.
- */
-type TextCheck = { readonly kind: "tautology" } | PatternCheck
-
 /** The check of patterns every admitted text matches: none, one frozen value for every such conjunction. */
 const tautology: TextCheck = Object.freeze({ kind: "tautology" })
-
-/**
- * One pattern of a text's conjunction as the analysis knows it alone: its source and flags as declared, its normalized
- * IR with the flags folded in, never for the empty language, which the conjunction's analysis refuses, the ARE translation of the IR (the differential
- * tests run it for every pattern), and its language as the analysis knows it.
- */
-export interface PatternAnalysis {
-	readonly source: string
-	readonly flags: RegexFlags
-	readonly ir: RegexNode
-	readonly are: string
-	readonly known: Known
-}
-
-export interface TextRefinement {
-	/** Each pattern of the conjunction, in declared order, analyzed alone. */
-	readonly members: NonEmptyReadonlyArray<PatternAnalysis>
-	/** The conjunction's language: its intersection's canonical automaton within the DFA bounds, else its structure. */
-	readonly known: Known
-	readonly check: TextCheck
-	/**
-	 * The canonical key of the conjunction's language: the canonical text of its intersection's minimal DFA ("dfa:...")
-	 * when the bounded constructions succeed, otherwise the keys of the members that test anything (testing), joined by
-	 * "&" in declared order, each its own minimal DFA's text or its normalized IR ("ir:..."). Equal keys recognize the
-	 * same values; the converse holds for two "dfa:" keys.
-	 */
-	readonly key: string
-	/** SHA-256 of the key, the language's identity (ir/scalar.ts languageKey). */
-	readonly digest: RegexKey
-}
 
 const boundsOfMembers = (members: ReadonlyArray<string>): TextBounds => {
 	let length = 0
@@ -157,15 +137,10 @@ const choose = (testing: ReadonlyArray<Testing>, known: Known): TextCheck => {
 	}
 }
 
-/** A member of a conjunction that tests something, with its own key (ir/pattern.ts ownKey). */
-interface Testing {
-	readonly pattern: PatternAnalysis
-	readonly key: string
-}
-
 /**
  * The canonical key of a conjunction's language (TextRefinement.key): its intersection's minimal DFA's canonical text,
- * or the testing members' own keys in order above the DFA bound, so one pattern's key is its own.
+ * or the testing members' own keys in their order (testingOf) above the DFA bound, so one pattern's key is its own and
+ * a conjunction's is its members' in any order.
  */
 const keyOf = (testing: ReadonlyArray<Testing>, known: Known): string => {
 	switch (known.kind) {
@@ -177,19 +152,52 @@ const keyOf = (testing: ReadonlyArray<Testing>, known: Known): string => {
 }
 
 /**
- * The members of a conjunction that test anything, in declared order: each but those the analysis proves every admitted
- * text matches, which add no test to the conjunction, and each of one language once (ir/pattern.ts ownKey), which tests what its
- * first does. They are what the conjunction's check reads and what its key names above the DFA bound.
+ * The members of a conjunction that test anything, in the order of their own keys (ir/pattern.ts ownKey), whatever
+ * order they were declared in: each but those the analysis proves every admitted text matches, which add no test to the
+ * conjunction, each of one language once, by the least of its AREs, which tests what each does, and, where the conjunction's language is
+ * its intersection's automaton, each whose test the others' intersection already makes (redundant), read in that
+ * order. They are what the conjunction's check reads and what its key names above the DFA bound, so a conjunction's
+ * check is one for its members in any order and beside any member another holds.
  */
-const testingOf = (members: ReadonlyArray<PatternAnalysis>): ReadonlyArray<Testing> => {
-	const seen = new Set<string>()
-	return members.flatMap((pattern): ReadonlyArray<Testing> => {
+const testingOf = (
+	members: ReadonlyArray<PatternAnalysis>,
+	known: Known
+): ReadonlyArray<Testing> => {
+	const byKey = new Map<string, PatternAnalysis>()
+	for (const pattern of members) {
 		const key = ownKey(pattern.ir, pattern.known)
-		const tests =
-			!(pattern.known.kind === "automaton" && isUniversal(pattern.known.dfa)) && !seen.has(key)
-		seen.add(key)
-		return tests ? [{ pattern, key }] : []
-	})
+		const held = byKey.get(key)
+		if (
+			!(pattern.known.kind === "automaton" && isUniversal(pattern.known.dfa)) &&
+			(held === undefined || compareStrings(pattern.are, held.are) < 0)
+		) {
+			byKey.set(key, pattern)
+		}
+	}
+	const ordered = [...byKey]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([key, pattern]): Testing => ({ pattern, key }))
+	return known.kind === "automaton"
+		? ordered.reduce<ReadonlyArray<Testing>>(
+				(kept, t) => (redundant(kept, t, known.dfa) ? kept.filter((k) => k !== t) : kept),
+				ordered
+			)
+		: ordered
+}
+
+/**
+ * Whether `t`, a member of `kept`, tests nothing the others of `kept` do not: their intersection's canonical DFA within
+ * the DFA bounds is the conjunction's own, `whole`. Past the bounds it is kept, proved redundant by nothing.
+ */
+const redundant = (kept: ReadonlyArray<Testing>, t: Testing, whole: CanonicalDfa): boolean => {
+	const others = kept.flatMap((k) =>
+		k === t || k.pattern.known.kind !== "automaton" ? [] : [k.pattern.known.dfa]
+	)
+	if (!isNonEmpty(others) || others.length !== kept.length - 1) {
+		return false
+	}
+	const product = intersectionDfa(others, regexDfaLimits)
+	return product.kind === "minimal" && dfaKey(product.dfa) === dfaKey(whole)
 }
 
 /**
@@ -292,30 +300,53 @@ const analyzeTextIn = (
 	loc: SourceLoc,
 	table: CompilePatterns
 ): Result.Result<TextRefinement, CompileError> =>
-	Result.flatMap(analyzeEach(patterns, loc, table), (members) => {
-		const known = conjunctionKnown(members)
-		if (known.kind === "automaton" && known.dfa.states.length === 0) {
-			return Result.err(
-				unsupported(
-					childLoc(loc, "pattern"),
-					members.length === 1
-						? `${patternsText(patterns)} matches no admitted text value, so no value is ever of its type`
-						: `${patternsText(patterns)} match no admitted text value together, so no value is ever of their type`
-				)
-			)
-		}
-		const testing = testingOf(members)
-		const key = keyOf(testing, known)
-		return Result.ok(
-			Object.freeze({
-				members,
-				known,
-				check: choose(testing, known),
-				key,
-				digest: languageKey(key)
-			})
-		)
-	})
+	Result.flatMap(analyzeEach(patterns, loc, table), (members) =>
+		refinementOf(members, patterns, loc)
+	)
+
+/**
+ * The refinement of a conjunction of analyzed patterns, `patterns` as its diagnostics name them: its language, refused
+ * at `loc` where no admitted text matches every member, its testing members, its check and its key.
+ */
+const refinementOf = (
+	members: NonEmptyReadonlyArray<PatternAnalysis>,
+	patterns: Patterns,
+	loc: SourceLoc
+): Result.Result<TextRefinement, CompileError> => {
+	const known = conjunctionKnown(members)
+	if (known.kind === "automaton" && known.dfa.states.length === 0) {
+		return Result.err(emptyText(patterns, unboundedBytes, loc))
+	}
+	const testing = testingOf(members, known)
+	const key = keyOf(testing, known)
+	return Result.ok(
+		Object.freeze({
+			members,
+			known,
+			check: choose(testing, known),
+			key,
+			digest: languageKey(key),
+			testing
+		})
+	)
+}
+
+/**
+ * The refinement of a conjunction of texts, each by the refinement its builder analyzed (str.and): its members are
+ * theirs, each pattern analyzed once where its own builder was called, so a conjunction parses, admits and minimizes no
+ * pattern again, `patterns` its declared patterns as its diagnostics name them, refused at `loc` as analyzeText refuses
+ * a conjunction no admitted text matches.
+ */
+export const conjoined = (
+	refinements: NonEmptyReadonlyArray<TextRefinement>,
+	patterns: Patterns,
+	loc: SourceLoc
+): Result.Result<TextRefinement, CompileError> =>
+	refinementOf(
+		flatMapNonEmpty(refinements, (r) => r.members),
+		patterns,
+		loc
+	)
 
 /**
  * What a text descriptor carries of its analyzed patterns (ir/scalar.ts TextLanguage): a proved tautology admits every
@@ -328,20 +359,116 @@ export const textLanguage = (refinement: TextRefinement): PatternLanguage => {
 		: Object.freeze({ kind: "refined", key: refinement.digest, check })
 }
 
-/** The analyzed language of a conjunction of patterns read from `table`, a refusal located at the patterns. */
-const languageIn = (
-	patterns: Patterns,
-	table: CompilePatterns
-): Result.Result<PatternLanguage, CompileError> =>
-	Result.map(analyzeTextIn(patterns, SourceLoc(patternsText(patterns), []), table), textLanguage)
+/** The refusal at `loc` of a text no admitted value is: patterns of no common member, or none within a byte bound. */
+const emptyText = (patterns: Patterns, bytes: TextBytes, loc: SourceLoc): CompileError =>
+	unsupported(
+		childLoc(loc, "pattern"),
+		`${patternsText(patterns)}${bytes.kind === "within" ? ` within ${bytes.octets} bytes` : ""} ${patterns.length === 1 ? "matches" : "match"} no admitted text value${patterns.length === 1 ? "" : " together"}, so no value is ever of its type`
+	)
 
 /**
- * The analyzed language of a conjunction of patterns, a refusal located at the patterns, from a table of its own: what a
- * text descriptor is admitted with (text/field.ts). A descriptor carries its language from its admission on, so no
- * later pass analyzes declared patterns; a compile types the patterns it computes by its own table's languages
- * (AnalyzedPatterns).
+ * The language of a text of `refinement`'s patterns within `bytes`, its byte bound, as str.bytes and a guard of a text's
+ * bytes state it, analyzed with the patterns: the patterns' own where the bound is none or every member fits it, so the
+ * two spell one language, one key and one domain; else, within the DFA bounds, the language of the members of at most
+ * so many bytes, the intersection of the patterns' automaton with every text within the bound (dfa.ts bytesWithinDfa),
+ * a finite language keyed by its own canonical automaton, so a language and a bound have one key however they are
+ * reached, refused as matching no admitted text where no member is within the bound (dfa.ts fewestBytes), and enforced
+ * as `VALUE IN (...)` of its members where that prints in no more bytes than the patterns' tests, else by
+ * `octet_length(VALUE) <= octets` before the patterns' tests; past the DFA bounds, the members within the bound by
+ * that test, keyed by the patterns' own key and the bound. Every text within the bound is its test alone.
  */
-export const textLookup: TextLookup = (patterns) => languageIn(patterns, new CompilePatterns())
+export const withinBytes = (
+	refinement: TextRefinement,
+	patterns: Patterns,
+	bytes: TextBytes,
+	loc: SourceLoc
+): Result.Result<TextLanguage, CompileError> => {
+	const own = textLanguage(refinement)
+	if (bytes.kind === "unbounded") {
+		return Result.ok(own)
+	}
+	const { octets } = bytes
+	if (own.kind === "every") {
+		return Result.ok(
+			Object.freeze({
+				kind: "refined",
+				key: languageKey(`octets<=${octets}`),
+				check: octetsCheck(octets, undefined)
+			})
+		)
+	}
+	if (own.check.bounds !== undefined && own.check.bounds.bytes <= octets) {
+		return Result.ok(own)
+	}
+	const pastBounds: TextLanguage = Object.freeze({
+		kind: "refined",
+		key: languageKey(`${own.key}&octets<=${octets}`),
+		check: octetsCheck(octets, own.check)
+	})
+	const { known } = refinement
+	if (known.kind === "structure") {
+		return Result.ok(pastBounds)
+	}
+	const fewest = fewestBytes(known.dfa)
+	if (fewest === undefined || fewest > octets) {
+		return Result.err(emptyText(patterns, bytes, loc))
+	}
+	const cut =
+		octets < regexDfaMaxStates
+			? intersectionDfa([known.dfa, bytesWithinDfa(octets)], regexDfaLimits)
+			: undefined
+	if (cut?.kind !== "minimal") {
+		return Result.ok(pastBounds)
+	}
+	const regex = measured(
+		regexCheck(
+			mapNonEmpty(nonEmptyTesting(refinement.testing), (t) => t.pattern.are),
+			longest(cut.dfa)
+		)
+	)
+	const members = membersWithin(cut.dfa, memberBytes, regex.bytes)
+	const inList =
+		members !== undefined && isNonEmpty(members)
+			? measured(finiteCheck(members, boundsOfMembers(members)))
+			: undefined
+	return Result.ok(
+		Object.freeze({
+			kind: "refined",
+			key: languageKey(`dfa:${dfaKey(cut.dfa)}`),
+			check:
+				inList !== undefined && inList.bytes <= regex.bytes
+					? inList.check
+					: octetsCheck(octets, regex.check)
+		})
+	)
+}
+
+/** The testing members of a refinement whose language some admitted text is no member of, which tests at least one. */
+const nonEmptyTesting = (testing: ReadonlyArray<Testing>): NonEmptyReadonlyArray<Testing> =>
+	isNonEmpty(testing)
+		? testing
+		: defect("a refined language's testing members, at least one, since its check is no tautology")
+
+/**
+ * The analyzed language of a conjunction of patterns within a byte bound, its patterns read from `table`, a refusal
+ * located at `loc`.
+ */
+const languageIn = (
+	patterns: Patterns,
+	bytes: TextBytes,
+	loc: SourceLoc,
+	table: CompilePatterns
+): Result.Result<TextLanguage, CompileError> =>
+	Result.flatMap(analyzeTextIn(patterns, loc, table), (refinement) =>
+		withinBytes(refinement, patterns, bytes, loc)
+	)
+
+/**
+ * The analyzed language of a conjunction of patterns within a byte bound, a refusal located at the patterns, from a table
+ * of its own: what a text a computation makes is typed by where no compile's table is in reach.
+ */
+export const textLookup: TextLookup = (patterns, bytes) =>
+	languageIn(patterns, bytes, SourceLoc(patternsText(patterns), []), new CompilePatterns())
 
 /**
  * The patterns one compile meets (scalar/regex/patterns.ts CompilePatterns) with the text analysis of each conjunction
@@ -355,16 +482,20 @@ export const textLookup: TextLookup = (patterns) => languageIn(patterns, new Com
  * it is this module's to add to the compile's table.
  */
 export class AnalyzedPatterns extends CompilePatterns implements PatternAutomata {
-	/** Each conjunction's language, by its patterns' flags and sources in order. */
+	/** Each conjunction's language within each byte bound, by the bound and its patterns' flags and sources in order. */
 	readonly #languages = new TupleMap<
-		ReadonlyArray<string>,
-		Result.Result<PatternLanguage, CompileError>
+		ReadonlyArray<string | number>,
+		Result.Result<TextLanguage, CompileError>
 	>()
 
-	readonly language: TextLookup = (patterns) =>
+	readonly language: TextLookup = (patterns, bytes) =>
 		this.#languages.getOrInsertComputed(
-			patterns.flatMap((p) => [p.flags, p.source]),
-			() => languageIn(patterns, this)
+			[
+				bytes.kind,
+				...(bytes.kind === "within" ? [bytes.octets] : []),
+				...patterns.flatMap((p) => [p.flags, p.source])
+			],
+			() => languageIn(patterns, bytes, SourceLoc(patternsText(patterns), []), this)
 		)
 }
 

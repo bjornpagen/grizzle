@@ -185,9 +185,9 @@ type Pattern = "same" | "narrower" | "wider"
 const patterns = ["same", "narrower", "wider"] as const
 
 const paths = {
-	same: str.bytes(100, str.regex("^[a-z][a-z/]*$")),
-	narrower: str.bytes(60, str.regex("^[a-z]+$")),
-	wider: str.bytes(200, str.regex("^.*$", "su"))
+	same: str.and(str.bytes(100), str.regex("^[a-z][a-z/]*$")),
+	narrower: str.and(str.bytes(60), str.regex("^[a-z]+$")),
+	wider: str.bytes(200)
 } as const
 
 interface TextCase {
@@ -348,7 +348,7 @@ export const tagCase: Gen<TagCase> = (s) => ({
 	rule: s.draw(element(tagRules))
 })
 
-const tags = str.bytes(20, str.regex("^[a-z]+$"))
+const tags = str.and(str.bytes(20), str.regex("^[a-z]+$"))
 
 const Tag = relation("Tag", { item: int4, tag: tags }, ["item"])
 
@@ -720,11 +720,9 @@ export const computedCase: Gen<ComputedCase> = (s) => ({
 
 export type ComputedReached = ComputedCase["rules"] | ComputedCase["rule"]
 
-const Titles = relation("Titles", { id: int4, title: str.bytes(200, str.regex("^.*$", "su")) }, [
-	"id"
-])
+const Titles = relation("Titles", { id: int4, title: str.bytes(200) }, ["id"])
 
-const Names = relation("Names", { name: str.bytes(60, str.regex("^[a-z]+$")) }, ["name"])
+const Names = relation("Names", { name: str.and(str.bytes(60), str.regex("^[a-z]+$")) }, ["name"])
 
 const Computed = schema("RuleQueryComputed", [Item, Titles, Names, Claim], [])
 

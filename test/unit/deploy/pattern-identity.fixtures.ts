@@ -10,6 +10,7 @@ import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { type ExprDesc, guardedExpr } from "#compiler/ir/desc.ts"
 import type { PatternValue, Spellings } from "#compiler/ir/pattern.ts"
+import { unboundedBytes } from "#compiler/ir/scalar.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { nameKey, type SqlStatement, storedColumnKey } from "#compiler/sql/ast.ts"
@@ -105,7 +106,7 @@ const fewestCodePoints = (source: string): number => {
 	})
 }
 
-/** The most code points one bounded quantifier of T's text admits (parse.ts regexMaxRepeat). */
+/** The most code points one bounded quantifier of T's text admits (print.ts areMaxRepeat, the ARE's own). */
 const repeatBound = 255
 
 /**
@@ -272,7 +273,7 @@ const matches = (pattern: PatternValue): ExprDesc => ({
  */
 const guarded = (pattern: PatternValue): ExprDesc => ({
 	kind: "when",
-	guard: { kind: "matches", pattern },
+	guard: { kind: "matches", pattern, bytes: unboundedBytes },
 	subject: t,
 	proved: {
 		kind: "compare",
@@ -280,7 +281,7 @@ const guarded = (pattern: PatternValue): ExprDesc => ({
 		left: {
 			kind: "compute",
 			fn: "octetLength",
-			args: [guardedExpr({ kind: "matches", pattern }, t)]
+			args: [guardedExpr({ kind: "matches", pattern, bytes: unboundedBytes }, t)]
 		},
 		right: literal(0)
 	},

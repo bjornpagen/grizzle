@@ -1,6 +1,16 @@
 import { type CharSet, domain, union } from "#text/regex/charset.ts"
-import { folded, type LiveNode, RegexBuilder, type RegexNode, set } from "#text/regex/ir.ts"
-import type { RegexFlags } from "#text/regex/parse.ts"
+import {
+	end,
+	folded,
+	type LiveNode,
+	RegexBuilder,
+	type RegexNode,
+	seq,
+	set,
+	start
+} from "#text/regex/ir.ts"
+import type { PatternSource, RegexFlags } from "#text/regex/parse.ts"
+import { printSource } from "#text/regex/print.ts"
 
 /** The flags a printed source is read under: its sets are explicit classes, so no dot is left for a flag to read. */
 export const sourceFlags: RegexFlags = "u"
@@ -36,6 +46,16 @@ const setsOf = (node: LiveNode): CharSet =>
  */
 export const alphabetOf = (node: LiveNode): CharSet =>
 	anchoredAt(node, "start") && anchoredAt(node, "end") ? setsOf(node) : domain
+
+/**
+ * A node's language as a pattern of grizzle's grammar anchored at both ends, `^node$`, under sourceFlags: its source
+ * printed from its IR (print.ts printSource), its sets as they stand, what a computed text type states its language by,
+ * so no such pattern is written by hand.
+ */
+export const anchoredSource = (node: RegexNode): PatternSource => ({
+	source: printSource(seq([start, node, end]), (s) => s),
+	flags: sourceFlags
+})
 
 /** Any run of admitted code points, `.*` under the flags "su". */
 export const anyText = (): RegexNode => new RegexBuilder().repeat(set(domain), 0, "unbounded")

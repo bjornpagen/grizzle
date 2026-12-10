@@ -188,7 +188,7 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 				file: "packages/engine/src/text/field.ts",
 				original: "\tconst patterns: Patterns = [Object.freeze({ source, flags: resolved })]",
 				replacement:
-					"\tconst patterns: Patterns = [Object.freeze({ source, flags: resolved })]\n\ttextLookup(patterns)",
+					"\tconst patterns: Patterns = [Object.freeze({ source, flags: resolved })]\n\tanalyzeText(patterns, loc)",
 				why: "str.regex analyzes its pattern a second time; the count of analyses a distinct pattern fails."
 			}
 		]

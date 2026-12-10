@@ -1,9 +1,9 @@
 /**
  * A served file carries each pattern's automaton as `grizzle generate` built it (scalar/regex/matcher.ts ServedMatchers),
  * so a load builds its matchers without the parser: the matchers a compiled table hands a served file
- * (ProgramPatterns.served), written as canonical JSON as the served file is (core/canonical.ts writeCanonicalJson) and
+ * (scalar/regex/matcher.ts MatcherTable served), written as canonical JSON as the served file is (core/canonical.ts writeCanonicalJson) and
  * read back, are exactly the automata buildNfa makes of the patterns' parses, their char sets each held once in the
- * file's table and every one of them stepped on, and the served table (ServedPatterns) judges every drawn text as the
+ * file's table and every one of them stepped on, and the served table (MatcherTable ofServed) judges every drawn text as the
  * compiled table does.
  *
  * - The file's sets are a set: each set an edge of its automata steps on, each once, in any order.
@@ -25,8 +25,8 @@ import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { matchFlags } from "#compiler/ir/pattern.ts"
 import { regexCheck, RegexKey, type RegexRef } from "#compiler/ir/scalar.ts"
-import { type ServedMatchers, ServedPatterns } from "#compiler/scalar/regex/matcher.ts"
-import { ProgramPatterns } from "#compiler/scalar/regex/patterns.ts"
+import { MatcherTable, type ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
+import { patternMatchers } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { exactValue } from "#test/support/equivalence.ts"
 import { type Feature, servedGen, tabled } from "#test/unit/text/served-matcher.fixtures.ts"
@@ -45,13 +45,13 @@ export const servedMatchersReadBackFromTheServedFormAsBuildNfaMakesThemAndJudgeE
 		check: (_, c: Case<Feature>) => (drawnCase) =>
 			Effect.sync(() => {
 				const patterns = Arr.filter(drawnCase.patterns, tabled)
-				const compiled = ProgramPatterns.of(patterns)
+				const compiled = patternMatchers(patterns)
 				const text = succeeded(
 					writeCanonicalJson(trusted<Json>(compiled.served())),
 					"the matchers' canonical JSON"
 				)
 				const read = trustedJson<ServedMatchers>(text)
-				const served = ServedPatterns.of(read)
+				const served = MatcherTable.ofServed(read)
 				const stepped = Arr.flatMap(read.matchers, (matcher) =>
 					Arr.flatMap(served.matcher(matcher.pattern).nfa.edges, (out) =>
 						Arr.flatMap(out, (e: NfaEdge) => (e.kind === "set" ? [e.set] : []))
@@ -87,7 +87,7 @@ export const servedMatchersReadBackFromTheServedFormAsBuildNfaMakesThemAndJudgeE
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/regex/patterns.ts",
+				file: "packages/engine/src/scalar/regex/matcher.ts",
 				original: "\t\tcandidates.push(at)\n",
 				replacement: "",
 				why: "The served file's set table writes a set once for each edge that steps on it; the property that the file's sets are a set fails."

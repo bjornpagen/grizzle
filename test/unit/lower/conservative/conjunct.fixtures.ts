@@ -25,7 +25,7 @@ import {
 } from "#compiler/scalar/compute/evaluate.ts"
 import { connectiveOps, definedIdOf, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	baseParams,
@@ -344,7 +344,7 @@ export const hostValue = (
 			closed: () => (row.kind === 633 ? 633 : sqlNull),
 			param: noParamLeaf
 		},
-		ProgramPatterns.of(tablePatterns(table))
+		patternMatchers(tablePatterns(table))
 	)
 	return value.ok ? (value.value === sqlNull ? "NULL" : Formatter.format(value.value)) : "no value"
 }

@@ -37,8 +37,8 @@ export type Feature = Case["term"] | `judged by ${Case["judged"]}`
 const anyText = str.regex("^.*$", "su")
 
 /** A text of at most 40 bytes, the cast's target, and one of at most 60, U's g: the cast's type is not g's. */
-const short = str.bytes(40, anyText)
-const wider = str.bytes(60, anyText)
+const short = str.and(str.bytes(40), anyText)
+const wider = str.and(str.bytes(60), anyText)
 
 /** A case's judgement as its schema's statements: every relation open, mutable inside the unit of its key's first field,
  * T's and U's package and S's pack, two units, where its probes judge the rule. */

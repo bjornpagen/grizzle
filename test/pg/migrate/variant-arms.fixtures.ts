@@ -37,7 +37,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /** Any text of at most 24 UTF-8 bytes. */
-const Name = str.bytes(24, str.regex("^.*$", "su"))
+const Name = str.bytes(24)
 
 /**
  * A variant both versions declare alike, Picked, of one arm pick holding a closed id of Color, and Picks, one per id:

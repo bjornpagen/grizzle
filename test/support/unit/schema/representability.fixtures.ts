@@ -1182,7 +1182,7 @@ const keyText = (
 ): { readonly field: FieldBase; readonly mint: ReadonlyArray<symbol> } =>
 	spelling === "a domain"
 		? { field: rawDomain("KeyText", wildcard, octetLengthAtMost(bytes)), mint: [keyTextKey] }
-		: { field: str.bytes(bytes, wildcard), mint: [] }
+		: { field: str.and(str.bytes(bytes), wildcard), mint: [] }
 
 /** The installation of a schema value: every index its law model plans, each entry proved or refused. */
 export const installed = (value: unknown) =>

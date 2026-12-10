@@ -1,5 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
+import { areMaxRepeat } from "@bjornpagen/grizzle-text/regex/print"
 import {
 	aimed,
 	array,
@@ -54,7 +54,7 @@ const fieldGen: Gen<FieldSketch> = weighted<FieldSketch>([
 			(source) => ({
 				kind: "text",
 				bound: "pattern",
-				length: source.draw(int(0, regexMaxRepeat))
+				length: source.draw(int(0, areMaxRepeat))
 			}),
 			(source) => ({ kind: "text", bound: "charLength", length: source.draw(int(0, 700)) }),
 			(source) => ({ kind: "text", bound: "octetLength", length: source.draw(int(0, 2800)) })
@@ -168,9 +168,7 @@ export const filled = (s: KeySketch): ReadonlyArray<FieldSketch> => {
 	const firstField = s.fields[first]
 	let lo = 0
 	let hi =
-		firstField?.kind === "text" && firstField.bound === "pattern"
-			? regexMaxRepeat
-			: btreeMaxItemSize
+		firstField?.kind === "text" && firstField.bound === "pattern" ? areMaxRepeat : btreeMaxItemSize
 	while (lo < hi) {
 		const mid = Math.ceil((lo + hi) / 2)
 		if (layoutOf(at(mid)).ok) {

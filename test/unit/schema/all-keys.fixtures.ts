@@ -105,7 +105,7 @@ export const keysCaseSpace: FiniteSpace<KeysCase> = finite((source) => ({
 
 /** The text of a unit: the wildcard, which no byte bound proves, or the wildcard bounded at a few bytes. */
 const free = str.regex("^.*$", "su")
-const textOf = (u: DrawnUnit) => (u.unrepresentable ? free : str.bytes(16, free))
+const textOf = (u: DrawnUnit) => (u.unrepresentable ? free : str.and(str.bytes(16), free))
 
 /**
  * A refused key's subject, what it names of the key or index beside its fault: a declared key's relation and fields, a

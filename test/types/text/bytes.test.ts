@@ -28,9 +28,9 @@ export const bytes = agreement(
 		kills: [
 			{
 				file: "packages/engine/src/text/field.ts",
-				original: "\ttext: RegexText<Host>\n): RegexText<Host> => {",
-				replacement: "\ttext: RegexText<Host>\n): RegexText<string> => {",
-				why: "str.bytes is typed as a text whose host is string, no pattern's (text/field.ts bytesConstructor), so a finite language's bounded text is no longer its pattern's type; the program fails."
+				original: "): RegexText<JoinedHost<M>> => {",
+				replacement: "): RegexText<string> => {",
+				why: "str.and is typed as a text whose host is string, not its members' joined host (text/field.ts andConstructor), so a finite language's bounded text, str.and(str.bytes(N), its pattern), is no longer its pattern's type; the program fails."
 			}
 		]
 	},

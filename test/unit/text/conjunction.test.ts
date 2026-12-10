@@ -7,7 +7,8 @@
  * - **its language:** the host's membership of a drawn text (scalar/regex/patterns.ts) and the intersection's canonical
  *   DFA, where the analysis builds one, are ECMAScript's conjunction of its members' verdicts; every text of it lies
  *   within the bounds it proves, which a bounded member gives an unbounded one; and the key is the language's, so the
- *   members in either order, a member twice, or a member beside every text's pattern key alike;
+ *   members in either order, a member twice, or a member beside every text's pattern key alike, and the check is one
+ *   for the members in either order and for a member beside a pattern holding it;
  * - **inclusion:** a conjunction's inclusion in another (scalar/regex/inclusion.ts) holds exactly when brute force over
  *   every text of up to four code points of the alphabet, and walks of the inner members, finds no text of every inner
  *   member outside some outer one, and a refutation's witness is such a text;
@@ -39,9 +40,10 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import { wildcardPattern } from "#compiler/ir/scalar.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
-import { analyzeText, type TextRefinement } from "#compiler/text/refinement.ts"
+import { analyzeText } from "#compiler/text/refinement.ts"
 import { checkedIn } from "#test/support/policy.ts"
 import { textInfo } from "#test/support/text.ts"
 import { refinementBounds } from "#test/support/text.ts"
@@ -102,7 +104,9 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 				"a text the first member holds and the conjunction does not",
 				"a text of the conjunction",
 				"refused as matching no text",
-				"bounded where a member alone is not"
+				"bounded where a member alone is not",
+				"beside a member that holds it",
+				"beside a spelling of its own language"
 			] satisfies ReadonlyArray<Reached<LanguageFeature>>,
 			check:
 				(_, k: Case<LanguageFeature>) =>
@@ -164,6 +168,7 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 						}
 						const other = analyzeText(reversed(patterns), loc)
 						assert.ok(other.ok, `${label} in another order`)
+						assert.deepEqual(other.value.check, r.check, `${label}: one check in either order`)
 						if (r.known.kind === "automaton") {
 							k.note("keyed by the intersection's automaton")
 							assert.equal(other.value.key, r.key, `${label}: one key in either order`)
@@ -185,6 +190,38 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 								alone.value.key,
 								`${label}: its first member beside every text's pattern`
 							)
+							const holding: PatternSource = {
+								source: `(?:${first.source})|z`,
+								flags: first.flags
+							}
+							const held = analyzeText([holding, first], loc)
+							const holdingAlone = analyzeText([holding], loc)
+							if (
+								held.ok &&
+								held.value.known.kind === "automaton" &&
+								holdingAlone.ok &&
+								holdingAlone.value.key !== alone.value.key
+							) {
+								k.note("beside a member that holds it")
+								assert.deepEqual(
+									held.value.check,
+									alone.value.check,
+									`${label}: its first member beside a pattern holding it is checked as it is alone`
+								)
+							}
+							const respelled: PatternSource = { source: `(?:${first.source})`, flags: first.flags }
+							const either = [
+								analyzeText([first, respelled], loc),
+								analyzeText([respelled, first], loc)
+							] as const
+							if (either[0].ok && either[1].ok) {
+								k.note("beside a spelling of its own language")
+								assert.deepEqual(
+									either[0].value.check,
+									either[1].value.check,
+									`${label}: two spellings of one language are checked alike in either order`
+								)
+							}
 						}
 					}),
 			oracle: {
@@ -194,10 +231,39 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 			kept: [],
 			kills: [
 				{
+					file: "packages/text/src/regex/parse.ts",
+					original:
+						'\t\tif (this.#is("?", 0)) {\n\t\t\tthis.#pos += 1\n\t\t\treturn { min: 0, max: 1 }',
+					replacement:
+						'\t\tif (this.#is("?", 0)) {\n\t\t\tthis.#pos += 1\n\t\t\treturn { min: 1, max: 1 }',
+					why: "The parser reads a `?` quantifier as exactly one of its atom, so a generated member of an optional atom refuses the text without it, which ECMAScript accepts: the conjunction's language property fails."
+				},
+				{
+					file: "packages/engine/src/text/refinement.ts",
+					original: "\t\t\t(held === undefined || compareStrings(pattern.are, held.are) < 0)\n",
+					replacement: "\t\t\theld === undefined\n",
+					why: "Of two members of one language the first declared tests, so a conjunction of two spellings of a language is checked by whichever comes first, one domain's CHECK in one order and another's in the other; the spellings property fails."
+				},
+				{
 					file: "packages/engine/src/scalar/regex/matcher.ts",
-					original: "\t\tregex.patterns.every((pattern) => matcherOf(pattern).matches(text))",
-					replacement: "\t\tregex.patterns.some((pattern) => matcherOf(pattern).matches(text))",
+					original:
+						"(): boolean => regex.patterns.every((pattern) => matcherOf(pattern).matches(text))",
+					replacement:
+						"(): boolean => regex.patterns.some((pattern) => matcherOf(pattern).matches(text))",
 					why: "The host takes a text any member of a conjunction matches; the language property fails."
+				},
+				{
+					file: "packages/engine/src/text/refinement.ts",
+					original: "\t\t.toSorted(([a], [b]) => compareStrings(a, b))\n",
+					replacement: "",
+					why: "A conjunction's check tests its members in their declared order, so a conjunction and its members reversed install two domains of one language: the language property's one check in either order fails."
+				},
+				{
+					file: "packages/engine/src/text/refinement.ts",
+					original:
+						'\treturn product.kind === "minimal" && dfaKey(product.dfa) === dfaKey(whole)\n',
+					replacement: "\treturn false\n",
+					why: "A member whose test the others' intersection makes is kept, so a pattern beside one holding it is checked by both: the language property's check of a member beside a pattern holding it fails."
 				}
 			]
 		}

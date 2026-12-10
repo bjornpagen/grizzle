@@ -123,7 +123,7 @@ const fieldTypes = [
 	{ name: "money", field: money, float: false, aggregates: ["min", "max", "sum"] },
 	{
 		name: "text",
-		field: str.bytes(64, str.regex("^.*$", "su")),
+		field: str.bytes(64),
 		float: false,
 		aggregates: ["min", "max"]
 	}

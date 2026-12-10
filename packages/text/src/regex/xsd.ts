@@ -6,14 +6,15 @@ import {
 	type CharSet,
 	charSet,
 	complement,
+	has,
 	type Interval,
 	intersection,
 	single,
 	union
 } from "#text/regex/charset.ts"
 import * as Ir from "#text/regex/ir.ts"
-import type { RegexDiagnostic } from "#text/regex/parse.ts"
-import { nameChar, nameStart, xmlChar, xmlSchemaBlocks } from "#text/regex/xml.ts"
+import { countOf, numeralBelow, type RegexDiagnostic } from "#text/regex/parse.ts"
+import { nameChar, nameStart, xmlChar, xmlSchemaBlocks, xmlSpaces } from "#text/regex/xml.ts"
 
 /**
  * XML Schema 1.0's regular expressions (Part 2, Appendix F), read into the regex IR (ir.ts) as the one front end of
@@ -34,25 +35,29 @@ import { nameChar, nameStart, xmlChar, xmlSchemaBlocks } from "#text/regex/xml.t
  * as Appendix F invites, and a block escape `\p{IsName}` a block of the Recommendation's own table (xml.ts
  * xmlSchemaBlocks); `\P{…}` is the complement. A class subtraction `[a-z-[aeiou]]` is the first group less the second.
  *
- * Anything outside the grammar is refused with its code-point offset, never approximated, as parse.ts refuses: a
- * back-reference, a lazy or possessive quantifier, a `(?…)` group, an unbalanced bracket or parenthesis, an escape
- * Appendix F does not define, a category or block the tables do not name, and a `{` or `}` that opens or closes no
- * repetition count (a metacharacter, as Appendix F's definition of one and XML Schema 1.1 say, though production [10]
- * omits them). A repetition count may be any whole number, as Appendix F sets no bound: PostgreSQL's RE_DUP_MAX of 255
+ * Anything outside the grammar is refused as MalformedDescription with its code-point offset, never approximated, as
+ * parse.ts refuses, since the reader reads all of Appendix F and a text outside it is no XML Schema pattern: a code point
+ * outside XML's Char, which no document holds, a back-reference, a lazy or possessive quantifier, a `(?…)` group, an
+ * unbalanced bracket or parenthesis, an escape Appendix F does not define, a category or block the tables do not name,
+ * and a `{` or `}` that opens or closes no repetition count (a metacharacter, as Appendix F's definition of one and XML
+ * Schema 1.1 say, though production [10] omits them). A repetition count may be any whole number, as Appendix F sets no bound: PostgreSQL's RE_DUP_MAX of 255
  * binds only the ARE printed for it, which spells a count past it as pieces of counts within it (print.ts quantified),
  * and the host's automaton counts a repetition rather than copying its body (nfa.ts), so no count costs it states.
  *
- * The reader is one loop over the pattern's code points: its open groups and classes are frames on the heap, so a
- * pattern nested to any depth costs no call stack. It constructs no RegExp.
+ * The reader is one loop over the pattern's code points: its open groups and classes are frames on the heap, each linked
+ * to the one around it, so a pattern nested to any depth costs no call stack. It constructs no RegExp.
  *
  * @see {@link https://www.w3.org/TR/2004/REC-xmlschema-2-20041028/#regexs | XML Schema 1.0 Part 2, Appendix F}
  */
 
+/** Why the reader refuses a text: it is no XML Schema pattern, at a code-point offset. */
+export type XsdDiagnostic = RegexDiagnostic & { readonly reason: "MalformedDescription" }
+
 /** The reader's refusal, thrown at the first one and caught by xsdPattern. */
 class Failure extends Error {
-	readonly diagnostic: RegexDiagnostic
+	readonly diagnostic: XsdDiagnostic
 
-	constructor(diagnostic: RegexDiagnostic) {
+	constructor(diagnostic: XsdDiagnostic) {
 		super()
 		this.diagnostic = diagnostic
 	}
@@ -67,13 +72,6 @@ const withinXml = (s: CharSet): CharSet => intersection(xmlChar, s)
 /** The complement of `s` within XML's characters. */
 const xmlComplement = (s: CharSet): CharSet => intersection(xmlChar, complement(s))
 
-/** XML's four space characters, `\s`: space, tab, line feed and carriage return. */
-const spaces: CharSet = charSet([
-	[0x9, 0xa],
-	[0xd, 0xd],
-	[0x20, 0x20]
-])
-
 /** The wildcard `.`: every XML character but a line feed or a carriage return. */
 const wildcard: CharSet = xmlComplement(
 	charSet([
@@ -83,39 +81,10 @@ const wildcard: CharSet = xmlComplement(
 )
 
 /**
- * Each General_Category's code points, read once from the generated runs (categories.generated.ts): every two-letter
- * value's, and each one-letter value's as the union of the two-letter values it heads.
+ * The General_Category values a category escape may name (Appendix F, productions [28] to [35]): each one-letter
+ * value, which heads the two-letter values it is the union of, and the two-letter values beside it. Cs is none of them.
  */
-const categories = ((): ReadonlyMap<string, CharSet> => {
-	const intervals = new Map<string, Array<Interval>>(generalCategories.map((g) => [g, []]))
-	let at = 0
-	for (const run of categoryRuns.split(",")) {
-		const letter = run.charCodeAt(0)
-		const index = letter >= 0x61 ? letter - 0x61 : letter - 0x41 + 26
-		const length = Number.parseInt(run.slice(1), 36)
-		const named = defined(generalCategories[index], `the category letter of the run ${run}`)
-		defined(intervals.get(named), `the runs of ${named}`).push([at, at + length - 1])
-		at += length
-	}
-	const out = new Map<string, CharSet>()
-	for (const [g, list] of intervals) {
-		out.set(g, charSet(list))
-	}
-	for (const head of ["L", "M", "N", "P", "S", "Z", "C"]) {
-		out.set(
-			head,
-			union(
-				generalCategories.flatMap((g) =>
-					g.startsWith(head) ? [defined(out.get(g), `the code points of ${g}`)] : []
-				)
-			)
-		)
-	}
-	return out
-})()
-
-/** The General_Category values a category escape may name (Appendix F, productions [28] to [35]). */
-export const xsdCategoryNames: ReadonlySet<string> = new Set([
+export const xsdCategoryNames = [
 	"L",
 	"Lu",
 	"Ll",
@@ -152,36 +121,60 @@ export const xsdCategoryNames: ReadonlySet<string> = new Set([
 	"Cf",
 	"Co",
 	"Cn"
-])
+] as const
+
+/** A General_Category value a category escape may name (xsdCategoryNames). */
+export type XsdCategory = (typeof xsdCategoryNames)[number]
 
 /**
- * Each category's code points within XML's characters, built once with the module: a category is a constant of the
- * grammar, so no escape that names one builds its set again.
+ * Each two-letter General_Category value's runs (categories.generated.ts), read once with the module, each a constant of
+ * the grammar.
+ */
+const generalRuns = ((): ReadonlyMap<string, ReadonlyArray<Interval>> => {
+	const intervals = new Map<string, Array<Interval>>(generalCategories.map((g) => [g, []]))
+	let at = 0
+	for (const run of categoryRuns.split(",")) {
+		const letter = run.charCodeAt(0)
+		const index = letter >= 0x61 ? letter - 0x61 : letter - 0x41 + 26
+		const length = Number.parseInt(run.slice(1), 36)
+		const named = defined(generalCategories[index], `the category letter of the run ${run}`)
+		defined(intervals.get(named), `the runs of ${named}`).push([at, at + length - 1])
+		at += length
+	}
+	return intervals
+})()
+
+/**
+ * A category's code points within XML's characters: a two-letter value's runs, and a one-letter value's the union of
+ * the two-letter values it heads, each a value whose name it begins.
+ */
+const categoryOf = (name: XsdCategory): CharSet =>
+	withinXml(charSet([...generalRuns].flatMap(([g, runs]) => (g.startsWith(name) ? runs : []))))
+
+/**
+ * Each category a category escape may name, by its name, its code points within XML's characters, built once with the
+ * module, so no escape that names one builds its set again: what a category escape's name is read by.
  */
 const categoriesWithinXml: ReadonlyMap<string, CharSet> = new Map(
-	[...categories].map(([name, set]) => [name, withinXml(set)])
+	xsdCategoryNames.map((name) => [name, categoryOf(name)])
 )
 
-/** A category's code points within XML's characters. */
-const category = (name: string): CharSet =>
-	defined(categoriesWithinXml.get(name), `the code points of the category ${name}`)
-
 /** The characters `\w` excludes: the punctuation, separators and others. */
-const nonWord: CharSet = union([category("P"), category("Z"), category("C")])
+const nonWord: CharSet = union([categoryOf("P"), categoryOf("Z"), categoryOf("C")])
 
 /**
  * The multi-character escapes, by the letter after the backslash (F.1.1, production [37a]), each set built once with
  * the module, as the constant of the grammar it is, so a pattern pays nothing for each escape it writes.
  */
 const multiCharacterEscapes: ReadonlyMap<number, CharSet> = new Map([
-	[cp("s"), spaces],
-	[cp("S"), xmlComplement(spaces)],
+	[cp("s"), xmlSpaces],
+	[cp("S"), xmlComplement(xmlSpaces)],
 	[cp("i"), nameStart],
 	[cp("I"), xmlComplement(nameStart)],
 	[cp("c"), nameChar],
 	[cp("C"), xmlComplement(nameChar)],
-	[cp("d"), category("Nd")],
-	[cp("D"), xmlComplement(category("Nd"))],
+	[cp("d"), categoryOf("Nd")],
+	[cp("D"), xmlComplement(categoryOf("Nd"))],
 	[cp("w"), xmlComplement(nonWord)],
 	[cp("W"), nonWord]
 ])
@@ -204,13 +197,19 @@ type ClassMember =
 	| { readonly kind: "range"; readonly interval: Interval }
 	| { readonly kind: "class"; readonly set: CharSet }
 
-/** A disjunction being read: the pattern's, or an open group's, its arms read whole and the terms of the one being read. */
-interface Group {
-	/** The group's `(` offset, or the pattern's start. */
-	readonly at: number
-	readonly arms: Array<Ir.RegexNode>
-	terms: Array<Ir.RegexNode>
-}
+/**
+ * A disjunction being read, its arms read whole and the terms of the one being read: the pattern's, the root, or an open
+ * group's, its `(` offset and the disjunction around it.
+ */
+type Group =
+	| { readonly kind: "pattern"; readonly arms: Array<Ir.RegexNode>; terms: Array<Ir.RegexNode> }
+	| {
+			readonly kind: "group"
+			readonly at: number
+			readonly outer: Group
+			readonly arms: Array<Ir.RegexNode>
+			terms: Array<Ir.RegexNode>
+	  }
 
 /**
  * A character group being read: its `[` offset, whether it is negative, and its members' intervals so far, kept raw
@@ -253,34 +252,39 @@ class Reader {
 		return new Failure({ reason: "MalformedDescription", offset, construct, message })
 	}
 
-	#unsupported(offset: number, construct: string, message: string): Failure {
-		return new Failure({ reason: "UnsupportedOperation", offset, construct, message })
-	}
-
 	/**
-	 * The expression, anchored at both ends: one loop over its code points, `|` ending an arm, `(` opening a group on
-	 * the stack and `)` closing it into a term of the group around it, and anything else a piece of the arm being read.
+	 * The expression, anchored at both ends: one loop over its code points, `|` ending an arm, `(` opening a group inside
+	 * the open one and `)` closing it into a term of the group around it, and anything else a piece of the arm being read.
+	 * A code point outside XML's Char is refused before any is read, as no XML Schema pattern holds one.
 	 */
 	read(): Ir.RegexNode {
-		const stack: Array<Group> = [{ at: 0, arms: [], terms: [] }]
+		for (const [offset, point] of this.#cps.entries()) {
+			if (!has(xmlChar, point)) {
+				throw this.#malformed(
+					offset,
+					String.fromCodePoint(point),
+					`U+${point.toString(16).toUpperCase().padStart(4, "0")} is no XML character (XML 1.0 Char), and an XML Schema pattern is written in XML characters alone; remove it, or match a range of XML characters around it`
+				)
+			}
+		}
+		let open: Group = { kind: "pattern", arms: [], terms: [] }
 		for (let c = this.#peek(0); c !== undefined; c = this.#peek(0)) {
-			const open = defined(stack.at(-1), "the open group, the pattern's at least")
 			if (c === cp("|")) {
 				this.#pos += 1
 				open.arms.push(Ir.seq(open.terms))
 				open.terms = []
 			} else if (c === cp("(")) {
 				if (this.#is("?", 1)) {
-					throw this.#unsupported(
+					throw this.#malformed(
 						this.#pos,
 						"(?",
 						"(? opens a group XML Schema does not have (non-capturing, look-around, named or with flags); write a plain (…) group"
 					)
 				}
-				stack.push({ at: this.#pos, arms: [], terms: [] })
+				open = { kind: "group", at: this.#pos, outer: open, arms: [], terms: [] }
 				this.#pos += 1
 			} else if (c === cp(")")) {
-				if (stack.length === 1) {
+				if (open.kind === "pattern") {
 					throw this.#malformed(
 						this.#pos,
 						")",
@@ -288,23 +292,20 @@ class Reader {
 					)
 				}
 				this.#pos += 1
-				stack.pop()
-				const outer = defined(stack.at(-1), "the group around a closed one")
-				outer.terms.push(this.#quantified(this.#closed(open)))
+				open.outer.terms.push(this.#quantified(this.#closed(open)))
+				open = open.outer
 			} else {
-				open.terms.push(this.#quantified(this.#atom()))
+				open.terms.push(this.#quantified(this.#atom(c)))
 			}
 		}
-		const [pattern, ...unclosed] = stack
-		const last = unclosed[unclosed.length - 1]
-		if (pattern === undefined || last !== undefined) {
+		if (open.kind === "group") {
 			throw this.#malformed(
-				last?.at ?? 0,
+				open.at,
 				"(",
 				"this ( is never closed; close the group with ), or write \\( to match a parenthesis"
 			)
 		}
-		return Ir.seq([Ir.start, this.#closed(pattern), Ir.end])
+		return Ir.seq([Ir.start, this.#closed(open), Ir.end])
 	}
 
 	/** A group's language: the alternation of its arms, the one being read among them. */
@@ -312,13 +313,12 @@ class Reader {
 		return this.#ir.alt([...group.arms, Ir.seq(group.terms)])
 	}
 
-	/** An atom other than a group: a normal character, an escape, the wildcard or a character class. */
-	#atom(): Ir.RegexNode {
+	/** An atom other than a group, whose first code point `c` is the next: a normal character, an escape, the wildcard or a character class. */
+	#atom(c: number): Ir.RegexNode {
 		const at = this.#pos
-		const c = defined(this.#peek(0), "the atom's first code point, which the loop read")
 		if (c === cp("\\")) {
 			const escape = this.#escape()
-			return Ir.set(escape.kind === "character" ? withinXml(single(escape.point)) : escape.set)
+			return Ir.set(escape.kind === "character" ? single(escape.point) : escape.set)
 		}
 		if (c === cp(".")) {
 			this.#pos += 1
@@ -342,7 +342,7 @@ class Reader {
 			)
 		}
 		this.#pos += 1
-		return Ir.set(withinXml(single(c)))
+		return Ir.set(single(c))
 	}
 
 	/** An escape whose backslash is the next character: one character, or a class (F.1.1). */
@@ -370,7 +370,7 @@ class Reader {
 			return { kind: "class", set: this.#property(letter === cp("P")) }
 		}
 		const named = String.fromCodePoint(letter)
-		throw this.#unsupported(
+		throw this.#malformed(
 			at,
 			`\\${named}`,
 			letter >= cp("1") && letter <= cp("9")
@@ -400,13 +400,10 @@ class Reader {
 		}
 		const name = this.#text(this.#pos + 3, close)
 		const block = name.startsWith("Is") ? xmlSchemaBlocks.get(name.slice(2)) : undefined
-		const named = xsdCategoryNames.has(name)
-			? category(name)
-			: block === undefined
-				? undefined
-				: withinXml(block)
+		const named =
+			categoriesWithinXml.get(name) ?? (block === undefined ? undefined : withinXml(block))
 		if (named === undefined) {
-			throw this.#unsupported(
+			throw this.#malformed(
 				at,
 				this.#text(at, close + 1),
 				name.startsWith("Is")
@@ -586,7 +583,7 @@ class Reader {
 		}
 		const next = this.#peek(0)
 		if (next === cp("?") || next === cp("+")) {
-			throw this.#unsupported(
+			throw this.#malformed(
 				this.#pos,
 				String.fromCodePoint(next),
 				`a quantifier followed by ${String.fromCodePoint(next)} is ${next === cp("?") ? "lazy" : "possessive"}, which XML Schema does not have`
@@ -658,26 +655,12 @@ class Reader {
 /** A count's greatest as written: a numeral, or none, `{n,}`. */
 type Most = { readonly kind: "bounded"; readonly numeral: string } | { readonly kind: "unbounded" }
 
-/** Whether the numeral `a` names a smaller number than `b`, both without leading zeros: by length, then digit by digit. */
-const numeralBelow = (a: string, b: string): boolean =>
-	a.length === b.length ? a < b : a.length < b.length
-
-/**
- * The count a numeral reads as in the IR: its value, exactly, up to 2^53, the least integer past which a double holds
- * no longer every integer, and 2^53 past it. That reading holds the language: no text has 2^53 code points (a
- * PostgreSQL value holds at most 1 GB, a V8 string at most 2^29 - 24 code units), an iteration of a body that matches
- * no empty string consumes one at least (an XML Schema pattern has no assertion), so no text meets a least count of
- * 2^53 or more and none passes a greatest one, whichever it is; and a body that matches the empty string repeats as
- * 0 to n consuming iterations whatever its least count (nfa.ts NfaRepeat), fewer than 2^53 of them.
- */
-const countOf = (numeral: string): number => Math.min(Number(numeral), Number.MAX_SAFE_INTEGER + 1)
 /**
  * The language of an XML Schema 1.0 pattern facet, anchored at both ends, as the IR of every dialect holds it, or why
- * it is refused: a syntax error (MalformedDescription) or a construct outside the grammar the tables read
- * (UnsupportedOperation), at its code-point offset. The reader throws its Failure at the first refusal; anything else
- * it throws is a defect and propagates.
+ * the text is no XML Schema pattern (MalformedDescription), at its code-point offset. The reader throws its Failure at
+ * the first refusal; anything else it throws is a defect and propagates.
  */
-export const xsdPattern = (source: string): Result.Result<Ir.RegexNode, RegexDiagnostic> =>
+export const xsdPattern = (source: string): Result.Result<Ir.RegexNode, XsdDiagnostic> =>
 	Result.mapError(
 		Result.catchSignal(Failure, () => new Reader(codePoints(source)).read()),
 		(failure) => failure.diagnostic

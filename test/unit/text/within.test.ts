@@ -53,6 +53,9 @@ import {
 	guaranteeVerdict,
 	mostBytesHolds,
 	outsideWithin,
+	type PastBoundsFeature,
+	pastBoundsCaseGen,
+	pastBoundsVerdict,
 	walkedWithin,
 	type WithinFeature,
 	withinCaseGen,
@@ -216,18 +219,66 @@ export const aTextTypeGuaranteesAnotherExactlyWhereEveryValueWithinItsBoundIsThe
 		kills: [
 			{
 				file: "packages/engine/src/scalar/regex/inclusion.ts",
-				original: '\tif (language.kind !== "included") {\n\t\treturn language.kind\n\t}\n',
-				replacement: '\tif (language.kind === "bounded") {\n\t\treturn language.kind\n\t}\n',
+				original:
+					'\treturn language === "refuted" ? language : both(language, bytesHalf(inner, outer, patterns))\n',
+				replacement: "\treturn bytesHalf(inner, outer, patterns)\n",
 				why: "A guarantee holds whatever the languages: a type whose values lie outside the other's language is called its subtype."
 			},
 			{
 				file: "packages/engine/src/scalar/regex/inclusion.ts",
-				original: '\tif (language.kind !== "included") {\n\t\treturn language.kind\n\t}\n',
-				replacement: '\tif (language.kind !== "refuted") {\n\t\treturn "refuted"\n\t}\n',
+				original:
+					'\treturn language === "refuted" ? language : both(language, bytesHalf(inner, outer, patterns))\n',
+				replacement:
+					'\treturn language !== "refuted" ? "refuted" : both(language, bytesHalf(inner, outer, patterns))\n',
 				why: "No guarantee holds where the languages are included: every proved inclusion is refused."
 			}
 		]
 	})
+
+/**
+ * A byte bound refutes an inclusion whose languages' automata pass the analysis's bounds: over every pair of bounds up
+ * to nine bytes, `^[ab]*$` within the inner bound in `^(?:a|b)*a(?:a|b){12}$` within the outer, whose canonical DFA
+ * passes them, is refuted exactly where the inner bound passes the outer one, the inner language's longest value within
+ * its bound being that many letters of one byte, and unknown elsewhere, so a cast or a parse past the bound is refused
+ * for its missing guard, never as ResourceBound.
+ *
+ * Its budget is its box's: every pair of the two bounds.
+ */
+export const aByteBoundRefutesAnInclusionWhoseLanguagesPassTheAnalysissBounds = property.exhaust(
+	finite(pastBoundsCaseGen),
+	{
+		box: "an inner and an outer byte bound, each from 0 to 9",
+		needs: {},
+		situations: ["past the outer bound", "within the outer bound"] satisfies ReadonlyArray<
+			Reached<PastBoundsFeature>
+		>,
+		check: (_, k: Case<PastBoundsFeature>) => (c) =>
+			Effect.sync(() => {
+				const past = c.innerOctets > c.outerOctets
+				k.note(past ? "past the outer bound" : "within the outer bound")
+				assert.equal(
+					pastBoundsVerdict(c),
+					past ? "refuted" : "bounded",
+					`${Formatter.format(c)}: refuted by the bytes alone exactly where the inner bound passes the outer`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the inner language's longest value within its bound against the outer bound, the languages' automata past the analysis's bounds"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/regex/inclusion.ts",
+				original:
+					'\treturn language === "refuted" ? language : both(language, bytesHalf(inner, outer, patterns))\n',
+				replacement:
+					'\treturn language !== "included" ? language : both(language, bytesHalf(inner, outer, patterns))\n',
+				why: "The judgment answers its language half's unknown where its byte half refutes: an inner bound past the outer is called unknown, which a cast refuses as ResourceBound rather than for its missing guard."
+			}
+		]
+	}
+)
 
 /**
  * A cast of a text into a text type whose language within its bound holds every value of the operand's is proved

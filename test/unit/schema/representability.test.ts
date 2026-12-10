@@ -35,6 +35,7 @@ import type { KeyFault } from "#compiler/core/causes.ts"
 import type { ExprDesc, FieldDesc } from "#compiler/ir/desc.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { unboundedBytes } from "#compiler/ir/scalar.ts"
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import { keyTextBytes } from "#compiler/public/text.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
@@ -136,7 +137,7 @@ export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8By
 				const alternatives = plantedAlternatives(s)
 				const source = patternSource(alternatives)
 				const patterns: Patterns = [{ source, flags: s.flags }]
-				const language = textLookup(patterns)
+				const language = textLookup(patterns, unboundedBytes)
 				/** A pattern the analysis refuses has no descriptor, so nothing it bounds is a key's. */
 				const bound = language.ok
 					? textByteBound({

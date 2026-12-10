@@ -49,7 +49,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { hostColumns } from "#test/support/null/build.ts"
 import type { Item } from "#test/support/null/language.ts"
@@ -84,7 +84,7 @@ const hostAt =
 		const table = predicateTable(expr)
 		const value = compiledExpr(table)(
 			{ value: noValueLeaf, column: hostColumns(item, id), closed, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		)
 		return value.ok ? valueText(value.value) : `no value: ${Formatter.format(value.error)}`
 	}

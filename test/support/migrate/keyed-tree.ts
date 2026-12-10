@@ -86,7 +86,7 @@ export interface TreeCase {
 const rootWidth = 40
 
 /** A root text of the keyed tree, any text up to its width in UTF-8 bytes. */
-const rootText = str.bytes(rootWidth, str.regex("^.*$", "su"))
+const rootText = str.bytes(rootWidth)
 
 /** A document's stored tree in pre-order (families/tree.ts numbered), under its document's index as its root value. */
 const storedRows = (d: number, doc: StoredDocument): ReadonlyArray<KeyedRow> =>

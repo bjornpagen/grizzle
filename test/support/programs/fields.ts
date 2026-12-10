@@ -8,7 +8,6 @@ export {
 	domain,
 	generated,
 	int8,
-	lexical,
 	lexicalForm,
 	Logic,
 	relation,

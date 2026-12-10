@@ -57,11 +57,8 @@ import {
 	type Undefined
 } from "#compiler/scalar/compute/registry.ts"
 import { decimalOfText, doubleOfText, lexicalTargetOf } from "#compiler/scalar/lexical.ts"
-import {
-	type PatternReads,
-	ProgramPatterns,
-	tablePatterns
-} from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	compareValues,
@@ -1498,7 +1495,7 @@ export const rowlessValue = (form: ScalarExpr, closed: EvalLeaves["closed"]): Sq
 	const table = predicateTable(form)
 	return compiledExpr(table)(
 		rowlessLeaves(closed, noParamLeaf),
-		ProgramPatterns.of(tablePatterns(table))
+		patternMatchers(tablePatterns(table))
 	)
 }
 

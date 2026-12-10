@@ -457,7 +457,7 @@ export const aFrozenSchemasPatternsAreWalkedOnceHoweverManyPlansSpellIt = proper
 					site
 				)
 				assert.deepEqual(
-					Arr.map([...first.table], ([, spelling]) => spelling),
+					Arr.map([...first.table], ([, spelling]): string => spelling),
 					box === "one language" ? ["a|b"] : ["c+", "a|b"],
 					"each language is spelled by its least spelling, in the order the walk meets it"
 				)

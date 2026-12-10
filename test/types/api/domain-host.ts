@@ -56,7 +56,7 @@ const bases = {
 	"a pattern of infinite language": ['str.regex("^[a-z]{1,8}$")', ""],
 	"a pattern of finite language": ['str.regex("^(yes|no)$")', ""],
 	"a pattern of a fixed prefix": ['str.regex("^user_[0-9a-z]{1,8}$")', ""],
-	"a pattern held to its bytes": ['str.bytes(8, str.regex("^[a-z]{1,8}$"))', ""],
+	"a pattern held to its bytes": ['str.and(str.bytes(8), str.regex("^[a-z]{1,8}$"))', ""],
 	"two patterns intersected": ['str.and(str.regex("^[a-z]{1,8}$"), str.regex("^a"))', ""],
 	"a closed id of an ordered roster": ["closedId(Ordered)", ""],
 	"a closed id of an unordered roster": ["closedId(Unordered)", ""],

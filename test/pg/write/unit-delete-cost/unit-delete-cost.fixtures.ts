@@ -34,7 +34,7 @@ import { deletesPerRelation } from "#test/support/write-audit.ts"
  * about one row, as it does a key's, and reads a lookup at the key through the shallower index, filtering start over
  * every node of the document (edullm's node delete through (package, path, element_children), 138 buffers a row).
  */
-const Name = str.bytes(256, str.regex("^.*$", "su"))
+const Name = str.bytes(256)
 
 const Node = relation(
 	"Node",

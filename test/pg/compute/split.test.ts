@@ -182,10 +182,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original:
-					"\t\tconst bytes = textInfoBounds(text)?.bytes\n\t\tconst language = bytes === undefined ? pattern : languageWithin(pattern, bytes)\n\t\treturn this.schema.queryFieldType(",
-				replacement:
-					"\t\tconst bytes = undefined\n\t\tconst language = bytes === undefined ? pattern : languageWithin(pattern, bytes)\n\t\treturn this.schema.queryFieldType(",
+				original: "\t\tconst bytes = textInfoBounds(text)?.bytes\n\t\tconst language = unwrap(\n",
+				replacement: "\t\tconst bytes = undefined\n\t\tconst language = unwrap(\n",
 				why: "A rest and a piece are typed with no byte bound, so a rest cast into the drawn texts' 64 bytes is refused and the fixture does not compile."
 			},
 			{

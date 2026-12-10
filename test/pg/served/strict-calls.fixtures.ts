@@ -38,7 +38,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedName } from "#test/support/declared-functions.ts"
@@ -575,7 +575,7 @@ export const hostAnswers = (
 					},
 					param: noParamLeaf
 				},
-				ProgramPatterns.of(tablePatterns(table))
+				patternMatchers(tablePatterns(table))
 			)
 			return {
 				pattern: [slotOfKey(key), slotOfKey(other)] as const,

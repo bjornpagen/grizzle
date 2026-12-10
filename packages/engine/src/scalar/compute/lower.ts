@@ -43,6 +43,7 @@ import {
 	baseOf,
 	integerTypmodOf,
 	isFloat,
+	bytesOctets,
 	octetsOf,
 	patternsText,
 	regexRefOf,
@@ -104,6 +105,7 @@ import {
 	tableNumber,
 	type TapeEntry,
 	type TermTyping,
+	readBytes,
 	textBytes,
 	type LeafRead,
 	type Typed,
@@ -124,9 +126,8 @@ import { castSpelling } from "#compiler/scalar/domain.ts"
 import {
 	type LexicalTarget,
 	binary64MaxExponent,
-	formOctets,
+	formBytes,
 	formSource,
-	numericTextMaxBytes,
 	parseTargetOf
 } from "#compiler/scalar/lexical.ts"
 import { type MatchAdmission, matchValueAt } from "#compiler/scalar/regex/admit.ts"
@@ -324,7 +325,7 @@ const languagePremise = (
  * What proves a parse's operand a member of its lexical form, the target `form` (scalar/lexical.ts parseTargetOf):
  * a text literal by its own value, checked as the host parses it; any other text by its refinement whose language
  * within its bytes is included in the form's pattern within the form's byte bound where it has one (languagePremise,
- * the one inclusion judgment of texts, over formSource and formOctets). Undefined where neither proves it: a parse into
+ * the one inclusion judgment of texts, over formSource and formBytes). Undefined where neither proves it: a parse into
  * a type of no form, a text of no refinement, one whose language holds a value the form's pattern does not, or one of
  * more bytes.
  */
@@ -346,7 +347,7 @@ const lexicalPremise = (
 	return languagePremise(
 		a,
 		`/${formSource(form)}/u`,
-		{ patterns: [{ source: formSource(form), flags: "u" }], octets: formOctets(form) },
+		{ patterns: [{ source: formSource(form), flags: "u" }], octets: bytesOctets(formBytes(form)) },
 		patterns,
 		at
 	)
@@ -373,13 +374,13 @@ const parseRemedy = (
 		case "float8Text":
 			return { kind: "matches", pattern: "float8Text" }
 		case "numericText":
-			return { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes }
+			return { kind: "matches", pattern: "numericText" }
 	}
 }
 
 /**
  * The remedy of a parse whose operand is not proved a member of its form: Text.matches of the form's pattern
- * (parseRemedy); and for a form whose byte bound cuts its pattern (formOctets), a bound on the operand's bytes at it
+ * (parseRemedy); and for a form whose byte bound cuts its pattern (formBytes), a bound on the operand's bytes at it
  * where the operand's language already lies inside the pattern, as for a cast into str.bytes.
  */
 const lexicalRemedy = (
@@ -390,7 +391,7 @@ const lexicalRemedy = (
 ): GuardTest => {
 	const matches = parseRemedy(form, target)
 	const lexical = parseTargetOf(form, target)
-	const octets = lexical === undefined ? undefined : formOctets(lexical)
+	const octets = lexical === undefined ? undefined : bytesOctets(formBytes(lexical))
 	const regex = regexRefOf(operand.nominal)
 	if (lexical === undefined || octets === undefined || regex === undefined) {
 		return matches
@@ -900,14 +901,17 @@ class Lowering<R extends Refs> {
 
 	/**
 	 * In a query, the refusal of a regex read, `~`, over a text whose bytes are not proved within regexTextMaxBytes
-	 * (typing.ts textBytes, the one proof every mode reads: its type's byte bound, or the enclosing Logic.when that
-	 * bounds Text.octetLength of it): PostgreSQL's regex engine widens its subject to four bytes for every byte before
+	 * (typing.ts readBytes: its type's byte bound, the enclosing Logic.when that bounds Text.octetLength of it, or, of a
+	 * stored value a regex CHECK read, the CHECK itself): PostgreSQL's regex engine widens its subject to four bytes for every byte before
 	 * it matches and refuses an allocation past 1 GB, and a read never fails on a value. A check or a generated field
 	 * reads any text, and its write fails on a longer one.
 	 */
 	regexReadable(what: string, subject: Typed, at: SourceLoc): void {
-		const bytes = textBytes(subject)
-		if (this.env.mode === "query" && (bytes === undefined || bytes > regexTextMaxBytes)) {
+		if (this.env.mode !== "query") {
+			return
+		}
+		const bytes = readBytes(subject, this.env.held)
+		if (bytes === undefined || bytes > regexTextMaxBytes) {
 			stopGap(at, {
 				kind: "allocation",
 				allocation: { kind: "regex", what },

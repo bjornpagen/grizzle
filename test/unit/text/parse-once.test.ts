@@ -198,13 +198,6 @@ export const anAdmittedPatternIsParsedWhereItsProgramCompilesOnceATableWhateverR
 		kills: [
 			{
 				file: "packages/engine/src/scalar/regex/patterns.ts",
-				original: "\t\tthis.#parse({ source, flags: matchFlags }).matcher.matches(text)\n\n\t/**",
-				replacement:
-					"\t\tnew CompilePatterns().parse({ source, flags: matchFlags }).matcher.matches(text)\n\n\t/**",
-				why: "A compiled table's match parses its pattern on every call; the host's per-row reads parse, and the property fails."
-			},
-			{
-				file: "packages/engine/src/scalar/regex/patterns.ts",
 				original:
 					"\t\treturn bySource.getOrInsertComputed(pattern.source, () => new PatternEntry(pattern))",
 				replacement: "\t\treturn new PatternEntry(pattern)",
@@ -212,9 +205,8 @@ export const anAdmittedPatternIsParsedWhereItsProgramCompilesOnceATableWhateverR
 			},
 			{
 				file: "packages/engine/src/scalar/regex/patterns.ts",
-				original: ".getOrInsertComputed(pattern.source, () => compile.parse(pattern))",
-				replacement:
-					".getOrInsertComputed(pattern.source, () => new CompilePatterns().parse(pattern))",
+				original: "(pattern) => compile.parse(pattern).matcher)",
+				replacement: "(pattern) => new CompilePatterns().parse(pattern).matcher)",
 				why: "A compiled program parses its patterns afresh where its compile's table parsed them: every pattern its closed rows or its Rules admitted is parsed twice."
 			},
 			{
@@ -226,8 +218,8 @@ export const anAdmittedPatternIsParsedWhereItsProgramCompilesOnceATableWhateverR
 			{
 				file: "packages/engine/src/text/refinement.ts",
 				original:
-					"\t\tthis.#languages.getOrInsertComputed(\n\t\t\tpatterns.flatMap((p) => [p.flags, p.source]),\n\t\t\t() => languageIn(patterns, this)\n\t\t)",
-				replacement: "\t\tlanguageIn(patterns, this)",
+					'\t\tthis.#languages.getOrInsertComputed(\n\t\t\t[\n\t\t\t\tbytes.kind,\n\t\t\t\t...(bytes.kind === "within" ? [bytes.octets] : []),\n\t\t\t\t...patterns.flatMap((p) => [p.flags, p.source])\n\t\t\t],\n\t\t\t() => languageIn(patterns, bytes, SourceLoc(patternsText(patterns), []), this)\n\t\t)',
+				replacement: "\t\tlanguageIn(patterns, bytes, SourceLoc(patternsText(patterns), []), this)",
 				why: "A compile analyzes a conjunction again at each guard that types it: the copied relations' guards analyze it once a copy, and the counts differ."
 			}
 		]

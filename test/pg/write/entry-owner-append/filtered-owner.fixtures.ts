@@ -18,7 +18,7 @@ import { workload } from "#compiler/public/workload.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 
-const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
+const Name = str.and(str.bytes(64), str.regex("^[a-z_0-9]+$"))
 
 /** The session's subject, the token's claim. */
 const Session = context.claims("Session", { sub: Name })

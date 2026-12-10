@@ -15,9 +15,14 @@ import {
 	containedProgram,
 	containedSituations,
 	handwrittenProgram,
-	keptProgram
+	keptProgram,
+	patternSourceProgram
 } from "#test/types/text/contained.ts"
-import { keptPatterns, handwrittenPatterns } from "#test/types/text/regex.dictionary.ts"
+import {
+	keptPatterns,
+	handwrittenPatterns,
+	patternSourceKinds
+} from "#test/types/text/regex.dictionary.ts"
 
 /** Infers a host type that contains every accepted value, of a pattern and of two patterns' conjunction. */
 export const contained = agreement(
@@ -43,12 +48,6 @@ export const contained = agreement(
 				original: '| "{" | "}" | "|"',
 				replacement: '| "{" | "|"',
 				why: "A literal `}` an escape spells is written unescaped outside a class (types/fields/source.ts SyntaxChar), a lone `}` ArkRegex refuses under the u flag, so the types refuse \\x7D, which the engine admits: the kept case fails."
-			},
-			{
-				file: "packages/engine/src/text/field.ts",
-				original: "\t? H & JoinedHost<Rest>\n\t: string",
-				replacement: "\t? H & JoinedHost<Rest>\n\t: never",
-				why: "The conjunction of no further text holds no value (text/field.ts JoinedHost), so str.and's host type is never, and a value both patterns accept inhabits no conjunction's host type; the program fails at every case that reaches a conjunction's member."
 			}
 		]
 	},
@@ -89,6 +88,30 @@ export const handwritten = boxAgreement(handwrittenPatterns, {
 			original: "\t\t\t\t: LiteralEscape<E, R2, false> extends infer Rewritten",
 			replacement: `\t\t\t\t: E extends "}"\n\t\t\t\t\t? Scan<R2, \`\${Out}}\`, "none", Depth, Exclude<F, "lastEnd">, Spent>\n\t\t\t\t\t: LiteralEscape<E, R2, false> extends infer Rewritten`,
 			why: "The scan writes an escaped `}` outside a class as a lone `}`, which ArkRegex 0.0.21 refuses under the u flag, so it infers never for \\(\\)\\[\\]\\{\\}, whose own text the engine admits: the program fails."
+		}
+	]
+})
+
+/**
+ * Text.pattern takes a source of every type no single literal is, a template with a hole and a union of sources as it
+ * does one typed string, each admitted where it is called: the program over every kind typechecks with no diagnostic.
+ */
+export const patternSources = boxAgreement(patternSourceKinds, {
+	box: "every kind of Text.pattern source no single literal is: string, a template with a hole, a union of sources",
+	situations: [],
+	notes: () => [],
+	program: patternSourceProgram,
+	oracle: {
+		kind: "specification",
+		name: "Text.pattern's runtime admission of every source it is passed"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/types/fields/regex.ts",
+			original: '\tOneLiteral<S> extends true ? RegexValidate<S, "u"> : S',
+			replacement: '\tstring extends S ? S : RegexValidate<S, "u">',
+			why: "Text.pattern refuses a template with a hole and a union of sources, under str.regex's message, while it takes a source typed string: the program fails at the template's and the union's calls."
 		}
 	]
 })

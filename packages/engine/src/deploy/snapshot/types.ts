@@ -18,6 +18,7 @@ import type { RecordedManifest } from "#compiler/deploy/snapshot/recorded.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DagDigest } from "#compiler/ir/dag.ts"
+import type { AdmittedSpelling } from "#compiler/ir/pattern.ts"
 import type {
 	ConstraintLaws,
 	InstallationManifest,
@@ -185,8 +186,9 @@ export interface SnapshotTheory {
 	/**
 	 * The installation's spelling of each pattern language it installs, by the language's key (ir/pattern.ts
 	 * Spellings): its history, which the next draft installs each of those languages by again, as a roster's codes are.
+	 * Each is admitted, as the installation's compile admitted it, which the snapshot's seal holds as written.
 	 */
-	readonly spellings: Readonly<Record<string, string>>
+	readonly spellings: Readonly<Record<string, AdmittedSpelling>>
 	/**
 	 * The installation's lock classes (core/certificate.ts LockClasses): its history, which the next draft numbers every
 	 * lock kind it borrows again by, as a roster's codes are.

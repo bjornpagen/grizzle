@@ -44,7 +44,7 @@ import {
 	type TermDesc,
 	type VarDesc as VarOf
 } from "#compiler/ir/desc.ts"
-import { handlesInOrder } from "#compiler/ir/scalar.ts"
+import { handlesInOrder, unboundedBytes } from "#compiler/ir/scalar.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import { textLookup } from "#compiler/text/refinement.ts"
 import { idDesc } from "#test/support/ids.ts"
@@ -127,7 +127,7 @@ export const textDesc = (
 	flags: "u" | "su"
 ): Extract<FieldDesc, { readonly kind: "text" }> => {
 	const patterns: Patterns = [{ source, flags }]
-	const language = textLookup(patterns)
+	const language = textLookup(patterns, unboundedBytes)
 	if (!language.ok) {
 		throw language.error
 	}

@@ -34,7 +34,7 @@ import {
 	type WriteText
 } from "#compiler/runtime/write/parted.ts"
 import type { SingleStep, WholeStep } from "#compiler/runtime/write/steps.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 
 /** A form of a write statement as an execution sends it: its text with its name (core/prepared.ts), and what fills

@@ -42,7 +42,7 @@ import {
 	roleInSpace,
 	type RoleSpace,
 	rosterCodebook,
-	ServedPatterns,
+	MatcherTable,
 	closedTableOf
 } from "#compiler/plan/runtime.ts"
 import type {
@@ -483,7 +483,7 @@ const rolesOf = <E>(
 	Result.gen(function* () {
 		const codes = rosterCodebook(file.rosters)
 		const bind: BindContext = { names: codeNames(codes) }
-		const patterns = ServedPatterns.of(file.matchers)
+		const patterns = MatcherTable.ofServed(file.matchers)
 		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
 		const closed = closedTableOf(file.closed)
 		const [first, ...rest] = file.roles

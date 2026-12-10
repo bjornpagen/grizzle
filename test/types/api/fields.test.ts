@@ -1,7 +1,7 @@
 /**
  * The term-is-no-field program (test/types/api/fields.ts): every public reader that takes a field, a relation's and a
- * generated relation's heading, accumulated's, generated's and a domain's type, and codecText's, lexicalForm's and
- * lexical's field, refuses a term in its place, as each builder refuses one at run time, a term being no descriptor the
+ * generated relation's heading, accumulated's, generated's and a domain's type, and codecText's and lexicalForm's
+ * field, refuses a term in its place, as each builder refuses one at run time, a term being no descriptor the
  * field registry made. Each reader is a cell of the box; a batch's cells are one program, checked disarmed. Oracle: the
  * specification, a term is never a field.
  */
@@ -13,7 +13,7 @@ import { fieldsProgram } from "#test/types/api/fields.ts"
 
 /** Every public reader that takes a field refuses a term in its place. */
 export const fields = boxAgreement(finite(word(fieldsBox)), {
-	box: "every public reader that takes a field: a relation's and a generated relation's heading, accumulated's, generated's and a domain's type, codecText's, lexicalForm's and lexical's field",
+	box: "every public reader that takes a field: a relation's and a generated relation's heading, accumulated's, generated's and a domain's type, codecText's and lexicalForm's field",
 	situations: [],
 	notes: () => [],
 	program: fieldsProgram,

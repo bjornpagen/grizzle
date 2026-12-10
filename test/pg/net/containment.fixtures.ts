@@ -6,7 +6,7 @@ import { Array as Arr, Formatter } from "effect"
 import { type NetFn, netFns } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	baseParams,
@@ -199,7 +199,7 @@ export const hostHolds = (term: ScalarExpr, a: string, b: string): boolean => {
 				closed: () => undefined,
 				param: noParamLeaf
 			},
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		"the host evaluates a network containment"
 	)

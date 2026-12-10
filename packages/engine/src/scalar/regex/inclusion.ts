@@ -12,7 +12,7 @@ import {
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { type Exceeds, exceedsBytes, includedWithin } from "@bjornpagen/grizzle-text/regex/within"
-import { octetsOf, type RegexRef } from "#compiler/ir/scalar.ts"
+import type { RegexRef } from "#compiler/ir/scalar.ts"
 import { formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
@@ -20,9 +20,7 @@ import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 export type PatternDfas = Pick<PatternAutomata, "minimal" | "judgments">
 
 /** The most UTF-8 bytes a conjunction's value within a byte bound takes, or unknown past the analysis's bounds. */
-export type Within =
-	| { readonly kind: "within"; readonly bytes: number }
-	| { readonly kind: "bounded" }
+type Within = { readonly kind: "within"; readonly bytes: number } | { readonly kind: "bounded" }
 
 /** The canonical DFA of a conjunction's language, its members' intersection (dfa.ts intersectionDfa), or none past the bounds. */
 const conjunctionDfa = (inner: Patterns, patterns: PatternDfas): IntersectionOutcome => {
@@ -42,7 +40,7 @@ const conjunctionDfa = (inner: Patterns, patterns: PatternDfas): IntersectionOut
  * type of those patterns within that byte bound takes, which a cast or a parse compares with its target's bound.
  * Unknown where a construction would pass the analysis's bounds.
  */
-export const bytesWithin = (inner: Patterns, octets: number, patterns: PatternDfas): Within => {
+const bytesWithin = (inner: Patterns, octets: number, patterns: PatternDfas): Within => {
 	const product = conjunctionDfa(inner, patterns)
 	if (product.kind === "bounded") {
 		return { kind: "bounded" }
@@ -129,7 +127,8 @@ export type Judgment = Inclusion["kind"]
  * the tests' proof kernel's re-derivation of either): the inner language within its byte bound lies inside the outer
  * language (patternIncludesWithin; patternIncludes where it has none), and none of those values takes more bytes than
  * the outer bound allows (bytesWithin within the inner bound; patternExceeds where it has none). Both halves are exact
- * within the analysis's bounds, and a construction past them is `bounded`, deciding nothing: a value of a text is a
+ * within the analysis's bounds, and a half whose construction passes them is `bounded`, deciding nothing, so the
+ * judgment is refuted where the other half refutes and unknown otherwise (judgedInclusion): a value of a text is a
  * member of its language within its bound, and of nothing else. metis's LearnerId of 69 bytes, `^.+$`, is a Timeback
  * user of 255 characters, `^.{1,255}$`, only within its bound.
  */
@@ -157,19 +156,56 @@ const judgmentKey = (
 	...outer.patterns.flatMap((p) => [p.flags, p.source])
 ]
 
-/** Whether every value of language `inner` is a value of language `outer`, judged (languageIncludes, uncached). */
+/**
+ * Whether every value of language `inner` is a value of language `outer`, judged (languageIncludes, uncached): the
+ * conjunction of its two halves (both), the byte half judged wherever the language half does not refute, so a value
+ * past the outer bound refutes the inclusion however far its languages' automata go.
+ */
 const judgedInclusion = (
 	inner: BoundedLanguage,
 	outer: BoundedLanguage,
 	patterns: PatternDfas
 ): Judgment => {
-	const language =
-		inner.octets === undefined
-			? patternIncludes(inner.patterns, outer.patterns, patterns)
-			: patternIncludesWithin(inner.patterns, inner.octets, outer.patterns, patterns)
-	if (language.kind !== "included") {
-		return language.kind
-	}
+	const language = languageHalf(inner, outer, patterns)
+	return language === "refuted" ? language : both(language, bytesHalf(inner, outer, patterns))
+}
+
+/**
+ * The conjunction of two judgments, each a half of one inclusion: refuted where either refutes it, proved where both
+ * prove it, and unknown otherwise.
+ */
+const both = (a: Judgment, b: Judgment): Judgment =>
+	a === "refuted" || b === "refuted"
+		? "refuted"
+		: a === "included" && b === "included"
+			? "included"
+			: "bounded"
+
+/**
+ * Whether the inner language within its byte bound lies inside the outer language (patternIncludesWithin;
+ * patternIncludes where it has none): the half of an inclusion its patterns decide.
+ */
+const languageHalf = (
+	inner: BoundedLanguage,
+	outer: BoundedLanguage,
+	patterns: PatternDfas
+): Judgment =>
+	(inner.octets === undefined
+		? patternIncludes(inner.patterns, outer.patterns, patterns)
+		: patternIncludesWithin(inner.patterns, inner.octets, outer.patterns, patterns)
+	).kind
+
+/**
+ * Whether no value of the inner language within its byte bound takes more bytes than the outer bound allows: proved
+ * where the outer has none or the inner's is no greater, else by the inner language's most bytes within its bound
+ * (bytesWithin), or, where it has none, by whether it holds a value past the outer bound (patternExceeds). The half
+ * of an inclusion the bounds decide, which reads the inner language alone.
+ */
+const bytesHalf = (
+	inner: BoundedLanguage,
+	outer: BoundedLanguage,
+	patterns: PatternDfas
+): Judgment => {
 	if (outer.octets === undefined || (inner.octets !== undefined && inner.octets <= outer.octets)) {
 		return "included"
 	}
@@ -181,8 +217,11 @@ const judgedInclusion = (
 	return past.kind === "bounded" ? "bounded" : past.kind === "within" ? "included" : "refuted"
 }
 
-/** A refinement's language as the inclusion judgment reads it: its patterns within its proved bytes, or its str.bytes bound. */
+/**
+ * A refinement's language as the inclusion judgment reads it: its patterns within the bytes its enforcement proves of
+ * every value (RegexCheck bounds), a str.bytes bound's among them.
+ */
 export const languageOf = (regex: RegexRef): BoundedLanguage => ({
 	patterns: regex.patterns,
-	octets: regex.check.bounds?.bytes ?? octetsOf(regex.check)
+	octets: regex.check.bounds?.bytes
 })

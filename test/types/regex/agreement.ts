@@ -306,16 +306,14 @@ const judgedOf = (
 		case "UnsupportedOperation":
 			return form === "nul"
 				? [{ kind: "refused", why: "\\0 is NUL, which no text holds" }, undefined]
-				: form === "boundAbove"
-					? [{ kind: "refused", why: "a repetition bound above PostgreSQL's" }, undefined]
-					: isAdmittedFlags(flags) && parsePattern(source, flags).ok
-						? [{ kind: "typechecks" }, "emptyLanguage"]
-						: source.length > scanBudget
-							? [{ kind: "typechecks" }, "beyondScan"]
-							: [
-									{ kind: "refused", why: "a construct outside PostgreSQL's regex fragment" },
-									undefined
-								]
+				: isAdmittedFlags(flags) && parsePattern(source, flags).ok
+					? [{ kind: "typechecks" }, "emptyLanguage"]
+					: source.length > scanBudget
+						? [{ kind: "typechecks" }, "beyondScan"]
+						: [
+								{ kind: "refused", why: "a construct outside PostgreSQL's regex fragment" },
+								undefined
+							]
 		case "ResourceBound":
 			return [{ kind: "typechecks" }, "beyondScan"]
 	}
@@ -657,7 +655,7 @@ const isBand = (note: RegexNote): note is (typeof crossBands)[number] =>
 /**
  * The call that reaches each situation, by construction: each form drawn as itself, each band as a cross product of it,
  * and each verdict, declared class and host claim as a form that reaches it on every draw: a cross product is
- * admitted, refused flags are MalformedDescription and refused, a bound above PostgreSQL's is UnsupportedOperation, a
+ * admitted, refused flags are MalformedDescription and refused, NUL is UnsupportedOperation, a
  * source past the regex compiler's depth is ResourceBound, past the scan and so string, a counted repetition of a word
  * infers exactly its members, a cross product at the least length of the mid band holds more members than the program
  * writes and fewer than the union limit, and a finite language is drawn under su. The switch is exhaustive over
@@ -677,7 +675,7 @@ const regexAim = (note: RegexNote): Gen<RegexCase> => {
 		case "refused":
 			return ofForm("flags")
 		case "UnsupportedOperation":
-			return ofForm("boundAbove")
+			return ofForm("nul")
 		case "ResourceBound":
 		case "beyondScan":
 		case "string":

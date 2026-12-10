@@ -42,7 +42,7 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const Kind = closed.unordered("Kind", ["flag", "count", "ratio", "point", "name", "absent", "none"])
 
 /** Any text of at most 40 UTF-8 bytes, so a key holds a name as itself. */
-const Name = str.bytes(40, str.regex("^.*$", "su"))
+const Name = str.bytes(40)
 
 /**
  * The variant: a boolean, a bigint, a double, a point's two integers, a bounded text, and two empty arms; a point's x at

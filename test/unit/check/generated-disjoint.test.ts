@@ -83,14 +83,15 @@ export const aGeneratedFieldIsRefusedExactlyWhenNoValueOfItsExpressionsTypeIsOne
 		kills: [
 			{
 				file: "packages/engine/src/check/generated.ts",
-				original: "\tif (!patterns.language(both).ok) {\n\t\treturn true\n\t}",
-				replacement: "",
+				original: "\treturn !patterns.language(\n",
+				replacement: "\treturn false && !patterns.language(\n",
 				why: "A pair whose patterns share no value is admitted, its domain refusing every row; the property fails."
 			},
 			{
 				file: "packages/engine/src/check/generated.ts",
-				original: '\treturn within.kind === "within" && within.bytes === 0',
-				replacement: "\treturn false",
+				original:
+					"\t\t\t: withinOctets(rest.reduce((tightest, n) => Math.min(tightest, n), first))\n",
+				replacement: "\t\t\t: unboundedBytes\n",
 				why: "A pair whose common values all pass the tighter byte bound is admitted, its domain refusing every row; the property fails."
 			}
 		]

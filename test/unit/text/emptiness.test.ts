@@ -80,9 +80,9 @@ export const aPatternNoTextMatchesIsNeverInTheIRRefusedByAnalyzeTextAndMatchedBy
 						if (flags === "u") {
 							const admitted = matchPattern(source, loc)
 							if (empty) {
-								succeeded(admitted, `matchPattern ${label} admits the empty language`)
+								const value = succeeded(admitted, `matchPattern ${label} admits the empty language`)
 								assert.equal(
-									matchAre(source),
+									matchAre(value.spelling),
 									emptyLanguageAre,
 									`${label} prints as the empty language's ARE`
 								)

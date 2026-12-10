@@ -1135,7 +1135,7 @@ export const rootTextPattern: { readonly source: "^.*$"; readonly flags: "su" } 
  * every root value the fill writes is (`rootValuesOf`, `p` or `q` and a row's id), its byte bound what admits every
  * key, reference and family axis over it (schema/representability.ts keyDatums).
  */
-const rootText = str.bytes(16, str.regex(rootTextPattern.source, rootTextPattern.flags))
+const rootText = str.and(str.bytes(16), str.regex(rootTextPattern.source, rootTextPattern.flags))
 
 /**
  * The fields of relation `r` of a specification, in declared order. A suite that adds fields of its own to a

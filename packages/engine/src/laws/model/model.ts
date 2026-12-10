@@ -157,9 +157,10 @@ import {
 } from "#compiler/scalar/compute/lower.ts"
 import { type ClosedRelations, type LeafDesc, noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
+import type { MatcherTable } from "#compiler/scalar/regex/matcher.ts"
 import {
 	type CompilePatterns,
-	ProgramPatterns,
+	compileMatchers,
 	tablePatterns,
 	typePatterns
 } from "#compiler/scalar/regex/patterns.ts"
@@ -602,7 +603,7 @@ export interface LawModel {
 	 * schema's table, where the model compiles: what a write's host fill and its refusal's witness read per row, parsing
 	 * none.
 	 */
-	readonly patterns: ProgramPatterns
+	readonly patterns: MatcherTable
 	/**
 	 * Every key and index the compile met whose entry no index holds, in the order it met them: ownership's declared keys
 	 * (Owned `unrepresentable`), then each index the model plans that it judged so (plan.ts `judge`), each planned all
@@ -674,7 +675,7 @@ const lawPatterns = (
 	families: ReadonlyArray<Family>,
 	natives: ReadonlyArray<NamedNative>,
 	compile: CompilePatterns
-): ProgramPatterns => {
+): MatcherTable => {
 	const exprPatterns = (e: ScalarExpr): ReadonlyArray<PatternSource> =>
 		tablePatterns(predicateTable(e))
 	const nativePatterns = (n: NamedNative): ReadonlyArray<PatternSource> => {
@@ -693,7 +694,7 @@ const lawPatterns = (
 				return []
 		}
 	}
-	return ProgramPatterns.ofCompile(
+	return compileMatchers(
 		[
 			...stored.flatMap((r) =>
 				r.fields.flatMap((f) => {

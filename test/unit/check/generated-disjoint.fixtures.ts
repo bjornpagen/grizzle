@@ -35,7 +35,7 @@ const texts = [
 	},
 	{
 		name: "any text of at most 2 bytes",
-		text: str.bytes(2, str.regex("^.*$", "su")),
+		text: str.bytes(2),
 		holds: (value: string) => new TextEncoder().encode(value).length <= 2
 	}
 ] as const

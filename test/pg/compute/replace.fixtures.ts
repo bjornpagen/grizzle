@@ -10,7 +10,7 @@ import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { textBoundsOf } from "#compiler/ir/scalar.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { evaluate } from "#test/support/oracle/evaluate/catalog.ts"
 import { patternMember } from "#test/support/oracle/reference/evaluate.ts"
@@ -151,7 +151,7 @@ export const hostReplace = (term: ScalarExpr, c: ReplaceCase): string => {
 				closed: () => undefined,
 				param: noParamLeaf
 			},
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		"the host evaluates replace"
 	)

@@ -5,26 +5,26 @@ import {
 	intersection,
 	isEmpty
 } from "@bjornpagen/grizzle-text/regex/charset"
+import { empty, RegexBuilder, set } from "@bjornpagen/grizzle-text/regex/ir"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { sourceSet } from "@bjornpagen/grizzle-text/regex/print"
-import { alphabetOf, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
+import { alphabetOf, anchoredSource } from "@bjornpagen/grizzle-text/regex/source"
 import { wildcardPattern } from "#compiler/ir/scalar.ts"
 import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /**
  * The pattern a stretch of a text over `alphabet` is stated by where the stretch holds none of `excluded`, `^N*$`, N
  * the alphabet without `excluded`: the wildcard where N is every admitted character (ir/scalar.ts wildcardPattern),
- * that language's one spelling; `^$` where N is none, the empty text alone; and otherwise N's class as grizzle's grammar
- * spells a set (grizzle-text print.ts sourceSet), one spelling for each set.
+ * that language's one spelling; `^$` where N is none, the empty text alone; and otherwise N's class repeated, each
+ * printed from its IR (grizzle-text source.ts anchoredSource), one spelling for each set.
  */
 export const stretchOver = (alphabet: CharSet, excluded: CharSet): PatternSource => {
 	const n = intersection(alphabet, complement(excluded))
 	if (isEmpty(n)) {
-		return { source: "^$", flags: sourceFlags }
+		return anchoredSource(empty)
 	}
 	return isEmpty(complement(n))
 		? wildcardPattern
-		: { source: `^${sourceSet(n)}*$`, flags: sourceFlags }
+		: anchoredSource(new RegexBuilder().repeat(set(n), 0, "unbounded"))
 }
 
 /**

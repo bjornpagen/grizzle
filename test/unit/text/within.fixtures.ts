@@ -37,8 +37,11 @@ const alphabet: NonEmptyReadonlyArray<number> = [0x61, 0x62, 0x30, 0xe9, 0x20ac,
 /** The pattern table every judgment reads its canonical DFAs from (scalar/regex/patterns.ts CompilePatterns). */
 const patterns = new CompilePatterns()
 
-/** A pattern's canonical DFA, or none past the analysis's bounds or for a pattern the grammar refuses. */
+/** A pattern's canonical DFA, or none past the analysis's bounds or for a pattern its admission refuses (ir/pattern.ts admitParsed), which no reader builds an automaton of. */
 const dfaOf = (p: PatternSource): CanonicalDfa | undefined => {
+	if (!patterns.admitted(p).ok) {
+		return undefined
+	}
 	const outcome = patterns.minimal(p)
 	return outcome.kind === "minimal" ? outcome.dfa : undefined
 }
@@ -253,8 +256,8 @@ export const guaranteeTruth = (
 
 /** The text types a cast reads between: a learner's id and a person's, a state and a slug, each held by a relation. */
 const castTypes = {
-	learner: str.bytes(69, str.regex("^.+$", "su")),
-	person: str.bytes(1020, str.regex("^.{1,255}$", "su")),
+	learner: str.and(str.bytes(69), str.regex("^.+$", "su")),
+	person: str.and(str.bytes(1020), str.regex("^.{1,255}$", "su")),
 	state: str.regex("^(?:draft|published)$"),
 	slug: str.regex("^[a-z][a-z0-9-]*$")
 } as const
@@ -352,3 +355,29 @@ export const walkedWithin = (dfa: CanonicalDfa, octets: number): WithinOutcome =
 export const mostBytesHolds = (dfa: CanonicalDfa, most: number): boolean =>
 	included(dfa, bytesDfa(most), regexDfaLimits).kind === "included" &&
 	(most === 0 || included(dfa, bytesDfa(most - 1), regexDfaLimits).kind === "refuted")
+
+/**
+ * A case of an inclusion whose byte half alone decides: the inner language `^[ab]*$` within `innerOctets` bytes, the outer
+ * `^(?:a|b)*a(?:a|b){12}$` within `outerOctets`, a pattern whose canonical DFA passes the analysis's bounds, so its
+ * language half is unknown, while the inner language's longest value within its bound, `innerOctets` letters of one
+ * byte, passes the outer bound exactly where `innerOctets` does.
+ */
+interface PastBoundsCase {
+	readonly innerOctets: number
+	readonly outerOctets: number
+}
+
+export const pastBoundsCaseGen: Gen<PastBoundsCase> = (source) => ({
+	innerOctets: source.draw(int(0, 9)),
+	outerOctets: source.draw(int(0, 9))
+})
+
+export type PastBoundsFeature = "past the outer bound" | "within the outer bound"
+
+/** The judgment of a case of an inclusion whose byte half alone decides (scalar/regex/inclusion.ts languageIncludes). */
+export const pastBoundsVerdict = (c: PastBoundsCase): Judgment =>
+	languageIncludes(
+		{ patterns: [{ source: "^[ab]*$", flags: "u" }], octets: c.innerOctets },
+		{ patterns: [{ source: "^(?:a|b)*a(?:a|b){12}$", flags: "u" }], octets: c.outerOctets },
+		patterns
+	)

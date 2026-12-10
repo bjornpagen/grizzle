@@ -23,7 +23,7 @@ import {
 	numeric
 } from "#compiler/public/fields.ts"
 import { type AnyRelation, relation } from "#compiler/public/schema.ts"
-import { type lexicalForm, str } from "#compiler/public/text.ts"
+import { lexicalForm, numericText, str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { toFloat } from "#compiler/scalar/compute/cast.ts"
 import { numericTextMaxBytes, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
@@ -193,7 +193,7 @@ export const decimalRelation = (
 		)
 	if (route === "type") {
 		const typed = regexField<string>(pattern, [])
-		const t = bound.kind === "none" ? typed : str.bytes(bound.bytes, typed)
+		const t = bound.kind === "none" ? typed : str.and(str.bytes(bound.bytes), typed)
 		return relation.generated("R", { id: Id, t }, ["id"], (r) => ({
 			n: generatedField(bool, parsedSign(r.t), [])
 		}))
@@ -255,8 +255,8 @@ export const longestMember = (nfa: Nfa, chars: number): number => {
 }
 
 /**
- * The kinds of field lexicalForm and lexical are handed, each typed as a type with a lexical form: a caller's
- * descriptor, an accumulated field of it, and drawn(natural), a bigint's. A slot is a
+ * The kinds of field lexicalForm is handed: a caller's descriptor and an accumulated field of it, each typed as a type
+ * with a lexical form, and drawn(natural), of natural, a domain, which has none. A slot is a
  * closed id, which has no form, and a generated field is no type.
  */
 const lexicalReadings = ["caller", "accumulated", "drawn"] as const
@@ -283,7 +283,7 @@ type LexicalField =
 			readonly candidate: Candidate
 	  }
 
-/** What lexicalForm and lexical are handed: a type with a lexical form. */
+/** What lexicalForm is handed: a type with a lexical form. */
 type LexicalType = Parameters<typeof lexicalForm>[0]
 
 /** The descriptor of a target's type. */
@@ -358,3 +358,56 @@ export const lexicalFieldSituations: ReadonlyArray<LexicalFieldFeature> = Arr.ma
 	lexicalReadings,
 	(r): LexicalFieldFeature => `reads ${r}`
 )
+
+/**
+ * A route a lexical form's byte bound reaches a parse by: a match of numericText guarding an any text's parse, a field
+ * typed by numericText, a field typed by an exact integer's lexical form cast into it, or lexicalForm of a domain, which
+ * has none.
+ */
+export const formBytesRoutes = [
+	"numericText's guard",
+	"numericText's field",
+	"exactInteger's field",
+	"a domain's form"
+] as const
+
+export type FormBytesRoute = (typeof formBytesRoutes)[number]
+
+const AnyText = str.regex("^.*$", "su")
+
+/** The relation of a route that compiles: its generated field reads the text by the route. */
+export const formBytesRelation = (
+	route: Exclude<FormBytesRoute, "a domain's form">
+): AnyRelation => {
+	const no = computeCore.literal(bool, false)
+	const parsedSign = (t: unknown): unknown =>
+		computeCore.cond(
+			computeCore.ge(computeCore.parseNumeric(t), 0n),
+			computeCore.literal(bool, true),
+			no
+		)
+	switch (route) {
+		case "numericText's guard":
+			return relation.generated("R", { id: Id, t: AnyText }, ["id"], (r) => ({
+				n: generatedField(
+					bool,
+					computeCore.when(computeCore.matches(r.t, numericText), parsedSign, no),
+					[]
+				)
+			}))
+		case "numericText's field":
+			return relation.generated("R", { id: Id, t: str.matches(numericText) }, ["id"], (r) => ({
+				n: generatedField(bool, parsedSign(r.t), [])
+			}))
+		case "exactInteger's field":
+			return relation.generated(
+				"R",
+				{ id: Id, t: str.matches(lexicalForm(exactInteger)) },
+				["id"],
+				(r) => ({ n: generatedField(exactInteger, computeCore.cast(r.t, exactInteger), []) })
+			)
+	}
+}
+
+/** lexicalForm of natural, a domain, which has no form. */
+export const domainForm = (): unknown => lexicalForm(natural)

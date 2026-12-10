@@ -20,7 +20,7 @@ import {
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
 import { definedForm, type NativeFn, nativeOp } from "#compiler/scalar/compute/registry.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
@@ -122,7 +122,7 @@ const hostValue = (root: ScalarExpr) => {
 	return succeeded(
 		compiledExpr(table)(
 			{ value: noValueLeaf, column: () => undefined, closed: () => sqlNull, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		"the host evaluates the set algebra"
 	)

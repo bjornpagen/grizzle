@@ -782,6 +782,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-E2-DEPLOY named an index's rows (physical/indexes/coverage.ts KeyedIndex `rows`, sql/requests.ts IndexRows), every row or a partial index's by its predicate's text, where an absent predicate stood for every row, which moved the record's type and no record: the index set is the snapshot's derived facts (SnapshotDerived `indexSet`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "f15c3e4fb296e9157de0f85a990ce6e4c5c116b8",
+		from: "14:048527329b89451be6c8a9f0a342bfd21a4171d720822654bfe16e0b93b828f0",
+		to: "14:10a04e65f3bdb1aeea3a8ce3e1cd02313e69a39dba3b8fcccf566034e968920e",
+		change:
+			"lane R3-TEXT gave a Text.matches guard its pattern's byte bound (ir/desc.ts GuardDesc matches bytes, neon-r3 pub-text-fields#4) and typed a pattern's spelling and an installation's spellings as admitted (ir/pattern.ts AdmittedSpelling, dup-regex-languages#3), which moved the record's type and no record: no committed record holds a guard, since every position the host evaluates records none and every position read in SQL records the SQL it prints or a digest, and a recorded spelling is the text it was",
+		step: unchanged
 	}
 ]
 

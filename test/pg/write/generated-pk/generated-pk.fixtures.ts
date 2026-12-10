@@ -23,7 +23,7 @@ import { btreeMaxItemSize } from "#compiler/schema/representability.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
 /** A package's name, as pantry's PackageName is, bounded so a key holds it as itself. */
-const Package = str.bytes(64, str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
+const Package = str.and(str.bytes(64), str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
 
 /** A package entry's path, as pantry's EntryPath is: no leading slash, any length, so no key holds it as itself. */
 const Path = str.regex("^[^/].*$", "su")
@@ -116,7 +116,7 @@ export const TreeNode = relation.generated(
 )
 
 /** A ledger variable's name, as edullm's ledger states it: bounded, so a key holds it as itself. */
-const Variable = str.bytes(64, str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
+const Variable = str.and(str.bytes(64), str.regex("^[A-Za-z_][A-Za-z0-9_.-]*$"))
 
 /**
  * A set-like ledger relation, as edullm's TestOutcomeMultipleString, ItemSessionValueMultipleString and

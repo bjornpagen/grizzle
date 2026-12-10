@@ -1057,7 +1057,7 @@ const keyPools: { readonly [T in KeyType]: Arr.NonEmptyReadonlyArray<string> } =
 }
 
 /** A text key field, bounded so every index over it beside the other key fields, an index and an accumulator fits. */
-const keyText = str.bytes(40, str.regex("^.*$", "su"))
+const keyText = str.bytes(40)
 
 const keyFieldOf = (type: KeyType): FieldBase => {
 	switch (type) {

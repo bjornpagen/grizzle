@@ -10,7 +10,7 @@
  *   (test/support/oracle/evaluate/decimal-text.ts), apart from the engine and PostgreSQL;
  * - grizzle's host evaluator (scalar/compute/evaluate.ts) over the parse as a check lowers it;
  * - PostgreSQL: the parse's SQL as a check lowers it, over every text, read by numeric_out; and an installed relation of
- *   the downstream's range shape, its two texts typed str.bytes(16384, str.regex(numericText)), whose generated fields
+ *   the downstream's range shape, its two texts typed str.and(str.bytes(16384), str.matches(numericText)), whose generated fields
  *   store whether the first's value is below the second's and whether they are one value, and the first's value itself
  *   where a guard bounds its text within 500 bytes, cast into numeric(1000, 499), which that bound proves it fits.
  *

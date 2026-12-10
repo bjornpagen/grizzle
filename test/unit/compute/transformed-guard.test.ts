@@ -23,7 +23,13 @@ import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Formatter } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 
-import { type DfaOutcome, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
+import {
+	type CanonicalDfa,
+	type DfaOutcome,
+	intersectionDfa,
+	isUniversal,
+	minimalDfa
+} from "@bjornpagen/grizzle-text/regex/dfa"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import type { Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { includedWithin } from "@bjornpagen/grizzle-text/regex/within"
@@ -53,7 +59,7 @@ import {
 	installsStored,
 	isTranslating,
 	kindsOver,
-	languageSource,
+	languageSources,
 	lettersIn,
 	longestWithin,
 	mapOf,
@@ -79,6 +85,21 @@ import {
 
 /** A pattern automaton's minimization at the text analysis's bounds, what an inclusion compares. */
 const minimal = (nfa: Nfa): DfaOutcome => minimalDfa(nfa, regexDfaLimits)
+
+/**
+ * The canonical DFA of the intersection of languages, each by its minimization, as the text analysis builds a
+ * conjunction's: none where any passes the bounds.
+ */
+const intersectionOf = (
+	outcomes: Arr.NonEmptyReadonlyArray<DfaOutcome>
+): CanonicalDfa | undefined => {
+	const [first, ...rest] = Arr.flatMap(outcomes, (o) => (o.kind === "minimal" ? [o.dfa] : []))
+	if (first === undefined || rest.length + 1 !== outcomes.length) {
+		return undefined
+	}
+	const product = intersectionDfa([first, ...rest], regexDfaLimits)
+	return product.kind === "minimal" ? product.dfa : undefined
+}
 
 /**
  * A guard over a transformed text proves a partial operation exactly when the transform's image and the guard's pattern
@@ -170,8 +191,8 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 		check: (_, run: CaseOf<ByteFeature>) => (c) =>
 			Effect.sync(() => {
 				const operand = operandPattern(c.operand)
-				const OperandText = str.bytes(
-					c.operand.bytes,
+				const OperandText = str.and(
+					str.bytes(c.operand.bytes),
 					regexField<string>(operand.source, [operand.flags])
 				)
 				const first = typedWithin(operandLanguage(c.operand), c.operand.bytes)
@@ -196,7 +217,10 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 				const bound = Math.min(typed.bytes, high)
 				const target = defined(boundedTargets[c.target.pattern])
 				const bytes = Math.max(0, bound + c.target.slack)
-				const TargetText = str.bytes(bytes, regexField<string>(target.source, [target.flags]))
+				const TargetText = str.and(
+					str.bytes(bytes),
+					regexField<string>(target.source, [target.flags])
+				)
 				const checked = checkedIn(
 					schema(
 						"Bounded",
@@ -215,37 +239,84 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 				const route = Arr.lastNonEmpty(c.steps).kind
 				run.note(`${route} ${checked.ok ? "admitted" : "refused"}`)
 				installsStored(c.steps, OperandText, TargetText)
-				/** The one inclusion judgment: the operand's language within its bound inside the target's language. */
-				const inner = minimal(nfaOf(languageSource(typed.language), "u"))
-				const outer = minimal(nfaOf(target.source, target.flags))
-				const verdict =
-					inner.kind === "minimal" && outer.kind === "minimal"
-						? includedWithin(inner.dfa, bound, outer.dfa, regexDfaLimits).kind
-						: "bounded"
-				const longest = longestWithin(typed.language, bound)
-				const label = `${Formatter.format(c)}: ${verdict} within ${bound} bytes, its longest text ${longest}, cast into ${bytes}`
-				if (verdict === "bounded") {
-					refused(checked, "ResourceBound", label)
-					return
-				}
-				assert.equal(
-					checked.ok,
-					verdict === "included" && longest <= bytes,
-					`${label}, ${checked.ok ? "admitted" : checked.error.message}`
+				/**
+				 * The one inclusion judgment: the operand's language within its bound inside the target's language. Every
+				 * language is inside every text's, whatever bounds the operand's passes, so there the bytes alone decide
+				 * (scalar/regex/inclusion.ts bytesHalf): at once where the operand's bound is within the target's, and
+				 * past that by the longest member of the operand's language as the analysis types it, which this model
+				 * states only as a language within the same bound, often longer than the analysis's (a collapse's
+				 * candidate, a concatenation of values shorter than their bound): an admission there is held to the chain's
+				 * images below, and a refusal is the bytes' (PartialOperation) or the analysis's bound on the longest member
+				 * (ResourceBound), never with its longest member within them. Past this model's own bounds it decides
+				 * nothing, and the analysis may: a refusal is the bound's or the judgment's, an admission held to the images.
+				 */
+				const inner = intersectionOf(
+					Arr.map(languageSources(typed.language), (source) => minimal(nfaOf(source, "u")))
 				)
-				if (!checked.ok) {
-					assert.equal(checked.error.reason._tag, "PartialOperation", label)
-					if (verdict === "included") {
-						run.note("a refusal by the bound alone")
-					} else if (longest <= bytes) {
-						run.note("a refusal by the pattern alone")
+				const outer = minimal(nfaOf(target.source, target.flags))
+				const longest = longestWithin(typed.language, bound)
+				const universal = outer.kind === "minimal" && isUniversal(outer.dfa)
+				const label = `${Formatter.format(c)}: within ${bound} bytes, its longest text ${longest}, cast into ${bytes}`
+				if (universal && bound > bytes) {
+					if (!checked.ok) {
+						assert.ok(
+							checked.error.reason._tag === "PartialOperation" ||
+								checked.error.reason._tag === "ResourceBound",
+							`${label}: refused as ${checked.error.reason._tag}`
+						)
+						assert.ok(
+							longest > bytes || checked.error.reason._tag === "ResourceBound",
+							`${label}: refused by its bytes, its longest within them`
+						)
+						if (checked.error.reason._tag === "PartialOperation") {
+							run.note("a refusal by the bound alone")
+						}
 					}
 				} else {
-					if (bound === bytes) {
-						run.note("an admission at its bound")
-					}
-					if (longestWithin(typed.language, typed.bytes) > bytes) {
-						run.pair(`${route} admitted`, "an admission by a guard of its bytes alone")
+					const verdict = universal
+						? "included"
+						: inner !== undefined && outer.kind === "minimal"
+							? includedWithin(inner, bound, outer.dfa, regexDfaLimits).kind
+							: "bounded"
+					const judged = `${label}, ${verdict}`
+					if (verdict === "bounded") {
+						if (!checked.ok) {
+							assert.ok(
+								checked.error.reason._tag === "ResourceBound" ||
+									checked.error.reason._tag === "PartialOperation",
+								`${judged}: refused as ${checked.error.reason._tag}`
+							)
+							return
+						}
+					} else {
+						assert.equal(
+							checked.ok,
+							verdict === "included" && longest <= bytes,
+							`${judged}, ${checked.ok ? "admitted" : checked.error.message}`
+						)
+						/**
+						 * A collapse's language is its candidate within the operand's bound (scalar/regex/whitespace.ts
+						 * collapseSources), no two spaces together, whose longest member within a long bound the analysis may
+						 * not bound where this model's coarser language is bounded: a refusal it owes is then the bound's.
+						 */
+						const collapsing = Arr.some(c.steps, (step) => step.kind === "collapse")
+						if (!checked.ok) {
+							if (!(collapsing && checked.error.reason._tag === "ResourceBound")) {
+								assert.equal(checked.error.reason._tag, "PartialOperation", judged)
+								if (verdict === "included") {
+									run.note("a refusal by the bound alone")
+								} else if (longest <= bytes) {
+									run.note("a refusal by the pattern alone")
+								}
+							}
+						} else {
+							if (bound === bytes) {
+								run.note("an admission at its bound")
+							}
+							if (longestWithin(typed.language, typed.bytes) > bytes) {
+								run.pair(`${route} admitted`, "an admission by a guard of its bytes alone")
+							}
+						}
 					}
 				}
 				const kinds = kindsOver(

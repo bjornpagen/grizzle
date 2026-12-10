@@ -805,6 +805,59 @@ export const longest = (dfa: CanonicalDfa): TextBounds | undefined => {
 }
 
 /**
+ * The fewest UTF-8 bytes a member takes: a shortest path from the initial state to an accepting one, each step the
+ * fewest bytes of its edge's code points (its least code point's width, widths growing with code points), by a walk of
+ * the states in order of their fewest bytes, each step one to four bytes (utf8Width), so a bucket of each distance is
+ * the queue; undefined for the empty language.
+ */
+export const fewestBytes = (dfa: CanonicalDfa): number | undefined => {
+	if (dfa.states.length === 0) {
+		return undefined
+	}
+	const fewest: Array<number> = dfa.states.map(() => Number.POSITIVE_INFINITY)
+	const buckets: Array<Array<number>> = [[0]]
+	fewest[0] = 0
+	for (let distance = 0; distance < buckets.length; distance += 1) {
+		for (const s of buckets[distance] ?? []) {
+			if (entry(fewest, s) !== distance) {
+				continue
+			}
+			const state = entry(dfa.states, s)
+			if (state.accept) {
+				return distance
+			}
+			for (const e of state.edges) {
+				const reached = distance + utf8Width(entry(e.set, 0)[0])
+				if (reached >= entry(fewest, e.to)) {
+					continue
+				}
+				fewest[e.to] = reached
+				for (let b = buckets.length; b <= reached; b += 1) {
+					buckets.push([])
+				}
+				entry(buckets, reached).push(e.to)
+			}
+		}
+	}
+	return undefined
+}
+
+/**
+ * The canonical DFA of every text of at most `octets` UTF-8 bytes: a state for each count of bytes read, 0 to `octets`,
+ * each accepting, a code point of w bytes moving the count by w (charset.ts utf8Classes). Its states are numbered
+ * breadth-first as the counts, each count told apart from every other by the bytes it has left, so it is minimal and
+ * canonical as it stands, a language a byte bound states, which an intersection cuts a language by.
+ */
+export const bytesWithinDfa = (octets: number): CanonicalDfa => ({
+	states: Array.from({ length: octets + 1 }, (_, k) => ({
+		accept: true,
+		edges: utf8Classes.flatMap(({ width, set }) =>
+			k + width <= octets ? [{ set, to: k + width }] : []
+		)
+	}))
+})
+
+/**
  * The places a byte walk of a DFA is at, four for each state: the state itself, and the state one, two or three bytes
  * away, where the walk is inside a code point that leads to it.
  */

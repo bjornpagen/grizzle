@@ -7,7 +7,7 @@
  * pieces in order and then its trail; a negation of the split keeps the texts of no candidate; and a parameter's
  * candidates and trail are its own. The reads that cast each lead and trail into ASCII whitespace and commas, each url
  * into a run of no whitespace that starts and ends with no comma, and each descriptor into an empty text or one that
- * leads with whitespace compile only where the checker types each piece so (check/checker.ts #splitHeading,
+ * leads with whitespace and holds no comma outside parentheses compile only where the checker types each piece so (check/checker.ts #splitHeading,
  * scalar/regex/srcset.ts srcsetSources), within its text's bytes.
  *
  * Oracle: the HTML Standard's "parse a srcset attribute" (§4.8.4.3.10), transcribed step by step
@@ -165,20 +165,30 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 		kills: [
 			{
 				file: "packages/engine/src/scalar/regex/srcset.ts",
-				original: `(?:[^\${pgWhitespace}]*[^\${pgWhitespace},])?)`,
-				replacement: `[^\${pgWhitespace}]*)`,
+				original:
+					'\t\turl: seq([urlEnd, b.repeat(seq([b.repeat(urlBody, 0, "unbounded"), urlEnd]), 0, 1)]),\n',
+				replacement: '\t\turl: seq([urlEnd, b.repeat(urlBody, 0, "unbounded")]),\n',
 				why: "A url keeps its trailing commas, so a url that ends with a comma is read with them and its next candidate's lead without."
 			},
 			{
 				file: "packages/engine/src/scalar/regex/srcset.ts",
-				original: "(?:[^,(]|\\\\([^)]*\\\\)?)*",
-				replacement: "[^,]*",
+				original:
+					"\t\t\t\t\tb.alt([set(without(alphabet, union([comma, opening]))), parenthesized]),\n",
+				replacement: "\t\t\t\t\tset(without(alphabet, comma)),\n",
 				why: "A descriptor ends at the first comma, inside parentheses or not, so a comma inside parentheses splits a candidate the algorithm reads whole."
 			},
 			{
 				file: "packages/engine/src/scalar/regex/srcset.ts",
-				original: 'const pgWhitespace = "\\\\t\\\\n\\\\f\\\\r "',
-				replacement: 'const pgWhitespace = "\\\\t\\\\n\\\\r "',
+				original:
+					"\t\t\t\t\tb.alt([set(without(alphabet, union([comma, opening]))), parenthesized]),\n",
+				replacement: "\t\t\t\t\tset(alphabet),\n",
+				why: "A descriptor is typed as any characters after a whitespace and read as such, commas outside parentheses among them, so a descriptor cast into one that holds no comma outside parentheses is refused and the fixture does not compile."
+			},
+			{
+				file: "packages/engine/src/scalar/regex/srcset.ts",
+				original: "const asciiWhitespace: CharSet = charSet([\n\t[0x09, 0x0a],\n\t[0x0c, 0x0d],\n",
+				replacement:
+					"const asciiWhitespace: CharSet = charSet([\n\t[0x09, 0x0a],\n\t[0x0d, 0x0d],\n",
 				why: "A form feed is read as no whitespace, as XML reads it, so a url runs through one that HTML ends it at."
 			},
 			{

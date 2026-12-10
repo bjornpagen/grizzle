@@ -2037,7 +2037,7 @@ const bytesOf = (d: Drawing): CaseSpec => {
 }
 
 /** The target a byte guard case casts into, as the program and the engine spell it. */
-const bytesTargetText = (n: number): string => `str.bytes(${n}, str.regex("^.*$", "su"))`
+const bytesTargetText = (n: number): string => `str.bytes(${n})`
 
 /** A byte guard case's schema: Texts, whose generated field is the case's cast, under its guard or not. */
 const bytesSchemaText = (spec: Extract<CaseSpec, { readonly kind: "bytes" }>): string => {
@@ -2054,7 +2054,7 @@ const bytesSchemaText = (spec: Extract<CaseSpec, { readonly kind: "bytes" }>): s
 
 /** The engine's reading of a byte guard case: the same schema, built by the public constructors and the scalar core. */
 const bytesSchema = (spec: Extract<CaseSpec, { readonly kind: "bytes" }>): FixtureSchema => {
-	const target = str.bytes(spec.target, str.regex("^.*$", "su"))
+	const target = str.bytes(spec.target)
 	const guard = spec.guard
 	return schema(
 		"Bytes",

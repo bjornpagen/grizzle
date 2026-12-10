@@ -1,51 +1,28 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type CharSet,
-	charSet,
 	complement,
 	domain,
 	intersection,
 	isEmpty,
+	single,
 	union
 } from "@bjornpagen/grizzle-text/regex/charset"
-import type { LiveNode } from "@bjornpagen/grizzle-text/regex/ir"
-import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
-import { sourceSet } from "@bjornpagen/grizzle-text/regex/print"
-import { alphabetOf, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
-import { xmlWhitespace } from "@bjornpagen/grizzle-text/text"
+import { empty, RegexBuilder, seq, set } from "@bjornpagen/grizzle-text/regex/ir"
+import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import { alphabetOf, anchoredSource } from "@bjornpagen/grizzle-text/regex/source"
+import { xmlSpaces } from "@bjornpagen/grizzle-text/regex/xml"
 import { tokenPattern } from "#compiler/ir/scalar.ts"
 import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
-/**
- * XML Schema's whiteSpace facet over the four characters XML calls white space, `S ::= (#x20 | #x9 | #xD | #xA)+`
- * (XML 1.0, §2.3): replace maps each of tab, LF and CR to a space, and collapse, after replacing, folds each run of
- * spaces to one and drops a leading and a trailing one (XML Schema 1.1 Part 2, §4.3.6 whiteSpace).
- *
- * The four white space characters, tab, LF, CR and space.
- */
-const whitespace: CharSet = charSet(Array.from(xmlWhitespace, (c) => [c, c] as const))
-
-/** Whether a node is one class repeated freely and anchored at both ends, `^[A]*$`: every text over A. */
-const isFreeOver = (node: LiveNode): boolean => {
-	if (node.kind !== "seq" || node.items.length !== 3) {
-		return false
-	}
-	const [first, middle, last] = node.items
-	return (
-		first?.kind === "start" &&
-		last?.kind === "end" &&
-		middle?.kind === "repeat" &&
-		middle.min === 0 &&
-		middle.max === "unbounded" &&
-		middle.body.kind === "set"
-	)
-}
-
 /** The code points of `a` that `b` does not hold. */
-const without = (a: CharSet, b: CharSet): CharSet => complement(union([complement(a), b]))
+const without = (a: CharSet, b: CharSet): CharSet => intersection(a, complement(b))
+
+/** The space a collapse joins its runs by. */
+const space: CharSet = single(0x20)
 
 /** Every admitted code point but white space: what a token of a text of any characters is a run of. */
-const solid: CharSet = without(domain, whitespace)
+const solid: CharSet = without(domain, xmlSpaces)
 
 /**
  * The characters of N a bounded image's run begins and ends with, around its counted middle: `N(?:[N ]{0,n-2}N)?`.
@@ -54,60 +31,64 @@ const solid: CharSet = without(domain, whitespace)
  */
 const boundedEnds = 2
 
-/** A pattern a text type of the collapse's image is stated by, and whether its language is the image exactly. */
-export interface CollapseSource {
-	readonly source: string
-	readonly flags: RegexFlags
-	readonly exact: boolean
-}
-
 /**
- * The patterns the image of one pattern's language under collapse is stated by, the tightest first, each holding every
- * value of the image; the first the text analysis admits states the member's image. The pattern is a member of a text
- * type's conjunction (ir/scalar.ts textPatterns), and `lengthBound` the conjunction's, which bounds every value of it, so
- * each source holds the image of every value of the conjunction. N is the language's alphabet without white space, so a
- * value of the image is a run of N's characters, then any number of a space and such a run, or empty:
+ * The candidate conjunctions the image of one pattern's language under collapse is stated by, the tightest first, each
+ * holding every value of the image; the first the text analysis admits states the member's image (scalar/compute/
+ * typing.ts firstAdmitted). The pattern is a member of a text type's conjunction (ir/scalar.ts textPatterns), and
+ * `lengthBound` the conjunction's, which bounds every value of it, so each holds the image of every value of the
+ * conjunction. N is the language's alphabet without white space, so a value of the image is a run of N's characters,
+ * then any number of a space and such a run, or empty, every pattern built as IR and printed (source.ts anchoredSource):
  * - a language whose alphabet holds no white space is its own image, exactly, since collapse leaves its values as they
  *   are;
  * - one whose alphabet holds no other character collapses to the empty text alone, exactly;
- * - one whose length is bounded by n is held by the texts of at most n characters of N and the space that begin and
- *   end with N's, `^(?:N(?:[N ]{0,n-2}N)?)?$`: collapse never lengthens a text, so the bound holds; this allows two
- *   spaces together, which no value of the image has, so it holds more than the image. A counted repetition holds at
- *   most 255, so a bound past 257 is not spelled;
- * - any language is held by every collapsed text over N, `^(?:N+(?: N+)*)?$`, exactly the image of every text over
- *   an alphabet, `^[A]*$` (the wildcard among them), and more than the image of any other.
+ * - any language is held by every collapsed text over N, `^(?:N+(?: N+)*)?$` (free), exactly the image of every text
+ *   over an alphabet, `^[A]*$` (the wildcard among them), and more than the image of any other;
+ * - one whose length is bounded by n is held as well by the texts of at most n characters of N and the space that begin
+ *   and end with N's, `^(?:N(?:[N ]{0,n-2}N)?)?$` (bounded), since collapse never lengthens a text, which allows two
+ *   spaces together, so the image is held by the two together, the tighter of the two candidates, then by free alone.
  */
 export const collapseSources = (
 	pattern: PatternSource,
 	lengthBound: number | undefined,
 	patterns: PatternAutomata
-): readonly [CollapseSource, ...ReadonlyArray<CollapseSource>] => {
+): NonEmptyReadonlyArray<Patterns> => {
 	const node = memberNode(pattern, patterns)
 	const alphabet = alphabetOf(node)
-	if (isEmpty(without(alphabet, without(alphabet, whitespace)))) {
-		return [{ source: pattern.source, flags: pattern.flags, exact: true }]
+	if (isEmpty(intersection(alphabet, xmlSpaces))) {
+		return [[pattern]]
 	}
-	const other = without(alphabet, whitespace)
+	const other = without(alphabet, xmlSpaces)
 	if (isEmpty(other)) {
-		return [{ source: "^$", flags: sourceFlags, exact: true }]
+		return [[anchoredSource(empty)]]
 	}
-	const n = sourceSet(other)
-	const spaced = sourceSet(union([other, charSet([[0x20, 0x20]])]))
-	const free: CollapseSource = {
-		source: `^(?:${n}+(?:\\u{20}${n}+)*)?$`,
-		flags: sourceFlags,
-		exact: isFreeOver(node)
+	const b = new RegexBuilder()
+	const n = set(other)
+	const run = b.repeat(n, 1, "unbounded")
+	const free = anchoredSource(
+		b.repeat(seq([run, b.repeat(seq([set(space), run]), 0, "unbounded")]), 0, 1)
+	)
+	if (lengthBound === undefined) {
+		return [[free]]
 	}
-	if (lengthBound === undefined || lengthBound - boundedEnds > regexMaxRepeat) {
-		return [free]
-	}
-	const bounded =
+	const bounded = anchoredSource(
 		lengthBound === 0
-			? "^$"
+			? empty
 			: lengthBound === 1
-				? `^${n}?$`
-				: `^(?:${n}(?:${spaced}{0,${lengthBound - boundedEnds}}${n})?)?$`
-	return [{ source: bounded, flags: sourceFlags, exact: false }, free]
+				? b.repeat(n, 0, 1)
+				: b.repeat(
+						seq([
+							n,
+							b.repeat(
+								seq([b.repeat(set(union([other, space])), 0, lengthBound - boundedEnds), n]),
+								0,
+								1
+							)
+						]),
+						0,
+						1
+					)
+	)
+	return [[bounded, free], [free]]
 }
 
 /**
@@ -125,9 +106,9 @@ export const tokenSource = (patterns: Patterns, automata: PatternAutomata): Patt
 			(a, pattern) => intersection(a, alphabetOf(memberNode(pattern, automata))),
 			domain
 		),
-		whitespace
+		xmlSpaces
 	)
 	return isEmpty(n) || isEmpty(without(solid, n))
 		? tokenPattern
-		: { source: `^${sourceSet(n)}+$`, flags: sourceFlags }
+		: anchoredSource(new RegexBuilder().repeat(set(n), 1, "unbounded"))
 }

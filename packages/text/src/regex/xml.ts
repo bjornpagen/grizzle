@@ -1,5 +1,5 @@
 import { type CharSet, charSet, complement, has, intersection, union } from "#text/regex/charset.ts"
-import { codePoints } from "#text/text.ts"
+import { codePoints, xmlWhitespace } from "#text/text.ts"
 
 /**
  * XML's characters as XML Schema 1.0's regular expressions read them: the alphabet every pattern facet ranges over
@@ -24,6 +24,12 @@ export const xmlChar: CharSet = charSet([
 	[0xe000, 0xfffd],
 	[0x10000, 0x10ffff]
 ])
+
+/**
+ * XML's white space as a set of characters, `S ::= (#x20 | #x9 | #xD | #xA)+` (XML 1.0, §2.3): tab, line feed, carriage
+ * return and space, text.ts xmlWhitespace's, what XML Schema's `\s` names and its whiteSpace facet replaces and collapses.
+ */
+export const xmlSpaces: CharSet = charSet(Array.from(xmlWhitespace, (c) => [c, c] as const))
 
 /** XML 1.0 (Second Edition)'s `BaseChar` (Appendix B, production 85), as the specification lists it. */
 const baseChar = charSet([

@@ -59,7 +59,7 @@ const cellOf = (cell: Cell) =>
 		: cellParts(
 				variant("Cell", Kind, {
 					flag: { value: bool },
-					other: { n: numeric(825, 0), text: str.bytes(65536, str.regex("^.+$", "su")) }
+					other: { n: numeric(825, 0), text: str.and(str.bytes(65536), str.regex("^.+$", "su")) }
 				})
 			)
 
@@ -73,7 +73,12 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	const { cell, flag } = cellOf(shape.cell)
 	const Snap = relation(
 		"Snap",
-		{ child: int8, at: int8, variable: str.bytes(40, str.regex("^.+$", "su")), value: cell },
+		{
+			child: int8,
+			at: int8,
+			variable: str.and(str.bytes(40), str.regex("^.+$", "su")),
+			value: cell
+		},
 		["child", "at", "variable"]
 	)
 	const Attempt = relation("Attempt", { child: int8, at: int8 }, ["child", "at"])

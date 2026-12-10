@@ -43,12 +43,12 @@ import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 const Clerk = str.regex("^user_[0-9A-Za-z]{1,64}$")
 
 /** A person, as metis's TimebackUser. */
-const Person = str.bytes(1020, str.regex("^.{1,255}$", "su"))
+const Person = str.and(str.bytes(1020), str.regex("^.{1,255}$", "su"))
 
 /** A learner as the ledger keys it, a text of another refinement, as metis's Child (LearnerId). */
-const Learner = str.bytes(69, str.regex("^.+$", "su"))
+const Learner = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
-const Name = str.bytes(200, str.regex("^.+$", "su"))
+const Name = str.and(str.bytes(200), str.regex("^.+$", "su"))
 
 /** The signed-in Clerk user, as metis's Session. */
 const Session = context.claims("Session", { sub: Clerk })

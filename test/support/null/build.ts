@@ -151,7 +151,7 @@ export const itemRelation = <const N extends string>(c: Closed, name: RelationNa
  * Any text within 64 bytes, past every text the language draws a row's field at (language.ts textGen, two letters at
  * most), which a B-tree entry holds.
  */
-const Held = str.bytes(64, Wild)
+const Held = str.and(str.bytes(64), Wild)
 
 /**
  * An open relation of the row fields that a query reads, its text within a byte bound (Held), as an application bounds

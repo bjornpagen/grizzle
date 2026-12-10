@@ -1,8 +1,8 @@
 /** What the properties of transformed-guard.test.ts read: its spaces, models and helpers. */
 
 import { charSet, complement } from "@bjornpagen/grizzle-text/regex/charset"
+import { regexDfaMaxStates } from "@bjornpagen/grizzle-text/regex/limits"
 import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { sourceSet } from "@bjornpagen/grizzle-text/regex/print"
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
@@ -332,7 +332,7 @@ type Over =
 /** How many characters an operand's pattern holds: any number, or at most `chars`. */
 type Count = { readonly kind: "any" } | { readonly kind: "atMost"; readonly chars: number }
 
-/** An operand's type: `str.bytes(bytes, str.regex(P))`, P every text over its characters of its count. */
+/** An operand's type: `str.and(str.bytes(bytes), str.regex(P))`, P every text over its characters of its count. */
 interface Operand {
 	readonly bytes: number
 	readonly over: Over
@@ -352,9 +352,9 @@ export const boundedTargets: Arr.NonEmptyReadonlyArray<{
 
 /**
  * A transformed text keeps the byte bound its operation proves: `generated(T, computeCore.cast(S(t), T))`, t of
- * `str.bytes(b, str.regex(P))` with P every text over the pool's characters or over every one, of at most a drawn count
+ * `str.and(str.bytes(b), str.regex(P))` with P every text over the pool's characters or over every one, of at most a drawn count
  * or of any, S a chain of one or two of collapse, a translation by a drawn map (to characters of more bytes than their
- * sources among them), lowerAscii and replaceWhitespace, and T `str.bytes(n, Q)` for a drawn pattern Q, n drawn about
+ * sources among them), lowerAscii and replaceWhitespace, and T `str.and(str.bytes(n), Q)` for a drawn pattern Q, n drawn about
  * S's bound. The cast stands bare, or under a guard of S(t)'s byte count, `computeCore.when(computeCore.within(
  * computeCore.octetLength(S(t)), 0, k), () => computeCore.cast(S(t), T), "")` for k drawn about S's bound, which bounds every
  * occurrence of S(t) in its branch within k bytes, so the bound the cast reads is the lesser of S's and k. The schema
@@ -713,8 +713,10 @@ const boundedEnds = 2
 
 /**
  * A language as README states each step's: every text over a set, of its count; every collapsed text over a set, its
- * runs a `gap` apart; and a bounded collapse's, at most `chars` characters that begin and end with one of `ends`, more
- * than boundedEnds of them, so its middle has room for one of `middle`, a space among them.
+ * runs a `gap` apart; and a bounded collapse's, the collapsed texts over `ends`, runs a `gap` apart, of at most `chars`
+ * characters, more than boundedEnds of them, the two patterns that state it together (languageSources): at most
+ * `chars` characters that begin and end with one of `ends`, so its middle has room for one of `middle`, `gap` among
+ * them, and the collapsed texts over `ends`.
  */
 type Language =
 	| { readonly kind: "free"; readonly over: Points; readonly count: Count }
@@ -723,6 +725,7 @@ type Language =
 			readonly kind: "bounded"
 			readonly ends: Points
 			readonly middle: Points
+			readonly gap: number
 			readonly chars: number
 	  }
 
@@ -734,7 +737,7 @@ const noText: Language = {
 }
 
 /** A language's pattern under the flags "u". */
-export const languageSource = (l: Language): string => {
+const languageSource = (l: Language): string => {
 	switch (l.kind) {
 		case "free":
 			return isNone(l.over)
@@ -746,6 +749,15 @@ export const languageSource = (l: Language): string => {
 			return `^(?:${classOf(l.ends)}(?:${classOf(l.middle)}{0,${l.chars - boundedEnds}}${classOf(l.ends)})?)?$`
 	}
 }
+
+/**
+ * The patterns a language is stated by under the flags "u", every one of which its texts match: its own pattern, and a
+ * bounded collapse's beside it the collapsed texts over its ends, which hold no two of its gap together.
+ */
+export const languageSources = (l: Language): Arr.NonEmptyReadonlyArray<string> =>
+	l.kind === "bounded"
+		? [languageSource(l), languageSource({ kind: "collapsed", runs: l.ends, gap: l.gap })]
+		: [languageSource(l)]
 
 /** The characters a language's pattern holds, as README reads them for a translation's bytes. */
 export const lettersIn = (l: Language): Points =>
@@ -796,7 +808,7 @@ export const typedWithin = (language: Language, bytes: number): Typed => {
  * A collapse's language as README states it, of a text of `t`'s type: its own where it holds no white space, the empty
  * text where it holds nothing else, every text over its other characters of its count where the count leaves no
  * character between a first and a last (boundedEnds), so that no space survives, a bounded collapse where the count is
- * small enough to spell, and the collapsed texts over its other characters otherwise.
+ * bounded, and the collapsed texts over its other characters otherwise.
  */
 const collapsedLanguage = (t: Typed): Language => {
 	const letters = lettersIn(t.language)
@@ -814,10 +826,13 @@ const collapsedLanguage = (t: Typed): Language => {
 		kind: "bounded",
 		ends: other,
 		middle: withPoint(other, space),
+		gap: space,
 		chars: t.chars
 	}
-	return t.chars - boundedEnds <= regexMaxRepeat &&
-		analyzeText([{ source: languageSource(bounded), flags: "u" }], SourceLoc("image", [])).ok
+	return analyzeText(
+		Arr.map(languageSources(bounded), (source) => ({ source, flags: "u" })),
+		SourceLoc("image", [])
+	).ok
 		? bounded
 		: { kind: "collapsed", runs: other, gap: space }
 }
@@ -834,6 +849,7 @@ const translatedLanguage = (l: Language, m: ReadonlyMap<number, number>): Langua
 				kind: "bounded",
 				ends: mappedPoints(l.ends, m),
 				middle: mappedPoints(l.middle, m),
+				gap: m.get(l.gap) ?? l.gap,
 				chars: l.chars
 			}
 	}
@@ -992,8 +1008,22 @@ export const stepped = (
 	operand: Typed
 ): { readonly typed: Typed; readonly widened: boolean; readonly fewer: boolean } => {
 	switch (step.kind) {
-		case "collapse":
-			return { typed: typedWithin(collapsedLanguage(t), t.bytes), widened: false, fewer: false }
+		case "collapse": {
+			/**
+			 * The collapse's language within the operand's bound, its bytes its longest member's there where the analysis
+			 * cuts a language by its bound's automaton (text/refinement.ts withinBytes, below regexDfaMaxStates bytes), and
+			 * the bound itself past that.
+			 */
+			const collapsed = collapsedLanguage(t)
+			return {
+				typed: typedWithin(
+					collapsed,
+					t.bytes < regexDfaMaxStates ? longestWithin(collapsed, t.bytes) : t.bytes
+				),
+				widened: false,
+				fewer: false
+			}
+		}
 		case "concat":
 			return {
 				typed: typedWithin(
@@ -1165,7 +1195,7 @@ const tokenTexts = {
 	"XML characters": { field: str.regex(`^[${xmlChars}]*$`), n: xmlSolid },
 	"letters and whitespace": { field: str.regex("^[a-z \\t\\n]*$"), n: "a-z" },
 	"an alternation spaced": { field: str.regex("^(ab|c d)$"), n: "a-d" },
-	"letters within 8 bytes": { field: str.bytes(8, str.regex("^[a-z ]*$")), n: "a-z" },
+	"letters within 8 bytes": { field: str.and(str.bytes(8), str.regex("^[a-z ]*$")), n: "a-z" },
 	"any text": { field: AnyText, n: anySolid },
 	"whitespace alone": { field: str.regex("^[ \\t]*$"), n: anySolid }
 } as const satisfies Readonly<Record<string, TokenText>>
@@ -1220,7 +1250,7 @@ export const tokenLanguage = (c: TokenCase): string => `^[${tokenTexts[c.text].n
  */
 export const tokenCastSchema = (c: TokenCase) => {
 	const target = tokenTargets[c.target]
-	const Target = str.bytes(target.bytes, regexField<string>(target.source, ["u"]))
+	const Target = str.and(str.bytes(target.bytes), regexField<string>(target.source, ["u"]))
 	const Listed = relation("Listed", { id: Id, list: tokenTexts[c.text].field }, ["id"])
 	const base = schema("Tokens", [Listed], [])
 	return schema.extend(

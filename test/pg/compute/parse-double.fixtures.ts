@@ -15,7 +15,7 @@ import { relation, schema } from "#compiler/public/schema.ts"
 import { float8Text } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql } from "#test/support/compile.ts"
@@ -128,7 +128,7 @@ const lowered = succeeded(
 
 const table = predicateTable(lowered)
 
-const patterns = ProgramPatterns.of(tablePatterns(table))
+const patterns = patternMatchers(tablePatterns(table))
 
 export const hostBits = (text: string): bigint => {
 	const value = succeeded(

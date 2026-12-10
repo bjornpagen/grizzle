@@ -100,7 +100,7 @@ export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsARE
 							Arr.map(rows, (row) => truth(row[0]))
 						)
 					const ofIr = yield* asked(toAre(ir))
-					const ofAdmitted = yield* asked(matchAre(Xml.pattern(c.pattern).source))
+					const ofAdmitted = yield* asked(matchAre(Xml.pattern(c.pattern).value.spelling))
 					yield* agree<ReadonlyArray<boolean>>(
 						[
 							["the host's automaton", host],
@@ -122,12 +122,12 @@ export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsARE
 				original:
 					'\t\treturn { min: countOf(min), max: most.kind === "bounded" ? countOf(most.numeral) : "unbounded" }\n',
 				replacement:
-					'\t\tif (countOf(min) > 255 || (most.kind === "bounded" && countOf(most.numeral) > 255)) {\n\t\t\tthrow this.#unsupported(at, this.#text(at, this.#pos), "a repetition bound above 255, PostgreSQL\'s limit")\n\t\t}\n\t\treturn { min: countOf(min), max: most.kind === "bounded" ? countOf(most.numeral) : "unbounded" }\n',
+					'\t\tif (countOf(min) > 255 || (most.kind === "bounded" && countOf(most.numeral) > 255)) {\n\t\t\tthrow this.#malformed(at, this.#text(at, this.#pos), "a repetition bound above 255, PostgreSQL\'s limit")\n\t\t}\n\t\treturn { min: countOf(min), max: most.kind === "bounded" ? countOf(most.numeral) : "unbounded" }\n',
 				why: "The reader refuses a count past PostgreSQL's RE_DUP_MAX, as it did before Appendix F's unbounded counts were read: every drawn pattern is refused."
 			},
 			{
 				file: "packages/text/src/regex/print.ts",
-				original: '\tanchors: { start: "\\\\A", end: "\\\\Z" },\n\tmostCount: regexMaxRepeat',
+				original: '\tanchors: { start: "\\\\A", end: "\\\\Z" },\n\tmostCount: areMaxRepeat',
 				replacement: '\tanchors: { start: "\\\\A", end: "\\\\Z" },\n\tmostCount: "unbounded"',
 				why: "The ARE prints a count past 255 as it stands, which PostgreSQL refuses as an invalid regular expression."
 			}

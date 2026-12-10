@@ -73,6 +73,7 @@ import {
 	rosterOf,
 	rosterOrders,
 	type ScalarType,
+	type TextBytes,
 	type TextLanguage,
 	languageOctets,
 	naturalName
@@ -470,10 +471,11 @@ export type InferredSource = SourceDesc<Located, Inferred>
 /**
  * What a Logic.when guard tests of its subject and so establishes of its parameter inside its then branch: never
  * zero, never below zero, above zero (both), never NaN or an infinity, within two literal bounds (and so finite), or a
- * match of a literal pattern, its pattern value (ir/pattern.ts PatternValue). The first four are facts a term's
- * TypeScript type states; within states an interval, which no type does (scalar/compute/bounds.ts); matches retypes a
- * text subject as text of the pattern's language, the type str.regex(pattern) declares, the pattern read under the
- * flags "u" (ir/pattern.ts matchFlags); or held, whose subject is C.has(k…), a closed relation's membership test at a
+ * match of a literal pattern, its pattern value (ir/pattern.ts PatternValue), within the pattern's byte bound
+ * (scalar/regex/pattern.ts Pattern bytes). The first four are facts a term's TypeScript type states; within states an
+ * interval, which no type does (scalar/compute/bounds.ts); matches retypes a text subject as text of the pattern's
+ * language within its bytes, the type str.matches(pattern) declares, the pattern read under the flags "u"
+ * (ir/pattern.ts matchFlags); or held, whose subject is C.has(k…), a closed relation's membership test at a
  * full key, which establishes that the relation holds the key wherever the key's terms occur in the branch, so C.at at
  * them reads a row (scalar/compute/typing.ts heldKey).
  */
@@ -483,7 +485,7 @@ export type GuardDesc =
 	| { readonly kind: "positive" }
 	| { readonly kind: "finite" }
 	| { readonly kind: "within"; readonly low: LiteralDesc; readonly high: LiteralDesc }
-	| { readonly kind: "matches"; readonly pattern: PatternValue }
+	| { readonly kind: "matches"; readonly pattern: PatternValue; readonly bytes: TextBytes }
 	| { readonly kind: "held" }
 
 /**
@@ -3502,7 +3504,13 @@ const guardDescShape: S.Shape<GuardDesc> = S.tagged<GuardDesc>()("kind", {
 	positive: S.struct({}),
 	finite: S.struct({}),
 	within: S.struct({ low: literalDescShape, high: literalDescShape }),
-	matches: S.struct({ pattern: patternValueShape }),
+	matches: S.struct({
+		pattern: patternValueShape,
+		bytes: S.tagged<TextBytes>()("kind", {
+			unbounded: S.struct({}),
+			within: S.struct({ octets: S.nonNegativeInteger })
+		})
+	}),
 	held: S.struct({})
 })
 

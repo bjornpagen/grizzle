@@ -1,5 +1,3 @@
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
-
 /**
  * The members of one union TypeScript represents: a union or template literal whose cross product reaches this many is
  * TS2590, "Expression produces a union type that is too complex to represent". A pattern's inferred host type is its
@@ -555,53 +553,73 @@ export type NumeralAbove<A extends string, B extends string> =
 				: false
 		: false
 
-/** A counted repetition read: its quantifier respelled without leading zeros, and what follows it. */
-interface Counted<Text extends string, Rest extends string> {
+/**
+ * A counted repetition read: its quantifier respelled without leading zeros, or `?` for one past what ArkRegex writes out,
+ * which widens the inference, and what follows it.
+ */
+interface Counted<Text extends string, Rest extends string, Widens extends boolean> {
 	readonly text: Text
 	readonly rest: Rest
+	readonly widens: Widens
 }
 
 /**
- * A counted repetition's bound checked against PostgreSQL's greatest, the compiler's regexMaxRepeat,
- * read off the limit itself: "above", refused before ArkRegex expands it, or the numeral without its leading zeros.
+ * The most repetitions of one atom ArkRegex's inference writes out: its quantify loops write a repetition a step, each
+ * a tail call of a conditional type, which TypeScript evaluates at most 1,000 times in one instantiation before it
+ * reports TS2589 ("Type instantiation is excessively deep and possibly infinite"), and the scan's own writing out of a
+ * repetition (Times, Optional) steps alike. A count past it is read as `?` and the inference widens (Counted), so no
+ * count reaches either loop: the grammar takes any count (scalar/regex/parse.ts), and only the ARE grizzle prints
+ * spells one in pieces (print.ts areMaxRepeat).
+ *
+ * @limitKind published
+ * @owner TypeScript 7.1's checker (tsgo), its tail-recursion limit on conditional types
+ * @unit repetitions of one atom
+ * @scope one counted repetition of a str.regex or Text.pattern source read at the type level
+ * @source https://github.com/microsoft/TypeScript/blob/main/src/compiler/checker.ts (getConditionalType: tailCount ===
+ *   1000, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite)
+ * @quote if (tailCount === 1000) { error(currentNode, Diagnostics.Type_instantiation_is_excessively_deep_and_possibly_infinite);
+ * @verified 2026-12-09
+ */
+interface ArkRepetitions {
+	readonly most: "999"
+}
+
+/**
+ * A counted repetition's bound read off ArkRegex's limit (ArkRepetitions): "past", read as `?` and widening the
+ * inference, or the numeral without its leading zeros.
  */
 type Bound<N extends string> =
-	NumeralAbove<N, `${typeof regexMaxRepeat}`> extends true ? "above" : StripZeros<N>
+	NumeralAbove<N, ArkRepetitions["most"]> extends true ? "past" : StripZeros<N>
 
 /**
  * What R, what follows a `{` outside a class, opens, decided from its numerals before ArkRegex expands anything: a
- * counted repetition {m}, {m,} or {m,n} with bounds in order and within PostgreSQL's, respelled without leading zeros,
- * which ArkRegex refuses and the compiler admits (Counted); one whose bounds are out of order, m > n, which ArkRegex
- * would expand counting from m up to n and never end ("reversed"); one with a bound above PostgreSQL's ("above"), which
- * ArkRegex would expand into an instantiation too deep; or no counted repetition ("none"), which ArkRegex reads.
+ * counted repetition {m}, {m,} or {m,n} with bounds in order, respelled without leading zeros, which ArkRegex refuses
+ * and the compiler admits, or, where a bound is past what ArkRegex writes out, `?`, which ArkRegex refuses in the same
+ * places, the inference widened (Counted); one whose bounds are out of order, m > n, which ArkRegex would expand
+ * counting from m up to n and never end ("reversed"); or no counted repetition ("none"), which ArkRegex reads.
  */
 type CountedBounds<R extends string> = R extends `${infer Body}}${infer Rest}`
 	? Body extends `${infer Lo},${infer Hi}`
 		? AllDigits<Lo> extends true
 			? Hi extends ""
-				? Bound<Lo> extends infer L extends string
-					? L extends "above"
-						? "above"
-						: Counted<`{${L},}`, Rest>
-					: never
+				? CountedOf<[Bound<Lo>], `{${StripZeros<Lo>},}`, Rest>
 				: AllDigits<Hi> extends true
 					? NumeralAbove<Lo, Hi> extends true
 						? "reversed"
-						: [Bound<Lo>, Bound<Hi>] extends [infer L extends string, infer H extends string]
-							? "above" extends L | H
-								? "above"
-								: Counted<`{${L},${H}}`, Rest>
-							: never
+						: CountedOf<[Bound<Lo>, Bound<Hi>], `{${StripZeros<Lo>},${StripZeros<Hi>}}`, Rest>
 					: "none"
 			: "none"
 		: AllDigits<Body> extends true
-			? Bound<Body> extends infer B extends string
-				? B extends "above"
-					? "above"
-					: Counted<`{${B}}`, Rest>
-				: never
+			? CountedOf<[Bound<Body>], `{${StripZeros<Body>}}`, Rest>
 			: "none"
 	: "none"
+
+/** A counted repetition of `bounds` written `text`: as written, or `?` widening where a bound is past (Bound). */
+type CountedOf<
+	Bounds extends ReadonlyArray<string>,
+	Text extends string,
+	Rest extends string
+> = "past" extends Bounds[number] ? Counted<"?", Rest, true> : Counted<Text, Rest, false>
 
 /** The refusal of a quantifier on an anchor, which the scan rewrites as an empty group a quantifier could follow. */
 type QuantifiedAnchor = Rejected<"nothing to repeat: an anchor is no quantifier's operand">
@@ -666,6 +684,18 @@ type ReadMember<K extends ClassFlag, Lit extends string, R extends string> = Lit
  * What the scan of a str.regex source reads: `codeUnits`, how many code units of it, since a source longer than
  * ArkRegex parses at a call site is too long to infer, and its host type widens to string. Type-level only: nothing
  * scans a source at run time, where the compiler's grammar check decides admission whatever its length.
+ *
+ * @limitKind provisional
+ * @owner grizzle's typed authoring (types/fields/source.ts RewriteSource, types/fields/regex.ts RegexInfer)
+ * @unit code units of one str.regex or Text.pattern source
+ * @scope the type-level scan of one literal source, a step a code unit, at one call site
+ * @guards a call site whose inferred host type ArkRegex's own parse, a conditional type a step a code unit, and this
+ *   scan's would take past TypeScript's instantiation limits to compute, which fails the call with TS2589
+ * @measure the longest source of each construct (a class, an escape, a group, a counted repetition) whose call site
+ *   typechecks under tsgo against test/types/regex/agreement.ts's literal forms, the bound set to the least of them
+ * @origin the scan's budget since typed authoring read a source: a source past it widens, which is always sound, and
+ *   test/types/regex/agreement.ts holds the engine's admission of every source past it as typechecking
+ * @recorded 2026-12-09
  */
 export interface RegexScan {
 	readonly codeUnits: 40
@@ -718,7 +748,7 @@ type StepRejected<C extends string, R extends string, Classed extends boolean> =
 						? LazyRejected
 						: never
 					: C extends "{"
-						? CountedBounds<R> extends Counted<string, `?${string}`>
+						? CountedBounds<R> extends Counted<string, `?${string}`, boolean>
 							? LazyRejected
 							: never
 						: never
@@ -874,11 +904,16 @@ type Outside<
 			? CountedBounds<R> extends infer Bounds
 				? Bounds extends "reversed"
 					? Rejected<"numbers out of order in the quantifier">
-					: Bounds extends "above"
-						? Rejected<"a repetition bound above 255, PostgreSQL's limit">
-						: Bounds extends Counted<infer Text, infer Rest>
-							? Scan<Rest, `${Out}${Text}`, "none", Depth, Exclude<F, "lastEnd">, Spent>
-							: Scan<R, `${Out}{`, "none", Depth, Exclude<F, "lastEnd">, Spent>
+					: Bounds extends Counted<infer Text, infer Rest, infer Widens>
+						? Scan<
+								Rest,
+								`${Out}${Text}`,
+								"none",
+								Depth,
+								Exclude<F, "lastEnd"> | (Widens extends true ? "widen" : never),
+								Spent
+							>
+						: Scan<R, `${Out}{`, "none", Depth, Exclude<F, "lastEnd">, Spent>
 				: never
 			: C extends "("
 				? Scan<R, `${Out}(`, "none", [...Depth, "group"], Exclude<F, "lastEnd">, Spent>
@@ -1254,14 +1289,36 @@ type GroupBody<R extends string> = R extends
 		? B
 		: R
 
-/** The members a class writes: one per member read, a range among them; a negated class one. */
-type ClassMembers<R extends string, C extends string> = R extends `\\${string}${infer Rest}`
-	? ClassMembers<Rest, AddCount<C, "1">>
+/**
+ * The members a class writes, as ArkRegex infers it (arkregex charset.ts inferRange): one per character or literal
+ * escape read, a range between digits one, `${number}`; and the class one, `string`, where it holds a wide member, a
+ * range between other characters, `\D`, `\w` or `\W`, which ArkRegex infers as string, the union's every other member
+ * then of it (WideClass); a negated class one. R is the class's text after its `[`.
+ */
+type ClassMembers<R extends string, C extends string> = R extends `\\${infer E}${infer Rest}`
+	? E extends "D" | "w" | "W"
+		? WideClass<Rest>
+		: ClassMembers<Rest, AddCount<C, "1">>
 	: R extends `]${infer Rest}`
 		? [C, Rest]
-		: R extends `${string}${infer Rest}`
-			? ClassMembers<Rest, AddCount<C, "1">>
+		: R extends `${infer A}${infer Rest}`
+			? Rest extends `-${infer B}${infer Past}`
+				? B extends "]"
+					? ClassMembers<Rest, AddCount<C, "1">>
+					: [A, B] extends [Digit, Digit]
+						? ClassMembers<Past, AddCount<C, "1">>
+						: WideClass<Past>
+				: ClassMembers<Rest, AddCount<C, "1">>
 			: [C, ""]
+
+/** A class of one member, `string`, read to its `]`: one, and what follows the class. */
+type WideClass<R extends string> = R extends `\\${string}${infer Rest}`
+	? WideClass<Rest>
+	: R extends `]${infer Rest}`
+		? ["1", Rest]
+		: R extends `${string}${infer Rest}`
+			? WideClass<Rest>
+			: ["1", ""]
 
 /**
  * The count of the members ArkRegex's inference writes for a rewritten source, saturated at the representable union,

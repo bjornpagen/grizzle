@@ -412,6 +412,24 @@ export type PatternLanguage =
 export const languageKey = (text: string): RegexKey =>
 	RegexKey(ownedDigest("regex-language", text, everyProperty))
 
+/**
+ * A text's byte bound, beside its patterns' language: none, or at most `octets` UTF-8 bytes (str.bytes), which the text
+ * analysis cuts the language by (text/refinement.ts withinBytes).
+ */
+export type TextBytes =
+	| { readonly kind: "unbounded" }
+	| { readonly kind: "within"; readonly octets: number }
+
+/** No byte bound, one frozen value. */
+export const unboundedBytes: TextBytes = Object.freeze({ kind: "unbounded" })
+
+/** A byte bound of `octets` UTF-8 bytes, frozen: the one constructor of a bound one. */
+export const withinOctets = (octets: number): TextBytes => Object.freeze({ kind: "within", octets })
+
+/** The octets a byte bound holds a text within, none where it is unbounded. */
+export const bytesOctets = (bytes: TextBytes): number | undefined =>
+	bytes.kind === "within" ? bytes.octets : undefined
+
 /** The tighter of a pattern's bounds and a byte bound's: a code point takes at least a byte. */
 const boundsWithin = (bounds: TextBounds | undefined, octets: number): TextBounds =>
 	bounds === undefined
@@ -422,36 +440,8 @@ const boundsWithin = (bounds: TextBounds | undefined, octets: number): TextBound
  * `octet_length(VALUE) <= octets` beside a pattern's `check`, or alone where the pattern admits every value, with the
  * tighter bounds of the two (boundsWithin): the one constructor of a byte bound's check, frozen.
  */
-const octetsCheck = (octets: number, check: PatternCheck | undefined): RegexCheck =>
+export const octetsCheck = (octets: number, check: PatternCheck | undefined): RegexCheck =>
 	Object.freeze({ kind: "octets", octets, check, bounds: boundsWithin(check?.bounds, octets) })
-
-/**
- * The language of a text of at most `octets` UTF-8 bytes whose pattern's own language is `pattern`, as str.bytes and a
- * guard of a text's bytes state it: the pattern's own where its bounds prove every member fits, so the two spell one
- * language, one key and one domain; else its members of at most so many bytes, enforced by `octet_length(VALUE) <=
- * octets` beside the pattern's check, or alone for every text, keyed by the pattern's own key and the bound, so a
- * language and a bound have one key however they are reached.
- */
-export const languageWithin = (pattern: PatternLanguage, octets: number): TextLanguage => {
-	if (pattern.kind === "every") {
-		const every: TextLanguage = {
-			kind: "refined",
-			key: languageKey(`octets<=${octets}`),
-			check: octetsCheck(octets, undefined)
-		}
-		return Object.freeze(every)
-	}
-	const { check } = pattern
-	if (check.bounds !== undefined && check.bounds.bytes <= octets) {
-		return pattern
-	}
-	const cut: TextLanguage = {
-		kind: "refined",
-		key: languageKey(`${pattern.key}&octets<=${octets}`),
-		check: octetsCheck(octets, check)
-	}
-	return Object.freeze(cut)
-}
 
 /**
  * A text descriptor's refinement: a specific pattern's regex reference, whose enforcement holds the bounds it proves

@@ -67,8 +67,6 @@ export const unsupported = [
 	{ lead: "[", construct: "\\P{Lu}", tail: "]" },
 	{ lead: "ab", construct: "*?", tail: "" },
 	{ lead: "a", construct: "{2,3}?", tail: "" },
-	{ lead: "a", construct: "{256}", tail: "" },
-	{ lead: "a", construct: "{0,1000}", tail: "" },
 	{ lead: "a", construct: "\\0", tail: "" },
 	{ lead: "[", construct: "\\x00", tail: "-\\x7f]" },
 	{ lead: "", construct: "\\u{0}", tail: "" },
@@ -85,7 +83,6 @@ export const unsupported = [
 	{ lead: "", construct: "(?-ms:a)", tail: "" },
 	{ lead: "", construct: "\\p{gc=Lu}", tail: "" },
 	{ lead: "(a)", construct: "\\1", tail: "*" },
-	{ lead: "a", construct: "{256}", tail: "(?=b)\\s" },
 	{ lead: "a", construct: "*?", tail: "\\u{0}" }
 ] as const satisfies ReadonlyArray<Planting>
 

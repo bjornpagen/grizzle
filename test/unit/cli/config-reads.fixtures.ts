@@ -70,7 +70,7 @@ export const centsSchema = gDomain.schemaOf(Cents, centsKey)
 	"schema.ts": `import * as g from "@bjornpagen/grizzle"
 import { Cents } from "./domains.ts"
 
-export const Entry = g.relation("Entry", { name: g.str.bytes(64, g.str.regex("^[a-z]+$")), amount: Cents }, ["name"])
+export const Entry = g.relation("Entry", { name: g.str.and(g.str.bytes(64), g.str.regex("^[a-z]+$")), amount: Cents }, ["name"])
 export const Book = g.schema("Book", [Entry], [])
 `,
 	"flows.ts": flowsText(imports),

@@ -25,12 +25,12 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /** A learner's id as the ledger keys it, a text of a byte bound, as metis's LearnerId. */
-const Learner = str.bytes(69, str.regex("^.+$", "su"))
+const Learner = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
 /** A learner's id as the sitting's claim holds it, a text of another refinement, as metis's TimebackUser. */
-const Person = str.bytes(1020, str.regex("^.{1,255}$", "su"))
+const Person = str.and(str.bytes(1020), str.regex("^.{1,255}$", "su"))
 
-const Name = str.bytes(200, str.regex("^.+$", "su"))
+const Name = str.and(str.bytes(200), str.regex("^.+$", "su"))
 
 /**
  * A ledger shaped as metis's (lower/shapes/rebound-keys.fixtures.ts): each learner's sitting of a test by its stage,

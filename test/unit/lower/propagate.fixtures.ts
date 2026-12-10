@@ -33,7 +33,7 @@ import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
 /** A child, a refined text as a learner's key is (edullm's learner). */
-const Child = str.bytes(69, str.regex("^.+$", "su"))
+const Child = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
 /** A child's unit; each relation keyed by its child first sits in it, a stage's plan outside every unit. */
 const Learner = unit("Learner", { child: Child })

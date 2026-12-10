@@ -62,11 +62,22 @@ type RegexRefusal<S extends string, F extends RegexFlags> =
 			: unknown
 export type RegexValidate<S extends string, F extends RegexFlags> = S & RegexRefusal<S, F>
 
+/** Whether S is one literal source: no source typed string, no template with a hole and no union of sources. */
+type OneLiteral<S extends string> = string extends S
+	? false
+	: Record<never, never> extends Record<S, 1>
+		? false
+		: true extends IsUnion<S>
+			? false
+			: true
+
 /**
- * A Text.pattern source written as a JavaScript string: a literal source, checked as str.regex checks its own, or a
- * source typed string, which Text.pattern admits where it is called (scalar/regex/admit.ts admitMatch).
+ * A Text.pattern source written as a JavaScript string: one literal source, checked as str.regex checks its own, or any
+ * other source type, string, a template with a hole or a union of sources, whose value Text.pattern admits where it is
+ * called (scalar/regex/admit.ts admitMatch), so a narrower source type is never refused where a wider one passes.
  */
-export type PatternValidate<S extends string> = string extends S ? S : RegexValidate<S, "u">
+export type PatternValidate<S extends string> =
+	OneLiteral<S> extends true ? RegexValidate<S, "u"> : S
 
 /**
  * The flags argument: F itself when it is one literal, "u" or "su"; a union such as a value typed `"u" | "su"` is no

@@ -1,7 +1,8 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import { type TextInfo, textInfoOf } from "#compiler/ir/scalar.ts"
-import { type TextRefinement, textLanguage } from "#compiler/text/refinement.ts"
+import { textLanguage } from "#compiler/text/refinement.ts"
 
 /** The bounds a refinement proves on every member, where it proves them. */
 export const refinementBounds = (refinement: TextRefinement): TextBounds | undefined =>

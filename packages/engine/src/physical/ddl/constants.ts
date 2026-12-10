@@ -76,7 +76,7 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { persistentText } from "#compiler/physical/ddl/expr.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
-import { matchAre } from "#compiler/scalar/regex/admit.ts"
+import { closedPayloadAre } from "#compiler/scalar/regex/admit.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import type {
 	CreateConstant,
@@ -415,7 +415,7 @@ const plannedDictionary = (space: DictionarySpace): PlannedDictionary => ({
 
 /**
  * The ARE dictionary of a str.pattern payload field's dictionary space: each value's ARE, the one PostgreSQL's `~`
- * reads (scalar/regex/admit.ts matchAre), in the dictionary's code order, so (ARE())[c + 1] is code c's pattern as
+ * reads (scalar/regex/admit.ts closedPayloadAre), in the dictionary's code order, so (ARE())[c + 1] is code c's pattern as
  * ARE, read by the key its value is read by; named by the digest of the ARE texts themselves, so a changed translation
  * is a new function.
  */
@@ -424,7 +424,7 @@ const plannedAre = (space: DictionarySpace): PlannedDictionary => {
 		if (value.kind !== "text") {
 			defect("a str.pattern field's value is a text")
 		}
-		return { kind: "text", value: matchAre(value.value) }
+		return { kind: "text", value: closedPayloadAre(value.value) }
 	})
 	return {
 		kind: "dictionary",

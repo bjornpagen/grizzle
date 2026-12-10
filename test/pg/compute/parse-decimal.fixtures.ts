@@ -12,15 +12,15 @@ import { type Installation, installOptions } from "#compiler/physical/install/co
 import { compileInstallation } from "#compiler/program/install.ts"
 import { bool, int4, numeric } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { numericText, numericTextMaxBytes, str } from "#compiler/public/text.ts"
+import { numericText, str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { numericTextMaxBytes } from "#compiler/scalar/lexical.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { describeFieldOrThrow } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxFractionDigits } from "#compiler/scalar/values/fault.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
-import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql } from "#test/support/compile.ts"
 import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -146,7 +146,7 @@ export const textFeatures = (text: string): ReadonlyArray<Feature> => {
 }
 
 /** A decimal text the parse reads total: the form's pattern within its bytes. */
-const KeyText = str.bytes(numericTextMaxBytes, regexField<string>(numericText.source, []))
+const KeyText = str.matches(numericText)
 
 /** The host evaluator's parse of a text: the evaluation, as a check lowers it, of parseNumeric(v). */
 const keyField = field(describeFieldOrThrow(KeyText, SourceLoc("KeyText", [])).desc, "text")
@@ -163,7 +163,7 @@ const lowered = succeeded(
 
 const table = predicateTable(lowered)
 
-const patterns = ProgramPatterns.of(tablePatterns(table))
+const patterns = patternMatchers(tablePatterns(table))
 
 export const parseSql = renderSql(lowered, plainRender)
 

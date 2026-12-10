@@ -18,9 +18,9 @@
  * Candidates are members by construction, near every boundary a form draws (the carriers' ranges, the typmod's
  * digits, the exponent bound, leap days, year 0000 and 10000), and named corruptions of them.
  *
- * lexicalForm and lexical read a field of every kind a relation holds that is typed as a type with a form, an
- * accumulated field and drawn(natural), as its declared type: the candidates of the type's form are
- * exactly the members of the pattern each gives for the field.
+ * lexicalForm reads a field of every kind a relation holds as its declared type: a field typed as a type with a form
+ * and an accumulated field, whose form's candidates are exactly the members of the pattern and bytes it gives, and
+ * drawn(natural), of natural, a domain, which has no form.
  *
  * A parse's lexical precondition, of an integer, a decimal, a double's text and a boolean, is proved exactly when the
  * operand's language is inside the form, by its type or by a matches guard, and a decimal's exactly when its bytes are
@@ -31,7 +31,7 @@
  * refused, a decimal's refused by its language and by its bytes; each kind of field lexicalForm reads.
  */
 
-import { type DfaOutcome, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
+import { type DfaOutcome, fewestBytes, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
 import { type Inclusion, inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
@@ -40,6 +40,7 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { includedWithin } from "@bjornpagen/grizzle-text/regex/within"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -47,17 +48,18 @@ import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
+import { bytesOctets } from "#compiler/ir/scalar.ts"
 import { schema } from "#compiler/public/schema.ts"
-import { numericText, lexical, lexicalForm } from "#compiler/public/text.ts"
+import { numericText, lexicalForm } from "#compiler/public/text.ts"
 import {
 	numericTextMaxBytes,
-	formOctets,
+	formBytes,
 	formSource,
 	type LexicalTarget,
 	lexicalValue
 } from "#compiler/scalar/lexical.ts"
 import { analyzeText } from "#compiler/text/refinement.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
 	candidateGen,
 	dateDays,
@@ -68,6 +70,7 @@ import {
 } from "#test/support/lexical.ts"
 import { checkedIn } from "#test/support/policy.ts"
 import { admittedPatternOver, walkGen } from "#test/support/unit/text/generators.ts"
+import { formBytesBox } from "#test/unit/scalar/lexical.dictionary.ts"
 import {
 	admittedMaxPrecision,
 	alphabet,
@@ -76,6 +79,10 @@ import {
 	decimalBoundGen,
 	type DecimalFeature,
 	decimalRelation,
+	domainForm,
+	formBytesRelation,
+	type FormBytesRoute,
+	formBytesRoutes,
 	type InclusionFeature,
 	type LexicalFieldFeature,
 	lexicalFieldGen,
@@ -122,7 +129,7 @@ export const lexicalFormsEachFormsPatternAndItsScanAgreeOnEveryCandidateAndAMemb
 				run.note(c.shape)
 				const label = `${Formatter.format(c.target)} ${Formatter.format(c.text)}`
 				const scanned = lexicalValue(c.target, c.text, roundDouble)
-				const octets = formOctets(c.target)
+				const octets = bytesOctets(formBytes(c.target))
 				assert.equal(
 					Matcher.of(nfaOf(formSource(c.target))).matches(c.text) &&
 						(octets === undefined || utf8Length(c.text) <= octets),
@@ -200,24 +207,25 @@ export const aFieldsLexicalFormIsItsDeclaredTypesWhateverKindOfFieldItIs = prope
 				run.note(`reads ${c.reading}`)
 				const field = lexicalFieldOf(c)
 				const label = `${c.reading} ${Formatter.format(c.target)} ${Formatter.format(c.candidate.text)}`
-				const octets = formOctets(c.target)
+				if (c.reading === "drawn") {
+					throwsRefused(
+						() => lexicalForm(field),
+						"UnsupportedOperation",
+						`${label}: natural, a domain`
+					)
+					return
+				}
+				const form = lexicalForm(field)
+				const octets = bytesOctets(form.bytes)
 				const admits = (source: string): boolean =>
 					Matcher.of(nfaOf(source)).matches(c.candidate.text) &&
 					(octets === undefined || utf8Length(c.candidate.text) <= octets)
-				assert.equal(
-					admits(lexicalForm(field).source),
-					c.candidate.member,
-					`${label}: lexicalForm's pattern`
-				)
-				assert.equal(
-					Arr.every(lexical(field).patterns, (p) => admits(p.source)),
-					c.candidate.member,
-					`${label}: lexical's patterns`
-				)
+				assert.equal(admits(form.source), c.candidate.member, `${label}: lexicalForm's pattern`)
+				assert.deepEqual(form.bytes, formBytes(c.target), `${label}: lexicalForm's bytes`)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "XML Schema's lexical spaces built from their parts, against the patterns lexicalForm and lexical give for a field of every kind"
+			name: "XML Schema's lexical spaces built from their parts, against the patterns lexicalForm gives for a field of every kind"
 		},
 		budget: { floor: 250, steered: 0 },
 		kept: [],
@@ -227,7 +235,7 @@ export const aFieldsLexicalFormIsItsDeclaredTypesWhateverKindOfFieldItIs = prope
 				original:
 					'\tfieldEntries.set(value, { kind: "written", writing: { kind: "drawn" } })\n\tregisterWrittenField(value, type)\n',
 				replacement: '\tfieldEntries.set(value, { kind: "written", writing: { kind: "drawn" } })\n',
-				why: "drawn(natural) registers no type its values are of (scalar/registry.ts registerWrittenField), so the one reading of a field as its declared type (describeDeclared) reads none for a drawn field: lexicalForm and lexical refuse it (MalformedDescription) though its type, a bigint's, admits it."
+				why: "drawn(natural) registers no type its values are of (scalar/registry.ts registerWrittenField), so the one reading of a field as its declared type (describeDeclared) reads none for a drawn field: lexicalForm refuses it as MalformedDescription where it refuses its type, natural, a domain, as UnsupportedOperation."
 			}
 		]
 	}
@@ -476,10 +484,34 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 							(verdict === "included" &&
 								bytes < patternBytes &&
 								longestMember(nfaOf(pattern), bytes) <= numericTextMaxBytes)
+						const label = `/${pattern}/ by ${route} within ${Formatter.format(bound)}`
+						/**
+						 * A bound no member of the pattern is within makes a text of no value: a type's declaration of it is refused
+						 * where it is written, and a guard's branch typed by it where the guard is compiled, as every text of an
+						 * empty language is.
+						 */
+						const own = minimal(nfaOf(pattern))
+						const shortest = own.kind === "minimal" ? fewestBytes(own.dfa) : undefined
+						if (bound.kind === "bytes" && shortest !== undefined && shortest > bound.bytes) {
+							if (route === "type") {
+								throwsRefused(
+									() => decimalRelation(pattern, route, bound),
+									"UnsupportedOperation",
+									`${label}: no member within the bound`
+								)
+							} else {
+								refused(
+									checkedIn(schema("DecimalLexical", [decimalRelation(pattern, route, bound)], [])),
+									"UnsupportedOperation",
+									`${label}: no member within the bound`
+								)
+							}
+							run.note(`${route} refused by its bytes`)
+							return
+						}
 						const checked = checkedIn(
 							schema("DecimalLexical", [decimalRelation(pattern, route, bound)], [])
 						)
-						const label = `/${pattern}/ by ${route} within ${Formatter.format(bound)}`
 						if (verdict === "included" && withinBytes) {
 							assert.ok(checked.ok, `${label}: ${checked.ok ? "" : checked.error.message}`)
 							run.note(`${route} admitted`)
@@ -497,7 +529,7 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 							reason.guard,
 							language === "included"
 								? { kind: "octets", bytes: numericTextMaxBytes }
-								: { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes },
+								: { kind: "matches", pattern: "numericText" },
 							label
 						)
 						run.note(
@@ -514,12 +546,6 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 			kept: [],
 			kills: [
 				{
-					file: "packages/text/src/regex/inclusion.ts",
-					original: '\t\t\treturn { kind: "refuted", witness: witness(at) }',
-					replacement: '\t\t\treturn { kind: "included" }',
-					why: "The inclusion walk calls every pair it reaches included, never refuted; the inclusion walk's refutation property fails, and the parse properties with it."
-				},
-				{
 					file: "packages/engine/src/scalar/compute/lower.ts",
 					original:
 						'\treturn formIncludes(regex.patterns, lexical, patterns).kind === "included"\n\t\t? { kind: "octets", bytes: octets }',
@@ -530,3 +556,57 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 			]
 		}
 	)
+
+/**
+ * A lexical form is one value, its pattern and its byte bound (scalar/regex/pattern.ts Pattern bytes), which Text.matches
+ * and str.regex both take: a match of numericText guards Text.parseNumeric over any text, its branch's text within the
+ * form's bytes; a field typed str.matches(numericText) parses total; a field typed by an exact integer's form, within its
+ * digits, casts into it total; and lexicalForm of a domain, whose values are fewer than its base's form names, is
+ * refused.
+ *
+ * Oracle: the specification, docs/reads-and-writes.md "Parsing text". Features: every route.
+ */
+export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTheParseTotal =
+	property.exhaust(finite(word(formBytesBox)), {
+		needs: {},
+		situations: formBytesRoutes satisfies ReadonlyArray<Reached<FormBytesRoute>>,
+		check: (_, run: Case<FormBytesRoute>) => (route) =>
+			Effect.sync(() => {
+				run.note(route)
+				if (route === "a domain's form") {
+					throwsRefused(domainForm, "UnsupportedOperation", "lexicalForm(natural)")
+					return
+				}
+				const checked = checkedIn(schema("FormBytes", [formBytesRelation(route)], []))
+				assert.ok(checked.ok, `${route}: ${checked.ok ? "" : checked.error.message}`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "docs/reads-and-writes.md Parsing text: a lexical form's language within its bytes"
+		},
+		box: "every route: numericText's guard, numericText's field, an exact integer's field, a domain's form",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original:
+					'\t\t\t\t\tguard: { kind: "matches", pattern: pattern.value, bytes: pattern.bytes }\n',
+				replacement:
+					'\t\t\t\t\tguard: { kind: "matches", pattern: pattern.value, bytes: unboundedBytes }\n',
+				why: "A match's guard drops its pattern's byte bound, so its branch's text is numericText's grammar of any bytes, and the parse over it is refused PartialOperation with the precondition lexical."
+			},
+			{
+				file: "packages/engine/src/scalar/regex/pattern.ts",
+				original: "\t\treturn Object.freeze(new Pattern(source, value.value, formBytes(target)))\n",
+				replacement: "\t\treturn Object.freeze(new Pattern(source, value.value, unboundedBytes))\n",
+				why: "A lexical form's Pattern holds no byte bound, so numericText's field and guard are its grammar of any bytes, and their parse is refused."
+			},
+			{
+				file: "packages/engine/src/public/text.ts",
+				original: "\tconst target = lexicalTargetOf(describeDeclared(type, loc).scalar)\n",
+				replacement:
+					"\tconst target = lexicalTargetOf({ ...describeDeclared(type, loc).scalar, domain: undefined })\n",
+				why: "lexicalForm reads a domain as its base, so lexicalForm(natural) is int8's form, whose cast into natural is not total."
+			}
+		]
+	})

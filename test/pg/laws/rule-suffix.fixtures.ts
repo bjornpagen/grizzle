@@ -22,7 +22,7 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A reference's target, up to 256 bytes of any text. */
-const Target = str.bytes(256, str.regex("^.*$", "su"))
+const Target = str.bytes(256)
 
 /** A reference to a file, by its id: its kind and its target. */
 const Ref = relation("Ref", { id: int4, kind: int4, target: Target }, ["id"])

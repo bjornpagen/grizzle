@@ -1114,10 +1114,10 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: {
 			kind: "capability",
-			capability: { kind: "term", gap: { kind: "castLexical", to: "uuid", repeat: 1000 } }
+			capability: { kind: "term", gap: { kind: "castLexical", to: "uuid" } }
 		},
 		sentence:
-			"cast: uuid has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p and at most 1000 digits on either side of its point, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly"
+			"cast: uuid has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly"
 	},
 	{
 		reason: {

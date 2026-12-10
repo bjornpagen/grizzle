@@ -35,7 +35,7 @@ import {
 	type Spelled
 } from "#compiler/ir/desc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { textOf } from "#compiler/ir/scalar.ts"
+import { textOf, unboundedBytes } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { computeSpecs } from "#compiler/scalar/compute/registry.ts"
 import type { TapeEntry, TermTyping, TypedNode } from "#compiler/scalar/compute/typing.ts"
@@ -487,7 +487,8 @@ const guardOf = (
 					kind: "matches",
 					pattern: spelled(
 						own === undefined || typeof own === "string" ? "^[a-c]*$" : own.patterns[0].source
-					)
+					),
+					bytes: unboundedBytes
 				},
 				text,
 				"text"

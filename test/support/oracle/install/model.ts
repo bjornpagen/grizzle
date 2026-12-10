@@ -4,7 +4,7 @@ import type { Codebook, RosterCodec } from "#compiler/ir/codes.ts"
 import type { FillOrder } from "#compiler/ir/fill.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { ExactValueCarrier, ScalarType, RangeCarrier } from "#compiler/ir/scalar.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { Ddl, ObjectName } from "#compiler/sql/ast.ts"
 import type { DraftedScript } from "#test/support/compile.ts"
 

@@ -145,6 +145,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/physical/membership.dictionary.ts",
 	"test/unit/program/describe.dictionary.ts",
 	"test/unit/scalar/descriptors.dictionary.ts",
+	"test/unit/scalar/lexical.dictionary.ts",
 	"test/unit/scalar/registry.dictionary.ts",
 	"test/unit/schema/dynamic.dictionary.ts",
 	"test/unit/world-model/generate.dictionary.ts"

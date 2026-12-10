@@ -79,7 +79,7 @@ type GrantUse = Extract<Use, "a stored union's literal a write may withdraw">
 /** The uses that read the one-rule query `fixed`. */
 type PlainUse = Exclude<Use, UnionUse | WriteUse | WalkUse | AdmissionUse | GrantUse>
 
-const label = str.bytes(64, str.regex("^.*$", "su"))
+const label = str.bytes(64)
 
 const Item = relation("Item", { id: int4, kind: int4 }, ["id"])
 

@@ -10,7 +10,7 @@ import { textInfoBounds, textOf } from "#compiler/ir/scalar.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { ProgramPatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers } from "#compiler/scalar/regex/patterns.ts"
 import { describeField } from "#compiler/scalar/registry.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
 import { regexField } from "#compiler/text/field.ts"
@@ -123,7 +123,7 @@ export const requiredFeatures: Arr.NonEmptyReadonlyArray<BytesFeature> = [
 /** The field of a case: str.bytes over its pattern. */
 const fieldOf = (c: BytesCase): FieldBase => {
 	const { source, flags } = sourceOf(c.pattern)
-	return str.bytes(c.bytes, regexField(source, [flags]))
+	return str.and(str.bytes(c.bytes), regexField(source, [flags]))
 }
 
 /** The situations a case's pattern and bound reach. */
@@ -202,7 +202,7 @@ export const checkBatch = (
 				const at = `${where}, a value of ${bytes} bytes`
 				const regex = text
 				assert.equal(
-					typeof regex === "string" || ProgramPatterns.of(regex.patterns).member(regex, value),
+					typeof regex === "string" || patternMatchers(regex.patterns).member(regex, value),
 					lawful,
 					`${at}: the host's membership`
 				)

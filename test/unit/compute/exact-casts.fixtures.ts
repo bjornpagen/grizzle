@@ -17,7 +17,7 @@ const integerText = Text.pattern("^[+-]?[0-9]+$")
 const integerBound = 10n ** 825n - 1n
 
 /** Any text of at most 40 bytes, a stored text's (an attribute's value), and any text of no byte bound. */
-const Bounded = str.bytes(40, str.regex("^.*$", "su"))
+const Bounded = str.bytes(40)
 const Unbounded = str.regex("^.*$", "su")
 
 /**

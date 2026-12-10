@@ -16,7 +16,7 @@ import { Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
 import * as desc from "#test/support/fixtures/ir/desc.ts"
 import { checkedIn, checking } from "#test/support/policy.ts"
 
-const Learner = str.bytes(69, str.regex("^.+$", "su"))
+const Learner = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
 /**
  * A ledger shaped as metis's assignment level: each learner's assignments, keyed by their number too; each sitting's

@@ -109,7 +109,7 @@ export const recreatedBy = (change: Change): ReadonlyArray<View> => {
 const Tier = closed.ordered("Tier", ["low", "high"])
 
 /** A sign and a digit, as T2's text holds them. */
-const Signed = str.bytes(4, str.regex("^[-+]?[0-9]$", "u"))
+const Signed = str.and(str.bytes(4), str.regex("^[-+]?[0-9]$", "u"))
 
 /**
  * The schema at `version`: T1, each document's tier and amount `x`, and `g`, generated, the cap Cap holds for its tier;

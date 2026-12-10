@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
 import {
@@ -37,6 +37,7 @@ import type {
 } from "#compiler/ir/desc.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import { admitsAt, carrierPositions } from "#compiler/ir/positions.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
 import {
@@ -52,15 +53,14 @@ import {
 	inRosterOrder,
 	isRosterSubset,
 	languageOctets,
-	languageWithin,
 	type BareCarrier,
 	type IntegerCarrier,
 	type NumericBound,
 	type NumericTypmod,
 	type NumericValueType,
-	type PatternLanguage,
-	patternsText,
 	type Roster,
+	type TextBytes,
+	type TextLanguage,
 	type ScalarType,
 	rangeCarrierOver,
 	type PlainRange,
@@ -212,9 +212,9 @@ export interface Descriptor<out Sql extends SqlTag = SqlTag>
  * - `descriptor`: a descriptor this package defined (defineDescriptor), itself, the value the registry holds it for
  *   (the table holds nothing beside its kind, so a copy registered as it is, law(...)'s, describes as itself, never
  *   as the descriptor it copies);
- * - `text`: a str.regex, str.and or str.bytes descriptor text/field.ts made (registerTextDescriptor): its patterns and
- *   the one analysis of them, their language as the text analysis proved it before any byte bound cuts it, which a
- *   str.bytes over the descriptor cuts and never analyzes again, with what describeField answers for it;
+ * - `text`: a str.regex, str.matches, str.and or str.bytes descriptor text/field.ts made (registerTextDescriptor), as
+ *   its builder analyzed it where it was called (RegisteredText), with what describeField answers for it, its
+ *   Description, which carries the language that analysis proved;
  * - `written`: a field of a writing of its own (schema/relation.ts: a drawn, accumulated, generated or place field),
  *   with the descriptor its values are of, a place's natural among them: where a field descriptor is asked of it, it
  *   describes as that value type, one rule for every field, since a caller that states a value typed by it, a
@@ -224,17 +224,20 @@ export interface Descriptor<out Sql extends SqlTag = SqlTag>
  */
 type Registration =
 	| { readonly kind: "descriptor"; readonly described: Described }
-	| {
-			readonly kind: "text"
-			readonly patterns: Patterns
-			readonly analysis: Result.Result<AnalyzedText, CompileError>
-	  }
+	| { readonly kind: "text"; readonly text: RegisteredText; readonly described: Described }
 	| { readonly kind: "written"; readonly type: object }
 
-/** A text descriptor's patterns as their one analysis proved them (Registration `text`). */
-interface AnalyzedText {
-	readonly language: PatternLanguage
-	readonly described: Described
+/**
+ * A text descriptor as its builder analyzed it where it was called (text/field.ts): its declared patterns, none for
+ * str.bytes's every text, in order; their refinement as the text analysis proved it (text/refinement.ts), every text's
+ * where it declares none, which a str.and over the descriptor conjoins and never analyzes again; its byte bound; and
+ * the language the two prove together (text/refinement.ts withinBytes), which its Description carries.
+ */
+export interface RegisteredText {
+	readonly declared: ReadonlyArray<PatternSource>
+	readonly refinement: TextRefinement
+	readonly bytes: TextBytes
+	readonly language: TextLanguage
 }
 
 /**
@@ -377,65 +380,35 @@ interface TextDescriptor extends Built, Columned<unknown> {
 }
 
 /**
- * Registers `value`, a frozen str.regex, str.and or str.bytes descriptor its builder made, with `language`, its
- * patterns' language as the text analysis proved it (text/refinement.ts textLookup), cut to `octets` UTF-8 bytes
- * (ir/scalar.ts languageWithin) where the descriptor has a byte bound, and returns it. The analysis is the
- * descriptor's admission: its Description carries the language it proved, so every pass that reads the descriptor reads
- * the language and none analyzes the patterns again, whatever position it is passed in.
+ * Registers `value`, a frozen str.regex, str.matches, str.and or str.bytes descriptor its builder made, with `text`, what
+ * its builder proved of it (RegisteredText), and returns it: its Description carries the language the analysis proved,
+ * so every pass that reads the descriptor reads the language and none analyzes the patterns again, whatever position
+ * it is passed in. A Description the descriptor's type refuses is thrown at `loc`, its builder's call site.
  */
 export const registerTextDescriptor = <T extends TextDescriptor>(
 	value: T,
-	language: Result.Result<PatternLanguage, CompileError>,
-	octets: number | undefined
+	text: RegisteredText,
+	loc: SourceLoc
 ): T => {
-	const { patterns } = value
+	const desc: FieldDesc = deepFreeze({
+		kind: "text",
+		patterns: value.patterns,
+		language: text.language,
+		bytes: languageOctets(text.language)
+	})
+	const scalar = orThrow(scalarTypeOf(desc, bareEnv, loc))
 	registry.set(value, {
 		kind: "text",
-		patterns,
-		analysis: Result.flatMap(language, (pattern) => {
-			const cut = octets === undefined ? pattern : languageWithin(pattern, octets)
-			const desc: FieldDesc = deepFreeze({
-				kind: "text",
-				patterns,
-				language: cut,
-				bytes: languageOctets(cut)
-			})
-			return Result.map(
-				scalarTypeOf(desc, bareEnv, SourceLoc(patternsText(patterns), [])),
-				(scalar): AnalyzedText => ({
-					language: pattern,
-					described: { sql: "text", desc, scalar, column: value.column }
-				})
-			)
-		})
+		text,
+		described: { sql: "text", desc, scalar, column: value.column }
 	})
 	return value
 }
 
-/**
- * A text descriptor a builder registered (str.regex, str.and, str.bytes): its patterns, their language before any byte
- * bound (Registration `text`), and the byte bound its Description states, none for patterns alone or patterns their analysis
- * refused; undefined for any other value.
- */
-export const registeredText = (
-	value: unknown
-):
-	| {
-			readonly patterns: Patterns
-			readonly language: Result.Result<PatternLanguage, CompileError>
-			readonly bytes: number | undefined
-	  }
-	| undefined => {
+/** A text descriptor a builder registered (str.regex, str.matches, str.and, str.bytes), as it registered it (Registration `text`); undefined for any other value. */
+export const registeredText = (value: unknown): RegisteredText | undefined => {
 	const known = registrationOf(value)
-	if (known?.kind !== "text") {
-		return undefined
-	}
-	const desc = known.analysis.ok ? known.analysis.value.described.desc : undefined
-	return {
-		patterns: known.patterns,
-		language: Result.map(known.analysis, (analyzed) => analyzed.language),
-		bytes: desc?.kind === "text" ? desc.bytes : undefined
-	}
+	return known?.kind === "text" ? known.text : undefined
 }
 
 /** Whether a value holds the brand every builder-made value holds (core/phantom.ts), registered or a copy of one. */
@@ -462,7 +435,7 @@ export const registeredField = (
 		case "descriptor":
 			return Result.ok(registration.described)
 		case "text":
-			return Result.map(registration.analysis, (analyzed) => analyzed.described)
+			return Result.ok(registration.described)
 		case "written":
 			return registeredField(registration.type)
 		case undefined:
@@ -596,11 +569,14 @@ export const describeFieldOrThrow = (value: unknown, loc: SourceLoc): Described 
 export type RosterLookup = (name: HeldName) => Roster | undefined
 
 /**
- * The analyzed language of a conjunction of text patterns, before any byte bound cuts it: the text analysis's
- * (text/refinement.ts textLookup), which a text descriptor is admitted with and a lowering types patterns it computes
- * by. The scalar layer reads it through this type alone, since the analysis is the text package's.
+ * The analyzed language of a conjunction of text patterns within a byte bound, the two analyzed together: the text
+ * analysis's (text/refinement.ts textLookup), which a lowering types patterns it computes by. The scalar layer reads it
+ * through this type alone, since the analysis is the text package's.
  */
-export type TextLookup = (patterns: Patterns) => Result.Result<PatternLanguage, CompileError>
+export type TextLookup = (
+	patterns: Patterns,
+	bytes: TextBytes
+) => Result.Result<TextLanguage, CompileError>
 
 /**
  * What a FieldDesc does not say by itself, supplied by whoever resolves it (a text descriptor carries its pattern's

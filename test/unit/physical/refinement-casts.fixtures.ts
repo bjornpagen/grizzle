@@ -58,14 +58,14 @@ type RefinedName = keyof typeof refinements
 /** Each refinement's field type, str.bytes's bound over str.regex's pattern where it has one, as `refinements` states it. */
 const fields = {
 	lowerPlus,
-	lowerPlus8: str.bytes(8, lowerPlus),
-	lowerStar8: str.bytes(8, lowerStar),
-	lowerStar16: str.bytes(16, lowerStar),
-	anyPlus8: str.bytes(8, anyPlus),
-	anyPlus16: str.bytes(16, anyPlus),
+	lowerPlus8: str.and(str.bytes(8), lowerPlus),
+	lowerStar8: str.and(str.bytes(8), lowerStar),
+	lowerStar16: str.and(str.bytes(16), lowerStar),
+	anyPlus8: str.and(str.bytes(8), anyPlus),
+	anyPlus16: str.and(str.bytes(16), anyPlus),
 	anyPlus,
-	anyStar8: str.bytes(8, anyStar),
-	anyStar16: str.bytes(16, anyStar)
+	anyStar8: str.and(str.bytes(8), anyStar),
+	anyStar16: str.and(str.bytes(16), anyStar)
 } as const satisfies { readonly [N in RefinedName]: unknown }
 
 /** A member of the box: a text refinement's domain, or Slug's, a declared domain over lowercase letters. */

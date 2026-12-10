@@ -64,7 +64,7 @@ import {
 } from "#compiler/scalar/compute/evaluate.ts"
 import { hostOfLiteral, integerHostOf } from "#compiler/scalar/compute/literal.ts"
 import * as N from "#compiler/scalar/compute/numeric.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import { isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
@@ -561,7 +561,7 @@ const hostLayout = (
 
 /**
  * The host evaluator over the closed relations `closed` answers and the compiled program's admitted patterns
- * (scalar/regex/patterns.ts ProgramPatterns): a row's field read as the relation it judges holds it, its codec's host
+ * (scalar/regex/matcher.ts MatcherTable): a row's field read as the relation it judges holds it, its codec's host
  * value as the evaluator computes with it (values/identity.ts evaluatedValue), and the result the evaluator's value of the
  * expression's type, which a generated field's fill holds as its field does (`ruleValue`).
  */

@@ -287,9 +287,10 @@ export const nestingParsesAPatternNestedToAnyDepth100000LevelsIncluded = propert
 			},
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original: "\t\t\t\tstack.push({ at: this.#pos, arms: [], terms: [] })\n",
+				original:
+					'\t\t\t\topen = { kind: "group", at: this.#pos, outer: open, arms: [], terms: [] }\n',
 				replacement:
-					'\t\t\t\tif (stack.length > 100) {\n\t\t\t\t\tthrow this.#malformed(this.#pos, "(", "nested too deep")\n\t\t\t\t}\n\t\t\t\tstack.push({ at: this.#pos, arms: [], terms: [] })\n',
+					'\t\t\t\tlet depth = 0\n\t\t\t\tfor (let g: Group = open; g.kind === "group"; g = g.outer) {\n\t\t\t\t\tdepth += 1\n\t\t\t\t}\n\t\t\t\tif (depth > 100) {\n\t\t\t\t\tthrow this.#malformed(this.#pos, "(", "nested too deep")\n\t\t\t\t}\n\t\t\t\topen = { kind: "group", at: this.#pos, outer: open, arms: [], terms: [] }\n',
 				why: "XML Schema's reader refuses a group nested past 100 levels, as plate's deleted reader did, where it reads any depth on the heap; the nesting property fails at 1,000 levels."
 			},
 			{

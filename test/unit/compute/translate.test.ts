@@ -67,6 +67,7 @@ import {
 	type CollapseFeature,
 	type CollapseImageFeature,
 	collapsing,
+	exactImage,
 	escapedPoint,
 	type Fault,
 	imageSituations,
@@ -250,7 +251,7 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
 								operandPattern,
 								succeeded(charMapOf(codePointsText(c.map.from), codePointsText(c.map.to))),
 								new AnalyzedPatterns()
-							).exact,
+							)[0][0].source,
 							flags: "u"
 						}
 					],
@@ -295,10 +296,11 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
 		],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/compute/typing.ts",
+				file: "packages/engine/src/scalar/regex/translate.ts",
 				original:
-					"\t\t\treturn analysis.patterns.language([exact]).ok\n\t\t\t\t? exact\n\t\t\t\t: { source: sources.within, flags: imageFlags }",
-				replacement: "\t\t\treturn { source: sources.within, flags: imageFlags }",
+					"\t\t? [[{ source: within, flags: sourceFlags }]]\n\t\t: [[{ source: exact, flags: sourceFlags }], [{ source: within, flags: sourceFlags }]]\n",
+				replacement:
+					"\t\t? [[{ source: within, flags: sourceFlags }]]\n\t\t: [[{ source: within, flags: sourceFlags }]]\n",
 				why: "A translation's type is the looser image even where the exact one is admitted; the image type property fails."
 			}
 		]
@@ -759,19 +761,19 @@ export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWi
 				const image = defined(textOf(term.nominal), "the image is text")
 				const operandText = defined(textOf(operand.scalar))
 				const [operandPattern] = textPatterns(operandText)
-				const chosen = defined(
+				defined(
 					Arr.findFirst(
 						collapseSources(
 							operandPattern,
 							textInfoBounds(operandText)?.length,
 							new AnalyzedPatterns()
 						),
-						(s) => analyzeText([{ source: s.source, flags: s.flags }], SourceLoc("image", [])).ok
+						(candidate) => analyzeText(candidate, SourceLoc("image", [])).ok
 					).pipe(Option.getOrUndefined),
 					"an admitted image"
 				)
 				const operandLength = textInfoBounds(operandText)?.length
-				if (operandLength !== undefined && operandLength <= 257) {
+				if (operandLength !== undefined) {
 					k.note("a bounded image")
 					const imageLength = textInfoBounds(image)?.length
 					assert.ok(
@@ -789,7 +791,24 @@ export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWi
 						`the collapse of ${Formatter.format(m)} under /${c.source}/${c.flags}`
 					)
 				}
-				if (!chosen.exact) {
+				/** A text of two of the operand's characters two spaces apart, which a bounded operand's image has room for. */
+				const spaced = Arr.findFirst(
+					Arr.flatMap(members, (m) => Array.from(m)),
+					(ch) => !Arr.contains([" ", "\t", "\n", "\r"], ch)
+				).pipe(
+					Option.map((ch) => `${ch}  ${ch}`),
+					Option.toArray
+				)
+				for (const t of [...c.texts, ...spaced]) {
+					if (Str.includes("  ")(t)) {
+						assert.ok(
+							!accepts(t),
+							`the image of /${c.source}/${c.flags} holds no two spaces together: ${Formatter.format(t)}`
+						)
+					}
+				}
+				const exact = exactImage(c)
+				if (exact === "none") {
 					return
 				}
 				k.note("an exact image")
@@ -800,7 +819,7 @@ export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWi
 				 * preimage the exact cases need (a language with no white space, and every text over an alphabet).
 				 */
 				const preimaged = (t: string): boolean =>
-					chosen.source === "^$"
+					exact === "the empty text"
 						? t === ""
 						: collapsed(t) === t &&
 							Arr.some(
@@ -828,6 +847,12 @@ export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWi
 					'\t\treturn analysis.kind === "unanalyzed" || text === undefined\n\t\t\t? node\n\t\t\t: this.restate(node, this.collapseType(text, analysis, at), node.actual, node.facts)',
 				replacement: "\t\treturn node",
 				why: "A collapse is typed as any text; the collapse type property fails."
+			},
+			{
+				file: "packages/engine/src/scalar/regex/whitespace.ts",
+				original: "\treturn [[bounded, free], [free]]\n",
+				replacement: "\treturn [[bounded], [free]]\n",
+				why: "A bounded language's collapse is typed by its length bound alone, which holds two spaces together: the collapse type property's text of two spaces together is admitted."
 			}
 		]
 	})

@@ -34,7 +34,7 @@ import { member } from "#test/support/served-db.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-const Text = str.bytes(512, str.regex("^.*$", "su"))
+const Text = str.bytes(512)
 
 /** Nodes of documents, wide, keyed (doc, path, at) and by seq, as edullm's qti.node and learning-commons' standards. */
 const Wide = relation("Wide", { doc: int8, path: Text, at: int8, seq: int8, body: Text }, [

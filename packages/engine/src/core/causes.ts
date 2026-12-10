@@ -2498,7 +2498,7 @@ export type TermGap =
 	| { readonly kind: "castUnlike"; readonly from: string; readonly to: string }
 	| { readonly kind: "castSubset"; readonly from: string; readonly to: string }
 	| { readonly kind: "castBound"; readonly from: string; readonly to: string }
-	| { readonly kind: "castLexical"; readonly to: string; readonly repeat: number }
+	| { readonly kind: "castLexical"; readonly to: string }
 	| { readonly kind: "cosine" }
 	| {
 			readonly kind: "allocation"
@@ -2575,7 +2575,7 @@ const termGapText = (g: TermGap): string => {
 		case "castBound":
 			return `cast: into ${g.to}, a computed numeric's bound, which no conversion rounds into: its operand's bounds prove no value of ${g.from} within it; cast into numeric, or into numeric(p, s) under a guard that proves the value fits`
 		case "castLexical":
-			return `cast: ${g.to} has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p and at most ${g.repeat} digits on either side of its point, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly`
+			return `cast: ${g.to} has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly`
 		case "cosine":
 			return "vectorDistance: cosine distance is defined only over a vector"
 		case "allocation":

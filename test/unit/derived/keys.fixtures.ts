@@ -1455,7 +1455,7 @@ export const callKeyCase: Gen<CallKeyCase> = (source) => {
 }
 
 /** A piece a declared function returns: a text of a bound, so its whole heading is a key a B-tree entry holds. */
-const Piece = str.bytes(64, str.regex("^.*$", "su"))
+const Piece = str.bytes(64)
 
 /**
  * A row of lists, keyed by its id: a list of any text, whose tokens are texts of no byte bound, as edullm's walks read a

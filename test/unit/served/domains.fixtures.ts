@@ -39,7 +39,7 @@ import { fullWorld } from "#test/support/worlds.ts"
 const refinements = {
 	"an alternation": str.regex("^(alpha|beta)$", "u"),
 	"a character class": str.regex("^[a-z]{1,8}$", "u"),
-	"a byte-bounded pattern": str.bytes(12, str.regex("^[a-z]+$", "u"))
+	"a byte-bounded pattern": str.and(str.bytes(12), str.regex("^[a-z]+$", "u"))
 } as const
 
 /** The box's refinements by name. */
@@ -100,7 +100,7 @@ export const caseGen: Gen<TextDomainCase> = (source) => ({
  * where neither does (check/checker.ts RuleCheck #settle, 31664c74c6), as a token of a list of no byte bound and a
  * word are: a word holds whitespace, the token more than 64 bytes.
  */
-const Word = str.bytes(64, str.regex("^.*$", "su"))
+const Word = str.bytes(64)
 
 const countKey = Symbol("Count")
 /** A domain the functions' results carry: grizzle's exact integer of QTI's range, edullm's QtiInteger. */

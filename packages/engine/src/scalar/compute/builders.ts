@@ -12,8 +12,7 @@ import {
 	malformedDescription,
 	prose,
 	resourceBound,
-	ruleRefused,
-	unsupportedBy
+	ruleRefused
 } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
@@ -32,6 +31,7 @@ import {
 	guardedExpr,
 	type LiteralDesc,
 	type NetFn,
+	type Refs,
 	type ScaledComputeFn,
 	type Spelled
 } from "#compiler/ir/desc.ts"
@@ -41,10 +41,12 @@ import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import {
 	type ScalarType,
+	type TextBytes,
 	baseOf,
 	rosterOf,
 	typeLabel,
-	isRangeCarrier
+	isRangeCarrier,
+	unboundedBytes
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchWeight,
@@ -888,7 +890,8 @@ const within = (subject: unknown, low: unknown, high: unknown): GuardParts => {
 /**
  * Text.pattern(source): a Text.matches pattern, `source` in grizzle's pattern grammar under the flags "u",
  * admitted here, once (scalar/regex/admit.ts admitMatch), so a source outside the grammar or PostgreSQL's regex compile
- * space, or one no text matches, is refused where it is written, and every match over the pattern reads its admission.
+ * space is refused where it is written, and every match over the pattern reads its admission; a source no text matches
+ * is the empty language, whose match holds of no text.
  */
 const admittedPattern = <S extends string>(source: S): Pattern<S> => {
 	refuseNonString(source)
@@ -902,10 +905,10 @@ const admittedPattern = <S extends string>(source: S): Pattern<S> => {
 /**
  * Xml.pattern(source): a Text.matches pattern written in XML Schema 1.0's dialect, a pattern facet (Part 2,
  * Appendix F), read by that dialect's one front end (scalar/regex/xsd.ts) anchored at both ends, as XML Schema reads
- * every facet, of any repetition count, printed in grizzle's grammar (scalar/regex/print.ts printSource), which spells
- * a count past 255 as pieces within it and the Pattern's source holds, and admitted as Text.pattern admits one: a
+ * every facet, of any repetition count, printed in grizzle's grammar (scalar/regex/print.ts printSource), which reads
+ * every count as it stands and the Pattern's source holds, and admitted as Text.pattern admits one: a
  * facet outside Appendix F's grammar is refused at its offset in the facet, and one past PostgreSQL's regex compile
- * space, or one no text matches, where it is written. Its raw size is judged before it is printed (ir/pattern-space.ts
+ * space where it is written; a facet no text matches is the empty language, as Text.pattern's is. Its raw size is judged before it is printed (ir/pattern-space.ts
  * pastRawSpace), so a count no compile space holds is refused without a piece of it printed.
  */
 const xsdAdmittedPattern = (source: unknown): Pattern => {
@@ -923,12 +926,6 @@ const xsdAdmittedPattern = (source: unknown): Pattern => {
 				`${construct} at offset ${offset} of the XML Schema pattern ${source}: ${message}`
 			)
 		)
-	}
-	if (read.value.kind === "never") {
-		throw unsupportedBy(childLoc(loc, "pattern"), {
-			kind: "term",
-			gap: { kind: "neverMatches", source }
-		})
 	}
 	const past = pastRawSpace(read.value)
 	if (past !== undefined) {
@@ -949,6 +946,35 @@ const xsdAdmittedPattern = (source: unknown): Pattern => {
 const refuseNonString = (source: unknown): void => {
 	if (typeof source !== "string") {
 		malformed(captureLoc(spelling.pattern, []), { kind: "patternSource" })
+	}
+}
+
+/**
+ * A match `match` of `subject` against a pattern of the byte bound `bytes` (scalar/regex/pattern.ts Pattern bytes):
+ * the match alone where the pattern bounds no bytes, else the match and `Num.within(Text.octetLength(subject), 0, N)`,
+ * so a match of a lexical form holds of exactly its members, its language within its bytes.
+ */
+const withinBytes = <L, R extends Refs>(
+	match: ExprDesc<L, R>,
+	subject: ExprDesc<L, R>,
+	bytes: TextBytes
+): ExprDesc<L, R> => {
+	switch (bytes.kind) {
+		case "unbounded":
+			return match
+		case "within":
+			return {
+				kind: "and",
+				args: [
+					match,
+					{
+						kind: "between",
+						arg: { kind: "compute", fn: "octetLength", args: [subject] },
+						low: { kind: "literal", value: 0 },
+						high: { kind: "literal", value: bytes.octets }
+					}
+				]
+			}
 	}
 }
 
@@ -976,7 +1002,10 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	} = Pattern.is(pattern)
 		? {
 				operand: call.pattern(pattern.value, s.type),
-				guardTest: { kind: "refines", guard: { kind: "matches", pattern: pattern.value } }
+				guardTest: {
+					kind: "refines",
+					guard: { kind: "matches", pattern: pattern.value, bytes: pattern.bytes }
+				}
 			}
 		: { operand: call.operand(pattern, s.type, "term"), guardTest: { kind: "tests" } }
 	/** The pattern's fault where the subject has none of its own: a subject of no text is the first fault, typing's. */
@@ -985,8 +1014,16 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	if (fault !== undefined) {
 		throw fault
 	}
-	const real: OpenExpr = { kind: "compute", fn: "matches", args: [s.real, read.operand.real] }
-	call.finishPredicate(real, { kind: "compute", fn: "matches", args: [s.ph, read.operand.ph] })
+	const bytes = Pattern.is(pattern) ? pattern.bytes : unboundedBytes
+	const real = withinBytes(
+		{ kind: "compute", fn: "matches", args: [s.real, read.operand.real] },
+		s.real,
+		bytes
+	)
+	call.finishPredicate(
+		real,
+		withinBytes({ kind: "compute", fn: "matches", args: [s.ph, read.operand.ph] }, s.ph, bytes)
+	)
 	return {
 		expr: real,
 		guardTest: read.guardTest,

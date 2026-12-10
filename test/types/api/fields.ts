@@ -28,8 +28,7 @@ const readers = {
 		`relation.generated("T", { id: Id, n: int8 }, ["id"], (r) => ({ g: generated(${x}, r.n) }))`,
 	"a domain's base": (x: string) => `domain(probeKey, "C", ${x}, (v) => Logic.gt(v, 0n))`,
 	"codecText's field": (x: string) => `codecText(${x})`,
-	"lexicalForm's type": (x: string) => `lexicalForm(${x})`,
-	"lexical's type": (x: string) => `lexical(${x})`
+	"lexicalForm's type": (x: string) => `lexicalForm(${x})`
 } as const
 
 type Reader = keyof typeof readers
@@ -42,8 +41,7 @@ export const fieldsBoxItems: Arr.NonEmptyReadonlyArray<Reader> = [
 	"generated's type",
 	"a domain's base",
 	"codecText's field",
-	"lexicalForm's type",
-	"lexical's type"
+	"lexicalForm's type"
 ]
 
 /** The program's prelude (test/support/programs/fields.ts). */

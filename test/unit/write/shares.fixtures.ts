@@ -42,7 +42,7 @@ import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
-const Text = str.bytes(512, str.regex("^.*$", "su"))
+const Text = str.bytes(512)
 
 /** Nodes of documents, wide: learning-commons' standards are facts of this width, inserted by the hundred thousand. */
 const Wide = relation("Wide", { doc: int8, path: Text, at: int8, body: Text }, [

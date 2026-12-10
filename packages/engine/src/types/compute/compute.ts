@@ -1497,12 +1497,11 @@ export interface TextApi {
 	/**
 	 * The numeric a decimal text names, exactly, by XML Schema's xs:decimal lexical mapping: its digits, signed, over ten
 	 * to the count of its fraction digits, a computed numeric of no typmod, so no count of digits changes its value. Its
-	 * text is `numericText`, the grammar of XML Schema 1.1's xs:decimal lexical space, within `numericTextMaxBytes`
-	 * UTF-8 bytes, 16,384, past which a text may name a value numeric does not hold: compilation proves the operand's
-	 * pattern lies inside it and its bytes within them, by its type (`str.bytes(16384, str.regex(numericText.source))` or a
-	 * refinement of it) or by guards, `Logic.when(Text.matches(x, numericText), (x) =>
-	 * Logic.when(Num.within(Text.octetLength(x), 0, 16384), () => Text.parseNumeric(x), otherwise),
-	 * otherwise)`, or refuses the parse as PartialOperation (`lexical`). Its result has at most as many integer digits
+	 * text is `numericText`, the grammar of XML Schema 1.1's xs:decimal lexical space within 16,384 UTF-8 bytes, past
+	 * which a text may name a value numeric does not hold: compilation proves the operand's language lies inside it, by
+	 * its type (`str.matches(numericText)` or a refinement of it) or by the guard
+	 * `Logic.when(Text.matches(x, numericText), (x) => Text.parseNumeric(x), otherwise)`, or refuses the parse as
+	 * PartialOperation (`lexical`). Its result has at most as many integer digits
 	 * as the operand has bytes, and one fewer fraction digits. Admitted in domain predicates, row checks, generated
 	 * fields and queries.
 	 */

@@ -35,7 +35,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const Prose = str.regex("^.*$", "su")
 
 /** A query's text: within 4,096 bytes, well inside what a query parses (ir/search.ts textQueryMaxBytes). */
-const QueryText = str.bytes(4096, str.regex("^.*$", "su"))
+const QueryText = str.bytes(4096)
 
 const Lesson = relation.generated(
 	"Lesson",

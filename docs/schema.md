@@ -106,7 +106,7 @@ schema.
 | `inet`                                             | inet                                                                | `Inet`, inet_out's text; `Inet.parse` reads any text inet_in reads     |
 | `cidr`                                             | cidr                                                                | `Cidr`, cidr_out's text; `Cidr.parse` reads any text cidr_in reads     |
 | `str.regex(pattern, flags?)`                       | text, behind a domain that checks the pattern                       | the pattern's language: `string`, or `"yes" \| "no"` for `^(yes\|no)$` |
-| `str.bytes(n, str.regex(...))`                     | text, behind a domain that checks its UTF-8 bytes, then the pattern | the pattern's                                                          |
+| `str.and(str.bytes(n), str.regex(...))`                     | text, behind a domain that checks its UTF-8 bytes, then the pattern | the pattern's                                                          |
 | `str.and(str.regex(p), str.regex(q), ...)`         | text, behind a domain that checks every pattern                     | the patterns' languages intersected, `P & Q`                           |
 | `closedId(X)`, for `X = closed.ordered("X", [...])` or `closed.unordered("X", [...])` | smallint, behind the roster's domain | the union of its names |
 | `closedId(X, { only: [...] })`, `closedId(X, { except: [...] })` | smallint, behind the roster's domain and a CHECK of the subset's codes | the union of the subset's names |
@@ -234,29 +234,33 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   1,073,741,819 bytes (`byteaMaxLength`), is PostgreSQL's longest bytea: a longer value is an `EncodingFailure` naming
   its field, before any SQL. An attachment whose rows hold a bytea field is a statement of its own, so one under rows
   that read `.approximateNearest` is refused: query the nearest rows, then attach to their keys in a second query.
-- **Patterns.** Text always carries one, with flags `"u"` (the default) or `"su"`. The syntax is JavaScript's under
+- **Patterns.** A `str.regex` pattern has flags `"u"` (the default) or `"su"`. The syntax is JavaScript's under
   `u`, cut to what PostgreSQL matches the same way: characters and escapes, classes and ranges, `\d`, `\w` and their
   complements, `.`, groups, `|`, `^` and `$` for the start and end of the whole text, and greedy `?`, `*`, `+` and
-  `{m,n}`, each bound at most 255 (`regexMaxRepeat`). Refused: lookahead and lookbehind, `\p{…}` and `\P{…}`, `\s`
+  `{m,n}`, of any whole-number bounds in order. Refused: lookahead and lookbehind, `\p{…}` and `\P{…}`, `\s`
   and `\S`, `\b` and `\B`, backreferences, named groups, inline modifiers, lazy quantifiers, NUL, a lone surrogate,
   and, as a field's or a domain's type, a pattern no text matches, such as `a^b` or `[]`, which no value could hold.
-  TypeScript accepts these; the first relation or domain built over the pattern refuses it with
-  `UnsupportedOperation`, naming the construct and its position. As a `Text.pattern` or a value of a closed
+  TypeScript accepts these; `str.regex` refuses each where it is called, `UnsupportedOperation` (a pattern past
+  PostgreSQL's regex limits `ResourceBound`), naming the construct and its position. As a `Text.pattern` or a value of a closed
   relation's pattern field, a pattern no text matches is the empty language, whose match holds of no text.
-- **`str.bytes(n, pattern)`** is the pattern's text of at most `n` UTF-8 bytes, `n` from 0 to 2,147,483,647. Its host
-  type is the pattern's, so an unbounded text of the pattern needs no cast. Its domain checks
-  `octet_length(VALUE) <= n` before the pattern, so the regex engine never reads a longer value, and refuses either
-  with 23514. Equal patterns and bounds share one domain; a bound the pattern already implies is dropped.
-  `str.bytes(n, str.regex("^.*$", "su"))` is any text of at most `n` bytes.
+- **`str.bytes(n)`** is any text of at most `n` UTF-8 bytes, `n` from 0 to 2,147,483,647. Its host type is string and
+  its domain checks `octet_length(VALUE) <= n`. A pattern's text within `n` bytes is their conjunction,
+  `str.and(str.bytes(n), pattern)`, whose host type is the pattern's, so an unbounded text of the pattern needs no
+  cast; its domain checks `octet_length(VALUE) <= n` before the pattern, so the regex engine never reads a longer
+  value, and refuses either with 23514. The bound and the pattern are analyzed together: a bound the pattern already
+  implies is dropped, a finite language is cut to its members within the bound (an IN list of them where that prints
+  shorter), one language and one bound share one domain however they are written, and a bound no member of the pattern
+  is within is refused, `UnsupportedOperation`, where it is written.
 - **`str.and(a, b, ...)`** is text of every pattern its texts carry at once, their intersection, as XML Schema reads
   two pattern facets: write each facet as its own `str.regex` and join them, never one regex you intersect by hand.
   Its host type is theirs intersected (`P & Q`), its byte bound the tightest of theirs, and its domain checks
   `VALUE ~ p AND VALUE ~ q`, each pattern held to PostgreSQL's limits on its own, so a conjunction costs the sum of
   its patterns, never their product. A text may be a `str.bytes` or another `str.and`, whose patterns it takes in
-  order. Two conjunctions of one language, or a conjunction and a pattern of its language, share one domain wherever
-  grizzle builds the intersection's automaton, within 2,048 DFA states and 2,097,152 NFA-state visits as for a parse's
-  proof ([Parsing text](reads-and-writes.md#parsing-text)), and a conjunction no text matches is refused there with
-  `UnsupportedOperation`; past the bounds the domain still checks every pattern.
+  order. Its texts in any order, or beside a text another holds, check one test for each pattern that tests anything,
+  in one order, so two conjunctions of one language, or a conjunction and a pattern of its language, share one domain
+  wherever grizzle builds the intersection's automaton, within 2,048 DFA states and 2,097,152 NFA-state visits as for
+  a parse's proof ([Parsing text](reads-and-writes.md#parsing-text)), and a conjunction no text matches is refused
+  where it is written with `UnsupportedOperation`; past the bounds the domain still checks every pattern.
 - **Text in a key** needs a byte bound. A key, a UNIQUE, a family's axis or a reference's target holds every text as
   itself, so its entry, in any order of its columns, must fit a B-tree entry for the widest value each field admits; a
   key over a text of no byte bound, or one that could outgrow the entry, is `UnrepresentableKey` when the schema
@@ -280,7 +284,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   which holds the text twice in a quarter of a page ([Limits](limits.md#keys-and-indexes)): about 989 bytes beside a
   `range(date)`. For
   a family axis that carries the text, `fields` are its group fields, its natural index, its natural successor, its
-  other carried values and a tree's `end`. So `str.bytes(keyTextBytes([uuid, natural]), str.regex("^.*$", "su"))` is
+  other carried values and a tree's `end`. So `str.bytes(keyTextBytes([uuid, natural]))` is
   held as itself in a key beside a uuid and a natural, declared or over a selection, and
   `keyTextBytes([uuid, natural, natural])` in an ordered family's axis grouped by a uuid.
   `keyTextBytes` throws `UnrepresentableKey` naming every fault at once: more fields than an index holds beside a text,
@@ -295,8 +299,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   longest string (536,870,888 UTF-16 code units), `byteaMaxLength` (1,073,741,819 bytes) and `flightMaxBytes`, the most
   one write over TLS carries (1,908,342,784 bytes), refuse a call before it is sent; `regexTextMaxBytes`, the longest
   text PostgreSQL's regex engine reads (268,435,454 UTF-8 bytes), is the byte bound a text a query matches by a pattern
-  must keep. Each is a `Limit`: `.value` is the
-  number, with its owner, unit, scope and evidence, the source that states it or the limits it derives from. Code that
+  must keep. Each is a number, its owner, unit, scope and evidence in its JSDoc, the source that states it or the limits
+  it derives from. Code that
   splits an input across calls (`InputTooLarge`, [Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)) reads the bound instead of
   restating it.
 - **Rosters.** `closed.ordered("Status", ["Draft", "Published"])` is a fixed list of handles whose order means
@@ -1435,7 +1439,7 @@ containment into an open relation is never a foreign key ([Rules](#rules)).
 
 ```ts
 /** A run of a workflow, by the idempotency key its trigger gave it. */
-const RunKey = g.str.bytes(64, g.str.regex("^[0-9A-Za-z_-]{1,64}$"))
+const RunKey = g.str.and(g.str.bytes(64), g.str.regex("^[0-9A-Za-z_-]{1,64}$"))
 
 /** Each run, kept for good, so a key a run took never starts a fresh one. */
 export const Flow = g.relation("Flow", { flow: RunKey, steps: g.natural }, ["flow"])

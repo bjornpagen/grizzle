@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type CanonicalDfa,
@@ -18,11 +19,12 @@ import {
 	type RegexDiagnostic,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
+import { nominal } from "#compiler/core/brand.ts"
 import { type Presenting, presentationTag } from "#compiler/core/canonical.ts"
 import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { pastCompileSpace } from "#compiler/ir/pattern-space.ts"
-import { languageKey, type RegexKey } from "#compiler/ir/scalar.ts"
+import { languageKey, type PatternCheck, type RegexKey } from "#compiler/ir/scalar.ts"
 
 /** The flags every Text.matches pattern is read under: str.regex's default. */
 export const matchFlags: RegexFlags = "u"
@@ -34,6 +36,50 @@ export const matchFlags: RegexFlags = "u"
 export type Known =
 	| { readonly kind: "automaton"; readonly dfa: CanonicalDfa }
 	| { readonly kind: "structure" }
+
+/**
+ * How PostgreSQL enforces the refinement: no check for a tautology over admitted text, else its language's enforcement
+ * (ir/scalar.ts PatternCheck), with the bounds it proves on every member.
+ */
+export type TextCheck = { readonly kind: "tautology" } | PatternCheck
+
+/**
+ * One pattern of a text's conjunction as the analysis knows it alone: its source and flags as declared, its normalized
+ * IR with the flags folded in, never for the empty language, which the conjunction's analysis refuses, the ARE translation of the IR (the differential
+ * tests run it for every pattern), and its language as the analysis knows it.
+ */
+export interface PatternAnalysis {
+	readonly source: string
+	readonly flags: RegexFlags
+	readonly ir: RegexNode
+	readonly are: string
+	readonly known: Known
+}
+
+export interface TextRefinement {
+	/** Each pattern of the conjunction, in declared order, analyzed alone. */
+	readonly members: NonEmptyReadonlyArray<PatternAnalysis>
+	/** The conjunction's language: its intersection's canonical automaton within the DFA bounds, else its structure. */
+	readonly known: Known
+	readonly check: TextCheck
+	/**
+	 * The canonical key of the conjunction's language: the canonical text of its intersection's minimal DFA ("dfa:...")
+	 * when the bounded constructions succeed, otherwise the keys of the members that test anything (text/refinement.ts testingOf), joined
+	 * by "&" in the order of the keys, each its own minimal DFA's text or its normalized IR ("ir:..."). Equal keys
+	 * recognize the same values; the converse holds for two "dfa:" keys.
+	 */
+	readonly key: string
+	/** SHA-256 of the key, the language's identity (ir/scalar.ts languageKey). */
+	readonly digest: RegexKey
+	/** The members that test anything, in the order of their keys, which its check reads (text/refinement.ts testingOf). */
+	readonly testing: ReadonlyArray<Testing>
+}
+
+/** A member of a conjunction that tests something, with its own key (ownKey). */
+export interface Testing {
+	readonly pattern: PatternAnalysis
+	readonly key: string
+}
 
 /**
  * The language of a pattern's IR as the analysis knows it, from the outcome of its NFA's subset construction within the
@@ -65,6 +111,18 @@ export const ownKey = (ir: RegexNode, known: Known): string => {
 }
 
 /**
+ * A Text.matches pattern's spelling its admission admitted under matchFlags (admitIr): minted where a pattern value is
+ * (patternValueOf), so a spelling of this type parses, inside PostgreSQL's regex compile space, and a reader of it, the
+ * ARE printer among them (scalar/regex/admit.ts matchAre), parses nothing it could refuse. An installation's spellings
+ * (Spellings) are of it. A committed snapshot's are read as it through its seal, the proof at that boundary: the seal
+ * digests the files under this grizzle's format (core/trusted.ts), so a snapshot that seals holds the spellings its
+ * compile admitted, as written, and reading them as admitted parses once, where the file is read, never again.
+ */
+export type AdmittedSpelling = string & { readonly [admittedSpellingBrand]: true }
+declare const admittedSpellingBrand: unique symbol
+const admittedSpelling = nominal<string, AdmittedSpelling>()
+
+/**
  * A Text.matches pattern as a value: its language, by the key of its own canonical key (ownKey, ir/scalar.ts
  * languageKey), which is its identity, and its spelling, its source in grizzle's pattern grammar under matchFlags, which
  * typing, lowering, evaluation and admission read. The spelling presents it (core/canonical.ts presentationTag), no
@@ -74,8 +132,15 @@ export const ownKey = (ir: RegexNode, known: Known): string => {
  */
 export interface PatternValue extends Presenting<"spelling"> {
 	readonly pattern: RegexKey
-	readonly spelling: string
+	readonly spelling: AdmittedSpelling
 }
+
+/**
+ * Every pattern value patternValueOf made, each its own key: the record a walk of a schema finds its pattern values by
+ * (patternsIn), so an object is one exactly when the one door made it, never by its shape. A WeakMap holds nothing
+ * alive.
+ */
+const mintedPatterns = new WeakMap<object, PatternValue>()
 
 /** The members of a pattern value that present it: its spelling. */
 const patternPresentation = Object.freeze(["spelling"] as const)
@@ -136,12 +201,15 @@ export const patternValueOf = (
 	spelling: string,
 	ir: RegexNode,
 	outcome: DfaOutcome
-): PatternValue =>
-	Object.freeze({
+): PatternValue => {
+	const value: PatternValue = Object.freeze({
 		pattern: languageKey(ownKey(ir, knownOf(outcome))),
-		spelling,
+		spelling: admittedSpelling(spelling),
 		[presentationTag]: patternPresentation
 	})
+	mintedPatterns.set(value, value)
+	return value
+}
 
 /**
  * The pattern value of `spelling` admitted alone under matchFlags (admitIr), so its automaton is built only for a
@@ -159,29 +227,13 @@ export const admitSpelling = (spelling: string): Result.Result<PatternValue, Pat
  * as a roster's codes are: the installation's history, so a language it installs keeps its spelling however its schema
  * spells it after, and its SQL, which reads a pattern by its spelling's ARE, moves only where a language does.
  */
-export type Spellings = ReadonlyMap<string, string>
+export type Spellings = ReadonlyMap<string, AdmittedSpelling>
 
 /** The spellings of an installation that installs no pattern. */
 export const noSpellings: Spellings = new Map()
 
-/** A pattern value as a value holds it: an object of a pattern and a spelling and nothing else, the shape admitSpelling
- * alone builds. */
-interface HeldPattern {
-	readonly pattern: string
-	readonly spelling: string
-}
-
-/** Whether `x` is a pattern value: an object of exactly a string pattern and a string spelling. */
-const heldPattern = (x: object): HeldPattern | undefined => {
-	const keys = Object.keys(x)
-	if (keys.length !== 2 || !("pattern" in x) || !("spelling" in x)) {
-		return undefined
-	}
-	const { pattern, spelling } = x
-	return typeof pattern === "string" && typeof spelling === "string"
-		? { pattern, spelling }
-		: undefined
-}
+/** The pattern value `x` is, where patternValueOf made it: the one record of which objects are pattern values. */
+const heldPattern = (x: object): PatternValue | undefined => mintedPatterns.get(x)
 
 /**
  * The pattern values each object holds that no walk can see change (patternsIn): a frozen object whose every object is
@@ -191,10 +243,10 @@ const heldPattern = (x: object): HeldPattern | undefined => {
  * is walked once, where each level's walk went through every object of its schema again (metis's suite generate: 5.2 s
  * of CPU over its levels).
  */
-const fixedPatterns = new WeakMap<object, ReadonlyArray<HeldPattern>>()
+const fixedPatterns = new WeakMap<object, ReadonlyArray<PatternValue>>()
 
 /** The patterns of an object that holds none. */
-const noPatterns: ReadonlyArray<HeldPattern> = Object.freeze([])
+const noPatterns: ReadonlyArray<PatternValue> = Object.freeze([])
 
 /**
  * Every pattern value `value` holds, each object once, in the order its arrays and properties hold them: through data
@@ -202,11 +254,11 @@ const noPatterns: ReadonlyArray<HeldPattern> = Object.freeze([])
  * a walk has fixed (fixedPatterns) is not walked again: its patterns are each object's it holds first, in its order,
  * and those a walk has already met it meets again, since every object it holds was walked whole, none cyclic.
  */
-const patternsIn = (value: unknown): ReadonlyArray<HeldPattern> => {
-	const out: Array<HeldPattern> = []
-	const met = new Set<HeldPattern>()
+const patternsIn = (value: unknown): ReadonlyArray<PatternValue> => {
+	const out: Array<PatternValue> = []
+	const met = new Set<PatternValue>()
 	const seen = new Set<object>()
-	const emit = (patterns: ReadonlyArray<HeldPattern>): void => {
+	const emit = (patterns: ReadonlyArray<PatternValue>): void => {
 		for (const p of patterns) {
 			if (!met.has(p)) {
 				met.add(p)
@@ -215,7 +267,7 @@ const patternsIn = (value: unknown): ReadonlyArray<HeldPattern> => {
 		}
 	}
 	/** Walks `x`, and the patterns it holds when they are fixed: undefined when they are not, or `x` was met before. */
-	const visit = (x: object): ReadonlyArray<HeldPattern> | undefined => {
+	const visit = (x: object): ReadonlyArray<PatternValue> | undefined => {
 		const fixed = fixedPatterns.get(x)
 		if (fixed !== undefined) {
 			emit(fixed)
@@ -235,7 +287,7 @@ const patternsIn = (value: unknown): ReadonlyArray<HeldPattern> => {
 			fixedPatterns.set(x, patterns)
 			return patterns
 		}
-		let holds: Array<HeldPattern> | undefined = Object.isFrozen(x) ? [] : undefined
+		let holds: Array<PatternValue> | undefined = Object.isFrozen(x) ? [] : undefined
 		for (const property of Object.values(Object.getOwnPropertyDescriptors(x))) {
 			const inner: unknown = "value" in property ? property.value : undefined
 			if (typeof inner === "object" && inner !== null) {
@@ -267,7 +319,7 @@ const patternsIn = (value: unknown): ReadonlyArray<HeldPattern> => {
  */
 export interface InstalledSpellings {
 	readonly table: Spellings
-	readonly of: (spelling: string) => string
+	readonly of: (spelling: AdmittedSpelling) => AdmittedSpelling
 }
 
 /**
@@ -279,7 +331,7 @@ export interface InstalledSpellings {
 export const installedSpellings = (history: Spellings, held: unknown): InstalledSpellings => {
 	const patterns = patternsIn(held)
 	/** Each language's least spelling `held` holds. */
-	const least = new Map<string, string>()
+	const least = new Map<string, AdmittedSpelling>()
 	for (const p of patterns) {
 		const spelled = least.get(p.pattern) ?? p.spelling
 		least.set(p.pattern, compareStrings(p.spelling, spelled) < 0 ? p.spelling : spelled)
@@ -294,6 +346,6 @@ export const installedSpellings = (history: Spellings, held: unknown): Installed
 	)
 	return Object.freeze({
 		table,
-		of: (spelling: string): string => authored.get(spelling) ?? spelling
+		of: (spelling: AdmittedSpelling): AdmittedSpelling => authored.get(spelling) ?? spelling
 	})
 }

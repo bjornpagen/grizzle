@@ -842,9 +842,13 @@ const rawSpace = (
  * printed, which spells it as pieces of counts within 255 (print.ts quantified) and so leaves each of the four as it
  * is, since PostgreSQL's chain of n copies is the chains of the pieces' counts, which sum to n, joined by a state
  * each (repeated, branchFragment). It bounds the printed pattern's length by the compile space, so a count no
- * compile space holds is refused before a piece of it is printed.
+ * compile space holds is refused before a piece of it is printed. The empty language's IR, never, has no NFA, so it
+ * passes none.
  */
-export const pastRawSpace = (ir: LiveNode): RegexSpaceMeasure | undefined => {
+export const pastRawSpace = (ir: RegexNode): RegexSpaceMeasure | undefined => {
+	if (ir.kind === "never") {
+		return undefined
+	}
 	const sized = rawSpace(ir)
 	return sized.kind === "past" ? sized.measure : undefined
 }

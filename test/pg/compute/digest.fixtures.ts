@@ -8,7 +8,7 @@ import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import type { Lowered } from "#compiler/scalar/compute/lower.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
@@ -168,7 +168,7 @@ export const hostDigest = (term: Lowered, body: Uint8Array<ArrayBuffer>): string
 	const value = succeeded(
 		compiledExpr(table)(
 			{ value: noValueLeaf, column: () => admitted, closed: () => undefined, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		"the host evaluates the digest"
 	)

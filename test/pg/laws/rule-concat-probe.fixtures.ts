@@ -30,8 +30,8 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
  * reads Ref by its package and that identifier, which only the equation binds: the rows that share its package are
  * every reference of it.
  */
-const Short = str.bytes(64, str.regex("^.*$", "su"))
-const Identifier = str.bytes(256, str.regex("^.*$", "su"))
+const Short = str.bytes(64)
+const Identifier = str.bytes(256)
 
 const Ref = relation("Ref", { package: Short, path: Short, start: int4, identifier: Identifier }, [
 	"package",

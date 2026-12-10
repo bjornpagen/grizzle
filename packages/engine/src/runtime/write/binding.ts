@@ -44,7 +44,7 @@ import {
 	type WitnessData,
 	type Witnessing
 } from "#compiler/runtime/write/witness.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
 import type { StatedIn } from "#compiler/write/frontend/compile.ts"

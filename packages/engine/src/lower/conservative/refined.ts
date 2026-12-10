@@ -20,7 +20,8 @@ import {
 	type StatementRole,
 	statementOutput
 } from "#compiler/runtime/lower/tree.ts"
-import { CompilePatterns, type PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
+import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import {
 	type Cte,
 	type Expr,

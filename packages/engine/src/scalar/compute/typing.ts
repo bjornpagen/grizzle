@@ -9,7 +9,6 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 import { asciiFold, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import {
@@ -28,7 +27,12 @@ import type {
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
-import { CompileError, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
+import {
+	CompileError,
+	maxAllocSize,
+	regexTextMaxBytes,
+	ruleRefused
+} from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
 import { int4Max, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -68,7 +72,6 @@ import type { Exact, Fact, FactSource, Precondition } from "#compiler/ir/proof.t
 import {
 	type Carrier,
 	type DomainInfo,
-	type PatternLanguage,
 	type PlainType,
 	type RegexCheck,
 	type RegexRef,
@@ -84,7 +87,6 @@ import {
 	isFloat,
 	isRefined,
 	languageOctets,
-	languageWithin,
 	numericBoundOf,
 	numericTypmodOf,
 	regexRefOf,
@@ -94,11 +96,14 @@ import {
 	subsetWithin,
 	subsumes,
 	textBoundsOf,
+	type TextBytes,
 	textInfoBounds,
 	textOf,
 	textPatterns,
 	typeLabel,
+	unboundedBytes,
 	wildcardPattern,
+	withinOctets,
 	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
 import {
@@ -194,13 +199,7 @@ import {
 import { plainType } from "#compiler/scalar/native.ts"
 import type { MatchAdmission } from "#compiler/scalar/regex/admit.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
-import {
-	type CharMap,
-	charMapOf,
-	imageBytes,
-	imageFlags,
-	imageOf
-} from "#compiler/scalar/regex/translate.ts"
+import { type CharMap, charMapOf, imageBytes, imageOf } from "#compiler/scalar/regex/translate.ts"
 import { collapseSources } from "#compiler/scalar/regex/whitespace.ts"
 import {
 	type TextLookup,
@@ -509,15 +508,6 @@ export type TextAnalysis =
 /** The compile's text analysis. */
 type Analyzed = Extract<TextAnalysis, { readonly kind: "analyzed" }>
 
-/**
- * A language a mapping of a text's values gives (Typing collapseType, translatedType): its patterns, each the first
- * source of a pattern's image the text analysis admits, and their language as the analysis proves it.
- */
-interface DerivedLanguage {
-	readonly patterns: Patterns
-	readonly language: PatternLanguage
-}
-
 /** A mapping of a text's values whose image a derived language holds: collapse, or a character map's (CharMap). */
 type Derivation = "collapse" | CharMap
 
@@ -528,20 +518,22 @@ type Derivation = "collapse" | CharMap
  * language of each mapping of its values (Derivation), analyzed where a typing first meets it and read from it after.
  * The text analysis is one function of its patterns (text/refinement.ts analyzeText), whatever table a compile reads
  * them from, so every typing of a collapse or an image over a text of the language reads one analysis of its derived
- * patterns, where each typed them again, a minimal automaton each. A WeakMap holds nothing alive and is never enumerated: it is the language's state.
+ * patterns, where each typed them again, a minimal automaton each. A derived language is its patterns, each the first
+ * source of a pattern's image the text analysis admits, whose language the analysis proves within each byte bound it
+ * is typed in (Typing textWithin). A WeakMap holds nothing alive and is never enumerated: it is the language's state.
  */
-const derivedLanguages = new WeakMap<RegexCheck, Map<Derivation, DerivedLanguage>>()
+const derivedLanguages = new WeakMap<RegexCheck, Map<Derivation, Patterns>>()
 
 /**
  * The derived languages of the two texts of no own language (ir/scalar.ts TextInfo): any text, and a pattern's, each a
  * value of this module's, so its state is too.
  */
 const constantLanguages: {
-	readonly [T in Exclude<TextInfo, RegexRef>]: Map<Derivation, DerivedLanguage>
+	readonly [T in Exclude<TextInfo, RegexRef>]: Map<Derivation, Patterns>
 } = { wildcard: new Map(), pattern: new Map() }
 
 /** The derived languages a text's language holds (derivedLanguages, constantLanguages). */
-const derivationsOf = (text: TextInfo): Map<Derivation, DerivedLanguage> => {
+const derivationsOf = (text: TextInfo): Map<Derivation, Patterns> => {
 	if (typeof text !== "object") {
 		return constantLanguages[text]
 	}
@@ -549,7 +541,7 @@ const derivationsOf = (text: TextInfo): Map<Derivation, DerivedLanguage> => {
 	if (known !== undefined) {
 		return known
 	}
-	const made = new Map<Derivation, DerivedLanguage>()
+	const made = new Map<Derivation, Patterns>()
 	derivedLanguages.set(text.check, made)
 	return made
 }
@@ -558,8 +550,8 @@ const derivationsOf = (text: TextInfo): Map<Derivation, DerivedLanguage> => {
 const derivedLanguage = (
 	text: TextInfo,
 	derivation: Derivation,
-	derive: () => DerivedLanguage
-): DerivedLanguage => {
+	derive: () => Patterns
+): Patterns => {
 	const derived = derivationsOf(text)
 	const known = derived.get(derivation)
 	if (known !== undefined) {
@@ -571,16 +563,21 @@ const derivedLanguage = (
 }
 
 /**
- * What a site proves of every value of one of its leaves beyond the leaf's type, which every term typed there holds of
- * each occurrence of it (an `occurrences` WhenScope): a rule's series element lies between its endpoints, at least the
- * least value its low endpoint takes and at most the greatest its high endpoint takes (check/checker.ts), a fact of
- * every row its source delivers. Never what a filter tests, which PostgreSQL may evaluate anywhere it pushes the
- * filter, so a leaf's values are those its source delivers wherever a term reads it.
+ * What a site proves of every value of one of its leaves beyond the leaf's type, a fact of every row its source
+ * delivers (check/checker.ts):
+ * - `bounds`: a rule's series element lies between its endpoints, at least the least value its low endpoint takes and
+ *   at most the greatest its high endpoint takes, which every term typed there holds of each occurrence of it (an
+ *   `occurrences` WhenScope);
+ * - `checked`: a text a stored relation's field holds, whose domain's CHECK read it by `~` (a regex-refined field),
+ *   which PostgreSQL's regex engine refuses past regexTextMaxBytes, so every stored value is within them, which a read
+ *   of it reads (readBytes).
+ *
+ * Never what a filter tests, which PostgreSQL may evaluate anywhere it pushes the filter, so a leaf's values are those
+ * its source delivers wherever a term reads it.
  */
-export interface HeldLeaf {
-	readonly leaf: ExprSpec
-	readonly bounds: Bounds
-}
+export type HeldLeaf =
+	| { readonly kind: "bounds"; readonly leaf: ExprSpec; readonly bounds: Bounds }
+	| { readonly kind: "checked"; readonly leaf: ExprSpec }
 
 /**
  * What a leaf reference reads: its expression, typed as the expression is, or its expression read at a type that
@@ -595,15 +592,17 @@ export type LeafRead =
 /** The scope a site's held leaves give every term typed there: each leaf's every occurrence cut to its bounds. */
 const heldScope = (held: ReadonlyArray<HeldLeaf>): ReadonlyArray<WhenScope> =>
 	held.flatMap((h) =>
-		refinementsOf(h.bounds).map((refinement): WhenScope => ({
-			kind: "occurrences",
-			holds: {
-				kind: "facts",
-				subject: { kind: "stated", spec: leafSpec(h.leaf) },
-				refinement,
-				facts: []
-			}
-		}))
+		h.kind === "bounds"
+			? refinementsOf(h.bounds).map((refinement): WhenScope => ({
+					kind: "occurrences",
+					holds: {
+						kind: "facts",
+						subject: { kind: "stated", spec: leafSpec(h.leaf) },
+						refinement,
+						facts: []
+					}
+				}))
+			: []
 	)
 
 /**
@@ -1459,6 +1458,43 @@ export const textBytes = (x: Typed): number | undefined => {
 }
 
 /**
+ * The first of an operation's candidate conjunctions for the image of a pattern, the tightest first, the text analysis
+ * admits, none where it admits none: what a collapse's and a translation's image of one pattern is stated by
+ * (scalar/regex/whitespace.ts collapseSources, scalar/regex/translate.ts imageOf).
+ */
+const firstAdmitted = (
+	candidates: NonEmptyReadonlyArray<Patterns>,
+	analysis: Analyzed
+): ReadonlyArray<PatternSource> =>
+	candidates.find((c) => analysis.patterns.language(c, unboundedBytes).ok) ?? []
+
+/**
+ * The image of a text's patterns under an operation, the conjunction of each pattern's first admitted candidate
+ * (firstAdmitted): a pattern none of whose candidates the analysis admits states nothing, and patterns none of which
+ * states anything are any text's.
+ */
+const imagePatterns =
+	(patterns: Patterns, candidatesOf: (pattern: PatternSource) => NonEmptyReadonlyArray<Patterns>) =>
+	(analysis: Analyzed): Patterns => {
+		const images = patterns.flatMap((pattern) => firstAdmitted(candidatesOf(pattern), analysis))
+		return isNonEmpty(images) ? images : [wildcardPattern]
+	}
+
+/**
+ * The most UTF-8 bytes a query's read of a text term may meet, which its regex reads, translate and lower are held to:
+ * its own (textBytes), and of an occurrence of a leaf the site holds `checked` (HeldLeaf), a stored value its domain's
+ * CHECK read by `~`, at most regexTextMaxBytes. A term computed from such a leaf is no occurrence of it, its bytes its
+ * own alone.
+ */
+export const readBytes = (x: Typed, held: ReadonlyArray<HeldLeaf>): number | undefined => {
+	const own = textBytes(x)
+	const checked = held.some(
+		(h) => h.kind === "checked" && sameNode({ kind: "stated", spec: leafSpec(h.leaf) }, x.node)
+	)
+	return checked ? Math.min(own ?? regexTextMaxBytes, regexTextMaxBytes) : own
+}
+
+/**
  * The most UTF-8 bytes a concatenation of `parts` takes: the sum of theirs (textBytes), a text literal's its own and a
  * term's its type's byte bound, since p1 || … || pn takes each part's bytes; undefined where any part is unbounded.
  */
@@ -1656,6 +1692,19 @@ export const nodeLiteral = (node: TypedNode): TypedLiteral | undefined =>
 		: node.kind === "stated" && node.spec.kind === "literal"
 			? node.spec.value
 			: undefined
+
+/**
+ * The tighter of a subject's own byte bound, none where it has none, and a match's pattern's (scalar/regex/pattern.ts
+ * Pattern bytes): what a text both bounds holds within.
+ */
+const tighterOctets = (own: number | undefined, bytes: TextBytes): number | undefined => {
+	switch (bytes.kind) {
+		case "unbounded":
+			return own
+		case "within":
+			return own === undefined ? bytes.octets : Math.min(own, bytes.octets)
+	}
+}
 
 /** The SQL type a node computes: its spec's, an extension's predicate's, a built expression's own. */
 const nodeType = (node: TypedNode): ScalarType => {
@@ -3058,8 +3107,8 @@ class Typing<R extends Refs> {
 	 * computes text; the term is text of the image of x's language under the map, within the bytes the image of a value
 	 * of x's type takes where its type bounds them (translatedType). PostgreSQL allocates the result for four bytes of
 	 * every byte of x and refuses one past MaxAllocSize, and a read never fails on a value, so a query translates only an
-	 * x whose bytes are proved within translateMaxBytes (textBytes: its type's bound, or the Logic.when bounding its
-	 * octetLength whose branch it stands in); a check or generated field translates any text, and its
+	 * x whose bytes are proved within translateMaxBytes (readBytes: its type's bound, the Logic.when bounding its
+	 * octetLength whose branch it stands in, or a stored value's CHECK); a check or generated field translates any text, and its
 	 * write fails on a longer one. Unanalyzed, the term is text of no pattern.
 	 */
 	translate(
@@ -3082,7 +3131,7 @@ class Typing<R extends Refs> {
 		if (!map.ok) {
 			return stopTerm(at, { kind: "translateMap", map: map.error })
 		}
-		const bytes = textBytes(x)
+		const bytes = readBytes(x, this.env.held)
 		if (bytes === undefined || bytes > translateMaxBytes) {
 			this.refusedAt("query", at, {
 				kind: "term",
@@ -3126,7 +3175,7 @@ class Typing<R extends Refs> {
 	 * mapping (@bjornpagen/grizzle-text/text unicodeLower), one node wherever it stands, typed as the translation by that
 	 * map is (mapped), so a term of a bounded pattern is text of its image. lower allocates within three halves of x's
 	 * bytes, since its only wider mappings are two bytes to three, and a read never fails on a value, so a
-	 * query lowers only an x whose bytes are proved within that much of one varlena (textBytes); a check or generated
+	 * query lowers only an x whose bytes are proved within that much of one varlena (readBytes); a check or generated
 	 * field lowers any text, and its write fails on a longer one.
 	 */
 	lowercase(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
@@ -3138,7 +3187,7 @@ class Typing<R extends Refs> {
 				got: typeLabel(x.nominal)
 			})
 		}
-		const bytes = textBytes(x)
+		const bytes = readBytes(x, this.env.held)
 		const most = bytes === undefined ? undefined : Math.floor((bytes * 3) / 2)
 		if (most === undefined || most > byteaMaxLength) {
 			this.refusedAt("query", at, {
@@ -3193,32 +3242,26 @@ class Typing<R extends Refs> {
 	 */
 	translatedType(text: TextInfo, map: CharMap, analysis: Analyzed, at: SourceLoc): ScalarType {
 		const bounds = textInfoBounds(text)
-		return this.textOfLanguage(
-			derivedLanguage(text, map, () => {
-				const patterns = this.image(text, map, analysis)
-				return { patterns, language: unwrap(analysis.patterns.language(patterns)) }
-			}),
+		return this.textWithin(
+			derivedLanguage(text, map, () => this.image(text, map, analysis)),
 			bounds === undefined
 				? undefined
 				: imageBytes(textPatterns(text), map, bounds, analysis.patterns),
+			analysis.patterns.language,
 			at
 		)
 	}
 
 	/**
 	 * The patterns of the image of a language under a map, the conjunction of its patterns' images
-	 * (scalar/regex/translate.ts imageOf), which holds the image of every value of the language: each the exact image,
-	 * or, where the exact source passes a measure of PostgreSQL's regex compile space that the pattern itself fits, the
-	 * image of that pattern alone, which holds every value of the image.
+	 * (scalar/regex/translate.ts imageOf, firstAdmitted), which holds the image of every value of the language: each the
+	 * exact image, or, where the exact source passes a measure of PostgreSQL's regex compile space that the pattern itself
+	 * fits, the image of that pattern alone, which holds every value of the image.
 	 */
 	image(regex: TextInfo, map: CharMap, analysis: Analyzed): Patterns {
-		return mapNonEmpty(textPatterns(regex), (pattern): PatternSource => {
-			const sources = imageOf(pattern, map, analysis.patterns)
-			const exact = { source: sources.exact, flags: imageFlags }
-			return analysis.patterns.language([exact]).ok
-				? exact
-				: { source: sources.within, flags: imageFlags }
-		})
+		return imagePatterns(textPatterns(regex), (pattern) =>
+			imageOf(pattern, map, analysis.patterns)
+		)(analysis)
 	}
 
 	/**
@@ -3247,25 +3290,19 @@ class Typing<R extends Refs> {
 
 	/**
 	 * Text of a language holding the image of `text`'s under collapse, within `text`'s byte bound, which collapse never
-	 * lengthens, typed as str.bytes declares it (textWithin): the conjunction of each of its patterns' images
-	 * (scalar/regex/whitespace.ts collapseSources), each the first of its sources the text analysis admits, held to its
-	 * measures as a str.regex is; a pattern none of whose sources it admits states nothing, and a text none of whose
-	 * patterns states anything is any text.
+	 * lengthens, typed as str.and(str.bytes(N), ...) declares it (textWithin): the conjunction of each of its patterns'
+	 * images (scalar/regex/whitespace.ts collapseSources, firstAdmitted), held to its measures as a str.regex is.
 	 */
 	collapseType(text: TextInfo, analysis: Analyzed, at: SourceLoc): ScalarType {
 		const bounds = textInfoBounds(text)
-		return this.textOfLanguage(
-			derivedLanguage(text, "collapse", () => {
-				const images = textPatterns(text).flatMap((pattern): ReadonlyArray<PatternSource> => {
-					const admitted = collapseSources(pattern, bounds?.length, analysis.patterns).find(
-						(c) => analysis.patterns.language([{ source: c.source, flags: c.flags }]).ok
-					)
-					return admitted === undefined ? [] : [{ source: admitted.source, flags: admitted.flags }]
-				})
-				const patterns: Patterns = isNonEmpty(images) ? images : [wildcardPattern]
-				return { patterns, language: unwrap(analysis.patterns.language(patterns)) }
-			}),
+		return this.textWithin(
+			derivedLanguage(text, "collapse", () =>
+				imagePatterns(textPatterns(text), (pattern) =>
+					collapseSources(pattern, bounds?.length, analysis.patterns)
+				)(analysis)
+			),
 			bounds?.bytes,
+			analysis.patterns.language,
 			at
 		)
 	}
@@ -4393,8 +4430,8 @@ class Typing<R extends Refs> {
 	/**
 	 * What a guard establishes inside its branch (WhenScope): of its parameter, a numeric guard's facts and refined
 	 * interval, or a match's language of the subject's own patterns and the match's together, within the subject's own
-	 * byte bound, the type str.bytes(bound, str.and(subject, str.regex(pattern))) declares, without the bound where the
-	 * subject has none, and str.regex(pattern) alone where the subject is any text; and where its subject is a text's
+	 * byte bound, the type str.and(str.bytes(bound), str.and(subject, str.matches(pattern))) declares, without the bound where the
+	 * subject has none, and str.matches(pattern) alone where the subject is any text; and where its subject is a text's
 	 * byte count, Text.octetLength(x), x within the interval's high end of bytes at every occurrence of it
 	 * (bytesGuard). Unanalyzed, a language is no type, so a match establishes nothing and a byte count's occurrences
 	 * keep theirs.
@@ -4438,12 +4475,13 @@ class Typing<R extends Refs> {
 			return []
 		}
 		const own = regexRefOf(subject.nominal)
+		const ownBytes = own === undefined ? undefined : textInfoBounds(own)?.bytes
 		const type = this.textWithin(
 			appendNonEmpty(own === undefined ? [] : own.patterns, {
 				source: proved.pattern.spelling,
 				flags: matchFlags
 			}),
-			own === undefined ? undefined : textInfoBounds(own)?.bytes,
+			tighterOctets(ownBytes, proved.bytes),
 			analysis.patterns.language,
 			childLoc(at, "pattern")
 		)
@@ -4452,7 +4490,7 @@ class Typing<R extends Refs> {
 
 	/**
 	 * What a bound on a text's byte count gives the text inside the guard's branch: its patterns' language within
-	 * `high` bytes, none below zero, the type str.bytes(high, its text) declares; nothing where its type already
+	 * `high` bytes, none below zero, the type str.and(str.bytes(high), its text) declares; nothing where its type already
 	 * bounds it so. A wildcard text's pattern is every text's, `^.*$` under `su`.
 	 */
 	bytesGuard(text: Typed, high: Exact, analyze: TextLookup, at: SourceLoc): WhenGuard | undefined {
@@ -4471,10 +4509,10 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * Text of `patterns`' language within `octets` UTF-8 bytes, typed as str.bytes(octets, text) declares it for a text
-	 * of those patterns, or as that text does where no bound is given: the patterns analyzed by `analyze`, the text
-	 * analysis, and cut by ir/scalar.ts languageWithin, so a language and a bound have the one type a declaration of them
-	 * has.
+	 * Text of `patterns`' language within `octets` UTF-8 bytes, typed as str.and(str.bytes(octets), text) declares it for
+	 * a text of those patterns, or as that text does where no bound is given: the patterns and the bound analyzed
+	 * together by `analyze`, the text analysis (text/refinement.ts withinBytes), so a language and a bound have the one
+	 * type a declaration of them has, and a bound no member is within is refused as a declaration of it is.
 	 */
 	textWithin(
 		patterns: Patterns,
@@ -4482,16 +4520,9 @@ class Typing<R extends Refs> {
 		analyze: TextLookup,
 		at: SourceLoc
 	): ScalarType {
-		return this.textOfLanguage({ patterns, language: unwrap(analyze(patterns)) }, octets, at)
-	}
-
-	/**
-	 * Text of a language its patterns prove (DerivedLanguage) within `octets` UTF-8 bytes, typed as textWithin types it.
-	 */
-	textOfLanguage(derived: DerivedLanguage, octets: number | undefined, at: SourceLoc): ScalarType {
-		const { patterns } = derived
-		const language =
-			octets === undefined ? derived.language : languageWithin(derived.language, octets)
+		const language = unwrap(
+			analyze(patterns, octets === undefined ? unboundedBytes : withinOctets(octets))
+		)
 		return unwrap(
 			this.env.fieldType({ kind: "text", patterns, bytes: languageOctets(language), language }, at)
 		)
@@ -4559,11 +4590,42 @@ class Typing<R extends Refs> {
 					proved: { kind: "within", low, high }
 				}
 			}
-			case "matches":
-				return {
-					predicate: this.matchesOver(subject, { kind: "literal", value: guard.pattern }, at),
-					proved: guard
+			case "matches": {
+				const match = this.matchesOver(subject, { kind: "literal", value: guard.pattern }, at)
+				switch (guard.bytes.kind) {
+					case "unbounded":
+						return { predicate: match, proved: guard }
+					case "within": {
+						const op = this.overload("octetLength", [subject.actual], at)
+						const bounds = ofRange(0n, BigInt(maxAllocSize), String(maxAllocSize).length)
+						const octets = this.native(
+							op,
+							[subject],
+							this.resultType(op, bounds),
+							bounds,
+							at,
+							"octetLength"
+						)
+						const int4 = plainType("int4")
+						const within = this.comparison(
+							"between",
+							[octets, this.literal(0, int4, at), this.literal(guard.bytes.octets, int4, at)],
+							at
+						)
+						return {
+							predicate: this.native(
+								this.overload("and", [plainType("bool")], at),
+								[match, within],
+								plainType("bool"),
+								undefined,
+								at,
+								"and"
+							),
+							proved: guard
+						}
+					}
 				}
+			}
 			case "held":
 				return { predicate: subject, proved: guard }
 		}
@@ -4649,7 +4711,7 @@ class Typing<R extends Refs> {
 		const target = baseOf(to)
 		const op = castOf("text", target.carrier)
 		if (op === undefined || lexicalTargetOf(target) === undefined) {
-			return stopGap(at, { kind: "castLexical", to: typeLabel(target), repeat: regexMaxRepeat })
+			return stopGap(at, { kind: "castLexical", to: typeLabel(target) })
 		}
 		if (!op.partial) {
 			defect(

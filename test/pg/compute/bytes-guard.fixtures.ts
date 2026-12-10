@@ -107,7 +107,7 @@ const sourceField = (s: Source) => {
 		case "upTo":
 			return regexField(`^.{0,${s.codePoints}}$`, ["su"])
 		case "bytes":
-			return str.bytes(s.bytes, every)
+			return str.and(str.bytes(s.bytes), every)
 	}
 }
 
@@ -116,7 +116,7 @@ const sourceField = (s: Source) => {
  * bytes with "" elsewhere, or alone. The guard's branch receives the count and casts the text it counts.
  */
 export const schemaOf = (c: Case) => {
-	const Target = str.bytes(c.target, str.regex("^.*$", "su"))
+	const Target = str.bytes(c.target)
 	const Texts = relation.generated(
 		"Texts",
 		{ id: Id, n: int4, text: sourceField(c.source) },

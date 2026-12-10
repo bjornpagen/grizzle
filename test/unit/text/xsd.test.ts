@@ -3,7 +3,7 @@
  * the regex IR every dialect shares.
  *
  * - Languages: over drawn patterns of every construct Appendix F defines (normal characters, `^` and `$` among them,
- *   and characters outside XML's Char; single- and multi-character escapes; category and block escapes, positive and
+ *   but none outside XML's Char, which no pattern holds; single- and multi-character escapes; category and block escapes, positive and
  *   negative; the wildcard; character classes, negative and with a subtraction; groups nested two deep; every
  *   quantifier), the reader's language, matched by the IR's automaton (match.ts Matcher), holds exactly the drawn
  *   words the pattern's meaning holds. Oracle: a second implementation, each construct's meaning built from Appendix
@@ -14,7 +14,8 @@
  * - Names: `\i` and `\c` are XML 1.0 Second Edition's initial name characters and name characters, 34,516 and 35,122
  *   code points (the counts its Appendix B's tables give, as xmllint reads an xs:NCName), and not the Fifth Edition's:
  *   U+0132 is no name character of the Second Edition. Oracle: the specification's counts and its letters.
- * - Refusals: each construct outside the grammar is refused at its offset, by its reason. Oracle: the specification.
+ * - Refusals: each construct outside the grammar, a syntax error or a code point outside XML's Char, is refused at its
+ *   offset as MalformedDescription, since the reader reads all of Appendix F. Oracle: the specification.
  *
  * Features: a class subtraction, a negative group, a category escape, a block escape, the wildcard, a nested group, a
  * word the pattern holds, a character outside XML's Char.
@@ -40,6 +41,7 @@ import {
 	codePointGen,
 	committedCategory,
 	type EscapeFeature,
+	emptyFacetGen,
 	escapeGen,
 	initialName,
 	type NameFeature,
@@ -164,8 +166,8 @@ export const xsdPatternReadsEveryDrawnPatternAsAppendixFDefinesItsLanguage = pro
 			},
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original: "\t\treturn Ir.seq([Ir.start, this.#closed(pattern), Ir.end])",
-				replacement: "\t\treturn this.#closed(pattern)",
+				original: "\t\treturn Ir.seq([Ir.start, this.#closed(open), Ir.end])",
+				replacement: "\t\treturn this.#closed(open)",
 				why: "A pattern matches anywhere in a word, as an ECMAScript expression does, not the whole word Appendix F anchors; a word with more than the pattern holds is admitted."
 			},
 			{
@@ -224,30 +226,29 @@ export const xsdNameEscapesAreXML10SecondEditionsNameCharactersAndNotTheFifthEdi
 		]
 	})
 
-/** Each construct outside Appendix F's grammar, after a prefix of letters, is refused at its offset, by its reason. */
-export const xsdPatternRefusesEachConstructOutsideTheGrammarAtItsOffsetByItsReason =
+/**
+ * Each construct outside Appendix F's grammar, after a prefix of letters, a syntax error or a code point outside XML's
+ * Char, is refused at its offset as MalformedDescription: the reader reads all of Appendix F, so a text it refuses is
+ * no XML Schema pattern, never one past a capability.
+ */
+export const xsdPatternRefusesEachConstructOutsideTheGrammarAtItsOffsetAsMalformed =
 	property.exhaust(finite(refusedGen), {
 		box: "each refused construct, after none to two of a, b and c and a bar",
 		needs: {},
-		situations: [
-			"a malformed construct",
-			"a construct outside the grammar"
-		] satisfies ReadonlyArray<Reached<RefusalFeature>>,
+		situations: ["a syntax error", "a code point outside XML's Char"] satisfies ReadonlyArray<
+			Reached<RefusalFeature>
+		>,
 		check: (_, c: Case<RefusalFeature>) => (refused) =>
 			Effect.sync(() => {
-				c.note(
-					refused.reason === "MalformedDescription"
-						? "a malformed construct"
-						: "a construct outside the grammar"
-				)
+				c.note(refused.fault)
 				const read = xsdPattern(refused.source)
 				assert.ok(!read.ok, `${refused.source} is refused`)
 				assert.equal(read.error.offset, refused.offset, `${refused.source}: offset`)
-				assert.equal(read.error.reason, refused.reason, `${refused.source}: reason`)
+				assert.equal(read.error.reason, "MalformedDescription", `${refused.source}: reason`)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "Appendix F's grammar"
+			name: "Appendix F's grammar, over XML 1.0's Char"
 		},
 		kept: [],
 		kills: [
@@ -262,6 +263,12 @@ export const xsdPatternRefusesEachConstructOutsideTheGrammarAtItsOffsetByItsReas
 				original: '\t\tif (most.kind === "bounded" && numeralBelow(most.numeral, min)) {',
 				replacement: '\t\tif (most.kind === "bounded" && countOf(most.numeral) < countOf(min)) {',
 				why: "Two counts past 2^53 out of order read as one count, so `a{9007199254740994,9007199254740993}` is admitted, where Appendix F's numbers are compared as written."
+			},
+			{
+				file: "packages/text/src/regex/xsd.ts",
+				original: "\t\t\tif (!has(xmlChar, point)) {",
+				replacement: "\t\t\tif (point < 0) {",
+				why: "A code point outside XML's Char is read as a character and erased by the classes' intersection with it: `[\\u000Ba]` reads as `[a]` and `a|\\uFFFF` as `a`, admitted though no XML Schema pattern holds one."
 			}
 		]
 	})
@@ -301,8 +308,9 @@ export const everyClassEscapeHoldsExactlyTheCharactersAppendixFsDefinitionDoes =
 		kills: [
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original: 'const nonWord: CharSet = union([category("P"), category("Z"), category("C")])',
-				replacement: 'const nonWord: CharSet = union([category("P"), category("Z")])',
+				original:
+					'const nonWord: CharSet = union([categoryOf("P"), categoryOf("Z"), categoryOf("C")])',
+				replacement: 'const nonWord: CharSet = union([categoryOf("P"), categoryOf("Z")])',
 				why: "`\\w` keeps the others (category C), a soft hyphen among them; a word of one is admitted."
 			},
 			{
@@ -352,3 +360,39 @@ export const theCommittedGeneralCategoryTableIsTheRunningNodes = property.explor
 		}
 	]
 })
+
+/**
+ * Xml.pattern admits a facet no text matches as the empty language, as Text.pattern admits a source no text matches:
+ * over facets whose classes subtract all they hold, the Pattern is made, its source reads back as a language holding no
+ * text of the pool, and the reader's IR is the empty language. Oracle: the specification, a class less itself holds
+ * nothing.
+ */
+export const xmlPatternAdmitsAFacetNoTextMatchesAsTheEmptyLanguage = property.exhaust(
+	finite(emptyFacetGen),
+	{
+		box: "every facet of the dictionary whose class subtracts all it holds",
+		needs: {},
+		situations: [],
+		check: () => (facet) =>
+			Effect.sync(() => {
+				const pattern = Xml.pattern(facet)
+				const matcher = Matcher.of(
+					buildNfa(succeeded(parsePattern(pattern.source, "u"), `the printed source of ${facet}`))
+				)
+				for (const word of [...pool, ""]) {
+					assert.ok(!matcher.matches(word), `${facet} holds no text: ${Formatter.format(word)}`)
+				}
+			}),
+		oracle: { kind: "specification", name: "a class less itself holds no character" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original: "\tconst past = pastRawSpace(read.value)\n",
+				replacement:
+					'\tif (read.value.kind === "never") {\n\t\tthrow malformedDescription(childLoc(loc, "pattern"), "a pattern some text matches")\n\t}\n\tconst past = pastRawSpace(read.value)\n',
+				why: "Xml.pattern refuses a facet no text matches, which Text.pattern admits as the empty language: the two doors of one Pattern part, and the property's facet is refused."
+			}
+		]
+	}
+)

@@ -17,6 +17,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { type ExprTable, predicateTable, predicateTree } from "#compiler/ir/expr.ts"
 import { admitSpelling, knownOf, type PatternValue } from "#compiler/ir/pattern.ts"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import {
 	type Carrier,
 	type DeclaredType,
@@ -35,7 +36,6 @@ import {
 import type { PlainCarrier } from "#compiler/scalar/native.ts"
 import { type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import type { Declarations } from "#compiler/schema/field-desc.ts"
-import type { TextRefinement } from "#compiler/text/refinement.ts"
 
 export { wildcardText } from "#compiler/scalar/compute/types.ts"
 export { numericOwnLimits } from "#compiler/scalar/registry.ts"

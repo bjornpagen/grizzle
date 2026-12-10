@@ -11,8 +11,8 @@
  * compression shortens, numerics of every digit their typmod admits at each base-10000 alignment, the largest uuid
  * and integers. PostgreSQL must accept every such fact into the key's unique index.
  *
- * Text is bounded in each spelling the compiler accepts: its pattern ^.{0,n}$, n within PostgreSQL's repetition limit
- * (regexMaxRepeat), a domain's charLength(value) <= n over the wildcard pattern, or a domain's
+ * Text is bounded in each spelling the compiler accepts: its pattern ^.{0,n}$, n within the ARE's repetition limit
+ * (print.ts areMaxRepeat) so its pattern prints as one piece, a domain's charLength(value) <= n over the wildcard pattern, or a domain's
  * octetLength(value) <= n over it, which bounds the text's bytes exactly and reaches the item limit at the byte. A key's
  * entry is counted at exact offsets through its fixed-width prefix, so a key whose bounded text comes after fixed-width
  * fields alone is sized to the byte PostgreSQL lays out.

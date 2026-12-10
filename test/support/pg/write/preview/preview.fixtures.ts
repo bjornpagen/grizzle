@@ -148,7 +148,7 @@ type Hues = typeof firstHues | typeof secondHues
 /**
  * A label: a text of at most 4 bytes, so a swatch's longer one is past its domain, and so is the tag its dabs copy of it.
  */
-const Label = str.bytes(4, str.regex("^[a-z]*$"))
+const Label = str.and(str.bytes(4), str.regex("^[a-z]*$"))
 
 /**
  * The palette of a version: Hue, ordered; Glow, a closed relation of a lum per hue, holding none for d; Swatch(hue, id),

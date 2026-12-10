@@ -45,9 +45,9 @@ export interface CallSpec {
 }
 
 /** A text within 512 UTF-8 bytes: the row's list and base, so a target within its base is bounded (r.resolvedWithin). */
-const Text = str.bytes(512, str.regex("^.*$", "su"))
+const Text = str.bytes(512)
 /** A text within 40 UTF-8 bytes: the cell's name and a declared function's piece. */
-const Name = str.bytes(40, str.regex("^.*$", "su"))
+const Name = str.bytes(40)
 
 const Kind = closed.unordered("Kind", ["flag", "name"])
 /** The row's cell: a flag, or a name, the arm a cell reads. */

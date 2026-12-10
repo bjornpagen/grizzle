@@ -29,7 +29,7 @@ import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 const i = int4
 
 /** A file's path or a media type's suffix or name, up to 256 bytes of any text. */
-const Path = str.bytes(256, str.regex("^.*$", "su"))
+const Path = str.bytes(256)
 
 /**
  * A package's documents and media, as pantry holds them: each media file a document names, by the document's place and

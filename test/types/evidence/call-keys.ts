@@ -108,8 +108,8 @@ const cellLines = (cell: Cell, index: number): ReadonlyArray<string> => {
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/call-keys.ts"))
 
 /** The schema every cell reads, the batch's own. */
-const callKeysHeader = `export const Text = str.bytes(512, str.regex("^.*$", "su"))
-export const Name = str.bytes(40, str.regex("^.*$", "su"))
+const callKeysHeader = `export const Text = str.bytes(512)
+export const Name = str.bytes(40)
 export const Kind = closed.unordered("Kind", ["flag", "name"])
 export const Value = variant("Value", Kind, { flag: { value: bool }, name: { text: Name } })
 export const Row = relation(

@@ -1014,10 +1014,10 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   and its host type is theirs intersected. Inside `Logic.when(Text.matches(x, p), (x) => …)` the branch's
   parameter is text of its own patterns and `p` together, so nested matches prove a cast into a conjunction.
 - Write a `str.regex` or `Text.pattern` source in JavaScript's syntax under `u`, with no lookahead or lookbehind,
-  `\p{…}` or `\P{…}`, `\s` or `\S`, `\b` or `\B`, backreference, named group, inline modifier, lazy quantifier or
-  repetition bound above 255, and with some text it matches. TypeScript accepts each of these, but the relation,
-  domain or `Text.pattern` built over the source refuses it as `UnsupportedOperation`, naming the construct and
-  its offset. Spell an explicit class instead of `\s` or `\p{…}`.
+  `\p{…}` or `\P{…}`, `\s` or `\S`, `\b` or `\B`, backreference, named group, inline modifier or lazy quantifier,
+  and with some text it matches; a repetition count may be any whole number. TypeScript accepts each of these, but
+  `str.regex` or `Text.pattern` refuses the source where it is called, as `UnsupportedOperation`, naming the
+  construct and its offset. Spell an explicit class instead of `\s` or `\p{…}`.
 - A set of a roster's handles, `bit(X)`, has the algebra `Bit.union`, `Bit.intersection`,
   `Bit.difference`, `Bit.cardinality`, `Bit.subset`, `Bit.disjoint` and `Bit.singleton`, and no
   complement. Test a closed id's membership in a set as `Bit.subset(Bit.singleton(id), set)`:
@@ -1039,9 +1039,9 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
 - A key, a UNIQUE, a family's axis and a reference's target hold each column as itself, never by a digest grizzle
   makes: one whose widest entry, in any order of its columns, could pass PostgreSQL's 2,704-byte B-tree limit is
   UnrepresentableKey when the schema compiles, one refusal naming every such key, so one generate lists them all.
-  Give each text in it a byte bound, `str.bytes(n, …)`, or a pattern that bounds its code points, whose bytes grizzle
+  Give each text in it a byte bound, `str.and(str.bytes(n), …)`, or a pattern that bounds its code points, whose bytes grizzle
   derives (at most 4 a code point): `str.regex("^.{1,255}$", "su")` is a key text as it stands, and wrapping it in
-  `str.bytes(1020, …)` bounds nothing more. Give each numeric its
+  `str.and(str.bytes(1020), …)` bounds nothing more. Give each numeric its
   precision, or key by a digest field you declare, `generated(sha256, Crypto.sha256(row.body))`, whose 32 bytes every
   key holds. A digest the host states is `Sha256.ofText(text)` or `Sha256.ofBytes(bytes)`; one of any other length is
   refused where it is passed (`sha256Value`).
@@ -1067,7 +1067,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   bound the value proves, never a cast to a typmod you do not mean.
 - Parse an `xs:decimal` text with `Text.parseNumeric(x)`, the exact numeric of any digits, never a cast into the
   widest `numeric(p, s)` with a lexical form, whose form ends at 256 integer and 255 fraction digits. Its text is
-  `numericText` within `numericTextMaxBytes` (16,384) bytes: type it `str.bytes(16384, str.regex(numericText.source))`, or
+  `numericText` within `numericTextMaxBytes` (16,384) bytes: type it `str.and(str.bytes(16384), str.regex(numericText.source))`, or
   guard it, `Logic.when(Text.matches(x, numericText), (x) => Logic.when(Num.within(Text.octetLength(x),
   0, 16384), () => Text.parseNumeric(x), otherwise), otherwise)`. A double's text of any digits is
   `Text.parseFloat8(x)` over `float8Text`. Never make an `otherwise` stand for a value, an infinity or a sentinel:

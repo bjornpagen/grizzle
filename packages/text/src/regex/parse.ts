@@ -18,22 +18,22 @@ import {
 import * as Ir from "#text/regex/ir.ts"
 
 /**
- * PostgreSQL's explicit repetition limit: a pattern whose `{m}`, `{m,}` or `{m,n}` states a bound above it is refused
- * (scalar/regex/parse.ts), as PostgreSQL's regex compiler refuses it (regcomp.c scannum, against DUPMAX, which is
- * _POSIX2_RE_DUP_MAX). regguts.h defines it only where <limits.h> does not, and POSIX fixes it at the same value
- * (https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/limits.h.html, "{_POSIX2_RE_DUP_MAX} Maximum number of
- * repeated occurrences of a BRE or ERE interval expression; [...] Value: 255"), so every platform's build has it.
- *
- * @limitKind published
- * @owner PostgreSQL 19.0's regex compiler
- * @unit repetitions
- * @scope each bound of a counted repetition in one str.regex pattern
- * @constraint compile-time constant
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/regex/regguts.h#L95
- * @quote #define _POSIX2_RE_DUP_MAX 255
- * @verified 2026-11-20
+ * The count a repetition's numeral reads as in the IR: its value, exactly, up to 2^53, the least integer past which a
+ * double holds no longer every integer, and 2^53 past it. That reading holds the language: no text has 2^53 code points
+ * (a PostgreSQL value holds at most 1 GB, a V8 string at most 2^29 - 24 code units), an iteration of a body that matches
+ * no empty string consumes one at least, so no text meets a least count of 2^53 or more and none passes a greatest one,
+ * whichever it is; and a body that matches the empty string repeats as 0 to n consuming iterations whatever its least
+ * count (nfa.ts NfaRepeat), fewer than 2^53 of them. grizzle's grammar and XML Schema's (xsd.ts) read their counts by it.
  */
-export const regexMaxRepeat = 255
+export const countOf = (numeral: string): number =>
+	Math.min(Number(numeral), Number.MAX_SAFE_INTEGER + 1)
+
+/**
+ * Whether the numeral `a` names a smaller number than `b`, both without leading zeros (a zero is "0"): by length, then
+ * digit by digit, so two counts past any a double holds exactly are compared as written.
+ */
+export const numeralBelow = (a: string, b: string): boolean =>
+	a.length === b.length ? a < b : a.length < b.length
 
 /** One pattern as a text declares it: its source in grizzle's grammar and its flags. */
 export interface PatternSource {
@@ -420,42 +420,52 @@ class Parser {
 		return this.#ir.repeat(atom, min, max)
 	}
 
-	/** `{m}`, `{m,}` or `{m,n}`; anything else after `{` is a SyntaxError in Unicode mode. */
+	/**
+	 * `{m}`, `{m,}` or `{m,n}`, any whole numbers in order, as ECMAScript sets no bound on them: PostgreSQL's RE_DUP_MAX
+	 * binds only the ARE printed for the pattern, which spells a count past it as pieces of counts within it (print.ts
+	 * quantified), and the host's automaton counts a repetition rather than copying its body (nfa.ts), so a count costs
+	 * it no state; the order is judged on the numerals as written (numeralBelow), each read by countOf. Anything else
+	 * after `{` is a SyntaxError in Unicode mode.
+	 */
 	#braces(): { readonly min: number; readonly max: number | "unbounded" } {
 		const at = this.#pos
 		this.#pos += 1
-		const min = this.#decimal()
+		const min = this.#numeral()
 		if (min === undefined) {
 			throw this.#malformed(at, "{", "incomplete quantifier")
 		}
-		let max: number | "unbounded" | undefined = min.value
-		if (this.#is(",", 0)) {
+		const comma = this.#is(",", 0)
+		if (comma) {
 			this.#pos += 1
-			const upper = this.#decimal()
-			max = upper === undefined ? "unbounded" : upper.value
 		}
+		const upper = comma ? this.#numeral() : min
 		if (!this.#is("}", 0)) {
 			throw this.#malformed(at, "{", "incomplete quantifier")
 		}
 		this.#pos += 1
-		const construct = this.#text(at, this.#pos)
-		if (max !== "unbounded" && max < min.value) {
-			throw this.#malformed(at, construct, "numbers out of order in the quantifier")
+		if (upper === undefined) {
+			return { min: countOf(min), max: "unbounded" }
 		}
-		if (min.value > regexMaxRepeat || (max !== "unbounded" && max > regexMaxRepeat)) {
-			this.#unsupported(
-				at,
-				construct,
-				`a repetition bound above ${regexMaxRepeat}, PostgreSQL's limit; bound the length with Text.charLength or Text.octetLength in a domain predicate`
-			)
+		if (numeralBelow(upper, min)) {
+			throw this.#malformed(at, this.#text(at, this.#pos), "numbers out of order in the quantifier")
 		}
-		return { min: min.value, max }
+		return { min: countOf(min), max: countOf(upper) }
 	}
 
-	/** Numeric digits, saturating at a value above any admitted bound so a huge literal never loses precision. */
-	#decimal(): { readonly value: number } | undefined {
-		const first = this.#peek(0)
-		return first !== undefined && isAsciiDigit(first) ? this.#decimalFrom(first) : undefined
+	/** Decimal digits as written, without their leading zeros (a zero is "0"), or none where no digit comes next. */
+	#numeral(): string | undefined {
+		const from = this.#pos
+		let first = from
+		for (let c = this.#peek(0); c !== undefined && isAsciiDigit(c); c = this.#peek(0)) {
+			if (c === cp("0") && first === this.#pos) {
+				first += 1
+			}
+			this.#pos += 1
+		}
+		if (this.#pos === from) {
+			return undefined
+		}
+		return first === this.#pos ? "0" : this.#text(first, this.#pos)
 	}
 
 	/** The decimal digits from the current position, whose code point is `first`, a digit. */
@@ -992,11 +1002,11 @@ class Parser {
  * | \d \D \w \W                                 | ECMAScript's ASCII sets and their complements                   |
  * | dot                                         | u: every admitted scalar but LF, CR, U+2028, U+2029; su: all    |
  * | ^ $                                         | absolute start and end of the value (no `m` flag)               |
- * | ? * + {m} {m,} {m,n}                        | greedy only, bounds 0..255 (PostgreSQL's limit)                 |
+ * | ? * + {m} {m,} {m,n}                        | greedy only, any whole-number bounds in order                   |
  *
  * Everything else fails with its location and reason: a pattern ECMAScript itself refuses is MalformedDescription; a
  * valid ECMAScript construct outside the admitted fragment (backreferences, lookarounds, \b and \B assertions, named
- * groups, modifiers, \s \S, \p \P, lazy quantifiers, bounds above 255, NUL, lone surrogates) is UnsupportedOperation.
+ * groups, modifiers, \s \S, \p \P, lazy quantifiers, NUL, lone surrogates) is UnsupportedOperation.
  * Only the documented spellings are admitted: the table is not permission to forward unknown syntax. The grammar sets
  * no bound on a pattern's length or nesting, and neither does PostgreSQL's (its regex documentation: "No particular
  * limit is imposed on the length of REs in this implementation"); what PostgreSQL bounds is the automaton the pattern

@@ -11,13 +11,14 @@
  *
  * The spaces: drawn patterns of every construct Appendix F defines; one construct outside the grammar each, `(?i)yes`,
  * `[a-z` and `a{` among them; a drawn pattern one character off; a run of the grammar's characters and category
- * names; and groups or class subtractions nested from one to 2,000 deep, closed, or one bracket short or over.
+ * names; groups or class subtractions nested from one to 2,000 deep, closed, or one bracket short or over; and a drawn
+ * pattern holding a code point outside XML's Char, which no XML Schema pattern holds, in ASCII or past it.
  *
  * Oracle: the reader, a second implementation beside the table PostgreSQL reads, and the host's own evaluation.
  *
  * Features: each space, nesting past a thousand among them; a class subtraction nested and closed, a group closed
- * before one opens, a category name the grammar lacks and a count whose greatest is below its least; and a text
- * admitted and one refused.
+ * before one opens, a category name the grammar lacks, a count whose greatest is below its least and a code point
+ * outside XML's Char in ASCII and past it; and a text admitted and one refused.
  */
 
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
@@ -50,6 +51,8 @@ const situations = [
 	"a group closed before one opens",
 	"a category name the grammar lacks",
 	"a count whose greatest is below its least",
+	"an ASCII code point outside XML's Char",
+	"a code point past ASCII outside XML's Char",
 	"a text the reader admits",
 	"a text the reader refuses"
 ] as const satisfies ReadonlyArray<Reached<XsdPatternFeature>>
@@ -69,7 +72,8 @@ const situations = [
  *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none
  *   is pending after as many steered cases as there are situations. Each kill's witness is a situation's: `a)(b`, a
  *   group closed before one opens; `[a-[b]]` or deeper, a class subtraction nested and closed; `\p{Foo}`, a category
- *   name the grammar lacks; and `a{2,1}`, a count whose greatest is below its least
+ *   name the grammar lacks; `a{2,1}`, a count whose greatest is below its least; and a drawn pattern holding a code
+ *   point outside XML's Char, in ASCII or past it
  */
 export const computeIsXsdPatternOnPostgreSQL19TheLibraryFunctionsVerdictOnEveryTextIsTheReadersAndTheHosts =
 	property.explore(batchGen, {
@@ -133,6 +137,18 @@ export const computeIsXsdPatternOnPostgreSQL19TheLibraryFunctionsVerdictOnEveryT
 				original: "\t\t\t\t\t\t\t\t\t\tlt(length(least), length(most)),\n",
 				replacement: "\t\t\t\t\t\t\t\t\t\tlit.bool(true),\n",
 				why: "A count's greatest is not compared with its least: `a{2,1}` is admitted, which the reader refuses."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/library.ts",
+				original: '\tc === "nonXml" ? refused : xmlMove(state, c)\n',
+				replacement: '\txmlMove(state, c === "nonXml" ? "other" : c)\n',
+				why: "A code point outside XML's Char reads as any other character: a drawn pattern holding U+0001 is admitted, which the reader refuses."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/library.ts",
+				original: '\t\t\t\t\t\t\t\t\t\tinteger(placeOf(xsdClasses, "nonXml")),\n',
+				replacement: '\t\t\t\t\t\t\t\t\t\tinteger(placeOf(xsdClasses, "other")),\n',
+				why: "U+FFFE and U+FFFF, past the ASCII table, read as any other character: a drawn pattern holding one is admitted, which the reader refuses."
 			}
 		]
 	})

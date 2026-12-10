@@ -1,20 +1,18 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import type { CharSet } from "@bjornpagen/grizzle-text/regex/charset"
 import { type DfaOutcome, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { Inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
 import type { LiveNode, RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
-import { buildNfa, type CountOp, type Nfa, type NfaEdge } from "@bjornpagen/grizzle-text/regex/nfa"
+import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import {
 	parsePattern,
 	type PatternSource,
 	type RegexDiagnostic,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
-import { entry } from "@bjornpagen/grizzle-text/regex/table"
 import { Lazy } from "#compiler/core/lazy.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import {
@@ -25,13 +23,7 @@ import {
 	patternValueOf
 } from "#compiler/ir/pattern.ts"
 import { type RegexRef, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import {
-	countCode,
-	edgeCode,
-	memberOf,
-	type ServedMatcher,
-	type ServedMatchers
-} from "#compiler/scalar/regex/matcher.ts"
+import { MatcherTable, memberOf, type PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { TextLookup } from "#compiler/scalar/registry.ts"
 
 /**
@@ -73,17 +65,19 @@ class PatternEntry {
 	}
 
 	/**
-	 * The IR of a pattern its admission parsed, the one site of the fact that such a pattern parses: a RegexRef is minted
-	 * only from a pattern its text analysis admitted (text/refinement.ts analyzeText), a lexical form is grizzle's own
+	 * The IR of a pattern its admission admitted (admitParsed), the one site of the fact that such a pattern is admitted,
+	 * so no automaton is built for a pattern PostgreSQL's regex compiler refuses: a RegexRef is minted only from a
+	 * pattern its text analysis admitted (text/refinement.ts analyzeText), a lexical form is grizzle's own
 	 * (scalar/lexical.ts formSource), and a Text.matches pattern is admitted where its node is typed (admit.ts
 	 * matchPattern).
 	 */
 	#ir(): RegexNode {
-		if (!this.#parse.ok) {
+		const admitted = this.admission()
+		if (!admitted.ok) {
 			const { source, flags } = this.#pattern
-			defect(`a pattern its admission parsed: /${source}/${flags}`)
+			defect(`a pattern its admission admitted: /${source}/${flags}`)
 		}
-		return this.#parse.value
+		return admitted.value
 	}
 
 	#automaton(): Nfa {
@@ -117,16 +111,6 @@ export const memberNode = (pattern: PatternSource, patterns: PatternAutomata): L
 		defect(`a refinement's member with a member: /${pattern.source}/${pattern.flags}`)
 	}
 	return node
-}
-
-/**
- * What the evaluator reads of admitted patterns, from the table its compile or its compiled program holds, never
- * parsing one per evaluation: a text's membership in a regex refinement and its match of a Text.matches pattern, each
- * by the pattern's automaton, never RegExp.
- */
-export interface PatternReads {
-	readonly member: (regex: RegexRef, text: string) => boolean
-	readonly matches: (source: string, text: string) => boolean
 }
 
 /**
@@ -203,134 +187,19 @@ export class CompilePatterns implements PatternReads {
 	readonly judgments: Judged = new TupleMap()
 }
 
-/** Parses, by flags and then source. */
-type ParseTable = Map<RegexFlags, Map<string, ParsedPattern>>
-
-const tabled = (table: ParseTable, pattern: PatternSource): ParsedPattern | undefined =>
-	table.get(pattern.flags)?.get(pattern.source)
-
 /**
- * The patterns a compiled program checks, every one parsed when the program compiles and none after: the host's fill
- * and check paths read them per row. A pattern outside the table is a defect of the collection that built it
- * (typePatterns, tablePatterns), which reads every pattern the program's types and expressions hold.
+ * The matchers of `patterns` (matcher.ts MatcherTable), each distinct one's parse read from `compile`, the table of the
+ * compile it serves: what a compiled program checks, every one parsed when the program compiles and none after, which
+ * the host's fill and check paths read per row.
  */
-export class ProgramPatterns implements PatternReads {
-	readonly #table: ParseTable
+export const compileMatchers = (
+	patterns: Iterable<PatternSource>,
+	compile: CompilePatterns
+): MatcherTable => MatcherTable.of(patterns, (pattern) => compile.parse(pattern).matcher)
 
-	private constructor(table: ParseTable) {
-		this.#table = table
-	}
-
-	/** The table of `patterns`, each distinct one parsed once, in a table of their own. */
-	static of(patterns: Iterable<PatternSource>): ProgramPatterns {
-		return ProgramPatterns.ofCompile(patterns, new CompilePatterns())
-	}
-
-	/** The table of `patterns`, each distinct one's parse read from `compile`, the table of the compile it serves. */
-	static ofCompile(patterns: Iterable<PatternSource>, compile: CompilePatterns): ProgramPatterns {
-		const table: ParseTable = new Map()
-		for (const pattern of patterns) {
-			table
-				.getOrInsertComputed(pattern.flags, () => new Map<string, ParsedPattern>())
-				.getOrInsertComputed(pattern.source, () => compile.parse(pattern))
-		}
-		return new ProgramPatterns(table)
-	}
-
-	readonly #parse = (pattern: PatternSource): ParsedPattern => {
-		const known = tabled(this.#table, pattern)
-		if (known === undefined) {
-			defect(`a pattern its program's types hold: /${pattern.source}/${pattern.flags}`)
-		}
-		return known
-	}
-
-	readonly member = (regex: RegexRef, text: string): boolean =>
-		memberOf(regex, (pattern) => this.#parse(pattern).matcher, text)
-
-	readonly matches = (source: string, text: string): boolean =>
-		this.#parse({ source, flags: matchFlags }).matcher.matches(text)
-
-	/**
-	 * Each pattern of the table with its automaton, in the order the table first met them, over one table of the char
-	 * sets their edges step on: what a served file carries of the patterns its types read, so its load builds every
-	 * matcher without the parser (matcher.ts ServedPatterns).
-	 */
-	served(): ServedMatchers {
-		const sets = new SetTable()
-		const matchers = [...this.#table].flatMap(([flags, bySource]) =>
-			[...bySource].map(([source, { matcher }]): ServedMatcher => ({
-				pattern: { source, flags },
-				start: matcher.nfa.start,
-				accept: matcher.nfa.accept,
-				edges: matcher.nfa.edges.map((out) =>
-					out.flatMap((e) => [...e.counts.flatMap(countCodes), sets.codeOf(e), e.to])
-				),
-				repeats: matcher.nfa.repeats.map(
-					(r) => [r.least, r.copies, r.loops ? 1 : 0, r.consuming ? 1 : 0] as const
-				)
-			}))
-		)
-		return { sets: sets.sets, matchers }
-	}
-}
-
-/** A counter operation as a served automaton writes it, its code and its repetition (matcher.ts countCode). */
-const countCodes = (op: CountOp): readonly [number, number] => {
-	switch (op.kind) {
-		case "consumed":
-			return [countCode.consumed - op.below, op.repeat]
-		case "enter":
-		case "again":
-		case "counted":
-		case "loop":
-		case "leave":
-			return [countCode[op.kind], op.repeat]
-	}
-}
-
-/** Whether two char sets are one: a set's interval list is its canonical form (charset.ts CharSet). */
-export const sameSet = (a: CharSet, b: CharSet): boolean =>
-	a.length === b.length &&
-	a.every(([lo, hi], i) => {
-		const [otherLo, otherHi] = entry(b, i)
-		return otherLo === lo && otherHi === hi
-	})
-
-/**
- * The char sets a served file's automata step on, each once, in the order their edges first met them, and the code of
- * an edge over them (matcher.ts edgeCode): sets are found among those of their interval count, then compared whole.
- */
-class SetTable {
-	readonly sets: Array<CharSet> = []
-	readonly #byLength = new Map<number, Array<number>>()
-
-	codeOf(e: NfaEdge): number {
-		switch (e.kind) {
-			case "start":
-				return edgeCode.start
-			case "end":
-				return edgeCode.end
-			case "eps":
-				return edgeCode.eps
-			case "set":
-				return edgeCode.set + this.#indexOf(e.set)
-		}
-	}
-
-	#indexOf(set: CharSet): number {
-		const candidates = this.#byLength.getOrInsertComputed(set.length, () => [])
-		for (const at of candidates) {
-			if (sameSet(entry(this.sets, at), set)) {
-				return at
-			}
-		}
-		const at = this.sets.length
-		this.sets.push(set)
-		candidates.push(at)
-		return at
-	}
-}
+/** The matchers of `patterns`, each distinct one parsed once, in a table of their own (compileMatchers). */
+export const patternMatchers = (patterns: Iterable<PatternSource>): MatcherTable =>
+	compileMatchers(patterns, new CompilePatterns())
 
 /**
  * Every admitted pattern a value of `t` is checked against: each domain level's base refinement's members and the

@@ -47,7 +47,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
@@ -448,7 +448,7 @@ const hostValueOf = (closed: EvalLeaves["closed"], expr: ScalarExpr, item: Item,
 	const table = predicateTable(expr)
 	return compiledExpr(table)(
 		{ value: noValueLeaf, column: hostColumns(item, id), closed, param: noParamLeaf },
-		ProgramPatterns.of(tablePatterns(table))
+		patternMatchers(tablePatterns(table))
 	)
 }
 

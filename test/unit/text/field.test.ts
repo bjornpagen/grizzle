@@ -3,7 +3,8 @@
  *
  * - Descriptor: it is frozen, keeps its source and flags, and where the text analysis admits the pattern its desc is a
  *   valid Description field carrying the analysis's language, and a schema holds it; where the analysis refuses the
- *   pattern, a schema over it is refused for the analysis's reason.
+ *   pattern, str.regex refuses it where it is called, for the analysis's reason, as every builder refuses a malformed
+ *   argument, so no descriptor carries a refusal.
  *
  * Oracle: the specification, the text analysis's own verdict (text/refinement.ts textLookup) deciding each side.
  *
@@ -17,6 +18,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { decodeDesc } from "#compiler/ir/desc.ts"
+import { unboundedBytes } from "#compiler/ir/scalar.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { describeField } from "#compiler/scalar/registry.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -44,14 +46,16 @@ export const strRegexBuildsAnImmutableDescriptorThatKeepsItsSourceAndFlagsWhoseD
 						/**
 						 * str.regex's runtime core over a drawn source (its literal-typed signature validates a written one).
 						 */
-						const field = flags === "u" ? regexField(source, ["u"]) : regexField(source, ["su"])
-						assert.equal(Object.isFrozen(field), true)
-						assert.equal(Object.isFrozen(field.patterns), true)
-						assert.deepEqual(field.patterns, [{ source, flags }])
-						const content = () =>
-							schema("Content", [relation("Article", { state: field }, ["state"])], [])
-						const analyzed = textLookup([{ source, flags }])
+						const build = () =>
+							flags === "u" ? regexField(source, ["u"]) : regexField(source, ["su"])
+						const analyzed = textLookup([{ source, flags }], unboundedBytes)
 						if (analyzed.ok) {
+							const field = build()
+							assert.equal(Object.isFrozen(field), true)
+							assert.equal(Object.isFrozen(field.patterns), true)
+							assert.deepEqual(field.patterns, [{ source, flags }])
+							const content = () =>
+								schema("Content", [relation("Article", { state: field }, ["state"])], [])
 							const desc = succeeded(describeField(field, SourceLoc("field", []))).desc
 							assert.deepEqual(desc, {
 								kind: "text",
@@ -63,7 +67,7 @@ export const strRegexBuildsAnImmutableDescriptorThatKeepsItsSourceAndFlagsWhoseD
 							assert.equal(decodeDesc("schema", schemaDescOf(content())).ok, true)
 							c.note("admitted")
 						} else {
-							throwsRefused(content, analyzed.error.reason._tag)
+							throwsRefused(build, analyzed.error.reason._tag)
 							c.note("refused")
 						}
 					}),
@@ -78,6 +82,13 @@ export const strRegexBuildsAnImmutableDescriptorThatKeepsItsSourceAndFlagsWhoseD
 					original: `\tconst resolved: RegexFlags = flagsOf[\`\${first}\` as const]`,
 					replacement: "\tconst resolved: RegexFlags = flagsOf.u",
 					why: 'str.regex\'s descriptor always takes the flags "u", whatever its flags argument; the descriptor property fails.'
+				},
+				{
+					file: "packages/engine/src/text/field.ts",
+					original:
+						"\treturn textField<Host>(patterns, orThrow(analyzeText(patterns, loc)), unboundedBytes, loc)\n",
+					replacement: "\treturn textField<Host>(patterns, everyText, unboundedBytes, loc)\n",
+					why: "str.regex analyzes nothing where it is called: a pattern the analysis refuses makes a descriptor, and an admitted one's carries every text's language; the descriptor property fails."
 				}
 			]
 		}

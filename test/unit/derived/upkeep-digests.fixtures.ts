@@ -42,7 +42,7 @@ export const shapeGen: FiniteSpace<Shape> = finite((source) => ({
 const Value = str.regex("^.+$", "su")
 
 /** A token the reader reads a name by: a text of a byte bound, which a B-tree entry holds. */
-const Token = str.bytes(8, str.regex("^[a-z]+$"))
+const Token = str.and(str.bytes(8), str.regex("^[a-z]+$"))
 
 /**
  * The installation of the case's schema, as qti-pie's ledger reads pantry's attributes: Names, the attributes' names, a

@@ -398,10 +398,8 @@ export const aStoredRelationOverACallsRowsIsKeyedByThePlaceThatNumbersThemAtItsA
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original:
-					"\t\tconst bytes = textInfoBounds(text)?.bytes\n\t\tconst language = bytes === undefined ? pattern : languageWithin(pattern, bytes)\n\t\treturn this.schema.queryFieldType(",
-				replacement:
-					"\t\tconst bytes = undefined\n\t\tconst language = bytes === undefined ? pattern : languageWithin(pattern, bytes)\n\t\treturn this.schema.queryFieldType(",
+				original: "\t\tconst bytes = textInfoBounds(text)?.bytes\n\t\tconst language = unwrap(\n",
+				replacement: "\t\tconst bytes = undefined\n\t\tconst language = unwrap(\n",
 				why: "The text after a last separator is typed with no byte bound, so a stored relation keyed by the text after a bounded path's last comma keys by a text no B-tree entry holds, and is refused."
 			}
 		]

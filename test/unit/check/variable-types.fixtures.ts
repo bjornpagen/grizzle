@@ -20,10 +20,10 @@ import type { OracleTemplate } from "#test/support/conservative.ts"
  * values of, letters of one kind and of another.
  */
 const refinements = {
-	learner: str.bytes(69, str.regex("^.+$", "su")),
-	person: str.bytes(1020, str.regex("^.{1,255}$", "su")),
-	lower: str.bytes(16, str.regex("^[a-m]+$", "u")),
-	upper: str.bytes(16, str.regex("^[h-z]+$", "u"))
+	learner: str.and(str.bytes(69), str.regex("^.+$", "su")),
+	person: str.and(str.bytes(1020), str.regex("^.{1,255}$", "su")),
+	lower: str.and(str.bytes(16), str.regex("^[a-m]+$", "u")),
+	upper: str.and(str.bytes(16), str.regex("^[h-z]+$", "u"))
 } as const
 
 type Refinement = keyof typeof refinements

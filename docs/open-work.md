@@ -500,6 +500,15 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
+- **CLOSED-PATTERN-ADMITTED.** A closed relation's str.pattern values are admitted where the relation is checked
+  (`check/closed.ts` payloadPatterns), but its rows keep each as a text literal (`analysis/schema.ts` #cells), so the
+  ARE dictionary its constants plan (`physical/ddl/constants.ts` plannedAre) prints each through
+  `scalar/regex/admit.ts` closedPayloadAre, which parses the text again and defects where it does not parse, where
+  every other print site reads an `AdmittedSpelling` (`ir/pattern.ts`) and parses nothing it could refuse. No case
+  reaches the defect: an unadmitted value refuses the relation first. Fix: #cells admits a str.pattern field's value in
+  the compile's pattern table and the rows hold its pattern value (`ir/expr.ts` TypedLiteral `pattern`), so the
+  dictionary, the host's reads and check/closed.ts read the admission, and closedPayloadAre is matchAre; a change of
+  the dictionary's keys or order is shown in the byte-identity diff and named as the canonical change it is.
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate
@@ -628,6 +637,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Surviving kills
 
+- **BYTES-HALF-KILL.** `scalar/regex/inclusion.ts` bytesHalf's measure of the inner language's longest member within its
+  bound (bytesWithin) has no witness in `test/unit/compute/transformed-guard.test.ts`'s byte cast property: comparing
+  the operand's bound in its place survives, since a text's type now carries the longest member within its bound
+  wherever the analysis builds the cut's automaton (`text/refinement.ts` withinBytes), so the bound is the measure there,
+  and a cast whose operand's bound passes the target's is refuted either way. The measure differs only for a bound at or
+  past regexDfaMaxStates bytes, whose cut the analysis states by `octet_length` alone, over a language whose longest
+  member within that bound is shorter than it. Witness: such an operand cast into the longest member's bytes, or the
+  measure goes and bytesHalf reads the bound.
 - **STANDING-KILLS.** Both kills of `test/pg/write/standing-reads/standing-reads.test.ts` survive:
   `lower/conservative/semi-join/exists.ts` ("A right side read per left row is lowered where it stands") and
   `lower/optimize/cte-policy/index.ts` ("A right side no value of the statement restricts is tested as a set").

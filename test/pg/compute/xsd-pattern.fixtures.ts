@@ -16,7 +16,7 @@ import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { libraryCreate } from "#compiler/physical/ddl/library.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -41,6 +41,8 @@ export type XsdPatternFeature =
 	| "a group closed before one opens"
 	| "a category name the grammar lacks"
 	| "a count whose greatest is below its least"
+	| "an ASCII code point outside XML's Char"
+	| "a code point past ASCII outside XML's Char"
 	| "a text the reader admits"
 	| "a text the reader refuses"
 
@@ -89,6 +91,32 @@ const offByOne: Gen<DrawnText> = (source) => {
 			: [...pattern.slice(0, at), ...(edit === "replace" ? [c] : []), ...pattern.slice(at + 1)]
 	return { text: Arr.join(edited, ""), features: ["a pattern one character off"] }
 }
+
+/**
+ * A drawn pattern with a code point outside XML's Char inserted at a drawn place, `points` drawing it: an ASCII control
+ * character but tab, line feed and carriage return, or U+FFFE or U+FFFF, the code points past ASCII outside it that a
+ * PostgreSQL text holds.
+ */
+const outsideXmlOf =
+	(points: Gen<string>, feature: XsdPatternFeature): Gen<DrawnText> =>
+	(source) => {
+		const pattern = Array.from(source.draw(patternGen).xsd)
+		const at = source.draw(int(0, pattern.length))
+		return {
+			text: Arr.join([...pattern.slice(0, at), source.draw(points), ...pattern.slice(at)], ""),
+			features: [feature]
+		}
+	}
+
+const asciiOutsideXml = outsideXmlOf(
+	element(["\u0001", "\u0008", "\u000B", "\u000C", "\u001F"] as const),
+	"an ASCII code point outside XML's Char"
+)
+
+const pastAsciiOutsideXml = outsideXmlOf(
+	element(["\uFFFE", "\uFFFF"] as const),
+	"a code point past ASCII outside XML's Char"
+)
 
 /** A run of up to sixteen of the grammar's characters and category names. */
 const run: Gen<DrawnText> = (source) => ({
@@ -162,10 +190,21 @@ const outside: Gen<DrawnText> = (s) => ({
 /** A batch of 16 to 48 texts, each drawn from one of the spaces. */
 const drawnBatch: Gen<Arr.NonEmptyReadonlyArray<DrawnText>> = (source) => {
 	const drawn = source.draw(
-		array(oneOf<DrawnText>([ofEveryConstruct, outside, offByOne, run, nested]), {
-			min: 16,
-			max: 48
-		})
+		array(
+			oneOf<DrawnText>([
+				ofEveryConstruct,
+				outside,
+				offByOne,
+				run,
+				nested,
+				asciiOutsideXml,
+				pastAsciiOutsideXml
+			]),
+			{
+				min: 16,
+				max: 48
+			}
+		)
 	)
 	return Arr.isReadonlyArrayNonEmpty(drawn) ? drawn : assert.fail("a batch of at least 16 texts")
 }
@@ -182,7 +221,7 @@ const stated = (text: string, feature: XsdPatternFeature): Gen<DrawnText> =>
 /**
  * The batches, aimed: a turn aimed at a situation is a drawn batch beside a text of the arm that reaches it, by
  * construction: nestings closed, two to nine deep or past a thousand; a `)` before any `(`; a category the tables do
- * not hold; and a count of 2 to 1; the reader admitting a pattern of every construct and refusing one outside it.
+ * not hold; a count of 2 to 1; a drawn pattern holding a code point outside XML's Char, in ASCII or past it; the reader admitting a pattern of every construct and refusing one outside it.
  */
 export const batchGen = steeredAt(drawnBatch, {
 	"a pattern of every construct": besides(ofEveryConstruct),
@@ -202,6 +241,8 @@ export const batchGen = steeredAt(drawnBatch, {
 	"a count whose greatest is below its least": besides(
 		stated("a{2,1}", "a count whose greatest is below its least")
 	),
+	"an ASCII code point outside XML's Char": besides(asciiOutsideXml),
+	"a code point past ASCII outside XML's Char": besides(pastAsciiOutsideXml),
 	"a text the reader admits": besides(ofEveryConstruct),
 	"a text the reader refuses": besides(outside)
 })
@@ -226,7 +267,7 @@ export const hostVerdict = (text: string): boolean => {
 	const value = succeeded(
 		compiledExpr(table)(
 			{ value: noValueLeaf, column: () => text, closed: () => undefined, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		),
 		"the host evaluates isXsdPattern"
 	)

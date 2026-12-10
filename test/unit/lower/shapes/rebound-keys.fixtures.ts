@@ -24,12 +24,12 @@ import { checking } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** A learner's id as the ledger keys it, a text of a byte bound, as metis's LearnerId. */
-const Learner = str.bytes(69, str.regex("^.+$", "su"))
+const Learner = str.and(str.bytes(69), str.regex("^.+$", "su"))
 
 /** A learner's id as another relation holds it, a text of another refinement, as metis's TimebackUser. */
-const Person = str.bytes(1020, str.regex("^.{1,255}$", "su"))
+const Person = str.and(str.bytes(1020), str.regex("^.{1,255}$", "su"))
 
-const Name = str.bytes(200, str.regex("^.+$", "su"))
+const Name = str.and(str.bytes(200), str.regex("^.+$", "su"))
 
 /**
  * A ledger shaped as metis's: each learner's sitting of a test by its stage, each presentation of an item in it, the

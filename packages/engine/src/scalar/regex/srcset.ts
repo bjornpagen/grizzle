@@ -7,17 +7,10 @@ import {
 	single,
 	union
 } from "@bjornpagen/grizzle-text/regex/charset"
-import {
-	end,
-	RegexBuilder,
-	type RegexNode,
-	seq,
-	set,
-	start
-} from "@bjornpagen/grizzle-text/regex/ir"
+import { RegexBuilder, type RegexNode, seq, set } from "@bjornpagen/grizzle-text/regex/ir"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { printSource } from "@bjornpagen/grizzle-text/regex/print"
-import { alphabetOf, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
+import { toAre } from "@bjornpagen/grizzle-text/regex/print"
+import { alphabetOf, anchoredSource } from "@bjornpagen/grizzle-text/regex/source"
 import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /**
@@ -46,27 +39,61 @@ const asciiWhitespace: CharSet = charSet([
 /** The comma that separates image candidates. */
 const comma: CharSet = single(0x2c)
 
+/** The parentheses a descriptor's commas are read inside of. */
+const opening: CharSet = single(0x28)
+const closing: CharSet = single(0x29)
+
 /** What a lead and a trail are runs of: ASCII whitespace and commas, which the algorithm skips. */
 const gap: CharSet = union([asciiWhitespace, comma])
 
 /** The code points of `a` that `b` does not hold. */
 const without = (a: CharSet, b: CharSet): CharSet => intersection(a, complement(b))
 
-/** A pattern of grizzle's grammar for a node, anchored at both ends: `^node$`. */
-const anchored = (node: RegexNode): PatternSource => ({
-	source: printSource(seq([start, node, end]), (s) => s),
-	flags: sourceFlags
-})
+/**
+ * A candidate's three pieces over a text whose characters are `alphabet`'s, unanchored, each exactly the texts the
+ * algorithm reads as one, the one statement of the grammar every other form prints:
+ *
+ * - `lead` (and the trail), `[G]*`, G the alphabet's ASCII whitespace and comma;
+ * - `url`, `U(?:[N]*U)?`, N the alphabet's characters but ASCII whitespace and U those but the comma too: a run of no
+ *   whitespace that starts and ends with no comma;
+ * - `descriptor`, `(?:W(?:[C]|\((?:[P])*\)?)*)?`, W the alphabet's ASCII whitespace, C its characters but the comma and
+ *   `(`, and P those but `)`: empty, or a whitespace, since a url with descriptors is followed by whitespace or the
+ *   text's end, then every character to the first comma outside parentheses, a `(` holding every character to the first
+ *   `)` after it, or to the text's end where none closes it.
+ */
+const piecesOver = (
+	alphabet: CharSet
+): { readonly lead: RegexNode; readonly url: RegexNode; readonly descriptor: RegexNode } => {
+	const b = new RegexBuilder()
+	const urlEnd = set(without(alphabet, gap))
+	const urlBody = set(without(alphabet, asciiWhitespace))
+	const parenthesized = seq([
+		set(intersection(alphabet, opening)),
+		b.repeat(set(without(alphabet, closing)), 0, "unbounded"),
+		b.repeat(set(intersection(alphabet, closing)), 0, 1)
+	])
+	return {
+		lead: b.repeat(set(intersection(alphabet, gap)), 0, "unbounded"),
+		url: seq([urlEnd, b.repeat(seq([b.repeat(urlBody, 0, "unbounded"), urlEnd]), 0, 1)]),
+		descriptor: b.repeat(
+			seq([
+				set(intersection(alphabet, asciiWhitespace)),
+				b.repeat(
+					b.alt([set(without(alphabet, union([comma, opening]))), parenthesized]),
+					0,
+					"unbounded"
+				)
+			]),
+			0,
+			1
+		)
+	}
+}
 
 /**
- * The patterns of a srcset split's pieces over a text whose characters are `alphabet`'s, each holding every such piece
- * of every such text and only text the algorithm reads as one:
- *
- * - `lead` and `trail`, `^[G]*$`, G the alphabet's ASCII whitespace and comma;
- * - `url`, `^U(?:[N]*U)?$`, N the alphabet's characters but ASCII whitespace and U those but the comma too: a run of no
- *   whitespace that starts and ends with no comma;
- * - `descriptor`, `^(?:W[A]*)?$`, W the alphabet's ASCII whitespace and A the alphabet: empty, or a whitespace and then
- *   any characters, since a url with descriptors is followed by whitespace or the text's end.
+ * The patterns of a srcset split's pieces over a text whose characters are `alphabet`'s, each a piece of piecesOver
+ * anchored at both ends, so each holds every such piece of every such text and only text the algorithm reads as one;
+ * the trail is a lead's.
  */
 const srcsetOver = (
 	alphabet: CharSet
@@ -76,18 +103,13 @@ const srcsetOver = (
 	readonly descriptor: PatternSource
 	readonly trail: PatternSource
 } => {
-	const b = new RegexBuilder()
-	const gapRun = anchored(b.repeat(set(intersection(alphabet, gap)), 0, "unbounded"))
-	const urlEnd = set(without(alphabet, gap))
-	const urlBody = set(without(alphabet, asciiWhitespace))
-	const descriptorLead = set(intersection(alphabet, asciiWhitespace))
+	const pieces = piecesOver(alphabet)
+	const lead = anchoredSource(pieces.lead)
 	return {
-		lead: gapRun,
-		url: anchored(seq([urlEnd, b.repeat(seq([b.repeat(urlBody, 0, "unbounded"), urlEnd]), 0, 1)])),
-		descriptor: anchored(
-			b.repeat(seq([descriptorLead, b.repeat(set(alphabet), 0, "unbounded")]), 0, 1)
-		),
-		trail: gapRun
+		lead,
+		url: anchoredSource(pieces.url),
+		descriptor: anchoredSource(pieces.descriptor),
+		trail: lead
 	}
 }
 
@@ -106,12 +128,10 @@ export const srcsetSources = (patterns: Patterns, automata: PatternAutomata) =>
 		)
 	)
 
-/** The ASCII whitespace as a PostgreSQL bracket expression's members spell it, each by its character-entry escape. */
-const pgWhitespace = "\\t\\n\\f\\r "
-
 /**
  * One image candidate as a PostgreSQL advanced regular expression matches it, its lead, url and descriptor captured in
- * that order, the descriptor empty where the url has none:
+ * that order, each the ARE of piecesOver's piece over every character (print.ts toAre), the descriptor empty where the
+ * url has none:
  *
  *   ([ws,]*)([^ws,](?:[^ws]*[^ws,])?)((?:[ws](?:[^,(]|\([^)]*\)?)*)?)
  *
@@ -124,4 +144,7 @@ const pgWhitespace = "\\t\\n\\f\\r "
  * past the end of the one before, a lead taking any gap, so the matches in order, the global flag's, are the
  * candidates, and what follows the last is the trail.
  */
-export const srcsetCandidateRegex = `([${pgWhitespace},]*)([^${pgWhitespace},](?:[^${pgWhitespace}]*[^${pgWhitespace},])?)((?:[${pgWhitespace}](?:[^,(]|\\([^)]*\\)?)*)?)`
+export const srcsetCandidateRegex = ((): string => {
+	const { lead, url, descriptor } = piecesOver(domain)
+	return `(${toAre(lead)})(${toAre(url)})(${toAre(descriptor)})`
+})()

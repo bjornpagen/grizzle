@@ -35,7 +35,7 @@ import {
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
 import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
-import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"

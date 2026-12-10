@@ -37,7 +37,7 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
  * or two values). Every relation is immutable and keyed by its document first, so each rule is unit-local, judged whole
  * over the documents a transaction wrote.
  */
-const Short = str.bytes(64, str.regex("^.*$", "su"))
+const Short = str.bytes(64)
 
 const Attribute = relation(
 	"Attribute",

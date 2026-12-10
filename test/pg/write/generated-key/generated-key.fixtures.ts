@@ -69,7 +69,7 @@ import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 /** A key's text: a one-digit integer behind any leading zeros, its sign spelled or not, at most four bytes. */
-const KeyText = str.bytes(4, str.regex("^-?0*[0-9]$", "u"))
+const KeyText = str.and(str.bytes(4), str.regex("^-?0*[0-9]$", "u"))
 
 /** A typed map key: the integer its text spells, and whether the text spells it with a minus. */
 const MapKey = relation.generated(

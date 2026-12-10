@@ -30,7 +30,7 @@ import {
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
 import { matchAre, matchPattern } from "#compiler/scalar/regex/admit.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { refusalLoc, succeeded } from "#test/support/assert.ts"
 import { spelled } from "#test/support/fixtures/ir/scalar.ts"
@@ -77,7 +77,7 @@ export const values = (
 					closed: () => undefined,
 					param: noParamLeaf
 				},
-				ProgramPatterns.of(tablePatterns(table))
+				patternMatchers(tablePatterns(table))
 			),
 			(stop) => new Error(Formatter.format(stop))
 		),

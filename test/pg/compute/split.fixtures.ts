@@ -23,16 +23,16 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const characters = ["a", ",", "/", " ", "é", "😀", "\t"] as const
 
 /** A text of those characters, within 64 bytes: what every drawn text is, and what a rest of one is cast into. */
-const Drawn = str.bytes(64, regexField<string>("^[a,/ é😀\\t]*$", ["u"]))
+const Drawn = str.and(str.bytes(64), regexField<string>("^[a,/ é😀\\t]*$", ["u"]))
 
 /** Any text, of no bound: a separator split of it is typed as any text but its separator, of no bound either. */
 const Loose = str.regex("^.*$", "su")
 
 /** A piece at a comma of a drawn text: a text of its characters but the comma, within its 64 bytes. */
-const NoComma = str.bytes(64, regexField<string>("^[a/ é😀\\t]*$", ["u"]))
+const NoComma = str.and(str.bytes(64), regexField<string>("^[a/ é😀\\t]*$", ["u"]))
 
 /** A piece at the character beyond the BMP of a drawn text: its characters but that one, within its 64 bytes. */
-const NoWide = str.bytes(64, regexField<string>("^[a,/ é\\t]*$", ["u"]))
+const NoWide = str.and(str.bytes(64), regexField<string>("^[a,/ é\\t]*$", ["u"]))
 
 /** Each text split, by its id: a drawn one, and the same text again as any text. */
 const Written = relation("Written", { id: int4, text: Drawn, loose: Loose }, ["id"])

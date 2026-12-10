@@ -22,22 +22,22 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const characters = ["a", ",", "/", ".", "é", "😀"] as const
 
 /** A text of those characters, within 64 bytes: what every drawn text is, and what a text before is cast into. */
-const Drawn = str.bytes(64, regexField<string>("^[a,/.é😀]*$", ["u"]))
+const Drawn = str.and(str.bytes(64), regexField<string>("^[a,/.é😀]*$", ["u"]))
 
 /** The text after a comma of a drawn text: a text of its characters but the comma, within its 64 bytes. */
-const NoComma = str.bytes(64, regexField<string>("^[a/.é😀]*$", ["u"]))
+const NoComma = str.and(str.bytes(64), regexField<string>("^[a/.é😀]*$", ["u"]))
 
 /** The text after the character beyond the BMP of a drawn text: its characters but that one, within its 64 bytes. */
-const NoWide = str.bytes(64, regexField<string>("^[a,/.é]*$", ["u"]))
+const NoWide = str.and(str.bytes(64), regexField<string>("^[a,/.é]*$", ["u"]))
 
 /** A path of segments of a letter, a dot, é and the character beyond the BMP, within 64 bytes. */
-const Path = str.bytes(64, regexField<string>("^[a/.é😀]*$", ["u"]))
+const Path = str.and(str.bytes(64), regexField<string>("^[a/.é😀]*$", ["u"]))
 
 /**
  * An extension, as the rooted path's last segment after its last dot is typed: any text but a slash and a dot, within
  * the 64 bytes of the path and the 1 of the slash written ahead of it.
  */
-const Extension = str.bytes(65, regexField<string>("^[^/.]*$", ["su"]))
+const Extension = str.and(str.bytes(65), regexField<string>("^[^/.]*$", ["su"]))
 
 /** The one slash written ahead of a path, so its last segment follows a slash. */
 const Slash = str.regex("^/$")

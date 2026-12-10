@@ -35,7 +35,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { NullTerm } from "#test/support/null/language.ts"
 import {
 	countedWorld,
@@ -114,7 +114,7 @@ const raisingConstants = (
 		const table = predicateTable(e)
 		const value = compiledExpr(table)(
 			{ value: noValueLeaf, column: () => undefined, closed, param: noParamLeaf },
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		)
 		return !value.ok && value.error.kind === "undefined" ? [e] : []
 	})()

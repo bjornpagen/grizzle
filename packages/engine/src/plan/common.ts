@@ -282,6 +282,7 @@ export type {
 	WithinRoleContexts,
 	WriteListOf
 } from "#compiler/types/schema/world.ts"
-export { CompilePatterns, type PatternReads } from "#compiler/scalar/regex/patterns.ts"
+export type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
+export { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 
 export { LoginName, ProgramName, RoleName } from "#compiler/core/ids.ts"

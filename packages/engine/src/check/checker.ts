@@ -174,19 +174,21 @@ import {
 	type Carrier,
 	equalityIsIdentity,
 	languageOctets,
-	languageWithin,
 	type RangeCarrier,
 	type RangeInfo,
 	sameScalarType,
 	type ScalarType,
 	rangeOf,
+	regexRefOf,
 	subsumes,
 	type TextInfo,
 	textInfoBounds,
 	textOf,
 	textPatterns,
 	typeLabel,
-	wildcardPattern
+	unboundedBytes,
+	wildcardPattern,
+	withinOctets
 } from "#compiler/ir/scalar.ts"
 import {
 	type AggregateOverload,
@@ -3027,7 +3029,7 @@ export class Checker {
 				bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
 			})
 		}
-		const language = languageWithin(unwrap(this.patterns.language([wildcardPattern])), bytes)
+		const language = unwrap(this.patterns.language([wildcardPattern], withinOctets(bytes)))
 		return this.schema.queryFieldType(
 			{ kind: "text", patterns: [wildcardPattern], bytes: languageOctets(language), language },
 			loc,
@@ -3064,9 +3066,10 @@ export class Checker {
 	 * wherever its text is, inside every pattern that holds its characters, and a query's Text.matches reads it there.
 	 */
 	#stretchedType(source: PatternSource, text: TextInfo, loc: SourceLoc): ScalarType {
-		const pattern = unwrap(this.patterns.language([source]))
 		const bytes = textInfoBounds(text)?.bytes
-		const language = bytes === undefined ? pattern : languageWithin(pattern, bytes)
+		const language = unwrap(
+			this.patterns.language([source], bytes === undefined ? unboundedBytes : withinOctets(bytes))
+		)
 		return this.schema.queryFieldType(
 			{ kind: "text", patterns: [source], bytes: languageOctets(language), language },
 			loc,
@@ -5036,6 +5039,33 @@ class RuleCheck {
 		}
 	}
 
+	/**
+	 * The rule's variables a match binds to a stored table's text field of a regex-refined type, an ordinary relation's or
+	 * a stored derived relation's (a Base of kind relation or derived), itself or through a hidden variable one class
+	 * holds with it: each value of one is a stored value the field's domain's CHECK read by `~`, which PostgreSQL's regex
+	 * engine refuses past regexTextMaxBytes, so a query's read of the variable reads at most that many bytes (typing.ts
+	 * HeldLeaf `checked`). A role's world relation, a query entry's plain view, holds what its definition computes, and
+	 * a relation parameter's or a context's columns what the caller passes: none of theirs is a stored value.
+	 */
+	#checkedTexts(): ReadonlyArray<UserSlot> {
+		const storedChecked = (o: PendingOccurrence, column: FieldName): boolean =>
+			o.source.kind === "Base" &&
+			o.source.relationKind !== "world" &&
+			o.heading.some((c) => c.name === column && regexRefOf(c.type) !== undefined)
+		const bound = new Set<Slot>(
+			this.#occurrences.flatMap((o) =>
+				o.bindings.flatMap((b) => (storedChecked(o, b.column) ? [b.var] : []))
+			)
+		)
+		return [...new Set(this.user.values())].filter(
+			(slot) =>
+				bound.has(slot) ||
+				this.#equated.some(
+					(e) => (e.left === slot && bound.has(e.right)) || (e.right === slot && bound.has(e.left))
+				)
+		)
+	}
+
 	readonly #paramColumn = (
 		cell: ParamCell,
 		loc: SourceLoc
@@ -5050,10 +5080,20 @@ class RuleCheck {
 
 	/** The environment over `node` whose existences read the marks `marks`. */
 	#envWith(node: NodeId, loc: SourceLoc, marks: ReadonlyMap<WellFormedText, FieldName>): QueryEnv {
-		const held = this.#elements.map((e): HeldLeaf => {
-			const slot = this.#userSlot(e.id, loc)
-			return { leaf: storedColumn(node, slot.name, this.slotType(slot)), bounds: e.bounds }
-		})
+		const held = [
+			...this.#elements.map((e): HeldLeaf => {
+				const slot = this.#userSlot(e.id, loc)
+				return {
+					kind: "bounds",
+					leaf: storedColumn(node, slot.name, this.slotType(slot)),
+					bounds: e.bounds
+				}
+			}),
+			...this.#checkedTexts().map((slot): HeldLeaf => ({
+				kind: "checked",
+				leaf: storedColumn(node, slot.name, this.slotType(slot))
+			}))
+		]
 		return this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, held, marks)
 	}
 

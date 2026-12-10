@@ -29,7 +29,7 @@ import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
 import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { type NativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -685,7 +685,7 @@ const roundingCase = (e: Extract<Expression, { readonly kind: "rounding" }>, c: 
 				closed: () => undefined,
 				param: noParamLeaf
 			},
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		)
 		const hostAnswer: Val | string = host.ok
 			? fromHost("num", host.value)
@@ -727,7 +727,7 @@ export const operatorCase = (owner: CaseSession, oc: OperatorCase, c: Case<Featu
 				closed: closedRows(model),
 				param: noParamLeaf
 			},
-			ProgramPatterns.of(tablePatterns(table))
+			patternMatchers(tablePatterns(table))
 		)
 		const sort: Sort = e.kind === "pred" ? "bool" : sortOf(e.term)
 		const read = yield* owner.values(

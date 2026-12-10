@@ -109,7 +109,11 @@ export const pool = [
 	"\uFFFD"
 ] as const
 
-/** A normal character: any of the pool but a metacharacter, `{` and `}` among them. */
+/**
+ * A normal character: any of the pool but a metacharacter, `{` and `}` among them, and but a character outside XML's
+ * Char, which no XML Schema pattern holds (refusedConstructs): U+00A0 and U+FFFD, XML characters, stand where U+0001
+ * and U+FFFE stood, so a kept case draws the characters it drew.
+ */
 const normalCharacter: Gen<Drawn> = map(
 	element([
 		"a",
@@ -123,8 +127,8 @@ const normalCharacter: Gen<Drawn> = map(
 		"_",
 		":",
 		" ",
-		"\u0001",
-		"￾",
+		"\u00A0",
+		"\uFFFD",
 		"é",
 		"Ĳ",
 		"٣",
@@ -473,41 +477,47 @@ export type XsdFeature =
 	| "a word the pattern holds"
 	| "a character outside XML's Char"
 
-/** A construct outside Appendix F's grammar, alone or after a character: its pattern, its offset and its reason. */
-type RefusedConstruct = readonly [
-	source: string,
-	offset: number,
-	reason: "MalformedDescription" | "UnsupportedOperation"
-]
+/**
+ * A text outside Appendix F's grammar, alone or after a character: its pattern, the offset it is refused at and what is
+ * wrong with it, a syntax error or a code point outside XML's Char.
+ */
+type RefusedConstruct = readonly [source: string, offset: number, fault: RefusalFeature]
 
 /** One construct of each kind outside the grammar, where it is refused and why. */
 const refusedConstructs: Arr.NonEmptyReadonlyArray<RefusedConstruct> = [
-	["a)", 1, "MalformedDescription"],
-	["a)(b", 1, "MalformedDescription"],
-	["(?:a)", 0, "UnsupportedOperation"],
-	["(a", 0, "MalformedDescription"],
-	["\\1", 0, "UnsupportedOperation"],
-	["a**", 2, "MalformedDescription"],
-	["*a", 0, "MalformedDescription"],
-	["a{2,1}", 1, "MalformedDescription"],
-	["a{9007199254740994,9007199254740993}", 1, "MalformedDescription"],
-	["a{", 1, "MalformedDescription"],
-	["[z-a]", 1, "MalformedDescription"],
-	["[a", 0, "MalformedDescription"],
-	["[a-z", 0, "MalformedDescription"],
-	["(?i)yes", 0, "UnsupportedOperation"],
-	["\\p{Foo}", 0, "UnsupportedOperation"],
-	["\\p{IsNoSuchBlock}", 0, "UnsupportedOperation"]
+	["a)", 1, "a syntax error"],
+	["a)(b", 1, "a syntax error"],
+	["(?:a)", 0, "a syntax error"],
+	["(a", 0, "a syntax error"],
+	["\\1", 0, "a syntax error"],
+	["a**", 2, "a syntax error"],
+	["*a", 0, "a syntax error"],
+	["a{2,1}", 1, "a syntax error"],
+	["a{9007199254740994,9007199254740993}", 1, "a syntax error"],
+	["a{", 1, "a syntax error"],
+	["[z-a]", 1, "a syntax error"],
+	["[a", 0, "a syntax error"],
+	["[a-z", 0, "a syntax error"],
+	["(?i)yes", 0, "a syntax error"],
+	["a+?", 2, "a syntax error"],
+	["\\p{Foo}", 0, "a syntax error"],
+	["\\p{IsNoSuchBlock}", 0, "a syntax error"],
+	["a\u0001", 1, "a code point outside XML's Char"],
+	["[\u000Ba]", 1, "a code point outside XML's Char"],
+	["[^\u001F]", 2, "a code point outside XML's Char"],
+	["[a-\uFFFE]", 3, "a code point outside XML's Char"],
+	["a|\uFFFF", 2, "a code point outside XML's Char"],
+	["\\p{L\u0001}", 4, "a code point outside XML's Char"]
 ]
 
 /**
  * A construct outside the grammar, alone or as the arm after a branch of letters, so whatever stands before it is a
- * whole branch: where it is refused and why.
+ * whole branch: where it is refused and what is wrong with it.
  */
 interface Refused {
 	readonly source: string
 	readonly offset: number
-	readonly reason: RefusedConstruct[2]
+	readonly fault: RefusalFeature
 }
 
 export const refusedGen: Gen<Refused> = (source) => {
@@ -516,11 +526,11 @@ export const refusedGen: Gen<Refused> = (source) => {
 		""
 	)
 	const prefix = letters === "" ? "" : `${letters}|`
-	const [construct, at, reason] = source.draw(element(refusedConstructs))
-	return { source: `${prefix}${construct}`, offset: prefix.length + at, reason }
+	const [construct, at, fault] = source.draw(element(refusedConstructs))
+	return { source: `${prefix}${construct}`, offset: prefix.length + at, fault }
 }
 
-export type RefusalFeature = "a malformed construct" | "a construct outside the grammar"
+export type RefusalFeature = "a syntax error" | "a code point outside XML's Char"
 
 /** A code point drawn from anywhere in the code space, the BMP's names and Latin first, every plane past them. */
 export const codePointGen: Gen<number> = weighted([
@@ -554,3 +564,14 @@ export const committedCategory = (point: number): string => {
 	}
 	return "Cn"
 }
+
+/** Facets Appendix F reads whose language holds no text: a class less itself, a subtraction of everything. */
+const emptyFacets: Arr.NonEmptyReadonlyArray<string> = [
+	"[a-[a]]",
+	"a[b-[b]]c",
+	"[\\p{L}-[\\p{L}]]",
+	"[0-9-[\\d]]y"
+]
+
+/** A facet whose language holds no text. */
+export const emptyFacetGen: Gen<string> = (source) => source.draw(element(emptyFacets))

@@ -43,7 +43,8 @@ import {
 	finiteCheck,
 	rosterOf,
 	type ScalarType,
-	textOf
+	textOf,
+	unboundedBytes
 } from "#compiler/ir/scalar.ts"
 import { compareDecimal, Numeric, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import { cosineNormMax, cosineNormMin, numericMaxPrecision } from "#compiler/scalar/values/fault.ts"
@@ -228,7 +229,7 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
  */
 const finiteText: ScalarType = (() => {
 	const patterns: Patterns = [{ source: "x|y", flags: "u" }]
-	const language = succeeded(textLookup(patterns), "a finite language")
+	const language = succeeded(textLookup(patterns, unboundedBytes), "a finite language")
 	return scalarOf(
 		{
 			kind: "text",

@@ -5,6 +5,7 @@ import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { CompileError, prose, resourceBound } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import {
+	type AdmittedSpelling,
 	admitSpelling,
 	diagnosticText,
 	matchFlags,
@@ -94,14 +95,25 @@ export const matchPattern = (
 	loc: SourceLoc
 ): Result.Result<PatternValue, CompileError> => matchValueAt(admitMatch(source), loc)
 
-/**
- * The ARE `~` reads in place of a Text.matches pattern its node's admission admitted (admitMatch): its IR under
- * matchFlags translated (print.ts toAre). It runs where SQL prints the pattern, the one reader of its ARE.
- */
-export const matchAre = (source: string): string => {
+/** The ARE of a spelling its admission admitted: its IR under matchFlags translated (print.ts toAre). */
+const areOf = (source: string): string => {
 	const parsed = parsePattern(source, matchFlags)
 	if (!parsed.ok) {
 		defect(`a Text.matches pattern its admission admitted: /${source}/${matchFlags}`)
 	}
 	return toAre(parsed.value)
 }
+
+/**
+ * The ARE `~` reads in place of an admitted spelling (ir/pattern.ts AdmittedSpelling): its IR under matchFlags translated
+ * (print.ts toAre). It runs where SQL prints the pattern, the one reader of its ARE; its spelling's type holds it
+ * admitted, so a parse that fails here is a defect.
+ */
+export const matchAre = (source: AdmittedSpelling): string => areOf(source)
+
+/**
+ * The ARE of a closed relation's str.pattern value, which its rows hold as text (physical/ddl/constants.ts plannedAre):
+ * admitted where the relation was checked (check/closed.ts payloadPatterns), its text carrying no type of it.
+ * docs/open-work.md CLOSED-PATTERN-ADMITTED owes the rows' literals the admitted spelling, which makes this matchAre.
+ */
+export const closedPayloadAre = (text: string): string => areOf(text)

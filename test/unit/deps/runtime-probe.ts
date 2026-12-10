@@ -210,7 +210,7 @@ const loads: ReadonlyArray<
  */
 const field = await import("#compiler/text/field.ts")
 const parse = await import("@bjornpagen/grizzle-text/regex/parse")
-const programPatterns = (await import("#compiler/scalar/regex/patterns.ts")).ProgramPatterns.of
+const programPatterns = (await import("#compiler/scalar/regex/patterns.ts")).patternMatchers
 const refinement = await import("#compiler/text/refinement.ts")
 const membership = await import("#compiler/text/membership.ts")
 const texts = await import("#test/support/text.ts")

@@ -34,6 +34,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import {
 	decodeDesc,
 	type ExprDesc,
@@ -42,7 +43,8 @@ import {
 	literalPattern
 } from "#compiler/ir/desc.ts"
 import { regexMaxDepth, colorsOf, rawSize } from "#compiler/ir/pattern-space.ts"
-import { admitSpelling, type PatternValue } from "#compiler/ir/pattern.ts"
+import { type AdmittedSpelling, admitSpelling, type PatternValue } from "#compiler/ir/pattern.ts"
+import { unboundedBytes } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -324,7 +326,7 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 						? computeDesc("matches", variable(over), patternLiteral(pattern))
 						: {
 								kind: "when",
-								guard: { kind: "matches", pattern },
+								guard: { kind: "matches", pattern, bytes: unboundedBytes },
 								subject: variable(over),
 								proved: {
 									kind: "compare",
@@ -342,7 +344,10 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 				 */
 				const forgedRefused = (spelling: string): void => {
 					const error = refused(
-						decodeDesc("expr", read(subject, { ...admitted, spelling })),
+						decodeDesc(
+							"expr",
+							read(subject, { ...admitted, spelling: trusted<AdmittedSpelling>(spelling) })
+						),
 						"MalformedDescription",
 						label
 					)
@@ -495,7 +500,11 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 						const longest = Arr.reduce(p.language.members, "", (a, m) =>
 							codePoints(m).length > codePoints(a).length ? m : a
 						)
-						const guard: GuardDesc = { kind: "matches", pattern: spelled(p.language.source) }
+						const guard: GuardDesc = {
+							kind: "matches",
+							pattern: spelled(p.language.source),
+							bytes: unboundedBytes
+						}
 						const guarded = (literal: string): ExprDesc => ({
 							kind: "when",
 							guard,
@@ -525,9 +534,9 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 			{
 				file: "packages/engine/src/scalar/compute/lower.ts",
 				original:
-					'\t\tif (this.env.mode === "query" && (bytes === undefined || bytes > regexTextMaxBytes)) {',
+					"\t\tconst bytes = readBytes(subject, this.env.held)\n\t\tif (bytes === undefined || bytes > regexTextMaxBytes) {",
 				replacement:
-					'\t\tif (this.env.mode === "query" && (bytes !== undefined && bytes > regexTextMaxBytes)) {',
+					"\t\tconst bytes = readBytes(subject, this.env.held)\n\t\tif (bytes !== undefined && bytes > regexTextMaxBytes) {",
 				why: "A query's matches over a subject no pattern bounds is admitted; the refusals' property fails."
 			}
 		]
@@ -613,9 +622,9 @@ export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource
 			{
 				file: "packages/engine/src/lower/conservative/expr/index.ts",
 				original:
-					'\t\t\t\tmatchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),',
+					'\t\t\t\tmatchAre(\n\t\t\t\t\tlowering.spelling(\n\t\t\t\t\t\theldSpelling(table, hostOf("text", hostOfLiteral("text", pattern.value)))\n\t\t\t\t\t)\n\t\t\t\t),',
 				replacement:
-					'\t\t\t\tlowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value))),',
+					'\t\t\t\tlowering.spelling(\n\t\t\t\t\theldSpelling(table, hostOf("text", hostOfLiteral("text", pattern.value)))\n\t\t\t\t),',
 				why: "A literal pattern hands `~` its source rather than its ARE; the `~` property fails."
 			}
 		]

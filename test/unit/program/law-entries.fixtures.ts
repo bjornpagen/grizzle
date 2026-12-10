@@ -150,7 +150,7 @@ const cataloguedOf = (
 	const count = declaredAs(c.natural, natural)
 	const joined = declaredAs(
 		c.joined,
-		str.bytes(64, str.regex(joinedPattern.source, joinedPattern.flags))
+		str.and(str.bytes(64), str.regex(joinedPattern.source, joinedPattern.flags))
 	)
 	const Catalogued = declaredAs(
 		c.key,

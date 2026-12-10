@@ -50,7 +50,7 @@ interface DfaState {
  * A pattern's automaton as membership runs it: its NFA's search language determinized where texts reach it (subset.ts
  * SearchSubsets, the construction dfa.ts runs whole), each state and transition built the first time a text reaches it
  * and kept for every later text, so a pattern is compiled once, where its table holds it (patterns.ts, matcher.ts
- * ServedPatterns), and never per call.
+ * MatcherTable ofServed), and never per call.
  *
  * A text is read code point by code point, allocating nothing: each code point's atom by its segment of the alphabet,
  * and each step a lookup of the state's target, built where it is missing. So a text of n code points costs n steps,

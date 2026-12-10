@@ -5,9 +5,10 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import { datePartSlices, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
+import { bytesOctets } from "#compiler/ir/scalar.ts"
 import { parseDoubleForm } from "#compiler/lower/conservative/expr/parse-double.ts"
 import { toFloat } from "#compiler/scalar/compute/cast.ts"
-import { formOctets, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
+import { formBytes, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { convertDouble } from "#compiler/scalar/values/float.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -101,7 +102,7 @@ export const agrees = (target: LexicalTarget, text: string, value: unknown): boo
 /** PostgreSQL's membership of `t` in a target's form: a match of its ARE, `$2`, within its byte bound, if any. */
 export const memberSql = (target: LexicalTarget): string => {
 	const match = "u.t COLLATE pg_catalog.pg_c_utf8 ~ $2::text"
-	const octets = formOctets(target)
+	const octets = bytesOctets(formBytes(target))
 	return octets === undefined ? match : `(${match} AND pg_catalog.octet_length(u.t) <= ${octets})`
 }
 

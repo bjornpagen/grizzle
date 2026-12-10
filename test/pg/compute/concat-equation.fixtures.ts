@@ -323,7 +323,7 @@ export const runTerm = (db: CaseSession, c: TermCase, k: Case<TermFeature>) =>
  * the lexical form, and "Joined split" holds that the two are one text. Every relation is immutable and keyed by its
  * package first, so the rule is unit-local, judged whole over the packages a transaction wrote.
  */
-const Short = str.bytes(64, str.regex("^.*$", "su"))
+const Short = str.bytes(64)
 
 const Attribute = relation(
 	"Attribute",

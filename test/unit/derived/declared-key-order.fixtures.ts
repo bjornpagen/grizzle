@@ -63,7 +63,7 @@ export const textSchemaOf = (text: ValueText) => {
 	const free = str.regex("^.*$", "su")
 	const Doc = relation(
 		"Doc",
-		{ doc: int4, at: int4, v: text === "unbounded" ? free : str.bytes(16, free) },
+		{ doc: int4, at: int4, v: text === "unbounded" ? free : str.and(str.bytes(16), free) },
 		["doc", "at"]
 	)
 	const base = schema("DeclaredKeyText", [Doc], [unit("Document", { doc: int4 })])

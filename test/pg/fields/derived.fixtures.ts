@@ -60,7 +60,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { ownLogin } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
@@ -1118,7 +1118,7 @@ export const sameAsModel = (sys: System, model: Model) =>
 							closed: closedRead,
 							param: noParamLeaf
 						},
-						ProgramPatterns.of(tablePatterns(table))
+						patternMatchers(tablePatterns(table))
 					),
 					`the host evaluates ${name} over row ${i}`
 				)

@@ -23,10 +23,10 @@ import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	languageOctets,
-	languageWithin,
 	type ScalarType,
 	textBoundsOf,
-	wildcardPattern
+	wildcardPattern,
+	withinOctets
 } from "#compiler/ir/scalar.ts"
 import {
 	compiledExpr,
@@ -35,7 +35,7 @@ import {
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { textLookup } from "#compiler/text/refinement.ts"
@@ -394,7 +394,7 @@ const hostValue = (
 					closed: () => undefined,
 					param: noParamLeaf
 				},
-				ProgramPatterns.of(tablePatterns(table))
+				patternMatchers(tablePatterns(table))
 			),
 			(stop) => new Error(Formatter.format(stop))
 		),
@@ -597,7 +597,10 @@ const upperHalf = byteaMaxLength - lowerHalf
  */
 const textWithin = (bytes: number): ScalarType => {
 	const patterns: Patterns = [wildcardPattern]
-	const cut = languageWithin(succeeded(textLookup(patterns), "every text's language"), bytes)
+	const cut = succeeded(
+		textLookup(patterns, withinOctets(bytes)),
+		"every text's language within the bound"
+	)
 	return testField({ kind: "text", patterns, language: cut, bytes: languageOctets(cut) }, "text")
 		.scalar
 }

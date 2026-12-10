@@ -159,7 +159,7 @@ type FieldKind = (typeof fieldKinds)[number]
 const descriptorOf = (kind: FieldKind) => {
 	switch (kind) {
 		case "bounded":
-			return str.bytes(16, str.regex("^.*$", "su"))
+			return str.bytes(16)
 		case "natural":
 			return natural
 		case "unbounded":

@@ -29,6 +29,7 @@ import { element, finite, type Gen, int, subset, uniqueArray } from "@bjornpagen
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
+import { admitSpelling } from "#compiler/ir/pattern.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -119,7 +120,9 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 					),
 					(p) => p.source
 				)
-				const ares = Arr.map(ordered, (source) => matchAre(source))
+				const ares = Arr.map(ordered, (source) =>
+					matchAre(succeeded(admitSpelling(source)).spelling)
+				)
 				const statements = nodes(installation.statements)
 				/** The names of the constants whose body is the array literal `text`. */
 				const constantsOf = (text: string): ReadonlyArray<string> =>
@@ -304,7 +307,9 @@ export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsIt
 				c.note(decided.grammar.length === 1 ? "one kind" : "several kinds")
 				const owned = owning(decidedSchemaOf(decided))
 				const installation = succeeded(compileInstallation(owned, installOptions(owned)))
-				const ares = new Set(Arr.map(decided.patterns, (source) => matchAre(source)))
+				const ares = new Set(
+					Arr.map(decided.patterns, (source) => matchAre(succeeded(admitSpelling(source)).spelling))
+				)
 				const sources = Arr.filter(decided.patterns, (source) => !ares.has(source))
 				assert.deepEqual(
 					Arr.flatMap(nodes(installation.statements), (n) => {
@@ -324,10 +329,9 @@ export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsIt
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/index.ts",
-				original:
-					'\t\t\t\tmatchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),',
+				original: 'heldSpelling(table, hostOf("text", hostOfLiteral("text", pattern.value)))',
 				replacement:
-					'\t\t\t\tmatchAre(lowering.spelling(pattern.value.kind === "pattern" ? pattern.value.value.spelling : defect("a Text.matches pattern literal is a pattern value"))),',
+					'heldSpelling(table, pattern.value.kind === "pattern" ? pattern.value.value.spelling : defect("a Text.matches pattern literal is a pattern value"))',
 				why: "A split folds a pattern read at its known key to the text of its pattern, which the lowering refuses as an internal defect where it reads a pattern literal as a pattern value alone."
 			}
 		]

@@ -389,7 +389,7 @@ export const attachedCaseGen: Gen<AttachedCase> = (source) => ({
 })
 
 /** A text of at most 64 bytes, which a B-tree entry holds. */
-const Bounded = str.bytes(64, Path)
+const Bounded = str.and(str.bytes(64), Path)
 
 /**
  * The installation serving every P with its child attached at P's key `p`: T(k, g, t) keyed by k, or U(k, g, m, t) keyed

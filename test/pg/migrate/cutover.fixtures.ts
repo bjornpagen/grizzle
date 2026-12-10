@@ -262,7 +262,7 @@ const deltasOf = <K extends Delta["kind"]>(
 /** Any text, which a field bounds by its bytes. */
 const anyText = str.regex("^.*$", "su")
 
-const textField = (bytes: number) => str.bytes(bytes, anyText)
+const textField = (bytes: number) => str.and(str.bytes(bytes), anyText)
 
 /**
  * Whether texts of `widths` UTF-8 bytes fit one B-tree entry beside four bigints in every order and nullability an index

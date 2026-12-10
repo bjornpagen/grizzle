@@ -124,7 +124,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/stored-
 
 /** Lesson and Note, each with a generated document, Line, and Total, which stores a computed numeric. */
 const storedKindsHeader = `export const probeKey = Symbol("Probe")
-const Title = str.bytes(200, str.regex("^.*$", "su"))
+const Title = str.bytes(200)
 export const Lesson = relation.generated("Lesson", { id: int4, title: Title }, ["id"], (r) => ({ search: searchDocument("english", ["A", r.title]) }))
 export const Note = relation.generated("Note", { id: int4, body: Title }, ["id"], (r) => ({ search: searchDocument("simple", ["B", r.body]) }))
 export const Line = relation("Line", { id: int4, n: int4, amount: numeric(6, 2) }, ["id", "n"])

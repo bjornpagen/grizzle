@@ -80,7 +80,7 @@ const patternSource = (
 export const fieldOf = (t: Text): FieldBase => {
 	const { source, flags } = patternSource(t.pattern)
 	const pattern = regexField(source, [flags])
-	return t.bytes === undefined ? pattern : str.bytes(t.bytes, pattern)
+	return t.bytes === undefined ? pattern : str.and(str.bytes(t.bytes), pattern)
 }
 
 /** The situations a case reaches. */
@@ -147,13 +147,13 @@ const sideLines = (name: string, t: Text): ReadonlyArray<string> => [
 	`export const ${name}Pattern = ${patternText(t.pattern)}`,
 	t.bytes === undefined
 		? `export const ${name} = ${name}Pattern`
-		: `export const ${name} = str.bytes(${t.bytes}, ${name}Pattern)`,
+		: `export const ${name} = str.and(str.bytes(${t.bytes}), ${name}Pattern)`,
 	`export const ${name}Same: Same<typeof ${name}, typeof ${name}Pattern> = true`,
 	...(t.bytes === undefined
 		? []
 		: [
 				`export const ${name}FinitePattern = ${finitePattern}`,
-				`export const ${name}Finite = str.bytes(${t.bytes}, ${name}FinitePattern)`,
+				`export const ${name}Finite = str.and(str.bytes(${t.bytes}), ${name}FinitePattern)`,
 				`export const ${name}FiniteSame: Same<typeof ${name}Finite, typeof ${name}FinitePattern> = true`
 			])
 ]

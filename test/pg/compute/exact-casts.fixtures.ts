@@ -23,7 +23,7 @@ const textBytes = 40
  */
 export const Digits = relation.generated(
 	"Digits",
-	{ id: int4, t: str.bytes(textBytes, str.regex("^.*$", "su")), n: numeric(30, 0) },
+	{ id: int4, t: str.bytes(textBytes), n: numeric(30, 0) },
 	["id"],
 	(r) => ({
 		parsed: generated(

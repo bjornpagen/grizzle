@@ -1,7 +1,7 @@
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import type { CallerParamDecl } from "#compiler/ir/products.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
-import { ProgramPatterns, typePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, typePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { ServedMember, ServedRoleForm, ServedVariants } from "#compiler/served/forms.ts"
 
 /** The patterns a declared parameter's values are judged by: its type's, or each of its heading's column types'. */
@@ -48,4 +48,4 @@ const memberPatterns = (member: ServedMember): ReadonlyArray<PatternSource> => {
  * ServedFile matchers): what its layer judges every refined value by, so a load parses none.
  */
 export const servedMatchers = (roles: ReadonlyArray<ServedRoleForm>): ServedMatchers =>
-	ProgramPatterns.of(roles.flatMap((role) => role.members.flatMap(memberPatterns))).served()
+	patternMatchers(roles.flatMap((role) => role.members.flatMap(memberPatterns))).served()

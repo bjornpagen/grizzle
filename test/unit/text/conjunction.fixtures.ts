@@ -12,6 +12,7 @@ import { array, constant, element, type Gen, int, map, weighted } from "@bjornpa
 import { Array as Arr, Option, String as Str } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { TextRefinement } from "#compiler/ir/pattern.ts"
 import { regexCheck } from "#compiler/ir/scalar.ts"
 import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import { generated, int2 } from "#compiler/public/fields.ts"
@@ -20,7 +21,6 @@ import { formSource } from "#compiler/scalar/lexical.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { domainValue, membership } from "#compiler/text/membership.ts"
-import type { TextRefinement } from "#compiler/text/refinement.ts"
 import { Id } from "#test/support/ids.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import {
@@ -130,6 +130,8 @@ export type LanguageFeature =
 	| "a text of the conjunction"
 	| "refused as matching no text"
 	| "bounded where a member alone is not"
+	| "beside a member that holds it"
+	| "beside a spelling of its own language"
 
 /** The small alphabet whose every short text the inclusion search enumerates. */
 const abc: Arr.NonEmptyReadonlyArray<number> = [0x61, 0x62, 0x63]

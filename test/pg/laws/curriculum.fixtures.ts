@@ -74,14 +74,14 @@ import { fullWorld } from "#test/support/worlds.ts"
  */
 
 /** Any text of up to 256 bytes: a node's kind and characters, a home's title. */
-const Chars = str.bytes(256, str.regex("^.*$", "su"))
+const Chars = str.bytes(256)
 
 /** A home's slug: lowercase letters and digits in words joined by single hyphens (pantry's slugPattern). */
 const slugPattern = "^[a-z0-9]+(-[a-z0-9]+)*$"
-const Slug = str.bytes(64, str.regex(slugPattern))
+const Slug = str.and(str.bytes(64), str.regex(slugPattern))
 
 /** A package's name: a lowercase letter, then lowercase letters and digits. */
-const PackageName = str.bytes(64, str.regex("^[a-z][a-z0-9]*$"))
+const PackageName = str.and(str.bytes(64), str.regex("^[a-z][a-z0-9]*$"))
 
 const Package = relation("Package", { name: PackageName }, ["name"])
 const Node = relation(

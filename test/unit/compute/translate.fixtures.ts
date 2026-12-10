@@ -1,6 +1,10 @@
 /** What the properties of translate.test.ts read: its spaces, models and helpers. */
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
+import { complement, intersection, isEmpty } from "@bjornpagen/grizzle-text/regex/charset"
+import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
+import { alphabetOf } from "@bjornpagen/grizzle-text/regex/source"
+import { xmlSpaces } from "@bjornpagen/grizzle-text/regex/xml"
 import { codePoints, codePointsText, collapsed } from "@bjornpagen/grizzle-text/text"
 import { assert, assertNot, defined } from "@bjornpagen/testing/assert"
 import {
@@ -19,7 +23,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Number as Num, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Number as Num, Record as Rec, String as Str } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
@@ -28,7 +32,7 @@ import {
 	noParamLeaf,
 	noValueLeaf
 } from "#compiler/scalar/compute/evaluate.ts"
-import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
+import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import type { HostValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -78,7 +82,7 @@ export const values = (
 					closed: () => undefined,
 					param: noParamLeaf
 				},
-				ProgramPatterns.of(tablePatterns(table))
+				patternMatchers(tablePatterns(table))
 			),
 			(stop) => new Error(Formatter.format(stop))
 		),
@@ -539,6 +543,34 @@ interface CollapseCase {
 	readonly source: string
 	readonly flags: Flags
 	readonly texts: ReadonlyArray<string>
+}
+
+/**
+ * Whether the collapse of a case's language is stated exactly, by what XML Schema's collapse makes of it: a language
+ * whose alphabet holds no white space is its own image; one whose alphabet holds nothing else collapses to the empty
+ * text alone; and the texts over a class, `^[A]*$` or `^.*$`, collapse to every collapsed text over A's other
+ * characters. Any other language's image is held more loosely, and "none" says so.
+ */
+export const exactImage = (
+	c: CollapseCase
+): "none" | "the language itself" | "the empty text" | "every collapsed text" => {
+	const parsed = parsePattern(c.source, c.flags)
+	if (!parsed.ok || parsed.value.kind === "never") {
+		return "none"
+	}
+	const alphabet = alphabetOf(parsed.value)
+	if (isEmpty(intersection(alphabet, xmlSpaces))) {
+		return "the language itself"
+	}
+	if (isEmpty(intersection(alphabet, complement(xmlSpaces)))) {
+		return "the empty text"
+	}
+	const overClass =
+		c.source === "^.*$" ||
+		(Str.startsWith("^[")(c.source) &&
+			Str.endsWith("]*$")(c.source) &&
+			!Str.includes("]")(Str.slice(2, -3)(c.source)))
+	return overClass ? "every collapsed text" : "none"
 }
 
 export type CollapseImageFeature =

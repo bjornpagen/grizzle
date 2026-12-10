@@ -108,8 +108,15 @@ const guardSource = (guard: GuardDesc, subject: string, pattern: PatternPrinting
 			return `${spelling.isFinite}(${subject})`
 		case "within":
 			return `${spelling.within}(${subject}, ${literalSource(guard.low, pattern)}, ${literalSource(guard.high, pattern)})`
-		case "matches":
-			return `${spelling.matches}(${subject}, ${pattern(guard.pattern)})`
+		case "matches": {
+			const match = `${spelling.matches}(${subject}, ${pattern(guard.pattern)})`
+			switch (guard.bytes.kind) {
+				case "unbounded":
+					return match
+				case "within":
+					return `${spelling.and}([${match}, ${spelling.within}(${spelling.octetLength}(${subject}), 0, ${guard.bytes.octets})])`
+			}
+		}
 		case "held":
 			return subject
 	}

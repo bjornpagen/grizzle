@@ -1,5 +1,5 @@
 /**
- * str.bytes(N, pattern), generated: a text of the pattern's language of at most N UTF-8 bytes, against PostgreSQL 19
+ * str.and(str.bytes(N), pattern), generated: a text of the pattern's language of at most N UTF-8 bytes, against PostgreSQL 19
  * and against the analysis.
  *
  * Each case draws a bound N, a pattern (every text, `^.*$`; at most L code points, `^.{0,L}$`, whose four bytes a code
@@ -10,7 +10,7 @@
  * a direct writer. A value is stored exactly when it is a member of the pattern, by ECMAScript (jsMatcher), and of
  * at most N bytes, by TextEncoder; otherwise the domain's CHECK refuses it with SQLSTATE 23514. The analysis agrees:
  * the field's type bounds its bytes at the lesser of the pattern's bound and N and its code points at the lesser of
- * the pattern's and N, and the host's membership (scalar/regex/patterns.ts ProgramPatterns) answers as PostgreSQL does.
+ * the pattern's and N, and the host's membership (scalar/regex/matcher.ts MatcherTable) answers as PostgreSQL does.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -76,6 +76,12 @@ export const strBytesGeneratedStoresExactlyTheTextsOfItsPatternOfAtMostNBytesAsT
 				original: '\tle(call("octet_length", [value]), lit.int(octets, types.integer))',
 				replacement: '\tle(call("char_length", [value]), lit.int(octets, types.integer))',
 				why: "str.bytes bounding characters, not UTF-8 bytes."
+			},
+			{
+				file: "packages/engine/src/scalar/regex/matcher.ts",
+				original: '\t\t\tcase "finite":\n\t\t\t\treturn check.members.includes(text)',
+				replacement: '\t\t\tcase "finite":\n\t\t\t\treturn matched()',
+				why: "The host reads a byte cut its analysis lists (`VALUE IN (...)`) as its patterns alone, so a text of the patterns past the bound is a member on the host where PostgreSQL's CHECK refuses it, as at its first falsifying case, str.and(str.bytes(0), letters) holding a letter."
 			}
 		]
 	})
