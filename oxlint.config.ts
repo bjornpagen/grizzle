@@ -87,6 +87,7 @@ const DICTIONARY_MINTS = [
 	"test/types/examples/blocks.dictionary.ts",
 	"test/types/examples/examples.dictionary.ts",
 	"test/types/examples/generates.dictionary.ts",
+	"test/types/examples/locked-relations.dictionary.ts",
 	"test/types/executor/boundary.dictionary.ts",
 	"test/types/query/budget/combinators.dictionary.ts",
 	"test/types/query/budget/guards.dictionary.ts",

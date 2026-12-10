@@ -15,7 +15,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  *
  * - its session's read of its reap window and its seal (deploy/ledger/ledger.ts sealQuery), as the login's own user, the
  *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
- * - BEGIN, the ledger's fence and the exclusion's LOCK, as the login, before its prologue enters the role; the prologue's
+ * - BEGIN and the ledger's fence (deploy/ledger/ledger.ts fenceQuery), as the login, before its prologue enters the role; the prologue's
  *   statement, run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
  *   role, and a write's ROLLBACK, as the login, which its failed flight sends, a read's one flight sending none; a
  *   stand-up's transaction sends the same texts; and a
@@ -39,7 +39,8 @@ import type {
 	PlannedReachKey,
 	PlannedTrigger
 } from "#compiler/physical/planned/graph.ts"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
+import type { LockTable, SqlStatement } from "#compiler/sql/ast.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
 
@@ -260,6 +261,9 @@ class Walk {
 	readonly filled = new Set<string>()
 	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
 	firings = 0
+	/** Each relation a statement the walk met reads or writes, by its printed name: what the call's transaction locks
+	 * (`lockedRelations`). */
+	readonly relations = new Set<string>()
 	readonly #graph: PlannedGraph
 	/** The events that may have written rows as the walk decides the judge's tests (`may`): every one, or those a walk
 	 * before filled. */
@@ -373,6 +377,7 @@ class Walk {
 			this.call(name, user)
 		}
 		for (const name of reach.reads) {
+			this.relations.add(name)
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
 				this.keyed(relation.read, user, false, "all")
@@ -415,6 +420,7 @@ class Walk {
 
 	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
 	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
+		this.relations.add(relation)
 		if (rows) {
 			this.filled.add(eventKey(relation, event.kind))
 		}
@@ -465,10 +471,12 @@ export type RealizedEntries =
 	| Extract<PlannedQueries, { readonly kind: "declared" }>
 
 /** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
- * sealQuery), sent once at the session's first lease, and its transactions' prologue (enterQuery). */
+ * sealQuery), sent once at the session's first lease, its transactions' prologue (enterQuery), and the fence each
+ * transaction takes before it (fenceQuery), a LOCK, which plans no query and locks its tables alone. */
 export interface PlannedSession {
 	readonly seal: SqlStatement
 	readonly prologue: SqlStatement
+	readonly fence: LockTable
 }
 
 /**
@@ -651,4 +659,67 @@ export const realizedQueries = (
 					realization.outcome === "succeeds" ? realization.texts : call.texts
 				)
 			}
+}
+
+/** A relation one call locks (LockedRelations): its printed name, and how many of its indexes the call locks with it. */
+export interface LockedRelation {
+	readonly relation: string
+	readonly indexes: number
+}
+
+/**
+ * The relations one call's transaction locks and keeps to its end (`lockedRelations`): each relation it reaches, by its
+ * printed name in code point order, with its indexes, and their count, tables, views and indexes alike (`total`); or
+ * the declared functions it reaches (PlannedQueries `declared`), whose bodies' relations grizzle cannot count.
+ */
+export type LockedRelations =
+	| {
+			readonly kind: "counted"
+			readonly relations: ReadonlyArray<LockedRelation>
+			readonly total: number
+	  }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+
+/**
+ * The relations a call of `call` locks under the installation's planned queries `graph`, whose Db's own statements
+ * are `session` (docs/reads-and-writes.md "A call's locked relations are counted"): every relation the walk of a
+ * session's later call, the hot path, reaches from the prologue's statement and the call's own, every write of them
+ * counted as one that wrote rows, and from each function body, view, policy, row check, trigger and referential action
+ * they reach, the judges and upkeeps a commit runs among them, with every index of each, which the planner opens as it
+ * plans a statement that scans or modifies its table, and keeps (REL_19_0 plancat.c get_relation_info,
+ * infer_arbiter_indexes); and each table the fence locks, alone (lockcmds.c LockTableCommand opens no index). Each
+ * relation a statement names is locked to the transaction's end (AcquireRewriteLocks, AcquireExecutorLocks), each once
+ * however many statements lock it.
+ *
+ * It is the most a call locks, the count of a transaction that plans each statement it runs, as a session's first run
+ * of each does and every run after an invalidation: a later run of a statement's cached plan locks the indexes its
+ * plan scans alone, and an INSERT with no ON CONFLICT none of its table's (execIndexing.c ExecCloseIndices releases
+ * what it opened), which this counts as it counts a scan's.
+ */
+export const lockedRelations = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall
+): LockedRelations => {
+	const walked = walkOf(graph, session, call, "warm", "every")
+	if (walked.kind === "declared") {
+		return walked
+	}
+	const reached = walked.walk.relations
+	const relations = [
+		...[...reached].map((relation) => ({
+			relation,
+			indexes: defined(graph.relations[relation], `${relation}, a relation the installation holds`)
+				.indexes
+		})),
+		...session.fence.tables
+			.map(printObjectName)
+			.filter((relation) => !reached.has(relation))
+			.map((relation) => ({ relation, indexes: 0 }))
+	].toSorted((a, b) => compareStrings(a.relation, b.relation))
+	return {
+		kind: "counted",
+		relations,
+		total: relations.reduce((sum, r) => sum + 1 + r.indexes, 0)
+	}
 }

@@ -188,6 +188,9 @@ export { servedMatchers } from "#compiler/served/matchers.ts"
 export { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
 export {
 	type CallOf,
+	type LockedRelation,
+	type LockedRelations,
+	lockedRelations,
 	type PlannedCall,
 	type PlannedEntries,
 	type PlannedOutcomes,
@@ -208,5 +211,5 @@ export {
 	type SentStep,
 	servedStatements
 } from "#compiler/program/statements.ts"
-export { enterQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
+export { enterQuery, fenceQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
 export type { PlannedGraph } from "#compiler/physical/planned/graph.ts"

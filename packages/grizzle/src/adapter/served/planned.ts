@@ -20,7 +20,10 @@ import {
 } from "#compiler/plan/change.ts"
 import {
 	enterQuery,
+	fenceQuery,
 	type CallOf,
+	type LockedRelations,
+	lockedRelations,
 	type PlannedCall,
 	type PlannedEntries,
 	type PlannedQueries,
@@ -129,7 +132,8 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 			name: role.schema.desc.name,
 			session: {
 				seal: sealQuery(schema),
-				prologue: enterQuery(schema, compiled.snapshot.planAdvice)
+				prologue: enterQuery(schema, compiled.snapshot.planAdvice),
+				fence: fenceQuery(schema)
 			},
 			members: Arr.map(role.workload, (form) => [form.name, memberCall(form)] as const)
 		}
@@ -163,6 +167,61 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 			role.name,
 			new Map(
 				Arr.map(role.members, ([name, member]) => [name, bound(role.session, member)] as const)
+			)
+		])
+	)
+}
+
+/** Each role of a login, by its name, each member of its workload by its name with the relations a call of it locks
+ * (LockedRelations). */
+export type LockedLogin = ReadonlyMap<string, ReadonlyMap<string, LockedRelations>>
+
+/**
+ * The more of two calls' locked relations: a declared function's on either side, every such function of both, counts
+ * none; else the one of the greater total, the first of two alike, whose every relation one call of it locks.
+ */
+const moreLocked = (a: LockedRelations, b: LockedRelations): LockedRelations => {
+	if (a.kind === "declared") {
+		return b.kind === "declared"
+			? {
+					kind: "declared",
+					functions: sortNonEmpty(
+						dedupeNonEmpty(extendNonEmpty(a.functions, b.functions)),
+						Order.String
+					)
+				}
+			: a
+	}
+	return b.kind === "declared" || b.total > a.total ? b : a
+}
+
+/**
+ * The relations one call of each program of `compiled` locks (engine program/planned.ts lockedRelations), by role and
+ * member (`rolesOf`), a change member's those of its variant that locks the most (`moreLocked`).
+ */
+export const lockedLogin = (compiled: SnapshotCompiled): LockedLogin => {
+	const graph = compiled.snapshot.derived.planned
+	const locked = (session: PlannedSession, member: MemberCall): LockedRelations => {
+		switch (member.kind) {
+			case "read":
+				return lockedRelations(graph, session, member.call)
+			case "change": {
+				const [first, ...rest] = variantsEntries(member.variants)
+				const head = defined(first, "a variant of a change member")
+				return Arr.reduce(
+					rest,
+					lockedRelations(graph, session, writeCall(head.compiled)),
+					(greatest, entry) =>
+						moreLocked(greatest, lockedRelations(graph, session, writeCall(entry.compiled)))
+				)
+			}
+		}
+	}
+	return new Map(
+		Arr.map(rolesOf(compiled), (role) => [
+			role.name,
+			new Map(
+				Arr.map(role.members, ([name, member]) => [name, locked(role.session, member)] as const)
 			)
 		])
 	)

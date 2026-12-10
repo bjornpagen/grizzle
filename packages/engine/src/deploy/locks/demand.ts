@@ -25,6 +25,7 @@ import {
 	type DomainConstraint,
 	type DropIndex,
 	type Expr,
+	type CreateJudgeLog,
 	type CreateTransitionTrigger,
 	type GuardBracket,
 	type GuardScope,
@@ -51,6 +52,7 @@ import {
 	queryNames,
 	reachOf
 } from "#compiler/sql/named-objects.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /**
@@ -1155,7 +1157,11 @@ const learn = (
 			return []
 		case "createLiveSecret":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
-		case "createJudgeLog":
+		case "createJudgeLog": {
+			const key = madeAnew(catalogOf, s.table)
+			addConstraint(catalogOf, s.table, judgeLogSlot(s))
+			return toasting(catalogOf, key, [{ kind: "opaque", toast: "held" }])
+		}
 		case "createJudgeRows":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
@@ -1495,6 +1501,46 @@ const lockCatalog = (installed: Iterable<SqlStatement | RecordedStatement>): Loc
 		learn(catalogOf, s)
 	}
 	return catalogOf
+}
+
+/**
+ * The UNIQUE constraint of the rule judge's log, its slot (sql/ast.ts CreateJudgeLog): a transaction's id and whether
+ * its row moved, the index PostgreSQL makes under it among the log's indexes.
+ */
+const judgeLogSlot = (s: CreateJudgeLog): TableConstraint => ({
+	kind: "unique",
+	name: s.slot,
+	columns: [
+		{ column: judgeLogColumns.xact, withoutOverlaps: false },
+		{ column: judgeLogColumns.moved, withoutOverlaps: false }
+	]
+})
+
+/**
+ * The number of indexes each table of an installation stands with, by the table's printed name (sql/print.ts
+ * printObjectName), as its statements `installed` make them (LockCatalog `indexes`): a key's, a UNIQUE's or an
+ * EXCLUDE's under its constraint, the judge's log's slot among them, and each CREATE INDEX's. What the planner opens of
+ * a relation a statement scans or modifies (plancat.c get_relation_info), and keeps locked to the transaction's end
+ * (program/planned.ts lockedRelations). A table of no index holds no entry.
+ */
+export const installedIndexes = (
+	installed: Iterable<SqlStatement | RecordedStatement>
+): ReadonlyMap<string, number> => {
+	const catalogOf = lockCatalog(installed)
+	return new Map(
+		[...catalogOf.indexes].flatMap(([key, indexes]) =>
+			indexes.size === 0
+				? []
+				: [
+						[
+							printObjectName(
+								defined(catalogOf.names.get(key), `the name of ${key}, an indexed table`)
+							),
+							indexes.size
+						] as const
+					]
+		)
+	)
 }
 
 /** A table constraint's kind as the catalog knows it (Locks `constraintKind`), or "uncatalogued" where it knows none. */
@@ -2768,18 +2814,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			return
 		case "createJudgeLog":
 			locks.created(s.table)
-			locks.constraint(
-				s.table,
-				{
-					kind: "unique",
-					name: s.slot,
-					columns: [
-						{ column: judgeLogColumns.xact, withoutOverlaps: false },
-						{ column: judgeLogColumns.moved, withoutOverlaps: false }
-					]
-				},
-				true
-			)
+			locks.constraint(s.table, judgeLogSlot(s), true)
 			return
 		case "createJudgeRows":
 			locks.created(s.table)

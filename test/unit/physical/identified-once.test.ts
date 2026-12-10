@@ -84,14 +84,18 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 				}
 				const [graph, counted] = yield* callCounts(
 					Effect.sync(() =>
-						plannedGraph(statements, {
-							deltas: [],
-							capture: plannedCapture,
-							parts: [],
-							tags: [],
-							tagVariable: judgeNames.tags,
-							dispatchVariable: judgeNames.tag
-						})
+						plannedGraph(
+							statements,
+							{
+								deltas: [],
+								capture: plannedCapture,
+								parts: [],
+								tags: [],
+								tagVariable: judgeNames.tags,
+								dispatchVariable: judgeNames.tag
+							},
+							new Map()
+						)
 					),
 					sites
 				)

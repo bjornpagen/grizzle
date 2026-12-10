@@ -556,6 +556,23 @@ a call may take, a refusal's and a judge's TRUNCATE of a delta past the pages it
 statement once, one form of a single statement among them. A member whose call reaches a declared function, whose body
 grizzle never reads, has no bound (`{ kind: "declared", functions }`).
 
+### A call's locked relations are counted
+
+`lockedRelationsOf(login, snapshot, workloads)`, from `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot`
+as `compileServed` does and returns, under each role and then each member of its workload, the relations one call's
+transaction locks and keeps to its end: `{ kind: "counted", relations, total }`, `relations` each relation by its
+printed name with the number of its indexes the call locks, `total` the relations and those indexes together. It counts
+the table the fence locks, alone, and each table and view the call reaches from its prologue and its own statements,
+and from every function body, view, policy, row check, trigger and referential action behind them, the rule judge, its
+captures and the upkeeps of stored relations among them, which run at the statement's end or at COMMIT, with every index
+of each, which PostgreSQL's planner opens as it plans a statement that scans or modifies the table and keeps to the
+transaction's end. A ChangeSet member's are its variant's that locks the most. It is the most a call locks: every
+branch of every body counts, and every index of every table, as a transaction that plans each statement locks them; a
+later run of a cached plan locks the indexes its plan scans alone. PostgreSQL 19 holds a backend's weak relation locks
+in its fast-path slots, 16 for each 16 of `max_locks_per_transaction`, and every lock past them takes the lock
+manager's partition lock, so a write's count is held under half the slots, 64 at the default 128. A member whose call
+reaches a declared function, whose body grizzle never reads, has none (`{ kind: "declared", functions }`).
+
 ### The database's clock
 
 A lease, a timer or a due instant judged by the caller's clock is judged differently by two hosts whose clocks disagree. `clocked(program, binding)` serves a query, an ordered query or a ChangeSet with each parameter its binding names bound to the database's clock: the instant the call's transaction began, `transaction_timestamp()`, counted since the Unix epoch and floored, in `"micros"`, PostgreSQL's own resolution, or `"millis"`, JavaScript's and Effect's. The program is unchanged: it declares the parameter, an `int8`, `natural` or a consumer's domain over one, and a test serves the same program unclocked with a `now` of its own. A domain's reading is a value of it the clock makes, so a domain's parameter is bound to its unit beside every key of its chain, its own first: `clocked(ranBefore, { now: { unit: "millis", keys: [millisKey] } })`. A reading lies in PostgreSQL's timestamptz range, 4714-11-24 BC to 294277-01-01, in its unit, beside its declared type's bounds, and the scalar typing reads that range: a due instant `Type.cast(Num.add(Type.base(now), Type.base(delay)), Due, dueKey)`, its `delay` a domain whose predicate bounds it, `domain(delayKey, "Delay", int8, (d) => Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)]))`, casts with no guard wherever the reading's range plus the delay's bounds fit `Due`: in millis, whose range ends near 9.2 × 10^15, it fits an int8; in micros, whose range reaches past int8's top, it asks a guard.

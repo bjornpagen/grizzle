@@ -993,6 +993,11 @@ const sessionCall = (schema: string, name: string, args: ReadonlyArray<Expr>): E
 export const sealQuery = (schema: string): Select =>
 	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], [])
 
+/** The fence over the ledger of `schema` (LedgerStatements `fence`): the ledger's ACCESS SHARE lock, NOWAIT, the first
+ * statement of every Db transaction, as the login. */
+export const fenceQuery = (schema: string): LockTable =>
+	ledgerLock(schema, "ACCESS SHARE", "nowait")
+
 /**
  * The plan advice a Db transaction's prologue sets, under each PlanAdvice of its installation: under `pinned`, the
  * transaction's, local to it, its parameter numbered by enterParameters; under `absent`, none, the database having no
@@ -1059,7 +1064,7 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 		...runnerEmitted(runnerAst(schema)),
 		folders: emitted(rowsRead(ledgerName(schema), ledgerFolderColumns, ["folder"])),
 		files: emitted(rowsRead(filesName(schema), ledgerFileColumns, ["folder", "ordinal"])),
-		fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),
+		fence: emitted(fenceQuery(schema)),
 		advise: bound(
 			provedSelect(
 				"oneRow",

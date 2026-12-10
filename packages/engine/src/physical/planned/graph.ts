@@ -199,12 +199,15 @@ export interface PlannedTrigger {
 /**
  * A relation the installation holds as a statement meets it: what a role's read of it reaches beyond its rows (`read`: a
  * view's query and a table's policies), what a row written into it reaches as its writer (`row`: its CHECKs, its
- * generations and its columns' domains), and its triggers.
+ * generations and its columns' domains), its triggers, and how many indexes it stands with (`indexes`, a view's none),
+ * every one of which the planner opens, and locks to the transaction's end, where a statement scans or modifies it
+ * (program/planned.ts lockedRelations).
  */
 export interface PlannedRelation {
 	readonly read: PlannedReachKey
 	readonly row: PlannedReachKey
 	readonly triggers: ReadonlyArray<PlannedTrigger>
+	readonly indexes: number
 }
 
 /**
@@ -1323,10 +1326,12 @@ const referenceTriggers = (
 	]
 }
 
-/** The planned graph of an installation's statements (see the header). */
+/** The planned graph of an installation's statements (see the header), each table's count of indexes as `indexes` holds
+ * them, by its printed name (deploy/locks/demand.ts installedIndexes). */
 export const plannedGraph = (
 	statements: ReadonlyArray<SqlStatement>,
-	judge: PlannedJudge
+	judge: PlannedJudge,
+	indexes: ReadonlyMap<string, number>
 ): PlannedGraph => {
 	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
 	const parts = new Set(judge.parts)
@@ -1481,7 +1486,8 @@ export const plannedGraph = (
 	const relationNames = new Set([
 		...indexed.tables.keys(),
 		...indexed.reads.keys(),
-		...triggers.keys()
+		...triggers.keys(),
+		...indexes.keys()
 	])
 	const functionsOf: Readonly<Record<string, PlannedFunction>> = Object.fromEntries(
 		[
@@ -1509,7 +1515,8 @@ export const plannedGraph = (
 							fires: t.fires,
 							capture: t.capture,
 							reach: planned(t.walked)
-						}))
+						})),
+						indexes: indexes.get(name) ?? 0
 					}
 				] as const
 		)

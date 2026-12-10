@@ -37,7 +37,7 @@ const exported: ReadonlyArray<readonly [string, unknown]> = Record.toEntries(rea
 const isLogin = (value: unknown): value is AnyLogin => loginDescOf(value) !== undefined
 
 /** Every login the README's program exports. */
-const logins: ReadonlyArray<AnyLogin> = Arr.filter(
+export const logins: ReadonlyArray<AnyLogin> = Arr.filter(
 	Arr.map(exported, ([, value]) => value),
 	isLogin
 )

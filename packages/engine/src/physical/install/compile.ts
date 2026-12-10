@@ -20,6 +20,8 @@ import type { LibraryFn } from "#compiler/core/library.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
+import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
+import { installedIndexes } from "#compiler/deploy/locks/demand.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
 import {
@@ -157,6 +159,13 @@ export interface Installation extends InstallPlan {
 	 * resolver (coverage.ts resolverOf), the one every compile of a read against the installation resolves it by; and its
 	 * partial form (coverage.ts servingOf), what a migration's data step reads through, its requests planned no index. */
 	readonly indexSet: IndexSet
+	/**
+	 * How many indexes each table it stands with holds, the deployment's bookkeeping tables among them, by the table's
+	 * printed name (deploy/locks/demand.ts installedIndexes over `statements` and deploy/ledger/ledger.ts
+	 * bookkeepingTables): what a statement that scans or modifies the table locks with it, which its snapshot's planned
+	 * queries record (physical/planned/graph.ts PlannedRelation `indexes`).
+	 */
+	readonly tableIndexes: ReadonlyMap<string, number>
 	readonly resolve: IndexResolver
 	readonly serving: IndexServing
 	/** Every keyed table it creates (physical/ddl/context.ts KeyedTable), a head's and the sealed sessions', by the name
@@ -711,6 +720,10 @@ export const installationOfPlan = (
 			textDomains: plan.textPlans.map((p) => p.domain),
 			indexes,
 			indexSet,
+			tableIndexes: installedIndexes([
+				...statements,
+				...bookkeepingTables.flatMap((table) => table.object(plan.names.schema).ddl)
+			]),
 			resolve,
 			serving,
 			keyedTables: b.keyedTables().map((k) => ({

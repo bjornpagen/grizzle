@@ -47,8 +47,8 @@ export const worldsScheduleTheLedgersFenceADbNeverWaitsOnAMigrationWhichWaitsOnl
 		kills: [
 			{
 				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: 'fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),',
-				replacement: 'fence: emitted(ledgerLock(schema, "ACCESS SHARE", "wait")),',
+				original: 'ledgerLock(schema, "ACCESS SHARE", "nowait")',
+				replacement: 'ledgerLock(schema, "ACCESS SHARE", "wait")',
 				why: "The fence's ledger lock waits: a Db's transaction queues behind the migration's exclusive lock of the ledger instead of meeting StaleSnapshot migrating at once."
 			},
 			{

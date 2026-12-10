@@ -1102,6 +1102,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane NC-HEAD-GRANT (neon-cutover mig-roles-ddl#own-2) added the installation's clock, an object of kind clockNow (physical/ddl/clock.ts), which moved the record's type and no record: a record of the format before holds no clock, and its clocks' stamp functions and guards, whose statements changed, are drafted again by the migration that reaches it (deploy/diff/diff.ts headStamp, the stamp dropped by its recorded signature, which held the clock argument the new one does not), the clock created before them",
 		step: unchanged
+	},
+	{
+		pin: "be82bc0890a16557e01bf76106d6c25f3bba9e5f",
+		from: "14:38d5d839787d4fbbf1cb714c9f8f5ca3091e36d0e7275798a500c2636c85f1c0",
+		to: "14:3b194f3670398b4c0e472b131ce51c9d9fc72b7cda7cebfc7cbc283def39af33",
+		change:
+			"lane F-LOCKS recorded how many indexes each relation of the planned queries stands with (physical/planned/graph.ts PlannedRelation `indexes`), which a call's count of the relations it locks reads (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 
