@@ -340,7 +340,7 @@ export const buildTerm = (c: Closed, row: Row, term: NullTerm): unknown => {
 		case "settest":
 			return C[term.op](b(term.a), b(term.b))
 		case "endpoint":
-			return C[term.op](row["s"], int4)
+			return C[term.op](row["s"])
 	}
 }
 
