@@ -5992,7 +5992,7 @@ const valueDescriptorType = (desc: FieldDesc, base: Base, ids: Ids): string => {
 			return `Fi.Domain<${jsonText(desc.name)}, ${valueDescriptorType(desc.base, base, ids)}, ${keyText(desc.name)}>`
 		}
 		case "range":
-			return `Fi.RangeField<${hostOfDesc(desc.endpoint, base, ids)}, Ph.DomainOf<${valueDescriptorType(desc.endpoint, base, ids)}>, ${jsonText(rangeSqlOfEndpoint(desc.endpoint))}>`
+			return `Fi.${desc.width === undefined ? "RangeField" : "FixedRangeField"}<${hostOfDesc(desc.endpoint, base, ids)}, Ph.DomainOf<${valueDescriptorType(desc.endpoint, base, ids)}>, ${jsonText(rangeSqlOfEndpoint(desc.endpoint))}>`
 		case "closedId":
 			return `Fi.ClosedIdField<typeof ${ids(desc.roster)}>`
 		case "bit":
@@ -6072,7 +6072,7 @@ const pgDescriptorType: {
 	float8: 'Fi.Field<number, "float8">',
 	int8: 'Fi.Field<bigint, "int8">',
 	numeric: "Fi.NumericField",
-	money: 'Fi.Field<Fi.Money, "money">',
+	money: "Fi.MoneyField",
 	bool: 'Fi.Field<boolean, "bool">',
 	date: 'Fi.Field<Fi.CalendarDate, "date">',
 	inet: 'Fi.Field<Fi.Inet, "inet">',
