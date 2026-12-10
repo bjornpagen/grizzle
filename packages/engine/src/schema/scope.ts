@@ -88,8 +88,8 @@ const keyedFromContexts = (
 			}
 		}
 	}
-	const settled = (e: ExprDesc | undefined): boolean =>
-		e !== undefined && (e.kind === "literal" || (e.kind === "var" && bound.has(e.var)))
+	const settled = (e: ExprDesc): boolean =>
+		e.kind === "literal" || (e.kind === "var" && bound.has(e.var))
 	for (const m of matches) {
 		if (m.source.kind === "context") {
 			bind(m)
@@ -103,7 +103,8 @@ const keyedFromContexts = (
 	const led = (p: (typeof pending)[number]): boolean =>
 		p.keys.some((k) => {
 			const [first] = k
-			return first !== undefined && settled(p.match.bindings[first])
+			const binding = first === undefined ? undefined : p.match.bindings[first]
+			return binding !== undefined && settled(binding)
 		})
 	for (let ready = pending.filter(led); ready.length > 0; ready = pending.filter(led)) {
 		for (const p of ready) {

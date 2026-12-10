@@ -461,7 +461,7 @@ export interface SelectedDesc {
 
 /** The selection value of `relation`'s facts `predicate` holds of, owned with its Description. */
 const selectionOf = <R>(relation: R, desc: SelectedDesc): Selection<R> =>
-	ownValue({ kind: "selection", value: { relation }, desc: desc, content: undefined })
+	ownValue({ kind: "selection", value: { relation }, desc: desc })
 
 /**
  * select(R, (row) => predicate): the facts of R the predicate holds of, in the row-check language a check is written
@@ -556,7 +556,7 @@ export const onBuilder = <R, const T extends ReadonlyArray<AnyTerm>>(
 	terms: T
 ): Side<R, readonly [...T]> => {
 	const value = { source, terms: frozenTuple<T>(terms) }
-	return ownValue({ kind: "side", value, desc: admitOn(source, terms), content: undefined })
+	return ownValue({ kind: "side", value, desc: admitOn(source, terms) })
 }
 
 const sidePair = (left: unknown, right: unknown, label: string): readonly [SideDesc, SideDesc] => {

@@ -218,8 +218,8 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: 'if (st.kind === "series" && isMutableRelation(relations[st.relation])) {',
-				replacement: 'if (st.kind === "series" && !isMutableRelation(relations[st.relation])) {',
+				original: 'if (st.kind === "series" && isMutableRelation(relations, st.relation)) {',
+				replacement: 'if (st.kind === "series" && !isMutableRelation(relations, st.relation)) {',
 				why: "A series over a mutable relation admitted (schema/own.ts ownUnits)."
 			},
 			{

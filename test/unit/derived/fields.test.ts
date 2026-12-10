@@ -330,9 +330,9 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 			{
 				file: "packages/engine/src/schema/field-desc.ts",
 				original:
-					'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, declared.variant(type.variant.name))',
+					'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, declared.variant)',
 				replacement:
-					'\t\tcase "variant": {\n\t\t\tconst found = declared.variant(type.variant.name)\n\t\t\treturn declaration("variant", type.variant.name, found && { ...found, arms: found.arms.map((arm) => ({ ...arm, check: undefined })) })\n\t\t}',
+					'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, (name) => {\n\t\t\t\tconst found = declared.variant(name)\n\t\t\t\treturn found && { ...found, arms: found.arms.map((arm) => ({ ...arm, check: undefined })) }\n\t\t\t})',
 				why: "A derived heading's variant column is a variant rebuilt from the column's type with no arm's check: T.mark is no longer Mark as the schema declares it wherever an arm states its check, at either site."
 			}
 		]

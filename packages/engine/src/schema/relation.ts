@@ -805,8 +805,7 @@ export const namedRelationBuilder = <
 			fact: record<[Fields]>(copied),
 			heading: copied
 		},
-		desc: desc,
-		content: undefined
+		desc: desc
 	})
 }
 
@@ -859,8 +858,7 @@ export const namedGeneratedRelation = <
 			fact: record<[Written & G]>(copied),
 			heading: copied
 		},
-		desc: admitted.desc,
-		content: undefined
+		desc: admitted.desc
 	})
 }
 
@@ -961,8 +959,7 @@ const handleCode = (parts: ClosedIdParts, member: unknown): BodySpelling => {
 	return ownValue({
 		kind: "spelling",
 		value: { ...builtMark, kind: "spelling" },
-		desc: Object.freeze({ kind: "handleCode", closedId: parts.desc, handle: member }),
-		content: undefined
+		desc: Object.freeze({ kind: "handleCode", closedId: parts.desc, handle: member })
 	})
 }
 
@@ -1264,8 +1261,7 @@ export const closedRelation = <
 			has: <const A extends KeyTerms<Fields, Key>>(...args: A & ParameterlessKey<A>) =>
 				closedHasGuard(typing, args)
 		},
-		desc: admitted.desc,
-		content: undefined
+		desc: admitted.desc
 	})
 }
 
@@ -1381,8 +1377,7 @@ export const derivedBuilder = <const Name extends string, Q extends DefinitionQu
 			heading,
 			fact: record(heading)
 		},
-		desc: draft,
-		content: undefined
+		desc: draft
 	})
 }
 

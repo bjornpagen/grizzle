@@ -190,8 +190,7 @@ export const rowsBuilder = <const Fields extends Readonly<Record<string, Functio
 	return ownValue({
 		kind: "rows",
 		value: { ...builtMark, kind: "rows", fields: frozenCopy(nameOrdered(fields)) },
-		desc: heading,
-		content: undefined
+		desc: heading
 	})
 }
 
@@ -213,8 +212,7 @@ export const rowBuilder = <const Heading extends AnyRows>(
 	return ownValue({
 		kind: "row",
 		value: { ...builtMark, kind: "row", heading },
-		desc: built.desc,
-		content: undefined
+		desc: built.desc
 	})
 }
 
@@ -259,7 +257,7 @@ export const bodyBuilder = (
 		text: bodyText(text, label),
 		named: Object.freeze(named)
 	})
-	return ownValue({ kind: "body", value: { ...builtMark, kind: "body" }, desc, content: undefined })
+	return ownValue({ kind: "body", value: { ...builtMark, kind: "body" }, desc })
 }
 
 /** The Description of a declared function a builder made, or undefined for any other value. */
@@ -394,7 +392,6 @@ export const fnBuilder = <
 			nullInput: definition.nullInput,
 			language: definition.language
 		},
-		desc,
-		content: undefined
+		desc
 	})
 }

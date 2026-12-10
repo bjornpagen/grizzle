@@ -471,9 +471,16 @@ const relationIdentities = (r: OwnedRelation): ReadonlyArray<Identity<IdentityKi
 const ownedFields = (r: OwnedRelation): ReadonlyArray<OwnedField> =>
 	r.kind === "derived" ? [] : Object.values(r.fields)
 
-/** Whether `r` is an ordinary relation declared mutable: no other relation's rows change in place. */
-const isMutableRelation = (r: OwnedRelation | undefined): boolean =>
-	r?.kind === "relation" && r.mutable
+/**
+ * Whether `relations` holds `name` as an ordinary relation declared mutable: no other relation's rows change in place.
+ */
+const isMutableRelation = (
+	relations: Readonly<Record<string, OwnedRelation>>,
+	name: string
+): boolean => {
+	const r = relations[name]
+	return r?.kind === "relation" && r.mutable
+}
 
 /**
  * The rosters a schema declares, in name order, each its declared name and its live handles in declared order: what
@@ -698,7 +705,7 @@ const ownUnits = (
 					"mutable over a relation under a sealed unit, whose every row is inserted by the transaction that founds its unit: a sealed unit's relations are closed, so keep it closed and record each change as an inserted fact, or declare its unit unsealed"
 			})
 		}
-		if (st.kind === "series" && isMutableRelation(relations[st.relation])) {
+		if (st.kind === "series" && isMutableRelation(relations, st.relation)) {
 			refuse(
 				"MalformedDescription",
 				st.loc,
@@ -1261,7 +1268,7 @@ export const statementLabel = (s: StatementDesc): string => {
  * OVERLAPS (42601), and an exclusion constraint is no primary key, so only a candidate key can be a range alone.
  */
 const primaryLayout = (layout: KeyLayout): Result.Result<KeyLayout, DeclaredKeyFault> =>
-	layout.gist !== undefined && layout.fields.length === 1
+	layout.kind === "range" && layout.fields.length === 1
 		? Result.err({ kind: "rangeAlone", field: layout.gist.range })
 		: Result.ok(layout)
 
@@ -1343,9 +1350,16 @@ const fixedField = (e: ExprDesc): string | undefined => {
 	return e.left.kind === "literal" && e.right.kind === "field" ? e.right.field : undefined
 }
 
-/** Whether a field is a range, through any depth of domains: a containment pairing one is a coverage law. */
-const ranged = (desc: FieldDesc | undefined): boolean =>
-	desc !== undefined && bareDesc(desc).kind === "range"
+/**
+ * Whether `fields` holds `name` as a range, through any depth of domains: a containment pairing one is a coverage law.
+ */
+const rangedField = (
+	fields: Readonly<Record<string, { readonly type: FieldDesc }>>,
+	name: string
+): boolean => {
+	const field = fields[name]
+	return field !== undefined && bareDesc(field.type).kind === "range"
+}
 
 /**
  * Whether a side of an ordinary relation reads its facts by fields of no range, every fact or a selection of them: the
@@ -1358,7 +1372,7 @@ const fieldSide = (side: SideDesc, entry: RelationEntry): boolean => {
 	return (
 		fields !== undefined &&
 		desc.kind === "relation" &&
-		!fields.some((f) => ranged(desc.fields[f.field]?.type))
+		!fields.some((f) => rangedField(desc.fields, f.field))
 	)
 }
 
@@ -2135,8 +2149,9 @@ class Owner {
 		return entry
 	}
 
-	/** The closed relation a closedId descriptor references, through any depth of domains. */
-	#rosterOf(desc: FieldDesc | undefined): RosterDesc | undefined {
+	/** The closed relation `heading`'s field `field` references, a closedId descriptor through any depth of domains. */
+	#rosterOf(heading: Readonly<Record<string, FieldDesc>>, field: string): RosterDesc | undefined {
+		const desc = heading[field]
 		const base = desc === undefined ? undefined : closedIdBase(desc)
 		if (base === undefined) {
 			return undefined
@@ -2158,7 +2173,7 @@ class Owner {
 			if (term.kind !== "field") {
 				return
 			}
-			const roster = this.#rosterOf(heading[term.field])
+			const roster = this.#rosterOf(heading, term.field)
 			if (roster === undefined) {
 				return
 			}
@@ -2362,7 +2377,7 @@ class Owner {
 			case "relation":
 				break
 		}
-		if (fields.some((f) => ranged(desc.fields[f]?.type))) {
+		if (fields.some((f) => rangedField(desc.fields, f))) {
 			return false
 		}
 		return (
@@ -2567,7 +2582,7 @@ class Owner {
 				`${statementLabel(s.desc)} over a relation with a field beside its primary key; ${r.name}'s key is its whole heading, so every row an insertion meets there is an exact repeat`
 			)
 		}
-		const ranges = key.filter((f) => ranged(r.fields[f]?.type))
+		const ranges = key.filter((f) => rangedField(r.fields, f))
 		if (ranges.length > 0) {
 			refuse(
 				"MalformedDescription",
@@ -3256,7 +3271,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 		if (prior !== undefined) {
 			broken(desc.loc, { kind: "writeTwice", relation, entries: [prior, entry] })
 		}
-		if (mode === "write" && !isMutableRelation(base.relations[relation])) {
+		if (mode === "write" && !isMutableRelation(base.relations, relation)) {
 			broken(desc.loc, { kind: "writeClosed", entry, relation })
 		}
 		targets.set(relation, entry)

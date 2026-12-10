@@ -45,13 +45,10 @@ import {
 } from "#compiler/schema/relation.ts"
 import { variantField } from "#compiler/schema/variant.ts"
 import type { BitApi } from "#compiler/types/compute/compute.ts"
-import type { Scalar } from "#compiler/types/compute/scalar.ts"
 import type {
-	DomainValueOrigin,
 	DomainOf,
 	Facts,
 	OriginOfTerm,
-	Parameterless,
 	Predicate,
 	PredicateLike,
 	Refusal
@@ -61,7 +58,10 @@ import type {
 	ArmsAdmitted,
 	BitConstructor,
 	ClosedIdConstructor,
+	ClosedIdStated,
 	DomainConstructor,
+	DomainStated,
+	StatedHandles,
 	VariantConstructor,
 	DrawnConstructor,
 	GeneratedConstructor,
@@ -81,7 +81,6 @@ import type {
 	BitField,
 	ByteaField,
 	ClosedIdField,
-	ClosedSubset,
 	Domain,
 	DateField,
 	DrawnField,
@@ -104,7 +103,6 @@ import type {
 	FixedRangeField,
 	RangeField,
 	RangeWidthOf,
-	SubsetHandles,
 	ArmChecks,
 	VariantArms,
 	VariantField
@@ -318,10 +316,10 @@ export const uuidv7: Refusal<typeof mintedRefusal> = minted
 export const vector: <const N extends number>(dimensions: N) => VectorField<N> = vectorDescriptor
 
 /**
- * domain(key, name, base, predicate?, { proves? }): PostgreSQL's DOMAIN, a type of its own over `base` under
- * its consumer's key, a unique symbol the declaring module holds: its CHECK the predicate, its host type the base's
- * under the key (core/brand.ts Marked), whose values only mintOf(key) makes on the host and the database checks on
- * every write; `proves` declares the facts the predicate implies.
+ * domain(key, name, base[, predicate[, { proves }]]): PostgreSQL's DOMAIN, a type of its own over `base` under its
+ * consumer's key, a unique symbol the declaring module holds: its CHECK the predicate, its host type the base's under
+ * the key (core/brand.ts Marked), whose values only mintOf(key) makes on the host and the database checks on every
+ * write; `proves` declares the facts the predicate implies.
  */
 export const domain: DomainConstructor = <
 	const K extends symbol,
@@ -338,15 +336,8 @@ export const domain: DomainConstructor = <
 		UniqueKey<NoInfer<K>> &
 		KeyApart<NoInfer<K>, B> &
 		OneDomainName<NoInfer<Name>>,
-	predicate:
-		| ((
-				v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>
-		  ) => Pr & Parameterless<Pr>)
-		| undefined,
-	declared: { readonly proves: Proved } | undefined,
-	...extra: readonly []
-): Domain<Name, B, K, Proved> =>
-	domainField<Name, B, Marked<Infer<B>, K>>(key, name, base, [predicate, declared, ...extra])
+	...stated: DomainStated<B, Pr, Proved>
+): Domain<Name, B, K, Proved> => domainField<Name, B, Marked<Infer<B>, K>>(key, name, base, stated)
 
 /**
  * mintOf(key): the mint of the host types under a key of its caller's module (core/brand.ts hostMintOf), the one
@@ -385,23 +376,22 @@ export const range: RangeConstructor = Object.assign(
 )
 
 /**
- * closedId(roster, subset?): a reference to the roster the admission core admitted, holding the subset of its handles
+ * closedId(roster[, subset]): a reference to the roster the admission core admitted, holding the subset of its handles
  * `subset` states or every one, its column the roster's codes read as those literal handles, as the admission held
  * them: an unrestricted closed id's the admitted roster's own handles, shared, a restricted one's its subset's, so a
  * field over a roster costs nothing per handle unless it restricts it (scalar/closed-id.ts closedIdField).
  */
 export const closedId: ClosedIdConstructor = <
 	C extends AnyRoster,
-	const Subset extends ClosedSubset<C> | undefined = undefined
+	const Stated extends ClosedIdStated<C> = readonly []
 >(
 	roster: C,
-	subset: Subset | undefined,
-	...extra: readonly []
-): ClosedIdField<C, SubsetHandles<C, Subset>> =>
-	closedIdField<C, SubsetHandles<C, Subset>>(roster, closedIdOf(roster, [subset, ...extra]))
+	...subset: Stated
+): ClosedIdField<C, StatedHandles<C, Stated>> =>
+	closedIdField<C, StatedHandles<C, Stated>>(roster, closedIdOf(roster, subset))
 
 /**
- * variant(name, roster, arms, checks?): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
+ * variant(name, roster, arms[, checks]): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
  * name, every handle or some, each a record of typed fields; a field of it holds one arm's handle under `tag` and that
  * arm's fields (schema/variant.ts variantField). The roster is a closed relation's, admitted as closedId's is, so its
  * codes, which are history, tag the arms, and its tag is a closed id of the arms' handles, as closedId(roster, { only })
@@ -418,10 +408,8 @@ export const variant: VariantConstructor = <
 	name: Name,
 	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
-	checks: ArmChecks<Name, Arms> | undefined,
-	...extra: readonly []
-): VariantField<Name, C, Arms> =>
-	variantField<Name, C, Arms>(name, roster, arms, checks, extra, armRows)
+	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms>]
+): VariantField<Name, C, Arms> => variantField<Name, C, Arms>(name, roster, arms, checks, armRows)
 
 /**
  * bit(roster): a set over the roster the admission core admitted, its column PostgreSQL's bit(n), one bit per code the

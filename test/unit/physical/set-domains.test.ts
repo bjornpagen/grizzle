@@ -44,7 +44,7 @@ const Tag = closed.unordered("Tag", ["red", "blue"])
 const Kind = closed.unordered("Kind", ["tagged", "bare"])
 
 /** A variant one of whose arms holds a set over Tag. */
-const Marked = variant("Marked", Kind, { tagged: { tags: bit(Tag) }, bare: {} }, undefined)
+const Marked = variant("Marked", Kind, { tagged: { tags: bit(Tag) }, bare: {} })
 
 /** The schema, its Cells relation typing a set over Tag at `place`. */
 const built = (place: Place) => {

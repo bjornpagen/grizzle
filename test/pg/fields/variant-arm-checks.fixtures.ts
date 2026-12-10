@@ -27,7 +27,7 @@ const positiveKey: unique symbol = Symbol("Positive")
  */
 const armChecksOf = (name: string) => {
 	const One = closed.unordered("One", ["it"])
-	const Positive = domain(positiveKey, "Positive", int4, (x) => Logic.gt(x, 0), undefined)
+	const Positive = domain(positiveKey, "Positive", int4, (x) => Logic.gt(x, 0))
 	const Day = variant("Day", One, { it: { value: date } })
 	const Count = variant("Count", One, { it: { value: numeric(5, 0) } })
 	const Part = variant("Part", One, { it: { value: numeric.within(2, 1) } })

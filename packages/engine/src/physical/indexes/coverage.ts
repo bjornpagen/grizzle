@@ -39,7 +39,12 @@ import type { LawIndexKey, LawIndexKeys, LawKeyBlock, NativeColumn } from "#comp
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing, ReadNeeds } from "#compiler/physical/indexes/ref.ts"
-import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
+import {
+	type DatumBound,
+	lookupEntry,
+	pgDatumBound,
+	unboundedColumn
+} from "#compiler/schema/representability.ts"
 import {
 	type IndexLanding,
 	type IndexRef,
@@ -156,12 +161,15 @@ export const fittingKeys = (
 ): ReturnType<typeof lookupEntry> =>
 	lookupEntry(
 		method,
-		mapNonEmpty(keys, (k, at) => ({
-			name: keyTermText(k.column),
-			datum: keyDatum(relation, k),
-			nullable: k.column.kind === "computed" || readColumn(k.column).kind === "law",
-			role: roleOf(k, at)
-		}))
+		mapNonEmpty(keys, (k, at) => {
+			const bound = keyDatum(relation, k)
+			return {
+				name: keyTermText(k.column),
+				datum: bound === undefined ? unboundedColumn : { kind: "bounded", bound },
+				nullable: k.column.kind === "computed" || readColumn(k.column).kind === "law",
+				role: roleOf(k, at)
+			}
+		})
 	)
 
 /**

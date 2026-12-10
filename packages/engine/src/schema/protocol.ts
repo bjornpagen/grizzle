@@ -206,7 +206,7 @@ export const querySchemaOf = (value: unknown): object | undefined =>
  * was built over (statements.ts relationsOver), a mirrors' its two containments' and its relations, a schema's content
  * (levels.ts SchemaContent) and the schema owned once, at its build (BuiltSchemaContent), a fragment's content with its
  * declarations and statements (schema.ts FragmentContent), a role's level and the role owned once, at its build
- * (world.ts BuiltRoleLevel), and nothing for any other kind: a relation's identity
+ * (world.ts BuiltRoleLevel), and no content member for any other kind: a relation's identity
  * is its Description, compared by structure (core/canonical.ts sameContent). A mirrors is sugar, owned as an expansion,
  * the two containments it states, never as a statement.
  */
@@ -214,7 +214,6 @@ interface OwnedKinds {
 	readonly relation: {
 		readonly value: AnyRelation
 		readonly desc: OrdinaryRelationDesc
-		readonly content: undefined
 	}
 	readonly closed: {
 		readonly value: AnyRoster
@@ -224,12 +223,10 @@ interface OwnedKinds {
 	readonly closedRelation: {
 		readonly value: AnyClosedRelation
 		readonly desc: AdmittedClosedRelation
-		readonly content: undefined
 	}
 	readonly derived: {
 		readonly value: AnyDerived
 		readonly desc: DerivedDraft
-		readonly content: undefined
 	}
 	readonly statement: {
 		readonly value: Exclude<Statement, MirrorsBase>
@@ -247,11 +244,10 @@ interface OwnedKinds {
 			readonly over: ReadonlyArray<DeclaredMeaning>
 		}
 	}
-	readonly side: { readonly value: AnySide; readonly desc: SideDesc; readonly content: undefined }
+	readonly side: { readonly value: AnySide; readonly desc: SideDesc }
 	readonly selection: {
 		readonly value: Selection<unknown>
 		readonly desc: SelectedDesc
-		readonly content: undefined
 	}
 	readonly schema: {
 		readonly value: AnySchema
@@ -266,12 +262,10 @@ interface OwnedKinds {
 	readonly context: {
 		readonly value: AnyContext
 		readonly desc: ContextDesc
-		readonly content: undefined
 	}
 	readonly world: {
 		readonly value: AnyWorld
 		readonly desc: WorldDraft
-		readonly content: undefined
 	}
 	readonly role: {
 		readonly value: AnyRole
@@ -281,7 +275,6 @@ interface OwnedKinds {
 	readonly login: {
 		readonly value: AnyLogin
 		readonly desc: LoginDesc
-		readonly content: undefined
 	}
 	readonly query: {
 		readonly value: object
@@ -294,39 +287,32 @@ interface OwnedKinds {
 	readonly function: {
 		readonly value: AnyFunction
 		readonly desc: FunctionDesc
-		readonly content: undefined
 	}
 	readonly rows: {
 		readonly value: AnyRows
 		readonly desc: HeadingDesc
-		readonly content: undefined
 	}
 	readonly row: {
 		readonly value: AnyRow
 		readonly desc: HeadingDesc
-		readonly content: undefined
 	}
 	readonly body: {
 		readonly value: FunctionBody
 		readonly desc: FunctionBodyDesc
-		readonly content: undefined
 	}
 	readonly spelling: {
 		readonly value: BodySpelling
 		readonly desc: BodySpellingDesc
-		readonly content: undefined
 	}
 }
 
 export type OwnedKind = keyof OwnedKinds
 
-/** An owned value of kind K: its kind, the value, its Description and the content it was built with. */
-interface OwnedEntry<K extends OwnedKind> {
-	readonly kind: K
-	readonly value: OwnedKinds[K]["value"]
-	readonly desc: OwnedKinds[K]["desc"]
-	readonly content: OwnedKinds[K]["content"]
-}
+/**
+ * An owned value of kind K: its kind and its kind's members, the value, its Description and, for a kind built with
+ * content, that content.
+ */
+type OwnedEntry<K extends OwnedKind> = { readonly kind: K } & OwnedKinds[K]
 
 /** Each kind's owned entry, by kind. */
 export type OwnedEntries = {

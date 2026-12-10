@@ -97,7 +97,7 @@ const definitionsOf = (name: string) => {
 	)
 	const Inner = domain(innerKey, "Inner", int8, (v) => Logic.ge(v, 0n))
 	const Outer = domain(outerKey, "Outer", Inner, (v) => Logic.le(v, 10n))
-	const Handle = domain(handleKey, "Handle", closedId(K), undefined)
+	const Handle = domain(handleKey, "Handle", closedId(K))
 	const Patterned = domain(patternedKey, "Patterned", str.regex("^.*$", "su"), (v) =>
 		Xml.isPattern(v)
 	)

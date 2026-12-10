@@ -57,10 +57,22 @@ interface TermType {
 	readonly typing: HeadingTyping
 }
 
+/**
+ * What this package knows of a term's field: its TermType where a row field's or a helper's term was built here, or
+ * nothing of it, as for a derived heading's term or another package's.
+ */
+type TermKnown =
+	| { readonly kind: "described"; readonly type: TermType }
+	| { readonly kind: "undescribed" }
+
+const undescribed: TermKnown = Object.freeze({ kind: "undescribed" })
+
 const types = new WeakMap<object, TermType>()
 
-const typeOf = (value: unknown): TermType | undefined =>
-	typeof value === "object" && value !== null ? types.get(value) : undefined
+const knownOf = (value: unknown): TermKnown => {
+	const type = typeof value === "object" && value !== null ? types.get(value) : undefined
+	return type === undefined ? undescribed : { kind: "described", type }
+}
 
 /**
  * The typing of a field: the registry's own reading of a descriptor it defined or of a str.regex descriptor, its
@@ -71,7 +83,7 @@ const typeOf = (value: unknown): TermType | undefined =>
 const typingOf = (
 	desc: FieldDesc,
 	descriptor: unknown,
-	roster: RosterHandles | undefined
+	rosterOf: () => RosterHandles | undefined
 ): HeadingTyping => {
 	const described =
 		descriptor === undefined ? undefined : describeField(descriptor, SourceLoc("check field", []))
@@ -82,7 +94,11 @@ const typingOf = (
 			carrier: { column: described.value.column, sql: described.value.sql }
 		}
 	}
-	if (roster === undefined || desc.kind !== "closedId") {
+	if (desc.kind !== "closedId") {
+		return { kind: "untyped" }
+	}
+	const roster = rosterOf()
+	if (roster === undefined) {
 		return { kind: "untyped" }
 	}
 	const scalar = scalarTypeOf(
@@ -110,15 +126,11 @@ const typingOf = (
  * typmod does. A term this package cannot type records the literal as written (untypedLiteral), for the schema's
  * compilation to type.
  */
-const comparedLiteral = (
-	value: unknown,
-	type: TermType | undefined,
-	label: string
-): LiteralDesc => {
-	if (type?.typing.kind !== "typed") {
+const comparedLiteral = (value: unknown, known: TermKnown, label: string): LiteralDesc => {
+	if (known.kind === "undescribed" || known.type.typing.kind !== "typed") {
 		return untypedLiteral(value, label)
 	}
-	const literal = literalDescFor(type.typing.scalar, value)
+	const literal = literalDescFor(known.type.typing.scalar, value)
 	if (!literal.ok) {
 		throw malformed(label, describeFault(literal.error))
 	}
@@ -126,7 +138,7 @@ const comparedLiteral = (
 }
 
 /** The operand opposite a term: another term, or a literal of the term's type. A schema predicate reads no parameter. */
-const operand = (value: unknown, type: TermType | undefined, label: string): OpenExpr => {
+const operand = (value: unknown, known: TermKnown, label: string): OpenExpr => {
 	const term = termExpr(value)
 	if (term !== undefined) {
 		return term
@@ -137,42 +149,42 @@ const operand = (value: unknown, type: TermType | undefined, label: string): Ope
 	if (isParam(value)) {
 		throw builderRefusal(label, "a schema predicate reads no parameter")
 	}
-	return { kind: "literal", value: comparedLiteral(value, type, label) }
+	return { kind: "literal", value: comparedLiteral(value, known, label) }
 }
 
 const termOperand = (
 	value: unknown,
 	label: string
-): { readonly expr: OpenExpr; readonly type: TermType | undefined } => {
+): { readonly expr: OpenExpr; readonly known: TermKnown } => {
 	const expr = termExpr(value)
 	if (expr === undefined) {
 		throw malformed(label, "a scalar term: a field of the row or a scalar expression")
 	}
-	return { expr, type: typeOf(value) }
+	return { expr, known: knownOf(value) }
 }
 
-const literalList = (values: unknown, type: TermType | undefined) => {
+const literalList = (values: unknown, known: TermKnown) => {
 	if (!isList(values)) {
 		throw malformed("in", "a finite list of literals")
 	}
 	booleanOperands("in", values)
-	return values.map((v) => comparedLiteral(v, type, "in"))
+	return values.map((v) => comparedLiteral(v, known, "in"))
 }
 
-/** A term over `expr` whose literal operands adopt `type`. */
-const rowTerm = (expr: OpenExpr, type: TermType): RowTerm => termOver(expr, type, type.typing)
+/** A term over `expr` whose literal operands, in a row helper's comparison, adopt `type`. */
+const rowTerm = (expr: OpenExpr, type: TermType): RowTerm => {
+	const term = termOver(expr, type.typing)
+	types.set(term, type)
+	return term
+}
 
 /**
- * A term over `expr`, typed for the scalar catalogue by `typing`, whose literal operands, in a row helper's comparison, adopt `type`
- * where its field's descriptor is known, and are recorded as written where it is not, for the schema's compilation to
- * type.
+ * A term over `expr`, typed for the scalar catalogue by `typing`, whose literal operands, in a row helper's comparison,
+ * are recorded as written, for the schema's compilation to type, unless rowTerm states its field's descriptor.
  */
-const termOver = (expr: OpenExpr, type: TermType | undefined, typing: HeadingTyping): RowTerm => {
+const termOver = (expr: OpenExpr, typing: HeadingTyping): RowTerm => {
 	if (typing.kind === "untyped") {
 		const term: RowTerm = Object.freeze({ ...builtMark, expr })
-		if (type !== undefined) {
-			types.set(term, type)
-		}
 		return registerUntyped(term, expr)
 	}
 	const term = Object.freeze({
@@ -181,9 +193,6 @@ const termOver = (expr: OpenExpr, type: TermType | undefined, typing: HeadingTyp
 		column: typing.carrier.column,
 		sql: typing.carrier.sql
 	})
-	if (type !== undefined) {
-		types.set(term, type)
-	}
 	return registerTerm(term, expr, typing.scalar)
 }
 
@@ -244,7 +253,7 @@ const helperCompare =
 			kind: "compare",
 			op,
 			left: left.expr,
-			right: operand(b, left.type, `${op} operand`)
+			right: operand(b, left.known, `${op} operand`)
 		})
 	}
 
@@ -262,8 +271,8 @@ export const rowHelpers = Object.freeze({
 		return predicateValue({
 			kind: "between",
 			arg: arg.expr,
-			low: operand(low, arg.type, "between low"),
-			high: operand(high, arg.type, "between high")
+			low: operand(low, arg.known, "between low"),
+			high: operand(high, arg.known, "between high")
 		})
 	},
 	in: (a: unknown, values: unknown): PredicateValue => {
@@ -271,7 +280,7 @@ export const rowHelpers = Object.freeze({
 		return predicateValue({
 			kind: "in",
 			arg: arg.expr,
-			values: literalList(values, arg.type)
+			values: literalList(values, arg.known)
 		})
 	},
 	and: connective("and"),
@@ -280,7 +289,7 @@ export const rowHelpers = Object.freeze({
 	/** char_length over text: admitted in domain predicates and row checks only, never in a query. */
 	charLength: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "charLength")
-		if (arg.type !== undefined && !isTextDesc(arg.type.desc)) {
+		if (arg.known.kind === "described" && !isTextDesc(arg.known.type.desc)) {
 			throw malformed("charLength", "a text term: charLength counts the code points of text")
 		}
 		return rowTerm({ kind: "compute", fn: "charLength", args: [arg.expr] }, integerType)
@@ -288,7 +297,7 @@ export const rowHelpers = Object.freeze({
 	/** octet_length over text: admitted in domain predicates and row checks only, never in a query. */
 	octetLength: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "octetLength")
-		if (arg.type !== undefined && !isTextDesc(arg.type.desc)) {
+		if (arg.known.kind === "described" && !isTextDesc(arg.known.type.desc)) {
 			throw malformed("octetLength", "a text term: octetLength counts the UTF-8 bytes of text")
 		}
 		return rowTerm({ kind: "compute", fn: "octetLength", args: [arg.expr] }, integerType)
@@ -299,7 +308,7 @@ export const rowHelpers = Object.freeze({
 	 */
 	utf16Length: (s: unknown): RowTerm => {
 		const arg = termOperand(s, "utf16Length")
-		if (arg.type !== undefined && !isTextDesc(arg.type.desc)) {
+		if (arg.known.kind === "described" && !isTextDesc(arg.known.type.desc)) {
 			throw malformed(
 				"utf16Length",
 				"a text term: utf16Length counts the UTF-16 code units of text"
@@ -350,13 +359,12 @@ export const rowScalars = (
 	descriptors: Readonly<Record<string, unknown>>,
 	rosterOf: (field: string) => RosterHandles | undefined
 ): Readonly<Record<string, unknown>> =>
-	rowOf(Object.entries(fields), (name, desc) => {
-		const roster = rosterOf(name)
-		return rowTerm(
+	rowOf(Object.entries(fields), (name, desc) =>
+		rowTerm(
 			{ kind: "field", field: name },
-			{ desc, typing: typingOf(desc, descriptors[name], roster) }
+			{ desc, typing: typingOf(desc, descriptors[name], () => rosterOf(name)) }
 		)
-	})
+	)
 
 /**
  * The row a check's or a selection's callback over a derived relation receives: each field of its definition's heading
@@ -367,7 +375,7 @@ export const rowScalars = (
 export const derivedRowScalars = (
 	heading: ReadonlyMap<string, HeadingTyping>
 ): Readonly<Record<string, unknown>> =>
-	rowOf(heading, (name, typing) => termOver({ kind: "field", field: name }, undefined, typing))
+	rowOf(heading, (name, typing) => termOver({ kind: "field", field: name }, typing))
 
 /**
  * The ExprDesc a check's callback returned, refusing anything but a predicate and any input a row check cannot have
@@ -417,6 +425,13 @@ export type RowForeign =
 	| { readonly kind: "parameter" }
 	| { readonly kind: "foreign"; readonly what: string }
 
+/**
+ * What a node of a schema predicate reads by itself: its row alone, or an input beside it (RowForeign).
+ */
+type RowRead = RowForeign | { readonly kind: "row" }
+
+const ownRow: RowRead = Object.freeze({ kind: "row" })
+
 /** An input of another kind than a parameter, named `what`. */
 const foreignRead = (what: string): RowForeign => Object.freeze({ kind: "foreign", what })
 
@@ -442,7 +457,7 @@ export const rowOnlyRefusal = (
  * What each kind of node reads beyond a row check's row, by itself: a query variable, a parameter, a parent column, a
  * domain's value or a relational negation; any other kind reads nothing beyond the row but through its children.
  */
-const rowForeign: { readonly [K in ExprDesc["kind"]]: RowForeign | undefined } = {
+const rowRead: { readonly [K in ExprDesc["kind"]]: RowRead } = {
 	var: foreignRead("a query variable"),
 	param: Object.freeze({ kind: "parameter" }),
 	parent: foreignRead("a parent column"),
@@ -450,34 +465,39 @@ const rowForeign: { readonly [K in ExprDesc["kind"]]: RowForeign | undefined } =
 	absent: foreignRead("a relational negation"),
 	exists: foreignRead("a relational existence"),
 	call: foreignRead("a declared function's call, which PostgreSQL alone evaluates"),
-	field: undefined,
-	literal: undefined,
-	compute: undefined,
-	cast: undefined,
-	base: undefined,
-	retype: undefined,
-	guarded: undefined,
-	cond: undefined,
-	cases: undefined,
-	variant: undefined,
-	when: undefined,
-	compare: undefined,
-	between: undefined,
-	in: undefined,
-	and: undefined,
-	or: undefined,
-	not: undefined,
-	allen: undefined,
-	pointIn: undefined,
-	closedAt: undefined,
-	closedRow: undefined,
-	closedHas: undefined
+	field: ownRow,
+	literal: ownRow,
+	compute: ownRow,
+	cast: ownRow,
+	base: ownRow,
+	retype: ownRow,
+	guarded: ownRow,
+	cond: ownRow,
+	cases: ownRow,
+	variant: ownRow,
+	when: ownRow,
+	compare: ownRow,
+	between: ownRow,
+	in: ownRow,
+	and: ownRow,
+	or: ownRow,
+	not: ownRow,
+	allen: ownRow,
+	pointIn: ownRow,
+	closedAt: ownRow,
+	closedRow: ownRow,
+	closedHas: ownRow
 }
 
-/** The first input `expr` reads beyond a row check's row (rowForeign), in description order, if any. */
-export const foreignInput = <R extends Refs>(expr: ExprDesc<Located, R>): RowForeign | undefined =>
-	rowForeign[expr.kind] ??
-	exprChildren(expr).reduce<RowForeign | undefined>(
-		(found, c) => found ?? foreignInput(c.term),
-		undefined
-	)
+/** The first input `expr` reads beyond a row check's row (rowRead), in description order, if any. */
+export const foreignInput = <R extends Refs>(
+	expr: ExprDesc<Located, R>
+): RowForeign | undefined => {
+	const read = rowRead[expr.kind]
+	return read.kind === "row"
+		? exprChildren(expr).reduce<RowForeign | undefined>(
+				(found, c) => found ?? foreignInput(c.term),
+				undefined
+			)
+		: read
+}

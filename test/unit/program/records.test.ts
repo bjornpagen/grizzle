@@ -220,9 +220,9 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 				{
 					file: "packages/engine/src/schema/field-desc.ts",
 					original:
-						'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, declared.variant(type.variant.name))',
+						'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, declared.variant)',
 					replacement:
-						'\t\tcase "variant": {\n\t\t\tconst found = declared.variant(type.variant.name)\n\t\t\treturn declaration("variant", type.variant.name, found && { ...found, arms: found.arms.map((arm) => ({ ...arm, check: undefined })) })\n\t\t}',
+						'\t\tcase "variant":\n\t\t\treturn declaration("variant", type.variant.name, (name) => {\n\t\t\t\tconst found = declared.variant(name)\n\t\t\t\treturn found && { ...found, arms: found.arms.map((arm) => ({ ...arm, check: undefined })) }\n\t\t\t})',
 					why: "A variant column is stored as a variant of its own, rebuilt from the column's type with no arm's check: `cell` is no longer Item's field, and the level listing the records is refused DuplicateIdentity, as metis's essay flow's records of qti-pie's QtiValue were."
 				},
 				{

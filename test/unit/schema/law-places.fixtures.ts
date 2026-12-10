@@ -43,7 +43,7 @@ type Placed =
 
 /** The schema of a place, built fresh. */
 export const placedOf = (place: LawPlace): Placed => {
-	const Tick = law(placedEntry, domain(tickKey, "Tick", int8, undefined, undefined))
+	const Tick = law(placedEntry, domain(tickKey, "Tick", int8))
 	const Side = closed.unordered("Side", ["least", "most"])
 	const held = (
 		fields: Parameters<typeof relation>[1],
@@ -68,7 +68,7 @@ export const placedOf = (place: LawPlace): Placed => {
 		case "a field's domain":
 			return held({ tick: Tick }, [])
 		case "another domain's base":
-			return held({ tick: domain(outerKey, "Outer", Tick, undefined, undefined) }, [])
+			return held({ tick: domain(outerKey, "Outer", Tick) }, [])
 		case "a range's endpoint":
 			return held({ period: range(Tick) }, [])
 		case "a variant's arm's field": {

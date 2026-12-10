@@ -48,13 +48,15 @@ export const fieldDescOf = (
 ): Result.Result<FieldDesc, Undeclared> =>
 	isNumericValue(type) ? Result.ok(numericBoundDesc(type.bound)) : declaredDescOf(type, declared)
 
-/** The schema's declaration `found` of the domain or variant `name`, or why there is none. */
+/** The schema's declaration of the domain or variant `name`, as `declared` finds it, or why there is none. */
 const declaration = (
 	kind: Undeclared["kind"],
 	name: string,
-	found: FieldDesc | undefined
-): Result.Result<FieldDesc, Undeclared> =>
-	found === undefined ? Result.err({ kind, name }) : Result.ok(found)
+	declared: (name: string) => FieldDesc | undefined
+): Result.Result<FieldDesc, Undeclared> => {
+	const found = declared(name)
+	return found === undefined ? Result.err({ kind, name }) : Result.ok(found)
+}
 
 /**
  * The descriptor a declaration of `type` writes. A domain column's descriptor is the schema's own declaration of that
@@ -68,7 +70,7 @@ export const declaredDescOf = (
 ): Result.Result<FieldDesc, Undeclared> => {
 	const { domain } = type
 	if (domain !== undefined) {
-		return declaration("domain", domain.name, declared.domain(domain.name))
+		return declaration("domain", domain.name, declared.domain)
 	}
 	switch (type.carrier) {
 		case "int2":
@@ -133,6 +135,6 @@ export const declaredDescOf = (
 		case "exactMoney":
 			return Result.ok({ kind: "exact", carrier: type.carrier })
 		case "variant":
-			return declaration("variant", type.variant.name, declared.variant(type.variant.name))
+			return declaration("variant", type.variant.name, declared.variant)
 	}
 }

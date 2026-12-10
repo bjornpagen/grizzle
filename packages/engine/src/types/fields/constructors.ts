@@ -97,11 +97,22 @@ export type DomainConstructor = <
 		UniqueKey<NoInfer<K>> &
 		KeyApart<NoInfer<K>, B> &
 		OneDomainName<NoInfer<Name>>,
-	predicate?: (
-		v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>
-	) => Pr & Parameterless<Pr> & Hosted<Pr>,
-	declared?: { readonly proves: Proved }
+	...stated: DomainStated<B, Pr, Proved>
 ) => Domain<Name, B, K, Proved>
+
+/**
+ * What a domain states after its base, each arity its own case: nothing, its predicate, or its predicate and the facts
+ * it declares the predicate proves.
+ */
+export type DomainStated<B extends FieldBase, Pr extends PredicateLike, Proved> =
+	| readonly []
+	| readonly [predicate: DomainPredicate<B, Pr>]
+	| readonly [predicate: DomainPredicate<B, Pr>, declared: { readonly proves: Proved }]
+
+/** A domain's predicate: a total predicate over one value of its base, reading no parameter. */
+type DomainPredicate<B extends FieldBase, Pr extends PredicateLike> = (
+	v: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>
+) => Pr & Parameterless<Pr> & Hosted<Pr>
 
 /**
  * A domain's name is one literal: a union of names would give its values every one of them as their identity, and a
@@ -185,14 +196,27 @@ export interface RangeConstructor {
  */
 export type ClosedIdConstructor = <
 	C extends AnyRoster,
-	const Subset extends ClosedSubset<C> | undefined = undefined
+	const Stated extends ClosedIdStated<C> = readonly []
 >(
 	roster: C,
-	subset?: Subset & SubsetStated<C, Subset>
-) => ClosedIdField<C, SubsetHandles<C, Subset>>
+	...subset: Stated & SubsetsStated<C, Stated>
+) => ClosedIdField<C, StatedHandles<C, Stated>>
+
+/** What a closed id states after its roster: nothing, for every handle, or the subset of them it holds. */
+export type ClosedIdStated<C> = readonly [] | readonly [subset: ClosedSubset<C>]
+
+/** The handles a closed id holds under what it states: its subset's (SubsetHandles), or every handle for none. */
+export type StatedHandles<C, Stated> = Stated extends readonly [infer Subset]
+	? SubsetHandles<C, Subset>
+	: HandleOf<C>
+
+/** What a closed id states, its subset held to SubsetStated. */
+type SubsetsStated<C, Stated> = Stated extends readonly [infer Subset]
+	? readonly [SubsetStated<C, Subset>]
+	: unknown
 
 /**
- * variant(name, roster, arms, checks?): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
+ * variant(name, roster, arms[, checks]): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
  * name, every handle or some, each a record of typed fields; a field of it holds one arm's handle under `tag` and that
  * arm's fields (schema/variant.ts), and a handle no arm names is no value of it. `checks` states at most one predicate
  * per arm with a field, over that arm's fields alone, part of the variant's own type (public/fields.ts variant).
@@ -205,7 +229,7 @@ export type VariantConstructor = <
 	name: Name,
 	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
-	checks?: ArmChecks<Name, Arms>
+	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms>]
 ) => VariantField<Name, C, Arms>
 
 /**

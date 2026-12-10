@@ -52,13 +52,9 @@ const wordsKey = Symbol("Words")
 const builtOf = (name: string) => {
 	const Tier = closed.ordered("Tier", ["Free", "Pro"])
 	const Words = domain(wordsKey, "Words", int4, (x) => Logic.ge(x, 0))
-	const Note = relation(
-		"Note",
-		{ k: int4, n: Words, tier: closedId(Tier, undefined), tags: bit(Tier) },
-		["k"]
-	)
+	const Note = relation("Note", { k: int4, n: Words, tier: closedId(Tier), tags: bit(Tier) }, ["k"])
 	const base = schema(name, [Tier, Note], [unit("Notes", { k: int4 }), mutable(Note)])
-	const Desk = context.claims("Desk", { tier: closedId(Tier, undefined) })
+	const Desk = context.claims("Desk", { tier: closedId(Tier) })
 	const writer = role(
 		base,
 		"writer",
@@ -81,7 +77,7 @@ const builtOf = (name: string) => {
 	const read = query(writer).rule((q) => {
 		const { k, tags } = v(Note, "note")
 		const n = q.param("n", Words)
-		const tier = q.param("tier", closedId(Tier, undefined))
+		const tier = q.param("tier", closedId(Tier))
 		return q.match(Note, { k, n, tier, tags }).match(Desk, { tier }).find({ k, tags })
 	})
 	const desk = login(base, "desk", [writer], { workload: [workload(writer, { put, read })] })

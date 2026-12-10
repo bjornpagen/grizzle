@@ -1,5 +1,5 @@
 /**
- * variant(name, roster, arms, checks?): a typed sum (ir/scalar.ts VariantType), one of a closed roster's arms, each a
+ * variant(name, roster, arms[, checks]): a typed sum (ir/scalar.ts VariantType), one of a closed roster's arms, each a
  * heading of typed fields. A field of it holds one value: its arm's handle and a value of each of that arm's fields;
  * the installation stores it as one column of the variant's domain over its composite (physical/ddl/variants.ts).
  *
@@ -385,8 +385,7 @@ const variantSpellings = (
 		ownValue({
 			kind: "spelling",
 			value: { ...builtMark, kind: "spelling" },
-			desc: Object.freeze(desc),
-			content: undefined
+			desc: Object.freeze(desc)
 		})
 	return Object.freeze({
 		code: (handle: unknown) =>
@@ -439,9 +438,10 @@ const variantSpellings = (
 type ArmRows = (variant: FieldDesc, arm: VariantArmParts, value: unknown, label: string) => Built
 
 /**
- * variant(name, roster, arms, checks?) as its public constructor states it (public/fields.ts variant): the descriptor
+ * variant(name, roster, arms[, checks]) as its public constructor states it (public/fields.ts variant): the descriptor
  * of the variant its admission read once, frozen (see the header), holding the name, roster and arms it was given.
- * `extra` is the arguments after `checks`, which a JavaScript caller alone writes, refused.
+ * `stated` is the arguments after its arms: its checks, where it states them, and any after them, which a JavaScript
+ * caller alone writes, refused.
  *
  * Its tag is a closed id of the handles its arms name, in the roster's order, as closedId(roster, { only }) is of its
  * subset's: its column delivers those, the roster's own handles, shared, where an arm names every one, as an
@@ -458,11 +458,11 @@ export const variantField = <
 	name: Name,
 	roster: C,
 	arms: Arms,
-	checks: unknown,
-	extra: ReadonlyArray<unknown>,
+	stated: ReadonlyArray<unknown>,
 	armRows: ArmRows
 ): VariantField<Name, C, Arms> => {
 	const loc = variantLoc(name)
+	const [checks, ...extra] = stated
 	if (extra.length > 0) {
 		throw malformed(
 			captureLoc(loc.label, []),

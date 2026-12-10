@@ -21,7 +21,6 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property, type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { parseScalar } from "#compiler/live/wire.ts"
-import { closedId } from "#compiler/public/fields.ts"
 import { closedIdOf } from "#compiler/schema/relation.ts"
 import { throwsRefused } from "#test/support/assert.ts"
 import {
@@ -29,6 +28,7 @@ import {
 	installedOf,
 	Mark,
 	type Statement,
+	closedIdStating,
 	statedBy,
 	statements
 } from "#test/unit/scalar/closed-subset.fixtures.ts"
@@ -67,14 +67,14 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 					case "refused":
 						c.note("refused by the rule")
 						throwsRefused(
-							() => closedId(Mark, s.subset),
+							() => closedIdStating(s.subset),
 							"Refused",
 							"a handle written twice, or an except of every handle, is refused by the rule"
 						)
 						return
 					case "every": {
 						c.note("every handle")
-						const installed = installedOf(closedId(Mark, s.subset))
+						const installed = installedOf(closedIdStating(s.subset))
 						assert.deepEqual(
 							installed.described,
 							{ kind: "closedId", roster: "Mark", only: undefined },
@@ -94,7 +94,7 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 						if (stated.reordered) {
 							c.note("listed out of the roster's order")
 						}
-						const installed = installedOf(closedId(Mark, s.subset))
+						const installed = installedOf(closedIdStating(s.subset))
 						assert.deepEqual(
 							installed.described,
 							{ kind: "closedId", roster: "Mark", only: stated.held },

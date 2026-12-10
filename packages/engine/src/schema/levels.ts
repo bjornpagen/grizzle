@@ -244,10 +244,7 @@ export const contentOfDesc = (desc: SchemaDesc): SchemaContent =>
  * pair one content (core/canonical.ts sameContent), the same statement texts, over levels below that are one content.
  * One level met twice is one content at once, so a level is read only where the two differ.
  */
-export const sameLevel = (a: SchemaContent | undefined, b: SchemaContent | undefined): boolean => {
-	if (a === undefined || b === undefined) {
-		return a === b
-	}
+export const sameLevel = (a: SchemaContent, b: SchemaContent): boolean => {
 	/** The pairs met, each true until it is found otherwise, so a pair two paths reach is compared once. */
 	const met = new Map<SchemaContent, Map<SchemaContent, boolean>>()
 	const same = (x: SchemaContent, y: SchemaContent): boolean => {

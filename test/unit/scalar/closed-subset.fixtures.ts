@@ -11,7 +11,7 @@ import { wireScalarOf } from "#compiler/live/member.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { type ClosedIdField, type ClosedSubset, int4 } from "#compiler/public/fields.ts"
+import { closedId, type ClosedIdField, type ClosedSubset, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { scalarTypeOf } from "#compiler/scalar/registry.ts"
@@ -19,6 +19,7 @@ import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { isIn, lit, tableCol, types } from "#compiler/sql/build.ts"
+import type { ClosedIdStated } from "#compiler/types/fields/constructors.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -44,7 +45,7 @@ type Key = (typeof keys)[number]
  * - `untyped`: the arguments after the roster as a JavaScript caller can write them, which no type of closedId takes.
  */
 export type Statement =
-	| { readonly door: "typed"; readonly subset: ClosedSubset<typeof Mark> | undefined }
+	| { readonly door: "typed"; readonly subset: ClosedIdStated<typeof Mark> }
 	| { readonly door: "untyped"; readonly rest: ReadonlyArray<unknown> }
 
 const key: Gen<Key> = map(int(0, keys.length - 1), (at) => Arr.getUnsafe(keys, at))
@@ -99,10 +100,14 @@ const untyped: Gen<ReadonlyArray<unknown>> = oneOf<ReadonlyArray<unknown>>([
  * every order.
  */
 export const statements: Gen<Statement> = oneOf<Statement>([
-	constant({ door: "typed", subset: undefined }),
-	map(typed, (subset): Statement => ({ door: "typed", subset })),
+	constant({ door: "typed", subset: [] }),
+	map(typed, (subset): Statement => ({ door: "typed", subset: [subset] })),
 	map(untyped, (rest): Statement => ({ door: "untyped", rest }))
 ])
+
+/** The closed id over Mark a typed statement writes: closedId(Mark), or closedId(Mark, subset). */
+export const closedIdStating = (stated: ClosedIdStated<typeof Mark>) =>
+	stated.length === 0 ? closedId(Mark) : closedId(Mark, stated[0])
 
 /** A subset's key and the handles its list writes. */
 const listedBy = (
@@ -129,7 +134,8 @@ type Stated =
  * refused; and otherwise the subset is `only`'s handles or every handle but `except`'s, in the roster's order, every
  * handle being the whole roster's.
  */
-export const statedBy = (subset: ClosedSubset<typeof Mark> | undefined): Stated => {
+export const statedBy = (stated: ClosedIdStated<typeof Mark>): Stated => {
+	const [subset] = stated
 	if (subset === undefined) {
 		return { kind: "every" }
 	}

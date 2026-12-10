@@ -243,11 +243,17 @@ const callerWrites = (target: OrdinaryDesc, field: string): boolean => {
 	return decl !== undefined && writerOf[decl.writing.kind] === "caller"
 }
 
-/** A context-bound variable's fill: the context field that binds it, or none for a variable no context binds. */
+/**
+ * A variable's fill where a context binds it: the context field `bound` holds for it, or none for a variable no context
+ * binds.
+ */
 const contextFill = (
-	bound: { readonly context: ContextDesc; readonly field: string } | undefined
-): FixedValue<LiteralDesc> | undefined =>
-	bound === undefined ? undefined : { kind: "context", ...bound }
+	bound: ReadonlyMap<string, { readonly context: ContextDesc; readonly field: string }>,
+	variable: string
+): FixedValue<LiteralDesc> | undefined => {
+	const binding = bound.get(variable)
+	return binding === undefined ? undefined : { kind: "context", ...binding }
+}
 
 /** The context a match reads, when its source is a context. */
 const contextOf = (source: SourceDesc): ContextDesc | undefined => {
@@ -433,7 +439,7 @@ export const writableEntry = (
 		const fill: FixedValue<LiteralDesc> | undefined =
 			binding.kind === "literal"
 				? { kind: "literal", value: binding.value }
-				: contextFill(contextBound.get(binding.var))
+				: contextFill(contextBound, binding.var)
 		if (fill === undefined) {
 			if (writer === "caller") {
 				return refused(name, { kind: "fieldNotFixed", field })

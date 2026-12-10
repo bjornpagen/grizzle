@@ -23,7 +23,12 @@
 
 import { Array as Arr, Option } from "effect"
 import { numericTypmodOf } from "#compiler/ir/scalar.ts"
-import { datumBound, lookupEntry } from "#compiler/schema/representability.ts"
+import {
+	type ColumnDatum,
+	type DatumBound,
+	datumBound,
+	lookupEntry
+} from "#compiler/schema/representability.ts"
 import { fieldDescOf, genCarriers } from "#test/support/oracle/gen/domain.ts"
 import { keysOf } from "#test/support/oracle/public/delivery.ts"
 import {
@@ -49,6 +54,10 @@ import {
 	takeOrder,
 	type Var
 } from "#test/support/oracle/public/program.ts"
+
+/** A lookup column's datum: its widest datum, or none for a text of no byte bound or a bytes field. */
+const columnDatum = (bound: DatumBound | undefined): ColumnDatum =>
+	bound === undefined ? { kind: "unbounded" } : { kind: "bounded", bound }
 
 /** A refusal the rule states: of a page's or a take's seek, of a text's equality by each form, or of a range. */
 export type RefusalReason =
@@ -83,7 +92,7 @@ const entryHolds = (columns: ReadonlyArray<Column>): boolean => {
 			"btree",
 			Arr.map(declared, (c) => ({
 				name: c.name,
-				datum: datumBound(fieldDescOf(c.type)),
+				datum: columnDatum(datumBound(fieldDescOf(c.type))),
 				nullable: false,
 				role: "order" as const
 			}))

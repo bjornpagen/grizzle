@@ -320,8 +320,7 @@ const contextValue = <
 			heading: copied,
 			fact: record<[Fields]>(copied)
 		},
-		desc: desc,
-		content: undefined
+		desc: desc
 	})
 }
 
@@ -697,8 +696,7 @@ const world = <const K extends string, Q extends DefinitionQuery>(
 	return ownValue({
 		kind: "world",
 		value: { ...builtMark, kind: "world", name: key, definition, heading, fact: record(heading) },
-		desc: draft,
-		content: undefined
+		desc: draft
 	})
 }
 
@@ -1086,8 +1084,7 @@ export const loginBuilder = <
 	const value = ownValue({
 		kind: "login",
 		value: { ...builtMark, kind: "login", name, base, roles: reached, workload },
-		desc: desc,
-		content: undefined
+		desc: desc
 	})
 	recordLogin(value, loginStem(desc))
 	for (const r of roles) {

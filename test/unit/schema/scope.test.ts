@@ -126,8 +126,8 @@ export const aRolesScopeAdmitsExactlyTheOwnersItsRulesAdmit = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/schema/scope.ts",
-				original: "\t\t\treturn first !== undefined && settled(p.match.bindings[first])",
-				replacement: "\t\t\treturn first !== undefined",
+				original: "\t\t\treturn binding !== undefined && settled(binding)",
+				replacement: "\t\t\treturn binding !== undefined",
 				why: "An owner reading a table at no key prefix the contexts bind is admitted: a coach's grants read at the child alone are every coach's."
 			},
 			{

@@ -1164,14 +1164,17 @@ export interface BtreeKeyLayout {
 	readonly btreeBytes: BtreeEntryBytes
 }
 
-/** A declared key's layout: its B-tree's, and a range key's GiST layout beside it. */
-export interface KeyLayout extends BtreeKeyLayout {
-	/**
-	 * A range key's GiST layout: its range field, placed last in its WITHOUT OVERLAPS constraint, and the most bytes its
-	 * GiST entry can reach. A key without a range field has none.
-	 */
-	readonly gist: { readonly range: string; readonly bytes: GistEntryBytes } | undefined
-}
+/**
+ * A declared key's layout: its B-tree's, and, for a range key, its GiST layout beside it: its range field, placed last
+ * in its WITHOUT OVERLAPS constraint, and the most bytes its GiST entry can reach. A key without a range field is a
+ * scalar key, a B-tree's alone.
+ */
+export type KeyLayout =
+	| (BtreeKeyLayout & { readonly kind: "scalar" })
+	| (BtreeKeyLayout & {
+			readonly kind: "range"
+			readonly gist: { readonly range: string; readonly bytes: GistEntryBytes }
+	  })
 
 const isRangeDesc = (desc: FieldDesc): boolean => bareDesc(desc).kind === "range"
 
@@ -1285,10 +1288,18 @@ export const btreeEntry = (
  */
 export interface LookupColumn {
 	readonly name: string
-	readonly datum: DatumBound | undefined
+	readonly datum: ColumnDatum
 	readonly nullable: boolean
 	readonly role: EntryRole
 }
+
+/** A lookup column's widest datum, or none: a text of no byte bound or a bytes field, which no entry holds. */
+export type ColumnDatum =
+	| { readonly kind: "bounded"; readonly bound: DatumBound }
+	| { readonly kind: "unbounded" }
+
+/** The datum of a column of no widest datum. */
+export const unboundedColumn: ColumnDatum = Object.freeze({ kind: "unbounded" })
 
 /** A lookup's column an entry holds, and the datum its access method's class holds of it. */
 interface HeldColumn<D extends DatumBound> {
@@ -1372,7 +1383,9 @@ const sized =
 
 /** The datum of a column an entry of any method holds a datum of, none for a column of no bound. */
 const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, LookupFault> =>
-	c.datum === undefined ? Result.err({ kind: "unboundedText", field: c.name }) : Result.ok(c.datum)
+	c.datum.kind === "unbounded"
+		? Result.err({ kind: "unboundedText", field: c.name })
+		: Result.ok(c.datum.bound)
 
 /**
  * A lookup's B-tree entry, proved within BTMaxItemSize in any order of its columns (`btreeEntryBytes`): an entry those
@@ -1634,11 +1647,21 @@ export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault>
 		if (otherRanges.length > 0) {
 			return Result.err<KeyFault>({ kind: "ranges", fields: ranges.map((x) => x.field) })
 		}
-		const gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)
+		if (range === undefined) {
+			return Result.map(btreeLayoutOver(datums), (btree): KeyLayout => ({
+				...btree,
+				kind: "scalar"
+			}))
+		}
+		const gist = rangeKeyGist(datums, range)
 		if (!gist.ok) {
 			return gist
 		}
-		return Result.map(btreeLayoutOver(datums), (btree) => ({ ...btree, gist: gist.value }))
+		return Result.map(btreeLayoutOver(datums), (btree): KeyLayout => ({
+			...btree,
+			kind: "range",
+			gist: gist.value
+		}))
 	})
 
 /** A key's bounded datums: every key's first rule (exactKeyFields), then each datum's bound (keyDatums). */

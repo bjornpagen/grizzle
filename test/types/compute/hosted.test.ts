@@ -38,8 +38,8 @@ export const hosted = boxAgreement(finite(word(hostedBox)), {
 		},
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",
-			original: '\t\tv: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>',
-			replacement: '\t\tv: Scalar<DomainOf<B>, unknown, unknown, B["sql"], Infer<B>>',
+			original: '\tv: Scalar<DomainOf<B>, unknown, DomainValueOrigin, B["sql"], Infer<B>>',
+			replacement: '\tv: Scalar<DomainOf<B>, unknown, unknown, B["sql"], Infer<B>>',
 			why: "A domain's value is of unknown origin, which a union of origins absorbs, so a guarded unhosted term over it (Logic.when's origin) loses its mark and its domain cell typechecks; the program fails."
 		}
 	]

@@ -43,6 +43,7 @@ import {
 	btreeMaxItemSize,
 	btreeEntry,
 	btreeEntryBytes,
+	type ColumnDatum,
 	type DatumBound,
 	datumBound,
 	gistEntry,
@@ -115,6 +116,10 @@ import {
 	vectorKeySketchGen
 } from "#test/support/unit/schema/representability.fixtures.ts"
 import { bareDomain, descOf, rawPg, rawRange, regex } from "#test/support/unit/schema/support.ts"
+
+/** A lookup column's datum: its widest datum, or none for a text of no byte bound or a bytes field. */
+const columnDatum = (bound: DatumBound | undefined): ColumnDatum =>
+	bound === undefined ? { kind: "unbounded" } : { kind: "bounded", bound }
 
 /** Pattern byte bounds bounds a pattern's key by at least its longest match in UTF-8 bytes, and by nothing when its language is infinite. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
 export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8BytesAndByNothingWhenItsLanguageIsInfinite =
@@ -637,8 +642,8 @@ export const giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGists
 								? gistKeyBytes("text", 4 + f.length)
 								: gistKeyBytes(rangeScalarFamily(f), fixedTyplens[rangeScalarFamily(f)])
 						)
-						const gist = defined(layout.value.gist, "a range key's GiST layout")
-						const counted: { readonly range: string; readonly bytes: number } = gist
+						assert.ok(layout.value.kind === "range", "a range key's GiST layout")
+						const counted: { readonly range: string; readonly bytes: number } = layout.value.gist
 						assert.deepEqual(counted, {
 							range: "during",
 							bytes: gistTupleBytes([...scalarKeys, rangeBytes])
@@ -667,7 +672,7 @@ export const giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGists
 				},
 				{
 					file: "packages/engine/src/schema/own.ts",
-					original: "\tlayout.gist !== undefined && layout.fields.length === 1",
+					original: '\tlayout.kind === "range" && layout.fields.length === 1',
 					replacement: "\tfalse",
 					why: "A primary key of its range alone owned unrefused, where PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); the range-alone arm fails."
 				}
@@ -842,19 +847,21 @@ export const aGiSTLookupLeavesOutTheEqualityWhoseGiSTKeyIsWidestFirstNeverTheOne
 					c.note(order)
 					const inet = {
 						name: "address",
-						datum: datumBound({ kind: "pg", type: "inet" }),
+						datum: columnDatum(datumBound({ kind: "pg", type: "inet" })),
 						nullable: false,
 						role: "equality" as const
 					}
 					const short = {
 						name: "code",
-						datum: datumBound(textDesc("^[A-Z]{18}$", "u")),
+						datum: columnDatum(datumBound(textDesc("^[A-Z]{18}$", "u"))),
 						nullable: false,
 						role: "equality" as const
 					}
 					const ordered = {
 						name: "title",
-						datum: datumBound(textDesc("^[A-Z]{255}[A-Z]{255}[A-Z]{255}[A-Z]{221}$", "u")),
+						datum: columnDatum(
+							datumBound(textDesc("^[A-Z]{255}[A-Z]{255}[A-Z]{255}[A-Z]{221}$", "u"))
+						),
 						nullable: false,
 						role: "order" as const
 					}
@@ -945,11 +952,19 @@ export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeav
 					)
 					const equalities = lookupEntry(
 						"btree",
-						Arr.map(columns, (col) => ({ ...col, role: "equality" as const }))
+						Arr.map(columns, (col) => ({
+							...col,
+							datum: columnDatum(col.datum),
+							role: "equality" as const
+						}))
 					)
 					const ordered = lookupEntry(
 						"btree",
-						Arr.map(columns, (col) => ({ ...col, role: "order" as const }))
+						Arr.map(columns, (col) => ({
+							...col,
+							datum: columnDatum(col.datum),
+							role: "order" as const
+						}))
 					)
 					if (count <= postgresIndexMaxKeys) {
 						assert.ok(btree.ok && gist.ok, "an entry of as many columns as an index holds")
@@ -1003,7 +1018,7 @@ export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeav
 /** A lookup's B-tree column, read in its order, of a datum `desc` sizes. */
 const orderedColumn = (name: string, desc: FieldDesc) => ({
 	name,
-	datum: datumBound(desc),
+	datum: columnDatum(datumBound(desc)),
 	nullable: false,
 	role: "order" as const
 })

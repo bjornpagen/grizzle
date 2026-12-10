@@ -109,8 +109,7 @@ interface RelationItem {
 
 /**
  * One item of a level's or a fragment's list, read once, where the list is admitted (listItem): a relation, roster or
- * closed relation; a derived relation, its value, its draft, and the level its definition was written over, none for a
- * JavaScript look-alike of a query (protocol.ts queryDescOf); a fragment, its value and content; a function, its
+ * closed relation; a derived relation, its value, its draft, and its definition, whose level derivedAt reads; a fragment, its value and content; a function, its
  * Description; or a variant, its Description (variant(...)).
  */
 type ListItem =
@@ -119,7 +118,7 @@ type ListItem =
 			readonly kind: "derived"
 			readonly value: unknown
 			readonly desc: DerivedDraft
-			readonly writtenOver: Level | undefined
+			readonly definition: AnyDerived["definition"]
 	  }
 	| ({ readonly kind: "fragment" } & ListedFragment)
 	| { readonly kind: "function"; readonly desc: FunctionDesc }
@@ -537,7 +536,7 @@ const listItem = (value: unknown, label: string): ListItem => {
 			kind: "derived",
 			value,
 			desc: derived.desc,
-			writtenOver: levelOf(querySchemaOf(derived.value.definition))
+			definition: derived.value.definition
 		}
 	}
 	return { kind: "relation", value, desc: relationDescOf(value, label) }
@@ -649,7 +648,7 @@ const derivedAt = (
 ): void => {
 	const draft = item.desc
 	const first = declaresFirst(declared, base.relations, item)
-	const over = item.writtenOver
+	const over = levelOf(querySchemaOf(item.definition))
 	if (over !== undefined && !base.levels.some((level) => isLevelOver(over, level))) {
 		throw builderRefusal(
 			`${label} derived ${draft.name}`,
