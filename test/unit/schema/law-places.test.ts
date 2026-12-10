@@ -11,7 +11,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { lawsOf } from "#compiler/program/laws.ts"
 import type { LawEntry } from "#compiler/types/changeset/changeset.ts"
@@ -69,8 +69,23 @@ export const aLawsCatalogEntryReachesItsLawWhereverItsDeclarationStands = proper
 			name: "a law's declared entry is the law's wherever its declaration stands"
 		},
 		box: "a domain's entry at a field's type, a domain's base, a range's endpoint and a variant's arm's field; a sealed unit's",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/schema/law-places.test.ts#aLawsCatalogEntryReachesItsLawWhereverItsDeclarationStands:-:2"
+				),
+				reason:
+					"a range's endpoint: law(...)'s copy of Tick shared Tick's registration, which named Tick as its Description, so range(copy) held Tick itself as its endpoint and Tick's law took a derived entry",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/scalar/registry.ts",
+				original: '\t\treturn { kind: "descriptor", described: value }\n',
+				replacement: '\t\treturn { kind: "descriptor", described: Object.create(value) }\n',
+				why: "A descriptor's registration names a value other than itself as its Description: a copy law(...) gave an entry describes as another value, so a range over it holds no endpoint the entry is held for."
+			},
 			{
 				file: "packages/engine/src/schema/law-entries.ts",
 				original: '\t\tfor (const arm of Object.values(membersOf(members["arms"]) ?? {})) {\n',

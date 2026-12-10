@@ -107,8 +107,8 @@ export const postgreSQLsLimitsCompileAQueryWhoseLiteralIsDrawnPast2MiBEachStatem
 		kills: [
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original: '\tregistrationOf(value)?.kind === "descriptor"',
-				replacement: "\tregistrationOf(value) !== undefined",
+				original: '\theldOf(value)?.kind === "descriptor"',
+				replacement: "\theldOf(value) !== undefined",
 				why: 'Operator mutant 6c8a36999c at packages/engine/src/scalar/registry.ts:260 in isOwnedDescriptor: `(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)` becomes `(typeof value === "object" || typeof value === "function") && value !== null`; the property fails (the census, lane TESTPOLICY2).'
 			}
 		]
