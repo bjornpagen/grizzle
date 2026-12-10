@@ -174,15 +174,20 @@ export const deltaCte = (
  * The fill of `carrier`, a carried side's (write/schedule/plan.ts CarriedSide), from the delta CTE `named` of the one
  * statement that makes that side whole (`SideReturned`), riding that statement as a part of no row (write/carriers/carriers.ts
  * ridingStash): every row of the side, each of the relation's fields in its column, which the carrier's heading holds in
- * heading order as `named` does, under `names` (`carriedNames`); no row where the statement returns none of the side:
+ * heading order as `named` does, under `names` (`carriedNames`), after the rows the carrier already holds in the
+ * transaction (carriers.ts StashOver `held`); none added where the statement returns none of the side:
  *
- *   SELECT FROM (SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', COALESCE(pg_catalog.array_agg("r10"."c30"::
- *     uuid), '{}'::uuid[])::text, true) ... FROM (SELECT "r9"."c20", ... FROM "r9") AS "r10"("c30", ...)) AS "r11"("c31")
- *     OFFSET 1
+ *   SELECT FROM (SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', (COALESCE(NULLIF(pg_catalog.current_setting(
+ *     'grizzle.__carrier_<k>_c1', true), ''), '{}')::uuid[] || pg_catalog.array_agg("r10"."c30"::uuid))::text, true) ...
+ *     FROM (SELECT "r9"."c20", ... FROM "r9") AS "r10"("c30", ...)) AS "r11"("c31") OFFSET 1
  *
- * The statement reads it to its end once its writes have returned their rows, so the carrier holds exactly the side's
- * rows once the statement has run. Each column of the side is a stored column of the relation, cast to the carrier
- * column's session type, which every base type of a domain admits.
+ * The statement reads it to its end once its writes have returned their rows, so once the statement has run the carrier
+ * holds the side's rows of every run of it in the transaction: of a call drawn in shares (adapter/apply/run.ts
+ * runWriteShares), every share sends the statement and adds its own rows, so the read-back after the last stratum reads
+ * the union of every share's, the side the call makes, as one execution of every fact would; a call sent whole runs it
+ * once, over a carrier that holds no row. Each share's rows are its own groups' (adapter/apply/shares.ts), so no two
+ * shares add one row. Each column of the side is a stored column of the relation, cast to the carrier column's session
+ * type, which every base type of a domain admits.
  */
 export const carriedStash = (
 	side: SideReturned,
@@ -202,7 +207,8 @@ export const carriedStash = (
 						[cteRef(side.named.cte)],
 						[]
 					),
-					names
+					names,
+					"held"
 				),
 		names
 	)

@@ -36,6 +36,7 @@ import {
 	type Target
 } from "#compiler/sql/ast.ts"
 import {
+	binary,
 	call,
 	cast,
 	col,
@@ -272,15 +273,40 @@ export interface StashNames {
 }
 
 /**
+ * What a carrier's fill sets its settings over: `nothing`, so the carrier holds exactly the rows of the fill that ran
+ * last, as every carrier a statement of the same flight reads does, a share's own (adapter/apply/run.ts
+ * runWriteShares) among them; or `held`, the rows the carrier already holds in the transaction, so it holds the union of
+ * every run of its fill: a side carried out of a statement every share of a call sends, which the read-back after the
+ * last stratum reads once every share has run (write/readback/deltas.ts carriedStash). A setting the transaction has not
+ * set holds no row: it is unset on the session (current_setting's missing_ok NULL) or holds the empty text an earlier
+ * transaction leaves it at (runtime/write/flight.ts NothingRecorded), and its rows over either are the empty array, or 0.
+ */
+export type StashOver = "nothing" | "held"
+
+/** The text a setting of a carrier holds in the transaction, `none` its text where it holds no row (`StashOver`). */
+const heldSetting = (setting: string, none: FlightSetting["none"]): Expr =>
+	firstNonNull([
+		{
+			kind: "nullif",
+			expr: call("current_setting", [lit.text(setting, types.text), lit.bool(true)]),
+			absent: lit.text("", types.text)
+		},
+		lit.text(none, types.text)
+	])
+
+/**
  * The query that fills `carrier` with the rows `source` delivers, each column in the carrier's order, read under
- * `names`: one row, the call of set_config of each column's setting, local to the transaction, to the text of the array
- * of its values, each cast into the column's type, the empty array where no row is; of a carrier of no column, its
- * count of rows. Its one aggregation reads every row once, so the arrays hold the rows in one order, index by index.
+ * `names`, over what `over` says it holds (`StashOver`): one row, the call of set_config of each column's setting, local
+ * to the transaction, to the text of the array of its values, each cast into the column's type, after the array the
+ * carrier holds where `over` is `held`, the empty array where no row is; of a carrier of no column, its count of rows,
+ * the greater of it and the count it holds where `held`, a set of one row at most. Its one aggregation reads every row
+ * once, so the arrays hold the rows in one order, index by index.
  */
 export const carrierStash = (
 	carrier: WriteCarrier,
 	source: OperandSelect,
-	names: StashNames
+	names: StashNames,
+	over: StashOver
 ): Select => {
 	const from = derived(namedQuery(source, names.columns), names.alias, false)
 	const stated = (setting: string, value: Expr): Target =>
@@ -288,22 +314,39 @@ export const carrierStash = (
 			call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
 		)
 	const columns = carrier.declaration.columns
-	const targets = isNonEmpty(columns)
-		? columns.map((c, i) =>
-				stated(
-					carrierSetting(carrier.name, c.name),
-					firstNonNull([
-						call("array_agg", [
-							cast(
-								col(names.alias, defined(names.columns[i], "a carrier column's source")),
-								travelling(c)
-							)
-						]),
-						lit.text("{}", travellingArray(c))
-					])
+	const aggregated = (c: ColumnDef, i: number): Expr =>
+		call("array_agg", [
+			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c))
+		])
+	const valueOf = (c: ColumnDef, i: number): Expr => {
+		switch (over) {
+			case "nothing":
+				return firstNonNull([aggregated(c, i), lit.text("{}", travellingArray(c))])
+			case "held":
+				return binary(
+					"||",
+					cast(heldSetting(carrierSetting(carrier.name, c.name), "{}"), travellingArray(c)),
+					aggregated(c, i)
 				)
-			)
-		: [stated(carrierSetting(carrier.name, undefined), countStar())]
+		}
+	}
+	const countOf = (): Expr => {
+		switch (over) {
+			case "nothing":
+				return countStar()
+			case "held":
+				return {
+					kind: "greatest",
+					args: [
+						cast(heldSetting(carrierSetting(carrier.name, undefined), "0"), types.bigint),
+						countStar()
+					]
+				}
+		}
+	}
+	const targets = isNonEmpty(columns)
+		? columns.map((c, i) => stated(carrierSetting(carrier.name, c.name), valueOf(c, i)))
+		: [stated(carrierSetting(carrier.name, undefined), countOf())]
 	return provedSelect("oneRow", targets, [from], [])
 }
 
@@ -592,10 +635,15 @@ export const buildFillCarriers = (
 		const origin = { kind: "internal", purpose: "carrier fill" } as const
 		const stash = ({ carrier, source }: CarrierFilling): Select => {
 			const rows = fillQuery(w, carrier, source)
-			return carrierStash(carrier, rows, {
-				alias: w.cx.supply.relation(origin),
-				columns: carrier.heading.map(() => w.cx.supply.column(origin))
-			})
+			return carrierStash(
+				carrier,
+				rows,
+				{
+					alias: w.cx.supply.relation(origin),
+					columns: carrier.heading.map(() => w.cx.supply.column(origin))
+				},
+				"nothing"
+			)
 		}
 		return {
 			ast: withLeading(stashesOf(w, origin, fills, stash), held),

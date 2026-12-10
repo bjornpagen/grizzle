@@ -26,6 +26,7 @@ import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import {
 	carrierRead,
 	carrierStash,
+	type StashOver,
 	CarrierSupply,
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
@@ -345,7 +346,8 @@ const rowsText = (type: ScalarType, values: ReadonlyArray<unknown>) => {
 /**
  * The statements of a case over its schema `schema`: `create`, a table of each value with its ordinal, the value typed
  * as the carrier's column; `load`, each value's text as its wire type reads it, cast into that type; `fill`, the
- * carrier's fill over the table as a write sends one (write/carriers/carriers.ts carrierStash); `read`, every row of the
+ * carrier's fill over the table as a write sends one (write/carriers/carriers.ts carrierStash); `again`, that fill after
+ * the rows the carrier holds, as a carried side's fill adds a share's rows (carriers.ts StashOver `held`); `read`, every row of the
  * carrier as a statement reads it (carrierRead), its value's text; and `expected`, the table's rows with each value's
  * text.
  */
@@ -361,18 +363,20 @@ export const statementsOf = (
 	const table = { schema, name: "src" }
 	const create = `CREATE TABLE ${quoteIdent(schema)}."src" (ord int4 NOT NULL, v ${held} NOT NULL)`
 	const load = `INSERT INTO ${quoteIdent(schema)}."src" SELECT r.ord, CAST(CAST(r.v AS ${sent}) AS ${held}) FROM pg_catalog.jsonb_to_recordset($1::text::jsonb) AS r(ord int4, v text)`
-	const fill = printStatement(
-		carrierStash(
-			carrier,
-			provedSelect(
-				"keyed",
-				[target(col("x", "ord")), target(col("x", "v"))],
-				[{ kind: "table", table, alias: "x" }],
-				[]
-			),
-			{ alias: "s", columns: ["ord", "v"] }
+	const fillOver = (over: StashOver) =>
+		printStatement(
+			carrierStash(
+				carrier,
+				provedSelect(
+					"keyed",
+					[target(col("x", "ord")), target(col("x", "v"))],
+					[{ kind: "table", table, alias: "x" }],
+					[]
+				),
+				{ alias: "s", columns: ["ord", "v"] },
+				over
+			)
 		)
-	)
 	const read = printStatement(
 		provedSelect(
 			"keyed",
@@ -382,7 +386,7 @@ export const statementsOf = (
 		)
 	)
 	const expected = `SELECT s.ord, CAST(s.v AS text) FROM ${quoteIdent(schema)}."src" AS s`
-	return { create, load, fill, read, expected }
+	return { create, load, fill: fillOver("nothing"), again: fillOver("held"), read, expected }
 }
 
 /** The rows a case's statement returns, its ordinal and its value's text, in ordinal order. */
