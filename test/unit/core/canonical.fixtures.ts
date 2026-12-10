@@ -38,7 +38,7 @@ import {
 	writeCanonicalJson
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { ProjectSite } from "#compiler/core/loc.ts"
+import { SourceLoc, sitedLoc } from "#compiler/core/loc.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { chunked } from "#test/support/chunked.ts"
@@ -574,28 +574,23 @@ export type OmittedFeature =
 	| "a caller's member named spelling"
 	| "a caller's member named language"
 
-/** A SourceLoc's members as the serializer reads them: a path, a label, and a call site or none. */
-type DrawnLoc = Readonly<{
-	path: ReadonlyArray<string | number>
-	label: string
-	site: ProjectSite | undefined
-}>
-
-const sourceLocGen: Gen<DrawnLoc> = (source) => ({
-	path: source.draw(
+/** A SourceLoc as the serializer reads it: a path, a label, and a call site where it was built at one. */
+const sourceLocGen: Gen<SourceLoc> = (source) => {
+	const path = source.draw(
 		array(pathSegmentOf(string(codePoint(0x20, 0x7e), { min: 0, max: 4 }), int(0, 2 ** 31 - 1)), {
 			min: 0,
 			max: 3
 		})
-	),
-	label: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
-	site: source.draw(map(option(projectSiteGen), Option.getOrUndefined))
-})
+	)
+	const label = source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 }))
+	const site = source.draw(option(projectSiteGen))
+	return Option.isSome(site) ? sitedLoc(label, path, site.value) : SourceLoc(label, path)
+}
 
 /** The member a case places under loc: none, a SourceLoc, or another value. */
 type Member =
 	| Readonly<{ kind: "undefined" }>
-	| Readonly<{ kind: "loc"; loc: DrawnLoc }>
+	| Readonly<{ kind: "loc"; loc: SourceLoc }>
 	| Readonly<{ kind: "other"; other: unknown }>
 	| Readonly<{ kind: "presented"; presented: unknown }>
 

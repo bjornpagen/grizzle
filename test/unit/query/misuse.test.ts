@@ -192,11 +192,13 @@ export const namedScopesARulesTwoScopesOfTwoNamesCompileOneRelationsAndAFieldOfA
 				}
 				assert.equal(reason.duplicate.name, name)
 				const later = defined(
-					readSite(reason.at.site, import.meta.dirname),
+					"site" in reason.at ? readSite(reason.at.site, import.meta.dirname) : undefined,
 					"the later call's site"
 				)
 				const earlier = defined(
-					readSite(reason.duplicate.earlier.site, import.meta.dirname),
+					"site" in reason.duplicate.earlier
+						? readSite(reason.duplicate.earlier.site, import.meta.dirname)
+						: undefined,
 					"the earlier call's site"
 				)
 				assert.equal(later.file, earlier.file, "both calls are the rule's")

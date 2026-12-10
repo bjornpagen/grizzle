@@ -2052,16 +2052,16 @@ export const identity = Object.freeze({
 	/**
 	 * An index the engine creates: its relation, method and keys, and the columns its requests bind that its entry leaves
 	 * out as filters beside it (schema/representability.ts lookupEntry), which its display states, so the draft's comment
-	 * on the index says which lookups read past it; and a partial index's predicate, by its text (sql/requests.ts
-	 * AccessIndexRequest `predicate`), a part of its identity and its display where it has one, so an index of every row
-	 * is minted as before any index had one.
+	 * on the index says which lookups read past it; and its rows (sql/requests.ts IndexRows), every row or a partial
+	 * index's by its predicate's text, which is a part of its identity and its display, so an index of every row is
+	 * minted as before any index had one.
 	 */
 	accessIndex: (
 		relation: string,
 		method: IndexMethod,
 		keys: ReadonlyArray<IndexKey>,
 		filtered: ReadonlyArray<string>,
-		predicate: string | undefined
+		rows: { readonly kind: "every" } | { readonly kind: "partial"; readonly predicate: string }
 	): Identity<"accessIndex"> =>
 		mint(
 			"accessIndex",
@@ -2070,10 +2070,10 @@ export const identity = Object.freeze({
 				method,
 				keys.map((k) => [k.field, k.dir, k.opclass]),
 				filtered,
-				...(predicate === undefined ? [] : [predicate])
+				...(rows.kind === "partial" ? [rows.predicate] : [])
 			],
 			[...nameSegments(relation), "ix", ...keys.flatMap((k) => nameSegments(k.field))],
-			`${method} index ${relation}(${keys.map((k) => `${k.field}${k.dir === "desc" ? " desc" : ""}${k.opclass === "default" ? "" : ` ${k.opclass}`}`).join(", ")})${predicate === undefined ? "" : ` where ${predicate}`}${filtered.length === 0 ? "" : `, ${filtered.join(", ")} filtered beside it, not indexed: no byte bound fits the entry`}`,
+			`${method} index ${relation}(${keys.map((k) => `${k.field}${k.dir === "desc" ? " desc" : ""}${k.opclass === "default" ? "" : ` ${k.opclass}`}`).join(", ")})${rows.kind === "partial" ? ` where ${rows.predicate}` : ""}${filtered.length === 0 ? "" : `, ${filtered.join(", ")} filtered beside it, not indexed: no byte bound fits the entry`}`,
 			hashed
 		),
 	/**

@@ -122,7 +122,9 @@ export const insertOnly = (
 		}
 		switch (modified.operation) {
 			case "UPDATE":
-				return modified.columns.every((column) => holdsColumn(privileges?.get("UPDATE"), column))
+				return modified.columns.every((column) =>
+					holdsColumn(grants, owner.relation, "UPDATE", column)
+				)
 			case "DELETE":
 				return privileges?.get("DELETE")?.kind === "table"
 		}

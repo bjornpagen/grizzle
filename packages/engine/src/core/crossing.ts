@@ -812,6 +812,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R2-SQL-BIND-3 (neon-r2 sql-bind#4) bound a world view's and an apart view's read as a view of its own (sql/ast.ts FromSource `view`), where the bound statement held it as the logical table it was, which moved the record's type and no record: a view's read prints as the table's did, and no recorded statement holds a world or an apart view's read",
 		step: unchanged
+	},
+	{
+		pin: "192bb5f4708206384f2f024e4989ea776390b368",
+		from: "14:147f0b30def718cb1f7dca149151c92a1a706fe6881d580dea685e89c4661af8",
+		to: "14:03972a5c0098c5cddcfbd35dc2be224fb90f694e30d5f486c7ca7fa758bc1bfe",
+		change:
+			"lane OPT-E2-CORE split a source location by presence (core/loc.ts SourceLoc), a location the compiler names holding no call site where its site member held undefined, which moved the record's type and no record: JSON holds no undefined member, so every recorded location reads as it stands",
+		step: unchanged
 	}
 ]
 

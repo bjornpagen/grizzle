@@ -597,8 +597,8 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 			},
 			{
 				file: "packages/engine/src/core/lazy.ts",
-				original: "\t\tthis.#held ??= { value: compute() }",
-				replacement: "\t\tthis.#held = { value: compute() }",
+				original: '\t\tif (this.#held.kind === "pending") {',
+				replacement: "\t\tif (true) {",
 				why: "A lazy value is computed at every read, so a schema value's laws and family inserts are made again by each reader."
 			},
 			{

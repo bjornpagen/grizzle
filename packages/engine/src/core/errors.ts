@@ -81,9 +81,10 @@ import type { LibraryFn } from "#compiler/core/library.ts"
 import {
 	formatLoc,
 	formatPath,
+	type LocSite,
+	locSite,
 	prefixedLoc,
-	type Site,
-	sitedLoc,
+	relabeledLoc,
 	type SourceLoc
 } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -1748,15 +1749,15 @@ const located = (reason: CompileReason): Located =>
  * Where a refusal was built, which the shell shows a person beside its text (core/loc.ts siteText): its location's
  * site, a refusal of keys' first key's; none for a refusal inside an artifact, located by a path in the file.
  */
-export const refusalSite = (error: CompileError): Site => {
+export const refusalSite = (error: CompileError): LocSite => {
 	const at = located(error.reason)
 	switch (at.kind) {
 		case "artifact":
-			return undefined
+			return { kind: "none" }
 		case "keys":
-			return at.reason.keys[0].at.site
+			return locSite(at.reason.keys[0].at)
 		case "sourced":
-			return at.reason.at.site
+			return locSite(at.reason.at)
 	}
 }
 
@@ -1839,7 +1840,7 @@ export const ruleRefused = (at: SourceLoc, refusal: Refused): CompileError =>
  */
 export const undeclaredRelation = (at: SourceLoc, name: string): CompileReason => ({
 	_tag: "Refused",
-	at: sitedLoc(`the relation ${name} of ${at.label}`, at.path, at.site),
+	at: relabeledLoc(at, `the relation ${name} of ${at.label}`),
 	refusal: "a statement names a relation no level of the schema declares"
 })
 

@@ -209,7 +209,7 @@ const projectFileGen: Gen<string> = (source) =>
 
 /** A call site as a location holds it (ProjectSite): a file by its path from the project root, a line and a column. */
 export const projectSiteGen: Gen<ProjectSite> = (source) => ({
-	file: defined(projectPath(undefined, source.draw(projectFileGen)), "a drawn ProjectPath"),
+	file: defined(projectPath("/project", source.draw(projectFileGen)), "a drawn ProjectPath"),
 	line: source.draw(int(0, 2 ** 31 - 1)),
 	column: source.draw(int(0, 2 ** 31 - 1))
 })

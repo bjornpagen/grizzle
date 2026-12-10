@@ -1388,7 +1388,7 @@ const createIndex = (
 		method,
 		keys.map((k) => ({ field: keyTermText(k.column), dir: k.dir, opclass: k.opclass.kind })),
 		filtered,
-		predicate?.text
+		index.rows
 	)
 	const name = b.name(named)
 	/**

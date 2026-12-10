@@ -223,37 +223,38 @@ const sameTextsId = (a: TextsId, b: TextsId): boolean => {
 }
 
 /**
- * A node of a digest's ordered bucket (`TextsBucket`): a key, the keys before and after it in the order of identities
- * (compareTextsIds), and its subtree's height, an AVL tree's: every node's subtrees differ in height by at most one, so
- * a tree of k keys is at most 1.4405·log₂(k + 2) high, and a lookup compares its key with at most that many keys
- * (Adelson-Velsky and Landis, 1962; Knuth, TAOCP 3, §6.2.3).
+ * A node of a digest's ordered bucket (`TextsBucket`): a key, the subtrees of the keys before and after it in the order
+ * of identities (compareTextsIds), and its subtree's height, an AVL tree's: every node's subtrees differ in height by at
+ * most one, so a tree of k keys is at most 1.4405·log₂(k + 2) high, and a lookup compares its key with at most that many
+ * keys (Adelson-Velsky and Landis, 1962; Knuth, TAOCP 3, §6.2.3).
  */
 interface BucketNode {
+	readonly kind: "node"
 	readonly key: TextsId
-	readonly before: BucketNode | undefined
-	readonly after: BucketNode | undefined
+	readonly before: BucketTree
+	readonly after: BucketTree
 	readonly height: number
 }
 
-/** A subtree's height, none's 0. */
-const heightOf = (node: BucketNode | undefined): number => (node === undefined ? 0 : node.height)
+/** A subtree of a bucket: a node, or the empty tree, of height 0. */
+type BucketTree = BucketNode | { readonly kind: "empty"; readonly height: 0 }
+
+const emptyTree: BucketTree = Object.freeze({ kind: "empty", height: 0 })
 
 /** A node of `key` over two subtrees, its height theirs and one. */
-const nodeOf = (
-	key: TextsId,
-	before: BucketNode | undefined,
-	after: BucketNode | undefined
-): BucketNode => ({ key, before, after, height: Math.max(heightOf(before), heightOf(after)) + 1 })
+const nodeOf = (key: TextsId, before: BucketTree, after: BucketTree): BucketNode => ({
+	kind: "node",
+	key,
+	before,
+	after,
+	height: Math.max(before.height, after.height) + 1
+})
 
 /** A node of `key` over two subtrees whose heights differ by at most two, rotated to differ by at most one. */
-const balanced = (
-	key: TextsId,
-	before: BucketNode | undefined,
-	after: BucketNode | undefined
-): BucketNode => {
-	if (before !== undefined && heightOf(before) > heightOf(after) + 1) {
+const balanced = (key: TextsId, before: BucketTree, after: BucketTree): BucketNode => {
+	if (before.kind === "node" && before.height > after.height + 1) {
 		const inner = before.after
-		return inner !== undefined && heightOf(inner) > heightOf(before.before)
+		return inner.kind === "node" && inner.height > before.before.height
 			? nodeOf(
 					inner.key,
 					nodeOf(before.key, before.before, inner.before),
@@ -261,9 +262,9 @@ const balanced = (
 				)
 			: nodeOf(before.key, before.before, nodeOf(key, before.after, after))
 	}
-	if (after !== undefined && heightOf(after) > heightOf(before) + 1) {
+	if (after.kind === "node" && after.height > before.height + 1) {
 		const inner = after.before
-		return inner !== undefined && heightOf(inner) > heightOf(after.after)
+		return inner.kind === "node" && inner.height > after.after.height
 			? nodeOf(
 					inner.key,
 					nodeOf(key, before, inner.before),
@@ -275,8 +276,8 @@ const balanced = (
 }
 
 /** The key a tree holds of `key`'s list, found by comparing `key` with one key per level. */
-const foundIn = (node: BucketNode | undefined, key: TextsId): TextsId | undefined => {
-	for (let at = node; at !== undefined;) {
+const foundIn = (tree: BucketTree, key: TextsId): TextsId | undefined => {
+	for (let at = tree; at.kind === "node";) {
 		const order = compareTextsIds(key, at.key)
 		if (order === 0) {
 			return at.key
@@ -287,20 +288,18 @@ const foundIn = (node: BucketNode | undefined, key: TextsId): TextsId | undefine
 }
 
 /** A tree with `key`, whose list it holds no key of, added in its place. */
-const insertedIn = (node: BucketNode | undefined, key: TextsId): BucketNode => {
-	if (node === undefined) {
-		return nodeOf(key, undefined, undefined)
+const insertedIn = (tree: BucketTree, key: TextsId): BucketNode => {
+	if (tree.kind === "empty") {
+		return nodeOf(key, emptyTree, emptyTree)
 	}
-	return compareTextsIds(key, node.key) < 0
-		? balanced(node.key, insertedIn(node.before, key), node.after)
-		: balanced(node.key, node.before, insertedIn(node.after, key))
+	return compareTextsIds(key, tree.key) < 0
+		? balanced(tree.key, insertedIn(tree.before, key), tree.after)
+		: balanced(tree.key, tree.before, insertedIn(tree.after, key))
 }
 
 /** A tree's first key and the tree without it. */
-const firstOf = (
-	node: BucketNode
-): { readonly key: TextsId; readonly rest: BucketNode | undefined } => {
-	if (node.before === undefined) {
+const firstOf = (node: BucketNode): { readonly key: TextsId; readonly rest: BucketTree } => {
+	if (node.before.kind === "empty") {
 		return { key: node.key, rest: node.after }
 	}
 	const first = firstOf(node.before)
@@ -308,22 +307,22 @@ const firstOf = (
 }
 
 /** A tree without its key of `key`'s list, which it holds. */
-const removedFrom = (node: BucketNode | undefined, key: TextsId): BucketNode | undefined => {
-	if (node === undefined) {
-		return undefined
+const removedFrom = (tree: BucketTree, key: TextsId): BucketTree => {
+	if (tree.kind === "empty") {
+		return emptyTree
 	}
-	const order = compareTextsIds(key, node.key)
+	const order = compareTextsIds(key, tree.key)
 	if (order < 0) {
-		return balanced(node.key, removedFrom(node.before, key), node.after)
+		return balanced(tree.key, removedFrom(tree.before, key), tree.after)
 	}
 	if (order > 0) {
-		return balanced(node.key, node.before, removedFrom(node.after, key))
+		return balanced(tree.key, tree.before, removedFrom(tree.after, key))
 	}
-	if (node.after === undefined) {
-		return node.before
+	if (tree.after.kind === "empty") {
+		return tree.before
 	}
-	const next = firstOf(node.after)
-	return balanced(next.key, node.before, next.rest)
+	const next = firstOf(tree.after)
+	return balanced(next.key, tree.before, next.rest)
 }
 
 /**
@@ -376,7 +375,7 @@ export class TextsMap<V> {
 			key.digest,
 			bucket === undefined
 				? key
-				: insertedIn("texts" in bucket ? nodeOf(bucket, undefined, undefined) : bucket, key)
+				: insertedIn("texts" in bucket ? nodeOf(bucket, emptyTree, emptyTree) : bucket, key)
 		)
 		return key
 	}
@@ -415,8 +414,8 @@ export class TextsMap<V> {
 		if (bucket === undefined || held === undefined) {
 			return false
 		}
-		const rest = "texts" in bucket ? undefined : removedFrom(bucket, held)
-		if (rest === undefined) {
+		const rest = "texts" in bucket ? emptyTree : removedFrom(bucket, held)
+		if (rest.kind === "empty") {
 			this.#buckets.delete(key.digest)
 		} else {
 			this.#buckets.set(key.digest, rest)

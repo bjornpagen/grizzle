@@ -79,9 +79,9 @@ export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export {
+	type LocSite,
 	type ProjectPath,
 	projectPath,
-	type Site,
 	siteText,
 	SourceLoc
 } from "#compiler/core/loc.ts"

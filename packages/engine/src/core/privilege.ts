@@ -30,11 +30,22 @@ export type TableHeld =
 export type RoleGrants = ReadonlyMap<string, ReadonlyMap<TablePrivilege, TableHeld>>
 
 /** Whether `held` covers the column `column` of its table (TableHeld): a table grant every column, a column grant its own. */
-export const holdsColumn = (held: TableHeld | undefined, column: string): boolean =>
-	held !== undefined && (held.kind === "table" || held.columns.has(column))
+export const coversColumn = (held: TableHeld, column: string): boolean =>
+	held.kind === "table" || held.columns.has(column)
+
+/** Whether `grants` hold `privilege` on the column `column` of `relation` (coversColumn). */
+export const holdsColumn = (
+	grants: RoleGrants,
+	relation: string,
+	privilege: TablePrivilege,
+	column: string
+): boolean => {
+	const held = grants.get(relation)?.get(privilege)
+	return held !== undefined && coversColumn(held, column)
+}
 
 /** Whether `grants` hold UPDATE on a column of a relation (physical/ddl/roles.ts `roleUpdates`). */
 export const updatesOf =
 	(grants: RoleGrants) =>
 	(relation: string, column: string): boolean =>
-		holdsColumn(grants.get(relation)?.get("UPDATE"), column)
+		holdsColumn(grants, relation, "UPDATE", column)

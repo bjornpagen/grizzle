@@ -389,8 +389,8 @@ export const aTextsMapHoldsListsWhoseDigestsMeetApartAndALookupComparesAtMostIts
 			},
 			{
 				file: "packages/engine/src/core/text.ts",
-				original: "\t\t: balanced(node.key, node.before, insertedIn(node.after, key))",
-				replacement: "\t\t: nodeOf(node.key, node.before, insertedIn(node.after, key))",
+				original: "\t\t: balanced(tree.key, tree.before, insertedIn(tree.after, key))",
+				replacement: "\t\t: nodeOf(tree.key, tree.before, insertedIn(tree.after, key))",
 				why: "A bucket of several is a list where entries come in ascending order: each goes after every entry before it, unbalanced, so the family's k texts set ascending are one chain and a lookup of the last compares k entries, past an AVL tree's height at three and four."
 			}
 		]

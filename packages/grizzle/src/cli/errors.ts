@@ -12,7 +12,7 @@ import type { CheckFinding } from "#cli/files-check.ts"
 import { chainFinding, cliFix, refusalText, treeFinding } from "#cli/refusals.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
 import type { RelationWrite, WorkloadPlace } from "#compiler/plan/change.ts"
-import type { CompileError, RecordedFormat, Site } from "#compiler/plan/common.ts"
+import type { CompileError, LocSite, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	formatRefusal,
 	isCompileError,
@@ -121,7 +121,7 @@ declare const thrownBrand: unique symbol
  * may hold a credential. A Redacted value an Error's message interpolates reads as its own rendering, `<redacted>`.
  */
 export type Said =
-	| { readonly kind: "compileError"; readonly message: string; readonly site: Site }
+	| { readonly kind: "compileError"; readonly message: string; readonly site: LocSite }
 	| { readonly kind: "error"; readonly name: string; readonly message: string }
 	| { readonly kind: "unreadable" }
 	| { readonly kind: "noError" }
@@ -189,8 +189,8 @@ export const thrownOf = (thrown: unknown): Thrown =>
 	})
 
 /** A refusal's text with the call site `site` beside it, by its path from `root`, where it has one. */
-const sitedText = (text: string, site: Site, root: string): string => {
-	const at = siteText(site, root)
+const sitedText = (text: string, site: LocSite, root: string): string => {
+	const at = site.kind === "site" ? siteText(site.site, root) : undefined
 	return at === undefined ? text : `${text} (${at})`
 }
 
@@ -1236,23 +1236,26 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ServedRefused: "generate"
 }
 
+/** Where a reason that holds no compiler refusal was built: at no call site. */
+const unsited: LocSite = { kind: "none" }
+
 /**
  * The call site of the compiler's refusal a reason holds, thrown by a builder (Said) or returned by a compile, none
  * for a reason that holds none: what the command line shows beside the reason's message (renderedReason).
  */
-const reasonSite = (reason: CliReason): Site => {
+const reasonSite = (reason: CliReason): LocSite => {
 	switch (reason._tag) {
 		case "ConfigUnloaded":
 		case "InstallationsUnloaded":
-			return reason.thrown.said.kind === "compileError" ? reason.thrown.said.site : undefined
+			return reason.thrown.said.kind === "compileError" ? reason.thrown.said.site : unsited
 		case "SchemaEntryRefused":
 		case "LoginEntryRefused":
-			return reason.fault.kind === "uncompiled" ? refusalSite(reason.fault.error) : undefined
+			return reason.fault.kind === "uncompiled" ? refusalSite(reason.fault.error) : unsited
 		case "DraftRefused":
 		case "SnapshotUnreadable":
 			return refusalSite(reason.error)
 		case "ServedRefused":
-			return reason.error._tag === "CompileError" ? refusalSite(reason.error) : undefined
+			return reason.error._tag === "CompileError" ? refusalSite(reason.error) : unsited
 		case "ArgumentsRefused":
 		case "MigrationNameRefused":
 		case "DeclarationRefused":
@@ -1281,7 +1284,7 @@ const reasonSite = (reason: CliReason): Site => {
 		case "ChainRefused":
 		case "RosterReordered":
 		case "CustomBeforeInstall":
-			return undefined
+			return unsited
 	}
 }
 

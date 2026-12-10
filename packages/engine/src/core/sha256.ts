@@ -27,6 +27,11 @@ import { byteBits } from "#compiler/core/hex.ts"
  */
 export const messageChunk = 64 * 1024
 
+/** A message being written: held whole by its writer, or streamed to its hash. */
+type Message = { readonly kind: "whole" } | { readonly kind: "streamed"; readonly hash: Hash }
+
+const whole: Message = Object.freeze({ kind: "whole" })
+
 /**
  * SHA-256 messages written as UTF-8 (`out`, grizzle-text Utf8Writer) one after another, each piece's bytes written in
  * place once and passed to the hash a chunk at a time (`chunk` bytes, Overflow drain), so no message is held whole: at
@@ -35,8 +40,8 @@ export const messageChunk = 64 * 1024
  * one-shot hash), with no hash object made for it: a Merkle identity hashes one short message for each container.
  */
 export class Sha256Messages {
-	/** The hash of the message being written, begun where the writer first drained it: none while it holds it whole. */
-	#hash: Hash | undefined
+	/** The message being written: held whole by the writer, or streamed to a hash begun where the writer first drained it. */
+	#message: Message = whole
 	readonly out: Utf8Writer
 
 	constructor(chunk: number) {
@@ -49,27 +54,28 @@ export class Sha256Messages {
 
 	/** The digest of every byte written since the last digest, as lowercase hex: the message ends, and the next begins. */
 	hex(): string {
-		const streamed = this.#hash
-		if (streamed === undefined) {
+		const message = this.#message
+		if (message.kind === "whole") {
 			const hex = hashOnce("sha256", this.out.held(), "hex")
 			this.out.clear()
 			return hex
 		}
-		this.out.drain((bytes) => streamed.update(bytes))
-		this.#hash = undefined
-		return streamed.digest("hex")
+		this.out.drain((bytes) => message.hash.update(bytes))
+		this.#message = whole
+		return message.hash.digest("hex")
 	}
 
 	/** The message being written left unread: its bytes and its hash dropped, and the next message begins. */
 	discard(): void {
 		this.out.drain(() => undefined)
-		this.#hash = undefined
+		this.#message = whole
 	}
 
 	#current(): Hash {
-		const hash = this.#hash ?? createHash("sha256")
-		this.#hash = hash
-		return hash
+		if (this.#message.kind === "whole") {
+			this.#message = { kind: "streamed", hash: createHash("sha256") }
+		}
+		return this.#message.hash
 	}
 }
 

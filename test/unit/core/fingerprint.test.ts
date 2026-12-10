@@ -214,8 +214,9 @@ export const aDigestIsSHA256OfItsFrameAndTheSpecifiedCanonicalTextAndAnIdentityD
 		kills: [
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original: '\t\tif (i > 0) {\n\t\t\tout.ascii(",")\n\t\t}\n\t\tconst token = taken[i]\n',
-				replacement: "\t\tconst token = taken[i]\n",
+				original:
+					'\t\tif (i > 0) {\n\t\t\tout.ascii(",")\n\t\t}\n\t\tif (item.kind === "token") {\n',
+				replacement: '\t\tif (item.kind === "token") {\n',
 				why: "An array's members are written with no comma between them in its identity text; the identity digest differs."
 			},
 			{
@@ -311,7 +312,7 @@ export const aSchemaLevelsFingerprintHashesBytesLinearInItsDistinctPartsAUnionCh
 			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original: "\t\t\tsink.token(tokens.write, token)\n\t\t\tcontinue\n",
+				original: "\t\t\tsink.token(tokens.write, member.token)\n\t\t\tcontinue\n",
 				replacement: "",
 				why: "A container is written as its canonical text, the tree, where its token stands: the level's text spells the leaf at every path, and a chain one level deeper hashes reads times the bytes."
 			}

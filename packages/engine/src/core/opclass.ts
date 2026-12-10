@@ -31,44 +31,42 @@ export const indexOpclassText = (c: IndexOpclass): string | undefined =>
 export type IndexedOperand = "first" | "second"
 
 /**
- * Each range operator by the operator spelling it with its operands swapped, its commutator as PostgreSQL 19 records it
- * (pg_operator.oprcom): `&&`, `-|-` and `=` their own, `@>` and `<@` each other's, `<<` and `>>` each other's, `&<` and
- * `&>` none (oprcom = 0), no operator holding for their converses (allen/atoms.ts states each one's relations).
+ * Each range operator by the operands of it a GiST range_ops index serves the range as: its first, every range operator
+ * being a range_ops strategy of its first operand (pg_amop); and its second where it has a commutator, as
+ * match_opclause_to_indexcol (PostgreSQL 19's indxpath.c) commutes a clause whose index column is on its right, by
+ * oprcom alone. Each has its commutator as PostgreSQL 19 records it (pg_operator.oprcom): `&&`, `-|-` and `=` their own,
+ * `@>` and `<@` each other's, `<<` and `>>` each other's, and `&<` and `&>` none (oprcom = 0), no operator holding for
+ * their converses (allen/atoms.ts states each one's relations).
  */
-const rangeCommutators: ReadonlyArray<readonly [string, string | undefined]> = [
-	["&&", "&&"],
-	["@>", "<@"],
-	["<@", "@>"],
-	["<<", ">>"],
-	[">>", "<<"],
-	["&<", undefined],
-	["&>", undefined],
-	["-|-", "-|-"],
-	["=", "="]
-]
-
-/**
- * Each range operator's spelling with an index's range its first operand, by the operand of it the range is: itself
- * where the range is its first, every range operator a range_ops strategy of its first operand (pg_amop); its commutator
- * where the range is its second, as match_opclause_to_indexcol (PostgreSQL 19's indxpath.c) commutes a clause whose
- * index column is on its right, by oprcom alone.
- */
-const rangeSpellings: ReadonlyMap<string, { readonly [I in IndexedOperand]: string | undefined }> =
-	new Map(rangeCommutators.map(([op, commutator]) => [op, { first: op, second: commutator }]))
+const rangeOperands: ReadonlyMap<string, { readonly [I in IndexedOperand]: boolean }> = new Map(
+	(
+		[
+			["&&", true],
+			["@>", true],
+			["<@", true],
+			["<<", true],
+			[">>", true],
+			["&<", false],
+			["&>", false],
+			["-|-", true],
+			["=", true]
+		] as const
+	).map(([op, commutes]) => [op, { first: true, second: commutes }])
+)
 
 /**
  * Whether a GiST range_ops index on a range serves the operator `op` with the range its operand `indexed`: exactly when
- * the operator has a spelling with the range first (`rangeSpellings`), never `&<` or `&>` of a range second, nor an
+ * the operator serves the range as that operand (`rangeOperands`), never `&<` or `&>` of a range second, nor an
  * operator no range_ops strategy spells. The one judgement of which operand of a range operator an index serves: the
  * Allen table's indexable atoms' (allen/atoms.ts `atomIndexable`) and the binder's Allen access (sql/bind.ts
  * servedOperand).
  */
 export const rangeOpsServes = (op: string, indexed: IndexedOperand): boolean =>
-	rangeSpellings.get(op)?.[indexed] !== undefined
+	rangeOperands.get(op)?.[indexed] === true
 
 /**
- * Whether `op` is a range operator (`rangeSpellings`), whichever operand of it the range is: an Allen atom's operator
+ * Whether `op` is a range operator (`rangeOperands`), whichever operand of it the range is: an Allen atom's operator
  * (allen/atoms.ts), which tests a GiST descent's candidates where no index serves it, as `B &< A` tests A's (sql/bind.ts
  * OneAccess `rechecks`).
  */
-export const isRangeOperator = (op: string): boolean => rangeSpellings.has(op)
+export const isRangeOperator = (op: string): boolean => rangeOperands.has(op)

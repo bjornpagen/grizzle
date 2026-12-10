@@ -183,7 +183,7 @@ export const callSiteCaptureLocatesADeclarationAtTheLineOfItsInnermostCallerOuts
 						path
 					])
 					const loc = defined(parseSourceLoc(captured), "the captured location")
-					const stack = isCapturedStack(loc.site) ? loc.site.stack : undefined
+					const stack = "site" in loc && isCapturedStack(loc.site) ? loc.site.stack : undefined
 					const site = defined(
 						stack === undefined ? undefined : siteFromStack(stack),
 						"the captured site, as the runtime names its file"
@@ -269,7 +269,7 @@ export const sourceLocIsRecognizedByItsExactStructure = property.explore(structu
 		},
 		{
 			file: "packages/engine/src/core/loc.ts",
-			original: "\t\tprojectPath(undefined, file) === file &&\n",
+			original: "\t\tisProjectPathText(file) &&\n",
 			replacement: "",
 			why: "a site spelled in JSON with an absolute file read as a location's, so a description carries a checkout's absolute path into what grizzle writes; the structure property fails."
 		}
@@ -287,11 +287,13 @@ export const sourceLocRelocatesARefusalInsideAValueByPrefixingItsPathKeepingItsL
 			({ label, path, prefix, site }) =>
 				Effect.sync(() => {
 					c.note(site === undefined ? "no site" : "a site")
-					const refusal = malformedDescription(sitedLoc(label, path, site), "a planted rule")
+					const at = (p: ReadonlyArray<string | number>) =>
+						site === undefined ? SourceLoc(label, p) : sitedLoc(label, p, site)
+					const refusal = malformedDescription(at(path), "a planted rule")
 					const moved = within(refusal, prefix)
 					assert.deepEqual(moved.reason, {
 						_tag: "MalformedDescription",
-						at: sitedLoc(label, [...prefix, ...path], site),
+						at: at([...prefix, ...path]),
 						what: { kind: "prose", sentence: "a planted rule" }
 					})
 				}),
@@ -300,8 +302,8 @@ export const sourceLocRelocatesARefusalInsideAValueByPrefixingItsPathKeepingItsL
 		kills: [
 			{
 				file: "packages/engine/src/core/loc.ts",
-				original: "\tpath: [...path, ...loc.path],",
-				replacement: "\tpath: [...loc.path, ...path],",
+				original: "keepingSite(loc, { path: [...path, ...loc.path], label: loc.label })",
+				replacement: "keepingSite(loc, { path: [...loc.path, ...path], label: loc.label })",
 				why: "a relocation's prefix appended after the path; the relocation property fails."
 			}
 		]
@@ -316,12 +318,12 @@ const writtenAt = (root: string, loc: unknown) => {
 	const encoded = encode({ loc: at }, everyProperty)
 	assert.ok(encoded.ok, "the location encodes")
 	return {
-		site: readSite(at.site, root),
+		site: "site" in at ? readSite(at.site, root) : undefined,
 		texts: [
 			formatLoc(at),
 			malformedDescription(at, "a planted refusal").message,
 			encoded.value,
-			defined(siteText(at.site, root), "the site a person reads")
+			defined("site" in at ? siteText(at.site, root) : undefined, "the site a person reads")
 		]
 	}
 }

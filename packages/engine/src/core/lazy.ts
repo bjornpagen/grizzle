@@ -5,14 +5,19 @@
  * holds the value all the same.
  */
 export class Lazy<A> {
-	#held: { readonly value: A } | undefined
+	#held: Held<A> = { kind: "pending" }
 
 	/** The value: `compute`'s, where it is first read, then the one held. */
 	read(compute: () => A): A {
-		this.#held ??= { value: compute() }
+		if (this.#held.kind === "pending") {
+			this.#held = { kind: "held", value: compute() }
+		}
 		return this.#held.value
 	}
 }
+
+/** A lazy value's state: pending until first read, then the value held. */
+type Held<A> = { readonly kind: "pending" } | { readonly kind: "held"; readonly value: A }
 
 /** A value computed where it is first read, then read from its holder (Lazy). */
 export const once = <A>(compute: () => A): (() => A) => {

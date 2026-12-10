@@ -46,10 +46,19 @@ export const isCapturedStack = (value: unknown): value is CapturedStack =>
 	value instanceof CapturedStack
 
 /**
- * Where a location's value was built: a call site by its path from the project root, as a location spelled in JSON
- * states it; the stack the runtime captured there; or none, for a location the compiler names.
+ * Where a located value was built: a call site by its path from the project root, as a location spelled in JSON states
+ * it, or the stack the runtime captured there. A location the compiler names holds none (SourceLoc).
  */
-export type Site = ProjectSite | CapturedStack | undefined
+export type Site = ProjectSite | CapturedStack
+
+/** Where a location or a refusal was built: at its site, or at none, as a location the compiler names is. */
+export type LocSite = { readonly kind: "site"; readonly site: Site } | { readonly kind: "none" }
+
+const noSite: LocSite = Object.freeze({ kind: "none" })
+
+/** Where `loc` was built (LocSite): its site, or none for a location the compiler names. */
+export const locSite = (loc: SourceLoc): LocSite =>
+	"site" in loc ? { kind: "site", site: loc.site } : noSite
 
 /**
  * Source locations for diagnostics.
@@ -64,17 +73,23 @@ export type Site = ProjectSite | CapturedStack | undefined
  * constructs no RegExp, so the parser is a plain scanner over V8 ("    at fn (file:line:col)") and
  * SpiderMonkey/JavaScriptCore ("fn@file:line:col") frame lines.
  */
-export interface SourceLoc {
+export type SourceLoc = NamedLoc | SitedLoc
+
+/** A location the compiler names, at no call site: its path and label. */
+export interface NamedLoc {
 	readonly path: ReadonlyArray<string | number>
 	readonly label: string
+}
+
+/** A location built at a call site: its path and label, and its site. */
+export interface SitedLoc extends NamedLoc {
 	readonly site: Site
 }
 
 /** A location the compiler names, at no call site. */
 export const SourceLoc = (label: string, path: ReadonlyArray<string | number>): SourceLoc => ({
 	path: [...path],
-	label,
-	site: undefined
+	label
 })
 
 /** A location at `site`. */
@@ -88,34 +103,28 @@ export const sitedLoc = (
 	site
 })
 
+/** The same location under the label `label`, keeping its path and call site. */
+export const relabeledLoc = (loc: SourceLoc, label: string): SourceLoc =>
+	keepingSite(loc, { path: [...loc.path], label })
+
 /** A location the given segments deeper, keeping the label and call site. */
 export const childLoc = (loc: SourceLoc, ...segments: ReadonlyArray<string | number>): SourceLoc =>
 	locBelow(loc, segments)
 
 /** A location the segments of `path` deeper, keeping the label and call site: childLoc of a path held as a list. */
-export const locBelow = (loc: SourceLoc, path: ReadonlyArray<string | number>): SourceLoc => ({
-	path: [...loc.path, ...path],
-	label: loc.label,
-	site: loc.site
-})
+export const locBelow = (loc: SourceLoc, path: ReadonlyArray<string | number>): SourceLoc =>
+	keepingSite(loc, { path: [...loc.path, ...path], label: loc.label })
 
 /** The same location inside the value at `path`: `path` prefixed to its path, keeping the label and call site. */
-export const prefixedLoc = (path: ReadonlyArray<string | number>, loc: SourceLoc): SourceLoc => ({
-	path: [...path, ...loc.path],
-	label: loc.label,
-	site: loc.site
-})
+export const prefixedLoc = (path: ReadonlyArray<string | number>, loc: SourceLoc): SourceLoc =>
+	keepingSite(loc, { path: [...path, ...loc.path], label: loc.label })
 
 /** A location one segment deeper under a label of its own, keeping the call site. */
 export const labeledChildLoc = (
 	loc: SourceLoc,
 	segment: string | number,
 	label: string
-): SourceLoc => ({
-	path: [...loc.path, segment],
-	label,
-	site: loc.site
-})
+): SourceLoc => keepingSite(loc, { path: [...loc.path, segment], label })
 
 /** Whether a value spells a ProjectSite: its file a ProjectPath as projectPath spells one, and its line and column. */
 const isProjectSite = (value: unknown): value is ProjectSite => {
@@ -125,7 +134,7 @@ const isProjectSite = (value: unknown): value is ProjectSite => {
 	const file = value["file"]
 	return (
 		typeof file === "string" &&
-		projectPath(undefined, file) === file &&
+		isProjectPathText(file) &&
 		typeof value["line"] === "number" &&
 		typeof value["column"] === "number"
 	)
@@ -159,12 +168,16 @@ export const isSourceLoc = (value: unknown): value is SourceLoc => {
 			return false
 		}
 	}
-	return site === undefined || site instanceof CapturedStack || isProjectSite(site)
+	return !Object.hasOwn(value, "site") || site instanceof CapturedStack || isProjectSite(site)
 }
 
 /** The SourceLoc a value spells (isSourceLoc), as a location of its own; undefined where it spells none. */
 export const parseSourceLoc = (value: unknown): SourceLoc | undefined =>
-	isSourceLoc(value) ? { path: value.path, label: value.label, site: value.site } : undefined
+	isSourceLoc(value) ? keepingSite(value, { path: value.path, label: value.label }) : undefined
+
+/** `named` at `loc`'s site: a location of `named`'s path and label, sited where `loc` is, or at none where it is. */
+const keepingSite = (loc: SourceLoc, named: NamedLoc): SourceLoc =>
+	"site" in loc ? { ...named, site: loc.site } : named
 
 /** "Work.relations.Task.fields[0]": string segments joined by dots, numeric segments as indices. */
 export const formatPath = (path: ReadonlyArray<string | number>): string => {
@@ -426,10 +439,11 @@ const projected: (text: string) => asserts text is ProjectPath = () => undefined
  * A `file:` URL names its path; an absolute path, POSIX or a Windows drive's, is spelled from the root, `..` first
  * for each of the root's segments it does not lie under, so a file outside the root's directory is named as the
  * project's own files name it; a relative path as ProjectPath spells one is already one, as a site JSON spells is.
- * Undefined for a file that names none: a URL of another scheme (`node:`, `http:`), an absolute path with no root or on
- * another drive than the root's, the root itself or a directory above it, and a relative path of any other spelling.
+ * Undefined for a file that names none: a URL of another scheme (`node:`, `http:`), an absolute path under a root that is
+ * no absolute path or on another drive than the root's, the root itself or a directory above it, and a relative path
+ * of any other spelling.
  */
-export const projectPath = (root: string | undefined, file: string): ProjectPath | undefined => {
+export const projectPath = (root: string, file: string): ProjectPath | undefined => {
 	const path = file.startsWith(fileUrlPrefix) ? fileUrlPath(file) : file
 	if (path === undefined) {
 		return undefined
@@ -442,8 +456,8 @@ export const projectPath = (root: string | undefined, file: string): ProjectPath
 		projected(path)
 		return path
 	}
-	const from = root === undefined ? undefined : absoluteSegments(root)
-	if (from === undefined || isDrivePath(path) !== isDrivePath(root ?? "")) {
+	const from = absoluteSegments(root)
+	if (from === undefined || isDrivePath(path) !== isDrivePath(root)) {
 		return undefined
 	}
 	let shared = 0

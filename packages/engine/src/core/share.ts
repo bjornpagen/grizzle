@@ -55,12 +55,16 @@ export interface SharedValues {
 	readonly table: ReadonlyArray<SharedNode>
 }
 
-/** A distinct node: its first occurrence, the nodes in its slots, and the distinct node in each slot, none for a leaf. */
+/** A distinct node: its first occurrence, and what stands in each of its slots. */
 interface Distinct<N> {
 	readonly node: N
-	readonly slots: ReadonlyArray<N>
-	readonly children: ReadonlyArray<number | undefined>
+	readonly children: ReadonlyArray<Child<N>>
 }
+
+/** What stands in a slot of a distinct node: a leaf, written as itself, or the distinct node of that id. */
+type Child<N> =
+	| { readonly kind: "leaf"; readonly slot: N }
+	| { readonly kind: "node"; readonly id: number }
 
 /**
  * The length of a JSON value's canonical text (core/canonical.ts writeCanonicalJson: JSON.stringify's spelling of each
@@ -135,21 +139,23 @@ export const shareRepeated = <N>(
 			read.set(node, undefined)
 			return undefined
 		}
-		const children = parts.slots.map(idOf)
-		const slotKeys = parts.slots.map((slot, i) => {
-			const child = children[i]
-			return child === undefined ? JSON.stringify(format.leaf(slot)) : `#${child}`
+		const children = parts.slots.map((slot): Child<N> => {
+			const child = idOf(slot)
+			return child === undefined ? { kind: "leaf", slot } : { kind: "node", id: child }
 		})
+		const slotKeys = children.map((child) =>
+			child.kind === "leaf" ? JSON.stringify(format.leaf(child.slot)) : `#${child.id}`
+		)
 		const key = `${parts.frame}\u0000${slotKeys.join(",")}`
 		let id = ids.get(key)
 		if (id === undefined) {
 			id = distinct.length
 			ids.set(key, id)
-			distinct.push({ node, slots: parts.slots, children })
+			distinct.push({ node, children })
 			holders.push(0)
 			for (const child of children) {
-				if (child !== undefined) {
-					holders[child] = defined(holders[child], "a child's holder count") + 1
+				if (child.kind === "node") {
+					holders[child.id] = defined(holders[child.id], "a child's holder count") + 1
 				}
 			}
 		}
@@ -170,13 +176,12 @@ export const shareRepeated = <N>(
 	const table: Array<SharedNode> = []
 	const standing = (id: number): Json =>
 		references[id] ?? defined(written[id], "a node written before its holder")
-	for (const [id, { node, slots, children }] of distinct.entries()) {
+	for (const [id, { node, children }] of distinct.entries()) {
 		const rebuilt = format.rebuild(
 			node,
-			slots.map((slot, i) => {
-				const child = children[i]
-				return child === undefined ? format.leaf(slot) : standing(child)
-			})
+			children.map((child) =>
+				child.kind === "leaf" ? format.leaf(child.slot) : standing(child.id)
+			)
 		)
 		const length = canonicalLength(rebuilt, lengths, literals)
 		let reference: Json | undefined

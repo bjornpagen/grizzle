@@ -618,8 +618,20 @@ const transportedOf = (value: unknown): CanonicalValue | Outside =>
 		? { kind: "record", record: value }
 		: canonicalOf(value)
 
-/** The pairs of members two canonical objects hold one text exactly when they hold, or undefined where they cannot. */
-type MemberPairs = ReadonlyArray<readonly [unknown, unknown]> | undefined
+/**
+ * What two canonical objects are, member by member: the pairs of members they hold one text exactly when they hold, or
+ * two objects no pairs make one.
+ */
+type MemberPairs =
+	| { readonly kind: "pairs"; readonly pairs: ReadonlyArray<readonly [unknown, unknown]> }
+	| { readonly kind: "differ" }
+
+const differ: MemberPairs = Object.freeze({ kind: "differ" })
+
+const pairsOf = (pairs: ReadonlyArray<readonly [unknown, unknown]>): MemberPairs => ({
+	kind: "pairs",
+	pairs
+})
 
 /** The member of a record under one of its keys as a text holds it, read as memberOf reads it; undefined where the
  * text holds none: the member is not stated, or `leftOut` leaves it out. */
@@ -674,13 +686,13 @@ const writtenTag = (read: Compared): TaggedValue | undefined => {
 	}
 }
 
-/** The items of two arrays of one length, pair by pair; undefined for arrays of two lengths. */
+/** The items of two arrays of one length, pair by pair; arrays of two lengths differ. */
 const itemPairs = (x: ReadonlyArray<unknown>, y: ReadonlyArray<unknown>): MemberPairs =>
-	x.length === y.length ? x.map((item, i) => [item, y[i]] as const) : undefined
+	x.length === y.length ? pairsOf(x.map((item, i) => [item, y[i]] as const)) : differ
 
 /**
  * The members of two records a text holds under one set of keys, key by key, each as the text holds it (heldMember);
- * undefined for records whose texts hold two sets of keys.
+ * records whose texts hold two sets of keys differ.
  */
 const recordPairs = (
 	x: Readonly<Record<string, unknown>>,
@@ -695,7 +707,7 @@ const recordPairs = (
 		}
 		const other = Object.hasOwn(y, key) ? heldMember(y, key, leftOut) : undefined
 		if (other === undefined) {
-			return undefined
+			return differ
 		}
 		pairs.push([member, other])
 	}
@@ -705,7 +717,7 @@ const recordPairs = (
 			held++
 		}
 	}
-	return held === pairs.length ? pairs : undefined
+	return held === pairs.length ? pairsOf(pairs) : differ
 }
 
 /**
@@ -720,17 +732,17 @@ const memberPairs = (x: Compared, y: Compared, leftOut: OmitRule): MemberPairs =
 		case "tagged": {
 			const other = writtenTag(y)
 			return other !== undefined && other.tag === x.tagged.tag && other.payload === x.tagged.payload
-				? []
-				: undefined
+				? pairsOf([])
+				: differ
 		}
 		case "array":
-			return y.kind === "array" ? itemPairs(x.items, y.items) : undefined
+			return y.kind === "array" ? itemPairs(x.items, y.items) : differ
 		case "record":
-			return y.kind === "record" ? recordPairs(x.record, y.record, leftOut) : undefined
+			return y.kind === "record" ? recordPairs(x.record, y.record, leftOut) : differ
 		case "collection":
-			return y.kind === "collection" && y.of === x.of ? itemPairs(x.items, y.items) : undefined
+			return y.kind === "collection" && y.of === x.of ? itemPairs(x.items, y.items) : differ
 		case "outside":
-			return undefined
+			return differ
 	}
 }
 
@@ -759,14 +771,14 @@ const sameBy =
 			}
 			const readX = reading(x)
 			const readY = reading(y)
-			const pairs =
+			const members =
 				typeof readX === "object" && typeof readY === "object"
 					? memberPairs(readX, readY, leftOut)
-					: undefined
-			if (pairs === undefined) {
+					: differ
+			if (members.kind === "differ") {
 				return false
 			}
-			appendAll(pending, pairs)
+			appendAll(pending, members.pairs)
 		}
 		return true
 	}
@@ -1217,22 +1229,25 @@ export const writeIdentityText = <T>(
 			return
 		}
 		writePending(out, top, options, tokens)
-		takeToken(holder, top.read, tokens.written(top.read))
+		takeToken(holder, tokens.written(top.read))
 	}
 }
 
 /**
  * A container whose identity text is pending, its members read in its text's order up to the first whose token is not
- * yet taken: each read member's token, where it is a container written as one, and otherwise its reading. As many
- * members are read as tokens are held, so the next to read is at `taken.length`.
+ * yet taken: each read member's token, where it is a container written as one, and otherwise its reading. The next
+ * member to read is at the count of those read.
  */
 type Pending<T> = PendingArray<T> | PendingRecord<T>
 
 interface PendingArray<T> {
 	readonly kind: "array"
 	readonly read: Extract<CanonicalContainer, { readonly kind: "array" }>
-	readonly taken: Array<T | undefined>
-	readonly scalars: Array<ScalarReading | undefined>
+	/** Each item read: a container's token, or a scalar's reading. */
+	readonly items: Array<
+		| { readonly kind: "token"; readonly token: T }
+		| { readonly kind: "scalar"; readonly scalar: ScalarReading }
+	>
 }
 
 interface PendingRecord<T> {
@@ -1240,15 +1255,23 @@ interface PendingRecord<T> {
 	readonly read: Extract<CanonicalContainer, { readonly kind: "record" }>
 	/** The record's keys in canonical order (keysOf), read once for its tokens and then for its text. */
 	readonly keys: ReadonlyArray<string>
-	/** Each member's reading as the text holds it (memberOf), undefined where it holds none: unstated, or left out. */
-	readonly reads: Array<CanonicalValue | Outside | undefined>
-	readonly taken: Array<T | undefined>
+	/**
+	 * Each member read, in key order, as the text holds it (memberOf): none, unstated or left out; a container's token;
+	 * or any other member's reading.
+	 */
+	readonly members: Array<
+		| { readonly kind: "unstated" }
+		| { readonly kind: "token"; readonly token: T }
+		| { readonly kind: "read"; readonly read: CanonicalValue | Outside }
+	>
 }
+
+const unstatedMember = Object.freeze({ kind: "unstated" })
 
 const pendingOf = <T>(read: CanonicalContainer): Pending<T> =>
 	read.kind === "array"
-		? { kind: "array", read, taken: [], scalars: [] }
-		: { kind: "record", read, keys: keysOf(read.record), reads: [], taken: [] }
+		? { kind: "array", read, items: [] }
+		: { kind: "record", read, keys: keysOf(read.record), members: [] }
 
 /** The object a container reading reads: an array's items, or a record. */
 const heldOf = (read: CanonicalContainer): object =>
@@ -1256,16 +1279,14 @@ const heldOf = (read: CanonicalContainer): object =>
 
 /** Where the next member of a pending container is refused: an array's item at the root of its own text, a record's under its key. */
 const pathOfNext = <T>(p: Pending<T>): Path =>
-	p.kind === "array" ? [] : [keyAt(p.keys, p.taken.length)]
+	p.kind === "array" ? [] : [keyAt(p.keys, p.members.length)]
 
 /** The token of the member a pending container stopped at, taken from its text: the member read, the next one next. */
-const takeToken = <T>(p: Pending<T>, member: CanonicalContainer, token: T): void => {
+const takeToken = <T>(p: Pending<T>, token: T): void => {
 	if (p.kind === "array") {
-		p.taken.push(token)
-		p.scalars.push(undefined)
+		p.items.push({ kind: "token", token })
 	} else {
-		p.reads.push(member)
-		p.taken.push(token)
+		p.members.push({ kind: "token", token })
 	}
 }
 
@@ -1283,12 +1304,11 @@ const readItems = <T>(
 	tokens: ContainerTokens<T>
 ): CanonicalContainer | undefined => {
 	const items = p.read.items
-	for (let i = p.taken.length; i < items.length; i++) {
+	for (let i = p.items.length; i < items.length; i++) {
 		const item: unknown = items[i]
 		const read = canonicalOf(item)
 		if (typeof read !== "object") {
-			p.taken.push(undefined)
-			p.scalars.push(read)
+			p.items.push({ kind: "scalar", scalar: read })
 			continue
 		}
 		switch (read.kind) {
@@ -1298,8 +1318,7 @@ const readItems = <T>(
 				if (token === undefined) {
 					return read
 				}
-				p.taken.push(token)
-				p.scalars.push(undefined)
+				p.items.push({ kind: "token", token })
 				continue
 			}
 			case "outside":
@@ -1307,8 +1326,7 @@ const readItems = <T>(
 			case "vector":
 			case "floatSpecial":
 			case "tagged":
-				p.taken.push(undefined)
-				p.scalars.push(read)
+				p.items.push({ kind: "scalar", scalar: read })
 				continue
 		}
 	}
@@ -1325,13 +1343,12 @@ const readMembers = <T>(
 	tokens: ContainerTokens<T>
 ): CanonicalContainer | undefined => {
 	const record = p.read.record
-	for (let at = p.taken.length; at < p.keys.length; at++) {
+	for (let at = p.members.length; at < p.keys.length; at++) {
 		const key = keyAt(p.keys, at)
 		const member: unknown = record[key]
 		const child = memberOf(member)
 		if (child === undefined || options.omit(key, child, record)) {
-			p.reads.push(undefined)
-			p.taken.push(undefined)
+			p.members.push(unstatedMember)
 			continue
 		}
 		const read = canonicalOf(child)
@@ -1340,12 +1357,10 @@ const readMembers = <T>(
 			if (token === undefined) {
 				return read
 			}
-			p.reads.push(read)
-			p.taken.push(token)
+			p.members.push({ kind: "token", token })
 			continue
 		}
-		p.reads.push(read)
-		p.taken.push(undefined)
+		p.members.push({ kind: "read", read })
 	}
 	return undefined
 }
@@ -1373,20 +1388,15 @@ const writeIdentityArray = <T>(
 	p: PendingArray<T>,
 	tokens: ContainerTokens<T>
 ): void => {
-	const { taken, scalars } = p
 	out.ascii("[")
-	for (let i = 0; i < taken.length; i++) {
+	for (const [i, item] of p.items.entries()) {
 		if (i > 0) {
 			out.ascii(",")
 		}
-		const token = taken[i]
-		if (token !== undefined) {
-			tokens.write(out, token)
+		if (item.kind === "token") {
+			tokens.write(out, item.token)
 		} else {
-			writeScalar(
-				new ByteSink(out),
-				defined(scalars[i], "an item that is no container is a scalar")
-			)
+			writeScalar(new ByteSink(out), item.scalar)
 		}
 	}
 	out.ascii("]")
@@ -1402,23 +1412,21 @@ const writeIdentityRecord = <T>(
 	options: EncodeOptions,
 	tokens: ContainerTokens<T>
 ): void => {
-	const { keys, reads, taken } = p
 	const record = p.read.record
 	const sink = new ByteSink(out)
 	sink.open("object")
-	for (let at = 0; at < keys.length; at++) {
-		const read = reads[at]
-		if (read === undefined) {
+	for (const [at, member] of p.members.entries()) {
+		if (member.kind === "unstated") {
 			continue
 		}
-		const key = keyAt(keys, at)
+		const key = keyAt(p.keys, at)
 		checkText(key, [key], refuseValue)
 		sink.key(key)
-		const token = taken[at]
-		if (token !== undefined) {
-			sink.token(tokens.write, token)
+		if (member.kind === "token") {
+			sink.token(tokens.write, member.token)
 			continue
 		}
+		const read = member.read
 		if (
 			typeof read !== "object" ||
 			read.kind === "vector" ||

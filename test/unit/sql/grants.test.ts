@@ -63,8 +63,8 @@ export const aServedStatementReadsAndWritesOnlyWhatItsRolesGrantsCover = propert
 		kills: [
 			{
 				file: "packages/engine/src/core/privilege.ts",
-				original: '\theld !== undefined && (held.kind === "table" || held.columns.has(column))\n',
-				replacement: "\theld !== undefined\n",
+				original: '\theld.kind === "table" || held.columns.has(column)\n',
+				replacement: "\ttrue\n",
 				why: "A column grant read as covering every column, its tuple id among them: the binding's tid read of a column-granted writer's target, which PostgreSQL refuses 42501, passes the law."
 			},
 			{

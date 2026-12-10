@@ -176,8 +176,8 @@ export const sha256MessagesWrittenOneAfterAnotherIntoOneWriterAreEachTheDigestOf
 			},
 			{
 				file: "packages/engine/src/core/sha256.ts",
-				original: '\t\tthis.#hash = undefined\n\t\treturn streamed.digest("hex")',
-				replacement: '\t\treturn streamed.digest("hex")',
+				original: '\t\tthis.#message = whole\n\t\treturn message.hash.digest("hex")',
+				replacement: '\t\treturn message.hash.digest("hex")',
 				why: "A message's hash goes on into the next, so the second message's digest is of both; the digests differ."
 			},
 			{

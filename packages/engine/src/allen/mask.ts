@@ -20,7 +20,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
  */
 export type AllenMask<Rs extends AllenRelation = AllenRelation> = number & {
 	readonly [allenMaskBrand]: true
-	readonly [allenMaskRelations]?: Rs
+	readonly [allenMaskRelations]: Rs
 }
 declare const allenMaskBrand: unique symbol
 declare const allenMaskRelations: unique symbol

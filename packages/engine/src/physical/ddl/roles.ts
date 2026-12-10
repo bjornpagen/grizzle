@@ -38,6 +38,7 @@ import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
+	coversColumn,
 	holdsColumn,
 	type RoleGrants,
 	type TableHeld,
@@ -1273,7 +1274,7 @@ const copyGrants = (
 		privilege: ColumnPrivilege,
 		columns: ReadonlyArray<string>
 	): boolean => {
-		const unheld = columns.filter((c) => !holdsColumn(held.get(relation)?.get(privilege), c))
+		const unheld = columns.filter((c) => !holdsColumn(held, relation, privilege, c))
 		if (!isNonEmpty(unheld)) {
 			return false
 		}
@@ -1291,7 +1292,7 @@ const copyGrants = (
 				if (updates === undefined) {
 					continue
 				}
-				const changes = changesThrough(owner, (c) => holdsColumn(updates, nativeIdent(c)))
+				const changes = changesThrough(owner, (c) => coversColumn(updates, nativeIdent(c)))
 				const carried = hop.copies.filter((c) => changes(c.to))
 				if (!isNonEmpty(carried)) {
 					continue

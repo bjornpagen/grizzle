@@ -210,7 +210,7 @@ export const ungrantedColumns = (
 		}
 		const held = grants.get(table.relation)
 		for (const c of n.read) {
-			if (!holdsColumn(held?.get("SELECT"), c)) {
+			if (!holdsColumn(grants, table.relation, "SELECT", c)) {
 				out.push(`${table.relation}.${c} (SELECT)`)
 			}
 		}
@@ -222,7 +222,7 @@ export const ungrantedColumns = (
 				continue
 			}
 			for (const c of columns) {
-				if (!holdsColumn(held?.get(privilege), c)) {
+				if (!holdsColumn(grants, table.relation, privilege, c)) {
 					out.push(`${table.relation}.${c} (${privilege})`)
 				}
 			}

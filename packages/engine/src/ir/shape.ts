@@ -4,7 +4,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { type Path, Refusal, taggedValueOf } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
-import { isCapturedStack, parseSourceLoc, SourceLoc } from "#compiler/core/loc.ts"
+import { isCapturedStack, type NamedLoc, parseSourceLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { type CanonicalFloat, floatLiteral } from "#compiler/ir/carriers.ts"
 
 export type { Path }
@@ -459,14 +459,24 @@ const setOwn = <T extends object, K extends keyof T & string>(
  * froze. A node built from parts already decoded keeps its location by it, as a decode of the node would.
  */
 export const keptLoc = (loc: SourceLoc): SourceLoc =>
-	Object.freeze({
-		path: Object.isFrozen(loc.path) ? loc.path : Object.freeze(loc.path.slice()),
-		label: loc.label,
-		site:
-			loc.site === undefined || isCapturedStack(loc.site) || Object.isFrozen(loc.site)
-				? loc.site
-				: Object.freeze({ ...loc.site })
-	})
+	Object.freeze(
+		keptSite(loc, {
+			path: Object.isFrozen(loc.path) ? loc.path : Object.freeze(loc.path.slice()),
+			label: loc.label
+		})
+	)
+
+/** `named` at `loc`'s site, as a decode keeps it: a call site frozen, a captured stack and a frozen site shared. */
+const keptSite = (loc: SourceLoc, named: NamedLoc): SourceLoc => {
+	if (!("site" in loc)) {
+		return named
+	}
+	const site = loc.site
+	return {
+		...named,
+		site: isCapturedStack(site) || Object.isFrozen(site) ? site : Object.freeze({ ...site })
+	}
+}
 
 /** A SourceLoc, kept: excluded from identity, retained for diagnostics. */
 export const sourceLoc: Shape<SourceLoc> = plain({

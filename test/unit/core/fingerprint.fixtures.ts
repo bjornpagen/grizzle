@@ -46,7 +46,7 @@ export const located = (loc: {
 	readonly line: number
 }) =>
 	sitedLoc(loc.label, loc.path, {
-		file: defined(projectPath(undefined, "schema.ts"), "a ProjectPath"),
+		file: defined(projectPath("/project", "schema.ts"), "a ProjectPath"),
 		line: loc.line,
 		column: 3
 	})
