@@ -329,10 +329,15 @@ type PreflightPlace = (typeof preflightPlaces)[number]
 
 /**
  * What a preflight's apply migrates: a first install of the shop's first version, or an installation of it whose
- * proofs hold none, as one whose drift check recorded nothing leaves it, to the shop's second version: both replay
- * every object of their target with no proof to spare one.
+ * proofs hold none, as one whose drift check recorded nothing leaves it, or one proof of an object no snapshot holds,
+ * to the shop's second version: each replays every object of its target with no proof to spare one, though the last's
+ * proofs hold a row.
  */
-const preflightHistories = ["a first install", "an installation holding no proof"] as const
+const preflightHistories = [
+	"a first install",
+	"an installation holding no proof",
+	"an installation holding a proof of nothing"
+] as const
 
 type PreflightHistory = (typeof preflightHistories)[number]
 
@@ -366,6 +371,14 @@ export const preflightSpace = aimed<PreflightCase, PreflightFeature>(
 		"one below, an installation holding no proof": preflightAt(
 			constant("one below"),
 			constant("an installation holding no proof")
+		),
+		"the demand, an installation holding a proof of nothing": preflightAt(
+			constant("the demand"),
+			constant("an installation holding a proof of nothing")
+		),
+		"one below, an installation holding a proof of nothing": preflightAt(
+			constant("one below"),
+			constant("an installation holding a proof of nothing")
 		)
 	}
 )

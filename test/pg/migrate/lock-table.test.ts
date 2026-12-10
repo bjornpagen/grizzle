@@ -21,22 +21,23 @@
  * Before any of that, the survey holds the server's table to the apply's largest transaction as its folders state it
  * (lockTablePreflight): a session answers the survey's read of the six settings with a table sized at the apply's
  * demand, max_locks_per_transaction drawn and max_connections the least that holds the largest stated transaction (a
- * file's meta.json count, or the drift check's replay of every object of the target where the schema holds no proof)
- * with the session's one apply lock, or one slot of backends short of it. The apply is a first install of the shop's
- * first version, or the migration to its second of an installation of the first whose proofs hold none, as one whose
- * drift check recorded nothing leaves it. The oracle is the folder's own stated counts against PostgreSQL 19's
- * product: short, the apply is refused as LockTableShort naming the largest count, the one apply lock and the
- * settings, and no relation of the schema changed; at the demand, it applies.
+ * file's meta.json count, or the drift check's replay of every object of the target its held proofs do not prove, and
+ * what each is created after, specifiedReplay) with the session's one apply lock, or one slot of backends short of it.
+ * The apply is a first install of the shop's first version, or the migration to its second of an installation of the
+ * first whose proofs hold none, as one whose drift check recorded nothing leaves it, or hold one proof of an object no
+ * snapshot holds, which proves nothing. The oracle is the folder's own stated counts against PostgreSQL 19's product:
+ * short, the apply is refused as LockTableShort naming the largest count, the one apply lock and the settings, and no
+ * relation of the schema changed; at the demand, it applies.
  *
- * Features: a table at the demand, and one slot short, each of a first install and of an installation holding no
- * proof.
+ * Features: a table at the demand, and one slot short, each of a first install, an installation holding no proof and
+ * one holding a proof of nothing.
  */
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { ReplayRange } from "#adapter/admission/drift.ts"
 import { applyOnSession, checkDrift, checkTarget, readLedger } from "#adapter/migrate/apply.ts"
 import { LockTableShort } from "#adapter/migrate/errors.ts"
@@ -51,6 +52,7 @@ import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { replayLocks } from "#compiler/deploy/locks/demand.ts"
 import { readMeta } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
+import { proofsHeld } from "#test/pg/migrate/drift-proofs.fixtures.ts"
 import {
 	answeringLockTable,
 	atReplay,
@@ -72,6 +74,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { specifiedReplay } from "#test/support/migrate/proofs.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import { kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -170,7 +173,8 @@ export const lockTable = property.explore(lockSpace, {
 								? yield* Effect.flip(
 										checkDrift(
 											refusingAlongside(m, pickReplay),
-											succeeded(checkTarget(target(1), m.installation))
+											succeeded(checkTarget(target(1), m.installation)),
+											{ kind: "read" }
 										)
 									)
 								: yield* Effect.flip(
@@ -382,12 +386,15 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					})
 				/** The version the case's apply reaches: the first over nothing, the second over the first. */
 				const reached = x.history === "a first install" ? 1 : 2
-				if (x.history === "an installation holding no proof") {
+				if (x.history !== "a first install") {
 					yield* applyOnSession(m, [target(1)])
-					const proofs = succeeded(proofStatements(schema))
-					yield* m.transaction([
-						{ stage: proofsStage, statement: oneShotStatement(proofs.clear.text, []) }
-					])
+					yield* proofsHeld(
+						m,
+						succeeded(proofStatements(schema)),
+						x.history === "an installation holding no proof"
+							? []
+							: [{ object: "nothing", ddl: Str.repeat(64)("0"), description: Str.repeat(64)("0") }]
+					)
 				}
 				const g = defined(folders[reached - 1], "the reached folder")
 				const source = defined(sources[reached - 1], "the reached folder's source")
@@ -397,8 +404,14 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					assertVariant(standing, "kind", "asWritten", `${f.name} states its locks`)
 					return standing.locks
 				})
-				/** Its files' stated locks, and its drift check's replay of every object of its target, none proven. */
-				const largest = Arr.reduce(files, replayLocks(g.snapshot), (most, n) => Math.max(most, n))
+				/** Its files' stated locks, and its drift check's replay of every object of its target, none proven
+				 * (specifiedReplay). */
+				const replayed = new Set(specifiedReplay(undefined, g.snapshot))
+				const largest = Arr.reduce(
+					files,
+					replayLocks(g.snapshot, (ident) => replayed.has(ident)),
+					(most, n) => Math.max(most, n)
+				)
 				const total = largest + 1
 				const settings = caseSettings(x, total)
 				const held = yield* serverLockTable(substrate.admin)
@@ -445,9 +458,17 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: '\t...(p.proven === "none"\n',
-			replacement: '\t...(p.ledger === "absent"\n',
-			why: "The preflight counts the drift check's whole replay by the ledger's absence: an installation holding no proof migrates past it, its replay uncounted, to meet 53200 in the drift check after its files committed."
+			original: '\t{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.replay }\n',
+			replacement:
+				'\t{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.ledger === "absent" ? p.replay : 0 }\n',
+			why: "The preflight counts the drift check's replay by the ledger's absence: an installation holding no proof migrates past it, its replay uncounted, to meet 53200 in the drift check after its files committed."
+		},
+		{
+			file: "packages/grizzle/src/adapter/admission/drift.ts",
+			original:
+				"isDescribed(object.ident) && proofs.get(object.ident)?.ddl !== digest ? [object.ident] : []",
+			replacement: "isDescribed(object.ident) && proofs.size === 0 ? [object.ident] : []",
+			why: "A proofs' table that holds any row spares the whole replay from the preflight: an installation whose proofs prove nothing of its target migrates past it, its replay uncounted."
 		}
 	]
 })

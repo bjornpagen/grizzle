@@ -120,8 +120,10 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 					const target = { snapshot: m.snapshot, folders: m.folders }
 					const checked = succeeded(checkTarget(parsedTarget(target), session.installation))
 					const drifted: ReadonlyArray<DriftMismatch> = Option.isSome(change)
-						? yield* refusal(checkDrift(session, checked)).pipe(Effect.map(driftedOf))
-						: yield* Effect.as(checkDrift(session, checked), [])
+						? yield* refusal(checkDrift(session, checked, { kind: "read" })).pipe(
+								Effect.map(driftedOf)
+							)
+						: yield* Effect.as(checkDrift(session, checked, { kind: "read" }), [])
 					const facts = Arr.map(drifted, (d) =>
 						d.kind !== "differs" && d.kind !== "source" && d.fact.kind === "privilege"
 							? `${d.kind} ${d.fact.role} ${d.fact.privilege}`

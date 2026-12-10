@@ -155,14 +155,18 @@ export const driftProofs = property.explore(proofSpace, {
 								const before = n === 1 ? [] : yield* proofRowsOf(m, proofs)
 								yield* applyOnSession(m, [target])
 								yield* proofsHeld(m, proofs, before)
-								const own = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
+								const own = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)), {
+									kind: "read"
+								})
 								assert.deepEqual(
 									own.replayed,
 									specifiedReplay(n === 1 ? undefined : targetAt(n - 1).snapshot, target.snapshot),
 									`version ${n} over the proofs of the version before replays exactly what they do not prove`
 								)
 								yield* applyOnSession(m, [target])
-								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
+								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)), {
+									kind: "read"
+								})
 								c.note("nothing changed")
 								assert.deepEqual(again.replayed, [], `version ${n}, proven, replays nothing`)
 							}
@@ -174,7 +178,7 @@ export const driftProofs = property.explore(proofSpace, {
 							c.note(`hand edit: ${x.edit}`)
 							yield* m.apart([editStatement(made)])
 							const failed = yield* refusal(
-								checkDrift(m, succeeded(checkTarget(last, m.installation)))
+								checkDrift(m, succeeded(checkTarget(last, m.installation)), { kind: "read" })
 							)
 							const mismatches = driftedOf(failed)
 							assert.deepEqual(
@@ -274,7 +278,9 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 								const before = yield* proofRowsOf(m, proofs)
 								yield* applyOnSession(m, [two])
 								yield* proofsHeld(m, proofs, before)
-								const own = yield* checkDrift(m, succeeded(checkTarget(two, m.installation)))
+								const own = yield* checkDrift(m, succeeded(checkTarget(two, m.installation)), {
+									kind: "read"
+								})
 								c.note(change)
 								assert.deepEqual(
 									own.replayed,
@@ -363,7 +369,9 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 									specifiedProofs(target.snapshot),
 									`${law}: the migrate recorded one proof of each object its drift check describes`
 								)
-								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
+								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)), {
+									kind: "read"
+								})
 								assert.deepEqual(
 									again.replayed,
 									[],
@@ -452,7 +460,11 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 										proofs,
 										Arr.filter(recorded, (other) => other.object !== row.object)
 									)
-									const alone = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
+									const alone = yield* checkDrift(
+										m,
+										succeeded(checkTarget(target, m.installation)),
+										{ kind: "read" }
+									)
 									assert.ok(
 										Arr.contains(alone.replayed, row.object),
 										`${subject}: ${row.object}, unproven, is replayed`

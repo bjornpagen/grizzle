@@ -136,7 +136,7 @@ export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: Migra
 	Effect.gen(function* () {
 		const checked = succeeded(checkTarget(target, m.installation))
 		const mark = tapped.mark()
-		yield* checkDrift(m, checked)
+		yield* checkDrift(m, checked, { kind: "read" })
 		const window = tapped.since(mark)
 		assert.equal(
 			window.roundTrips,

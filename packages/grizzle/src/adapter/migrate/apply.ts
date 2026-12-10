@@ -5,15 +5,16 @@ import {
 	type DriftFolder,
 	driftTransaction,
 	type DriftVerdict,
+	environmentRead,
 	heldProofs,
 	ledgerMismatches,
 	type ProofRow,
 	proofRowsRead,
 	proofsExistRead,
-	anyProofHeld,
-	proofsHeldRead,
 	proofsPresence,
-	type ReplayRange
+	replayBound,
+	type ReplayRange,
+	serverEnvironment
 } from "#adapter/admission/drift.ts"
 import {
 	blockSizeColumn,
@@ -457,16 +458,17 @@ interface Planned {
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
-	/** Whether its proofs held a proof when the apply read them, under its apply lock. */
-	readonly proven: Proven
+	/**
+	 * The proofs it held when the apply read them, under its apply lock, by object (admission/drift.ts heldProofs): none
+	 * where its proofs' table is absent, before its first migration, or empty, after a migration whose drift check never
+	 * recorded what it proved (a refusal, an interruption). The drift check after its files reads them, since no file
+	 * writes them (DriftProofs `surveyed`).
+	 */
+	readonly proofs: ReadonlyMap<string, ProofRow>
+	/** The locks its drift check's replay holds at most (admission/drift.ts replayBound, deploy/locks/demand.ts
+	 * replayLocks): every object its held proofs do not prove, and what each is created after. */
+	readonly replay: number
 }
-
-/**
- * Whether a schema's proofs hold any proof: none where its proofs' table is absent, before its first migration, or
- * empty, after a migration whose drift check never recorded what it proved (a refusal, an interruption), so its drift
- * check replays every object of the snapshot (admission/drift.ts heldProofs).
- */
-type Proven = "none" | "held"
 
 /**
  * A schema's target, parsed before any session opens (checkTarget): its snapshot and its committed folders as parsed
@@ -557,7 +559,8 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
  * The survey step's reads of the session, apart, before every schema's: its role, the server's settings and its loaded
  * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery), then what the
  * logins' sign-in reads of the server (sign-in.ts signInFactsRead), then which of the targets' logins standing the
- * migration identity may not alter (unalterableRead).
+ * migration identity may not alter (unalterableRead), then what every proof digest digests of the server
+ * (admission/drift.ts environmentRead), which bounds each schema's drift replay.
  */
 const sessionReads = (
 	checked: ReadonlyArray<Checked>
@@ -567,7 +570,8 @@ const sessionReads = (
 	oneShotStatement(signInFactsRead.sql, []),
 	oneShotStatement(unalterableRead.sql, [
 		textArrayParam(Arr.dedupe(Arr.flatMap(checked, (c) => c.logins)))
-	])
+	]),
+	environmentRead
 ]
 
 /**
@@ -637,8 +641,8 @@ const surveySchema = (
 /**
  * A schema's reads of what stands, in the survey's second step, in the order it sends them: its ledger's rows where the
  * ledger exists, its folders' then its files' (ledgerRowsRead), read in the one step under the apply lock every write
- * of a ledger is made under, so the two reads of one ledger read one state; then whether its proofs' table holds a
- * proof where that exists.
+ * of a ledger is made under, so the two reads of one ledger read one state; then its proofs' rows where their table
+ * exists.
  */
 type StandingRead = "folders" | "files" | "proofs"
 
@@ -655,21 +659,23 @@ const standingStatement = (checked: Checked, read: StandingRead): BatchStatement
 		case "files":
 			return ledgerRowsRead(checked.statements)[1]
 		case "proofs":
-			return proofsHeldRead(checked.proofs)
+			return proofRowsRead(checked.proofs)
 	}
 }
 
-/** One schema's plan from its ledger and its proofs as the survey read them. */
+/** One schema's plan from its ledger and its proofs as the survey read them, its replay's locks `replay`. */
 const planSchema = (
 	checked: Checked,
 	read: LedgerRead,
-	proven: Proven
+	proofs: ReadonlyMap<string, ProofRow>,
+	replay: number
 ): Result.Result<Planned, MigrateError> =>
 	Result.map(planApply(checked, ledgerStateOf(checked.schema, read)), (plan) => ({
 		checked,
 		plan,
 		ledger: read.kind,
-		proven
+		proofs,
+		replay
 	}))
 
 /**
@@ -739,6 +745,10 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const signIn = yield* Effect.fromResult(
 		signInFactsOf(sentAnswer(answers, 2), sentAnswer(answers, 3))
 	)
+	const server = yield* serverEnvironment(sentAnswer(answers, 4)).pipe(
+		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
+		Effect.fromResult
+	)
 	const surveyed: Array<readonly [Checked, Standing]> = []
 	for (const [[c, at], lock] of Arr.zip(schemas, step.locks)) {
 		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, lock, answers, at, user))])
@@ -768,14 +778,22 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 						Result.mapError(stopped),
 						Effect.fromResult
 					)
-		const proven: Proven =
+		const proofs: ReadonlyMap<string, ProofRow> =
 			standing.proofs === "absent"
-				? "none"
-				: yield* anyProofHeld(c.proofs, answer("proofs")).pipe(
+				? new Map()
+				: yield* heldProofs(c.proofs, answer("proofs")).pipe(
 						Result.mapError((failure) => stopped(new LedgerUnread({ schema: c.schema, failure }))),
 						Effect.fromResult
 					)
-		const schemaPlan = yield* Effect.fromResult(planSchema(c, read, proven))
+		const replayed = replayBound(c.snapshot, session.installation, server, proofs)
+		const schemaPlan = yield* Effect.fromResult(
+			planSchema(
+				c,
+				read,
+				proofs,
+				replayLocks(c.snapshot, (ident) => replayed.has(ident))
+			)
+		)
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
@@ -792,8 +810,8 @@ interface Locked {
 /**
  * Each transaction of a schema's plan whose locks its folders state, as deploy/locks/demand.ts counts them: each
  * planned file's, where its folder's meta.json records the file as written (input.ts ParsedFile `standing`), and the
- * drift check's replay where the schema holds no proof (Proven `none`), which replays every object of its snapshot
- * with no proof to spare one.
+ * drift check's replay (Planned `replay`): every object its held proofs do not prove, the whole snapshot where it holds
+ * none.
  */
 const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 	...Arr.flatMap(p.plan.runs, (r) =>
@@ -809,15 +827,7 @@ const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 					]
 		)
 	),
-	...(p.proven === "none"
-		? [
-				{
-					schema: p.plan.schema,
-					at: { kind: "replay" } as const,
-					locks: replayLocks(p.checked.snapshot)
-				}
-			]
-		: [])
+	{ schema: p.plan.schema, at: { kind: "replay" }, locks: p.replay }
 ]
 
 /**
@@ -1474,10 +1484,11 @@ const driftFailure = (
  */
 export const checkDrift = Effect.fn("checkDrift")(function* (
 	session: MigrationSession,
-	target: Checked
+	target: Checked,
+	proofs: DriftProofs
 ): Effect.fn.Return<DriftVerdict, MigrateError> {
 	const { schema, snapshot } = target
-	const { verdict, ledger } = yield* readDrift(session, target)
+	const { verdict, ledger } = yield* readDrift(session, target, proofs)
 	/** Each mismatch is a fact of its own, which the report lists one per line. */
 	const mismatches = [...ledgerMismatches(snapshot, ledger), ...verdict.mismatches]
 	if (Arr.isReadonlyArrayNonEmpty(mismatches)) {
@@ -1487,43 +1498,66 @@ export const checkDrift = Effect.fn("checkDrift")(function* (
 })
 
 /**
- * The drift check of one schema's catalog against `snapshot` as checkDrift runs it, its verdict and the ledger it read
- * beside it, judged by neither: what checkDrift refuses drift by.
+ * The proofs a drift check holds the catalog to: the ones it reads itself, apart in front of its transaction (`read`,
+ * `grizzle drift`'s), or the ones an apply's survey read under its apply lock (`surveyed`, Planned `proofs`), which no
+ * file of the apply writes, so the check after its files reads them no second time.
+ */
+export type DriftProofs =
+	| { readonly kind: "read" }
+	| { readonly kind: "surveyed"; readonly held: ReadonlyMap<string, ProofRow> }
+
+/**
+ * The drift check of one schema's catalog against `snapshot` as checkDrift runs it, under the proofs `given` says, its
+ * verdict and the ledger it read beside it, judged by neither: what checkDrift refuses drift by.
  */
 const readDrift = Effect.fn("readDrift")(function* (
 	session: MigrationSession,
-	target: Checked
+	target: Checked,
+	given: DriftProofs
 ): Effect.fn.Return<
 	{ readonly verdict: DriftVerdict; readonly ledger: LedgerState },
 	MigrateError
 > {
 	const { schema, snapshot, statements, proofs, folders } = target
 	const unchecked = uncheckedOf(schema)
-	/** Whether the ledger and the proofs exist, so the reads after name only tables the catalog holds. */
+	/** Whether the ledger and, where the check reads them, the proofs exist, so the reads after name only tables the
+	 * catalog holds. */
 	const present = yield* Effect.mapError(
-		session.apart([ledgerExistsRead(schema), proofsExistRead(schema)]),
+		session.apart([
+			ledgerExistsRead(schema),
+			...(given.kind === "read" ? [proofsExistRead(schema)] : [])
+		]),
 		unchecked
 	)
 	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
 		Effect.fromResult,
 		Effect.mapError(unchecked)
 	)
-	const proven = yield* sentAnswer(present, 1).pipe(
-		proofsPresence,
-		Effect.fromResult,
-		Effect.mapError(unchecked)
-	)
+	/** Where the proofs that hold come from: the rows read apart where the check reads them and their table exists, or
+	 * those it holds already, the survey's, or none where no proofs' table stands, so everything is unproven, and the
+	 * replay whole. */
+	const known:
+		| { readonly kind: "rows" }
+		| { readonly kind: "held"; readonly held: ReadonlyMap<string, ProofRow> } =
+		given.kind === "surveyed"
+			? { kind: "held", held: given.held }
+			: (yield* sentAnswer(present, 1).pipe(
+						proofsPresence,
+						Effect.fromResult,
+						Effect.mapError(unchecked)
+				  )) === "present"
+				? { kind: "rows" }
+				: { kind: "held", held: new Map() }
 	/** The rows of each that exists, apart in front of the check's transaction: the ledger's, its folders' then its
-	 * files', then the proofs'. */
+	 * files', then the proofs' where the check reads them. */
 	const ledgerRows = ledger === "installed" ? ledgerRowsRead(statements) : []
-	const proofRows = proven === "present" ? [proofRowsRead(proofs)] : []
-	/** The proofs the rows read apart hold; no proofs' table holds no proof: everything is unproven, and the replay whole. */
+	const proofRows = known.kind === "rows" ? [proofRowsRead(proofs)] : []
 	const held = (
 		answers: ReadonlyArray<ApartAnswer>
 	): Result.Result<ReadonlyMap<string, ProofRow>, ServerError | CatalogRowRefused> =>
-		proven === "present"
+		known.kind === "rows"
 			? heldProofs(proofs, sentAnswer(answers, ledgerRows.length))
-			: Result.succeed(new Map())
+			: Result.succeed(known.held)
 	const { verdict, alone } = yield* driftAlongside(
 		session,
 		snapshot,
@@ -1702,7 +1736,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 		yield* grantReplicationRight(session, p.checked.schema, p.checked.decoder, given)
 	}
 	for (const p of planned) {
-		const verdict = yield* checkDrift(session, p.checked)
+		const verdict = yield* checkDrift(session, p.checked, { kind: "surveyed", held: p.proofs })
 		yield* recordProofs(session, p.checked, verdict)
 	}
 	return reports
@@ -1718,7 +1752,7 @@ const driftChecked = Effect.fn("driftChecked")(function* (
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<void, MigrateError> {
 	for (const target of checked) {
-		yield* checkDrift(session, target)
+		yield* checkDrift(session, target, { kind: "read" })
 	}
 })
 

@@ -3181,12 +3181,16 @@ export class StandingIndexes {
 }
 
 /**
- * The locks the drift check's transaction holds where it replays every object of `snapshot` into its scratch schemas,
- * as the check of a schema's first migration does, no object proven yet (adapter/admission/drift.ts): each object's
- * statements as the snapshot records them, a function by its header, created over an empty catalog in install order.
+ * The locks the drift check's transaction holds where it replays the objects of `snapshot` `replayed` takes into its
+ * scratch schemas (adapter/admission/drift.ts replayBound), every one of them where the schema holds no proof, as the
+ * check of its first migration does: each object's statements as the snapshot records them, a function by its header,
+ * created over an empty catalog in install order.
  */
-export const replayLocks = (snapshot: InstallationState): number =>
+export const replayLocks = (
+	snapshot: InstallationState,
+	replayed: (ident: string) => boolean
+): number =>
 	transactionLocks(
-		snapshot.manifest.objects.flatMap((o) => o.ddl.map(statementStep)),
+		snapshot.manifest.objects.flatMap((o) => (replayed(o.ident) ? o.ddl.map(statementStep) : [])),
 		lockCatalog([])
 	).size

@@ -39,13 +39,7 @@ import {
 	type SecondFlight,
 	type Uncommitting
 } from "#adapter/wire/batch.ts"
-import {
-	booleanCell,
-	type CatalogQuery,
-	catalogRow,
-	catalogRows,
-	outcomeRows
-} from "#adapter/wire/statement.ts"
+import { type CatalogQuery, catalogRow, catalogRows, outcomeRows } from "#adapter/wire/statement.ts"
 import type {
 	AstHooks,
 	ClusterRole,
@@ -2024,27 +2018,6 @@ export const proofsPresence = (
 ): Result.Result<"absent" | "present", ServerError | CatalogRowRefused> =>
 	Result.map(apartRow(tableExists, exists), (present) => (present ? "present" : "absent"))
 
-/**
- * Whether a schema's proofs' table holds a proof, sent only where its catalog read found the table (ProofStatements
- * `held`): what decides whether the drift check replays the whole snapshot.
- */
-export const proofsHeldRead = (statements: ProofStatements): BatchStatement =>
-	oneShotStatement(proofsHeldQuery(statements).sql, [])
-
-/** Whether a schema's proofs' table holds a proof, from its read's answer (proofsHeldRead). */
-export const anyProofHeld = (
-	statements: ProofStatements,
-	held: ApartAnswer
-): Result.Result<"none" | "held", ServerError | CatalogRowRefused> =>
-	Result.map(apartRow(proofsHeldQuery(statements), held), (any) => (any ? "held" : "none"))
-
-/** The read whose one row says whether the proofs hold a row (ProofStatements `held`). */
-const proofsHeldQuery = (statements: ProofStatements): CatalogQuery<boolean> => ({
-	sql: statements.held.text,
-	what: "whether a proof is held",
-	row: ([any]) => booleanCell(any)
-})
-
 /** The read of a schema's proofs' rows, sent only where their catalog read found the table. */
 export const proofRowsRead = (statements: ProofStatements): BatchStatement =>
 	oneShotStatement(statements.rows.text, [])
@@ -2068,7 +2041,7 @@ export const heldProofs = (
  * role the check runs as, which owns every object a replay creates and every installed one, and each extension with its
  * version, by name, whose types, operators and classes a deparse may spell.
  */
-interface ServerEnvironment {
+export interface ServerEnvironment {
 	readonly versionNumber: string
 	readonly version: string
 	readonly user: string
@@ -2120,6 +2093,41 @@ const environmentQuery: CatalogQuery<ServerEnvironment> = (() => {
 				: { versionNumber, version, user, extensions: extended }
 	}
 })()
+
+/** The read of what the server says of itself that every proof digest digests (ServerEnvironment), sent apart. */
+export const environmentRead: BatchStatement = oneShotStatement(environmentQuery.sql, [])
+
+/** The server's environment, from its read's answer (environmentRead). */
+export const serverEnvironment = (
+	answer: ApartAnswer
+): Result.Result<ServerEnvironment, ServerError | CatalogRowRefused> =>
+	apartRow(environmentQuery, answer)
+
+/**
+ * The objects the drift check of `snapshot` replays at most, by their identities, before the files that reach it run:
+ * every described object no proof of `proofs` proves by its digest under the server's environment `server` (a new
+ * object, or one whose statements, whose dependencies' or whose environment moved), and every object one of them is
+ * created after (deploy/admission/proof.ts replayedOver), as driftCheck replays them. An object whose installed
+ * description is no longer its proof's is replayed too, but that is drift, which the check refuses; and a file that
+ * changes the environment itself, an extension's version, moves every digest. So it bounds the replay of an apply that
+ * changes neither, which a schema holding no proof replays whole.
+ */
+export const replayBound = (
+	snapshot: DeploySnapshot,
+	installation: InstallationNames,
+	server: ServerEnvironment,
+	proofs: ReadonlyMap<string, ProofRow>
+): ReadonlySet<string> => {
+	const { objects } = manifestStatements(snapshot)
+	const unproven = new Set(
+		Arr.flatMap(
+			proofDigests(objects, proofEnvironment(server, installation)),
+			({ object, digest }) =>
+				isDescribed(object.ident) && proofs.get(object.ident)?.ddl !== digest ? [object.ident] : []
+		)
+	)
+	return new Set(Arr.map(replayedOver(objects, unproven), (o) => o.ident))
+}
 
 /** Texts as one, each framed by its length, so one text frames exactly one list: texts PostgreSQL and grizzle hold,
  * well-formed (`wellFormed`). */

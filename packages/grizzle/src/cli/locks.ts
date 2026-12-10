@@ -20,7 +20,10 @@ export const migrationLocks = Effect.fn("migrationLocks")(function* (
 	const installations = yield* committedInstallations(directory)
 	let most = 0
 	for (const { committed, tree } of installations) {
-		most = Math.max(most, replayLocks(committed.snapshot))
+		most = Math.max(
+			most,
+			replayLocks(committed.snapshot, () => true)
+		)
 		for (const folder of tree.folders) {
 			const meta = yield* Effect.fromResult(folder.meta)
 			if (meta.kind === "drafted") {
