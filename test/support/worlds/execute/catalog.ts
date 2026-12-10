@@ -25,10 +25,7 @@ import { rosterFates, historyOf } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
-import {
-	immutableTriggerName,
-	immutableTruncateTriggerName
-} from "#compiler/physical/ddl/immutable.ts"
+import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
 import { namedRole, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { AnyLogin, AnySchema } from "#compiler/public/schema.ts"
@@ -715,7 +712,7 @@ const disabledTriggers = (
 			schema,
 			table.name,
 			immutableTriggerName,
-			immutableTruncateTriggerName
+			truncateTriggerName
 		])
 		const disabled = yield* Effect.forEach(rows, ([relname, name]) =>
 			typeof relname === "string" && typeof name === "string"

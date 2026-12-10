@@ -589,7 +589,7 @@ const triggerOf = (
 		return Option.some([
 			[s.table.name, s.name],
 			{
-				kind: s.on === "rows" ? "immutable rows" : "immutable truncate",
+				kind: s.on === "rows" ? "immutable rows" : "truncate",
 				type:
 					s.on === "rows"
 						? tgtype.row + tgtype.before + tgtype.delete + tgtype.update

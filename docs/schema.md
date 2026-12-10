@@ -1077,9 +1077,10 @@ definition too.
   too, whatever its identity: a generated column re-expressed (SET EXPRESSION, a closed row its generation reads among
   the causes), converted, or dropped and added again, and a column a family's backfill draws again, none of which the
   rule's triggers see. A stored derived relation above such a column's table is created again and filled for the same reason.
-- **TRUNCATE** fires no capture, so a rule over a query does not judge a TRUNCATE of a table it reads, and judges
-  the rows a transaction added to it before a TRUNCATE as if they stood. grizzle never truncates and no role may; a
-  direct writer who truncates such a table answers for the rule itself.
+- **TRUNCATE** fires no capture, row probe or upkeep, so it would remove rows past every rule and stored relation
+  over them. Every relation's table and every stored relation's refuses it, whoever runs it, a migration's data step
+  as the owner included (`insufficient_privilege`, 42501): no role holds TRUNCATE, and a data step's bracket lifts a
+  closed relation's row guard, never this one. Empty a table by `DELETE`, which is captured and judged.
 
 ### Families
 

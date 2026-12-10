@@ -31,7 +31,7 @@ export {
 export {
 	dataStepBracket,
 	immutableTriggerName,
-	immutableTruncateTriggerName
+	truncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 export {
 	type GraphIdent,

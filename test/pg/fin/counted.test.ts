@@ -37,7 +37,7 @@ import { type Case, family, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
+import { dataStepLifts, guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
 import { rewrittenWhole, swapWithLast } from "#test/support/families/counted.ts"
 import { foldApplied, foldStoredOf, grizzleFold } from "#test/support/families/fold.ts"
 import {
@@ -194,13 +194,16 @@ export const countedSwapWithLast = family(
 												 * their removals (physical/ddl/immutable.ts guardBracketTexts): committed, to the reference fold
 												 * of what swap-with-last leaves. */
 												const whole = rewrittenWhole(spec.monoid, before, 0, sketch.at)
-												const bracket = guardBracketTexts({
-													kind: "tables",
-													tables: [
-														f.seat.installed.installation.names.relation("Owner"),
-														f.seat.installed.installation.names.relation("Member")
-													]
-												})
+												const bracket = guardBracketTexts(
+													{
+														kind: "tables",
+														tables: [
+															f.seat.installed.installation.names.relation("Owner"),
+															f.seat.installed.installation.names.relation("Member")
+														]
+													},
+													dataStepLifts
+												)
 												const rewritten = yield* judgedFold(
 													grizzle,
 													before,

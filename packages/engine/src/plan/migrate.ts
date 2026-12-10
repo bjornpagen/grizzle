@@ -119,7 +119,7 @@ export { folderLawsOf } from "#compiler/ir/products.ts"
 export {
 	dataStepBracket,
 	immutableTriggerName,
-	immutableTruncateTriggerName
+	truncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 export {
 	ledgerTableName,

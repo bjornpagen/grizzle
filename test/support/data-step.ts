@@ -1,7 +1,7 @@
 /**
  * A case's data step: the one way a case removes or rewrites a closed relation's rows, as a migration's custom data
- * step does, by the runner's own bracket (physical/ddl/immutable.ts dataStepBracket). A closed relation's DELETE,
- * TRUNCATE or UPDATE of a fixed field is refused anywhere else, the owner's included.
+ * step does, by the runner's own bracket (physical/ddl/immutable.ts dataStepBracket). A closed relation's DELETE or
+ * UPDATE of a fixed field is refused anywhere else, the owner's included, and every relation's TRUNCATE everywhere.
  */
 
 import { Array as Arr } from "effect"

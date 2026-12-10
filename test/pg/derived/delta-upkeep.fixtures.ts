@@ -26,7 +26,8 @@ import { objectName } from "#compiler/sql/build.ts"
 import { installDerived, OracleFixtureFailed, snapshotOf } from "#test/pg/derived/oracle/harness.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
+import type { ExpectationFailed, TransactionRolledBack } from "#test/support/substrate/errors.ts"
+import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A sitting's fields, a learner's stage, which leads every key of a sitting's facts. */
@@ -227,7 +228,7 @@ const transactionGen =
 					)
 				}
 
-const caseGen: Gen<DeltaCase> = (s) => {
+export const caseGen: Gen<DeltaCase> = (s) => {
 	const [first, ...rest] = s.draw(array(ruleGen, { min: 1, max: 4 }))
 	const [standing, ...more] = s.draw(array(standingGen, { min: 1, max: 3 }))
 	if (first === undefined || standing === undefined) {
@@ -820,5 +821,88 @@ export const deltaRun = (
 					`after transaction ${step}, ${name} holds its definition's rows`
 				)
 			}
+		}
+	})
+
+/** What a TRUNCATE case reaches: each kind of table a law or an upkeep reads, refused. */
+export type TruncateFeature =
+	| "an open holder's TRUNCATE refused"
+	| "a closed holder's TRUNCATE refused"
+	| "a stored relation's TRUNCATE refused"
+
+/**
+ * The case's installation, its transactions committed as deltaRun commits them, then a TRUNCATE of every table a law or
+ * an upkeep reads, each holder's and each stored relation's, as the owner inside a data step's bracket over the
+ * installation's schema (dataStepBracket), its every guard a data step lifts lifted: each refused 42501 naming its
+ * table (physical/ddl/immutable.ts addTruncateGuards), and each table's rows, and so every stored relation's, as they
+ * stood. A TRUNCATE fires no capture, row probe or upkeep: had it run, a holder's stored relations would keep the rows
+ * it removed, and a stored relation's reads would answer none.
+ */
+export const truncateRun = (
+	c: DeltaCase,
+	reached: Case<TruncateFeature>
+): Effect.Effect<
+	void,
+	OracleFixtureFailed | CompileError | SqlError | TransactionRolledBack | ExpectationFailed,
+	Substrate | Scope.Scope
+> =>
+	Effect.gen(function* () {
+		const s = yield* Substrate
+		const built = schemaOf(c, "delta_truncate")
+		const opened = yield* installDerived(built.top, {}, "truncate")
+		const installation = opened.installed.installation
+		const names = opened.installed.names
+		const bracket = dataStepBracket(
+			[installation.names.schema],
+			installation.recheck === "none"
+				? []
+				: [objectName(installation.names.schema, identifierOf(identity.dataStepRecheck()))]
+		)
+		for (const t of c.transactions) {
+			yield* transaction(
+				s.admin,
+				Arr.flatMap(t.writes, (w) =>
+					w.kind === "insert" || w.kind === "churn"
+						? [sqlOf(names, { kind: "insert", row: w.row })]
+						: []
+				)
+			)
+		}
+		const stored = Arr.dedupe(Arr.map(installation.laws.theory.upkeeps, (u) => u.relation))
+		const tables: ReadonlyArray<{ readonly relation: string; readonly feature: TruncateFeature }> =
+			[
+				...Arr.map(holderNames, (h) => ({
+					relation: h,
+					feature: c.open
+						? ("an open holder's TRUNCATE refused" as const)
+						: ("a closed holder's TRUNCATE refused" as const)
+				})),
+				...Arr.map(stored, (relation) => ({
+					relation,
+					feature: "a stored relation's TRUNCATE refused" as const
+				}))
+			]
+		for (const { relation, feature } of tables) {
+			const table = names.relation(relation)
+			const qualified = `${quoteIdent(table.schema)}.${quoteIdent(table.name)}`
+			const count = `SELECT pg_catalog.count(*)::text FROM ${qualified}`
+			const before = yield* s.admin.queryValues(count, [])
+			const refused = yield* expectSqlstate(
+				transaction(s.admin, [
+					...bracket.before,
+					`TRUNCATE ${qualified}`,
+					...bracket.checks,
+					...bracket.after
+				]),
+				"42501"
+			)
+			assert.deepEqual(
+				Option.getOrUndefined(refused.table),
+				table.name,
+				`the TRUNCATE of ${relation} is refused naming its table`
+			)
+			const after = yield* s.admin.queryValues(count, [])
+			assert.deepEqual(after, before, `${relation} keeps its rows past its refused TRUNCATE`)
+			reached.note(feature)
 		}
 	})

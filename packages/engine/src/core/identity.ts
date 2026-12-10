@@ -2403,15 +2403,19 @@ export const identity = Object.freeze({
 			"the immutability guard trigger",
 			readable("__immutable")
 		),
-	/** Every immutable relation's table's guard trigger of a TRUNCATE: one name, scoped to its table's triggers. */
-	immutableTruncateTrigger: (): Identity<"immutableTruncateTrigger"> =>
+	/** The function every relation's and stored relation's table's TRUNCATE guard runs (physical/ddl/immutable.ts
+	 * addTruncateGuards), which refuses the TRUNCATE: one a schema. */
+	truncateGuard: (): Identity<"truncateGuard"> =>
 		mint(
-			"immutableTruncateTrigger",
+			"truncateGuard",
 			[],
-			["immutable", "truncate"],
-			"the immutability guard trigger of a TRUNCATE",
-			readable("__immutable_truncate")
+			["truncate", "guard"],
+			"the TRUNCATE guard",
+			readable("__truncate_guard")
 		),
+	/** Every relation's and stored relation's table's trigger of a TRUNCATE: one name, scoped to its table's triggers. */
+	truncateTrigger: (): Identity<"truncateTrigger"> =>
+		mint("truncateTrigger", [], ["truncate"], "the TRUNCATE guard trigger", readable("__truncate")),
 	/**
 	 * The law of the sealed unit `unit` (physical/ddl/seal.ts): every row of every relation under it at a key is inserted
 	 * by one transaction, the one that founds it there. One law a unit, which every member's seal guard raises.

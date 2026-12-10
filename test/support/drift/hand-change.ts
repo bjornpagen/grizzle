@@ -25,10 +25,7 @@ import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import {
-	immutableTriggerName,
-	immutableTruncateTriggerName
-} from "#compiler/physical/ddl/immutable.ts"
+import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
 import { innerIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type { AlterTableAction, GuardBracket, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { pickFrom } from "#test/support/pick.ts"
@@ -151,10 +148,7 @@ export const handChangesOf = (schema: string, word: string, grantee: number) =>
 		const roles = yield* read(rolesQuery, [word])
 		const tables = yield* read(tablesQuery, [schema])
 		const columns = yield* read(columnsQuery, [schema])
-		const guards = yield* read(triggersQuery, [
-			schema,
-			[immutableTriggerName, immutableTruncateTriggerName]
-		])
+		const guards = yield* read(triggersQuery, [schema, [immutableTriggerName, truncateTriggerName]])
 		const functions = yield* read(plpgsqlQuery, [schema])
 		const owner = column(defined((yield* read(ownerQuery, [schema]))[0], "the schema's owner"), 0)
 		/** Each role-naming arm's hand changes over `rows`: none where the installation holds no role. */

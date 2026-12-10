@@ -14,10 +14,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Scope } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
-import {
-	immutableTriggerName,
-	immutableTruncateTriggerName
-} from "#compiler/physical/ddl/immutable.ts"
+import { immutableTriggerName, truncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
 import {
 	caseWorker,
 	databaseOid,
@@ -276,15 +273,14 @@ export const rolledBack = property.exhaust(finite(int(1, 4)), {
 					"every table of a case's clone keeps autovacuum out (substrate.ts autovacuumOff), its sizes the case's alone"
 				)
 				const guards = yield* connection.queryValues(
-					`SELECT g.tgname::text FROM pg_catalog.pg_trigger AS g WHERE g.tgrelid = ${quoteString(namesOf(value.installed).table(Account))}::pg_catalog.regclass AND g.tgname IN (${quoteString(immutableTriggerName)}, ${quoteString(immutableTruncateTriggerName)}) ORDER BY 1`,
+					`SELECT g.tgname::text FROM pg_catalog.pg_trigger AS g WHERE g.tgrelid = ${quoteString(namesOf(value.installed).table(Account))}::pg_catalog.regclass AND g.tgname IN (${quoteString(immutableTriggerName)}, ${quoteString(truncateTriggerName)}) ORDER BY 1`,
 					[]
 				)
 				assert.deepEqual(
 					guards,
-					Arr.map(
-						Arr.sort([immutableTriggerName, immutableTruncateTriggerName], Order.String),
-						(name) => [name]
-					),
+					Arr.map(Arr.sort([immutableTriggerName, truncateTriggerName], Order.String), (name) => [
+						name
+					]),
 					"the closed table every case writes and the seat empties carries both its guards, the bracket around the seat's TRUNCATE (substrate.ts madeFresh) creating each again"
 				)
 				yield* writtenAccounts(connection, value.installed, rows)

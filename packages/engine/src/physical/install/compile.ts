@@ -51,7 +51,7 @@ import {
 	type TextDomain
 } from "#compiler/physical/ddl/domains.ts"
 import { addFunctions } from "#compiler/physical/ddl/functions.ts"
-import { addImmutableGuards } from "#compiler/physical/ddl/immutable.ts"
+import { addImmutableGuards, addTruncateGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
@@ -546,6 +546,7 @@ export const installationOfPlan = (
 			appendAll(extensionRequests, contribution.indexRequests)
 			appendAll(programs, contribution.programs)
 		}
+		addTruncateGuards(b)
 		/** The judge after the extensions, whose stored derived relations' tables its upkeep writes and its captures
 		 * stand on. */
 		const rules = phased(phases, { name: "judge", of: [] }, () => addRules(b))

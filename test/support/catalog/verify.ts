@@ -82,13 +82,13 @@ export interface StatedShape {
 }
 
 /**
- * What a trigger of the installation is: one of the two immutability guards an immutable relation's table carries
- * (physical/ddl/immutable.ts), of its rows or of a TRUNCATE, a constraint trigger deferred to COMMIT (a rule over a
+ * What a trigger of the installation is: an immutable relation's table's guard of its rows, or the TRUNCATE guard every
+ * relation's and stored relation's table carries (physical/ddl/immutable.ts), a constraint trigger deferred to COMMIT (a rule over a
  * query's on a table its query reads, the judge's arm on its log, a sealed unit's or a clock's guard), or a statement
  * trigger with transition tables (the set judge's capture of one event on a table a query reads, a seal's or a
  * clock's insert test).
  */
-type TriggerKind = "immutable rows" | "immutable truncate" | "constraint" | "transition"
+type TriggerKind = "immutable rows" | "truncate" | "constraint" | "transition"
 
 /**
  * A trigger of the installation as its CREATE states it, what the catalog holds of it (read.ts CatalogTrigger) beyond
@@ -277,7 +277,7 @@ export type ErasureProblem =
 	| {
 			readonly kind: "guardMissing"
 			readonly table: string
-			readonly guard: "immutable rows" | "immutable truncate"
+			readonly guard: "immutable rows" | "truncate"
 	  }
 	| {
 			/** A trigger installed otherwise than its CREATE states (ExpectedTrigger): `reason` names the fact. */
@@ -1148,7 +1148,8 @@ const singleEvent = (type: number): Option.Option<keyof typeof transitionsOf> =>
 
 /**
  * What a trigger of each kind is, whatever its CREATE states: an immutability guard, a BEFORE trigger of its rows'
- * UPDATE and DELETE or of a TRUNCATE, on an authored immutable relation's table alone, no constraint; a constraint
+ * UPDATE and DELETE on an authored immutable relation's table alone, or a TRUNCATE guard, a BEFORE trigger of a
+ * TRUNCATE on an authored relation's table or a stored relation's (guarded), no constraint; a constraint
  * trigger, a row trigger AFTER its events, DEFERRABLE INITIALLY DEFERRED, of no transition table; a transition
  * trigger, a statement trigger AFTER one event, referencing exactly that event's transition tables (`transitionsOf`),
  * no constraint and no WHEN. The reason each departure is, none for a trigger of its kind.
@@ -1163,7 +1164,7 @@ const triggerPosture = (j: Judging, t: Trigger, kind: TriggerKind): ReadonlyArra
 		Arr.flatMap(held, ([holds, reason]) => (holds ? [] : [reason]))
 	switch (kind) {
 		case "immutable rows":
-		case "immutable truncate":
+		case "truncate":
 			return reasons([
 				[
 					t.type ===
@@ -1173,11 +1174,10 @@ const triggerPosture = (j: Judging, t: Trigger, kind: TriggerKind): ReadonlyArra
 					`a guard of tgtype ${t.type}`
 				],
 				[
-					Option.exists(
-						Option.fromUndefinedOr(j.expect.tables.get(t.table)),
-						(table) => table.kind === "authored" && !table.mutable
+					Option.exists(Option.fromUndefinedOr(j.expect.tables.get(t.table)), (table) =>
+						guarded(table).includes(kind)
 					),
-					"a guard on a table of no immutable authored relation"
+					`a guard of ${kind} on a table that carries none`
 				],
 				[
 					unconstrained && noTransitions,
@@ -1258,13 +1258,33 @@ const triggerProblems = (j: Judging, t: Trigger): ReadonlyArray<ErasureProblem> 
 }
 
 /**
- * Every authored immutable relation's table carries both its guards (physical/ddl/immutable.ts addImmutableGuards): a
- * table without them takes any UPDATE, DELETE or TRUNCATE of a fact the laws read as never removed.
+ * The guards a table carries (physical/ddl/immutable.ts): an authored immutable relation's its rows' guard, which takes
+ * no UPDATE or DELETE of a fact the laws read as never removed; every authored relation's and stored relation's the
+ * TRUNCATE guard, since a TRUNCATE fires no capture, row probe or upkeep; no other table either.
  */
+const guarded = (table: InstalledTable): ReadonlyArray<"immutable rows" | "truncate"> => {
+	switch (table.kind) {
+		case "authored":
+			return table.mutable ? ["truncate"] : ["immutable rows", "truncate"]
+		case "stored":
+			return ["truncate"]
+		case "ledger":
+		case "bookkeeping":
+		case "head":
+		case "founding":
+		case "judgeLog":
+		case "liveSecret":
+			return []
+	}
+}
+
+/** Every table carries each guard it is owed (`guarded`): a table without one takes the write that guard refuses. */
 const guardMissing = (j: Judging): ReadonlyArray<ErasureProblem> =>
 	Arr.flatMap(j.catalog.tables, (t) =>
-		Option.exists(tableOf(j, t), (table) => table.kind === "authored" && !table.mutable)
-			? Arr.flatMap(["immutable rows", "immutable truncate"] as const, (kind) =>
+		Option.match(tableOf(j, t), {
+			onNone: () => [],
+			onSome: (table) =>
+				Arr.flatMap(guarded(table), (kind) =>
 					unless(
 						Arr.some(
 							j.catalog.triggers,
@@ -1278,7 +1298,7 @@ const guardMissing = (j: Judging): ReadonlyArray<ErasureProblem> =>
 						{ kind: "guardMissing", table: t.name, guard: kind }
 					)
 				)
-			: []
+		})
 	)
 
 /**

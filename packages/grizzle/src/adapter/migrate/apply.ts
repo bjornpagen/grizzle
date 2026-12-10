@@ -155,7 +155,6 @@ import {
 	draftedWhole,
 	emitCatalog,
 	immutableTriggerName,
-	immutableTruncateTriggerName,
 	folderLawsOf,
 	loadedModuleColumns,
 	planAdviceModule,
@@ -402,7 +401,7 @@ const schemaOwner: CatalogQuery<string> = {
 
 /**
  * The tables of the schemas $2 that carry an immutability guard of $1 (physical/ddl/immutable.ts
- * immutableTriggerName, immutableTruncateTriggerName), each as `<schema>.<table>`: the tables a no-transaction custom
+ * immutableTriggerName), each as `<schema>.<table>`: the tables a no-transaction custom
  * file's statement may not write, read where the file runs, under the apply lock, so a folder applied before it in the
  * same apply, which adds or drops a guard, is read as it left them. The schemas' tables are read by their namespaces
  * (sql/catalog.ts namespaceMemberCte) and each one's triggers by its oid, never a scan of pg_trigger.
@@ -1252,7 +1251,7 @@ const guardedOf = (
 	session
 		.apart([
 			oneShotStatement(guardedTables.sql, [
-				textArrayParam([immutableTriggerName, immutableTruncateTriggerName]),
+				textArrayParam([immutableTriggerName]),
 				textArrayParam(levels)
 			])
 		])

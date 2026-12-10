@@ -63,12 +63,10 @@ export const aDeleteATruncateOrAnUpdateOfAnImmutableRelationThatChangesARowIsRef
 				why: "The guard back to UPDATE alone: the owner's DELETE of a closed relation's row commits, a fact removed that no served write could remove, which a stored relation's delta program, reading a closed holder's added rows alone, never takes back out of its table."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/immutable.ts",
-				original:
-					'const guardFirings = ["rows", "truncate"] as const satisfies NonEmptyReadonlyArray<GuardFiring>',
-				replacement:
-					'const guardFirings = ["rows"] as const satisfies NonEmptyReadonlyArray<GuardFiring>',
-				why: "No closed relation's table carries the TRUNCATE guard, which no row trigger fires for: the owner's TRUNCATE of the nodes or the expressions commits, every fact of the closed relation removed at once."
+				file: "packages/engine/src/physical/install/compile.ts",
+				original: "\t\taddTruncateGuards(b)\n",
+				replacement: "",
+				why: "No table carries the TRUNCATE guard, which no row trigger fires for: the owner's TRUNCATE of the nodes or the expressions commits, every fact of the closed relation removed at once."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
