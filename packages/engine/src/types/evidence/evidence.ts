@@ -56,7 +56,7 @@ type Card = "many" | "atMostOne" | "one"
  * - an aggregate head is keyed by its group terms and every key within them; with the empty key it is atMostOne;
  * - a producer in the head yields zero or more facts per binding, so the head is many.
  *
- * Exactly one (which licenses the bare child) is proved inside attach in two ways, the two rows of the attach table:
+ * Exactly one (which licenses the bare child) is proved inside attach in three ways, the three rows of the attach table:
  *
  * - a containment (ContainmentProof): the child's only clause is a match of a stored or closed relation whose
  *   parent-bound fields are exactly a declared key of it, each bound to the parent variable whose origin is the
@@ -64,7 +64,9 @@ type Card = "many" | "atMostOne" | "one"
  *   variable at its own field, so nothing filters the match. Composite keys and ordinary relations included;
  * - a reflexive self-match (ReflexiveProof): the child is an aggregate grouped only by parent variables over one
  *   match of the relation the parent's fact was read from, every parent variable it reads of one scope, whose filters
- *   that very fact satisfies, so its group is never empty.
+ *   that very fact satisfies, so its group is never empty;
+ * - a total fold (HeadFold): the child is an aggregate head whose every aggregate is a count or a sum and whose every
+ *   group term is an input, one row at every parent wherever it is attached, however it reads its parent.
  *
  * A parent's origins are kept per scope, and a scope's are fields of one fact (terms.ts HeadOrigins), so each proof
  * reads the origins of one scope: over a self-join parent, the fields of each scope prove what that scope's fact
@@ -129,8 +131,9 @@ type KeyOver<K extends string> = ReadonlyArray<K>
  * What an attachment's stated delivery K claims of its child, whose evidence is ChildEv: unknown when the evidence
  * proves it, a Refusal otherwise. Every child may be delivered as an array, and the one child needs a child proved
  * exactly one per parent: card "one", including an aggregate child whose group a reflexive self-match on parent-bound
- * variables proves nonempty; or a union at most one per parent whose arms cover the parent (ArmsCover), as the engine
- * proves it (logical/attach.ts partitionCover).
+ * variables proves nonempty; a total fold (HeadFold), which an attachment's child is one row at every parent, as the
+ * engine folds it (check/checker.ts #foldOver); or a union at most one per parent whose arms cover the parent
+ * (ArmsCover), as the engine proves it (logical/attach.ts partitionCover).
  *
  * A union of rules that exclude each other through a query, one matching it where another negates it or the relation
  * its head is read from, is at most one per parent by the engine's proof (ir/keys.ts AbsentSeparation over a query's
@@ -145,7 +148,7 @@ export type DeliveryClaim<K, ChildEv> = Claims<ChildEv>[K & keyof Claims<ChildEv
 
 interface Claims<ChildEv> {
 	readonly array: unknown
-	readonly one: ChildEv extends { readonly card: "one" }
+	readonly one: ChildEv extends { readonly card: "one" } | { readonly fold: "total" }
 		? unknown
 		: ChildEv extends { readonly card: "atMostOne" }
 			? ArmsCover<
@@ -1263,53 +1266,41 @@ type ConstantFields<H> = {
 /**
  * An aggregate head is keyed by its group terms, its fields but its aggregates and constants (ConstantFields), and by
  * every key the rule proves within them; it is one row per parent when a reflexive self-match proves its group
- * nonempty and its group terms are all inputs, which ReflexiveProof requires, or when its fold is total (TotalFold).
- * H is read only here, in an aggregate head's evidence, so no other head's costs an instantiation more for it.
+ * nonempty and its group terms are all inputs, which ReflexiveProof requires. Its fold (HeadFold) is what an attachment
+ * reads of it besides (DeliveryClaim): total where it folds every row it reads into one, which the attachment alone
+ * makes one row per parent. H is read only here, in an aggregate head's evidence, so no other head's costs an
+ * instantiation more for it.
  */
 type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr, Os, St, H> = {
 	readonly keys: [Beside<Keys, G>] extends [never]
 		? readonly [KeyOver<G & string>]
 		: readonly [KeyOver<G & string>, ...ReadonlyArray<KeyOf<Beside<Keys, G>>>]
-	readonly card: Pr extends Proofs<true, true>
-		? "one"
-		: TotalFold<G, Os, H> extends true
-			? "one"
-			: Pinned extends true
-				? "atMostOne"
-				: "many"
+	readonly card: Pr extends Proofs<true, true> ? "one" : Pinned extends true ? "atMostOne" : "many"
+	readonly fold: HeadFold<G, H>
 	readonly origins: O
 	readonly read: RowsPart<Os, St, NoArm>
 }
 
 /**
- * The total row of the attach table, as check/checker.ts #foldOver decides a fold total (ir/rel.ts FoldOver): every
- * aggregate of the head H a count or a sum, each of which is its identity over no row (ir/monoid.ts aggregateIdentity),
- * and every group term G a parent variable, so the fold is one row at every parent, its identities where the parent has
- * no child row. The child reads a parent variable, at a group term or a match's binding, so it is an attachment's: a
- * query's own aggregate over no row is none.
+ * An aggregate head's fold as check/checker.ts #foldOver decides it (ir/rel.ts FoldOver), a fact of the head alone:
+ * total where every aggregate of the head H is a count or a sum, each of which is its identity over no row (ir/monoid.ts
+ * aggregateIdentity), and every group term G an input (a parent variable however its term is written, inline or as
+ * TermOf), else groups. Where the child is an attachment's, and only there, the engine correlates a total fold's every
+ * group term to its parent and folds it into one row at every parent, its identities where the parent has no child row,
+ * so the one child is proved (DeliveryClaim); a query's own fold, attached to nothing, is its groups.
  */
-type TotalFold<G, Os, H> = [Exclude<AggregateFields<H>, IdentityFields<H>>] extends [never]
+type HeadFold<G, H> = [Exclude<AggregateFields<H>, IdentityFields<H>>] extends [never]
 	? false extends {
-			[K in G & keyof H]-?: [ParentOriginOf<H[K]>] extends [never] ? false : true
+			[K in G & keyof H]-?: [OriginOfTerm<H[K]>] extends [InputOrigin] ? true : false
 		}[G & keyof H]
-		? false
-		: true extends ([G] extends [never] ? false : true) | BindsParent<Os[number & keyof Os]>
-			? true
-			: false
-	: false
+		? "groups"
+		: "total"
+	: "groups"
 
 /** The head fields that fold a count or a sum, each its identity over no row (ir/monoid.ts aggregateIdentity). */
 type IdentityFields<H> = {
 	[K in keyof H]-?: H[K] extends { readonly aggregate: "count" | "sum" } ? K : never
 }[keyof H]
-
-/** Whether a match binds a parent variable, over each match of a union of them. */
-type BindsParent<M> =
-	M extends SoleMatch<unknown, infer B>
-		? [ParentOriginOf<B[keyof B]>] extends [never]
-			? false
-			: true
-		: false
 
 /** The keys other than exactly G. */
 type Beside<Keys, G> = Keys extends readonly [infer X]

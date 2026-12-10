@@ -76,6 +76,7 @@ const DICTIONARY_MINTS = [
 	"test/types/evidence/partition-arms.dictionary.ts",
 	"test/types/evidence/explicit.dictionary.ts",
 	"test/types/evidence/generated-keys.dictionary.ts",
+	"test/types/evidence/total-folds.dictionary.ts",
 	"test/types/examples/blocks.dictionary.ts",
 	"test/types/examples/examples.dictionary.ts",
 	"test/types/examples/generates.dictionary.ts",
