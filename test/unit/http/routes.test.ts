@@ -13,7 +13,10 @@
  *   renamed, added or dropped, a trailing slash) or its own, answers `route` exactly when no member names it.
  * - A route's call is refused in its order, before any SQL: a request naming no wire digest is an `input`, one naming
  *   another form `stale`; an Authorization header that is no bearer token, none where the role reads a token's
- *   context, or a bearer token where it reads none, is `tokenRefused`; a body that is no JSON is an `input`.
+ *   context, a bearer token where it reads none, or one whose claims its role refuses (every probe's token is `e30`,
+ *   the claims `{}`, which hold no claim a role's context reads), is `tokenRefused`; a body that is no JSON is an
+ *   `input`. The body is read only once the token is verified (http/request.ts bodyJson takes the opened Db's
+ *   context), so a call's body is read exactly when it is refused for its body, and never otherwise.
  * - Every answer is 200, text/event-stream, no cache and no proxy buffering, and its stream, read as WHATWG HTML reads
  *   one (test/support/event-stream.ts), is one `error` event whose CallError has its kind's retry, then `end`, with no
  *   `id` and no `retry` field; and its progress (http/handler.ts httpAnswers HttpAnswer) has come as far as any
@@ -31,9 +34,11 @@
  * each of them paged (served-login.ts pagedLoginGen), and after its drawn probes it calls a paged member's route,
  * naming the route's wire, with a bearer token (routes.fixtures.ts probesOf), so a paged route is reached through
  * the aim by construction, never left to the tape. A call whose body is no JSON passes every check before the body's:
- * it names its route's wire, and it holds a bearer token exactly where its role reads a token's context, which a drawn
- * call of a route does one time in nine; a witness whose turn aims at it calls, after its drawn probes, any route,
- * naming its wire, with a bearer token exactly where its role reads one (aimed, `no JSON`). A drawn call of a route of
+ * it names its route's wire, and its role reads no token's context and it holds no Authorization header (a bearer
+ * token's claims `{}` are refused by any role reading one), which a drawn call of a route does one time in nine of
+ * such a route's; a witness whose turn aims at it draws a login whose first role reads no context
+ * (served-login.ts tokenlessLoginGen) and calls, after its drawn probes, a route of a role reading none, naming its
+ * wire, with no Authorization header (aimed, `no JSON`). A drawn call of a route of
  * a role reading no token's context with a bearer token, refused, is one in nine of such a route's, and a witness whose
  * turn aims at it calls such a route, naming its wire, with a bearer token (aimed, `tokenless bearer`), where the login
  * serves one. Each aim takes one steered case.
@@ -42,7 +47,7 @@
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
 import { served } from "#adapter/served/served.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
@@ -103,6 +108,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				"a route of a tokenless role called with a bearer token",
 				"a route called with a refused Authorization header",
 				"a route whose body is no JSON",
+				"a route whose bearer token's claims its role refuses",
 				"a line of another method",
 				"a line with a query",
 				"a line naming no member",
@@ -140,7 +146,12 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						yield* Effect.gen(function* () {
 							const answers = yield* httpAnswers({ logins: [login], heartbeatMs })
 							for (const probe of probes) {
-								const { request, expected } = probeRequest(routes, lines, probe, notes.note)
+								const {
+									request,
+									expected,
+									bodyRead,
+									read: bodyWasRead
+								} = probeRequest(routes, lines, probe, notes.note)
 								const answer = answers(request)
 								const { response, read } = yield* answered(
 									() => Promise.resolve(answer.response),
@@ -153,6 +164,11 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 									() => `${printed()}\n${Formatter.format(probe)}`
 								)
 								yield* answer.pending(0)
+								assert.equal(
+									bodyWasRead(),
+									bodyRead,
+									`the body is read exactly when the call's token is verified and its body is reached\n${printed()}\n${Formatter.format(probe)}`
+								)
 							}
 						}).pipe(
 							withLayer(
@@ -175,8 +191,24 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				name: "the served file's members, their roles' contexts, and the order of a call's checks"
 			},
 			budget: { floor: 15, steered: 4 },
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/http/routes.test.ts#anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsweredAsOneStreamOfEvents:7fff.0:3.1.0.1.0.1.0.0.1.0.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.0.0.0.0.1.0.0.1.0.0.1.0.1.0.0.1.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"a bearer token whose claims its role refuses, answered input at main, its body read before the token was verified (neon-cutover r-http-client#own-1)",
+					since: "2026-12-10"
+				}
+			],
 			kills: [
+				{
+					file: "packages/grizzle/src/http/handler.ts",
+					original: "\t\tconst opened = yield* Effect.mapError(",
+					replacement:
+						"\t\tyield* bodyJson(undefined, request)\n\t\tconst opened = yield* Effect.mapError(",
+					why: "The body is read before the token is verified, as it was: a call whose token its role refuses reads its body, and is refused for it."
+				},
 				{
 					file: "test/support/served-login.ts",
 					original: "\t\t\t\t? [{ place, query: read.query, paged: true }]",
@@ -198,10 +230,9 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				},
 				{
 					file: "packages/grizzle/src/http/handler.ts",
-					original:
-						"\t\tconst token = yield* roleToken(route.role.held, given).pipe(\n\t\t\tResult.mapError(openCallError),\n\t\t\tEffect.fromResult\n\t\t)\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
+					original: "\t\tconst token = yield* roleToken(route.role.held, given).pipe(",
 					replacement:
-						"\t\tconst body = yield* bodyJson(request)\n\t\tconst token = yield* roleToken(route.role.held, given).pipe(\n\t\t\tResult.mapError(openCallError),\n\t\t\tEffect.fromResult\n\t\t)\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
+						"\t\tyield* bodyJson(undefined, request)\n\t\tconst token = yield* roleToken(route.role.held, given).pipe(",
 					why: "A call's missing token is checked after its body's JSON, so a call with no bearer token and no JSON body is an `input`."
 				},
 				{

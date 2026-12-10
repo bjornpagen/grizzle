@@ -353,11 +353,12 @@ const inputRefused = (fault: WireFault): FailureOf<"door"> =>
 	)
 
 /**
- * One call of `route`: the wire the request names held to its member's (request.ts wireNamed), the request's token, its
- * body's JSON, the Db of the route's role opened with the token
- * (db/served.ts servedContext, as Db.open opens one), the body parsed as the member's input by its wire, then the
- * member's watch (db/handles.ts memberCalls), framed, whose stream ends with its own terminal event. A refusal before
- * the watch is the call's CallError.
+ * One call of `route`: the wire the request names held to its member's (request.ts wireNamed), the request's token, the
+ * Db of the route's role opened with the token (db/served.ts servedContext, as Db.open opens one: the token verified
+ * and its claims read), then its body's JSON, which only an opened Db's context reads (request.ts bodyJson), so a
+ * request whose token is refused is answered before a byte of its body is read; the body parsed as the member's input
+ * by its wire, then the member's watch (db/handles.ts memberCalls), framed, whose stream ends with its own terminal
+ * event. A refusal before the watch is the call's CallError.
  */
 const routeCall = (
 	route: ServedRoute,
@@ -374,13 +375,13 @@ const routeCall = (
 			Effect.fromResult,
 			Effect.mapError(openCallError)
 		)
-		const body = yield* bodyJson(request)
-		const ctx = yield* Effect.mapError(
+		const opened = yield* Effect.mapError(
 			servedContext(route.role.held, { token, attested }, transactionDbClock),
 			openCallError
 		)
+		const { ctx, json } = yield* bodyJson(opened, request)
 		const member = route.member
-		const input = yield* toResult(parseInput(member.loaded.wire.member.input, body)).pipe(
+		const input = yield* toResult(parseInput(member.loaded.wire.member.input, json)).pipe(
 			Result.mapError(inputRefused),
 			Effect.fromResult
 		)
@@ -643,7 +644,8 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
  * Every failure is one `error` event carrying its CallError, then `end`: a request line no route serves; a request
  * naming no `grizzle-wire` digest, or one naming another form of the member than the one served (`stale`, so a client
  * never decodes by a form the server no longer serves); a token refused, or missing where the role declares a context; a
- * body that is not JSON, or not the member's input; and any failure of the call itself. The Db is opened as Db.open opens one (db/served.ts servedContext), with the bearer token of the
+ * body, read only once the token is verified, that is longer than the longest message PostgreSQL reads, is not JSON, or is
+ * not the member's input; and any failure of the call itself. The Db is opened as Db.open opens one (db/served.ts servedContext), with the bearer token of the
  * Authorization header, through the layer's own verify and the role's contexts, so a token means one thing to either.
  *
  * The response body pulls the call's stream: an event is read only as the client reads, and a client that goes away

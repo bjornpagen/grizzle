@@ -1,9 +1,10 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Result, Stream, String as Str } from "effect"
+import type { ServedDbContext } from "#adapter/db/context.ts"
 import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
 import { doorCaused, doorRefusal } from "#adapter/live/call-error.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
-import { trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
+import { messageMaxBytes, trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
 
 /**
  * What the handler reads of a request, each read once at the boundary into what its call takes: the request line it
@@ -75,22 +76,72 @@ export const wireNamed = (
 /** The refusal of a body that is no JSON text as written, in UTF-8 (RFC 8259). */
 const noJson = () => doorCaused("BodyNoJson", "the body is no JSON text in UTF-8")
 
-/**
- * A request's body, read whole and parsed as JSON once: a body that cannot be read, is not UTF-8 or is not JSON text
- * as written is a refused input. Its bytes are read as the UTF-8 they are (grizzle-text utf8.ts), so a body that begins with a
- * byte order mark is no JSON text and is refused, never read as the JSON after the mark: a body is the JSON it spells,
- * and grizzle's clients send none. Its value is admitted against the member's input by its wire, never here.
- */
-export const bodyJson = (request: Request): Effect.Effect<unknown, FailureOf<"door">> =>
-	Effect.flatMap(
-		Effect.tryPromise({
-			try: () => request.arrayBuffer(),
-			catch: () => doorCaused("BodyUnreadable", "the body could not be read")
-		}),
-		(bytes) => {
-			const text = utf8Text(new Uint8Array(bytes))
-			return text === undefined
-				? Effect.fail(noJson())
-				: Effect.try({ try: () => trustedJson<unknown>(text), catch: noJson })
-		}
+/** The refusal of a body whose stream failed as it was read. */
+const unreadable = () => doorCaused("BodyUnreadable", "the body could not be read")
+
+/** The refusal of a body longer than any message PostgreSQL reads (messageMaxBytes), cut off where it passed it. */
+const overlong = () =>
+	doorCaused(
+		"BodyUnreadable",
+		`the body is longer than ${messageMaxBytes} bytes, the longest message PostgreSQL reads`
 	)
+
+/**
+ * A body's bytes as they arrive, each chunk held, never more than messageMaxBytes in all: the longest message
+ * PostgreSQL reads, the bound grizzle states on what a client sends its database, so a server holds no more of one
+ * request's body than of one message to PostgreSQL. The chunk that passes the bound refuses the body there, and the
+ * stream is cancelled, its rest never read; a request with no body holds no bytes.
+ */
+const boundedBytes = (
+	body: ReadableStream<Uint8Array> | null
+): Effect.Effect<Uint8Array, FailureOf<"door">> =>
+	body === null
+		? Effect.succeed(new Uint8Array(0))
+		: Stream.fromReadableStream({ evaluate: () => body, onError: unreadable }).pipe(
+				Stream.runFoldEffect(
+					(): { readonly chunks: Array<Uint8Array>; length: number } => ({ chunks: [], length: 0 }),
+					(held, chunk) => {
+						held.length += chunk.length
+						held.chunks.push(chunk)
+						return held.length > messageMaxBytes ? Effect.fail(overlong()) : Effect.succeed(held)
+					}
+				),
+				Effect.map(({ chunks, length }) => {
+					const bytes = new Uint8Array(length)
+					let at = 0
+					for (const chunk of chunks) {
+						bytes.set(chunk, at)
+						at += chunk.length
+					}
+					return bytes
+				})
+			)
+
+/** A call opened for its verified principal, `ctx` (db/served.ts servedContext), and its body's JSON value. */
+export interface OpenedBody {
+	readonly ctx: ServedDbContext
+	readonly json: unknown
+}
+
+/**
+ * The body of a request whose principal is opened, `ctx` (db/served.ts servedContext: its token verified and its
+ * claims read), read as it streams (boundedBytes) and parsed as JSON once, beside `ctx`: a body is read only for an
+ * opened principal, so a request whose token is refused reads none of its body. A body that cannot be read, is longer
+ * than messageMaxBytes, is not UTF-8 or is not JSON text as written is a refused input. Its bytes are read as the UTF-8
+ * they are (grizzle-text utf8.ts), so a body that begins with a byte order mark is no JSON text and is refused, never
+ * read as the JSON after the mark: a body is the JSON it spells, and grizzle's clients send none. Its value is admitted
+ * against the member's input by its wire, never here.
+ */
+export const bodyJson = (
+	ctx: ServedDbContext,
+	request: Request
+): Effect.Effect<OpenedBody, FailureOf<"door">> =>
+	Effect.flatMap(boundedBytes(request.body), (bytes) => {
+		const text = utf8Text(bytes)
+		return text === undefined
+			? Effect.fail(noJson())
+			: Effect.try({
+					try: (): OpenedBody => ({ ctx, json: trustedJson<unknown>(text) }),
+					catch: noJson
+				})
+	})

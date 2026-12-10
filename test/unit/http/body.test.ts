@@ -10,6 +10,17 @@
  *   JSON.parse over the body's text itself, which no decoding precedes, and bytes no UTF-8 holds refused.
  *
  * Features: a body read, a body refused, a byte order mark before the JSON, a body that is no UTF-8.
+ *
+ * A body is read as it streams, never past messageMaxBytes, the longest message PostgreSQL reads: a body longer than
+ * that is refused as an `input` at the chunk that passes it, the stream cancelled and its rest never pulled, so no body
+ * is held whole past the bound.
+ *
+ * - Property: over every chunk size of a box (64 KiB, 1 MiB, 16 MiB) and every overrun (the bound passed by the last
+ *   chunk, by one chunk more, or by several), a stream of one shared chunk repeated (no byte of it allocated per pull)
+ *   is refused as an `input`, cancelled, and pulled no further than the chunk that passed the bound. Oracle: the
+ *   bound itself, messageMaxBytes.
+ *
+ * Features: the bound passed by the last chunk, the bound passed with chunks left.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -17,10 +28,15 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Formatter, Option } from "effect"
+import { messageMaxBytes } from "#compiler/plan/runtime.ts"
 import { bodyJson } from "#http/request.ts"
 import {
 	type BodyFeature,
+	type BoundFeature,
 	bodyOf,
+	boundedStream,
+	type Overrun,
+	opened,
 	parsedAsWritten,
 	textOf,
 	type ValueKind,
@@ -69,6 +85,7 @@ export const anHTTPCallsBodyIsReadExactlyWhenItsBytesAreUTF8SpellingJSONAsWritte
 						const expected = Option.flatMap(textOf(wrapping, value), parsedAsWritten)
 						const read = yield* Effect.exit(
 							bodyJson(
+								opened,
 								new Request("http://grizzle.test/server/app/member", {
 									method: "POST",
 									body: bodyOf(wrapping, value)
@@ -78,7 +95,7 @@ export const anHTTPCallsBodyIsReadExactlyWhenItsBytesAreUTF8SpellingJSONAsWritte
 						c.note(Option.isSome(expected) ? "a body read" : "a body refused")
 						assert.deepEqual(
 							{
-								value: Exit.isSuccess(read) ? Option.some(read.value) : Option.none(),
+								value: Exit.isSuccess(read) ? Option.some(read.value.json) : Option.none(),
 								refused: read.pipe(
 									Exit.findErrorOption,
 									Option.map((e): string => e._tag)
@@ -100,8 +117,8 @@ export const anHTTPCallsBodyIsReadExactlyWhenItsBytesAreUTF8SpellingJSONAsWritte
 			kills: [
 				{
 					file: "packages/grizzle/src/http/request.ts",
-					original: "\t\t\tconst text = utf8Text(new Uint8Array(bytes))",
-					replacement: '\t\t\tconst text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)',
+					original: "\t\tconst text = utf8Text(bytes)",
+					replacement: '\t\tconst text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)',
 					why: "The body is read through a TextDecoder of its own, fatal but stripping a leading byte order mark, as it was, so {} after U+FEFF is read as {}."
 				},
 				{
@@ -111,6 +128,70 @@ export const anHTTPCallsBodyIsReadExactlyWhenItsBytesAreUTF8SpellingJSONAsWritte
 					replacement:
 						'const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true })',
 					why: "The one decoder strips a leading byte order mark, so a body of JSON after U+FEFF is read as that JSON."
+				}
+			]
+		}
+	)
+
+/** A body longer than messageMaxBytes is refused at the chunk that passes it, its stream cancelled, never read whole. */
+export const aBodyLongerThanTheLongestMessagePostgreSQLReadsIsRefusedAtTheChunkThatPassesItItsRestNeverRead =
+	property.exhaust(
+		finite(
+			(source) =>
+				[
+					source.draw(element([2 ** 16, 2 ** 20, 2 ** 24] as const)),
+					source.draw(element<Overrun>(["last chunk", "one chunk more", "several chunks more"]))
+				] as const
+		),
+		{
+			needs: {},
+			situations: [
+				"the bound passed by the last chunk",
+				"the bound passed with chunks left"
+			] satisfies ReadonlyArray<Reached<BoundFeature>>,
+			check:
+				(_, c: Case<BoundFeature>) =>
+				([chunkBytes, overrun]) =>
+					Effect.gen(function* () {
+						c.note(
+							overrun === "last chunk"
+								? "the bound passed by the last chunk"
+								: "the bound passed with chunks left"
+						)
+						const body = boundedStream(chunkBytes, overrun)
+						const read = yield* Effect.exit(
+							bodyJson(
+								opened,
+								new Request("http://grizzle.test/server/app/member", {
+									method: "POST",
+									body: body.stream,
+									duplex: "half"
+								})
+							)
+						)
+						assert.deepEqual(
+							{
+								refused: read.pipe(
+									Exit.findErrorOption,
+									Option.map((e): string => e._tag)
+								),
+								cancelled: body.cancelled(),
+								stoppedAtTheBound: body.pulled() - chunkBytes <= messageMaxBytes
+							},
+							{ refused: Option.some("input"), cancelled: true, stoppedAtTheBound: true },
+							`a body of ${chunkBytes}-byte chunks, ${overrun} past the bound`
+						)
+					}),
+			oracle: { kind: "specification", name: "the bound, messageMaxBytes" },
+			box: "every chunk size of 64 KiB, 1 MiB and 16 MiB by every overrun of the bound",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/http/request.ts",
+					original:
+						"\t\t\t\t\t\treturn held.length > messageMaxBytes ? Effect.fail(overlong()) : Effect.succeed(held)",
+					replacement: "\t\t\t\t\t\treturn Effect.succeed(held)",
+					why: "A body is read whole, whatever its length, as it was: a client holds as much of the server's memory as it sends."
 				}
 			]
 		}

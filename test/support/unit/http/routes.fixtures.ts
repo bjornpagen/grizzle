@@ -51,6 +51,7 @@ export type Feature =
 	| "a route of a tokenless role called with a bearer token"
 	| "a route called with a refused Authorization header"
 	| "a route whose body is no JSON"
+	| "a route whose bearer token's claims its role refuses"
 	| "a line of another method"
 	| "a line with a query"
 	| "a line naming no member"
@@ -213,7 +214,7 @@ type RouteCase = Readonly<{
 const loginsOf = {
 	drawn: loginGen,
 	"no bearer": liveLoginGen,
-	"no JSON": loginGen,
+	"no JSON": tokenlessLoginGen,
 	"tokenless bearer": tokenlessLoginGen
 } as const satisfies Readonly<Record<Exclude<Probing, "paged">, typeof loginGen>>
 
@@ -269,7 +270,6 @@ const aimedOf = (probing: Exclude<Probing, "drawn">, route: FileRoute): boolean 
 		case "paged":
 			return route.kind === "paged"
 		case "no JSON":
-			return true
 		case "tokenless bearer":
 			return !route.readsToken
 	}
@@ -289,8 +289,9 @@ const aimedAuthorization = (
 			return "none"
 		case "tokenless bearer":
 			return "bearer"
-		case "paged":
 		case "no JSON":
+			return "none"
+		case "paged":
 			return route.readsToken ? "bearer" : "none"
 	}
 }
@@ -364,13 +365,25 @@ const mutated = (line: string, mutation: Mutation): string => {
 /** The origin every probe's URL is read against: a name no host holds (RFC 2606). */
 const origin = "http://grizzle.invalid"
 
-/** A probe as a Request, and the error kind the oracle expects its answer to carry, noting what it exercises. */
+/**
+ * A probe as a Request; the error kind the oracle expects its answer to carry; whether the oracle expects the handler
+ * to read its body, which it does only once the call's token is verified, so only a call refused for its body reads
+ * one; and whether the handler read it, where the probe can tell (a route's call), else false.
+ */
+interface ProbeRequest {
+	readonly request: Request
+	readonly expected: CallErrorKind
+	readonly bodyRead: boolean
+	readonly read: () => boolean
+}
+
+/** A probe as a Request, and what the oracle expects of its answer (ProbeRequest), noting what it exercises. */
 export const probeRequest = (
 	routes: ReadonlyArray<FileRoute>,
 	lines: ReadonlySet<string>,
 	probe: Probe,
 	note: (feature: Feature) => void
-): { readonly request: Request; readonly expected: CallErrorKind } => {
+): ProbeRequest => {
 	const route = defined(routes[probe.route], "the probe's route")
 	if (probe.kind === "line") {
 		const target = mutated(route.line, probe.target)
@@ -389,7 +402,9 @@ export const probeRequest = (
 				method: probe.method,
 				...(probe.method === "GET" ? {} : { body: "{" })
 			}),
-			expected: lines.has(line) ? "input" : "route"
+			expected: lines.has(line) ? "input" : "route",
+			bodyRead: false,
+			read: () => false
 		}
 	}
 	note(route.readsToken ? "a route of a role reading a context" : "a route of a role reading none")
@@ -406,7 +421,7 @@ export const probeRequest = (
 	if (probe.authorization !== "none") {
 		headers.set("authorization", probe.authorization === "bearer" ? "Bearer e30" : "Basic e30=")
 	}
-	const expected = ((): CallErrorKind => {
+	const expected = ((): CallErrorKind | "body" => {
 		if (probe.wire === "absent") {
 			note("a route named with no wire digest")
 			return "input"
@@ -427,16 +442,48 @@ export const probeRequest = (
 			note("a route of a tokenless role called with a bearer token")
 			return "tokenRefused"
 		}
+		if (probe.authorization === "bearer") {
+			note("a route whose bearer token's claims its role refuses")
+			return "tokenRefused"
+		}
 		note("a route whose body is no JSON")
-		return "input"
+		return "body"
 	})()
+	const body = watchedBody()
 	return {
 		request: new Request(`${origin}${Str.slice(routeMethod.length)(route.line)}`, {
 			method: "POST",
 			headers,
-			body: "{"
+			body: body.stream,
+			duplex: "half"
 		}),
-		expected
+		expected: expected === "body" ? "input" : expected,
+		bodyRead: expected === "body",
+		read: body.read
+	}
+}
+
+/**
+ * A probe's body, `{`, no JSON, as a stream that notes whether the handler read it: its high-water mark 0, so nothing
+ * of it is read before the handler pulls.
+ */
+const watchedBody = (): {
+	readonly stream: ReadableStream<Uint8Array>
+	readonly read: () => boolean
+} => {
+	let pulled = false
+	return {
+		stream: new ReadableStream<Uint8Array>(
+			{
+				pull: (controller) => {
+					pulled = true
+					controller.enqueue(new TextEncoder().encode("{"))
+					controller.close()
+				}
+			},
+			{ highWaterMark: 0 }
+		),
+		read: () => pulled
 	}
 }
 

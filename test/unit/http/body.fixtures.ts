@@ -1,7 +1,9 @@
 /** What the properties of body.test.ts read: its spaces, models and helpers. */
 
 import { Option } from "effect"
-import { trustedJson } from "#compiler/core/trusted.ts"
+import type { ServedDbContext } from "#adapter/db/context.ts"
+import { trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { messageMaxBytes } from "#compiler/plan/runtime.ts"
 
 /** A JSON value of each kind JSON spells, as its text. */
 export type ValueKind = "null" | "true" | "number" | "string" | "array" | "object"
@@ -80,3 +82,61 @@ export type BodyFeature =
 	| "a body refused"
 	| "a byte order mark before the JSON"
 	| "a body that is no UTF-8"
+
+/**
+ * The opened Db's context a body is read for (http/request.ts bodyJson), as the handler opens one only once a call's
+ * token is verified: the body's reader reads none of it, so no Db stands behind it.
+ */
+export const opened = trusted<ServedDbContext>({})
+
+export type BoundFeature =
+	| "the bound passed by the last chunk"
+	| "the bound passed with chunks left"
+
+/** How far a body runs past messageMaxBytes: its last chunk passes it, or one or several chunks follow that one. */
+export type Overrun = "last chunk" | "one chunk more" | "several chunks more"
+
+/** The chunks after the one that passes the bound, by overrun. */
+const chunksAfter: { readonly [K in Overrun]: number } = {
+	"last chunk": 0,
+	"one chunk more": 1,
+	"several chunks more": 3
+}
+
+/**
+ * A body of one shared chunk of `chunkBytes` zero bytes repeated until it has passed messageMaxBytes, then `overrun`'s
+ * chunks more, as a stream of high-water mark 0 that counts the bytes pulled from it and notes its cancel.
+ */
+export const boundedStream = (
+	chunkBytes: number,
+	overrun: Overrun
+): {
+	readonly stream: ReadableStream<Uint8Array>
+	readonly pulled: () => number
+	readonly cancelled: () => boolean
+} => {
+	const chunk = new Uint8Array(chunkBytes)
+	const chunks = Math.floor(messageMaxBytes / chunkBytes) + 1 + chunksAfter[overrun]
+	let pulled = 0
+	let cancelled = false
+	return {
+		stream: new ReadableStream<Uint8Array>(
+			{
+				pull: (controller) => {
+					if (pulled / chunkBytes >= chunks) {
+						controller.close()
+					} else {
+						pulled += chunkBytes
+						controller.enqueue(chunk)
+					}
+				},
+				cancel: () => {
+					cancelled = true
+				}
+			},
+			{ highWaterMark: 0 }
+		),
+		pulled: () => pulled,
+		cancelled: () => cancelled
+	}
+}
