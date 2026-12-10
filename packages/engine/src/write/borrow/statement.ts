@@ -464,7 +464,7 @@ export const buildGuard = (
 			return {
 				rank: refusalRank.change,
 				from: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),
-				when: undefined,
+				when: [],
 				refusal: { kind: "lookupMoved", relation: a.relation }
 			}
 		}

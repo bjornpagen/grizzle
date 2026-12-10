@@ -2771,7 +2771,7 @@ const joinedArms = (
 		return {
 			rank: refusalRank.conflict,
 			from: cteRefAs(scan.name, alias),
-			when: and([joins(alias, scan), ...earlier]),
+			when: [and([joins(alias, scan), ...earlier])],
 			refusal: {
 				kind: "law",
 				law: identifierOf(family.law),

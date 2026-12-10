@@ -194,10 +194,11 @@ export interface RefusalArm {
 	readonly refusal: ArmRefusal
 }
 
-/** One arm as the refusal CTE reads it: the rows of `from` that `when` holds of, every row of it where `when` is none. */
+/** One arm as the refusal CTE reads it: the rows of `from` that every conjunct of `when` holds of, every row of it
+ * where `when` states none. */
 export interface SourcedArm extends Omit<RefusalArm, "when"> {
 	readonly from: FromItem
-	readonly when: Expr | undefined
+	readonly when: ReadonlyArray<Expr>
 }
 
 const breachTag = "d"
@@ -384,14 +385,14 @@ export const refusalGuard = (cx: LowerContext, input: RefusalGuardInput): Guarde
 	return sourcedRefusalGuard(
 		cx,
 		input.schema,
-		mapNonEmpty(input.arms, (a) => ({ ...a, from }))
+		mapNonEmpty(input.arms, (a) => ({ ...a, from, when: [a.when] }))
 	)
 }
 
 const breachArm = (b: DeliveredBreach): SourcedArm => ({
 	rank: refusalRank.breach,
 	from: b.from,
-	when: b.when,
+	when: [b.when],
 	refusal: { kind: "breach", key: b.key }
 })
 
@@ -425,7 +426,7 @@ export const sourcedRefusalGuard = (
 				targetAs(r.detail, detail)
 			],
 			[a.from],
-			a.when === undefined ? [] : [a.when]
+			a.when
 		)
 	}
 	/** One arm sorts by its DETAIL, which holds the key, so the sort is never a constant one the planner drops; several

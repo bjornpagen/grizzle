@@ -776,7 +776,7 @@ export const buildInsert = <T extends StatementText>(
 			before.push({
 				from: fromVerdicts,
 				rank: refusalRank.sameKey,
-				when: verdict(c9),
+				when: [verdict(c9)],
 				refusal: keyLaw(pk, pkLaw, verdictAt)
 			})
 		}
@@ -785,7 +785,8 @@ export const buildInsert = <T extends StatementText>(
 				before,
 				unique.probe.arms(verdict(unique.marker), verdictAt).map((a) => ({
 					...a,
-					from: fromVerdicts
+					from: fromVerdicts,
+					when: [a.when]
 				}))
 			)
 		}
@@ -803,7 +804,7 @@ export const buildInsert = <T extends StatementText>(
 						{
 							from: fromVerdicts,
 							rank: refusalRank.conflict,
-							when: classIs(verdictClass.conflict),
+							when: [classIs(verdictClass.conflict)],
 							refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
 						}
 					]
@@ -812,7 +813,7 @@ export const buildInsert = <T extends StatementText>(
 						{
 							from: fromVerdicts,
 							rank: refusalRank.change,
-							when: classIs(verdictClass.change),
+							when: [classIs(verdictClass.change)],
 							refusal: putConflict(verdictAt)
 						}
 					]

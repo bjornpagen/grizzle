@@ -191,9 +191,9 @@ export const aGuardParsesTheLocksItsBorrowStatementRecordedOnceNeverAtEachKeyItR
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
 				original:
-					'\t\t\t\tfrom: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),\n\t\t\t\twhen: undefined,\n',
+					'\t\t\t\tfrom: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),\n\t\t\t\twhen: [],\n',
 				replacement:
-					'\t\t\t\tfrom: derived(operandSelect(site), at, false),\n\t\t\t\twhen: { kind: "not", expr: { kind: "equalsAny", expr: col(at, id), array: cast(call("current_setting", [lit.text(borrowedSettings.ids, types.text)]), arrayType(types.bigint)), schema: undefined } },\n',
+					'\t\t\t\tfrom: derived(operandSelect(site), at, false),\n\t\t\t\twhen: [{ kind: "not", expr: { kind: "equalsAny", expr: col(at, id), array: cast(call("current_setting", [lit.text(borrowedSettings.ids, types.text)]), arrayType(types.bigint)), schema: undefined } }],\n',
 				why: "A guard tests each key it reads again against the recorded locks, `NOT (id = ANY (current_setting('grizzle.__borrowed')::bigint[]))` (write/borrow/statement.ts buildGuard): its filter parses the setting again at each key."
 			}
 		]

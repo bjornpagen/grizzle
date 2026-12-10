@@ -3491,33 +3491,35 @@ const mergedWrite = (
 			{
 				from: cteRefAs(folded.facts.name, fa),
 				rank: refusalRank.change,
-				when: and([
-					notExists(
-						simpleSelect(
-							[target(one)],
-							[cteRefAs(update, u)],
-							[
-								and(
-									mapNonEmpty(relation.primary.fields, (f) =>
-										typedEq(f.type, col(u, updatedKey(f)), factKey(f), w.names)
+				when: [
+					and([
+						notExists(
+							simpleSelect(
+								[target(one)],
+								[cteRefAs(update, u)],
+								[
+									and(
+										mapNonEmpty(relation.primary.fields, (f) =>
+											typedEq(f.type, col(u, updatedKey(f)), factKey(f), w.names)
+										)
 									)
-								)
-							]
+								]
+							)
+						),
+						notExists(
+							simpleSelect(
+								[target(one)],
+								[cteRefAs(rows.name, r)],
+								[
+									...mapNonEmpty(relation.primary.fields, (f) =>
+										typedEq(f.type, col(r, columnAt(rows, fieldColumnKey(f))), factKey(f), w.names)
+									),
+									not(col(r, updated))
+								]
+							)
 						)
-					),
-					notExists(
-						simpleSelect(
-							[target(one)],
-							[cteRefAs(rows.name, r)],
-							[
-								...mapNonEmpty(relation.primary.fields, (f) =>
-									typedEq(f.type, col(r, columnAt(rows, fieldColumnKey(f))), factKey(f), w.names)
-								),
-								not(col(r, updated))
-							]
-						)
-					)
-				]),
+					])
+				],
 				refusal: {
 					kind: "putTargetConflict",
 					relation: name,
