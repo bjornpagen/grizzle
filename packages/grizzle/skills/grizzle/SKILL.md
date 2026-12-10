@@ -691,7 +691,7 @@ schema or workload that does not compile) are `check`'s alone.
 | broken chain: this migration does not start where the previous one ends | restore the folder's meta.json and the folders before it from git; never hand-edit meta.json |
 | broken chain: the newest migration does not reach snapshot.json | restore snapshot.json, manifest.json and the migration folders from git, the ones generate wrote together |
 | a migration folder is named <ordinal>_<name> | rename the folder, or move it out of the migrations directory |
-| forked chain: two migrations share a timestamp, so both were drafted on one chain | keep one of the two and the snapshot.json its line reached, delete the other, and run grizzle generate again for its change (--custom --name for a custom migration's) |
+| forked chain: two migrations share an ordinal, so both were drafted on one chain | keep one of the two and the snapshot.json its line reached, delete the other, and run grizzle generate again for its change (--custom --name for a custom migration's) |
 | a migration file is named NN-<words>.sql, one per NN | fix the file: rename it to NN-<words>.sql with an NN of its own |
 | a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and never controls the transaction itself | fix the file: delete the transaction control; SAVEPOINT and ROLLBACK TO are allowed |
 | a migration statement names a psql variable no installation fills: each is :"DBNAME" or a role's name as grizzle generate writes it | fix the file: restore the variable as grizzle generate wrote it, or write a slice with a space after its colon |
