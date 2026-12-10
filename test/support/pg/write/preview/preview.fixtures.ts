@@ -237,8 +237,8 @@ const paletteOf = (hues: Hues) => {
 		statements: [
 			unit("Palette", { hue }),
 			dabs,
-			fold(dabs, Monoid.max, on(Dab, "hue", "swatch", "shade"), on(Swatch, "hue", "id", "peak")),
-			fold(dabs, Monoid.or, on(Dab, "hue", "swatch", "marks"), on(Swatch, "hue", "id", "seen")),
+			fold(dabs, Monoid.max, "every", { value: "shade", ends: ["peak"] }),
+			fold(dabs, Monoid.or, "every", { value: "marks", ends: ["seen"] }),
 			contained(on(Dab, "hue", "swatch", "tone"), on(Swatch, "hue", "id", "tone")),
 			contained(on(Dab, "hue", "swatch", "lum"), on(Swatch, "hue", "id", "lum")),
 			contained(on(Dab, "hue", "swatch", "tag"), on(Swatch, "hue", "id", "tag")),

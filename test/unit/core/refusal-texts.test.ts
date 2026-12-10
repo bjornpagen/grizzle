@@ -111,12 +111,6 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 			},
 			{
 				file: "packages/engine/src/core/causes.ts",
-				original: `return \`a fold's step side names its accumulators in (before, after) pairs; it names \${f.named}\``,
-				replacement: `return \`a fold's step side names its accumulators in (after, before) pairs; it names \${f.named}\``,
-				why: "A fold's accumulator pairs are named backwards: the refusal states the wrong order of before and after."
-			},
-			{
-				file: "packages/engine/src/core/causes.ts",
 				original: "return multiplicityNeeds[g.need]",
 				replacement: "return g.need",
 				why: "A multiplicity certificate's refusal says its need's name, not its sentence."

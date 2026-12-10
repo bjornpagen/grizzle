@@ -138,23 +138,17 @@ export const nodes = tree(Node, "parent", "at", "children")
 
 export const attrs = counted(on(Attr, "doc", "start"), fin(Node, "attrs"))
 
-export const weights = fold(
-	attrs,
-	Monoid.sum,
-	on(Attr, "doc", "start", "v"),
-	on(Node, "doc", "start", "weight")
-)
+export const weights = fold(attrs, Monoid.sum, "every", { value: "v", ends: ["weight"] })
 
 export const toks = ordered(on(Tok, "doc", "start", "name", "at"), fin(Attr, "toks"))
 
 export const books = ordered(on(Book, "shelf", "at"), fin(Shelf, "books"))
 
-export const pages = fold(
-	books,
-	Monoid.sum,
-	on(Book, "shelf", "words", "before", "after"),
-	on(Shelf, "id", "pages")
-)
+export const pages = fold(books, Monoid.sum, "every", {
+	value: "words",
+	running: [{ before: "before", after: "after" }],
+	ends: ["pages"]
+})
 
 export const tags = counted(on(Tag, "shelf"), fin(Shelf, "tags"))
 

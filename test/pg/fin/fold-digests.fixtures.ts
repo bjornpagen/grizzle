@@ -24,17 +24,7 @@ import {
 	bool
 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	fin,
-	fold,
-	Monoid,
-	on,
-	ordered,
-	relation,
-	schema,
-	select,
-	tree
-} from "#compiler/public/schema.ts"
+import { fin, fold, Monoid, on, ordered, relation, schema, tree } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { btreeMaxItemSize } from "#compiler/schema/representability.ts"
 import { Id } from "#test/support/ids.ts"
@@ -109,26 +99,17 @@ export const Digests = schema(
 	[Doc, Line, Node],
 	[
 		lines,
-		fold(
-			lines,
-			Monoid.concat,
-			on(Line, "doc", "piece", "beforeDigest", "afterDigest"),
-			on(Doc, "id", "textDigest")
-		),
+		fold(lines, Monoid.concat, "every", {
+			value: "piece",
+			running: [{ before: "beforeDigest", after: "afterDigest" }],
+			ends: ["textDigest"]
+		}),
 		nodes,
-		fold(
-			nodes,
-			Monoid.concat,
-			on(
-				select(Node, (n) => n.stepped),
-				"doc",
-				"parent",
-				"piece",
-				"beforeDigest",
-				"afterDigest"
-			),
-			on(Node, "doc", "start", "textDigest")
-		)
+		fold(nodes, Monoid.concat, (n) => n.stepped, {
+			value: "piece",
+			running: [{ before: "beforeDigest", after: "afterDigest" }],
+			ends: ["textDigest"]
+		})
 	]
 )
 

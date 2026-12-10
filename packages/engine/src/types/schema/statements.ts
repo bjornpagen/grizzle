@@ -9,6 +9,8 @@ import type {
 	Headed,
 	LanguageOf,
 	Origin,
+	Parameterless,
+	PredicateLike,
 	Refusal,
 	Repeats,
 	RosterKeysOf,
@@ -183,11 +185,6 @@ export interface Selecting<out N, out C> {
 /** A side's source as a builder takes it: one that shows N and C, or a selection of one. */
 export type SourceShowing<N, C> = Showing<N, C> | Selecting<N, C>
 
-/** A side over a relation that shows N and C, whose primary key is K. */
-export interface SideShowsKeyed<out N, out C, out K> {
-	readonly source: ShowingKeyed<N, C, K>
-}
-
 /** An owner a builder takes as one that shows N and C, whose primary key, where it has one, is K. */
 export interface OwnerShowing<out N, out C, out K> extends Showing<N, C> {
 	readonly primaryKey?: K
@@ -289,24 +286,28 @@ export type AnyFamily =
 	| Counted<unknown, unknown>
 	| Tree<unknown, unknown>
 
-/** A closed monoid a fold combines by: twos keeps two planes (ones and twos), the others one. */
+/**
+ * A closed monoid a fold combines by: twos keeps two planes (ones and twos), the others one; count steps by one, the
+ * others by a value its fold names.
+ */
 export interface Monoid<M extends MonoidName> {
 	readonly kind: "monoid"
 	readonly name: M
 	readonly planes: M extends "twos" ? 2 : 1
+	readonly step: M extends "count" ? "one" : "value"
 }
 export type AnyMonoid = Monoid<MonoidName>
 
 /**
- * fold(family, Monoid.m, step, end): the family's members' step values combined by the monoid in slot order, each
- * owner's result in its end fields.
+ * fold(family, Monoid.m, members, parts): the family's members' step values combined by the monoid in slot order, each
+ * owner's result in its end fields, `members` and `parts` what the family does not fix (FoldMembers, FoldParts).
  */
-export interface Fold<Fa, M, S, E> {
+export interface Fold<Fa, M, Mm, P> {
 	readonly kind: "fold"
 	readonly family: Fa
 	readonly monoid: M
-	readonly step: S
-	readonly end: E
+	readonly members: Mm
+	readonly parts: P
 }
 
 /** A key over the heading C lists no set: a set's bit string is wider than an index entry holds. */
@@ -481,12 +482,6 @@ type MemberOf<Fa> =
 				? { readonly group: readonly [...TreeRootIn<Fa>, P]; readonly hidden: false }
 				: never
 
-/** The relation a family's members are rows of, which a fold's step reads. */
-export type MemberRelationOf<Fa> = Fa extends { readonly family: Side<infer R> } ? R : never
-
-/** The relation a family's slots count over, which a fold's end reads. */
-export type OwnerRelationOf<Fa> = Fa extends { readonly slots: Fin<infer O, string> } ? O : never
-
 /**
  * The SQL types a monoid's step value may be of: those of the carriers the engine's roster admits for it
  * (ir/monoid.ts stepCarriers), each carrier's SQL type (scalar/registry.ts carrierSql), so the types admit a step value
@@ -521,52 +516,50 @@ type AccumulatorOf<C, A, X> = A extends keyof C
 			: "absent"
 	: "absent"
 
-/** An accumulator of field X's type in the heading C: an accumulated field of C whose domain and SQL type are X's. */
-type Accumulator<C, A, X> = AccumulatorOf<C, A, X> extends "held" ? true : false
-
-/** The accumulators a step names after its value: none, or one (before, after) pair per plane, of the value's type. */
-type Accumulators<C, Rest, X, Planes> = Rest extends readonly []
-	? true
-	: Rest extends readonly [infer B, infer A]
-		? Planes extends 1
-			? [Accumulator<C, B, X>, Accumulator<C, A, X>] extends [true, true]
-				? true
-				: false
-			: false
-		: Rest extends readonly [infer B1, infer A1, infer B2, infer A2]
-			? Planes extends 2
-				? [
-						Accumulator<C, B1, X>,
-						Accumulator<C, A1, X>,
-						Accumulator<C, B2, X>,
-						Accumulator<C, A2, X>
-					] extends [true, true, true, true]
-					? true
-					: false
-				: false
-			: false
-
 /** count's value and accumulators are naturals: natural's domain and SQL type. */
 type NaturalType = readonly [NaturalDomain, "int8"]
 
-/**
- * A fold's step, the terms T over the member's heading C: the family's group, then its value (none for count) of a
- * type the monoid admits, then none or one accumulated (before, after) pair per plane of the value's type; over a
- * counted family, no pair, since a visible accumulator would show the hidden order. That the step reads the family's
- * member, or a selection of it, a fold's builder checks.
- */
-export type FoldStep<Fa, M, C, T> = T extends readonly [...MemberOf<Fa>["group"], ...infer Rest]
-	? StepRest<MemberOf<Fa>, C, NameOfMonoid<M>, M, Rest>
-	: Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
+type PlanesOf<M> = M extends Monoid<infer N> ? (N extends "twos" ? 2 : 1) : never
 
-type StepRest<Mb extends MemberShape, C, N extends MonoidName, M, Rest> = N extends "count"
-	? PairsAllowed<Mb, Accumulators<C, Rest, NaturalType, 1>, Rest>
-	: Rest extends readonly [infer X, ...infer Pairs]
-		? MonoidAdmits<N, FieldTypeOf<C, X>> extends true
-			? PairsAllowed<Mb, Accumulators<C, Pairs, FieldTypeOf<C, X>, PlanesOf<M>>, Pairs> &
-					InOrder<Mb, N, Pairs>
-			: Refusal<"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text">
-		: Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
+/** One T per plane of the monoid M: twos's two planes, every other monoid's one. */
+export type PerPlane<M, T> = PlanesOf<M> extends 2 ? readonly [T, T] : readonly [T]
+
+/**
+ * A plane's running pair over a sequence: the member's accumulated fields holding the plane's running value before its
+ * step, B, and after it, A.
+ */
+export interface RunningPair<B, A> {
+	readonly before: B
+	readonly after: A
+}
+
+/**
+ * A fold's running values over a sequence, the member's fields of the heading C: "hidden", law columns grizzle draws and
+ * names, or one running pair per plane (RunningPair).
+ */
+export type FoldRunning<M, C> = "hidden" | PerPlane<M, RunningPair<FoldFieldOf<C>, FoldFieldOf<C>>>
+
+/** A field a fold names of the heading C: any but a stored-only one, which no side reads. */
+type FoldFieldOf<C> = Exclude<keyof C & string, StoredOnlyIn<C>>
+
+/** Which members a fold steps: every one, or those its row predicate over the member's fields holds of. */
+export type FoldMembers<MN extends string, MC> =
+	| "every"
+	| ((row: RowScalars<Shows<MN, MC>>) => PredicateLike)
+
+/** A family as fold reads it: its member, which shows MN and MC, and its owner, which shows OC and is keyed by OK. */
+export interface FamilyShows<out MN, out MC, out OC, out OK> {
+	readonly family: SideShows<MN, MC>
+	readonly slots: FinShows<string, OC, OK>
+}
+
+/** A fold's members' predicate reads no parameter: a selection's is a schema predicate (Parameterless). */
+export type MembersParameterless<Mm> = Mm extends (row: never) => infer Pr
+	? Parameterless<Pr>
+	: unknown
+
+/** The step value's type, which a fold's running values and ends hold: count's natural, every other monoid's value's. */
+type StepTypeOf<M, MC, V> = NameOfMonoid<M> extends "count" ? NaturalType : FieldTypeOf<MC, V>
 
 /**
  * Whether the monoid N admits a step value of the join type V (FieldTypeOf): one of the SQL types it admits (MonoidSql),
@@ -583,75 +576,123 @@ type MonoidAdmits<N extends MonoidName, V> = V extends readonly [infer D, Monoid
 		: true
 	: false
 
-type MemberShape = {
-	readonly group: ReadonlyArray<AnyTerm>
-	readonly hidden: boolean
-}
-
-type PlanesOf<M> = M extends Monoid<infer N> ? (N extends "twos" ? 2 : 1) : never
+/**
+ * A fold's step value V over the member's heading MC, of a type the monoid N admits (MonoidAdmits); none for count, which
+ * steps by one.
+ */
+type FoldValue<N extends MonoidName, MC, V> =
+	MonoidAdmits<N, FieldTypeOf<MC, V>> extends true
+		? unknown
+		: Refusal<"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text">
 
 /**
- * concat, text's free monoid, depends on its members' order: a counted family, whose order is hidden, is refused it,
- * and a sequence names its (before, after) pair, through which its law reads each member's running value.
+ * A fold's running values R over the member's heading MC, each pair's two fields accumulators of the step value's type
+ * X; "hidden" for every monoid but concat, whose law reads each member's running value.
  */
-type InOrder<Mb extends MemberShape, N extends MonoidName, Pairs> = N extends "concat"
-	? Mb["hidden"] extends true
+type FoldRunningHeld<M, MC, R, X> = R extends "hidden"
+	? NameOfMonoid<M> extends "concat"
+		? Refusal<"a concat fold names its (before, after) pair after its value: its law reads each member's running value">
+		: unknown
+	: R extends ReadonlyArray<RunningPair<unknown, unknown>>
+		? {
+				readonly held: unknown
+				readonly type: Refusal<"a fold's accumulators and ends are of its plane's type: another integer width, numeric typmod or domain is another type">
+				readonly absent: Refusal<"a fold's running pair names two accumulated fields of its member">
+			}[Worst<AccumulatorOf<MC, R[number]["before"], X> | AccumulatorOf<MC, R[number]["after"], X>>]
+		: unknown
+
+/** A fold's ends E over the owner's heading OC, one per plane, accumulators of the step value's type X. */
+type FoldEnds<OC, E, X> =
+	E extends ReadonlyArray<unknown>
+		? {
+				readonly held: unknown
+				readonly type: Refusal<"a fold's accumulators and ends are of its plane's type: another integer width, numeric typmod or domain is another type">
+				readonly absent: Refusal<"a fold's end names one accumulated field of the owner per plane">
+			}[Worst<AccumulatorOf<OC, E[number], X>>]
+		: unknown
+
+/**
+ * concat depends on its members' order: a counted family, whose order is hidden, is refused it, so a counted family
+ * folds by a commutative monoid.
+ */
+export type FoldOrder<Fa, M> = MemberOf<Fa>["hidden"] extends true
+	? NameOfMonoid<M> extends "concat"
 		? Refusal<"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree">
-		: Pairs extends readonly []
-			? Refusal<"a concat fold names its (before, after) pair after its value: its law reads each member's running value">
-			: unknown
+		: unknown
 	: unknown
 
-type PairsAllowed<Mb extends MemberShape, Holds, Pairs> = Holds extends true
-	? Mb["hidden"] extends true
-		? Pairs extends readonly []
-			? unknown
-			: Refusal<"a fold over a counted family hides its accumulators: name the step's value alone">
-		: unknown
-	: Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
+/** The running pairs' terms of R in order, each plane's before then its after; none where they are hidden. */
+type RunningTerms<R> = R extends readonly [RunningPair<infer B, infer A>]
+	? readonly [B, A]
+	: R extends readonly [RunningPair<infer B1, infer A1>, RunningPair<infer B2, infer A2>]
+		? readonly [B1, A1, B2, A2]
+		: readonly []
 
-/** The step value's type a fold's ends hold: count's natural, every other monoid's step value's, the terms T over C. */
-type StepType<Fa, M, C, T> =
-	NameOfMonoid<M> extends "count"
-		? NaturalType
-		: T extends readonly [
-					...MemberOf<Fa>["group"],
-					infer X extends AnyTerm,
-					...ReadonlyArray<AnyTerm>
-			  ]
-			? FieldTypeOf<C, X>
-			: never
+/** The part K of a fold's parts P. */
+type PartOf<P, K extends FoldPartName> = K extends keyof P ? P[K] : never
+
+/** The step value a fold's parts P name: theirs, none for count's. */
+type ValueOfParts<P> = P extends { readonly value: infer V } ? V : never
+
+/** The running values a fold's parts P name: theirs, none over a counted family. */
+type RunningOfParts<P> = P extends { readonly running: infer R } ? R : "hidden"
 
 /**
- * A fold's end, the terms E over the owner's heading OC: its primary key K then one accumulated field per plane of the
- * step value's type (count's a natural), the step the terms T over the member's heading C. That the end reads the
- * family's owner a fold's builder checks.
+ * The terms of the step side the builder derives from the family Fa and the parts P: the family's group, then the step
+ * value (none for count), then the running pairs (none where hidden, and none over a counted family).
  */
-export type FoldEnd<Fa, M, OC, K, E, C, T> = E extends readonly [
-	...Extract<K, ReadonlyArray<string>>,
-	...infer Ends extends ReadonlyArray<AnyTerm>
+type StepTermsOf<Fa, M, P> = readonly [
+	...MemberOf<Fa>["group"],
+	...(NameOfMonoid<M> extends "count" ? readonly [] : readonly [ValueOfParts<P>]),
+	...RunningTerms<RunningOfParts<P>>
 ]
-	? {
-			readonly held: unknown
-			readonly type: Refusal<"a fold's accumulators and ends are of its plane's type: another integer width, numeric typmod or domain is another type">
-			readonly absent: Refusal<"a fold's end names one accumulated field of the owner per plane">
-		}[EndsHeld<OC, Ends, StepType<Fa, M, C, T>, PlanesOf<M>>]
-	: Refusal<"a fold's end names one accumulated field of the owner per plane">
+
+/** The parts a fold names: its value, its running values and its ends (FoldParts). */
+type FoldPartName = "value" | "running" | "ends"
 
 /**
- * What a fold's ends Ends over the owner's heading OC are, one per plane: held, accumulators of the step value's type
- * X; of another type, accumulated fields one of which is of another type; or absent, another count of ends or one no
- * accumulated field.
+ * The parts fold(family, Monoid.m, members, parts) takes beside which members step (FoldMembers), all its family does
+ * not fix (the family fixes the member, its group, the owner and its key): the step value (`value`, a field of the
+ * member, whose heading is MC), which count, stepping by one, has none; the running values (`running`, FoldRunning),
+ * which a counted family, whose order is hidden, has none; and one end per plane (`ends`, fields of the owner, whose
+ * heading is OC).
  */
-type EndsHeld<OC, Ends, X, Planes> = Ends extends readonly [infer E1]
-	? Planes extends 1
-		? AccumulatorOf<OC, E1, X>
-		: "absent"
-	: Ends extends readonly [infer E1, infer E2]
-		? Planes extends 2
-			? Worst<AccumulatorOf<OC, E1, X> | AccumulatorOf<OC, E2, X>>
-			: "absent"
-		: "absent"
+export type FoldParts<Fa, M, MC, OC> = {
+	readonly ends: PerPlane<M, FoldFieldOf<OC>>
+} & (NameOfMonoid<M> extends "count" ? unknown : { readonly value: FoldFieldOf<MC> }) &
+	(MemberOf<Fa>["hidden"] extends true ? unknown : { readonly running: FoldRunning<M, MC> })
+
+/** The parts' names a fold over Fa by the monoid M takes (FoldParts). */
+type FoldPartNames<Fa, M> =
+	| "ends"
+	| (NameOfMonoid<M> extends "count" ? never : "value")
+	| (MemberOf<Fa>["hidden"] extends true ? never : "running")
+
+/**
+ * A fold's parts P checked, each where it is written, over the member's heading MC and the owner's OC: no part the
+ * fold takes none of (FoldPartNames), the step value of a type the monoid
+ * admits, the running values and ends accumulators of the step value's type, and the step side the builder derives
+ * listing each term once.
+ */
+export type FoldPartsHeld<Fa, M, MC, OC, P> = {
+	readonly [
+		K in Exclude<keyof P, FoldPartNames<Fa, M>>
+	]: Refusal<"a fold names only what its family does not fix: count steps by one, and a counted family hides its running values">
+} & (NameOfMonoid<M> extends "count"
+	? unknown
+	: { readonly value: FoldValue<NameOfMonoid<M>, MC, ValueOfParts<P>> }) &
+	(MemberOf<Fa>["hidden"] extends true
+		? unknown
+		: {
+				readonly running: FoldRunningHeld<
+					M,
+					MC,
+					RunningOfParts<P>,
+					StepTypeOf<M, MC, ValueOfParts<P>>
+				>
+			}) & {
+		readonly ends: FoldEnds<OC, PartOf<P, "ends">, StepTypeOf<M, MC, ValueOfParts<P>>>
+	} & DistinctTerms<StepTermsOf<Fa, M, P>>
 
 /** The worst of accumulator verdicts V: absent, then of another type, then held. */
 type Worst<V> = "absent" extends V ? "absent" : "type" extends V ? "type" : "held"

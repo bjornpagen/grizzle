@@ -196,7 +196,7 @@ clockSources() {
 # names no running values) is read off its declaration, and the members off the step's select(...). Keyed by the tree: a
 # grizzle whose fold builder takes members takes the new spelling.
 foldParts() {
-	git -C $G show $1:packages/engine/src/schema/statements.ts | grep -q 'export const foldBuilder = <Fa, M, Mm, P>('
+	git -C $G show $1:packages/engine/src/schema/statements.ts | grep -q 'export const foldBuilder = <Fa, M, Mm, P'
 }
 
 # The qti-pie sources that fold a family, relative to its root.

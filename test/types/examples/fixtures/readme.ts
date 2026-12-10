@@ -384,7 +384,7 @@ export const Credits = g.schema(
 	[Grant, Debit],
 	[
 		grantDebits,
-		g.fold(grantDebits, g.Monoid.sum, g.on(Debit, "grant", "amount"), g.on(Grant, "id", "spent")),
+		g.fold(grantDebits, g.Monoid.sum, "every", { value: "amount", ends: ["spent"] }),
 		g.check("WithinGrant", Grant, (g1) => g.Logic.le(g1.spent, g1.amount)),
 		g.unit("Grant", { id: PaymentId }),
 		g.mutable(Grant)
@@ -423,12 +423,7 @@ export const Books = g.schema(
 	[Entry, Posting],
 	[
 		entryPostings,
-		g.fold(
-			entryPostings,
-			g.Monoid.sum,
-			g.on(Posting, "entry", "amount"),
-			g.on(Entry, "id", "total")
-		),
+		g.fold(entryPostings, g.Monoid.sum, "every", { value: "amount", ends: ["total"] }),
 		g.check("Balanced", Entry, (e) => g.Logic.eq(e.total, 0n))
 	]
 )

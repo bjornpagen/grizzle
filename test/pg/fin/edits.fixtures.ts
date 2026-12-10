@@ -49,12 +49,7 @@ export const RangeEdited = schema(
 	[RangeOwner, RangeMember],
 	[
 		rangeFamily,
-		fold(
-			rangeFamily,
-			Monoid.sum,
-			on(RangeMember, "id", "gd", "x"),
-			on(RangeOwner, "id", "during", "end")
-		),
+		fold(rangeFamily, Monoid.sum, "every", { value: "x", ends: ["end"] }),
 		mutable(RangeOwner),
 		mutable(RangeMember),
 		unit("Ranged", { id: int4 })

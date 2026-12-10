@@ -47,7 +47,7 @@ export const Owners = schema(
 	[Owner, CountedMember],
 	[
 		family,
-		fold(family, Monoid.sum, on(CountedMember, "g", "x"), on(Owner, "id", "end")),
+		fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] }),
 		check("Balanced", Owner, (o) => Logic.eq(o.end, o.cap))
 	]
 )

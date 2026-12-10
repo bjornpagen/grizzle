@@ -1666,8 +1666,10 @@ export interface KeySlotDesc {
  *   root fields `root`, the caller's fields each tree's rows share, then its drawn `start`, whose every row but each
  *   root, the one self-parented row of its tree, is a member, its drawn `parent` its parent's start, with T's drawn
  *   `start` and `end` its pre-order interval.
- * - A fold, fold(family, Monoid.m, step, end), combines its family's members' step values by `monoid` in slot order
- *   into each owner's end fields: the family by its slots, `step` over the member and `end` over the owner. Its step is
+ * - A fold, fold(family, Monoid.m, members, parts), combines its family's members' step values by `monoid` in slot
+ *   order into each owner's end fields: the family by its slots, `step` over the member (or its selection by
+ *   `members`), the family's group then the value and the running pairs, and `end` over the owner, its key then the
+ *   ends, both sides derived by the builder from the family and the parts (schema/statements.ts foldSides). Its step is
  *   read per member row, each member once by its key in the family, where a key's or a containment's side is a set of
  *   tuples: two members of one step value both step.
  * - race(R) makes R's primary key first come, first held: an insertion at a key another row holds meets that row,

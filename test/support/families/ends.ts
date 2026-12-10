@@ -555,10 +555,17 @@ const endFields = (rosters: Rosters, cells: ReadonlyArray<Cell>): ReadonlyArray<
 	)
 
 /** A cell's step side's terms after its group: its step field and its named accumulators. */
-const stepTerms = (c: Cell): ReadonlyArray<string> => [
-	...(c.step.kind === "none" ? [] : [c.step.field]),
-	...Arr.flatMap(c.pairs, (p) => [p.before, p.after])
-]
+const foldParts = (kind: FamilyKind, c: Cell): Readonly<Record<string, unknown>> => ({
+	...(c.step.kind === "none" ? {} : { value: c.step.field }),
+	...(kind === "counted"
+		? {}
+		: {
+				running: Arr.isReadonlyArrayNonEmpty(c.pairs)
+					? Arr.map(c.pairs, (p) => ({ before: p.before, after: p.after }))
+					: "hidden"
+			}),
+	ends: c.ends
+})
 
 /** The pieces a group's cells fold that PostgreSQL generates over a member's row: each token doubled. */
 const piecesOf = (
@@ -669,16 +676,7 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 			family,
 			...(kind === "tree" ? [] : [mutableBuilder(g.member, [])]),
 			...Arr.map(g.cells, (c) =>
-				foldBuilder(
-					family,
-					monoids[c.monoid],
-					onBuilder(g.member, [...(kind === "tree" ? ["doc", "parent"] : ["o"]), ...stepTerms(c)]),
-					onBuilder(kind === "tree" ? g.member : owner, [
-						...(kind === "tree" ? ["doc", "start"] : ["owner"]),
-						...c.ends
-					]),
-					[]
-				)
+				foldBuilder(family, monoids[c.monoid], "every", foldParts(kind, c), [])
 			)
 		]
 	})

@@ -215,19 +215,10 @@ const overScope = (
 
 const member = (reads: ReadonlyArray<AnyRelation>) => over("member", reads)
 
-/** A count fold over a family of `member` into Folded, stepping over `step`, its family's statement first. */
-const countFold = (member: SourceValue, step: SourceValue): ReadonlyArray<Statement> => {
+/** A count fold over a family of `member` into Folded, stepping every member, its family's statement first. */
+const countFold = (member: SourceValue): ReadonlyArray<Statement> => {
 	const family = countedBuilder(onBuilder(member, ["owner"]), finBuilder(Folded, "k", []), [])
-	return [
-		family,
-		foldBuilder(
-			family,
-			monoids.count,
-			onBuilder(step, ["owner"]),
-			onBuilder(Folded, ["id", "size"]),
-			[]
-		)
-	]
+	return [family, foldBuilder(family, monoids.count, "every", { ends: ["size"] }, [])]
 }
 
 /** The constructs, each a statement builder, or a family and its fold, written over a generic source. */
@@ -294,8 +285,8 @@ const constructs: Readonly<Record<string, Form>> = {
 	),
 	"a counted family and its fold": member([Folded])(
 		(v) =>
-			`[counted(on(${v}, "owner"), fin(Folded, "k"))].flatMap((f) => [f, fold(f, Monoid.count, on(${v}, "owner"), on(Folded, "id", "size"))])`,
-		(m) => countFold(m, m)
+			`[counted(on(${v}, "owner"), fin(Folded, "k"))].flatMap((f) => [f, fold(f, Monoid.count, "every", { ends: ["size"] })])`,
+		(m) => countFold(m)
 	),
 	"an ordered family": over("indexed", [Slots])(
 		(v) => `ordered(on(${v}, "owner", "at"), fin(Slots, "k"))`,
@@ -374,15 +365,6 @@ const faults: Readonly<Record<string, { readonly refusal: Refused; readonly form
 		form: member([Slots])(
 			(v) => `counted(on(${v}, "n"), fin(Slots, "k"))`,
 			(m) => [countedBuilder(onBuilder(m, ["n"]), finBuilder(Slots, "k", []), [])]
-		)
-	},
-	"a fold stepping over another relation": {
-		refusal:
-			"a fold's step is its family's member: its group, its value, then an accumulated pair per plane",
-		form: member([B, Folded])(
-			(v) =>
-				`[counted(on(${v}, "owner"), fin(Folded, "k"))].flatMap((f) => [f, fold(f, Monoid.count, on(B, "owner"), on(Folded, "id", "size"))])`,
-			(m) => countFold(m, B)
 		)
 	},
 	"a query's fold reading a fact twice": {

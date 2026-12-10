@@ -134,7 +134,7 @@ const foldSchema = schema(
 	[Kind, Weights, Account, Entry],
 	[
 		entries,
-		fold(entries, Monoid.sum, on(Entry, "owner", "qty"), on(Account, "id", "total")),
+		fold(entries, Monoid.sum, "every", { value: "qty", ends: ["total"] }),
 		unit("Row", { id: Id }),
 		mutable(Account),
 		mutable(Entry)

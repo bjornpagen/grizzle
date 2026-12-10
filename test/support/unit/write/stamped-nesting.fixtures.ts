@@ -24,7 +24,6 @@ import {
 	ordered,
 	relation,
 	schema,
-	select,
 	type Statement
 } from "#compiler/public/schema.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -144,37 +143,15 @@ export const stampedSchemaOf = (c: Pick<StampedCase, "selects">, name: string) =
 		["g", "h", "s", "at", "bt"]
 	)
 	const members = ordered(on(M1, "g", "h", "s", "at"), fin(Owner, "ms"))
-	const total = on(Owner, "g", "h", "s", "tot")
+	const total = { value: "v", running: "hidden", ends: ["tot"] } as const
 	const summed = ((): Statement => {
 		switch (c.selects) {
 			case "every":
-				return fold(members, Monoid.sum, on(M1, "g", "h", "s", "v"), total)
+				return fold(members, Monoid.sum, "every", total)
 			case "stamp":
-				return fold(
-					members,
-					Monoid.sum,
-					on(
-						select(M1, (m) => Logic.ge(m.s, 1n)),
-						"g",
-						"h",
-						"s",
-						"v"
-					),
-					total
-				)
+				return fold(members, Monoid.sum, (m) => Logic.ge(m.s, 1n), total)
 			case "generated":
-				return fold(
-					members,
-					Monoid.sum,
-					on(
-						select(M1, (m) => Logic.ge(m.gs, 1n)),
-						"g",
-						"h",
-						"s",
-						"v"
-					),
-					total
-				)
+				return fold(members, Monoid.sum, (m) => Logic.ge(m.gs, 1n), total)
 		}
 	})()
 	return {

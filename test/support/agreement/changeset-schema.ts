@@ -173,18 +173,21 @@ export const Work = schema(
 	],
 	[
 		lines,
-		fold(lines, Monoid.sum, on(Line, "owner", "qty", "before", "after"), on(Order, "id", "total")),
+		fold(lines, Monoid.sum, "every", {
+			value: "qty",
+			running: [{ before: "before", after: "after" }],
+			ends: ["total"]
+		}),
 		entries,
-		fold(
-			entries,
-			Monoid.sum,
-			on(Entry, "owner", "qty", "before", "after"),
-			on(Cart, "id", "total")
-		),
+		fold(entries, Monoid.sum, "every", {
+			value: "qty",
+			running: [{ before: "before", after: "after" }],
+			ends: ["total"]
+		}),
 		items,
-		fold(items, Monoid.count, on(Item, "owner"), on(Pool, "id", "size")),
+		fold(items, Monoid.count, "every", { ends: ["size"] }),
 		chips,
-		fold(chips, Monoid.count, on(Chip, "owner"), on(Bin, "id", "size")),
+		fold(chips, Monoid.count, "every", { ends: ["size"] }),
 		books,
 		pages,
 		tree(Node, "parent", "at", "children"),

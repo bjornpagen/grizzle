@@ -395,21 +395,14 @@ export const Payroll = schema(
 		),
 		lineDeposits,
 		check("AtMostFourDeposits", PayLine, (l) => Logic.le(l.deposits, 4n)),
-		fold(lineDeposits, Monoid.sum, on(Deposit, "line", "amount"), on(PayLine, "id", "deposited")),
+		fold(lineDeposits, Monoid.sum, "every", { value: "amount", ends: ["deposited"] }),
 		check("DepositsSumToNet", PayLine, (l) => Logic.eq(l.deposited, l.net)),
 		check("NetWithinGross", PayLine, (l) => Logic.le(l.net, l.gross)),
 		timesheetShifts,
-		fold(
-			timesheetShifts,
-			Monoid.sum,
-			on(
-				select(Shift, (r) => Logic.eq(r.status, "approved")),
-				"employee",
-				"week",
-				"hours"
-			),
-			on(Timesheet, "employee", "week", "approvedHours")
-		),
+		fold(timesheetShifts, Monoid.sum, (r) => Logic.eq(r.status, "approved"), {
+			value: "hours",
+			ends: ["approvedHours"]
+		}),
 		check("ApprovedHoursWithinCeiling", Timesheet, (t) =>
 			Logic.le(t.approvedHours, Type.base(t.ceiling))
 		)

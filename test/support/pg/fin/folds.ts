@@ -43,7 +43,6 @@ import {
 	ordered,
 	relation,
 	schema,
-	select,
 	unit
 } from "#compiler/public/schema.ts"
 import type { AnyRelation, AnySchema } from "#compiler/public/schema.ts"
@@ -147,17 +146,10 @@ const countOrdered = (() => {
 		[Owner, Member],
 		[
 			family,
-			fold(
-				family,
-				Monoid.count,
-				on(
-					select(Member, (r) => r.on),
-					"g",
-					"before",
-					"after"
-				),
-				on(Owner, "id", "end")
-			)
+			fold(family, Monoid.count, (r) => r.on, {
+				running: [{ before: "before", after: "after" }],
+				ends: ["end"]
+			})
 		]
 	)
 })()
@@ -184,7 +176,11 @@ const sumInt4 = (() => {
 		[Owner, Member],
 		[
 			family,
-			fold(family, Monoid.sum, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+			fold(family, Monoid.sum, "every", {
+				value: "x",
+				running: [{ before: "before", after: "after" }],
+				ends: ["end"]
+			})
 		]
 	)
 })()
@@ -214,7 +210,11 @@ const orBits = (() => {
 		[Tag, Owner, Member],
 		[
 			family,
-			fold(family, Monoid.or, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+			fold(family, Monoid.or, "every", {
+				value: "x",
+				running: [{ before: "before", after: "after" }],
+				ends: ["end"]
+			})
 		]
 	)
 })()
@@ -252,12 +252,14 @@ const twosBits = (() => {
 		[Tag, Owner, Member],
 		[
 			family,
-			fold(
-				family,
-				Monoid.twos,
-				on(Member, "g", "x", "onesBefore", "onesAfter", "twosBefore", "twosAfter"),
-				on(Owner, "id", "ones", "twos")
-			),
+			fold(family, Monoid.twos, "every", {
+				value: "x",
+				running: [
+					{ before: "onesBefore", after: "onesAfter" },
+					{ before: "twosBefore", after: "twosAfter" }
+				],
+				ends: ["ones", "twos"]
+			}),
 			check("atMostOneOfK", Owner, (o) =>
 				Logic.eq(Bit.cardinality(Bit.intersection(o.twos, o.k)), 0n)
 			)
@@ -289,7 +291,11 @@ const maxInt4 = (() => {
 		[Owner, Member],
 		[
 			family,
-			fold(family, Monoid.max, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+			fold(family, Monoid.max, "every", {
+				value: "x",
+				running: [{ before: "before", after: "after" }],
+				ends: ["end"]
+			})
 		]
 	)
 })()
@@ -318,7 +324,11 @@ const maxCode = (() => {
 		[Tag, Owner, Member],
 		[
 			family,
-			fold(family, Monoid.max, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+			fold(family, Monoid.max, "every", {
+				value: "x",
+				running: [{ before: "before", after: "after" }],
+				ends: ["end"]
+			})
 		]
 	)
 })()
@@ -334,7 +344,7 @@ export const sumCountedOf = (standing: Standing) => {
 		[Owner, Member],
 		[
 			family,
-			fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end")),
+			fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] }),
 			...standingRules(standing, [Owner, Member])
 		]
 	)
@@ -354,7 +364,7 @@ export const orCountedOf = (standing: Standing) => {
 		[Tag, Owner, Member],
 		[
 			family,
-			fold(family, Monoid.or, on(Member, "g", "x"), on(Owner, "id", "end")),
+			fold(family, Monoid.or, "every", { value: "x", ends: ["end"] }),
 			...standingRules(standing, [Owner, Member])
 		]
 	)

@@ -855,8 +855,6 @@ type Refused = Readonly<{ schema: SchemaDesc; at: RefusedAt }>
 type Refusal =
 	| "a start off the identity"
 	| "a carrier the monoid does not admit"
-	| "an accumulator pair over a counted family"
-	| "an accumulator with no partner"
 	| "a tree keyed by its start before its root"
 	| "a tree with no drawn start"
 	| "a drawn field no statement names"
@@ -873,8 +871,6 @@ const atStatement: RefusedAt = { kind: "statement" }
 export const ruleTags: { readonly [R in Refusal]: "MalformedDescription" | "Refused" } = {
 	"a start off the identity": "MalformedDescription",
 	"a carrier the monoid does not admit": "Refused",
-	"an accumulator pair over a counted family": "Refused",
-	"an accumulator with no partner": "MalformedDescription",
 	"a tree keyed by its start before its root": "Refused",
 	"a tree with no drawn start": "Refused",
 	"a drawn field no statement names": "MalformedDescription",
@@ -945,45 +941,6 @@ export const refusals: Arr.NonEmptyReadonlyArray<Corruption<FamilyCase, Refused,
 		"a carrier the monoid does not admit",
 		(c) =>
 			c.kind === "family" && c.fold !== "no fold" ? familyParts(c, f.pg("float4"), 0) : undefined,
-		atStatement
-	),
-	refusal(
-		"an accumulator pair over a counted family",
-		(c) =>
-			c.kind === "family" && c.order === "counted" && c.fold !== "no fold"
-				? (() => {
-						const parts = withFields(familyParts(c, f.bigint, 0n), "F", {
-							before: accumulatedOf(f.bigint, 0n),
-							after: accumulatedOf(f.bigint, 0n)
-						})
-						const [group] = keysOf(c)
-						return {
-							...parts,
-							statements: Arr.map(parts.statements, (st) =>
-								st.kind === "fold"
-									? { ...st, step: on("F", [...group, "x", "before", "after"]) }
-									: st
-							)
-						}
-					})()
-				: undefined,
-		atStatement
-	),
-	refusal(
-		"an accumulator with no partner",
-		(c) =>
-			c.kind === "family" && c.fold === "named accumulators"
-				? (() => {
-						const parts = familyParts(c, f.bigint, 0n)
-						const [group] = keysOf(c)
-						return {
-							...parts,
-							statements: Arr.map(parts.statements, (st) =>
-								st.kind === "fold" ? { ...st, step: on("F", [...group, "x", "before"]) } : st
-							)
-						}
-					})()
-				: undefined,
 		atStatement
 	),
 	refusal(

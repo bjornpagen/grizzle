@@ -104,15 +104,15 @@ const Sources = schema(
 	[
 		ordered(on(Entry, "package", "at"), fin(Package, "entries")),
 		binned,
-		fold(binned, Monoid.sum, on(Entry, "bin", "size"), on(Bin, "id", "total")),
+		fold(binned, Monoid.sum, "every", { value: "size", ends: ["total"] }),
 		unit("Row", { id: Id }),
 		mutable(Shelf),
 		shelved,
-		fold(shelved, Monoid.sum, on(Entry, "shelf", "size"), on(Shelf, "id", "total")),
+		fold(shelved, Monoid.sum, "every", { value: "size", ends: ["total"] }),
 		ordered(on(Chunk, "package", "path", "at"), fin(Entry, "chunks")),
 		mutable(Doc),
 		lines,
-		fold(lines, Monoid.sum, on(Line, "doc", "qty"), on(Doc, "id", "total")),
+		fold(lines, Monoid.sum, "every", { value: "qty", running: "hidden", ends: ["total"] }),
 		tree(Node, "parent", "at", "children")
 	]
 )

@@ -110,12 +110,7 @@ export const Publish = schema(
 		contained(on(Attr, "package", "id", "title"), on(Doc, "package", "id", "title")),
 		tree(Cell, "parent", "at", "children"),
 		cellMarks,
-		fold(
-			cellMarks,
-			Monoid.sum,
-			on(Mark, "package", "root", "start", "v"),
-			on(Cell, "package", "root", "start", "weight")
-		),
+		fold(cellMarks, Monoid.sum, "every", { value: "v", ends: ["weight"] }),
 		check("Marked", Cell, (c) => Logic.ge(c.weight, 1n)),
 		check("Weighed", Note, (n) => Logic.ge(n.weight, 1n))
 	]

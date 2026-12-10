@@ -183,7 +183,11 @@ const cataloguedOf = (
 		relations: [Catalogued, Doc, Line],
 		statements: [
 			lines,
-			fold(lines, Monoid.concat, on(Line, "doc", "piece", "before", "after"), on(Doc, "id", "text"))
+			fold(lines, Monoid.concat, "every", {
+				value: "piece",
+				running: [{ before: "before", after: "after" }],
+				ends: ["text"]
+			})
 		],
 		declarations: [
 			...at(c.key, Catalogued),

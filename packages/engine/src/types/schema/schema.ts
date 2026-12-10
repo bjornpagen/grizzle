@@ -349,8 +349,8 @@ type StatementSpelledAs<St, Kind, Rs, To extends Spelling> = Kind extends "key"
 								? FoldBuilt<
 										FamilySpelled<Stated<St, "family">, Rs, To>,
 										Stated<St, "monoid">,
-										SideSpelled<Stated<St, "step">, Rs, To>,
-										SideSpelled<Stated<St, "end">, Rs, To>
+										Stated<St, "members">,
+										Stated<St, "parts">
 									>
 								: FamilySpelledAs<St, Kind, Rs, To>
 
@@ -375,7 +375,7 @@ type SeriesBuilt<R> = Constructed<Series<R>>
 type CheckBuilt<N extends string, R> = Constructed<Check<N, R>>
 type ContainmentBuilt<L, R> = Constructed<Containment<L, R>>
 type MirrorsBuilt<L, R> = Constructed<Mirrors<L, R>>
-type FoldBuilt<Fa, M, S, E> = Constructed<Fold<Fa, M, S, E>>
+type FoldBuilt<Fa, M, Mm, P> = Constructed<Fold<Fa, M, Mm, P>>
 type OrderedFamilyBuilt<F, Fi> = Constructed<OrderedFamily<F, Fi>>
 type CountedBuilt<F, Fi> = Constructed<Counted<F, Fi>>
 type TreeBuilt<F, Fi> = Constructed<Tree<F, Fi>>
@@ -672,7 +672,7 @@ export type LevelKeyOf<L> = L extends unknown
 
 /**
  * The relations a statement names: the relation of a mutable, a race or a check; the source of each law side (a
- * selection's relation), a key's, a family's, a tree's and a fold's included; and a family's and a tree's owner. A unit
+ * selection's relation), a key's, a family's and a tree's included; a family's and a tree's owner; and a fold's family's. A unit
  * names none, and a statement typed `any`, whose keys are every key, names `unknown`, as a side typed `any` does
  * (SideNames). Each statement is read by its kind (NamedByAs), each part by key.
  */
@@ -695,7 +695,8 @@ type NamedByAs<St, Kind> = Kind extends "key"
 			: Kind extends "ordered" | "counted" | "tree"
 				? SideNames<Stated<St, "family">> | OwnerOf<Stated<St, "slots">>
 				: Kind extends "fold"
-					? SideNames<Stated<St, "step">> | SideNames<Stated<St, "end">>
+					? | SideNames<Stated<Stated<St, "family">, "family">>
+						| OwnerOf<Stated<Stated<St, "family">, "slots">>
 					: never
 
 /**

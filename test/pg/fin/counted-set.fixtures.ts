@@ -22,7 +22,6 @@ import {
 	on,
 	relation,
 	schema,
-	select,
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -96,19 +95,9 @@ export const declaredSchema = (name: string) =>
 		[Tag, Owner, Attr],
 		[
 			family,
-			fold(family, Monoid.sum, on(Attr, "a", "b", "k", "x"), on(Owner, "a", "b", "k", "total")),
-			fold(family, Monoid.or, on(Attr, "a", "b", "k", "flags"), on(Owner, "a", "b", "k", "seen")),
-			fold(
-				family,
-				Monoid.count,
-				on(
-					select(Attr, (r) => Logic.gt(r.x, 0)),
-					"a",
-					"b",
-					"k"
-				),
-				on(Owner, "a", "b", "k", "positive")
-			),
+			fold(family, Monoid.sum, "every", { value: "x", ends: ["total"] }),
+			fold(family, Monoid.or, "every", { value: "flags", ends: ["seen"] }),
+			fold(family, Monoid.count, (r) => Logic.gt(r.x, 0), { ends: ["positive"] }),
 			mutable(Owner),
 			mutable(Attr),
 			unit("Held", { a: Name, b: Name, k: int4 })

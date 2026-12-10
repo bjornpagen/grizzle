@@ -78,7 +78,7 @@ const relations = Object.freeze({ Store, Item, Open, Shelf, Slot })
 export const schemaOf = (mutability: Mutability) =>
 	schema("Shops", Rec.values(relations), [
 		items,
-		fold(items, Monoid.sum, on(Item, "store", "qty"), on(Store, "id", "stock")),
+		fold(items, Monoid.sum, "every", { value: "qty", ends: ["stock"] }),
 		contained(on(Item, "store", "region"), on(Store, "id", "region")),
 		slots,
 		unit("Row", { id: Id }),

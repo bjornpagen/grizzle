@@ -877,37 +877,13 @@ export const carriedRank = (from: LawField, to: LawField): PairRank => [
 const byRank = (a: { readonly rank: PairRank }, b: { readonly rank: PairRank }): number =>
 	a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]
 
-/** The step side's terms after the group: the step value, then the accumulator pairs. */
-const afterGroup = (f: FamilyShape, step: SideDesc, loc: SourceLoc): ReadonlyArray<TermDesc> => {
-	if (step.relation !== f.member.name) {
-		return refuseAnalysis(loc, {
-			kind: "foldMember",
-			member: f.member.name,
-			relation: step.relation
-		})
-	}
-	for (const [j, p] of f.group.entries()) {
-		const t = step.terms[j]
-		if (t?.kind !== "field" || t.field !== p.member.name) {
-			return refuseAnalysis(loc, { kind: "foldGroup", group: f.group.map((g) => g.member.name) })
-		}
-	}
-	return step.terms.slice(f.group.length)
-}
-
-/** The end side's fields after the owner's key: one per plane. */
-const endFields = (f: FamilyShape, end: SideDesc, loc: SourceLoc): ReadonlyArray<LawField> => {
-	if (end.relation !== f.owner.name || end.selection.conjuncts.length > 0) {
-		return refuseAnalysis(loc, { kind: "foldOwner", owner: f.owner.name })
-	}
-	for (const [j, p] of f.group.entries()) {
-		const t = end.terms[j]
-		if (t?.kind !== "field" || t.field !== p.owner.name) {
-			return refuseAnalysis(loc, { kind: "foldOwnerKey", key: f.group.map((g) => g.owner.name) })
-		}
-	}
-	return end.terms.slice(f.group.length).map((t) => fieldTerm(f.owner, t, "a fold's end side", loc))
-}
+/**
+ * The step side's terms after the group, the step value then the running pairs, and the end side's fields after the
+ * owner's key, one per plane: the builder derives both sides from the family (schema/statements.ts foldSides), its group
+ * and its owner's key leading them.
+ */
+const afterGroup = (f: FamilyShape, step: SideDesc): ReadonlyArray<TermDesc> =>
+	step.terms.slice(f.group.length)
 
 /**
  * A running value a fold's side names: the field itself, or, where the side names a generated field
@@ -978,9 +954,21 @@ const carrierOf = (
 export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identity<"law">): FoldEntry => {
 	const loc = s.loc
 	const monoid = monoidSpecs[s.monoid]
-	const rest = afterGroup(f, s.step, loc)
-	const valueTerm = monoid.step === "value" ? rest[0] : undefined
+	const rest = afterGroup(f, s.step)
+	const endTerms = s.end.terms.slice(f.group.length)
+	const planes = monoid.planes.length
 	const accumulatorTerms = monoid.step === "value" ? rest.slice(1) : rest
+	if (
+		(monoid.step === "value" && rest.length === 0) ||
+		endTerms.length !== planes ||
+		(accumulatorTerms.length !== 0 &&
+			(f.shape.kind === "counted" || accumulatorTerms.length !== 2 * planes))
+	) {
+		return defect(
+			"a fold's builder derives its step value where its monoid reads one, then none or one (before, after) pair per plane over a sequence, and one end per plane"
+		)
+	}
+	const valueTerm = monoid.step === "value" ? rest[0] : undefined
 	const x =
 		valueTerm === undefined ? undefined : fieldTerm(f.member, valueTerm, "a fold's step side", loc)
 	const running = accumulatorTerms.map((t) =>
@@ -988,18 +976,17 @@ export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identity<"law">
 	)
 	const named = running.map((v) => v.field)
 	const runningPairs = running.flatMap((before, j) => {
-		if (j % 2 === 1) {
-			return []
-		}
 		const after = running[j + 1]
-		return after === undefined ? [] : [{ before, after }]
+		return j % 2 === 1 || after === undefined ? [] : [{ before, after }]
 	})
 	const pairs = runningPairs.map((p) => ({ before: p.before.field, after: p.after.field }))
-	if (named.length % 2 === 1) {
-		return refuseAnalysis(loc, { kind: "foldPairs", named: named.length })
-	}
-	const runningEnds = endFields(f, s.end, loc).map((e) => runningValue(f.owner, e, loc))
+	const runningEnds = endTerms.map((t) =>
+		runningValue(f.owner, fieldTerm(f.owner, t, "a fold's end side", loc), loc)
+	)
 	const ends = runningEnds.map((e) => e.field)
+	if (!isNonEmpty(ends)) {
+		return defect("a fold's builder derives one end per plane")
+	}
 	const step: FamilyFold["step"] = x === undefined ? { kind: "one" } : { kind: "value", field: x }
 	const admitted = foldRule(monoid, {
 		order: orderOf(f),

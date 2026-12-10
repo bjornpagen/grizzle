@@ -152,8 +152,8 @@ const ordered: Template = {
 				foldBuilder(
 					lines,
 					monoids.concat,
-					onBuilder(Line, ["doc", "piece", "before", "after"]),
-					onBuilder(Doc, ["id", "total"]),
+					"every",
+					{ value: "piece", running: [{ before: "before", after: "after" }], ends: ["total"] },
 					[]
 				)
 			]
@@ -210,8 +210,8 @@ const tree: Template = {
 				foldBuilder(
 					nodes,
 					monoids.concat,
-					onBuilder(Node, ["doc", slot, "parent", "piece", "before", "after"]),
-					onBuilder(Node, ["doc", slot, "start", "total"]),
+					"every",
+					{ value: "piece", running: [{ before: "before", after: "after" }], ends: ["total"] },
 					[]
 				)
 			]

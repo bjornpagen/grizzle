@@ -76,7 +76,7 @@ const folding = (name: string) => {
 	return schema(
 		name,
 		[Owner, Member],
-		[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end"))]
+		[family, fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] })]
 	)
 }
 

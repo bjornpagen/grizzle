@@ -152,7 +152,7 @@ const isDeclaration = (value: Readonly<Record<string, unknown>>): boolean => {
 /**
  * The meaning of each relation a statement value was built over (relation.ts declaredMeaningOf), each relation once, in
  * the order met: a side's source or its selection's relation, a mutable's or a check's relation, a family's slots'
- * owner, a fold's step and end. A statement's Description names each by its name alone (ir/desc.ts SideDesc), which a
+ * owner, a fold's family's member and owner. A statement's Description names each by its name alone (ir/desc.ts SideDesc), which a
  * schema reads as its own relation of that name, so the schema's build holds each meaning to the schema's declaration
  * of its name (schema.ts statementsDeclared), read here once, where the statement is built, as its builder read the
  * relation. The walk reads the members the builders froze into the value, and stops at a relation, whose members are
@@ -763,12 +763,12 @@ export const treeBuilder = <T, P extends string, A extends string, Ch extends st
 
 /** The closed set of monoids, each a frozen value its fold names. */
 export const monoids: { readonly [M in MonoidName]: Monoid<M> } = Object.freeze({
-	count: Object.freeze({ kind: "monoid", name: "count", planes: 1 }),
-	sum: Object.freeze({ kind: "monoid", name: "sum", planes: 1 }),
-	or: Object.freeze({ kind: "monoid", name: "or", planes: 1 }),
-	twos: Object.freeze({ kind: "monoid", name: "twos", planes: 2 }),
-	max: Object.freeze({ kind: "monoid", name: "max", planes: 1 }),
-	concat: Object.freeze({ kind: "monoid", name: "concat", planes: 1 })
+	count: Object.freeze({ kind: "monoid", name: "count", planes: 1, step: "one" }),
+	sum: Object.freeze({ kind: "monoid", name: "sum", planes: 1, step: "value" }),
+	or: Object.freeze({ kind: "monoid", name: "or", planes: 1, step: "value" }),
+	twos: Object.freeze({ kind: "monoid", name: "twos", planes: 2, step: "value" }),
+	max: Object.freeze({ kind: "monoid", name: "max", planes: 1, step: "value" }),
+	concat: Object.freeze({ kind: "monoid", name: "concat", planes: 1, step: "value" })
 })
 
 /** The monoid a fold names: one of the closed set's values. */
@@ -781,35 +781,176 @@ const monoidOf = (value: unknown, label: string): MonoidName => {
 	return found
 }
 
-/** The slots of the family a fold folds: a family's or a tree's statement value. */
-const foldedSlots = (value: unknown, label: string): SlotsDesc => {
-	const desc = statementDescOf(value)
-	if (desc?.kind !== "family" && desc?.kind !== "tree") {
-		throw malformed(label, "a family built by ordered, counted or tree")
-	}
-	return desc.slots
+/**
+ * A family as a fold reads it, all a fold's sides take from it: its slots; its member relation and its group's terms,
+ * which lead the step side; its owner relation and its key, which lead the end side; and whether its order is hidden,
+ * a counted family's, which names no running value.
+ */
+interface FoldedFamily {
+	readonly slots: SlotsDesc
+	readonly member: unknown
+	readonly group: ReadonlyArray<AnyTerm>
+	readonly owner: unknown
+	readonly key: NonEmptyReadonlyArray<string>
+	readonly hidden: boolean
 }
 
-/** fold(family, Monoid.m, step, end): the value holds its four inputs. */
-export const foldBuilder = <Fa, M, S, E>(
+/** A term of a family's member side as on(...) takes it: a field's name, or pred(field). */
+const termValue = (t: TermDesc): AnyTerm =>
+	t.kind === "field" ? t.field : Object.freeze({ kind: "pred", field: t.field })
+
+/**
+ * The family a fold folds, a family's or a tree's statement value (FoldedFamily): its group the member side's terms
+ * before an ordered family's index, every term of a counted family's, and a tree's root fields then its parent; its
+ * owner's key the owner's primary key, which a tree's root fields then `start` are.
+ */
+const foldedFamily = (value: unknown, label: string): FoldedFamily => {
+	const desc = statementDescOf(value)
+	if (
+		(desc?.kind !== "family" && desc?.kind !== "tree") ||
+		!hasProperties(value) ||
+		!hasProperties(value["family"]) ||
+		!hasProperties(value["slots"])
+	) {
+		throw malformed(label, "a family built by ordered, counted or tree")
+	}
+	const terms = desc.member.terms.map(termValue)
+	const owned = familySlotsOf(value["slots"], label)
+	return {
+		slots: desc.slots,
+		member: value["family"]["source"],
+		group:
+			desc.kind === "tree"
+				? [...desc.root, ...terms.slice(0, 1)]
+				: desc.order === "ordered"
+					? terms.slice(0, -1)
+					: terms,
+		owner: value["slots"]["owner"],
+		key: owned.owner.primaryKey,
+		hidden: desc.kind === "family" && desc.order === "counted"
+	}
+}
+
+/** One name per plane of a fold, `planes` of them, from a JavaScript caller's list. */
+const perPlane = <T>(
+	value: unknown,
+	planes: number,
+	label: string,
+	expected: string,
+	item: (v: unknown) => T | undefined
+): ReadonlyArray<T> => {
+	const read: Array<T> = []
+	for (let i = 0; isList(value) && value.length === planes && i < planes; i += 1) {
+		const parsed = Object.hasOwn(value, i) ? item(value[i]) : undefined
+		if (parsed !== undefined) {
+			read.push(parsed)
+		}
+	}
+	if (read.length !== planes) {
+		throw malformed(label, expected)
+	}
+	return read
+}
+
+/** Whether `record`'s own enumerable keys are exactly `keys`, each once. */
+const exactKeys = (
+	record: Readonly<Record<string, unknown>>,
+	keys: ReadonlyArray<string>
+): boolean => {
+	const own = Object.keys(record)
+	return own.length === keys.length && keys.every((k) => own.includes(k))
+}
+
+/**
+ * The sides a fold's members and parts state over its family f, for the monoid `monoid` (FoldParts): the step side,
+ * over the member or its selection by `members`, its terms the family's group, then `value` where the monoid reads one, then each
+ * plane's running pair where the family is a sequence that names them; and the end side, over the owner, its terms the
+ * owner's key, then `ends`. A record of any other keys is malformed.
+ */
+const foldSides = (
+	members: unknown,
+	parts: unknown,
+	f: FoldedFamily,
+	monoid: MonoidName,
+	label: string
+): { readonly step: SideDesc; readonly end: SideDesc } => {
+	const spec = monoids[monoid]
+	const planes = spec.planes
+	const keys = [
+		...(spec.step === "value" ? ["value"] : []),
+		...(f.hidden ? [] : ["running"]),
+		"ends"
+	]
+	const shape = `a ${monoid} fold's parts over ${f.hidden ? "a counted family" : "a sequence"}, { ${keys.join(", ")} }`
+	if (!isPlainRecord(parts) || !exactKeys(parts, keys)) {
+		throw malformed(label, shape)
+	}
+	const source =
+		members === "every"
+			? f.member
+			: typeof members === "function"
+				? selectBuilder(f.member, members, [])
+				: undefined
+	if (source === undefined) {
+		throw malformed("fold members", `"every", or a row predicate over the family's member`)
+	}
+	const value =
+		spec.step === "value"
+			? [requireName(parts["value"], `${label} value`, "a field of the member")]
+			: []
+	const pairs = parts["running"]
+	const running =
+		f.hidden || pairs === "hidden"
+			? []
+			: perPlane(
+					pairs,
+					planes,
+					`${label} running`,
+					`"hidden", or one { before, after } pair of the member's fields per plane`,
+					(p) => {
+						if (!isPlainRecord(p) || !exactKeys(p, ["before", "after"])) {
+							return undefined
+						}
+						const before = p["before"]
+						const after = p["after"]
+						return isName(before) && isName(after) ? [before, after] : undefined
+					}
+				).flat()
+	const ends = perPlane(
+		parts["ends"],
+		planes,
+		`${label} ends`,
+		"one field of the owner per plane",
+		(e) => (isName(e) ? e : undefined)
+	)
+	return {
+		step: sideOf(onBuilder(source, [...f.group, ...value, ...running]), `${label} step`),
+		end: sideOf(onBuilder(f.owner, [...f.key, ...ends]), `${label} end`)
+	}
+}
+
+/**
+ * fold(family, Monoid.m, members, parts): the value holds its four inputs; its Description its step and end sides, which
+ * the builder derives from the family, the members and the parts (foldSides).
+ */
+export const foldBuilder = <Fa, M, Mm, P extends object>(
 	family: Fa,
 	monoid: M,
-	step: S,
-	end: E,
+	members: Mm,
+	parts: P,
 	extra: ReadonlyArray<unknown>
-): Fold<Fa, M, S, E> => {
-	refuseExtra("fold", "fold(family, monoid, step, end)", extra)
-	const slots = foldedSlots(family, "fold family")
+): Fold<Fa, M, Mm, P> => {
+	refuseExtra("fold", "fold(family, monoid, members, parts)", extra)
+	const folded = foldedFamily(family, "fold family")
 	const name = monoidOf(monoid, "fold monoid")
-	const stepSide = sideOf(step, "fold step")
-	const endSide = sideOf(end, "fold end")
+	const { step, end } = foldSides(members, parts, folded, name, "fold parts")
 	const desc = admitted({
 		kind: "fold",
-		family: slots,
+		family: folded.slots,
 		monoid: name,
-		step: stepSide,
-		end: endSide,
-		loc: builderLoc(`fold ${stepSide.relation}`, [stepSide.relation, "fold", name])
+		step,
+		end,
+		loc: builderLoc(`fold ${step.relation}`, [step.relation, "fold", name])
 	})
-	return ownedStatement({ kind: "fold", family, monoid, step, end }, desc)
+	return ownedStatement({ kind: "fold", family, monoid, members, parts: frozenCopy(parts) }, desc)
 }

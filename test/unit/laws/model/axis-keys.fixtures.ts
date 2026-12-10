@@ -242,12 +242,11 @@ const Line = relationOf(
 
 const lines = orderedOf(onOf(Line, "order", "at"), finOf(Order, "n"))
 
-const seen = foldOf(
-	lines,
-	Monoid.or,
-	onOf(Line, "order", "flags", "before", "after"),
-	onOf(Order, "id", "seen")
-)
+const seen = foldOf(lines, Monoid.or, "every", {
+	value: "flags",
+	running: [{ before: "before", after: "after" }],
+	ends: ["seen"]
+})
 
 export const owned = succeeded(ownedInput(schema("Holes", [Tag, Order, Line], [lines, seen])))
 

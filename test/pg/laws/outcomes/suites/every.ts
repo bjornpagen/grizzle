@@ -67,7 +67,7 @@ const Cell = relation(
 )
 const Part = relation("Part", { cell: int4, at: int4, w: int8 }, ["cell", "at"])
 const cellParts = counted(on(Part, "cell"), fin(Cell, "n"))
-const cellTotal = fold(cellParts, Monoid.sum, on(Part, "cell", "w"), on(Cell, "id", "total"))
+const cellTotal = fold(cellParts, Monoid.sum, "every", { value: "w", ends: ["total"] })
 
 /** A cell as a case draws it: `a` from -1 to 1, its kind, and none to three parts, each weighing -2 to 2. */
 interface Row {

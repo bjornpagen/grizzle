@@ -347,9 +347,7 @@ const schemaFaults = [
 	"literalKind",
 	"booleanLiteral",
 	"finNotDrawn",
-	"countedPair",
 	"monoidMismatch",
-	"endPlanes",
 	"treeSideWritten",
 	"drawnUndrawable",
 	"accumulatedWriting",
@@ -584,13 +582,9 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		{ tag: "MalformedDescription" },
 		"fin's count is a drawn natural of its owner"
 	),
-	countedPair: named(
-		"a fold over a counted family hides its accumulators: name the step's value alone"
-	),
 	monoidMismatch: named(
 		"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
 	),
-	endPlanes: named("a fold's end names one accumulated field of the owner per plane"),
 	treeSideWritten: named(
 		"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end"
 	),
@@ -1180,6 +1174,103 @@ interface FoldSpec {
 	readonly monoid: "count" | "sum" | "or" | "twos" | "max"
 	readonly step: SideSpec
 	readonly end: SideSpec
+}
+
+/**
+ * A fold's parts (FoldParts) a case states: its step value, none for count; its running values, none over a counted
+ * family, "hidden", or one (before, after) pair per plane; and its ends.
+ */
+interface FoldPartsSpec {
+	readonly value: ReadonlyArray<string>
+	readonly running:
+		| { readonly kind: "none" }
+		| { readonly kind: "hidden" }
+		| { readonly kind: "pairs"; readonly pairs: ReadonlyArray<readonly [string, string]> }
+	readonly ends: ReadonlyArray<string>
+}
+
+/**
+ * The parts a fold's step and end sides state over a family of `order` (FoldPartsSpec): after the family's group, as
+ * long as the owner's key (the end side's terms less one end per plane), the step's value where the monoid reads one,
+ * then its running pairs; and the ends after the owner's key.
+ */
+const foldParts = (
+	monoid: MonoidName,
+	order: "ordered" | "counted",
+	step: SideSpec,
+	end: SideSpec
+): FoldPartsSpec => {
+	const key = end.terms.length - (monoid === "twos" ? 2 : 1)
+	const after = Arr.drop(step.terms, key)
+	const value = monoid === "count" ? [] : Arr.take(after, 1)
+	const pairs = Arr.map(
+		Arr.chunksOf(Arr.drop(after, value.length), 2),
+		([before, next]) => [before, next ?? before] as const
+	)
+	return {
+		value,
+		running:
+			order === "counted"
+				? { kind: "none" }
+				: Arr.isReadonlyArrayNonEmpty(pairs)
+					? { kind: "pairs", pairs }
+					: { kind: "hidden" },
+		ends: Arr.drop(end.terms, key)
+	}
+}
+
+/**
+ * A fold's parts as a program spells them, each member `key: value`, `readonly` before each in their type, which
+ * fold's const inference reads, and each list a readonly tuple there.
+ */
+const partsText = (parts: FoldPartsSpec, typed: boolean): string => {
+	const ro = typed ? "readonly " : ""
+	const sep = typed ? "; " : ", "
+	const list = (items: ReadonlyArray<string>): string => `${ro}[${Arr.join(items, ", ")}]`
+	const running = ((): ReadonlyArray<string> => {
+		switch (parts.running.kind) {
+			case "none":
+				return []
+			case "hidden":
+				return [`${ro}running: ${jsonText("hidden")}`]
+			case "pairs":
+				return [
+					`${ro}running: ${list(
+						Arr.map(
+							parts.running.pairs,
+							([b, a]) => `{ ${ro}before: ${jsonText(b)}${sep}${ro}after: ${jsonText(a)} }`
+						)
+					)}`
+				]
+		}
+	})()
+	return `{ ${Arr.join(
+		[
+			...Arr.map(parts.value, (v) => `${ro}value: ${jsonText(v)}`),
+			...running,
+			`${ro}ends: ${list(Arr.map(parts.ends, jsonText))}`
+		],
+		sep
+	)} }`
+}
+
+/** A fold's parts as the builder takes them, the record the program's literal is. */
+const partsValue = (parts: FoldPartsSpec): Readonly<Record<string, unknown>> => {
+	const running = ((): ReadonlyArray<readonly [string, unknown]> => {
+		switch (parts.running.kind) {
+			case "none":
+				return []
+			case "hidden":
+				return [["running", "hidden"]]
+			case "pairs":
+				return [["running", Arr.map(parts.running.pairs, ([before, after]) => ({ before, after }))]]
+		}
+	})()
+	return Rec.fromEntries([
+		...Arr.map(parts.value, (v) => ["value", v] as const),
+		...running,
+		["ends", parts.ends]
+	])
 }
 
 /** A family over the base's relations: an ordered or counted one with its folds, or a tree. */
@@ -2655,8 +2746,8 @@ const familyValues = (
 					foldBuilder(
 						family,
 						monoids[fold.monoid],
-						sideValue(fold.step, relations),
-						sideValue(fold.end, relations),
+						"every",
+						partsValue(foldParts(fold.monoid, f.kind, fold.step, fold.end)),
 						[]
 					)
 				)
@@ -4782,14 +4873,7 @@ const literalProbe = (d: Drawing, base: Base): Probe => {
 	}
 }
 /** A fold a family probe states: its monoid, the member's value type, its ends, a pair, and the fault it plants. */
-type FoldFault =
-	| "countedPair"
-	| "monoidMismatch"
-	| "endPlanes"
-	| "finNotDrawn"
-	| "concatCounted"
-	| "concatHidden"
-	| "domainEnd"
+type FoldFault = "monoidMismatch" | "finNotDrawn" | "concatCounted" | "concatHidden" | "domainEnd"
 
 /** The domain a fold's end is declared at where it plants domainEnd: one over bigint, of its own name. */
 const tallyName = "Tally"
@@ -4797,8 +4881,7 @@ const tallyName = "Tally"
 /**
  * A family of its own with one fold: an owner O with its drawn count and the fold's ends, a member M with its group,
  * an ordered member's drawn index, the step's value and, over an ordered family, sometimes a (before, after) pair.
- * Valid, or with one planted fault: a counted family's fold naming the pair, a monoid over a value it does not combine,
- * an end of the wrong planes, a count field that is not drawn: the owner's key, or an accumulated natural; a concat
+ * Valid, or with one planted fault: a monoid over a value it does not combine, a count field that is not drawn: the owner's key, or an accumulated natural; a concat
  * fold of text over its named (before, after) pair, over a counted family or with its pair hidden a planted fault.
  * A refined fold is a concat whose accumulators are of another pattern than its step's, which their domains judge;
  * domainEnd plants a sum's end of a domain over its bigint step, a type of its own.
@@ -4813,9 +4896,7 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 			undefined,
 			"concatFold",
 			"refinedFold",
-			"countedPair",
 			"monoidMismatch",
-			"endPlanes",
 			"finNotDrawn",
 			"concatCounted",
 			"concatHidden",
@@ -4840,8 +4921,6 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 					return [f, "finOfKey", "finOfAccumulated"]
 				case "treeSideWritten":
 					return [f, "treeParentWritten", "treeIndexWritten", "familyProbe"]
-				case "countedPair":
-				case "endPlanes":
 				case "concatCounted":
 				case "concatHidden":
 				case "domainEnd":
@@ -4859,13 +4938,13 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 		return countedSideProbe()
 	}
 	const order =
-		fault === "countedPair" || fault === "concatCounted" || fault === "domainEnd"
+		fault === "concatCounted" || fault === "domainEnd"
 			? "counted"
 			: fault === "concatHidden" || drawn === "concatFold" || refined
 				? "ordered"
 				: d.from(["ordered", "counted"] as const)
 	const monoid =
-		fault === "countedPair" || fault === "domainEnd"
+		fault === "domainEnd"
 			? "sum"
 			: fault === "concatCounted" || fault === "concatHidden" || drawn === "concatFold" || refined
 				? "concat"
@@ -4881,11 +4960,9 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 										? ["concatMismatch"]
 										: ["monoidMismatch"]
 						)
-					: fault === "endPlanes"
-						? d.from(["sum", "twos"] as const)
-						: order === "counted"
-							? d.from(["count", "sum"] as const)
-							: d.from(orderedMonoids)
+					: order === "counted"
+						? d.from(["count", "sum"] as const)
+						: d.from(orderedMonoids)
 	return foldProbe(d, base, { fault, refined, order, monoid })
 }
 
@@ -4995,12 +5072,7 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 								{ kind: "integer", value: 0 }
 							]
 						]
-					: fault === "endPlanes"
-						? [
-								[sumType, zero(sumType)],
-								[sumType, zero(sumType)]
-							]
-						: [[sumType, zero(sumType)]]
+					: [[sumType, zero(sumType)]]
 			case "count":
 				return [[{ kind: "natural" }, { kind: "bigint", value: 0n }]]
 			case "or":
@@ -5013,12 +5085,10 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 						]
 					: [[set, noHandles]]
 			case "twos":
-				return fault === "endPlanes"
-					? [[set, noHandles]]
-					: [
-							[set, noHandles],
-							[set, noHandles]
-						]
+				return [
+					[set, noHandles],
+					[set, noHandles]
+				]
 			case "max":
 				return [[closedType, { kind: "handle", roster: roster.name, handle: roster.handles[0] }]]
 			case "concat":
@@ -5031,9 +5101,7 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 	})
 	const pair =
 		value !== undefined &&
-		((monoid === "sum" &&
-			(fault === "countedPair" ||
-				(fault === undefined && order === "ordered" && d.upTo(1) === 1))) ||
+		((monoid === "sum" && fault === undefined && order === "ordered" && d.upTo(1) === 1) ||
 			(monoid === "concat" && fault !== "concatHidden" && fault !== "concatCounted"))
 	const valueField: ReadonlyArray<FieldSpec> =
 		value === undefined ? [] : [{ name: "v", type: value, writing: callerWriting }]
@@ -5105,7 +5173,7 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 				? { head: declarations, line: `export const ${own} = ${familySource(mine)}`, tail: [] }
 				: {
 						head: [...declarations, `export const ${own}_family = ${familySource(mine)}`],
-						line: `export const ${own} = Sc.fold(${own}_family, Sc.Monoid.${monoid}, ${sideSource(step, mine)}, ${sideSource(end, mine)})`,
+						line: `export const ${own} = Sc.fold(${own}_family, Sc.Monoid.${monoid}, "every", ${partsText(foldParts(monoid, order, step, end), false)})`,
 						tail: []
 					}
 		},
@@ -5127,13 +5195,6 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 					order === "ordered"
 						? orderedBuilder(sideValue(memberSide, relations), slots, [])
 						: countedBuilder(sideValue(memberSide, relations), slots, [])
-				const fold = foldBuilder(
-					family,
-					monoids[monoid],
-					sideValue(step, relations),
-					sideValue(end, relations),
-					[]
-				)
 				return schema(
 					"F",
 					[
@@ -5141,7 +5202,18 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 						got(relations, "O"),
 						got(relations, "M")
 					],
-					fault === "finNotDrawn" ? [family] : [family, fold],
+					fault === "finNotDrawn"
+						? [family]
+						: [
+								family,
+								foldBuilder(
+									family,
+									monoids[monoid],
+									"every",
+									partsValue(foldParts(monoid, order, step, end)),
+									[]
+								)
+							],
 					[]
 				)
 			})
@@ -5695,7 +5767,7 @@ const familySources = (f: FamilySpec, ids: Ids): ReadonlyArray<readonly [string,
 					(fold, i) =>
 						[
 							`fold${i}`,
-							`Sc.fold(${ids("family")}, Sc.Monoid.${fold.monoid}, ${sideSource(fold.step, ids)}, ${sideSource(fold.end, ids)})`
+							`Sc.fold(${ids("family")}, Sc.Monoid.${fold.monoid}, "every", ${partsText(foldParts(fold.monoid, f.kind, fold.step, fold.end), false)})`
 						] as const
 				)
 			]
@@ -5857,8 +5929,14 @@ const statementType = (desc: StatementDesc, base: Base, ids: Ids): string => {
 		}
 		case "tree":
 			return `St.Tree<${sideType(desc.member, ids)}, St.Fin<typeof ${ids(desc.slots.owner)}, ${jsonText(desc.slots.count)}>>`
-		case "fold":
-			return `St.Fold<typeof ${ids("family")}, typeof Sc.Monoid.${desc.monoid}, ${sideType(desc.step, ids)}, ${sideType(desc.end, ids)}>`
+		case "fold": {
+			const side = (d: SideDesc): SideSpec => ({
+				relation: d.relation,
+				terms: Arr.map(d.terms, (t) => t.field)
+			})
+			const order = base.family?.kind === "counted" ? "counted" : "ordered"
+			return `St.Fold<typeof ${ids("family")}, typeof Sc.Monoid.${desc.monoid}, "every", ${partsText(foldParts(desc.monoid, order, side(desc.step), side(desc.end)), true)}>`
+		}
 		case "unit":
 			return `St.Unit<${jsonText(desc.name)}, ${objectType(
 				Arr.map(desc.heading, (f) => [f.field, valueDescriptorType(f.type, base, ids)] as const)

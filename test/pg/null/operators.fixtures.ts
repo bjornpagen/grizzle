@@ -31,7 +31,7 @@ import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute
 import { type NativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
-import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
+import { checkBuilder, foldBuilder, selectBuilder } from "#compiler/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { identicalValue } from "#test/support/equivalence.ts"
@@ -578,11 +578,12 @@ const roundingSchemas = (
 			"fold",
 			schema("Rounding", [...Rec.values(closed), Owner, Member], [
 				members,
-				fold(
+				foldBuilder(
 					members,
 					Monoid.sum,
-					on(selectBuilder(Member, pred, []), "owner", "n", "before", "after"),
-					on(Owner, "owner", "total")
+					pred,
+					{ value: "n", running: [{ before: "before", after: "after" }], ends: ["total"] },
+					[]
 				),
 				mutable(Owner),
 				unit("Holder", { id: int4 }),
@@ -593,12 +594,11 @@ const roundingSchemas = (
 			"fold step",
 			schema("Rounding", [...Rec.values(closed), Owner, Stepped], [
 				stepped,
-				fold(
-					stepped,
-					Monoid.sum,
-					on(Stepped, "owner", "g", "before", "after"),
-					on(Owner, "owner", "total")
-				),
+				fold(stepped, Monoid.sum, "every", {
+					value: "g",
+					running: [{ before: "before", after: "after" }],
+					ends: ["total"]
+				}),
 				mutable(Owner),
 				unit("Holder", { id: int4 }),
 				unit("Owner", { owner: int4 })

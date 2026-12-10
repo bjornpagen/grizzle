@@ -132,7 +132,7 @@ export const shopOf = (name: string) => {
 		[Store, Item],
 		[
 			items,
-			fold(items, Monoid.sum, on(Item, "store", "qty"), on(Store, "id", "stock")),
+			fold(items, Monoid.sum, "every", { value: "qty", ends: ["stock"] }),
 			contained(on(Item, "store", "region"), on(Store, "id", "region")),
 			unit("Entity", { id: Id }),
 			mutable(Store),

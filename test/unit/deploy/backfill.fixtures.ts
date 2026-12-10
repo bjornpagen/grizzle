@@ -458,7 +458,7 @@ const countedAfter = (() => {
 		[Owner, Member],
 		[
 			family,
-			fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end")),
+			fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] }),
 			contained(on(Member, "g", "ownerTag"), on(Owner, "id", "tag"))
 		]
 	)
@@ -510,7 +510,7 @@ const newMembers: Migration = (() => {
 		schema(
 			name,
 			[Owner, Member],
-			[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end"))]
+			[family, fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] })]
 		)
 	)
 })()
@@ -557,12 +557,11 @@ const orderedCase = (key: LineKey, stepped: Stepped): FoldCase => {
 				[Order_, Line],
 				[
 					family,
-					fold(
-						family,
-						Monoid.sum,
-						on(Line, "order", stepped === "its own" ? "qty" : "prevQty"),
-						on(Order_, "id", "total")
-					),
+					fold(family, Monoid.sum, "every", {
+						value: stepped === "its own" ? "qty" : "prevQty",
+						running: "hidden",
+						ends: ["total"]
+					}),
 					contained(on(Line, "order", "orderTag"), on(Order_, "id", "tag")),
 					contained(on(Line, "order", pred("at"), "prevQty"), on(Line, "order", "at", "qty")),
 					contained(on(Order_, "id", pred("n"), "lastQty"), on(Line, "order", "at", "qty"))
@@ -828,7 +827,10 @@ const freshKeyed = (() => {
 	return schema(
 		"StoredKey",
 		[countedOrder, Line],
-		[family, fold(family, Monoid.sum, on(Line, "order", "qty"), on(countedOrder, "id", "total"))]
+		[
+			family,
+			fold(family, Monoid.sum, "every", { value: "qty", running: "hidden", ends: ["total"] })
+		]
 	)
 })()
 
@@ -842,7 +844,10 @@ const swappedKeyed = (() => {
 	return schema(
 		"StoredKey",
 		[countedOrder, Line],
-		[family, fold(family, Monoid.sum, on(Line, "order", "line"), on(countedOrder, "id", "total"))]
+		[
+			family,
+			fold(family, Monoid.sum, "every", { value: "line", running: "hidden", ends: ["total"] })
+		]
 	)
 })()
 
@@ -856,7 +861,10 @@ const chainedKeyed = (() => {
 	return schema(
 		"StoredKey",
 		[countedOrder, Line],
-		[family, fold(family, Monoid.sum, on(Line, "order", "amount"), on(countedOrder, "id", "total"))]
+		[
+			family,
+			fold(family, Monoid.sum, "every", { value: "amount", running: "hidden", ends: ["total"] })
+		]
 	)
 })()
 
@@ -867,7 +875,10 @@ const droppedKeyed = (() => {
 	return schema(
 		"StoredKey",
 		[countedOrder, Line],
-		[family, fold(family, Monoid.sum, on(Line, "order", "qty"), on(countedOrder, "id", "total"))]
+		[
+			family,
+			fold(family, Monoid.sum, "every", { value: "qty", running: "hidden", ends: ["total"] })
+		]
 	)
 })()
 
@@ -954,12 +965,11 @@ const concatCase: FoldCase = (() => {
 				[Attr, Token],
 				[
 					family,
-					fold(
-						family,
-						Monoid.concat,
-						on(Token, "attr", "piece", "before", "after"),
-						on(Attr, "id", "joined")
-					)
+					fold(family, Monoid.concat, "every", {
+						value: "piece",
+						running: [{ before: "before", after: "after" }],
+						ends: ["joined"]
+					})
 				]
 			)
 		),

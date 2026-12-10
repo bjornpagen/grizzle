@@ -155,7 +155,7 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		[
 			unit("Document", { doc: int4 }),
 			members,
-			fold(members, Monoid.sum, on(M, "o", changed("fold") ? "y" : "x"), on(O, "id", "total"))
+			fold(members, Monoid.sum, "every", { value: changed("fold") ? "y" : "x", ends: ["total"] })
 		]
 	)
 	const Gs = derived(

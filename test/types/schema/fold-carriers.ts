@@ -87,13 +87,7 @@ const compiles = (c: FoldCarriersCell): boolean =>
 			[]
 		)
 		const parts = countedBuilder(onBuilder(Part, ["cell"]), finBuilder(Cell, "n", []), [])
-		const total = foldBuilder(
-			parts,
-			Monoid[c.monoid],
-			onBuilder(Part, ["cell", "w"]),
-			onBuilder(Cell, ["id", "total"]),
-			[]
-		)
+		const total = foldBuilder(parts, Monoid[c.monoid], "every", { value: "w", ends: ["total"] }, [])
 		return lawsOf(schemaBuilder("FoldCarriers", [Cell, Part], [parts, total], []))
 	}).ok
 
@@ -108,7 +102,7 @@ const cellLines = (c: FoldCarriersCell, at: number): ReadonlyArray<string> => [
 		: [
 				"// @ts-expect-error -- refusal: the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
 			]),
-	`export const total${at} = fold(parts${at}, Monoid.${c.monoid}, on(Part${at}, "cell", "w"), on(Cell${at}, "id", "total"))`,
+	`export const total${at} = fold(parts${at}, Monoid.${c.monoid}, "every", { value: "w", ends: ["total"] })`,
 	""
 ]
 

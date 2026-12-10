@@ -30,8 +30,7 @@ export const foldDigestsBoxItems: Arr.NonEmptyReadonlyArray<FoldDigestsCell> = [
 	{ monoid: "sum", generated: "end" }
 ]
 
-const stepRefusal: Refused =
-	"a fold's step is its family's member: its group, its value, then an accumulated pair per plane"
+const runningRefusal: Refused = "a fold's running pair names two accumulated fields of its member"
 
 const endRefusal: Refused = "a fold's end names one accumulated field of the owner per plane"
 
@@ -49,7 +48,7 @@ const concatLines = (named: "texts" | "digests", at: number): ReadonlyArray<stri
 		`export const lines${at} = ordered(on(Line${at}, "doc", "at"), fin(Doc${at}, "n"))`,
 		`export const S${at} = schema("S${at}", [Doc${at}, Line${at}], [`,
 		`\tlines${at},`,
-		`\tfold(lines${at}, Monoid.concat, on(Line${at}, "doc", "piece", "${name("before")}", "${name("after")}"), on(Doc${at}, "id", "${name("text")}"))`,
+		`\tfold(lines${at}, Monoid.concat, "every", { value: "piece", running: [{ before: "${name("before")}", after: "${name("after")}" }], ends: ["${name("text")}"] })`,
 		"])",
 		""
 	]
@@ -66,8 +65,8 @@ const sumLines = (generated: "before" | "after" | "end", at: number): ReadonlyAr
 		`export const entries${at} = ordered(on(Entry${at}, "account", "at"), fin(Account${at}, "n"))`,
 		`export const S${at} = schema("S${at}", [Account${at}, Entry${at}], [`,
 		`\tentries${at},`,
-		...directive(generated === "end" ? endRefusal : stepRefusal),
-		`\tfold(entries${at}, Monoid.sum, on(Entry${at}, "account", "amount", "${name("before", "before")}", "${name("after", "after")}"), on(Account${at}, "id", "${name("end", "total")}"))`,
+		...directive(generated === "end" ? endRefusal : runningRefusal),
+		`\tfold(entries${at}, Monoid.sum, "every", { value: "amount", running: [{ before: "${name("before", "before")}", after: "${name("after", "after")}" }], ends: ["${name("end", "total")}"] })`,
 		"])",
 		""
 	]

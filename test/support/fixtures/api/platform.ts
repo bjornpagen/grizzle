@@ -333,24 +333,20 @@ export const allocationCovered = contained(
 /** An event's charges, one per token kind. */
 export const eventCharges = counted(on(UsageCharge, "event"), fin(EventCharge, "charges"))
 /** What an event's kinds charged. */
-export const eventCharged = fold(
-	eventCharges,
-	Monoid.sum,
-	on(UsageCharge, "event", "amount"),
-	on(EventCharge, "event", "charged")
-)
+export const eventCharged = fold(eventCharges, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["charged"]
+})
 /** An event's kinds sum to its charge exactly. */
 export const chargeExact = check("ChargeExact", EventCharge, (e) => Logic.eq(e.charged, e.amount))
 
 /** A kind's debits, one per grant that paid for it. */
 export const chargeDebits = counted(on(CreditDebit, "event", "kind"), fin(UsageCharge, "debits"))
 /** What a kind's debits paid. */
-export const chargeDebited = fold(
-	chargeDebits,
-	Monoid.sum,
-	on(CreditDebit, "event", "kind", "amount"),
-	on(UsageCharge, "event", "kind", "debited")
-)
+export const chargeDebited = fold(chargeDebits, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["debited"]
+})
 /** A kind's debits sum to its credited part exactly; the rest is billed on the month's invoice. */
 export const creditedExact = check("CreditedExact", UsageCharge, (c) =>
 	Logic.eq(c.debited, c.credited)
@@ -364,12 +360,10 @@ export const creditedWithinCharge = check("CreditedWithinCharge", UsageCharge, (
 /** A grant's debits, one per event's kind it paid for. */
 export const grantDebits = counted(on(CreditDebit, "grant"), fin(CreditGrant, "debits"))
 /** What a grant has been debited. */
-export const grantDebited = fold(
-	grantDebits,
-	Monoid.sum,
-	on(CreditDebit, "grant", "amount"),
-	on(CreditGrant, "id", "debited")
-)
+export const grantDebited = fold(grantDebits, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["debited"]
+})
 /**
  * A grant is debited at most its amount, however many requests spend it at once: two spenders of one grant both
  * rewrite its debited sum, so the second borrows the grant's unit after the first has released it and judges the
@@ -385,12 +379,10 @@ export const limitCharges = counted(
 	fin(WorkspaceLimit, "charges")
 )
 /** What a workspace spent in a month. */
-export const limitSpent = fold(
-	limitCharges,
-	Monoid.sum,
-	on(EventCharge, "workspace", "month", "amount"),
-	on(WorkspaceLimit, "workspace", "month", "spent")
-)
+export const limitSpent = fold(limitCharges, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["spent"]
+})
 /** A workspace spends at most its monthly cap. */
 export const spendWithinCap = check("SpendWithinCap", WorkspaceLimit, (l) =>
 	Logic.le(l.spent, l.cap)
@@ -399,24 +391,20 @@ export const spendWithinCap = check("SpendWithinCap", WorkspaceLimit, (l) =>
 /** An invoice's lines. */
 export const invoiceLines = counted(on(InvoiceLine, "invoice"), fin(Invoice, "lines"))
 /** What an invoice's lines bill. */
-export const invoiceBilled = fold(
-	invoiceLines,
-	Monoid.sum,
-	on(InvoiceLine, "invoice", "amount"),
-	on(Invoice, "id", "billed")
-)
+export const invoiceBilled = fold(invoiceLines, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["billed"]
+})
 /** An invoice's lines sum to its amount exactly. */
 export const invoiceExact = check("InvoiceExact", Invoice, (i) => Logic.eq(i.billed, i.amount))
 
 /** A plan line's allocations across the priced segments it bills; a usage line has none (allocations are plan lines'). */
 export const lineAllocations = counted(on(Allocation, "line"), fin(InvoiceLine, "allocations"))
 /** What a line's allocations apportion. */
-export const lineAllocated = fold(
-	lineAllocations,
-	Monoid.sum,
-	on(Allocation, "line", "amount"),
-	on(InvoiceLine, "id", "allocated")
-)
+export const lineAllocated = fold(lineAllocations, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["allocated"]
+})
 /** A plan line's allocations sum to its amount exactly. */
 export const allocationExact = check("AllocationExact", InvoiceLine, (l) =>
 	Logic.or([Logic.ne(l.source, "plan"), Logic.eq(l.allocated, l.amount)])
@@ -425,12 +413,10 @@ export const allocationExact = check("AllocationExact", InvoiceLine, (l) =>
 /** An invoice's refunds. */
 export const invoiceRefunds = counted(on(Refund, "invoice"), fin(Invoice, "refunds"))
 /** What an invoice has refunded. */
-export const invoiceRefunded = fold(
-	invoiceRefunds,
-	Monoid.sum,
-	on(Refund, "invoice", "amount"),
-	on(Invoice, "id", "refunded")
-)
+export const invoiceRefunded = fold(invoiceRefunds, Monoid.sum, "every", {
+	value: "amount",
+	ends: ["refunded"]
+})
 /** Refunds never exceed what the invoice charged, even with concurrent refund requests. */
 export const refundWithinInvoice = check("RefundWithinInvoice", Invoice, (i) =>
 	Logic.le(i.refunded, i.amount)

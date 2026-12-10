@@ -18,7 +18,7 @@ import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
-import { type AnyRelation, schema, select } from "#compiler/public/schema.ts"
+import { type AnyRelation, fold, Monoid, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import {
@@ -136,8 +136,8 @@ export const docTreeOf = (beside: ReadonlyArray<AnyRelation>) => {
 			foldBuilder(
 				nodes,
 				monoids.count,
-				onBuilder(Node, ["doc", "parent", "before", "after"]),
-				onBuilder(Node, ["doc", "start", "total"]),
+				"every",
+				{ running: [{ before: "before", after: "after" }], ends: ["total"] },
 				[]
 			),
 			containedBuilder(
@@ -298,8 +298,8 @@ export const keyedTreeOf = () => {
 			foldBuilder(
 				nodes,
 				monoids.count,
-				onBuilder(Node, ["package", "path", "parent", "before", "after"]),
-				onBuilder(Node, ["package", "path", "start", "total"]),
+				"every",
+				{ running: [{ before: "before", after: "after" }], ends: ["total"] },
 				[]
 			),
 			containedBuilder(
@@ -310,17 +310,11 @@ export const keyedTreeOf = () => {
 				onBuilder(Node, ["package", "path", "start", "kind", "parentKind"]),
 				[]
 			),
-			foldBuilder(
+			fold(
 				nodes,
-				monoids.count,
-				onBuilder(
-					select(Node, (n) =>
-						Logic.and([Logic.gt(n.start, 0n), Logic.ne(n.parentKind, n.parentParentKind)])
-					),
-					["package", "path", "parent", "turnsBefore", "turnsAfter"]
-				),
-				onBuilder(Node, ["package", "path", "start", "turns"]),
-				[]
+				Monoid.count,
+				(n) => Logic.and([Logic.gt(n.start, 0n), Logic.ne(n.parentKind, n.parentParentKind)]),
+				{ running: [{ before: "turnsBefore", after: "turnsAfter" }], ends: ["turns"] }
 			),
 			containedBuilder(
 				onBuilder(

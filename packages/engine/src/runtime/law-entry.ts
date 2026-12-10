@@ -6,6 +6,7 @@ import {
 	type TermDesc,
 	termText
 } from "#compiler/ir/desc.ts"
+import { monoidSpecs } from "#compiler/ir/monoid.ts"
 import { predicateSource, spelledPattern } from "#compiler/scalar/compute/predicate-source.ts"
 import type {
 	AboveLaw,
@@ -55,6 +56,32 @@ const sideSource = (side: SideDesc): string => {
 			? side.relation
 			: `select(${side.relation}, ${selectionSource(side)})`
 	return `on(${[source, ...side.terms.map(termSource)].join(", ")})`
+}
+
+/**
+ * A fold as fold(family, Monoid.m, members, parts) spells it, read off its sides: its members "every", or its step's
+ * selection; its value, where the monoid reads one, then its running pairs, after the family's group, which is as long
+ * as the owner's key, the end side's terms less one end per plane, `…` where it names none (a sequence's hidden running
+ * values and a counted family's, which a law does not tell apart); its ends.
+ */
+const foldSource = (law: Extract<StatedLaw, { readonly kind: "fold" }>): string => {
+	const monoid = monoidSpecs[law.monoid]
+	const key = law.end.terms.length - monoid.planes.length
+	const after = law.step.terms.slice(key).map(termSource)
+	const value = monoid.step === "value" ? after.slice(0, 1) : []
+	const pairs = after.slice(value.length)
+	const running = pairs.flatMap((before, j) => {
+		const next = pairs[j + 1]
+		return j % 2 === 1 || next === undefined ? [] : [`{ before: ${before}, after: ${next} }`]
+	})
+	const parts = [
+		...value.map((v) => `value: ${v}`),
+		running.length === 0 ? "…" : `running: [${running.join(", ")}]`,
+		`ends: [${law.end.terms.slice(key).map(termSource).join(", ")}]`
+	]
+	const members =
+		law.step.selection.conjuncts.length === 0 ? quoted("every") : selectionSource(law.step)
+	return `fold(${slotsSource(law.family)}, Monoid.${law.monoid}, ${members}, { ${parts.join(", ")} })`
 }
 
 /** A family's slots as a statement spells them: fin(O, n). */
@@ -107,7 +134,7 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 		case "fold":
 			return derived(
 				`${law.monoid} fold over ${slotsSource(law.family)} of ${sideName(law.step)} into ${sideName(law.end)}`,
-				`fold(${slotsSource(law.family)}, Monoid.${law.monoid}, ${sideSource(law.step)}, ${sideSource(law.end)})`
+				foldSource(law)
 			)
 		case "domain":
 			return derived(law.domain, `domain(…, ${quoted(law.domain)}, …)`)

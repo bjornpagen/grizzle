@@ -1338,13 +1338,12 @@ export const buildFill = (spec: FillSpec): BuiltFill => {
 				foldBuilder(
 					stated,
 					family.fold === "sum" ? monoids.sum : monoids.count,
-					onBuilder(
-						member,
-						family.fold === "sum"
-							? [...groupFieldsOf(spec, f), stepField(spec, f)]
-							: groupFieldsOf(spec, f)
-					),
-					onBuilder(owner, [...keyOfRelation(spec, family.owner), foldName(f)]),
+					"every",
+					{
+						...(family.fold === "sum" ? { value: stepField(spec, f) } : {}),
+						...(family.kind === "counted" ? {} : { running: "hidden" }),
+						ends: [foldName(f)]
+					},
 					[]
 				)
 			)

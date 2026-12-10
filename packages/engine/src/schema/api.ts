@@ -144,10 +144,13 @@ import type {
 	Fin,
 	FinShows,
 	Fold,
-	FoldEnd,
-	FoldStep,
+	FamilyShows,
+	FoldMembers,
+	FoldOrder,
+	FoldParts,
+	FoldPartsHeld,
+	MembersParameterless,
 	Key,
-	MemberRelationOf,
 	Mirrors,
 	NaturalFieldOf,
 	Monoid as MonoidOf,
@@ -157,7 +160,6 @@ import type {
 	IndexOfCount,
 	CountedCount,
 	OrderedMember,
-	OwnerRelationOf,
 	Pred,
 	Race,
 	RowScalars,
@@ -171,7 +173,6 @@ import type {
 	Side,
 	SideHosts,
 	SideShows,
-	SideShowsKeyed,
 	SidesCompatible,
 	SourceShowing,
 	Statement,
@@ -1098,11 +1099,14 @@ export const tree = builder(
 )
 
 /**
- * fold(family, Monoid.m, step, end): the family's members' step values combined by the monoid in slot order, each
- * owner's result in its end fields. `step` is on(member | select(member, φ), g…, x, …accumulators): the group, the
- * value (none for count), then none or one accumulated (before, after) pair per plane; `end` is on(owner, k…, …ends),
- * one accumulated field per plane. The step is read per member row, each member once by its key in the family, never as
- * the set of its projected tuples: two members of one step value both step, so a sum counts the value twice.
+ * fold(family, Monoid.m, members, parts): the family's members' step values combined by the monoid in slot order, each
+ * owner's result in its end fields. The member, its group, the owner and its key are the family's; the fold takes what
+ * the family does not fix. `members` is "every", or a row predicate over the member choosing the members that step.
+ * `parts` (FoldParts) is `value`, the member's step value (none for count, which steps by one); `running`, over a
+ * sequence, "hidden" or one { before, after } pair of the member's accumulated fields per plane (none over a counted
+ * family, whose order is hidden); and `ends`, one accumulated field of the owner per plane. Each member steps once,
+ * read by its key in the family, never as the set of its projected values: two members of one step value both step, so
+ * a sum counts the value twice.
  */
 export const fold = builder(
 	"fold",
@@ -1110,32 +1114,19 @@ export const fold = builder(
 	<
 		Fa extends AnyFamily,
 		M extends AnyMonoid,
-		S extends Side<AnyRelation | Selection<AnyRelation>>,
-		E extends Side<AnyRelation>,
-		SN extends string,
-		SC,
-		EN extends string,
-		EC,
-		EK
+		MN extends string,
+		MC,
+		OC,
+		OK,
+		Mm extends FoldMembers<MN, MC>,
+		const P extends FoldParts<Fa, M, MC, OC>
 	>(
-		family: Fa,
-		monoid: M,
-		step: S &
-			SideShows<SN, SC> &
-			(
-				| Side<MemberRelationOf<Fa> | Selection<MemberRelationOf<Fa>>>
-				| Refusal<"a fold's step is its family's member: its group, its value, then an accumulated pair per plane">
-			) &
-			FoldStep<Fa, M, SC, S["terms"]>,
-		end: E &
-			SideShowsKeyed<EN, EC, EK> &
-			(
-				| Side<OwnerRelationOf<Fa>>
-				| Refusal<"a fold's end names one accumulated field of the owner per plane">
-			) &
-			FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>,
+		family: Fa & FamilyShows<MN, MC, OC, OK>,
+		monoid: M & FoldOrder<Fa, M>,
+		members: Mm & NoInfer<MembersParameterless<Mm>>,
+		parts: P & NoInfer<FoldPartsHeld<Fa, M, MC, OC, P>>,
 		...extra: readonly []
-	): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end, extra)
+	): Fold<Fa, M, Mm, P> => foldBuilder<Fa, M, Mm, P>(family, monoid, members, parts, extra)
 )
 
 /**

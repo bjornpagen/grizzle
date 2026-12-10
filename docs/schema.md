@@ -678,7 +678,7 @@ key, so two runs on one stage never share a night.
 | Counted family | `counted(on(Ticket, "show"), fin(Show, "tickets"))`                       | each show's `tickets` is the number of tickets that name it                   |
 | Ordered family | `ordered(on(Line, "order", "at"), fin(Order, "n"))`                       | each order's lines hold `at` exactly 0 … n − 1                                |
 | Tree           | `tree(Node, "parent", "at", "children")`                                  | Node keyed (doc, start): each `doc`'s rows one tree, `[start, end)` each row's pre-order interval |
-| Fold           | `fold(family, Monoid.sum, step, end)`                                     | each owner's end is its members' step values combined by the monoid           |
+| Fold           | `fold(family, Monoid.sum, "every", { value, ends })`                      | each owner's end is its members' step values combined by the monoid           |
 | Selected side  | `on(select(Ticket, (t) => φ), "show")`, in any rule                       | the rule reads only the rows where φ holds                                    |
 | Predecessor    | `on(Place, "show", pred("at"))`, in any rule                              | the rule reads `at` − 1, and nothing of a row whose `at` is 0                 |
 | Over a query   | `on(TypedHref, "path")`, TypedHref a derived relation, in any rule        | the rule reads the query's rows as the tables stand at commit                 |
@@ -1125,8 +1125,13 @@ ever wrapped. pred reads a natural alone.
   holds at each member the step applied to every member before it, from `was`'s start at slot 0; a copy down a tree of
   its parent's generated field so folds down the tree from the root's start. grizzle draws a chain as any copy, on
   every write, and in SQL one member after another.
-- **`fold(family, Monoid.m, step, end)`**: the members' step values, `step` a side of the member, combined by the
-  monoid into the owner's `end` fields, each `accumulated`.
+- **`fold(family, Monoid.m, members, parts)`**: the members' step values combined by the monoid into the owner's end
+  fields, each `accumulated`. The family fixes the member, its group, the owner and its key; the fold names the rest.
+  `members` is `"every"`, or a row predicate over the member choosing the members that step. `parts` is `{ value,
+  running, ends }`: `value` the member's step value, none for `Monoid.count`, which steps by one; `running`, over a
+  sequence only, `"hidden"` or one `{ before, after }` pair of the member's accumulated fields per plane; and `ends`,
+  one owner field per plane: `fold(lines, Monoid.sum, "every", { value: "amount", running: "hidden", ends: ["total"]
+  })`. A part the family or the monoid fixes is no part: a count names no `value`, a counted family no `running`.
 
 An ordered family or a tree is a sequence. The monoids:
 
@@ -1150,12 +1155,13 @@ An ordered family or a tree is a sequence. The monoids:
   itself, and a fold refused for one names the largest byte bound that fits ([Limits](limits.md#limits)).
 - **A running text of any length rides the axes by its digest.** Declare each running text's SHA-256 digest, a
   generated field `Crypto.sha256(row.v)` over the accumulated text `v`, and name the digests in the fold where the texts
-  stand: `fold(lines, Monoid.concat, on(Line, "doc", "piece", "beforeDigest", "afterDigest"), on(Doc, "id",
-  "textDigest"))`. The texts stay the fold's values, filled by grizzle and proved by its CHECK and pins, and PostgreSQL
-  stores each digest beside its text; the predecessor axis pairs each member's `beforeDigest` with its predecessor's
-  `afterDigest` and the last axis the owner's `textDigest` with its last member's `afterDigest`, so a text is its
-  predecessor's after wherever their digests are equal, short of a SHA-256 collision. A plane's before, after and end
-  name their digests alike or none; any other generation is refused, since only a digest's equality is its text's.
+  stand: `fold(lines, Monoid.concat, "every", { value: "piece", running: [{ before: "beforeDigest", after:
+  "afterDigest" }], ends: ["textDigest"] })`. The texts stay the fold's values, filled by grizzle and proved by its
+  CHECK and pins, and PostgreSQL stores each digest beside its text; the predecessor axis pairs each member's
+  `beforeDigest` with its predecessor's `afterDigest` and the last axis the owner's `textDigest` with its last
+  member's `afterDigest`, so a text is its predecessor's after wherever their digests are equal, short of a SHA-256
+  collision. A plane's before, after and end name their digests alike or none; any other generation is refused, since
+  only a digest's equality is its text's.
 - **A separator belongs to the step**, never to the monoid: write each member's token with the separator before it,
   except at index 0, and the end is the tokens joined by it.
 
@@ -1167,7 +1173,7 @@ families, ordered or counted, that nest relations in a cycle below a relation th
 member (`unitCycle`): a delete of that relation removes every row nested under its rows, and through a cycle a row may
 be nested again under another of them or another unit's, so no delete could remove its groups whole. A family's or a
 tree's member side is a table, never a selection: `counted(on(select(Ticket, φ), "show"), fin(Show, "tickets"))` is a
-type error, and from JavaScript refused when you build it. A fold's step may still select the members it reads.
+type error, and from JavaScript refused when you build it. A fold may still choose the members it steps by a predicate.
 
 grizzle owns every value a family holds: each count, index, interval, copy and accumulator is drawn by grizzle on
 every write and proved by PostgreSQL, never written by the caller. A fold's running `after` is no generated column:

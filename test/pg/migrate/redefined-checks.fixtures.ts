@@ -42,7 +42,10 @@ const foldedOf = (version: "first" | "second") => (name: string) => {
 		[O, M],
 		[
 			members,
-			fold(members, Monoid.sum, on(M, "o", version === "first" ? "x" : "y"), on(O, "id", "total")),
+			fold(members, Monoid.sum, "every", {
+				value: version === "first" ? "x" : "y",
+				ends: ["total"]
+			}),
 			check("Bounded", O, (o) => Logic.le(o.total, bound))
 		]
 	)

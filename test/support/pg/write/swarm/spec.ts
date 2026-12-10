@@ -972,13 +972,12 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 				foldBuilder(
 					stated,
 					family.fold === "sum" ? monoids.sum : monoids.count,
-					onBuilder(
-						member,
-						family.fold === "sum"
-							? [...groupFieldsOf(core, f), stepField(f)]
-							: groupFieldsOf(core, f)
-					),
-					onBuilder(owner, [...keyOfRelation(core, family.owner), foldName(f)]),
+					"every",
+					{
+						...(family.fold === "sum" ? { value: stepField(f) } : {}),
+						...(family.kind === "counted" ? {} : { running: "hidden" }),
+						ends: [foldName(f)]
+					},
 					[]
 				)
 			)
@@ -991,14 +990,12 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 			foldBuilder(
 				defined(families[end.family], "an end's family"),
 				end.monoid === "max" ? monoids.max : monoids.or,
-				onBuilder(valueAt(family.member), [
-					...groupFieldsOf(core, end.family),
-					end.monoid === "max" ? "v" : "b"
-				]),
-				onBuilder(valueAt(family.owner), [
-					...keyOfRelation(core, family.owner),
-					endName(end.family)
-				]),
+				"every",
+				{
+					value: end.monoid === "max" ? "v" : "b",
+					...(family.kind === "counted" ? {} : { running: "hidden" }),
+					ends: [endName(end.family)]
+				},
 				[]
 			)
 		)

@@ -44,7 +44,7 @@ const Books = schema(
 	[Ledger, Entry],
 	[
 		entries,
-		fold(entries, Monoid.sum, on(Entry, "ledger", "x"), on(Ledger, "id", "t")),
+		fold(entries, Monoid.sum, "every", { value: "x", ends: ["t"] }),
 		check("Balanced", Ledger, (l) => Logic.eq(l.t, l.total)),
 		unit("Row", { id: Id }),
 		mutable(Ledger),

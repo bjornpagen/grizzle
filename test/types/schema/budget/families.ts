@@ -65,8 +65,8 @@ export const ${ns}F${u} = relation("F${u}", { owner: Id, at: drawn(natural), m: 
 export const ${ns}G${u} = relation("G${u}", { owner: Id, line: natural, at: drawn(natural), y: int8 }, ["owner", "line", "at"])
 export const ${ns}lines${u} = ordered(on(${ns}F${u}, "owner", "at"), fin(${ns}O${u}, "n"))
 export const ${ns}parts${u} = ordered(on(${ns}G${u}, "owner", "line", "at"), fin(${ns}F${u}, "m"))
-export const ${ns}lineSum${u} = fold(${ns}lines${u}, Monoid.sum, on(${ns}F${u}, "owner", "x"), on(${ns}O${u}, "id", "total"))
-export const ${ns}partSum${u} = fold(${ns}parts${u}, Monoid.sum, on(${ns}G${u}, "owner", "line", "y"), on(${ns}F${u}, "owner", "at", "parts"))
+export const ${ns}lineSum${u} = fold(${ns}lines${u}, Monoid.sum, "every", { value: "x", running: "hidden", ends: ["total"] })
+export const ${ns}partSum${u} = fold(${ns}parts${u}, Monoid.sum, "every", { value: "y", running: "hidden", ends: ["parts"] })
 `
 
 const treeUnit = (
@@ -76,9 +76,9 @@ const treeUnit = (
 export const ${ns}P${u} = relation("P${u}", { id: Id, k: drawn(natural), size: accumulated(natural, 0n) }, ["id"])
 export const ${ns}I${u} = relation("I${u}", { pool: Id, w: int4 }, ["pool", "w"])
 export const ${ns}nodes${u} = tree(${ns}T${u}, "parent", "at", "children")
-export const ${ns}nodeCount${u} = fold(${ns}nodes${u}, Monoid.count, on(${ns}T${u}, "doc", "parent"), on(${ns}T${u}, "doc", "start", "size"))
+export const ${ns}nodeCount${u} = fold(${ns}nodes${u}, Monoid.count, "every", { running: "hidden", ends: ["size"] })
 export const ${ns}items${u} = counted(on(${ns}I${u}, "pool"), fin(${ns}P${u}, "k"))
-export const ${ns}itemCount${u} = fold(${ns}items${u}, Monoid.count, on(${ns}I${u}, "pool"), on(${ns}P${u}, "id", "size"))
+export const ${ns}itemCount${u} = fold(${ns}items${u}, Monoid.count, "every", { ends: ["size"] })
 `
 
 /** A unit's relations, in declaration order. */

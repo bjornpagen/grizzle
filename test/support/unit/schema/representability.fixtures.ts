@@ -1220,8 +1220,8 @@ const orderedAxis = (bytes: number, spelling: Spelling) => {
 		foldBuilder(
 			lines,
 			monoids.concat,
-			onBuilder(Line, ["doc", "piece", "before", "after"]),
-			onBuilder(Doc, ["id", "text"]),
+			"every",
+			{ value: "piece", running: [{ before: "before", after: "after" }], ends: ["text"] },
 			[]
 		)
 	]
@@ -1258,8 +1258,8 @@ const treeAxis = (bytes: number, spelling: Spelling) => {
 		foldBuilder(
 			nodes,
 			monoids.concat,
-			onBuilder(Node, ["doc", "parent", "piece", "before", "after"]),
-			onBuilder(Node, ["doc", "start", "total"]),
+			"every",
+			{ value: "piece", running: [{ before: "before", after: "after" }], ends: ["total"] },
 			[]
 		)
 	]

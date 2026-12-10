@@ -971,18 +971,11 @@ const schemaOf = (c: AbsentCase) => {
 			)
 		),
 		members,
-		fold(
-			members,
-			Monoid.sum,
-			on(
-				select(Member, (r) => predicate(c.folded, r)),
-				"owner",
-				"n",
-				"before",
-				"after"
-			),
-			on(Owner, "owner", "total")
-		),
+		fold(members, Monoid.sum, (r) => predicate(c.folded, r), {
+			value: "n",
+			running: [{ before: "before", after: "after" }],
+			ends: ["total"]
+		}),
 		mutable(Owner),
 		mutable(Member),
 		unit("Holder", { id: int4 }),

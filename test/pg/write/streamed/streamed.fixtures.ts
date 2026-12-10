@@ -112,12 +112,7 @@ const build = (name: string) =>
 			counted(on(Member, "area"), fin(Area, "members")),
 			tree(Node, "parent", "at", "children"),
 			nodeMarks,
-			fold(
-				nodeMarks,
-				Monoid.sum,
-				on(Mark, "doc", "start", "v"),
-				on(Node, "doc", "start", "weight")
-			),
+			fold(nodeMarks, Monoid.sum, "every", { value: "v", ends: ["weight"] }),
 			check("Enough", Node, (n) => Logic.ge(n.weight, n.need)),
 			contained(on(Wide, "doc"), on(Doc, "doc")),
 			contained(on(Doc, "doc", "path", "at"), on(Wide, "doc", "path", "at")),

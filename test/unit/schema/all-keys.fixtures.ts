@@ -293,12 +293,11 @@ const unitParts = (u: DrawnUnit): UnitParts => {
 				relations: [Doc, Line],
 				statements: [
 					lines,
-					fold(
-						lines,
-						Monoid.concat,
-						on(Line, "doc", "piece", "before", "after"),
-						on(Doc, "id", "text")
-					)
+					fold(lines, Monoid.concat, "every", {
+						value: "piece",
+						running: [{ before: "before", after: "after" }],
+						ends: ["text"]
+					})
 				]
 			}
 		}
@@ -326,12 +325,11 @@ const unitParts = (u: DrawnUnit): UnitParts => {
 				relations: [Tag, Order, Item],
 				statements: [
 					items,
-					fold(
-						items,
-						Monoid.or,
-						on(Item, "order", "flags", "before", "after"),
-						on(Order, "id", "seen")
-					)
+					fold(items, Monoid.or, "every", {
+						value: "flags",
+						running: [{ before: "before", after: "after" }],
+						ends: ["seen"]
+					})
 				]
 			}
 		}

@@ -538,8 +538,12 @@ const builtOf = (w: World, declared: string) => {
 							foldBuilder(
 								family,
 								monoids.sum,
-								onBuilder(here, [...by, "x"]),
-								onBuilder(there, [...targetKey, `e${r}`]),
+								"every",
+								{
+									value: "x",
+									...(ref.link.kind === "ordered" ? { running: "hidden" } : {}),
+									ends: [`e${r}`]
+								},
 								[]
 							)
 						)

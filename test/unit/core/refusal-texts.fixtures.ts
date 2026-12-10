@@ -420,11 +420,6 @@ const analysisKinds: { readonly [K in AnalysisFault["kind"]]: K } = {
 	undrawn: "undrawn",
 	groupGeneration: "groupGeneration",
 	groupWriting: "groupWriting",
-	foldMember: "foldMember",
-	foldGroup: "foldGroup",
-	foldOwner: "foldOwner",
-	foldOwnerKey: "foldOwnerKey",
-	foldPairs: "foldPairs",
 	foldFamily: "foldFamily",
 	unnamedDrawn: "unnamedDrawn",
 	unfilledAccumulated: "unfilledAccumulated",
@@ -4306,41 +4301,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"a family's group key is caller fields of its member, which name its owner; M.o is written by drawn"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "analysis", fault: { kind: "foldMember", member: "M", relation: "X" } }
-		},
-		sentence: "a fold's step side is over its family's member M; it is over X"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "analysis", fault: { kind: "foldGroup", group: ["a", "b"] } }
-		},
-		sentence: "a fold's step side begins with its family's group, a, b"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "analysis", fault: { kind: "foldOwner", owner: "O" } }
-		},
-		sentence: "a fold's end side is every fact of its family's owner O"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "analysis", fault: { kind: "foldOwnerKey", key: ["a", "b"] } }
-		},
-		sentence: "a fold's end side begins with its owner's key, a, b"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "analysis", fault: { kind: "foldPairs", named: 3 } }
-		},
-		sentence: "a fold's step side names its accumulators in (before, after) pairs; it names 3"
 	},
 	{
 		reason: {

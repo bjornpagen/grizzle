@@ -444,14 +444,6 @@ export const resolutionAndRefusals3437RowsFirst4EachLawfulFamilyAndTreeResolvesT
 			},
 			box: "ordered and counted families of group width 1 to 3 over uuid and bigint keys, with no fold, a hidden or a named sum, and a tree, each lawful or under each refusal it offers",
 			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/check/fold.ts",
-					original:
-						'\tif (fold.order === "counted" && fold.pairs.length > 0) {\n\t\treturn Result.err(\n\t\t\tnamedBreach(\n\t\t\t\t"a fold over a counted family hides its accumulators: name the step\'s value alone"\n\t\t\t)\n\t\t)\n\t}\n',
-					replacement: "",
-					why: "A counted family's fold naming its accumulators admitted (check/fold.ts foldRule); the resolution fails."
-				}
-			]
+			kills: []
 		}
 	)

@@ -1,5 +1,9 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	headNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import {
@@ -22,7 +26,7 @@ import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 
 /**
- * A fold's typing: what `fold(family, Monoid.m, step, end)` names, resolved to its fields.
+ * A fold's typing: what `fold(family, Monoid.m, members, parts)` names, resolved to its fields.
  * The theory resolves the statement's sides to these fields (analysis/theory); this rule says whether their types and
  * writings are the monoid's.
  */
@@ -34,7 +38,7 @@ export interface FoldTyping {
 	/** The (before, after) accumulators the step side names after x, one pair per plane, or none. */
 	readonly pairs: ReadonlyArray<{ readonly before: LawField; readonly after: LawField }>
 	/** The owner's end fields the end side names after its key, one per plane. */
-	readonly ends: ReadonlyArray<LawField>
+	readonly ends: NonEmptyReadonlyArray<LawField>
 }
 
 /** A fold's field of another type than its plane's, a rule the types name too. */
@@ -45,13 +49,10 @@ export const foldPlane: Refused =
  * The identity a fold starts each plane from, one per plane, when its fields are its monoid's (the monoid's identity on
  * the plane it admitted), else why not, as the rule they break (RuleBreach). In order:
  *
- * - its step value: present exactly when the monoid reads one (count reads none), of a carrier the monoid admits;
+ * - its step value, where the monoid reads one (count reads none): of a carrier the monoid admits;
  * - its monoid: a commutative one over a counted family, whose order is hidden, so concat folds only a sequence, and
  *   names its accumulators there, since its law reads each member's running value, which no aggregate over the
  *   family's set of members states;
- * - its accumulators: none over a counted family, whose per-member accumulator would show the hidden order; otherwise
- *   none, or one (before, after) pair per plane;
- * - its ends: one per plane;
  * - every accumulator and end: an accumulated field (desc.ts Writing) of the plane's type, x's (natural for count, which
  *   counts), but for its own text refinement and a closed id's subset holding the plane's (scalar.ts entersColumn),
  *   with no implicit cast, starting at the
@@ -63,12 +64,6 @@ export const foldRule = (
 	fold: FoldTyping
 ): Result.Result<NonEmptyReadonlyArray<TypedLiteral>, RuleBreach> => {
 	const x = fold.step
-	if (monoid.step === "none" && x.kind === "value") {
-		return Result.err(foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.field.name }))
-	}
-	if (monoid.step === "value" && x.kind === "one") {
-		return Result.err(foldBreach({ kind: "stepUnnamed", monoid: monoid.name }))
-	}
 	if (x.kind === "value" && monoid.identityOf(x.field.type) === undefined) {
 		return Result.err(
 			namedBreach(
@@ -90,29 +85,7 @@ export const foldRule = (
 			)
 		)
 	}
-	if (fold.order === "counted" && fold.pairs.length > 0) {
-		return Result.err(
-			namedBreach(
-				"a fold over a counted family hides its accumulators: name the step's value alone"
-			)
-		)
-	}
-	if (fold.pairs.length !== 0 && fold.pairs.length !== monoid.planes.length) {
-		return Result.err(
-			foldBreach({
-				kind: "pairs",
-				monoid: monoid.name,
-				planes: monoid.planes.length,
-				pairs: fold.pairs.length
-			})
-		)
-	}
-	const [firstEnd] = fold.ends
-	if (firstEnd === undefined || fold.ends.length !== monoid.planes.length) {
-		return Result.err(
-			namedBreach("a fold's end names one accumulated field of the owner per plane")
-		)
-	}
+	const firstEnd = headNonEmpty(fold.ends)
 	const plane = x.kind === "value" ? x.field.type : firstEnd.type
 	const identity = monoid.identityOf(plane)
 	if (identity === undefined) {

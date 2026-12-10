@@ -29,7 +29,6 @@ import { int4 } from "#compiler/public/fields.ts"
 import {
 	contained,
 	fin,
-	fold,
 	key,
 	Monoid,
 	mutable,
@@ -49,7 +48,7 @@ import {
 } from "#compiler/scalar/compute/evaluate.ts"
 import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
-import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
+import { checkBuilder, foldBuilder, selectBuilder } from "#compiler/schema/statements.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, readOnce, type WriteAnswer } from "#test/support/calls.ts"
@@ -361,21 +360,12 @@ const schemaOf = (nc: NullCase) => {
 			)
 		),
 		members,
-		fold(
+		foldBuilder(
 			members,
 			Monoid.sum,
-			on(
-				selectBuilder(
-					Member,
-					(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.fold),
-					[]
-				),
-				"owner",
-				"n",
-				"before",
-				"after"
-			),
-			on(Owner, "owner", "total")
+			(r: Readonly<Record<string, unknown>>) => buildPred(c, r, nc.fold),
+			{ value: "n", running: [{ before: "before", after: "after" }], ends: ["total"] },
+			[]
 		),
 		mutable(Owner),
 		mutable(Member),

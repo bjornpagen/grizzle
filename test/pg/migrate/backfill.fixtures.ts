@@ -105,7 +105,7 @@ export const after = (name: string) => {
 	return schema(
 		name,
 		[Owner, Member],
-		[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end"))]
+		[family, fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] })]
 	)
 }
 
@@ -143,7 +143,7 @@ export const copyAfter = (name: string) => {
 		[Owner, Member],
 		[
 			family,
-			fold(family, Monoid.sum, on(Member, "g", "x"), on(Owner, "id", "end")),
+			fold(family, Monoid.sum, "every", { value: "x", ends: ["end"] }),
 			contained(on(Member, "g", "ownerTag"), on(Owner, "id", "tag"))
 		]
 	)
@@ -197,12 +197,10 @@ export const treeAfter = (name: string) => {
 		[Node_],
 		[
 			t,
-			fold(
-				t,
-				Monoid.count,
-				on(Node_, "doc", "page", "parent", "before", "after"),
-				on(Node_, "doc", "page", "start", "total")
-			),
+			fold(t, Monoid.count, "every", {
+				running: [{ before: "before", after: "after" }],
+				ends: ["total"]
+			}),
 			contained(
 				on(
 					select(Node_, (n) => Logic.gt(n.start, 0n)),
@@ -541,17 +539,10 @@ export const monoidSeats = [
 				[Owner, Member],
 				[
 					family,
-					fold(
-						family,
-						Monoid.count,
-						on(
-							select(Member, (r) => r.on),
-							"g",
-							"before",
-							"after"
-						),
-						on(Owner, "id", "end")
-					)
+					fold(family, Monoid.count, (r) => r.on, {
+						running: [{ before: "before", after: "after" }],
+						ends: ["end"]
+					})
 				]
 			)
 		}
@@ -583,7 +574,11 @@ export const monoidSeats = [
 				[Owner, Member],
 				[
 					family,
-					fold(family, Monoid.max, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+					fold(family, Monoid.max, "every", {
+						value: "x",
+						running: [{ before: "before", after: "after" }],
+						ends: ["end"]
+					})
 				]
 			)
 		}
@@ -615,7 +610,11 @@ export const monoidSeats = [
 				[Tag, Owner, Member],
 				[
 					family,
-					fold(family, Monoid.max, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+					fold(family, Monoid.max, "every", {
+						value: "x",
+						running: [{ before: "before", after: "after" }],
+						ends: ["end"]
+					})
 				]
 			)
 		}
@@ -647,7 +646,11 @@ export const monoidSeats = [
 				[Tag, Owner, Member],
 				[
 					family,
-					fold(family, Monoid.or, on(Member, "g", "x", "before", "after"), on(Owner, "id", "end"))
+					fold(family, Monoid.or, "every", {
+						value: "x",
+						running: [{ before: "before", after: "after" }],
+						ends: ["end"]
+					})
 				]
 			)
 		}
@@ -686,12 +689,14 @@ export const monoidSeats = [
 				[Tag, Owner, Member],
 				[
 					family,
-					fold(
-						family,
-						Monoid.twos,
-						on(Member, "g", "x", "onesBefore", "onesAfter", "twosBefore", "twosAfter"),
-						on(Owner, "id", "ones", "twos")
-					)
+					fold(family, Monoid.twos, "every", {
+						value: "x",
+						running: [
+							{ before: "onesBefore", after: "onesAfter" },
+							{ before: "twosBefore", after: "twosAfter" }
+						],
+						ends: ["ones", "twos"]
+					})
 				]
 			)
 		}
@@ -710,7 +715,7 @@ export const monoidSeats = [
 			return schema(
 				name,
 				[Tag, Owner, Member],
-				[family, fold(family, Monoid.or, on(Member, "g", "x"), on(Owner, "id", "end"))]
+				[family, fold(family, Monoid.or, "every", { value: "x", ends: ["end"] })]
 			)
 		}
 	}
@@ -915,7 +920,7 @@ const vectorKept = (name: string) => {
 	return schema(
 		name,
 		[countingOwner, Member],
-		[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(countingOwner, "id", "end"))]
+		[family, fold(family, Monoid.sum, "every", { value: "x", running: "hidden", ends: ["end"] })]
 	)
 }
 
@@ -930,7 +935,7 @@ const vectorRenamed = (name: string) => {
 	return schema(
 		name,
 		[countingOwner, Member],
-		[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(countingOwner, "id", "end"))]
+		[family, fold(family, Monoid.sum, "every", { value: "x", running: "hidden", ends: ["end"] })]
 	)
 }
 
@@ -941,7 +946,7 @@ const vectorDropped = (name: string) => {
 	return schema(
 		name,
 		[countingOwner, Member],
-		[family, fold(family, Monoid.sum, on(Member, "g", "x"), on(countingOwner, "id", "end"))]
+		[family, fold(family, Monoid.sum, "every", { value: "x", running: "hidden", ends: ["end"] })]
 	)
 }
 
@@ -1332,13 +1337,12 @@ const ownerFamilyFields = (r: Rekey): ReadonlyArray<readonly [string, FieldBase]
 		...(s.folded ? [[endName(i), accumulated(int4, 0)] as const] : [])
 	])
 
-/** The schema of a re-key over `group` on each member, paired with `ownerKey` on O: each family ordered by its member's
- * `at` in its owner's count, and folded by sum of x where it is folded. */
+/** The schema of a re-key over `group` on each member, paired with O's key: each family ordered by its member's `at`
+ * in its owner's count, and folded by sum of x where it is folded. */
 const sequencesSchema = (
 	name: string,
 	r: Rekey,
 	owner: AnyRelation,
-	ownerKey: ReadonlyArray<string>,
 	group: ReadonlyArray<readonly [string, FieldBase]>
 ): AnySchema => {
 	const members = Arr.map(r.families, (s, i) =>
@@ -1370,8 +1374,12 @@ const sequencesSchema = (
 						foldBuilder(
 							family,
 							monoids.sum,
-							onBuilder(member, [...groupFields, "x", "before", "after"]),
-							onBuilder(owner, [...ownerKey, endName(i)]),
+							"every",
+							{
+								value: "x",
+								running: [{ before: "before", after: "after" }],
+								ends: [endName(i)]
+							},
 							[]
 						)
 					]
@@ -1392,7 +1400,6 @@ const storedSchema = (name: string, r: Rekey): AnySchema =>
 			["id"],
 			[]
 		),
-		["id"],
 		[["g", int4]]
 	)
 
@@ -1411,7 +1418,6 @@ const rekeyedSchema = (name: string, r: Rekey): AnySchema => {
 			ownerKey,
 			[]
 		),
-		ownerKey,
 		Arr.map(r.fields, (f, j) => [groupName(j), keyFieldOf(f.type)] as const)
 	)
 }
