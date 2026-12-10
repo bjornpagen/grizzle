@@ -40,8 +40,8 @@ export const bodySchemaWalk = property.exhaust(finite(walkSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/model/schema-graph.ts",
-			original: "if (node === true) {",
-			replacement: "if (Predicate.isBoolean(node)) {",
+			original: "\t\treturn Result.fail(Stop.False({ at }))",
+			replacement: "\t\treturn Result.succeed(noKeywords)",
 			why: "A `false` member reads as declaring nothing, so the walk counts its schema's requirements known and a refused property optional; the property fails."
 		},
 		{
