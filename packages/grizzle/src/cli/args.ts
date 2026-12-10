@@ -4,6 +4,7 @@ import {
 	type CliError,
 	type CommandName,
 	cliError,
+	type DraftingCommand,
 	commandFlags,
 	commandNames,
 	MigrationNameRefused,
@@ -96,6 +97,16 @@ export type DeployCommand = {
 	readonly schema: SchemaChoice
 }
 
+/** A command that connects, whose refusal by the database its report names: every command over the committed files but
+ * `grizzle names`, which lists them. */
+export type ConnectingCommand = Exclude<DeployCommand["kind"], "names">
+
+/**
+ * Whether a command that compiles reports its phases on stderr as each starts and ends (`--phases`, phases.ts):
+ * `reported`, or `silent`, which reports none.
+ */
+export type PhaseReport = "silent" | "reported"
+
 /**
  * A command line: the usage; a command that compiles, over the configuration file it names, as given, and whether its
  * phases are reported (`--phases`, which only these take); or a command over the committed files alone, which reports
@@ -107,7 +118,7 @@ export type CommandLine =
 			readonly kind: "compile"
 			readonly config: string
 			readonly command: CompileCommand
-			readonly phases: boolean
+			readonly phases: PhaseReport
 	  }
 	| { readonly kind: "deploy"; readonly config: string; readonly command: DeployCommand }
 
@@ -115,40 +126,47 @@ export type CommandLine =
 const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliError> =>
 	new ArgumentsRefused({ fault }).pipe(cliError, Result.fail)
 
-/** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
-type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
-
-/** A valued flag as a command line gives it, once: the flag and its value. */
-interface GivenValue {
-	readonly flag: ValuedFlag
-	readonly value: string
-}
+/**
+ * A flag as a command line gives it, in the order given: a switch, or a flag with its value, which a valued flag takes
+ * once and a repeated flag each time it is given.
+ */
+type Given =
+	| { readonly kind: "switch"; readonly flag: SwitchFlag }
+	| { readonly kind: "valued"; readonly flag: ValuedFlag; readonly value: string }
+	| { readonly kind: "repeated"; readonly flag: RepeatedFlag; readonly value: string }
 
 /**
- * A command's arguments as they read: its configuration file, and each of generate's flags as given: whether a switch
- * is, the valued flags given, each once, with its value, and a repeated flag's values in the order given, none when it
- * is not. A flag the command does not take is refused where it stands (scan), so it reads as not given.
+ * A command's arguments as they read: its configuration file, and each flag it takes as given, in order; a flag the
+ * command does not take is refused where it stands (scan), so every one given is the command's. What no flag gives is
+ * no entry: each parser reads the arguments into its own variants (modeOf, phasesOf), whose arms name what a flag's
+ * absence means.
  */
 interface Scanned {
 	readonly config: string
-	readonly switches: { readonly [F in SwitchFlag]: boolean }
-	readonly valued: ReadonlyArray<GivenValue>
-	readonly repeated: { readonly [F in RepeatedFlag]: ReadonlyArray<string> }
+	readonly given: ReadonlyArray<Given>
 }
 
-/** The value a scan gives `flag`, where it gives one. */
-const givenValue = (scanned: Scanned, flag: ValuedFlag): Option.Option<string> =>
-	Option.map(
-		Arr.findFirst(scanned.valued, (given) => given.flag === flag),
-		(given) => given.value
-	)
-
-/** The installations a scan's `--schema` chooses (SchemaChoice). */
-const schemaChoice = (scanned: Scanned): SchemaChoice =>
-	Option.match(givenValue(scanned, "schema"), {
-		onNone: () => ({ kind: "every" }),
-		onSome: (name) => ({ kind: "named", name })
-	})
+/**
+ * A flag's value as the command line spells it at `rest[i]`, `arg`: attached (`--flag=value`), the text after its `=`,
+ * unless it is empty, handed as it is to the flag's own reader, which says what is wrong with it, a leading `-` among
+ * what it reads; or separated (`--flag value`), the next argument, which is the flag's value unless it is none or
+ * another flag. Its value and the index of its last argument, or none.
+ */
+const valueAt = (
+	rest: ReadonlyArray<string>,
+	i: number,
+	arg: string,
+	flag: string
+): Result.Result<readonly [string, number], "none"> => {
+	if (arg !== `--${flag}`) {
+		const attached = Str.slice(`--${flag}=`.length)(arg)
+		return attached.length === 0 ? Result.fail("none") : Result.succeed([attached, i])
+	}
+	const next = rest[i + 1]
+	return next === undefined || Str.startsWith("-")(next)
+		? Result.fail("none")
+		: Result.succeed([next, i + 1])
+}
 
 /**
  * The arguments after `command`, which takes its flags (errors.ts commandFlags): exactly one configuration file, each
@@ -159,122 +177,161 @@ const scan = (
 	rest: ReadonlyArray<string>
 ): Result.Result<Scanned, CliError> => {
 	const flags = commandFlags[command]
-	let config = Option.none<string>()
-	const switches: { [F in SwitchFlag]: boolean } = { custom: false, phases: false }
-	const givenValues: Array<GivenValue> = []
-	const repeated: { [F in RepeatedFlag]: Array<string> } = { rename: [], drop: [], writes: [] }
+	const configs: Array<string> = []
+	const given: Array<Given> = []
+	const once = (flag: SwitchFlag | ValuedFlag): boolean =>
+		Arr.some(given, (g) => g.kind !== "repeated" && g.flag === flag)
 	for (let i = 0; i < rest.length; i++) {
 		const arg = rest[i]
 		if (arg === undefined) {
 			break
 		}
 		if (!Str.startsWith("-")(arg)) {
-			if (Option.isSome(config)) {
+			if (configs.length > 0) {
 				return malformed({ kind: "unexpectedArgument", command, argument: arg })
 			}
 			if (arg.length === 0) {
 				return malformed({ kind: "noConfig", command })
 			}
-			config = Option.some(arg)
+			configs.push(arg)
 			continue
 		}
+		const spells = (f: string) => arg === `--${f}` || Str.startsWith(`--${f}=`)(arg)
 		const switched = Arr.findFirst(flags.switches, (f) => arg === `--${f}`)
 		if (Option.isSome(switched)) {
-			if (switches[switched.value]) {
+			if (once(switched.value)) {
 				return malformed({ kind: "repeatedFlag", flag: switched.value })
 			}
-			switches[switched.value] = true
+			given.push({ kind: "switch", flag: switched.value })
 			continue
 		}
-		const again = Arr.findFirst(
-			flags.repeated,
-			(f) => arg === `--${f}` || Str.startsWith(`--${f}=`)(arg)
-		)
+		const again = Arr.findFirst(flags.repeated, spells)
 		if (Option.isSome(again)) {
 			const flag = again.value
-			const value = arg === `--${flag}` ? rest[++i] : Str.slice(`--${flag}=`.length)(arg)
-			if (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {
+			const read = valueAt(rest, i, arg, flag)
+			if (Result.isFailure(read)) {
 				return malformed({ kind: "flagWithoutValue", flag })
 			}
-			repeated[flag].push(value)
+			const [value, last] = read.success
+			given.push({ kind: "repeated", flag, value })
+			i = last
 			continue
 		}
-		const valued = Arr.findFirst(
-			flags.valued,
-			(f) => arg === `--${f}` || Str.startsWith(`--${f}=`)(arg)
-		)
+		const valued = Arr.findFirst(flags.valued, spells)
 		if (Option.isNone(valued)) {
 			return malformed({ kind: "unknownOption", command, option: arg })
 		}
 		const flag = valued.value
-		if (Arr.some(givenValues, (given) => given.flag === flag)) {
+		if (once(flag)) {
 			return malformed({ kind: "repeatedFlag", flag })
 		}
-		const value = arg === `--${flag}` ? rest[++i] : Str.slice(`--${flag}=`.length)(arg)
-		if (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {
+		const read = valueAt(rest, i, arg, flag)
+		if (Result.isFailure(read)) {
 			return malformed({ kind: "flagWithoutValue", flag })
 		}
-		givenValues.push({ flag, value })
+		const [value, last] = read.success
+		given.push({ kind: "valued", flag, value })
+		i = last
 	}
-	return Option.match(config, {
-		onNone: () => malformed({ kind: "noConfig", command }),
-		onSome: (file) => Result.succeed({ config: file, switches, valued: givenValues, repeated })
+	return Arr.match(configs, {
+		onEmpty: () => malformed({ kind: "noConfig", command }),
+		onNonEmpty: ([config]) => Result.succeed({ config, given })
 	})
 }
 
+/** The values a repeated flag was given, in order. */
+const valuesOf = (scanned: Scanned, flag: RepeatedFlag): ReadonlyArray<string> =>
+	Arr.flatMap(scanned.given, (g) => (g.kind === "repeated" && g.flag === flag ? [g.value] : []))
+
+/** Whether the command line gives a switch. */
+const switchedOn = (scanned: Scanned, flag: SwitchFlag): boolean =>
+	Arr.some(scanned.given, (g) => g.kind === "switch" && g.flag === flag)
+
+/** Whether a command's phases are reported: `--phases` given, or not (PhaseReport). */
+const phasesOf = (scanned: Scanned): PhaseReport =>
+	switchedOn(scanned, "phases") ? "reported" : "silent"
+
+/** The installations a scan's `--schema` chooses (SchemaChoice): the one it names, or every one where none is given. */
+const schemaChoice = (scanned: Scanned): SchemaChoice =>
+	Option.match(
+		Arr.findFirst(scanned.given, (g) =>
+			g.kind === "valued" && g.flag === "schema" ? Option.some(g.value) : Option.none()
+		),
+		{
+			onNone: (): SchemaChoice => ({ kind: "every" }),
+			onSome: (name): SchemaChoice => ({ kind: "named", name })
+		}
+	)
+
 /** Whether a scan gives any declaration, `--rename`, `--drop` or `--writes`, which only a draft takes. */
 const declares = (scanned: Scanned): boolean =>
-	Arr.some(["rename", "drop", "writes"] as const, (flag) => scanned.repeated[flag].length > 0)
+	Arr.some(scanned.given, (g) => g.kind === "repeated")
 
 /**
  * The declarations `--rename`, `--drop` and `--writes` give a draft, read (renames.ts parseDeclarations): none when none
  * is given.
  */
-const declaredOf = (scanned: Scanned): Result.Result<Declarations, CliError> => {
-	const { rename: renames, drop: drops, writes } = scanned.repeated
-	return declares(scanned)
-		? Result.mapError(parseDeclarations(renames, drops, writes), cliError)
+const declaredOf = (scanned: Scanned): Result.Result<Declarations, CliError> =>
+	declares(scanned)
+		? Result.mapError(
+				parseDeclarations(
+					valuesOf(scanned, "rename"),
+					valuesOf(scanned, "drop"),
+					valuesOf(scanned, "writes")
+				),
+				cliError
+			)
 		: Result.succeed(noDeclarations)
+
+/** `--name`, read as a folder's name (folder.ts parseMigrationName), or its refusal where it is of no such shape. */
+const migrationNameOf = (name: string): Result.Result<MigrationName, CliError> => {
+	const parsed = parseMigrationName(name)
+	return parsed === undefined
+		? new MigrationNameRefused({ migration: name }).pipe(cliError, Result.fail)
+		: Result.succeed(parsed)
 }
 
 /**
- * What generate makes, by `--custom` and `--name`: a draft named after its change or by a name of a folder name's
- * shape, under its declarations (declaredOf); or a custom folder named by one, which declares nothing. Refused: a name
- * of no folder name's shape, a custom folder without a name, and a declaration beside `--custom`, whose folder drafts
- * nothing.
+ * What generate makes, by `--custom` and `--name`: a draft named after its change, the folder no `--name` names, or by
+ * a name of a folder name's shape, under its declarations (declaredOf); or a custom folder named by one, which declares
+ * nothing. Refused: a name of no folder name's shape, a custom folder without a name, and a declaration beside
+ * `--custom`, whose folder drafts nothing.
  */
-const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> =>
-	Result.flatMap(nameOf(scanned), (name): Result.Result<GenerateMode, CliError> => {
-		if (!scanned.switches.custom) {
-			const naming: FolderNaming = Option.match(name, {
-				onNone: () => ({ kind: "derived" }),
-				onSome: (parsed) => ({ kind: "named", name: parsed })
-			})
-			return Result.map(declaredOf(scanned), (declared): GenerateMode => ({
-				kind: "draft",
-				naming,
-				declared
-			}))
-		}
-		if (Option.isNone(name)) {
-			return malformed({ kind: "unnamedCustom" })
-		}
-		return declares(scanned)
-			? new DeclarationRefused({ fault: { kind: "custom" } }).pipe(cliError, Result.fail)
-			: Result.succeed({ kind: "custom", name: name.value })
+const modeOf = (
+	command: DraftingCommand,
+	scanned: Scanned
+): Result.Result<GenerateMode, CliError> => {
+	const names = Arr.flatMap(scanned.given, (g) =>
+		g.kind === "valued" && g.flag === "name" ? [g.value] : []
+	)
+	if (!switchedOn(scanned, "custom")) {
+		return Result.flatMap(
+			Arr.match(names, {
+				onEmpty: (): Result.Result<FolderNaming, CliError> => Result.succeed({ kind: "derived" }),
+				onNonEmpty: ([name]) =>
+					Result.map(migrationNameOf(name), (parsed): FolderNaming => ({
+						kind: "named",
+						name: parsed
+					}))
+			}),
+			(naming) =>
+				Result.map(declaredOf(scanned), (declared): GenerateMode => ({
+					kind: "draft",
+					naming,
+					declared
+				}))
+		)
+	}
+	return Arr.match(names, {
+		onEmpty: () => malformed({ kind: "unnamedCustom", command }),
+		onNonEmpty: ([name]) =>
+			Result.flatMap(migrationNameOf(name), (parsed) =>
+				declares(scanned)
+					? new DeclarationRefused({ fault: { kind: "custom" } }).pipe(cliError, Result.fail)
+					: Result.succeed<GenerateMode>({ kind: "custom", name: parsed })
+			)
 	})
-
-/** `--name`, read as a folder's name (folder.ts parseMigrationName), or none; refused where it is of no such shape. */
-const nameOf = (scanned: Scanned): Result.Result<Option.Option<MigrationName>, CliError> =>
-	Option.match(givenValue(scanned, "name"), {
-		onNone: () => Result.succeed(Option.none()),
-		onSome: (name) => {
-			const parsed = parseMigrationName(name)
-			return parsed === undefined
-				? new MigrationNameRefused({ migration: name }).pipe(cliError, Result.fail)
-				: Result.succeed(Option.some(parsed))
-		}
-	})
+}
 
 /** A command that drafts, generate or draft-key, over the request generate's flags make (DraftRequest). */
 const parseDrafting = (
@@ -282,11 +339,11 @@ const parseDrafting = (
 	rest: ReadonlyArray<string>
 ): Result.Result<CommandLine, CliError> =>
 	Result.flatMap(scan(command, rest), (scanned) =>
-		Result.map(modeOf(scanned), (mode): CommandLine => ({
+		Result.map(modeOf(command, scanned), (mode): CommandLine => ({
 			kind: "compile",
 			config: scanned.config,
 			command: { kind: command, mode, schema: schemaChoice(scanned) },
-			phases: scanned.switches.phases
+			phases: phasesOf(scanned)
 		}))
 	)
 
@@ -296,7 +353,7 @@ const parseCheck = (rest: ReadonlyArray<string>): Result.Result<CommandLine, Cli
 		kind: "compile",
 		config: scanned.config,
 		command: { kind: "check" },
-		phases: scanned.switches.phases
+		phases: phasesOf(scanned)
 	}))
 
 /** A command over the committed files alone, which takes `--schema` alone (errors.ts commandFlags). */

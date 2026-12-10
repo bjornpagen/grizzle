@@ -21,11 +21,11 @@ import {
 	type CliError,
 	FileTooLarge,
 	FolderExists,
-	FolderUnwritten,
 	cliError,
+	fileFailure,
 	MigrationsUnread,
-	ServedUnwritten,
-	SnapshotUnwritten,
+	PlacingFailed,
+	StageUnwritten,
 	TreeRefused,
 	TreeUnread
 } from "#cli/errors.ts"
@@ -236,7 +236,9 @@ export const listMigrations = Effect.fn("listMigrations")(
 	},
 	(effect, migrations) =>
 		Effect.mapError(effect, (cause) =>
-			cliError(new MigrationsUnread({ directory: migrations, cause }))
+			cliError(
+				new MigrationsUnread({ directory: migrations, failure: fileFailure(cause, migrations) })
+			)
 		)
 )
 
@@ -430,7 +432,11 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 	(effect, schema, directory) =>
 		Effect.catchTags(effect, {
 			PlatformError: (cause) =>
-				new TreeUnread({ declared: schema, directory, cause }).pipe(cliError, Effect.fail),
+				new TreeUnread({
+					declared: schema,
+					directory,
+					failure: fileFailure(cause, directory)
+				}).pipe(cliError, Effect.fail),
 			NotUtf8: (cause) => Effect.fail(strayIn(schema, { kind: "notUtf8", file: cause.path }))
 		})
 )
@@ -546,7 +552,10 @@ export const stagingArea = Effect.fn("stagingArea")(
 	},
 	(effect, schema, directory) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new TreeUnread({ declared: schema, directory, cause }).pipe(cliError, Effect.fail)
+			new TreeUnread({ declared: schema, directory, failure: fileFailure(cause, directory) }).pipe(
+				cliError,
+				Effect.fail
+			)
 		)
 )
 
@@ -573,14 +582,33 @@ export const stageFolder = Effect.fn("stageFolder")(
 			}
 		}
 	},
-	(effect, schema, ...[, folder]) =>
+	(effect, schema, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new FolderUnwritten({ declared: schema, folder: folder.name, cause }).pipe(
+			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
 				cliError,
 				Effect.fail
 			)
 		)
 )
+
+/**
+ * Every path a run has put in place or removed in the migrations directory, in order, which each commit adds to as it
+ * goes (commitFolder, commitSnapshotFiles, commitLoginFiles): what a failure part way names (PlacingFailed).
+ */
+export type Placed = Array<string>
+
+/** A commit's failure part way, after every path `placed` holds, of `schema`'s directory. */
+const placingFailed = (
+	schema: string,
+	staging: Staging,
+	placed: Placed,
+	cause: PlatformError.PlatformError
+) =>
+	new PlacingFailed({
+		declared: schema,
+		placed: [...placed],
+		failure: fileFailure(cause, staging.directory)
+	}).pipe(cliError, Effect.fail)
 
 /**
  * Puts the folder `name` the staging area holds (stageFolder) into the schema's directory by one rename, never over an
@@ -590,7 +618,8 @@ export const commitFolder = Effect.fn("commitFolder")(
 	function* (
 		schema: string,
 		staging: Staging,
-		name: string
+		name: string,
+		placed: Placed
 	): Effect.fn.Return<
 		string,
 		CliError | PlatformError.PlatformError,
@@ -603,11 +632,12 @@ export const commitFolder = Effect.fn("commitFolder")(
 			return yield* cliError(new FolderExists({ declared: schema, path: final }))
 		}
 		yield* fs.rename(path.join(staging.scratch, name), final)
+		placed.push(final)
 		return final
 	},
-	(effect, schema, ...[, name]) =>
+	(effect, schema, staging, _name, placed) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new FolderUnwritten({ declared: schema, folder: name, cause }).pipe(cliError, Effect.fail)
+			placingFailed(schema, staging, placed, cause)
 		)
 )
 
@@ -638,9 +668,12 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 		yield* writeText(path.join(staging.scratch, snapshotFileName), files.snapshot)
 		return Arr.map(parts, (part) => part.entry)
 	},
-	(effect, schema) =>
+	(effect, schema, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new SnapshotUnwritten({ declared: schema, cause }).pipe(cliError, Effect.fail)
+			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+				cliError,
+				Effect.fail
+			)
 		)
 )
 
@@ -653,7 +686,12 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
  */
 export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 	function* (
-		...[, staging, manifest]: [schema: string, staging: Staging, manifest: ReadonlyArray<string>]
+		...[, staging, manifest, placed]: [
+			schema: string,
+			staging: Staging,
+			manifest: ReadonlyArray<string>,
+			placed: Placed
+		]
 	): Effect.fn.Return<
 		ReadonlyArray<string>,
 		PlatformError.PlatformError,
@@ -661,24 +699,27 @@ export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 	> {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const put = (entry: string) =>
-			Effect.as(
-				fs.rename(path.join(staging.scratch, entry), path.join(staging.directory, entry)),
-				path.join(staging.directory, entry)
+		const put = (entry: string) => {
+			const at = path.join(staging.directory, entry)
+			return fs.rename(path.join(staging.scratch, entry), at).pipe(
+				Effect.tap(() => Effect.sync(() => placed.push(at))),
+				Effect.as(at)
 			)
+		}
 		const written = yield* Effect.forEach(manifest, put)
 		const kept = new Set(manifest)
 		for (const entry of yield* visibleEntries(fs, staging.directory)) {
 			if (isEntryOf(entry, manifestFileName) && !kept.has(entry)) {
 				yield* fs.remove(path.join(staging.directory, entry))
+				placed.push(path.join(staging.directory, entry))
 			}
 		}
 		const snapshot = yield* put(snapshotFileName)
 		return [...written, snapshot]
 	},
-	(effect, schema) =>
+	(effect, schema, staging, _manifest, placed) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new SnapshotUnwritten({ declared: schema, cause }).pipe(cliError, Effect.fail)
+			placingFailed(schema, staging, placed, cause)
 		)
 )
 
@@ -699,9 +740,12 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
 		yield* fs.makeDirectory(path.join(staging.scratch, files.directory), { recursive: true })
 		yield* writeText(path.join(staging.scratch, files.path(login)), text)
 	},
-	(effect, schema, kind) =>
+	(effect, schema, _kind, staging) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new ServedUnwritten({ declared: schema, kind, cause }).pipe(cliError, Effect.fail)
+			new StageUnwritten({ declared: schema, failure: fileFailure(cause, staging.scratch) }).pipe(
+				cliError,
+				Effect.fail
+			)
 		)
 )
 
@@ -712,12 +756,13 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
  */
 export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 	function* (
-		...[, kind, staging, write, remove]: [
+		...[, kind, staging, write, remove, placed]: [
 			schema: string,
 			kind: LoginFileKind,
 			staging: Staging,
 			write: ReadonlyArray<string>,
-			remove: ReadonlyArray<string>
+			remove: ReadonlyArray<string>,
+			placed: Placed
 		]
 	): Effect.fn.Return<
 		{ readonly written: ReadonlyArray<string>; readonly removed: ReadonlyArray<string> },
@@ -734,18 +779,20 @@ export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 		for (const login of write) {
 			const target = path.join(staging.directory, files.path(login))
 			yield* fs.rename(path.join(staging.scratch, files.path(login)), target)
+			placed.push(target)
 			written.push(target)
 		}
 		const removed: Array<string> = []
 		for (const login of remove) {
 			const file = path.join(staging.directory, files.path(login))
 			yield* fs.remove(file)
+			placed.push(file)
 			removed.push(file)
 		}
 		return { written, removed }
 	},
-	(effect, schema, kind) =>
+	(effect, schema, _kind, staging, _write, _remove, placed) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			new ServedUnwritten({ declared: schema, kind, cause }).pipe(cliError, Effect.fail)
+			placingFailed(schema, staging, placed, cause)
 		)
 )

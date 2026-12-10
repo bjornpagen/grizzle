@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Formatter, Option, Redacted, Result, String as Str } from "effect"
+import { Array as Arr, Data, Formatter, type PlatformError, Redacted, Result } from "effect"
 import { readHost } from "#adapter/engine.ts"
 import {
 	type ConnectionEnvironmentRefused,
@@ -7,13 +7,13 @@ import {
 } from "#adapter/errors/failures.ts"
 import { type MetaFault, metaFaultText } from "#adapter/migrate/errors.ts"
 import type { ServedRefusal } from "#adapter/served/compile.ts"
+import type { DraftInput } from "#cli/draft-inputs.ts"
 import type { CheckFinding } from "#cli/files-check.ts"
-import type { LoginFileKind } from "#cli/files.ts"
+import { chainFinding, cliFix, refusalText, treeFinding } from "#cli/refusals.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
 import type { RelationWrite, WorkloadPlace } from "#compiler/plan/change.ts"
 import type { CompileError, RecordedFormat, Site } from "#compiler/plan/common.ts"
 import {
-	compileReasonText,
 	formatRefusal,
 	isCompileError,
 	manifestFileName,
@@ -54,14 +54,16 @@ import type { LiveGap } from "#compiler/plan/serve.ts"
  *   no draft could keep every stored code's meaning;
  * - `generate`: the compiler refused the schema, its logins' workloads or the draft, or a login's served workload.
  *
- * The stage says where the command stopped; what the operator does next follows from the reason (CliFix), since one
- * stage stops for reasons whose fixes differ.
+ * The stage says where the command stopped; what the operator does next follows from the reason's whole variant (CliError
+ * `fix`, cli/refusals.ts), since one stage stops for reasons whose fixes differ, and a reason's message states what it
+ * found alone.
  *
- * Every refusal happens before anything is written: a generate writes no folder of any schema until every configured
- * schema has drafted, and an apply hands nothing to the runner until every schema's directory reads.
+ * Every refusal but one happens before anything is written: a generate writes no folder of any schema until every
+ * configured schema has drafted, and an apply hands nothing to the runner until every schema's directory reads; putting
+ * the drafts in place can fail part way (PlacingFailed), which names what it had put in place.
  *
- * A failure underneath is grizzle's own classified value where it is one (a CompileError); a foreign value is held as
- * a Thrown: what importing the configuration file threw, or the platform's file system failure, and what the
+ * A failure underneath is grizzle's own classified value where it is one (a CompileError, a FileFailure read once off
+ * the platform's); a foreign value is held as a Thrown: what importing the configuration file threw, and what the
  * configuration's connection threw. Nothing a CliError reports carries a credential, a connection password or a stored
  * value: the configuration is named by its keys, its connection by the setting the connection parser refuses, a thrown
  * value by its name and message alone, and the compiler's diagnostics carry source locations and capabilities only.
@@ -77,30 +79,38 @@ export type CliStage =
 	| "generate"
 
 /**
- * What the operator does about a reason, as the fix line beneath it says (cli/refusals.ts cliFix): `own` for a reason
- * that states its own fix in its message, the configuration's and the compiler's, beneath which no line is printed.
+ * A file system failure as a refusal states it, read once where it was caught (fileFailure): the path it failed at,
+ * the operating system's error code (ENOENT, EACCES, ...) or, where the platform carries none, its kind, and what the
+ * platform said of it. Effect's PlatformError is an unstable API, so no reason holds it; a file system failure names
+ * no credential.
  */
-export type CliFix =
-	| "own"
-	| "usage"
-	| "environment"
-	| "filesystem"
-	| "snapshot"
-	| "format"
-	| "codes"
-	| "generate"
-	| "fileSize"
-	| "draftInput"
+export interface FileFailure {
+	readonly path: string
+	readonly code: string
+	readonly said: string
+}
 
 /**
- * The operating system's error code a file system failure carries, as a refusal names it, or nothing. The failure is
- * the platform's, an Error whose own cause is the operating system's error; Effect's PlatformError is one, an unstable
- * API a reason does not name.
+ * The FileFailure of `failure`, a file system operation's on `at`: its path the one the platform names, else `at`; its
+ * code the operating system's error's, else the platform's kind; what it said, the platform's description, else its
+ * message.
  */
-const codeOf = (failure: Error): string => {
-	const os = failure.cause
-	return Error.isError(os) && "code" in os && typeof os.code === "string" ? ` (${os.code})` : ""
+export const fileFailure = (failure: PlatformError.PlatformError, at: string): FileFailure => {
+	const reason = failure.reason
+	if (reason._tag === "BadArgument") {
+		return { path: at, code: reason._tag, said: reason.description ?? reason.message }
+	}
+	const os: unknown = reason.cause
+	return {
+		path: typeof reason.pathOrDescriptor === "string" ? reason.pathOrDescriptor : at,
+		code: Error.isError(os) && "code" in os && typeof os.code === "string" ? os.code : reason._tag,
+		said: reason.description ?? reason.message
+	}
 }
+
+/** A file system failure as a refusal's message states it: its path, what the platform said and its code. */
+const fileFailureText = (failure: FileFailure): string =>
+	`${failure.path}: ${failure.said} (${failure.code})`
 
 declare const thrownBrand: unique symbol
 
@@ -178,21 +188,10 @@ export const thrownOf = (thrown: unknown): Thrown =>
 		said: Result.merge(readHost(unreadable, () => Result.succeed(saidOf(thrown))))
 	})
 
-/** The directory of an absolute file: the path before its last `/`. */
-const directoryOf = (file: string): string =>
-	Str.slice(
-		0,
-		Option.getOrElse(Str.lastIndexOf("/")(file), () => 0)
-	)(file)
-
-/**
- * A Said as the refusal of the configuration file `file` states it to a person: as saidText, and a CompileError's call
- * site beside it, its file by its path from the project root, the file's directory (siteText), where the builder that
- * refused was called. The site is the shell's alone: nothing grizzle records names one (core/loc.ts formatLoc).
- */
-const saidAt = (said: Said, file: string): string => {
-	const site = said.kind === "compileError" ? siteText(said.site, directoryOf(file)) : undefined
-	return site === undefined ? saidText(said) : `${saidText(said)} (${site})`
+/** A refusal's text with the call site `site` beside it, by its path from `root`, where it has one. */
+const sitedText = (text: string, site: Site, root: string): string => {
+	const at = siteText(site, root)
+	return at === undefined ? text : `${text} (${at})`
 }
 
 /**
@@ -229,6 +228,9 @@ export const commandNames = [
 	"uninstall"
 ] as const
 export type CommandName = (typeof commandNames)[number]
+
+/** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
+export type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 
 /**
  * The flags of `grizzle generate`: its switches, the flags that take a value once, and the flags that take one each
@@ -298,7 +300,7 @@ type ArgumentFault =
 	| { readonly kind: "unknownOption"; readonly command: CommandName; readonly option: string }
 	| { readonly kind: "repeatedFlag"; readonly flag: Flag }
 	| { readonly kind: "flagWithoutValue"; readonly flag: ValuedFlag | RepeatedFlag }
-	| { readonly kind: "unnamedCustom" }
+	| { readonly kind: "unnamedCustom"; readonly command: DraftingCommand }
 
 /** The command line does not parse, for `fault` (args.ts). */
 export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
@@ -329,7 +331,7 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 			case "flagWithoutValue":
 				return `--${fault.flag} needs a value`
 			case "unnamedCustom":
-				return "grizzle generate --custom needs --name: a custom migration is named by its data step"
+				return `grizzle ${fault.command} --custom needs --name: a custom migration is named by its data step`
 		}
 	}
 }
@@ -371,22 +373,32 @@ const choiceWords: {
 
 /**
  * What one installation's alone, without `--schema` among several, is: a custom migration, a draft's declared renames,
- * drops and writes, each a configured schema's; or an uninstall, which drops one committed installation.
+ * drops and writes, by the flags that gave them, each a configured schema's; or an uninstall, which drops one committed
+ * installation.
  */
-const oneOnly: {
-	readonly [By in "custom" | "declarations" | "uninstall"]: {
-		readonly from: ChoiceSource
-		readonly what: string
+type OneOnly =
+	| { readonly kind: "custom" }
+	| { readonly kind: "declarations"; readonly flags: Arr.NonEmptyReadonlyArray<RepeatedFlag> }
+	| { readonly kind: "uninstall" }
+
+/** Where a command of one installation's chooses from, and what makes it one installation's, in words. */
+const oneOnlyText = (by: OneOnly): { readonly from: ChoiceSource; readonly what: string } => {
+	switch (by.kind) {
+		case "custom":
+			return { from: "configuration", what: "a custom migration is a folder of one schema" }
+		case "declarations":
+			return {
+				from: "configuration",
+				what: `${listText(Arr.map(by.flags, (f) => `--${f}`))} declare${by.flags.length === 1 ? "s" : ""} one schema's changes`
+			}
+		case "uninstall":
+			return { from: "migrations", what: "grizzle uninstall drops one installation" }
 	}
-} = {
-	custom: { from: "configuration", what: "a custom migration is a folder of one schema" },
-	declarations: { from: "configuration", what: "--rename and --drop declare one schema's changes" },
-	uninstall: { from: "migrations", what: "grizzle uninstall drops one installation" }
 }
 
 /**
  * The installations a command applies to cannot be chosen from `from`: `--schema` given while it holds one,
- * `--schema` naming none of its `schemas`, or, while it holds several, a command of one installation's (oneOnly)
+ * `--schema` naming none of its `schemas`, or, while it holds several, a command of one installation's (OneOnly)
  * without `--schema`.
  */
 type SchemaChoiceFault =
@@ -399,7 +411,7 @@ type SchemaChoiceFault =
 	  }
 	| {
 			readonly kind: "unchosen"
-			readonly by: keyof typeof oneOnly
+			readonly by: OneOnly
 			readonly schemas: ReadonlyArray<SchemaNames>
 	  }
 
@@ -414,7 +426,7 @@ export class SchemaChoiceRefused extends Data.TaggedError("SchemaChoiceRefused")
 			case "unknown":
 				return `--schema ${fault.named} names no ${choiceWords[fault.from].one}; ${choiceWords[fault.from].listed} ${schemaListText(fault.schemas)}`
 			case "unchosen": {
-				const only = oneOnly[fault.by]
+				const only = oneOnlyText(fault.by)
 				return `${only.what}, and ${choiceWords[only.from].listed} ${schemaListText(fault.schemas)}; name one with --schema`
 			}
 		}
@@ -426,7 +438,7 @@ export class ConfigMissing extends Data.TaggedError("ConfigMissing")<{
 	readonly file: string
 }> {
 	override get message(): string {
-		return `${this.file} does not exist; name the configuration file as the command's argument, absolute or relative to the directory grizzle runs in`
+		return `${this.file} does not exist`
 	}
 }
 
@@ -436,7 +448,7 @@ export class ConfigUnloaded extends Data.TaggedError("ConfigUnloaded")<{
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `${this.file} failed to load: ${saidAt(this.thrown.said, this.file)}`
+		return `${this.file} failed to load: ${saidText(this.thrown.said)}`
 	}
 }
 
@@ -449,7 +461,7 @@ export class InstallationsUnloaded extends Data.TaggedError("InstallationsUnload
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `the installations of ${this.file} failed to load: ${saidAt(this.thrown.said, this.file)}`
+		return `the installations of ${this.file} failed to load: ${saidText(this.thrown.said)}`
 	}
 }
 
@@ -466,7 +478,7 @@ export class ConfigReadsGenerated extends Data.TaggedError("ConfigReadsGenerated
 	readonly read: readonly [string, ...Array<string>]
 }> {
 	override get message(): string {
-		return `${this.file} imports files grizzle generate writes in ${this.migrations}: ${Arr.join(this.read, ", ")}; a configuration that reads them cannot load once generate rewrites them, so import none from any module the configuration reaches, and import a login's served file from the running application's entry alone`
+		return `${this.file} imports files grizzle generate writes in ${this.migrations}: ${Arr.join(this.read, ", ")}; a configuration that reads them cannot load once generate rewrites them`
 	}
 }
 
@@ -481,11 +493,11 @@ export class ExportRefused extends Data.TaggedError("ExportRefused")<{
 	override get message(): string {
 		switch (this.fault) {
 			case "missing":
-				return `${this.file} has no default export; export the configuration as default`
+				return `${this.file} has no default export`
 			case "notAnObject":
 				return `the default export of ${this.file} must be a configuration object`
 			case "notDefined":
-				return `the default export of ${this.file} must be built by defineConfig, imported from @bjornpagen/grizzle: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection })`
+				return `the default export of ${this.file} is no configuration defineConfig built`
 			case "unreadable":
 				return `the default export of ${this.file} must be a configuration whose settings read as data: no getter, setter or refusing proxy`
 		}
@@ -502,8 +514,8 @@ export const configSettings = [
 
 /**
  * The settings whose value the configuration reads itself, and the installations module's two exports; `connection` is
- * a function migrate and drift call and check the result of, so the configuration refuses only a connection that is no
- * function.
+ * an Effect migrate and drift run, so the configuration refuses only a connection that is no Effect (SettingFault
+ * `unconnected`).
  */
 type ReadSetting = "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes"
 
@@ -634,9 +646,9 @@ export class LoginEntryRefused extends Data.TaggedError("LoginEntryRefused")<{
 			case "otherVersion":
 				return `${at} (${fault.login}) is over another version of schema ${fault.declared} than the one schemas lists; a login must be built over the configured schema value`
 			case "nameTaken":
-				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}; logins and roles of one schema have names that convert apart, their PostgreSQL roles being <schema>__<name>, so rename one of them`
+				return `${at} (${fault.login}) names ${fault.name}, one name with ${holderText(fault.holder)} of schema ${fault.declared}: their PostgreSQL roles, <schema>__<name>, would be one`
 			case "roleTooLong":
-				return `${at} (${fault.login}): the PostgreSQL role of ${holderText(fault.holder)}, ${fault.role}, takes ${fault.bytes} bytes under a role prefix of ${fault.prefixBytes} bytes (<prefix>__${fault.role}, rolePrefixBytes), past PostgreSQL's ${fault.limit}, which would cut it short; shorten its name or its schema's, or the prefix`
+				return `${at} (${fault.login}): the PostgreSQL role of ${holderText(fault.holder)}, ${fault.role}, takes ${fault.bytes} bytes under a role prefix of ${fault.prefixBytes} bytes (<prefix>__${fault.role}, rolePrefixBytes), past PostgreSQL's ${fault.limit}, which would cut it short`
 		}
 	}
 }
@@ -662,7 +674,7 @@ export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
 	readonly thrown: Thrown
 }> {
 	override get message(): string {
-		return `connection failed with ${saidText(this.thrown.said)}; it must yield where grizzle migrate and grizzle drift connect`
+		return `connection failed with ${saidText(this.thrown.said)} instead of yielding where grizzle migrate and grizzle drift connect`
 	}
 }
 
@@ -711,17 +723,17 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "strayDocument":
 				return `${fault.directory} holds ${fault.entry}, which is no file named ${Arr.join(fault.named, " or ")}; grizzle generate writes one OpenAPI document per login`
 			case "halfSnapshot":
-				return `${fault.directory} holds ${fault.present} without ${fault.missing}; grizzle generate writes the two together, so restore ${fault.missing} from version control`
+				return `${fault.directory} holds ${fault.present} without ${fault.missing}; grizzle generate writes the two together`
 			case "unsnapshotted":
-				return `${fault.directory} holds migration folders but neither ${snapshotFileName} nor ${manifestFileName}; grizzle generate writes them with the folders, so restore them from version control`
+				return `${fault.directory} holds migration folders but neither ${snapshotFileName} nor ${manifestFileName}; grizzle generate writes them with the folders`
 			case "noMeta":
 				return `migration folder ${fault.folder} has no ${metaFileName}; every drafted folder has one`
 			case "notAFile":
 				return `migration folder ${fault.folder} holds ${fault.entry}, which is not a file; a folder holds meta.json and its NN-<phase>.sql files`
 			case "brokenParts":
-				return `${fault.directory} holds parts of ${fault.file} that lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole ${fault.file} beside them, so restore them from version control`
+				return `${fault.directory} holds parts of ${fault.file} that lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole ${fault.file} beside them`
 			case "notUtf8":
-				return `${fault.file} is not UTF-8 text; every file of a migrations directory is, so restore it from version control`
+				return `${fault.file} is not UTF-8 text; every file of a migrations directory is`
 		}
 	}
 }
@@ -740,7 +752,7 @@ export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallati
 	readonly by: string
 }> {
 	override get message(): string {
-		return `${this.directory} holds the migrations of schema ${this.declared}, which ${this.by}'s first migration records as abandoned; run grizzle uninstall <config> --schema ${this.ident} where it is installed, then delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
+		return `${this.directory} holds the migrations of schema ${this.declared} (PostgreSQL schema ${this.ident}), which ${this.by}'s first migration records as abandoned: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
 	}
 }
 
@@ -757,7 +769,7 @@ export class SchemaClaimed extends Data.TaggedError("SchemaClaimed")<{
 	readonly other: string
 }> {
 	override get message(): string {
-		return `${this.directory} installs a level of schema ${this.declared} in the PostgreSQL schema ${this.schema}, which a level of ${this.other} is installed in too; each PostgreSQL schema is one installation's: delete the directory of the installation no database holds, or restore the migrations directory from version control`
+		return `${this.directory} installs a level of schema ${this.declared} in the PostgreSQL schema ${this.schema}, which a level of ${this.other} is installed in too; each PostgreSQL schema is one installation's`
 	}
 }
 
@@ -776,14 +788,14 @@ export class CommittedFilesRefused extends Data.TaggedError("CommittedFilesRefus
 	}
 }
 
-/** The migrations directory of `schema`, `directory`, could not be read, for `cause`. */
+/** The migrations directory of `schema`, `directory`, could not be read, failing at `failure`'s path. */
 export class TreeUnread extends Data.TaggedError("TreeUnread")<{
 	readonly declared: string
 	readonly directory: string
-	readonly cause: Error
+	readonly failure: FileFailure
 }> {
 	override get message(): string {
-		return `${this.directory} could not be read${codeOf(this.cause)}`
+		return `${this.directory} could not be read: ${fileFailureText(this.failure)}`
 	}
 }
 
@@ -797,24 +809,38 @@ export class FolderExists extends Data.TaggedError("FolderExists")<{
 	}
 }
 
-/** The migration folder `folder` of `schema` could not be written, for `cause`. */
-export class FolderUnwritten extends Data.TaggedError("FolderUnwritten")<{
+/**
+ * A file of `schema` generate stages could not be written into its staging area, at `failure`'s path: nothing of the
+ * run was put in place, and the staging area is removed as the command ends.
+ */
+export class StageUnwritten extends Data.TaggedError("StageUnwritten")<{
 	readonly declared: string
-	readonly folder: string
-	readonly cause: Error
+	readonly failure: FileFailure
 }> {
 	override get message(): string {
-		return `migration folder ${this.folder} could not be written${codeOf(this.cause)}`
+		return `a file of ${this.declared} could not be staged, and nothing was put in place: ${fileFailureText(this.failure)}`
 	}
 }
 
-/** The snapshot's files of `schema`, snapshot.json and manifest.json, could not be written, for `cause`. */
-export class SnapshotUnwritten extends Data.TaggedError("SnapshotUnwritten")<{
+/**
+ * Putting the drafts in place failed at `failure`'s path, after `placed`, every path the run had put in place or
+ * removed by then, in order: the migrations directory holds those of this run and the committed files besides, so
+ * the next generate refuses what they leave (a folder without its snapshot, or the files of two snapshots).
+ */
+export class PlacingFailed extends Data.TaggedError("PlacingFailed")<{
 	readonly declared: string
-	readonly cause: Error
+	readonly placed: ReadonlyArray<string>
+	readonly failure: FileFailure
 }> {
 	override get message(): string {
-		return `${snapshotFileName} and ${manifestFileName} of ${this.declared} could not be written${codeOf(this.cause)}`
+		return `putting the drafts in place failed at ${fileFailureText(this.failure)}, after ${Arr.match(
+			this.placed,
+			{
+				onEmpty: () => "nothing was put in place",
+				onNonEmpty: (placed) =>
+					`${Arr.join(placed, ", ")} ${placed.length === 1 ? "was" : "were"} put in place or removed`
+			}
+		)}`
 	}
 }
 
@@ -834,40 +860,41 @@ export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
 	}
 }
 
-/** The served files of `schema` could not be written or removed, for `cause`. */
-export class ServedUnwritten extends Data.TaggedError("ServedUnwritten")<{
-	readonly declared: string
-	readonly kind: LoginFileKind
-	readonly cause: Error
-}> {
-	override get message(): string {
-		return `the ${this.kind === "openapi" ? "OpenAPI documents" : "served files"} of ${this.declared} could not be written${codeOf(this.cause)}`
-	}
-}
-
 /**
  * The migrations directory, `directory`, could not be listed as a command started (files.ts listMigrations), or read
  * for the schemas a first draft abandons, for `cause`; it concerns no one schema.
  */
 export class MigrationsUnread extends Data.TaggedError("MigrationsUnread")<{
 	readonly directory: string
-	readonly cause: Error
+	readonly failure: FileFailure
 }> {
 	override get message(): string {
-		return `${this.directory} could not be read${codeOf(this.cause)}`
+		return `${this.directory} could not be read: ${fileFailureText(this.failure)}`
 	}
 }
 
 /**
- * An input of the draft `grizzle draft-key` digests, of the roster's member `input` (draft-inputs.ts), could not be read,
- * for `cause`.
+ * Why a member of the draft's roster (draft-inputs.ts) gathers no inputs: an input of the member `input` could not be
+ * read, failing at `failure`'s path; or no lockfile, `lockfile` (draft-inputs.ts lockfileName), stands at or above the
+ * configuration file's directory, `directory`, so no
+ * input would name a package the configuration or grizzle loads, and a key without one would stay as they change.
  */
+export type DraftInputFault =
+	| { readonly kind: "unread"; readonly input: DraftInput; readonly failure: FileFailure }
+	| { readonly kind: "noLockfile"; readonly lockfile: string; readonly directory: string }
+
+/** The draft `grizzle draft-key` digests has no key, for `fault`. */
 export class DraftInputUnread extends Data.TaggedError("DraftInputUnread")<{
-	readonly input: string
-	readonly cause: Error
+	readonly fault: DraftInputFault
 }> {
 	override get message(): string {
-		return `the draft's ${this.input} input could not be read: ${this.cause.message}${codeOf(this.cause)}`
+		const fault = this.fault
+		switch (fault.kind) {
+			case "unread":
+				return `the draft's ${fault.input} input could not be read: ${fileFailureText(fault.failure)}`
+			case "noLockfile":
+				return `no ${fault.lockfile} stands at or above ${fault.directory}: the draft's key names every package its configuration and grizzle load by the lockfile that pins them, so a project without one has no key`
+		}
 	}
 }
 
@@ -878,7 +905,7 @@ export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
 	readonly error: CompileError
 }> {
 	override get message(): string {
-		return `${this.directory}/${snapshotFileName} and ${manifestFileName} are not a snapshot the generator wrote: ${compileReasonText(this.error.reason)}`
+		return `${this.directory}/${snapshotFileName} and ${manifestFileName} are not a snapshot the generator wrote: ${this.error.message}`
 	}
 }
 
@@ -974,16 +1001,16 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
 			case "misnamed":
 				return `${directory}/${fault.folder} is not named <YYYYMMDDHHMMSS>_<name>`
 			case "forked":
-				return `${directory}/${fault.folder} has the timestamp of ${fault.previous}: two migrations drafted on one chain, a fork; keep one, and draft the other's change again after it`
+				return `${directory}/${fault.folder} has the timestamp of ${fault.previous}: two migrations drafted on one chain, a fork`
 			case "unreadableMeta":
 			case "foreignMeta":
 				return `${directory}/${fault.folder}/${metaFaultText(fault, { schemaName: this.root, schema: this.ident })}`
 			case "brokenChain":
-				return `${directory}/${fault.folder}/meta.json does not continue the committed chain: its source is not the previous folder's target; restore it from version control`
+				return `${directory}/${fault.folder}/meta.json does not continue the committed chain: its source is not the previous folder's target`
 			case "unreached":
-				return `${directory}/snapshot.json is snapshot ${fault.snapshot}, but no migration folder reaches it; restore the folders or the snapshot from version control`
+				return `${directory}/snapshot.json is snapshot ${fault.snapshot}, but no migration folder reaches it`
 			case "diverged":
-				return `the newest migration ${fault.folder} reaches snapshot ${fault.reached}, but snapshot.json is ${fault.snapshot}; a draft must continue the committed chain, so restore the matching snapshot.json or folder from version control`
+				return `the newest migration ${fault.folder} reaches snapshot ${fault.reached}, but snapshot.json is ${fault.snapshot}; a draft continues the committed chain`
 		}
 	}
 }
@@ -1015,7 +1042,7 @@ export class CustomBeforeInstall extends Data.TaggedError("CustomBeforeInstall")
 	readonly declared: string
 }> {
 	override get message(): string {
-		return `a custom migration steps on an installed schema, and nothing of ${this.declared} is committed: draft its first migration first (grizzle generate)`
+		return `a custom migration steps on an installed schema, and nothing of ${this.declared} is committed`
 	}
 }
 
@@ -1118,9 +1145,9 @@ const servedRefusalText = (error: ServedRefusal["error"]): string => {
 		case "UncoveredRead":
 			return `a read the installation's live source does not serve, so a watch of it would miss its changes or a migration: ${Arr.join(Arr.map(error.gaps, liveGapText), ", ")}`
 		case "UnsourcedLogin":
-			return `program ${error.read.program} of role ${error.read.role} is a live read, and the installation holds no live source to watch it by: run grizzle generate and grizzle migrate with the login's workload`
+			return `program ${error.read.program} of role ${error.read.role} is a live read, and the installation holds no live source to watch it by`
 		case "UninstalledRole":
-			return `role ${error.role} of login ${error.login} is not installed, so no served file of it can run: list the login with the role in the configuration's logins and run grizzle generate`
+			return `role ${error.role} of login ${error.login} is not installed, so no served file of it can run`
 		case "UnrecordedWrite":
 			return `a ChangeSet of login ${error.login} writes what the installation records no served ChangeSet writing, and every served write was proved against the recorded ones alone (${Arr.join(
 				Arr.map(
@@ -1128,7 +1155,7 @@ const servedRefusalText = (error: ServedRefusal["error"]): string => {
 					(r) => `${r.relation}: ${Arr.join(Arr.map(r.writes, relationWriteText), ", ")}`
 				),
 				"; "
-			)}): list the ChangeSet in the login's workload and run grizzle generate`
+			)})`
 	}
 }
 
@@ -1155,9 +1182,8 @@ type CliReason =
 	| SchemaClaimed
 	| TreeUnread
 	| FolderExists
-	| FolderUnwritten
-	| SnapshotUnwritten
-	| ServedUnwritten
+	| StageUnwritten
+	| PlacingFailed
 	| FileTooLarge
 	| MigrationsUnread
 	| DraftInputUnread
@@ -1194,9 +1220,8 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
-	FolderUnwritten: "filesystem",
-	SnapshotUnwritten: "filesystem",
-	ServedUnwritten: "filesystem",
+	StageUnwritten: "filesystem",
+	PlacingFailed: "filesystem",
 	FileTooLarge: "generate",
 	MigrationsUnread: "filesystem",
 	DraftInputUnread: "filesystem",
@@ -1211,44 +1236,142 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ServedRefused: "generate"
 }
 
-/** The fix of each reason (CliFix), by what it found, never by the stage it stops at alone. */
-const fixOf: { readonly [Tag in CliReason["_tag"]]: CliFix } = {
-	ArgumentsRefused: "usage",
-	MigrationNameRefused: "usage",
-	DeclarationRefused: "usage",
-	SchemaChoiceRefused: "usage",
-	ConfigMissing: "own",
-	InstallationsUnloaded: "own",
-	ConfigUnloaded: "own",
-	ExportRefused: "own",
-	ConfigReadsGenerated: "own",
-	SettingRefused: "own",
-	SchemaEntryRefused: "own",
-	LoginEntryRefused: "own",
-	ConnectionRefused: "own",
-	ConnectionFailed: "own",
-	ConnectionEnvironmentRefused: "environment",
-	TreeRefused: "filesystem",
-	AbandonedInstallation: "filesystem",
-	CommittedFilesRefused: "own",
-	SchemaClaimed: "filesystem",
-	TreeUnread: "filesystem",
-	FolderExists: "filesystem",
-	FolderUnwritten: "filesystem",
-	SnapshotUnwritten: "filesystem",
-	ServedUnwritten: "filesystem",
-	FileTooLarge: "fileSize",
-	MigrationsUnread: "filesystem",
-	DraftInputUnread: "draftInput",
-	SnapshotUnreadable: "snapshot",
-	SnapshotFormat: "format",
-	MetaFormat: "format",
-	SnapshotForeign: "snapshot",
-	ChainRefused: "snapshot",
-	RosterReordered: "codes",
-	CustomBeforeInstall: "generate",
-	DraftRefused: "generate",
-	ServedRefused: "generate"
+/**
+ * The call site of the compiler's refusal a reason holds, thrown by a builder (Said) or returned by a compile, none
+ * for a reason that holds none: what the command line shows beside the reason's message (renderedReason).
+ */
+const reasonSite = (reason: CliReason): Site => {
+	switch (reason._tag) {
+		case "ConfigUnloaded":
+		case "InstallationsUnloaded":
+			return reason.thrown.said.kind === "compileError" ? reason.thrown.said.site : undefined
+		case "SchemaEntryRefused":
+		case "LoginEntryRefused":
+			return reason.fault.kind === "uncompiled" ? refusalSite(reason.fault.error) : undefined
+		case "DraftRefused":
+		case "SnapshotUnreadable":
+			return refusalSite(reason.error)
+		case "ServedRefused":
+			return reason.error._tag === "CompileError" ? refusalSite(reason.error) : undefined
+		case "ArgumentsRefused":
+		case "MigrationNameRefused":
+		case "DeclarationRefused":
+		case "SchemaChoiceRefused":
+		case "ConfigMissing":
+		case "ExportRefused":
+		case "ConfigReadsGenerated":
+		case "SettingRefused":
+		case "ConnectionRefused":
+		case "ConnectionFailed":
+		case "ConnectionEnvironmentRefused":
+		case "TreeRefused":
+		case "AbandonedInstallation":
+		case "CommittedFilesRefused":
+		case "SchemaClaimed":
+		case "TreeUnread":
+		case "FolderExists":
+		case "StageUnwritten":
+		case "PlacingFailed":
+		case "FileTooLarge":
+		case "MigrationsUnread":
+		case "DraftInputUnread":
+		case "SnapshotFormat":
+		case "MetaFormat":
+		case "SnapshotForeign":
+		case "ChainRefused":
+		case "RosterReordered":
+		case "CustomBeforeInstall":
+			return undefined
+	}
+}
+
+/** The fix of a compiler's refusal of a schema, a login or a draft, whose message states what it refused. */
+const compiled = cliFix.generate
+
+/**
+ * The fix of each reason, a function of its whole variant: the command line's table's (cliFix), or, where `grizzle
+ * check` reports the same fault, the finding's own (refusalText, treeFinding, chainFinding), so the two commands tell
+ * one fault one fix.
+ */
+const fixOf = (reason: CliReason): string => {
+	switch (reason._tag) {
+		case "ArgumentsRefused":
+		case "MigrationNameRefused":
+		case "DeclarationRefused":
+		case "SchemaChoiceRefused":
+			return cliFix.usage
+		case "ConfigMissing":
+			return cliFix.configFile
+		case "InstallationsUnloaded":
+		case "ConfigUnloaded":
+			return cliFix.configLoad
+		case "ExportRefused":
+			return cliFix.export
+		case "ConfigReadsGenerated":
+			return cliFix.configReads
+		case "SettingRefused":
+			return cliFix.setting
+		case "SchemaEntryRefused":
+		case "LoginEntryRefused":
+			return reason.fault.kind === "uncompiled" ? compiled : cliFix.installations
+		case "ConnectionRefused":
+		case "ConnectionFailed":
+			return cliFix.connection
+		case "ConnectionEnvironmentRefused":
+			return cliFix.environment
+		case "TreeRefused":
+			return refusalText[treeFinding[reason.fault.kind]].fix
+		case "AbandonedInstallation":
+			return refusalText.strayInstallation.fix
+		case "CommittedFilesRefused":
+			return cliFix.findings
+		case "SchemaClaimed":
+			return cliFix.claimed
+		case "TreeUnread":
+		case "FolderExists":
+		case "StageUnwritten":
+		case "MigrationsUnread":
+			return cliFix.filesystem
+		case "PlacingFailed":
+			return cliFix.placing
+		case "FileTooLarge":
+			return cliFix.fileSize
+		case "DraftInputUnread":
+			return cliFix.draftInput
+		case "SnapshotUnreadable":
+		case "SnapshotForeign":
+			return refusalText.unreadableSnapshot.fix
+		case "SnapshotFormat":
+			return refusalText.snapshotFormat.fix
+		case "MetaFormat":
+			return refusalText.metaFormat.fix
+		case "ChainRefused":
+			return refusalText[chainFinding[reason.fault.kind]].fix
+		case "RosterReordered":
+			return cliFix.codes
+		case "CustomBeforeInstall":
+			return cliFix.customFirst
+		case "DraftRefused":
+			return compiled
+		case "ServedRefused":
+			return servedFix(reason.error)
+	}
+}
+
+/** The fix of a served workload's refusal, by what no served file can hold. */
+const servedFix = (error: ServedRefusal["error"]): string => {
+	switch (error._tag) {
+		case "CompileError":
+		case "UnservedMember":
+		case "UncoveredRead":
+			return compiled
+		case "UnsourcedLogin":
+			return cliFix.unsourcedLogin
+		case "UninstalledRole":
+			return cliFix.uninstalledRole
+		case "UnrecordedWrite":
+			return cliFix.unrecordedWrite
+	}
 }
 
 /**
@@ -1260,9 +1383,9 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 		return stageOf[this.reason._tag]
 	}
 
-	/** What the operator does next, by the reason (CliFix). */
-	get fix(): CliFix {
-		return fixOf[this.reason._tag]
+	/** What the operator does next, by the reason's whole variant (fixOf). */
+	get fix(): string {
+		return fixOf(this.reason)
 	}
 
 	/** The declared schema the reason concerns: none for the command line, the configuration or the connection. */
@@ -1293,9 +1416,8 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 			case "SchemaClaimed":
 			case "TreeUnread":
 			case "FolderExists":
-			case "FolderUnwritten":
-			case "SnapshotUnwritten":
-			case "ServedUnwritten":
+			case "StageUnwritten":
+			case "PlacingFailed":
 			case "FileTooLarge":
 			case "SnapshotUnreadable":
 			case "SnapshotFormat":
@@ -1315,6 +1437,22 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 		return `${this.stage === "usage" ? "usage error" : `refused at stage ${this.stage}`}${schema === undefined ? "" : ` (schema ${schema})`}: ${this.reason.message}`
 	}
 }
+
+/**
+ * A refusal's message with the call site of the compiler's refusal it holds beside it, by its path from the project
+ * root `root`: what the command line prints of it, and what `grizzle check` reports of a compile it refuses.
+ */
+export const renderedReason = (e: CliError, root: string): string =>
+	sitedText(e.message, reasonSite(e.reason), root)
+
+/**
+ * A refusal as the command line prints it: its message, with the call site of the compiler's refusal it holds beside
+ * it, by its path from the project root `root` (renderedReason), and its fix beneath.
+ */
+export const cliErrorLines = (e: CliError, root: string): ReadonlyArray<string> => [
+	`grizzle: ${renderedReason(e, root)}`,
+	`fix: ${e.fix}`
+]
 
 /** The CliError of `reason`. */
 export const cliError = (reason: CliReason): CliError => new CliError({ reason })

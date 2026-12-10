@@ -25,9 +25,11 @@ import {
 	type CliError,
 	CustomBeforeInstall,
 	DraftRefused,
+	fileFailure,
 	MigrationsUnread,
 	cliError,
 	RosterReordered,
+	type RepeatedFlag,
 	SchemaChoiceRefused,
 	type SchemaNames,
 	ServedRefused,
@@ -38,6 +40,7 @@ import {
 	commitLoginFiles,
 	commitSnapshotFiles,
 	listMigrations,
+	type Placed,
 	type LoginFileKind,
 	loginFileKinds,
 	loginFiles,
@@ -59,7 +62,6 @@ import {
 	type LoadedConfig
 } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
-import { rosterRenames } from "#cli/renames.ts"
 import { nextTimestamp } from "#cli/timestamp.ts"
 import { RoleViews, type ServableRole } from "#compiler/plan/change.ts"
 import {
@@ -103,6 +105,7 @@ import {
 	type FolderNaming,
 	generatedFileMaxBytes,
 	type Installation,
+	handleRenames,
 	installationOver,
 	lossText,
 	type MigrationDraft,
@@ -249,7 +252,9 @@ export const chosenSchemas = (
 	if (choice.kind === "named") {
 		return namedAmong(config.schemas, schemaNames, choice.name, "configuration")
 	}
-	const unchosen = (by: "custom" | "declarations") =>
+	const unchosen = (
+		by: Extract<SchemaChoiceRefused["fault"], { readonly kind: "unchosen" }>["by"]
+	) =>
 		new SchemaChoiceRefused({
 			fault: { kind: "unchosen", by, schemas: Arr.map(config.schemas, schemaNames) }
 		}).pipe(cliError, Result.fail)
@@ -259,18 +264,24 @@ export const chosenSchemas = (
 	}
 	switch (mode.kind) {
 		case "custom":
-			return unchosen("custom")
+			return unchosen({ kind: "custom" })
 		case "draft":
-			return declares(mode.declared) ? unchosen("declarations") : Result.succeed(config.schemas)
+			return Arr.match(declaringFlags(mode.declared), {
+				onEmpty: () => Result.succeed(config.schemas),
+				onNonEmpty: (flags) => unchosen({ kind: "declarations", flags })
+			})
 	}
 }
 
 /** A configured schema as a choice names it. */
 const schemaNames = (s: ConfiguredSchema): SchemaNames => ({ declared: s.declared, ident: s.ident })
 
-/** Whether a request declares a rename, a drop or a data step's write. */
-const declares = (declared: Declarations): boolean =>
-	declared.renames.length > 0 || declared.drops.length > 0 || declared.writes.length > 0
+/** The flags that gave a request's declarations, in their order: `--rename`, `--drop` and `--writes`, each that did. */
+const declaringFlags = (declared: Declarations): ReadonlyArray<RepeatedFlag> => [
+	...(declared.renames.length > 0 ? (["rename"] as const) : []),
+	...(declared.drops.length > 0 ? (["drop"] as const) : []),
+	...(declared.writes.length > 0 ? (["writes"] as const) : [])
+]
 
 /**
  * What a draft does to a schema's directory of one kind of login file: the file of each login, by its declared name,
@@ -609,7 +620,8 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 /**
  * The history a schema's draft from `previous` drafts its codes from (CodesFrom), under `declared`: each roster the
  * snapshot holds, under the name of the roster it continues as (deploy/snapshot/build.ts rosterFates), the declared
- * handle renames (cli/renames.ts rosterRenames), and the spellings `previous` records of its pattern languages
+ * handle renames, each checked against `previous` and the schema's rosters before any code is drafted under it
+ * (deploy/diff/declared.ts handleRenames, a refusal of the draft), and the spellings `previous` records of its pattern languages
  * (spellingsOf), each language's history as a roster's codes are: a roster's codes are its history, so a handle keeps
  * its code, a renamed one its old one's, a removed one leaves a hole and a new one takes the next.
  */
@@ -620,18 +632,15 @@ const codesFrom = (
 ): Result.Result<CodesFrom, CliError> => {
 	const rosters = rostersOf(schema.owned)
 	const installed = installedState(previous)
-	return Result.mapBoth(rosterRenames(declared, rosters), {
-		onFailure: cliError,
-		onSuccess: (renames): CodesFrom => ({
-			previous: rosterFates(
-				installed,
-				declared,
-				Arr.map(rosters, (r) => r.closed)
-			),
-			renames,
-			history: historyOf(installed)
-		})
-	})
+	const fates = rosterFates(
+		installed,
+		declared,
+		Arr.map(rosters, (r) => r.closed)
+	)
+	const renames = handleRenames(installed, fates, declared, rosters, schema.declared)
+	return renames.ok
+		? Result.succeed({ previous: fates, renames: renames.value, history: historyOf(installed) })
+		: Result.fail(draftRefused(schema.declared, "draft")(renames.error))
 }
 
 /**
@@ -1267,7 +1276,11 @@ const stageServed =
 						? { kind: "absent" as const }
 						: yield* Effect.mapError(matchesFile(path, text), (cause) =>
 								cliError(
-									new TreeUnread({ declared: schema.declared, directory: schema.directory, cause })
+									new TreeUnread({
+										declared: schema.declared,
+										directory: schema.directory,
+										failure: fileFailure(cause, schema.directory)
+									})
 								)
 							)
 				if (parting.kind === "same") {
@@ -1472,23 +1485,30 @@ const abandonedSchemas = Effect.fn("abandonedSchemas")(
 	},
 	(effect, config) =>
 		Effect.mapError(effect, (cause) =>
-			cliError(new MigrationsUnread({ directory: config.migrations, cause }))
+			cliError(
+				new MigrationsUnread({
+					directory: config.migrations,
+					failure: fileFailure(cause, config.migrations)
+				})
+			)
 		)
 )
 
 /** Puts a staged draft in place: its folder whole, then its snapshot, then its served files and OpenAPI documents. */
 const commitDraft = Effect.fn("commitDraft")(function* (
-	draft: StagedDraft
+	draft: StagedDraft,
+	placed: Placed
 ): Effect.fn.Return<SchemaGenerateReport, CliError, FileSystem.FileSystem | Path.Path> {
 	const { schema } = draft
-	const schemaWritten = yield* commitSchemaDraft(draft)
+	const schemaWritten = yield* commitSchemaDraft(draft, placed)
 	const files = yield* Effect.forEach(loginFileKinds, (kind) =>
 		commitLoginFiles(
 			schema.declared,
 			kind,
 			draft.staging,
 			draft.served[kind].write,
-			draft.served[kind].remove
+			draft.served[kind].remove,
+			placed
 		)
 	)
 	const written = Arr.flatMap(files, (f) => f.written)
@@ -1505,7 +1525,8 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 
 /** Puts a staged draft's folder in place whole, then its snapshot, by its kind. */
 const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
-	draft: StagedDraft
+	draft: StagedDraft,
+	placed: Placed
 ): Effect.fn.Return<Written, CliError, FileSystem.FileSystem | Path.Path> {
 	const declared = draft.schema.declared
 	switch (draft.kind) {
@@ -1514,20 +1535,20 @@ const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 		case "rederived":
 			return {
 				kind: "rederived",
-				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest)
+				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
 			}
 		case "custom":
 			return {
 				kind: "custom",
 				folder: draft.folder,
-				path: yield* commitFolder(declared, draft.staging, draft.folder.name)
+				path: yield* commitFolder(declared, draft.staging, draft.folder.name, placed)
 			}
 		case "drafted":
 			return {
 				kind: "drafted",
 				folder: draft.folder,
-				path: yield* commitFolder(declared, draft.staging, draft.folder.name),
-				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest)
+				path: yield* commitFolder(declared, draft.staging, draft.folder.name, placed),
+				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest, placed)
 			}
 	}
 })
@@ -1561,11 +1582,12 @@ export const generateMigrations = Effect.fn("generate")(function* (
 				drafts.push(draft)
 			}
 			const reports: Array<SchemaGenerateReport> = []
+			const placed: Placed = []
 			for (const d of drafts) {
 				const report = yield* phasedEffect(
 					options.phases,
 					{ name: "write", of: [d.schema.declared] },
-					commitDraft(d)
+					commitDraft(d, placed)
 				)
 				reports.push(report)
 			}

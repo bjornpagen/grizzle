@@ -1,4 +1,5 @@
 import { Array as Arr, Effect } from "effect"
+import type { PhaseReport } from "#cli/args.ts"
 import type { Phase, Phases } from "#compiler/plan/common.ts"
 import { silentPhases } from "#compiler/plan/migrate.ts"
 
@@ -54,8 +55,8 @@ const phaseLabel = (phase: Phase): string => Arr.join([phase.name, ...phase.of],
  * a line `grizzle phase <phase> <start|end> <reading>`, and once the command has run, `grizzle phase done <reading>
  * peakHeapUsed=<MB>`, the most heap used any boundary read. Nothing samples between boundaries.
  */
-export const phaseRun = (meter: PhaseMeter, reported: boolean): PhaseRun => {
-	if (!reported) {
+export const phaseRun = (meter: PhaseMeter, report: PhaseReport): PhaseRun => {
+	if (report === "silent") {
 		return { phases: silentPhases, done: () => undefined }
 	}
 	let peak = 0

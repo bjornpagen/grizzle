@@ -1,5 +1,6 @@
 import { Data } from "effect"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
+import type { ConnectingCommand } from "#cli/args.ts"
 import type { CliError } from "#cli/errors.ts"
 
 /**
@@ -35,9 +36,6 @@ export interface DiedReport extends ReportLines {
 
 /** What one command line came to, as the bin writes it, by how it ended: its exit status and its lines. */
 export type CliReport = RanReport | RefusedReport | DiedReport
-
-/** A command that connects, whose refusal by the database its report names. */
-export type ConnectingCommand = "migrate" | "drift" | "roles" | "uninstall"
 
 /** A connecting command the database refused, with the command that ran, which its report names. */
 export class CommandRefused extends Data.TaggedError("CommandRefused")<{

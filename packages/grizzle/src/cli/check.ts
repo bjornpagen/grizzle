@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { matchesFile, readText } from "#adapter/boundary/files.ts"
 import type { ServedEntry } from "#adapter/served/compile.ts"
-import { type CliError, cliError, TreeUnread } from "#cli/errors.ts"
+import { type CliError, cliError, fileFailure, renderedReason, TreeUnread } from "#cli/errors.ts"
 import {
 	type CheckFinding,
 	checkCommitted,
@@ -144,10 +144,11 @@ const loginFinding = (
 				])
 	)
 	return Effect.catchTag(stale, "PlatformError", (cause) =>
-		new TreeUnread({ declared: schema.declared, directory: path, cause }).pipe(
-			cliError,
-			Effect.fail
-		)
+		new TreeUnread({
+			declared: schema.declared,
+			directory: path,
+			failure: fileFailure(cause, path)
+		}).pipe(cliError, Effect.fail)
 	)
 }
 
@@ -186,8 +187,11 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	directory: SchemaDirectory,
 	compiled: CompiledSchema,
 	cwd: string,
+	root: string,
 	phases: Phases
 ): Effect.fn.Return<SchemaCheck, CliError, FileSystem.FileSystem | Path.Path> {
+	/** A refusal of the compile as a finding states it, its call site spelled from the project root (renderedReason). */
+	const reasonText = (e: CliError): string => renderedReason(e, root)
 	const committed = yield* checkCommitted(schema, directory, cwd)
 	const checked = committed.committed
 	const draft =
@@ -223,7 +227,11 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 					`${namedSpelling(reason.error.reason.dropped)}: ${refusalText.undeclaredDrop.problem}`
 				)
 			} else {
-				at("compile", schema.declared, `${refusalText.compile.problem}: ${reason.message}`)
+				at(
+					"compile",
+					schema.declared,
+					`${refusalText.compile.problem}: ${reasonText(draft.failure)}`
+				)
 			}
 		} else {
 			const current = draft.success.snapshot.workload
@@ -279,7 +287,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 				at(
 					"compile",
 					schema.declared,
-					`${refusalText.compile.problem}: ${served.failure.reason.message}`
+					`${refusalText.compile.problem}: ${reasonText(served.failure)}`
 				)
 			} else {
 				const listed = new Set(Arr.map(served.success, (s) => s.login))
@@ -377,7 +385,15 @@ export const check = Effect.fn("check")(function* (
 				Effect.suspend(() =>
 					Effect.fromResult(phased(phases, { name: "build", of: [] }, () => compileSchema(schema)))
 				),
-				(compiled) => checkSchema(schema, schemaDirectory(listing, schema), compiled, cwd, phases)
+				(compiled) =>
+					checkSchema(
+						schema,
+						schemaDirectory(listing, schema),
+						compiled,
+						cwd,
+						config.directory,
+						phases
+					)
 			)
 		)
 	)

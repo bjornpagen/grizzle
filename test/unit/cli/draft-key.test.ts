@@ -29,36 +29,37 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { word } from "@bjornpagen/testing/dictionary"
-import { finite } from "@bjornpagen/testing/gen"
+import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { draftInputOrder, draftInputs } from "#cli/draft-inputs.ts"
+import { draftInputs } from "#cli/draft-inputs.ts"
 import type { RunFeature } from "#test/support/bin-runs.ts"
 import { draftInputMembers } from "#test/unit/cli/draft-key.dictionary.ts"
 import {
-	type Change,
+	type ChangeSituation,
 	changedSpace,
 	keyedApart,
 	numberedItems,
 	documentedSection,
 	twinKeysAndTrace,
 	twinsSpace,
+	unlockedRefused,
 	unwrapped
 } from "#test/unit/cli/draft-key.fixtures.ts"
 
 /** CONTRIBUTING.md's draft section names each member of the draft's roster word for word, and no input besides. */
 export const contributingsDraftSectionNamesEachMemberOfTheDraftsRosterWordForWordAndNoInputBesides =
 	property.exhaust(finite(word(draftInputMembers)), {
-		box: "every member of the roster of a draft's inputs (cli/draft-inputs.ts draftInputOrder)",
+		box: "every member of the roster of a draft's inputs (cli/draft-inputs.ts draftInputs)",
 		needs: {},
 		situations: [],
 		check: () => (input) =>
 			Effect.gen(function* () {
 				const section = yield* documentedSection
 				const items = numberedItems(section)
-				assert.equal(items.length, draftInputOrder.length, "CONTRIBUTING.md's numbered inputs")
+				assert.equal(items.length, draftInputMembers.length, "CONTRIBUTING.md's numbered inputs")
 				assert.equal(
-					items[draftInputOrder.indexOf(input)],
+					items[draftInputMembers.indexOf(input)],
 					unwrapped(draftInputs[input].documented),
 					`CONTRIBUTING.md names ${input} as the roster does, in its place`
 				)
@@ -126,7 +127,7 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNamesLeavesIt =
 	property.explore(changedSpace, {
 		needs: {},
-		check: (_, c: Case<Change>) => (d) => keyedApart(d, c),
+		check: (_, c: Case<ChangeSituation>) => (d) => keyedApart(d, c),
 		oracle: {
 			kind: "specification",
 			name: "the roster's members: a change of one moves the key, a change of none leaves it"
@@ -136,16 +137,44 @@ export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNa
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/draft-inputs.ts",
-				original: "\t\tfor (const input of draftInputOrder) {",
+				original: "\t\tfor (const input of Rec.keys(draftInputs)) {",
 				replacement:
-					'\t\tfor (const input of Arr.filter(draftInputOrder, (i) => i !== "lockfile")) {',
+					'\t\tfor (const input of Arr.filter(Rec.keys(draftInputs), (i) => i !== "lockfile")) {',
 				why: "The key omits a member of the roster, the lockfile: a lockfile changed leaves the key."
 			},
 			{
 				file: "packages/grizzle/src/cli/draft-inputs.ts",
-				original: '\t\t\t\t\ttextItem("configuration file name", path.basename(context.config)),\n',
+				original:
+					'\t\t\t\t\ttextItem(\n\t\t\t\t\t\t"configuration file from the migrations directory",\n\t\t\t\t\t\tpath.relative(context.migrations, context.config)\n\t\t\t\t\t),\n',
 				replacement: "",
-				why: "The key omits the configuration file's name, which each served module imports the configuration's type by: a configuration file renamed drafts another served module under the same key."
+				why: "The key omits the configuration file's path from the migrations directory, which each served module imports the configuration's type by: a configuration file renamed or moved drafts another served module under the same key."
+			}
+		]
+	})
+
+/**
+ * A project with no lockfile at or above its configuration file has no key: no input would name the packages its
+ * configuration and grizzle load, so a key would stay as they change. The key is refused, naming the configuration
+ * file's directory, wherever the project stands under a directory no lockfile is above.
+ */
+export const aProjectWithNoLockfileAboveItsConfigurationHasNoKeyAndItsRefusalNamesTheConfigurationsDirectory =
+	property.exhaust(finite(int(0, 2)), {
+		box: "a project nested none, one or two directories deep under a directory no lockfile stands above",
+		needs: {},
+		situations: [],
+		check: () => (nesting) => unlockedRefused(nesting),
+		oracle: {
+			kind: "specification",
+			name: "the roster's lockfile member: a draft with none above it has no key"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/draft-inputs.ts",
+				original:
+					'\t\t\t\t\treturn yield* Effect.fail<NoLockfile>({ _tag: "NoLockfile", directory })\n',
+				replacement: "\t\t\t\t\treturn []\n",
+				why: "A project with no lockfile above it keys by no package: one key across every change of the packages it loads."
 			}
 		]
 	})

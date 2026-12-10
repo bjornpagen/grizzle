@@ -5,12 +5,11 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { handleMaxBytes, type HeldName } from "#compiler/core/identity.ts"
+import { handleFaultText, type HeldName, parseHandle } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
@@ -101,8 +100,7 @@ import {
 	builderRefusal,
 	requireDeclaredName,
 	requireDerivedName,
-	requireName,
-	requireNames
+	requireName
 } from "#compiler/schema/protocol.ts"
 import { mint, record } from "#compiler/schema/record.ts"
 import { rowScalars } from "#compiler/schema/terms.ts"
@@ -870,22 +868,19 @@ const handleList = (value: unknown, label: string): ReadonlyArray<string> => {
 	if (!isList(value)) {
 		throw malformed(label, "a roster of distinct handles: a list of names")
 	}
-	const handles =
-		value.length === 0
-			? []
-			: requireNames(
-					value,
-					label,
-					"a roster of distinct handles",
-					"a roster lists each handle once"
-				)
-	for (const h of handles) {
-		if (utf8Length(h) > handleMaxBytes) {
-			throw malformed(
-				label,
-				`handles of at most ${handleMaxBytes} UTF-8 bytes, the most a name holds (NAMEDATALEN - 1); ${JSON.stringify(h)} has ${utf8Length(h)}`
-			)
+	const handles: Array<string> = []
+	for (const item of value) {
+		if (typeof item !== "string") {
+			throw malformed(label, "a roster of distinct handles: a list of names")
 		}
+		const handle = parseHandle(item)
+		if (!handle.ok) {
+			throw malformed(label, handleFaultText(item, handle.error))
+		}
+		if (handles.includes(handle.value)) {
+			throw builderRefusal(label, "a roster lists each handle once")
+		}
+		handles.push(handle.value)
 	}
 	return handles
 }

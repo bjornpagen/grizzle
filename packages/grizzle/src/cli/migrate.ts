@@ -16,7 +16,7 @@ import {
 	uninstallTargets
 } from "#adapter/migrate/uninstall.ts"
 import type { GrizzleConfig } from "#adapter/types/config.ts"
-import type { DeployCommand } from "#cli/args.ts"
+import type { ConnectingCommand, DeployCommand } from "#cli/args.ts"
 import {
 	type CommittedInstallation,
 	committedInstallations,
@@ -29,14 +29,7 @@ import { migrationConnection } from "#cli/connection.ts"
 import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } from "#cli/errors.ts"
 import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
-import {
-	type CommandRefused,
-	type ConnectingCommand,
-	exitCodes,
-	type Ran,
-	ran,
-	refusedBy
-} from "#cli/report.ts"
+import { type CommandRefused, exitCodes, type Ran, ran, refusedBy } from "#cli/report.ts"
 import { levelsRoot } from "#compiler/plan/migrate.ts"
 
 /**
@@ -91,7 +84,7 @@ const chosenInstallations = Effect.fn("chosenInstallations")(function* (
 				new SchemaChoiceRefused({
 					fault: {
 						kind: "unchosen",
-						by: "uninstall",
+						by: { kind: "uninstall" },
 						schemas: Arr.map(committed, (c) => c.installation)
 					}
 				})

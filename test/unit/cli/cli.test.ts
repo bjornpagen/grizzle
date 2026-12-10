@@ -38,7 +38,9 @@ import { inspect } from "node:util"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined, lacksText } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
+import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -52,6 +54,7 @@ import {
 } from "effect"
 import { parseArgs } from "#cli/args.ts"
 import { migrationConnection } from "#cli/connection.ts"
+import { SchemaChoiceRefused } from "#cli/errors.ts"
 import { cliFix } from "#cli/refusals.ts"
 import { formatTimestamp, nextTimestamp, parseTimestamp } from "#cli/timestamp.ts"
 import {
@@ -71,6 +74,7 @@ import {
 	resolvedConfig,
 	workspace
 } from "#test/support/pg/cli/support.ts"
+import { declaringFlagSets } from "#test/unit/cli/cli.dictionary.ts"
 import {
 	argvOf,
 	type ConfigFeature,
@@ -132,9 +136,9 @@ export const theCommandLineGeneratedReadsEveryLineOfTheGrammarAsExactlyWhatItSay
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/args.ts",
-				original: "(flag) => scanned.repeated[flag].length > 0)",
-				replacement: "(flag) => scanned.repeated[flag].length >= 0)",
-				why: "Operator mutant (comparison) in args.ts declares, once declaredOf's `drops.length === 0` (lane CATCH, grizzle 0baff5d6): a line that gives no --rename, --drop or --writes declares, so a custom migration is refused for declarations it never gave; the property fails."
+				original: '\tArr.some(scanned.given, (g) => g.kind === "repeated")',
+				replacement: '\tArr.some(scanned.given, (g) => g.kind !== "repeated")',
+				why: "A line that gives no --rename, --drop or --writes reads as declaring (args.ts declares), so a custom migration is refused for declarations it never gave; the property fails."
 			}
 		]
 	})
@@ -164,6 +168,13 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 				)
 				const taken = optionsTaken(defined(f.argv[0], "the command line's command"))
 				assert.ok(
+					f.kind !== "unnamedCustom" ||
+						Str.includes(`grizzle ${defined(f.argv[0], "the command")} --custom needs --name`)(
+							refusal.message
+						),
+					`${literal}: the refusal names the command that was given, not: ${refusal.message}`
+				)
+				assert.ok(
 					f.kind !== "unknownOption" ||
 						(Arr.isReadonlyArrayNonEmpty(taken)
 							? Arr.every(taken, (option) => Str.includes(option)(refusal.message))
@@ -180,9 +191,11 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/args.ts",
-				original: `\t\tconst value = arg === \`--\${flag}\` ? rest[++i] : Str.slice(\`--\${flag}=\`.length)(arg)\n\t\tif (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {\n\t\t\treturn malformed({ kind: "flagWithoutValue", flag })`,
-				replacement: `\t\tconst value = arg === \`--\${flag}\` ? rest[++i] : Str.slice(\`--\${flag}=\`.length)(arg)\n\t\tif (value === undefined || value.length === (-1) || Str.startsWith("-")(value)) {\n\t\t\treturn malformed({ kind: "flagWithoutValue", flag })`,
-				why: "Operator mutant (bound) at packages/grizzle/src/cli/args.ts:206 in scan: `0` becomes `(-1)`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original:
+					'\t\treturn attached.length === 0 ? Result.fail("none") : Result.succeed([attached, i])',
+				replacement:
+					'\t\treturn attached.length === 0 || Str.startsWith("-")(attached) ? Result.fail("none") : Result.succeed([attached, i])',
+				why: "An attached value that starts with - read as no value, as before neon-r3 pub-cli-commands#10: `--name=-bad` is refused as a flag without a value, not by the name's own grammar."
 			},
 			{
 				file: "packages/grizzle/src/cli/errors.ts",
@@ -191,6 +204,13 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 				replacement:
 					'\t\t\t\treturn Arr.match(optionsOf(commandFlags[fault.command === "generate" ? "generate" : "migrate"]), {\n\t\t\t\t\tonEmpty: () =>',
 				why: "The unknown option's refusal names generate's options alone and says every other command takes none, as before N-CLI-GENERATE: draft-key's and check's refusals deny the flags they take."
+			},
+			{
+				file: "packages/grizzle/src/cli/errors.ts",
+				original: `\t\t\t\treturn \`grizzle \${fault.command} --custom needs --name: a custom migration is named by its data step\``,
+				replacement:
+					"\t\t\t\treturn `grizzle generate --custom needs --name: a custom migration is named by its data step`",
+				why: "A custom draft-key without --name is refused as generate's, as before neon-r3 pub-cli-refusals#8: the refusal names a command that was never given."
 			}
 		]
 	})
@@ -503,10 +523,10 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 				const lines = Str.split("\n")(ran.stderr)
 				const fixes = Arr.filter(lines, Str.startsWith("fix: "))
 				if (Arr.some(lines, Str.startsWith("grizzle: refused at stage config"))) {
-					assert.deepEqual(
-						fixes,
-						[],
-						`${loading.kind}: a refusal at stage config states its own fix`
+					assert.equal(
+						fixes.length,
+						1,
+						`${loading.kind}: a refusal at stage config names one fix beneath it`
 					)
 				}
 				if (Arr.some(lines, Str.startsWith("grizzle: usage error"))) {
@@ -538,10 +558,51 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 				why: "Operator mutant (comparison) in usage.ts isHelp, once args.ts's: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			},
 			{
-				file: "packages/grizzle/src/cli/run.ts",
-				original: '\treturn fix === "own"',
-				replacement: '\treturn fix === "usage"',
-				why: "A refusal of the configuration followed by a fix line, the generic one that contradicts its own (a compile error's, an unrepresentable key's bound), and a usage error by none; the refused loadings fail."
+				file: "packages/grizzle/src/cli/errors.ts",
+				original: `\t\`fix: \${e.fix}\`\n`,
+				replacement: "",
+				why: "A refusal of the configuration printed with no fix beneath it, as with the own sentinel before neon-r3 pub-cli-refusals#2, its message left to say what to do."
+			}
+		]
+	})
+
+/**
+ * A command of one schema's, without --schema over several, is refused naming what made it one schema's: a draft's
+ * declarations by exactly the flags that gave them, each of --rename, --drop and --writes that did, and no other.
+ */
+export const aDraftsDeclarationsWithoutSchemaAmongSeveralAreRefusedNamingExactlyTheFlagsThatGaveThem =
+	property.exhaust(finite(word(declaringFlagSets)), {
+		box: "every nonempty set of the declaring flags, in their order",
+		needs: {},
+		situations: [],
+		check: () => (flags) =>
+			Effect.sync(() => {
+				const message = new SchemaChoiceRefused({
+					fault: {
+						kind: "unchosen",
+						by: { kind: "declarations", flags },
+						schemas: [
+							{ declared: "A", ident: "a" },
+							{ declared: "B", ident: "b" }
+						]
+					}
+				}).message
+				for (const flag of ["rename", "drop", "writes"] as const) {
+					assert.equal(
+						Str.includes(`--${flag}`)(message),
+						Arr.contains(flags, flag),
+						`${message}: names --${flag} exactly when it was given`
+					)
+				}
+			}),
+		oracle: { kind: "specification", name: "the flags a command line gave" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/errors.ts",
+				original: `\t\t\t\twhat: \`\${listText(Arr.map(by.flags, (f) => \`--\${f}\`))} declare`,
+				replacement: "\t\t\t\twhat: `--rename and --drop declare",
+				why: "The refusal names --rename and --drop whatever was given, as before neon-r3 pub-cli-refusals#8: --writes alone is refused for flags never given."
 			}
 		]
 	})

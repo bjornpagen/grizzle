@@ -9,7 +9,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
 import { asidesOf, setAside } from "#compiler/deploy/diff/aside.ts"
-import { applyDeclarations, declaredWrites } from "#compiler/deploy/diff/declared.ts"
+import { applyDeclarations, declaredWrites, handleRenames } from "#compiler/deploy/diff/declared.ts"
 import { diff } from "#compiler/deploy/diff/diff.ts"
 import {
 	type AbandonedSchema,
@@ -225,11 +225,26 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		])
 		/** The declared renames carried out first, every drop checked declared; then the holders whose names the target
 		 * gives objects of another kind set aside. */
+		/** The declared handle renames, checked as the codes were drafted under them (declared.ts handleRenames). */
+		const renames = unwrap(
+			handleRenames(
+				previous,
+				rosters,
+				input.declared,
+				[...installation.names.codes.rosters.values()].map((codec) => ({
+					closed: codec.roster,
+					handles: codec.names
+				})),
+				levelsRoot(state.levels).name
+			)
+		)
 		const applied = applyDeclarations(
 			previous,
 			state,
 			installation,
 			input.declared,
+			renames,
+			rosters,
 			temporaries,
 			checks
 		)

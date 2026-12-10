@@ -284,14 +284,15 @@ holds this section to, member by member:
   and digests by one code:
   1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in
      order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
-  2. the configuration: the configuration file's name, by which each served module imports its type, and its bytes,
-     and every module its import loads but grizzle's and a package's, each by its path from the configuration file's
-     directory and its bytes;
+  2. the configuration: the configuration file's path from the migrations directory, by which each served module
+     imports its type, and its bytes, and every module its import loads but grizzle's and a package's, each by its
+     path from the configuration file's directory and its bytes;
   3. the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package
-     a module loads through `node_modules`, grizzle's dependencies among them;
+     a module loads through `node_modules`, grizzle's dependencies among them; a draft with none above its
+     configuration has no key;
   4. the committed migrations directory: every visible entry of the directory the configuration's `migrations` names,
-     by its path there and a file's bytes; an entry whose name starts with `.`, an editor's or the scratch a write
-     passes through, is none;
+     by its path there and a file's bytes, none where it does not exist, as generate reads it; an entry whose name
+     starts with `.`, an editor's or the scratch a write passes through, is none;
   5. grizzle: each of its packages' `package.json` and every file under its `src/` (text, engine, openapi and
      grizzle), by its path in the checkout and its bytes, which a commit of grizzle names;
   6. Node: the version of the Node that runs it; the variables its own code reads (`NODE_COMPILE_CACHE`,

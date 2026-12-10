@@ -277,14 +277,14 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 									{ snapshot: text(x.snapshot), manifest: text(manifest) },
 									x.bound
 								)
-								yield* commitSnapshotFiles("s", staging, parts)
+								yield* commitSnapshotFiles("s", staging, parts, [])
 							})
 						)
 					yield* Effect.scoped(
 						Effect.gen(function* () {
 							const staging = yield* stagingArea("s", directory, directory)
 							yield* stageFolder("s", staging, folder, x.bound)
-							yield* commitFolder("s", staging, folder.name)
+							yield* commitFolder("s", staging, folder.name, [])
 						})
 					)
 					yield* putSnapshotFiles(first)

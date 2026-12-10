@@ -1,19 +1,12 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import {
-	Array as Arr,
-	DateTime,
-	Formatter,
-	Order,
-	Result as EffectResult,
-	String as Str
-} from "effect"
+import { Array as Arr, DateTime, Formatter, Order, String as Str } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import { rosterRenames } from "#cli/renames.ts"
 import { formatTimestamp } from "#cli/timestamp.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { handleRenames } from "#compiler/deploy/diff/declared.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
 	type FolderTimestamp,
@@ -27,7 +20,7 @@ import {
 	generateMigration
 } from "#compiler/deploy/render/generate.ts"
 import { rosterFates, targetState } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import {
@@ -128,9 +121,10 @@ export { noDeclarations } from "#compiler/plan/migration.ts"
 /**
  * The codes `grizzle generate` drafts for `desc` from `previous` (cli/generate.ts draftInput): each roster's codes
  * continued from those of the roster it continues (previousRosters) under the handle renames `declared` declares
- * (cli/renames.ts rosterRenames), and the spellings `previous` records (historyOf), or D1's
+ * (checked as the CLI checks them, deploy/diff/declared.ts handleRenames, its refusal the draft's), and the spellings
+ * `previous` records (historyOf), or D1's
  * refusal of a roster declared out of its codes' order, or the schema's own refusal where it does not own, as the CLI
- * meets it before it drafts (cli/generate.ts draftInput reads an owned schema). A malformed rename is a defect of the test.
+ * meets it before it drafts (cli/generate.ts draftInput reads an owned schema).
  */
 export const draftCodes = (
 	desc: DeploySubject,
@@ -139,18 +133,24 @@ export const draftCodes = (
 ): Result.Result<Codebook, CompileError> =>
 	Result.flatMap(ownedInput(desc), (owned) => {
 		const rosters = rostersOf(owned)
-		const renames = rosterRenames(declared, rosters)
-		if (EffectResult.isFailure(renames)) {
-			throw new Error(`the test declares a rename the CLI refuses: ${renames.failure.message}`)
-		}
-		return Result.mapError(
-			draftCodebook(
-				previousRosters(previous, declared, rosters),
-				renames.success,
-				rosters,
-				previous.kind === "snapshot" ? historyOf(previous.snapshot) : noHistory
-			),
-			reorderRefusal
+		const fates = previousRosters(previous, declared, rosters)
+		const installed = installedState(
+			previous.kind === "snapshot"
+				? previous.snapshot
+				: emptySnapshot({ schemaName: owned.name, schema: owned.name })
+		)
+		return Result.flatMap(
+			handleRenames(installed, fates, declared, rosters, owned.name),
+			(renames) =>
+				Result.mapError(
+					draftCodebook(
+						fates,
+						renames,
+						rosters,
+						previous.kind === "snapshot" ? historyOf(previous.snapshot) : noHistory
+					),
+					reorderRefusal
+				)
 		)
 	})
 

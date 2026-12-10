@@ -233,35 +233,12 @@ deploy.
   (`x-grizzle-wire`), which a client and the CLI generator read. Commit all of them.
 - **A draft is a function of its inputs, and `grizzle draft-key` prints their key.** `grizzle generate <config>
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
-  runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads
-  and digests by one code:
-  1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in order,
-     as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
-  2. the configuration: the configuration file's bytes, and every module its import loads but grizzle's and a
-     package's, each by its path from the configuration file's directory and its bytes;
-  3. the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package
-     a module loads through `node_modules`, grizzle's dependencies among them;
-  4. the committed migrations directory: every visible entry of the directory the configuration's `migrations` names,
-     by its path there and a file's bytes; an entry whose name starts with `.`, an editor's or the scratch a write
-     passes through, is none;
-  5. grizzle: each of its packages' `package.json` and every file under its `src/` (text, engine, openapi and
-     grizzle), by its path in the checkout and its bytes, which a commit of grizzle names;
-  6. Node: the version of the Node that runs it; the variables its own code reads (`NODE_COMPILE_CACHE`,
-     `NODE_COMPILE_CACHE_PORTABLE`, `NODE_COMPILE_CACHE_READONLY`, `NODE_V8_COVERAGE`, `WATCH_REPORT_DEPENDENCIES`)
-     configure the runtime, never what a draft holds.
-
-  `grizzle draft-key <config> [generate's flags]` prints the SHA-256 of exactly these, in hex on one line, each input
-  by what names it in its member, never by an absolute path: a cache of generate's output keys by it and keeps no list
-  of its own, so a change of the roster reaches every cache in grizzle's own commit. Nothing else reaches a draft: no
-  clock, no time zone, locale or other environment variable but the ones Node reads of its own, no directory it runs
-  in, no host, CPU count or randomness, and no order a file system lists a directory in (every listing is sorted). A
-  configuration module that reads a file, a variable or a clock as it loads makes an input no key sees: keep the
-  configuration a function of its modules. `test/unit/cli/draft-determinism.test.ts` holds the draft to its inputs:
-  one source drafted from nothing and then on its committed chain by two real processes at two absolute paths, from
-  three directories, in two time zones and two locales, one after the other, writes one tree byte for byte.
-  `test/unit/cli/draft-key.test.ts` holds the key to them: twin projects give one key, a change of any one input moves
-  it while a change of nothing the roster names leaves it, and a real `generate` under a read trace loads, reads and
-  consults nothing outside the roster, and no clock.
+  runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`), listed in
+  CONTRIBUTING.md, "Drafts and their key". `grizzle draft-key <config> [generate's flags]` prints the SHA-256 of
+  exactly these, in hex on one line, never by an absolute path: a cache of generate's output keys by it and keeps no
+  list of its own. A project with no `pnpm-lock.yaml` at or above its configuration file has no key, since none of its
+  inputs would name the packages it loads. A configuration module that reads a file, a variable or a clock as it loads
+  makes an input no key sees: keep the configuration a function of its modules.
 - **`manifest.json` is the record of what is installed**, which a draft reads of the installation it migrates from,
   where only the record can say what is installed, and the drift check judges a database by: each installed
   statement compact on a line of its own, but a PL/pgSQL function and a constant, each recorded by its header alone, a

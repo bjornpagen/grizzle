@@ -601,7 +601,7 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   folder installs, by which `migrate` names the law a refused statement of the folder breaks, and each file's lock demand, the most objects one transaction of it locks as
   drafted, which `migrate` holds the server's lock table to before anything runs. `check` says: meta.json does not decode as a
   migration's meta.json, or names another schema; restore it from git, or broken chain: this migration does not start
-  where the previous one ends; regenerate; never hand-edit meta.json. One that records another format, or none, is
+  where the previous one ends; restore it from git; never hand-edit meta.json. One that records another format, or none, is
   read no further: `check` says: meta.json records another format than this grizzle's, with the format it records and
   the one this grizzle reads and writes: no crossing steps a meta.json, so it is a newer grizzle's or one before the
   cutover; `generate` refuses it at stage `format`, writing nothing.
@@ -680,9 +680,9 @@ schema or workload that does not compile) are `check`'s alone.
 | snapshot.json records another format than this grizzle's | if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | meta.json records another format than this grizzle's | a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |
-| broken chain: this migration does not start where the previous one ends | regenerate; never hand-edit meta.json |
-| broken chain: the newest migration does not reach snapshot.json | regenerate; never hand-edit meta.json |
-| a migration folder is named <YYYYMMDDHHMMSS>_<name> | fix the file: rename the folder, or move it out of the migrations directory |
+| broken chain: this migration does not start where the previous one ends | restore the folder's meta.json and the folders before it from git; never hand-edit meta.json |
+| broken chain: the newest migration does not reach snapshot.json | restore snapshot.json, manifest.json and the migration folders from git, the ones generate wrote together |
+| a migration folder is named <YYYYMMDDHHMMSS>_<name> | rename the folder, or move it out of the migrations directory |
 | forked chain: two migrations share a timestamp, so both were drafted on one chain | keep one of the two and the snapshot.json its line reached, delete the other, and run grizzle generate again for its change (--custom --name for a custom migration's) |
 | a migration file is named NN-<words>.sql, one per NN | fix the file: rename it to NN-<words>.sql with an NN of its own |
 | a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and never controls the transaction itself | fix the file: delete the transaction control; SAVEPOINT and ROLLBACK TO are allowed |
@@ -705,7 +705,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 
 | Found | Fix |
 | --- | --- |
-| connect | check the configuration's connection: its host, port, database, role, password and CA, or its Unix socket's directory and port and the server's pg_hba.conf local line |
+| connect | check the configuration's connection: its host, port, database, role, password and CA, its Unix socket's directory and port and the server's pg_hba.conf local line, or its WebSocket's URL |
 | stack | have a superuser raise the server's max_stack_depth to at least 2MB, its default |
 | advice | have a superuser load pg_plan_advice for the database (ALTER DATABASE <database> SET session_preload_libraries = 'pg_plan_advice') or the server (shared_preload_libraries = 'pg_plan_advice', a restart), with no role setting its own session_preload_libraries, then run grizzle migrate again |
 | blocks | run grizzle migrate against a server built with PostgreSQL's default block_size, 8192 bytes: a server's block size is fixed when it is built |
@@ -722,7 +722,12 @@ by what it found: a read the server refused and a lost connection stop at one st
 | locks | have the server's operator raise max_locks_per_transaction (a restart) or max_connections to what the refusal names, then run grizzle migrate again |
 | read | the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again |
 | statement | fix the failing file (an applied file stays as it is), then run grizzle migrate again |
+| drifted | run grizzle drift to see what changed outside any migration, undo it, then run grizzle migrate again |
+| sessionHeld | end the session that holds the temporary object the DETAIL names, or let it end, then run grizzle migrate again |
+| rows | change or delete those rows in a data step first, preferably a custom migration (grizzle generate --custom) drafted before this one, or, now that this folder resumes where it stopped, outside any migration: delete an immutable relation's rows and insert them again, never UPDATE them |
+| inUse | grizzle ends no leader: stop the leaders of the deployment before this one (a one-time outage), then run the command again |
 | record | run grizzle migrate again: the failed file rolled back with its ledger row |
+| noLedger | apply the schema's migrations from its first, which creates its ledger: restore the migrations directory from git, then run grizzle migrate again |
 | commit | run grizzle migrate again: the ledger tells whether the file committed |
 | connection | the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed |
 | answer | grizzle could not read what the server or its driver answered: run the command again, and report it with this output if it is refused the same way |
@@ -735,6 +740,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | unchecked | the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way |
 | proofs | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs |
 | uninstall | nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again |
+| uninstallRefused | nothing was dropped: fix what the server's refusal names, then run grizzle uninstall again |
 | database | nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again |
 | unfit | the database stands under another locale than the builtin provider's C.UTF-8 in UTF-8, which every installation assumes: drop it, or deploy to another database, which ensureDatabase makes under that locale |
 | orphans | the database is dropped and its installations' roles stand: fix what the server's refusal names, then drop the database again, which drops the roles nothing depends on |
@@ -757,21 +763,33 @@ A direct SQL writer, psql included, meets these refusals of its own, among the o
 | 42501: permission denied, or a new row violating a row-security policy | SET ROLE to a role whose world holds the relation and the row |
 | 40P01: a deadlock | run the transaction again |
 
-The command line's own refusals name their stage, then the fix of what they found. A refusal of the configuration
-states its own fix: the file, setting or export to fix, or the compiler's refusal of a schema or login with its fix,
-and no fix line follows it.
+The command line's own refusals name their stage and what they found, then the fix of what they found, one line
+beneath. A fault `grizzle check` reports too (a schema's directory, its snapshot or its chain) is told the finding's own
+fix above, by both commands; a compiler's refusal of a schema, a login or a draft names its call site beside it.
 
 | Found | Fix |
 | --- | --- |
 | usage | run grizzle --help for the commands |
+| configFile | name the configuration file as the command's argument, absolute or relative to the directory grizzle runs in |
+| configLoad | fix what the configuration's import threw, at the call site the refusal names, then run the command again |
+| export | export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection }) |
+| configReads | import none of the files grizzle generate writes from any module the configuration reaches, and import a login's served file from the running application's entry alone |
+| setting | fix the setting it names in the configuration file, then run the command again |
+| installations | fix the entry of the installations module it names, then run the command again |
+| connection | fix the configuration's connection as the refusal names it, then run grizzle migrate or grizzle drift again |
 | environment | unset the variable it names in the environment grizzle runs in, then run the command again |
 | filesystem | fix the migrations directory, then run grizzle check |
-| snapshot | restore snapshot.json, manifest.json and the migration folders from git |
-| format | if this grizzle crosses the format it records, run grizzle generate, which crosses the committed snapshot to this grizzle's format and drafts the migration that carries the installation and its data, then grizzle migrate; a format this grizzle neither writes nor crosses was written by a newer grizzle, or by one before the cutover: run the grizzle that wrote it; an installation that holds no data may be purged and regenerated instead (grizzle uninstall at the pin that wrote it, its migrations directory emptied, grizzle generate, grizzle migrate), and one that holds data never is |
+| placing | restore each committed file the refusal lists as put in place from git, and delete each it lists that git does not hold, then run grizzle generate again |
+| claimed | delete the directory of the installation no database holds, or restore the migrations directory from git |
+| findings | fix each finding above as its own fix says, then run grizzle migrate again |
 | codes | append new handles, since an ordered roster's order is its codes' order, or declare the roster closed.unordered where its order means nothing |
 | generate | fix the schema or workload it names, then run grizzle generate again |
+| customFirst | draft the schema's first migration with grizzle generate, then the custom migration after it |
+| uninstalledRole | list the login with the role in the configuration's logins, then run grizzle generate |
+| unsourcedLogin | run grizzle generate and grizzle migrate with the login's workload |
+| unrecordedWrite | list the ChangeSet in the login's workload, then run grizzle generate |
 | fileSize | make what the file is generated from smaller (the schema for snapshot.json, the login's workload for its served file and OpenAPI document), splitting it where it holds more than one file can, then run grizzle generate again |
-| draftInput | make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), then run grizzle draft-key again |
+| draftInput | make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), or, where no pnpm-lock.yaml stands at or above the configuration file, install the project's packages with pnpm, which writes it; then run grizzle draft-key again |
 
 ## Deploy
 

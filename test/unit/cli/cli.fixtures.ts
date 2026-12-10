@@ -304,7 +304,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 					config: line.config,
 					command: { kind: line.command, schema: choiceOf(line.schema) }
 				}
-			: { kind: "compile", config: line.config, command: { kind: "check" }, phases: false }
+			: { kind: "compile", config: line.config, command: { kind: "check" }, phases: "silent" }
 	}
 	const mode: GenerateMode =
 		line.mode.kind === "custom"
@@ -321,7 +321,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 		kind: "compile",
 		config: line.config,
 		command: { kind: line.command, mode, schema: choiceOf(line.schema) },
-		phases: false
+		phases: "silent"
 	}
 }
 
@@ -512,7 +512,8 @@ const valuedUnit =
 
 /**
  * The faults of a valued flag `role` a line takes, among `units`: the flag given twice (repeatedFlag), and given no
- * value, empty, last, or before another flag (flagWithoutValue).
+ * value, empty, last, or before another flag (flagWithoutValue); and for `--name`, an attached value that starts with
+ * `-`, which the name's own grammar refuses (MigrationNameRefused), never as no value.
  */
 const valuedFaults = (
 	role: "name" | "schema",
@@ -520,6 +521,8 @@ const valuedFaults = (
 	fault: (kind: FaultKind) => (edited: ReadonlyArray<Unit>) => Fault
 ): ReadonlyArray<Gen<Fault>> => {
 	const rest = Arr.filter(units, (u) => u.role !== role)
+	const attachedDash: Gen<Fault> = (source) =>
+		fault("MigrationNameRefused")(source.draw(insertedGen(rest, { role, tokens: ["--name=-bad"] })))
 	return [
 		(source) => {
 			const present = Arr.some(units, (u) => u.role === role)
@@ -547,7 +550,8 @@ const valuedFaults = (
 						)
 					)
 			}
-		}
+		},
+		...(role === "name" ? [attachedDash] : [])
 	]
 }
 

@@ -71,8 +71,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 					const previous = draft(
 						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 						{ desc: goneDesc(gone, true), logins: [] },
-						{ writes: [], renames: [], drops: [] },
-						new Map()
+						{ writes: [], renames: [], drops: [] }
 					)
 					if (Result.isFailure(previous)) {
 						return assert.fail(`the starting draft: ${previous.failure.message}`)
@@ -80,8 +79,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 					const drafted = draft(
 						previous.success.snapshot,
 						{ desc: goneDesc(gone, false), logins: [] },
-						{ writes: [], renames: [], drops: gone.declared ? [x] : [] },
-						new Map()
+						{ writes: [], renames: [], drops: gone.declared ? [x] : [] }
 					)
 					if (gone.writing === "caller" && !gone.declared) {
 						const reason = Result.isFailure(drafted) ? drafted.failure.reason : undefined
@@ -139,8 +137,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				const previous = draft(
 					emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 					{ desc: respelledDesc(respelling, "before"), logins: [] },
-					{ writes: [], renames: [], drops: [] },
-					new Map()
+					{ writes: [], renames: [], drops: [] }
 				)
 				if (Result.isFailure(previous)) {
 					return assert.fail(`the starting draft: ${previous.failure.message}`)
@@ -148,8 +145,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				const drafted = draft(
 					previous.success.snapshot,
 					{ desc: respelledDesc(respelling, "after"), logins: [] },
-					{ writes: [], renames: [], drops: [] },
-					new Map()
+					{ writes: [], renames: [], drops: [] }
 				)
 				if (Result.isFailure(drafted)) {
 					return assert.fail(`the respelled names draft: ${drafted.failure.message}`)
@@ -367,8 +363,7 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 					const previous = draft(
 						emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 						canonicalSubject(op, "start"),
-						{ writes: [], renames: [], drops: [] },
-						new Map()
+						{ writes: [], renames: [], drops: [] }
 					)
 					if (Result.isFailure(previous)) {
 						return assert.fail(`the starting draft: ${previous.failure.message}`)
@@ -381,8 +376,7 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 					const drafted = draft(
 						previous.success.snapshot,
 						canonicalSubject(op, "target"),
-						canonicalDeclarations(op),
-						new Map()
+						canonicalDeclarations(op)
 					)
 					if (Result.isFailure(drafted)) {
 						return assert.fail(`the draft over it: ${drafted.failure.message}`)

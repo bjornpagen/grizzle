@@ -8,8 +8,8 @@
  *
  * Relation, field, roster and login names are declared names, ASCII letters, digits and underscores
  * (core/identity.ts parseDeclaredName), which never hold `.`, `#`, `=` or `@`; a handle is text its roster's names
- * constant holds in a PostgreSQL name: not empty, which is a hole's name, at most handleMaxBytes UTF-8 bytes, with no
- * NUL, which ends a name, and no lone surrogate, which no UTF-8 encodes. So a side with `#` is a handle, its roster
+ * constant holds in a PostgreSQL name, read by the one rule a roster's admission reads it by (core/identity.ts
+ * parseHandle). So a side with `#` is a handle, its roster
  * before the first `#`; a side that starts with `@` is a login; and a side with `.` a field. A handle may hold `=`: a
  * handle rename is split where both sides spell a handle, and one with two such places reads two ways and is refused.
  *
@@ -18,19 +18,20 @@
  * twice; two names renamed to one. The `from` side names what the previous snapshot declares, its field's relation or
  * its handle's roster included, and the `to` side what the schema declares, so `--rename R.f=S.g` beside
  * `--rename R=S` renames a field of a renamed relation. Whether each name is one the snapshot or the schema holds, and
- * whether the renames agree, is the draft's to decide (deploy/diff/plan.ts Declarations). A swap (`A=B` and `B=A`) and
+ * whether the renames agree, is the draft's to decide (deploy/diff/plan.ts Declarations; a handle's, before any code is
+ * drafted, deploy/diff/declared.ts handleRenames). A swap (`A=B` and `B=A`) and
  * a chain (`A=B` and `B=C`) are renames like any other, which the draft orders.
  */
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Data, Formatter, Option, Result, String as Str } from "effect"
-import type { DeclaredName, HandleRenames, Roster, RosterRenames } from "#compiler/plan/common.ts"
+import type { DeclaredName } from "#compiler/plan/common.ts"
 import {
 	conversionOf,
 	declaredAlike,
-	handleMaxBytes,
+	handleFaultText,
 	nameFaultText,
 	namedSpelling,
 	parseDeclaredName,
+	parseHandle,
 	renameOf
 } from "#compiler/plan/migrate.ts"
 import type { Declarations, DeclaredWrite, Named, Rename } from "#compiler/plan/migration.ts"
@@ -52,7 +53,6 @@ export type DeclarationFault =
 	| { readonly kind: "twice"; readonly name: string }
 	| { readonly kind: "merged"; readonly name: string }
 	| { readonly kind: "custom" }
-	| { readonly kind: "unknownRoster"; readonly roster: string }
 
 /** A rename or drop of the command line is refused for `fault`. */
 export class DeclarationRefused extends Data.TaggedError("DeclarationRefused")<{
@@ -77,8 +77,6 @@ export class DeclarationRefused extends Data.TaggedError("DeclarationRefused")<{
 				return `two names are renamed to ${fault.name}: a rename gives each name its own`
 			case "custom":
 				return "grizzle generate --custom drafts nothing, so it takes no --rename, --drop or --writes; declare them on the draft"
-			case "unknownRoster":
-				return `--rename names roster ${fault.roster} after its =, which the schema does not declare; a handle rename's new side names its roster as the schema declares it`
 		}
 	}
 }
@@ -104,23 +102,6 @@ const declared = (
 			})
 }
 
-/** What keeps `handle` from being a handle's text (see the header), or none. */
-const handleProblem = (handle: string): string | undefined => {
-	if (Str.isEmpty(handle)) {
-		return "a handle is not empty"
-	}
-	if (Str.includes("\u0000")(handle)) {
-		return "a handle holds no NUL, which ends a PostgreSQL name"
-	}
-	if (!handle.isWellFormed()) {
-		return "a handle holds no lone surrogate, which no UTF-8 encodes"
-	}
-	const bytes = utf8Length(handle)
-	return bytes > handleMaxBytes
-		? `a handle of at most ${handleMaxBytes} UTF-8 bytes, the most a name holds, not ${bytes}`
-		: undefined
-}
-
 /** One side's text as a name: a handle where it holds `#`, a login where it starts with `@`, a field where it holds
  * `.`, else a relation. */
 const namedOf = (
@@ -130,15 +111,20 @@ const namedOf = (
 ): Result.Result<Named, DeclarationRefused> => {
 	const hash = Str.indexOf("#")(text)
 	if (Option.isSome(hash)) {
-		const handle = Str.slice(hash.value + 1)(text)
-		const problem = handleProblem(handle)
-		if (problem !== undefined) {
-			return refused({ kind: "spelling", flag, given, problem })
+		const spelled = Str.slice(hash.value + 1)(text)
+		const handle = parseHandle(spelled)
+		if (!handle.ok) {
+			return refused({
+				kind: "spelling",
+				flag,
+				given,
+				problem: handleFaultText(spelled, handle.error)
+			})
 		}
 		return Result.map(declared(Str.slice(0, hash.value)(text), flag, given), (roster): Named => ({
 			kind: "handle",
 			roster,
-			handle
+			handle: handle.value
 		}))
 	}
 	if (Str.startsWith(loginSign)(text)) {
@@ -171,8 +157,7 @@ const handleSide = (text: string): boolean =>
 	Option.match(Str.indexOf("#")(text), {
 		onNone: () => false,
 		onSome: (hash) =>
-			parseDeclaredName(Str.slice(0, hash)(text)).ok &&
-			handleProblem(Str.slice(hash + 1)(text)) === undefined
+			parseDeclaredName(Str.slice(0, hash)(text)).ok && parseHandle(Str.slice(hash + 1)(text)).ok
 	})
 
 /**
@@ -285,19 +270,18 @@ const parseWrites = (given: string): Result.Result<DeclaredWrite, DeclarationRef
 		declared(Str.trim(Str.slice(0, open.value)(given)), "writes", given),
 		(relation) =>
 			Result.gen(function* () {
-				const fields: Array<DeclaredName> = []
-				for (const text of Str.split(inside, ",")) {
+				const [head, ...tail] = Str.split(inside, ",")
+				const fields: Arr.NonEmptyArray<DeclaredName> = [
+					yield* declared(Str.trim(head), "writes", given)
+				]
+				for (const text of tail) {
 					const field = yield* declared(Str.trim(text), "writes", given)
-					if (Arr.some(fields, (f) => declaredAlike(f, field))) {
+					if (Option.isSome(Arr.findFirst(fields, (f) => declaredAlike(f, field)))) {
 						return yield* refused({ kind: "twice", name: `${relation}.${field}` })
 					}
 					fields.push(field)
 				}
-				const [first, ...rest] = fields
-				if (first === undefined) {
-					return yield* spelling("a relation's fields, at least one")
-				}
-				return { relation, fields: [first, ...rest] }
+				return { relation, fields }
 			})
 	)
 }
@@ -347,36 +331,3 @@ export const parseDeclarations = (
 		}
 		return { renames: read, drops: dropped, writes: written }
 	})
-
-/**
- * The handle renames of `declarations`, by the roster of the schema's `rosters` each new side names, the one whose name
- * is alike (core/identity.ts declaredAlike): what a draft gives draftCodebook (ir/codes.ts), which drafts each
- * roster's codes by its name in the schema. A new side naming no roster of `rosters` is refused, naming it.
- */
-export const rosterRenames = (
-	declarations: Declarations,
-	rosters: ReadonlyArray<Roster>
-): Result.Result<RosterRenames, DeclarationRefused> => {
-	const byRoster = new Map<Roster["closed"], Map<string, string>>()
-	for (const rename of declarations.renames) {
-		if (rename.kind !== "handle") {
-			continue
-		}
-		const { from, to } = rename
-		const roster = Arr.findFirst(rosters, (r) => declaredAlike(r.closed, to.roster))
-		if (Option.isNone(roster)) {
-			return refused({ kind: "unknownRoster", roster: to.roster })
-		}
-		const closed = roster.value.closed
-		const handles = byRoster.getOrInsertComputed(closed, () => new Map<string, string>())
-		handles.set(from.handle, to.handle)
-	}
-	return Result.succeed(
-		new Map(
-			Arr.map([...byRoster], ([roster, handles]): readonly [Roster["closed"], HandleRenames] => [
-				roster,
-				handles
-			])
-		)
-	)
-}

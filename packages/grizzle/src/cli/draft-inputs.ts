@@ -9,11 +9,12 @@ import {
 	Order,
 	Path,
 	type PlatformError,
+	Record as Rec,
 	Stream,
 	String as Str
 } from "effect"
 import type { DraftRequest } from "#cli/args.ts"
-import { type CliError, cliError, DraftInputUnread } from "#cli/errors.ts"
+import { type CliError, cliError, DraftInputUnread, fileFailure } from "#cli/errors.ts"
 import { visibleEntries } from "#cli/files.ts"
 import {
 	defect,
@@ -64,9 +65,19 @@ interface DraftItem {
 	readonly digest: string
 }
 
+/** No lockfile stands at or above `directory`, the configuration file's, so none names the packages a draft loads. */
+interface NoLockfile {
+	readonly _tag: "NoLockfile"
+	readonly directory: string
+}
+
+/**
+ * What a member gathers: its inputs, or what keeps it from reading them, a file it could not read or, for the lockfile,
+ * none to read (errors.ts DraftInputFault).
+ */
 type Gathered = Effect.Effect<
 	ReadonlyArray<DraftItem>,
-	PlatformError.PlatformError,
+	PlatformError.PlatformError | NoLockfile,
 	FileSystem.FileSystem | Path.Path
 >
 
@@ -264,7 +275,7 @@ export const draftInputs = {
 	},
 	configuration: {
 		documented:
-			"the configuration: the configuration file's name, by which each served module imports its type, and its bytes, and every module its import loads but grizzle's and a package's, each by its path from the configuration file's directory and its bytes",
+			"the configuration: the configuration file's path from the migrations directory, by which each served module imports its type, and its bytes, and every module its import loads but grizzle's and a package's, each by its path from the configuration file's directory and its bytes",
 		gather: (context) =>
 			Effect.gen(function* () {
 				const path = yield* Path.Path
@@ -275,7 +286,10 @@ export const draftInputs = {
 				)
 				const modules = yield* Effect.forEach(own, (m) => fileItem(moduleLabel(directory, m), m))
 				return [
-					textItem("configuration file name", path.basename(context.config)),
+					textItem(
+						"configuration file from the migrations directory",
+						path.relative(context.migrations, context.config)
+					),
 					yield* fileItem("configuration file", context.config),
 					...modules
 				]
@@ -283,25 +297,27 @@ export const draftInputs = {
 	},
 	lockfile: {
 		documented:
-			"the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package a module loads through `node_modules`, grizzle's dependencies among them",
+			"the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package a module loads through `node_modules`, grizzle's dependencies among them; a draft with none above its configuration has no key",
 		gather: (context) =>
 			Effect.gen(function* () {
 				const path = yield* Path.Path
-				const found = yield* lockfileAbove(path.dirname(context.config))
-				return Option.isNone(found)
-					? [emptyItem("none")]
-					: [yield* fileItem(lockfileName, found.value)]
+				const directory = path.dirname(context.config)
+				const found = yield* lockfileAbove(directory)
+				if (Option.isNone(found)) {
+					return yield* Effect.fail<NoLockfile>({ _tag: "NoLockfile", directory })
+				}
+				return [yield* fileItem(lockfileName, found.value)]
 			})
 	},
 	migrations: {
 		documented:
-			"the committed migrations directory: every visible entry of the directory the configuration's `migrations` names, by its path there and a file's bytes; an entry whose name starts with `.`, an editor's or the scratch a write passes through, is none",
+			"the committed migrations directory: every visible entry of the directory the configuration's `migrations` names, by its path there and a file's bytes, none where it does not exist, as generate reads it; an entry whose name starts with `.`, an editor's or the scratch a write passes through, is none",
 		gather: (context) =>
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
 				return (yield* fs.exists(context.migrations))
 					? yield* filesUnder(context.migrations, context.migrations, visibleEntries)
-					: [textItem(".", "absent")]
+					: []
 			})
 	},
 	grizzle: {
@@ -332,29 +348,27 @@ export const draftInputs = {
 /** A member of the roster, by its name. */
 export type DraftInput = keyof typeof draftInputs
 
-/** The roster's members, in the order the key digests them and CONTRIBUTING.md lists them. */
-export const draftInputOrder: Arr.NonEmptyReadonlyArray<DraftInput> = [
-	"flags",
-	"configuration",
-	"lockfile",
-	"migrations",
-	"grizzle",
-	"node"
-]
-
 /**
  * The key of a draft: the SHA-256, in hex, of every member's inputs in roster order, each input by its member, what
  * names it there and its bytes' SHA-256, as one JSON text: equal for equal inputs, wherever and whenever they are read,
- * and other wherever one input differs; an input that cannot be read is the refusal naming its member.
+ * and other wherever one input differs; an input that cannot be read is the refusal naming its member, and a project
+ * with no lockfile above its configuration, whose packages no input would name, the refusal naming its directory.
  */
 export const draftKey = (
 	context: DraftContext
 ): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const digested: Array<readonly [DraftInput, string, string]> = []
-		for (const input of draftInputOrder) {
-			const items = yield* Effect.mapError(draftInputs[input].gather(context), (cause) =>
-				cliError(new DraftInputUnread({ input, cause }))
+		for (const input of Rec.keys(draftInputs)) {
+			const items = yield* Effect.mapError(draftInputs[input].gather(context), (failure) =>
+				cliError(
+					new DraftInputUnread({
+						fault:
+							failure._tag === "NoLockfile"
+								? { kind: "noLockfile", lockfile: lockfileName, directory: failure.directory }
+								: { kind: "unread", input, failure: fileFailure(failure, context.config) }
+					})
+				)
 			)
 			for (const item of Arr.sort(
 				items,

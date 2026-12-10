@@ -1,7 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
+import { isWellFormedText, utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -41,6 +41,50 @@ export const namedatalen = 64
  * @from {@link namedatalen}
  */
 export const handleMaxBytes = namedatalen - 1
+
+/**
+ * What keeps a text from being a roster's handle: a handle is text its roster's names constant holds in a PostgreSQL
+ * name, so it is not empty, which is a hole's name, holds no NUL, which ends a name, and no lone surrogate, which no
+ * UTF-8 encodes, and takes at most handleMaxBytes UTF-8 bytes (`bytes` is what it takes).
+ */
+export type HandleFault =
+	| { readonly kind: "empty" }
+	| { readonly kind: "nul" }
+	| { readonly kind: "loneSurrogate" }
+	| { readonly kind: "tooLong"; readonly bytes: number }
+
+/**
+ * A text read as a roster's handle (HandleFault), the one reader of the rule: a roster's admission reads each of its
+ * handles by it (schema/relation.ts admitRoster), and the command line each handle a `--rename` or `--drop` names
+ * (cli/renames.ts).
+ */
+export const parseHandle = (text: string): Result.Result<string, HandleFault> => {
+	if (text.length === 0) {
+		return Result.err({ kind: "empty" })
+	}
+	if (text.includes("\u0000")) {
+		return Result.err({ kind: "nul" })
+	}
+	if (!isWellFormedText(text)) {
+		return Result.err({ kind: "loneSurrogate" })
+	}
+	const bytes = utf8Length(text)
+	return bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)
+}
+
+/** A handle fault as the rule states it, of the handle `handle`. */
+export const handleFaultText = (handle: string, fault: HandleFault): string => {
+	switch (fault.kind) {
+		case "empty":
+			return "a handle that is not empty, which is a hole's name"
+		case "nul":
+			return `a handle that holds no NUL, which ends a PostgreSQL name; ${JSON.stringify(handle)} holds one`
+		case "loneSurrogate":
+			return `a handle that holds no lone surrogate, which no UTF-8 encodes; ${JSON.stringify(handle)} holds one`
+		case "tooLong":
+			return `a handle of at most ${handleMaxBytes} UTF-8 bytes, the most a name holds (NAMEDATALEN - 1); ${JSON.stringify(handle)} has ${fault.bytes}`
+	}
+}
 
 /**
  * The longest identifier PostgreSQL keeps, in bytes: a longer one is truncated, so two names that differ past it are

@@ -11,8 +11,8 @@
  * - a drop parses exactly when its text is a side;
  * - a command line's declarations parse exactly when each does, no old name is renamed or dropped twice, and no two
  *   renames share a new name, each kind kept in the order given;
- * - a handle rename's new roster resolves to the schema's roster whose name is alike, and one the schema lacks is
- *   refused, naming it.
+ * - a handle rename is checked against the installation a draft starts from and the schema it drafts before any code
+ *   is drafted under it, by the draft (deploy/diff/declared.ts handleRenames), never by the reader.
  *
  * The spaces, generated: sides of every form, their names drawn from the identifier dictionary
  * (test/support/kernel/dict.ts), admitted and refused, alias groups among them, and the empty text; their handles from
@@ -20,25 +20,27 @@
  * surrogate, short, straddling the 63 bytes a name holds, or holding a side of their own after an `=`, so a handle
  * rename splits two ways; renames of two sides, of two sides of one form, of a side and itself, and of a handle that
  * holds a side; command lines of up to three renames and two drops over a pool of three sides of one form, so swaps,
- * chains, repeats and merges arise, alike names among them; and handle renames to the schema's rosters, respelled
- * alike, or to a roster it may lack.
+ * chains, repeats and merges arise, alike names among them; and a handle rename of each standing against an installed
+ * roster.
  *
  * Oracle: D9's grammar stated as a checker, sharing no code with the reader but the naming door's rule of a declared
  * name and its reading of two names as one.
  *
  * Features: each side's form, admitted and refused, a split two ways, a handle renamed to itself under its roster
- * spelled apart, swaps, chains, repeats and merges, and a roster respelled alike or lacking.
+ * spelled apart, swaps, chains, repeats and merges, and each standing of a handle rename.
  */
 import { assert, deepEquals } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
-import { parseDeclarations, parseDrop, parseRename, rosterRenames } from "#cli/renames.ts"
-import { type DeclaredName, declaredAlike } from "#compiler/core/identity.ts"
-import { Roster } from "#compiler/ir/scalar.ts"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { parseDeclarations, parseDrop, parseRename } from "#cli/renames.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { standings } from "#test/unit/cli/renames.dictionary.ts"
 import {
 	type Dropped,
+	type HandleStanding,
 	type Listed,
 	listingFeatures,
 	listingSpace,
@@ -47,12 +49,11 @@ import {
 	readingsOf,
 	renameSpace,
 	renameRuling,
-	type Resolved,
-	rosterCaseGen,
 	sameSide,
 	sideGen,
 	sideOf,
 	type Spelled,
+	standingDraft,
 	verdictOf
 } from "#test/unit/cli/renames.fixtures.ts"
 
@@ -176,11 +177,10 @@ export const theRenameDeclarationReaderReadsEveryDropAsD9ReadsASideAndARenameOfO
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/renames.ts",
-				original:
-					'\tif (Str.includes("\\u0000")(handle)) {\n\t\treturn "a handle holds no NUL, which ends a PostgreSQL name"\n\t}',
+				file: "packages/engine/src/core/identity.ts",
+				original: '\tif (text.includes("\\u0000")) {\n\t\treturn Result.err({ kind: "nul" })\n\t}',
 				replacement: "\t{}",
-				why: 'Operator mutant (guard) at packages/grizzle/src/cli/renames.ts:127 in handleProblem: `if (Str.includes("\\u0000")(handle)) {\n\t\treturn "a handle holds no NUL, which end` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				why: "The handle rule admits a NUL (core/identity.ts parseHandle, which the reader reads a side's handle by), which ends a PostgreSQL name."
 			}
 		]
 	})
@@ -240,68 +240,63 @@ export const theRenameDeclarationReaderRefusesACommandLineThatRenamesOrDropsANam
 	})
 
 /**
- * The rename declaration reader resolves a handle rename's roster to the schema's alike one, and refuses one it lacks.
- *
- * Budget: its suite's count before the conversion (unit/cli/renames-rosters: 200 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * A handle rename is checked once, against the installation a draft starts from and the schema it drafts, before any
+ * code is drafted under it (deploy/diff/declared.ts handleRenames, which the CLI's codes and the draft's renames both
+ * read): a handle of a roster continuing as the one its new side names takes its old code; one renamed across rosters,
+ * one the previous roster does not hold, one to a handle the schema's roster does not declare and one to a roster the
+ * schema lacks are each refused as the draft misdeclared, naming the old side, and no code is drafted under it.
  */
-export const theRenameDeclarationReaderResolvesAHandleRenamesRosterToTheSchemasAlikeOneAndRefusesOneItLacks =
-	property.explore(rosterCaseGen, {
+export const aHandleRenameIsCheckedAgainstThePreviousInstallationAndTheSchemaBeforeAnyCodeIsDraftedUnderIt =
+	property.exhaust(finite(word(standings)), {
+		box: "a handle rename of each standing against Kind [a, b] and Other [x] installed, drafted over Kind [a, c] and Other [x, y]",
 		needs: {},
-		situations: ["resolved", "resolved alike", "two rosters", "unknown"] satisfies ReadonlyArray<
-			Reached<Resolved>
-		>,
-		check: (_, c: Case<Resolved>) => (r) =>
+		situations: [],
+		check: () => (standing) =>
 			Effect.sync(() => {
-				if (r.rosters.length > 1) {
-					c.note("two rosters")
+				const drafted = standingDraft(standing)
+				const expected: { readonly [S in HandleStanding]: string } = {
+					continued: "drafted",
+					across: "renameAcross",
+					unheld: "renameUnheld",
+					undeclared: "renameUndeclared",
+					lacking: "renameUndeclared"
 				}
-				const declared = succeeded(
-					parseDeclarations(
-						Arr.map(r.renames, (to, at) => `Kind#h${at}=${to.roster}#${to.handle}`),
-						[],
-						[]
-					)
+				const verdict = drafted.ok
+					? "drafted"
+					: drafted.error.reason._tag === "Misdeclared"
+						? drafted.error.reason.misdeclared.kind
+						: drafted.error.reason._tag
+				assert.equal(
+					verdict,
+					expected[standing],
+					`a rename ${standing}: ${Formatter.format(drafted)}`
 				)
-				const schema = Arr.map(r.rosters, (name) => parsedName(name))
-				const resolved = rosterRenames(
-					declared,
-					Arr.map(schema, (closed) => Roster.of(closed, "ordered", ["n0"]))
-				)
-				const expected = new Map<DeclaredName, Map<string, string>>()
-				for (const [at, to] of r.renames.entries()) {
-					const roster = Arr.findFirst(schema, (closed) =>
-						declaredAlike(closed, parsedName(to.roster))
+				if (drafted.ok) {
+					assert.deepEqual(
+						drafted.value.rosters.get(parsedName("Kind"))?.names,
+						["a", "c"],
+						"the renamed handle takes its old code"
 					)
-					if (Option.isNone(roster)) {
-						assert.ok(
-							Result.isFailure(resolved) &&
-								resolved.failure.fault.kind === "unknownRoster" &&
-								resolved.failure.fault.roster === to.roster,
-							`${to.roster} is no roster of the schema`
-						)
-						c.note("unknown")
-						return
-					}
-					if (roster.value !== to.roster) {
-						c.note("resolved alike")
-					}
-					const handles = expected.get(roster.value) ?? new Map<string, string>()
-					handles.set(`h${at}`, to.handle)
-					expected.set(roster.value, handles)
 				}
-				assert.deepEqual(succeeded(resolved), expected)
-				c.note("resolved")
 			}),
-		oracle: { kind: "specification", name: "declaredAlike rosters are one roster" },
-		budget: { floor: 50, steered: 0 },
+		oracle: {
+			kind: "specification",
+			name: "a handle rename continues a live handle of the roster its new side's continues, into a handle the schema declares"
+		},
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/renames.ts",
-				original: "\treturn bytes > handleMaxBytes",
-				replacement: "\treturn bytes <= handleMaxBytes",
-				why: "Operator mutant (comparison) at packages/grizzle/src/cli/renames.ts:134 in handleProblem: `>` becomes `<=`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original:
+					'\t\t\tif (fate?.kind !== "continued" || fate.as !== now.closed) {\n\t\t\t\treturn refuse({ kind: "renameAcross", from, to })\n\t\t\t}\n',
+				replacement: "",
+				why: "A rename across rosters is drafted into the codes of the roster its new side names: the bogus rename shapes the codebook before the draft refuses it."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: '\t\t\t\treturn refuse({ kind: "renameUnheld", from, to })\n',
+				replacement: "\t\t\t\treturn []\n",
+				why: "A rename of a handle the previous roster does not hold is drafted as a new handle's code."
 			}
 		]
 	})

@@ -12,10 +12,8 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { assertThat, hasSubstr } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { diagnosisFix } from "#adapter/migrate/errors.ts"
 import { scalarReader } from "#compiler/codec/read.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -173,10 +171,10 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 								failure.reason._tag === "StatementFailed" && failure.reason.diagnosis === "rows",
 								`the refused VALIDATE is diagnosed as rows a data step changes: ${failure.message}`
 							)
-							assertThat(
-								failure.message,
-								hasSubstr(diagnosisFix.rows),
-								"the refusal names its data step, before the migration or outside it"
+							assert.equal(
+								failure.fix,
+								"rows",
+								"the refusal's fix names its data step, before the migration or outside it"
 							)
 							/** A person's data step between the attempts, in a transaction of its own as a data step over
 							 * Sets (data-step.ts asDataStep), the one way a closed relation's rows are removed: each set
@@ -262,9 +260,9 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: `\${diagnosisFix[this.diagnosis]}\``,
-				replacement: "`",
-				why: "A VALIDATE refused by rows holding a removed code names no data step: its refusal leaves the fix out, so the person is never told to change those rows first, or outside the migration by delete and insert."
+				original: '\trows: "rows",\n\tinUse: "inUse",',
+				replacement: '\trows: "statement",\n\tinUse: "inUse",',
+				why: "A VALIDATE refused by rows holding a removed code is told to fix the failing file, so the person is never told to change those rows first, or outside the migration by delete and insert."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",

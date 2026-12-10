@@ -546,10 +546,12 @@ export const closedIdRefusesAnythingThatIsNotAClosedRelation = property.explore(
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/schema/relation.ts",
-			original: "\t\tif (utf8Length(h) > handleMaxBytes) {",
-			replacement: "\t\tif (utf8Length(h) <= handleMaxBytes) {",
-			why: "Operator mutant (comparison) at packages/engine/src/schema/relation.ts:623 in handleList: `>` becomes `<=`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			file: "packages/engine/src/core/identity.ts",
+			original:
+				'\treturn bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)',
+			replacement:
+				'\treturn bytes <= handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)',
+			why: "The handle rule's bound inverted (core/identity.ts parseHandle, which a roster's admission reads each handle by): a handle that fits is refused and one past the bound admitted."
 		},
 		{
 			file: "packages/engine/src/scalar/closed-id.ts",

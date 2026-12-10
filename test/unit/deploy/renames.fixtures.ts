@@ -7,6 +7,7 @@ import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, loginIdentity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { CodeSlot } from "#compiler/core/slots.ts"
+import { handleRenames } from "#compiler/deploy/diff/declared.ts"
 import {
 	alterationStatement,
 	type Declarations,
@@ -14,10 +15,10 @@ import {
 	type Step
 } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { codebookOf, rosterFates, historyOf } from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf, historyOf, rosterFates } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { draftCodebook, reorderRefusal, type RosterRenames } from "#compiler/ir/codes.ts"
+import { draftCodebook, reorderRefusal } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -257,8 +258,10 @@ const takenNames = (t: Track): ReadonlySet<Name> => {
 	)
 }
 
-/** What a track contributes to the verdict, in the order the draft checks it: for handles, codes out of declared
- * order, which the codebook refuses before any declaration is read (ir/codes.ts draftCodebook); the first declared
+/** What a track contributes to the verdict, in the order the draft checks it: for handles, the first declared rename
+ * the previous roster or the target's does not hold and the first handle renamed twice, which the draft refuses before
+ * any code is drafted (deploy/diff/declared.ts handleRenames), then codes out of declared order, which the codebook
+ * refuses before any other declaration is read (ir/codes.ts draftCodebook); the first declared
  * rename the previous snapshot or the target does not hold as it says; the first name it renames twice; the first
  * previous name the target does not keep that no declaration drops; and the first declared drop of a name the previous
  * snapshot lacks or the target keeps. */
@@ -362,6 +365,19 @@ const tracksOf = (box: Box): ReadonlyArray<Track> => box.tracks
 /** The model's verdict over a box's tracks, each check across every track before the next. */
 const verdictOf = (box: Box): Verdict => {
 	const faults = Arr.map(tracksOf(box), faultsOf)
+	for (const x of faults) {
+		if (x.dimension === "handle" && x.rename !== undefined) {
+			return { kind: "misdeclared", misdeclaration: x.rename }
+		}
+	}
+	for (const x of faults) {
+		if (x.dimension === "handle" && x.twice !== undefined) {
+			return {
+				kind: "misdeclared",
+				misdeclaration: { kind: "renamedTwice", from: namedOf(x.dimension, x.twice) }
+			}
+		}
+	}
 	if (Arr.some(faults, (x) => x.reordered)) {
 		return { kind: "reordered" }
 	}
@@ -573,35 +589,21 @@ const declarationsOf = (box: Box): Declarations => ({
 	)
 })
 
-/** The handle renames the codes are drafted under, as the shell maps them (RosterRenames). */
-const rosterRenamesOf = (box: Box): RosterRenames =>
-	Option.match(
-		Arr.findFirst(tracksOf(box), (t) => t.dimension === "handle"),
-		{
-			onNone: () => new Map(),
-			onSome: (t) => new Map([[parsedName("R"), declaredRenames(t)]])
-		}
-	)
-
 /** A subject's draft from `previous`, as `grizzle generate` makes it under `declared`. */
-export const draft = (
-	previous: PriorSnapshot,
-	subject: Subject,
-	declared: Declarations,
-	renames: RosterRenames
-) => {
+export const draft = (previous: PriorSnapshot, subject: Subject, declared: Declarations) => {
 	const owned = owning(subject.desc)
 	const rosters = rostersOf(owned)
-	const codes = draftCodebook(
-		rosterFates(
-			installedState(previous),
-			declared,
-			Arr.map(rosters, (r) => r.closed)
-		),
-		renames,
-		rosters,
-		historyOf(installedState(previous))
+	const installed = installedState(previous)
+	const fates = rosterFates(
+		installed,
+		declared,
+		Arr.map(rosters, (r) => r.closed)
 	)
+	const renames = handleRenames(installed, fates, declared, rosters, owned.name)
+	if (!renames.ok) {
+		return Result.fail(renames.error)
+	}
+	const codes = draftCodebook(fates, renames.value, rosters, historyOf(installed))
 	if (!codes.ok) {
 		return Result.fail(reorderRefusal(codes.error))
 	}
@@ -625,8 +627,7 @@ const previousOf = (box: Box): DeploySnapshot => {
 	const first = draft(
 		emptySnapshot({ schemaName: "Renames", schema: "renames" }),
 		subjectOf(box, "start"),
-		{ writes: [], renames: [], drops: [] },
-		new Map()
+		{ writes: [], renames: [], drops: [] }
 	)
 	if (Result.isFailure(first)) {
 		return assert.fail(`the starting names draft: ${first.failure.message}`)
@@ -836,12 +837,7 @@ export const judge = (box: Box, note: (feature: Feature) => void): void => {
 		}
 	}
 	const previous = previousOf(box)
-	const drafted = draft(
-		previous,
-		subjectOf(box, "target"),
-		declarationsOf(box),
-		rosterRenamesOf(box)
-	)
+	const drafted = draft(previous, subjectOf(box, "target"), declarationsOf(box))
 	const verdict = verdictOf(box)
 	const [only, second] = box.tracks
 	note(

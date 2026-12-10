@@ -1,20 +1,19 @@
 import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
 import type { MigrateError, MigrateOutcome, MigrationPlace } from "#adapter/migrate/errors.ts"
-import { parseArgs } from "#cli/args.ts"
+import { type ConnectingCommand, parseArgs } from "#cli/args.ts"
 import {
 	type ConfigFile,
 	readsNothingGenerated,
 	type ResolvedConfig,
 	resolveConfig
 } from "#cli/config.ts"
-import type { CliError } from "#cli/errors.ts"
+import { type CliError, cliErrorLines } from "#cli/errors.ts"
 import { type PhaseMeter, phasedEffect, phaseRun } from "#cli/phases.ts"
-import { cliFix, migrateFix } from "#cli/refusals.ts"
+import { migrateFix } from "#cli/refusals.ts"
 import {
 	type CliReport,
 	type CommandRefused,
-	type ConnectingCommand,
 	type DiedReport,
 	exitCodes,
 	type Ran,
@@ -25,14 +24,6 @@ import {
 import { helpText } from "#cli/usage.ts"
 import type { Phases } from "#compiler/plan/common.ts"
 import { silentPhases } from "#compiler/plan/migrate.ts"
-
-/** A refusal of the command line, and its reason's fix beneath it where the reason states none of its own (cliFix). */
-const renderCliError = (e: CliError): ReadonlyArray<string> => {
-	const fix = e.fix
-	return fix === "own"
-		? [`grizzle: ${e.message}`]
-		: [`grizzle: ${e.message}`, `fix: ${cliFix[fix]}`]
-}
 
 /** The folder, file and statement a place names, outermost first. */
 const placeParts = (place: MigrationPlace): ReadonlyArray<string> => {
@@ -180,16 +171,32 @@ export type ConfigLoader = (
 	file: string
 ) => Effect.Effect<ConfigFile, CliError, FileSystem.FileSystem | Path.Path>
 
+/**
+ * A refused command line, with the project root a call site its refusal shows is spelled from (core/loc.ts siteText):
+ * the configuration file's directory, by its real path once it loaded, the directory of the file the command line
+ * names before, and the directory grizzle runs in for a command line that names none.
+ */
+interface Refused {
+	readonly refusal: CliError | CommandRefused
+	readonly root: string
+}
+
+/** A refusal of a command line whose call sites are spelled from `root`. */
+const refusedAt =
+	(root: string) =>
+	(refusal: CliError | CommandRefused): Refused => ({ refusal, root })
+
 const program = Effect.fn("program")(function* (
 	argv: ReadonlyArray<string>,
 	cwd: string,
 	node: string,
 	load: ConfigLoader,
 	meter: PhaseMeter
-): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<Ran, Refused, FileSystem.FileSystem | Path.Path> {
+	const path = yield* Path.Path
 	const parsed = parseArgs(argv)
 	if (Result.isFailure(parsed)) {
-		return yield* parsed.failure
+		return yield* parsed.failure.pipe(refusedAt(cwd), Effect.fail)
 	}
 	const line = parsed.success
 	switch (line.kind) {
@@ -198,11 +205,17 @@ const program = Effect.fn("program")(function* (
 		case "compile": {
 			const run = phaseRun(meter, line.phases)
 			const command = line.command
+			const named = path.dirname(path.resolve(cwd, line.config))
 			return yield* configAt(line.config, cwd, load, run.phases).pipe(
+				Effect.mapError(refusedAt(named)),
 				Effect.flatMap(({ loaded, config }) =>
 					Effect.flatMap(
 						Effect.promise(() => import("#cli/compile-commands.ts")),
-						(m) => m.compileCommand(command, loaded, config, cwd, node, run.phases)
+						(m) =>
+							Effect.mapError(
+								m.compileCommand(command, loaded, config, cwd, node, run.phases),
+								refusedAt(config.directory)
+							)
 					)
 				),
 				Effect.ensuring(Effect.sync(run.done))
@@ -210,10 +223,14 @@ const program = Effect.fn("program")(function* (
 		}
 		case "deploy": {
 			const command = line.command
-			return yield* Effect.flatMap(configAt(line.config, cwd, load, silentPhases), ({ config }) =>
-				Effect.flatMap(
-					Effect.promise(() => import("#cli/migrate.ts")),
-					(m) => m.deployCommand(command, config)
+			const named = path.dirname(path.resolve(cwd, line.config))
+			return yield* configAt(line.config, cwd, load, silentPhases).pipe(
+				Effect.mapError(refusedAt(named)),
+				Effect.flatMap(({ config }) =>
+					Effect.flatMap(
+						Effect.promise(() => import("#cli/migrate.ts")),
+						(m) => Effect.mapError(m.deployCommand(command, config), refusedAt(config.directory))
+					)
 				)
 			)
 		}
@@ -258,13 +275,13 @@ const configAt = Effect.fn("configAt")(function* (
 })
 
 /** The report of a command line the runtime refused: a usage error, any other CLI refusal, or a migrate or drift. */
-const refusedReport = (e: CliError | CommandRefused): RefusedReport => {
+const refusedReport = ({ refusal: e, root }: Refused): RefusedReport => {
 	if (e._tag === "CliError") {
 		return {
 			outcome: "refused",
 			code: e.stage === "usage" ? exitCodes.usage : exitCodes.failed,
 			stdout: [],
-			stderr: renderCliError(e),
+			stderr: cliErrorLines(e, root),
 			refusal: e
 		}
 	}

@@ -1,5 +1,5 @@
 import type { MigrateFix } from "#adapter/migrate/errors.ts"
-import type { CliFix } from "#cli/errors.ts"
+import type { ChainBreak, TreeRefused } from "#cli/errors.ts"
 import { formatRefusal, servedFileFix } from "#compiler/plan/migrate.ts"
 
 interface Refusal {
@@ -14,7 +14,7 @@ interface Refusal {
  * command names its fix on its own line. The texts live here, in one table, because the skill file
  * (skills/grizzle/SKILL.md) documents each of them and a test checks that it does: a refusal added here without its
  * documentation fails that test. Each fix a refusal of the apply runner (packages/grizzle/src/adapter/migrate/errors.ts
- * MigrateFix) or of the command line (errors.ts CliFix) names is here too, typed by the fix, so a new one cannot go
+ * MigrateFix) or of the command line (cliFix, CliError fix) names is here too, typed by the fix, so a new one cannot go
  * undocumented.
  *
  * An ordered roster's handles out of their codes' order are refused, by `grizzle check` and by `grizzle generate`, with
@@ -133,15 +133,15 @@ export const refusalText = {
 	},
 	brokenChain: {
 		problem: "broken chain: this migration does not start where the previous one ends",
-		fix: "regenerate; never hand-edit meta.json"
+		fix: "restore the folder's meta.json and the folders before it from git; never hand-edit meta.json"
 	},
 	chainEnd: {
 		problem: "broken chain: the newest migration does not reach snapshot.json",
-		fix: "regenerate; never hand-edit meta.json"
+		fix: "restore snapshot.json, manifest.json and the migration folders from git, the ones generate wrote together"
 	},
 	folderName: {
 		problem: "a migration folder is named <YYYYMMDDHHMMSS>_<name>",
-		fix: "fix the file: rename the folder, or move it out of the migrations directory"
+		fix: "rename the folder, or move it out of the migrations directory"
 	},
 	forkedChain: {
 		problem: "forked chain: two migrations share a timestamp, so both were drafted on one chain",
@@ -187,7 +187,7 @@ export const refusalText = {
 /** Each fix a refusal of `grizzle migrate` names (packages/grizzle/src/adapter/migrate/errors.ts MigrateFix). */
 export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 	connect:
-		"check the configuration's connection: its host, port, database, role, password and CA, or its Unix socket's directory and port and the server's pg_hba.conf local line",
+		"check the configuration's connection: its host, port, database, role, password and CA, its Unix socket's directory and port and the server's pg_hba.conf local line, or its WebSocket's URL",
 	stack: "have a superuser raise the server's max_stack_depth to at least 2MB, its default",
 	blocks:
 		"run grizzle migrate against a server built with PostgreSQL's default block_size, 8192 bytes: a server's block size is fixed when it is built",
@@ -209,7 +209,16 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 	read: "the server refused a read the command makes before any folder runs, as its SQLSTATE says: fix what it names, such as a privilege the connecting role lacks, then run the command again",
 	statement:
 		"fix the failing file (an applied file stays as it is), then run grizzle migrate again",
+	drifted:
+		"run grizzle drift to see what changed outside any migration, undo it, then run grizzle migrate again",
+	sessionHeld:
+		"end the session that holds the temporary object the DETAIL names, or let it end, then run grizzle migrate again",
+	rows: "change or delete those rows in a data step first, preferably a custom migration (grizzle generate --custom) drafted before this one, or, now that this folder resumes where it stopped, outside any migration: delete an immutable relation's rows and insert them again, never UPDATE them",
+	inUse:
+		"grizzle ends no leader: stop the leaders of the deployment before this one (a one-time outage), then run the command again",
 	record: "run grizzle migrate again: the failed file rolled back with its ledger row",
+	noLedger:
+		"apply the schema's migrations from its first, which creates its ledger: restore the migrations directory from git, then run grizzle migrate again",
 	commit: "run grizzle migrate again: the ledger tells whether the file committed",
 	connection:
 		"the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed",
@@ -233,6 +242,8 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs",
 	uninstall:
 		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again",
+	uninstallRefused:
+		"nothing was dropped: fix what the server's refusal names, then run grizzle uninstall again",
 	database:
 		"nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again",
 	unfit:
@@ -244,21 +255,68 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 }
 
 /**
- * Each fix a refusal of the command line itself names (errors.ts CliFix), but `own`, a refusal that states its own fix:
- * the configuration's, each naming the file, the setting or the export to fix, or the compiler's refusal of a schema or
- * login, whose own fix (an unrepresentable key's bound, say) a line beneath it would only contradict.
+ * Each fix a refusal of the command line itself names that no finding of `grizzle check` names too (errors.ts CliError
+ * fix): a reason's fix is a function of its whole variant, drawn from this table or, where `grizzle check` reports the
+ * same fault, from the finding's own (refusalText, treeFinding, chainFinding), so check and generate tell one fault one
+ * fix. A reason's message states what it found, never what to do.
  */
-export const cliFix: Readonly<Record<Exclude<CliFix, "own">, string>> = {
+export const cliFix = {
 	usage: "run grizzle --help for the commands",
+	configFile:
+		"name the configuration file as the command's argument, absolute or relative to the directory grizzle runs in",
+	configLoad:
+		"fix what the configuration's import threw, at the call site the refusal names, then run the command again",
+	export:
+		'export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection })',
+	configReads:
+		"import none of the files grizzle generate writes from any module the configuration reaches, and import a login's served file from the running application's entry alone",
+	setting: "fix the setting it names in the configuration file, then run the command again",
+	installations: "fix the entry of the installations module it names, then run the command again",
+	connection:
+		"fix the configuration's connection as the refusal names it, then run grizzle migrate or grizzle drift again",
 	environment:
 		"unset the variable it names in the environment grizzle runs in, then run the command again",
 	filesystem: "fix the migrations directory, then run grizzle check",
-	snapshot: "restore snapshot.json, manifest.json and the migration folders from git",
-	format: formatRefusal.snapshot.fix,
+	placing:
+		"restore each committed file the refusal lists as put in place from git, and delete each it lists that git does not hold, then run grizzle generate again",
+	claimed:
+		"delete the directory of the installation no database holds, or restore the migrations directory from git",
+	findings: "fix each finding above as its own fix says, then run grizzle migrate again",
 	codes: appendHandles,
 	generate: "fix the schema or workload it names, then run grizzle generate again",
+	customFirst:
+		"draft the schema's first migration with grizzle generate, then the custom migration after it",
+	uninstalledRole:
+		"list the login with the role in the configuration's logins, then run grizzle generate",
+	unsourcedLogin: "run grizzle generate and grizzle migrate with the login's workload",
+	unrecordedWrite: "list the ChangeSet in the login's workload, then run grizzle generate",
 	fileSize:
 		"make what the file is generated from smaller (the schema for snapshot.json, the login's workload for its served file and OpenAPI document), splitting it where it holds more than one file can, then run grizzle generate again",
 	draftInput:
-		"make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), then run grizzle draft-key again"
-}
+		"make the input it names readable (the configuration and the modules it imports, the lockfile, the migrations directory, grizzle's own files), or, where no pnpm-lock.yaml stands at or above the configuration file, install the project's packages with pnpm, which writes it; then run grizzle draft-key again"
+} as const satisfies Readonly<Record<string, string>>
+
+/** The finding of `grizzle check` each fault of a schema's directory is, whose fix a refusal of it tells too. */
+export const treeFinding = {
+	notDirectory: "strayEntry",
+	strayEntry: "strayEntry",
+	strayServed: "strayEntry",
+	strayDocument: "strayEntry",
+	notAFile: "strayEntry",
+	halfSnapshot: "snapshotFiles",
+	unsnapshotted: "snapshotFiles",
+	noMeta: "noMeta",
+	brokenParts: "brokenParts",
+	notUtf8: "notUtf8"
+} as const satisfies { readonly [K in TreeRefused["fault"]["kind"]]: keyof typeof refusalText }
+
+/** The finding of `grizzle check` each break of a committed chain is, whose fix generate's refusal of it tells too. */
+export const chainFinding = {
+	misnamed: "folderName",
+	forked: "forkedChain",
+	unreadableMeta: "unreadableMeta",
+	foreignMeta: "unreadableMeta",
+	brokenChain: "brokenChain",
+	unreached: "chainEnd",
+	diverged: "chainEnd"
+} as const satisfies { readonly [K in ChainBreak["kind"]]: keyof typeof refusalText }

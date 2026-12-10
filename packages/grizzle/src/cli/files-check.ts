@@ -9,7 +9,7 @@ import {
 	committedSnapshot,
 	type Installation
 } from "#cli/committed.ts"
-import type { CliError, TreeRefused } from "#cli/errors.ts"
+import type { CliError } from "#cli/errors.ts"
 import {
 	type LoginPaths,
 	noLoginPaths,
@@ -17,7 +17,7 @@ import {
 	type SchemaDirectory,
 	type SchemaTree
 } from "#cli/files.ts"
-import { refusalText } from "#cli/refusals.ts"
+import { refusalText, treeFinding } from "#cli/refusals.ts"
 import type { RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
@@ -165,24 +165,6 @@ export interface CommittedCheck {
 	readonly logins: LoginPaths
 }
 
-/**
- * The finding a refusal of a schema's directory is (cli/errors.ts TreeRefused), by its fault: what grizzle generate
- * never writes, an entry to remove; the snapshot's two files apart; a folder without its meta.json; parts that lay out
- * no file; and a file that is no UTF-8, each to restore.
- */
-const treeFindings: { readonly [K in TreeRefused["fault"]["kind"]]: PlainKind } = {
-	notDirectory: "strayEntry",
-	strayEntry: "strayEntry",
-	strayServed: "strayEntry",
-	strayDocument: "strayEntry",
-	notAFile: "strayEntry",
-	halfSnapshot: "snapshotFiles",
-	unsnapshotted: "snapshotFiles",
-	noMeta: "noMeta",
-	brokenParts: "brokenParts",
-	notUtf8: "notUtf8"
-}
-
 /** A finding of `kind` about `schema` at `where`, with its fix. */
 export const finding = (
 	schema: Installation,
@@ -215,7 +197,7 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 			findings: [
 				finding(
 					schema,
-					treeFindings[reason.fault.kind],
+					treeFinding[reason.fault.kind],
 					paths.relative(cwd, schema.directory),
 					reason.message
 				)

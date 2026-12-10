@@ -46,6 +46,7 @@ export {
 	noDeclarations,
 	type Rename
 } from "#compiler/deploy/diff/plan.ts"
+export { handleRenames } from "#compiler/deploy/diff/declared.ts"
 export { type Named, namedSpelling } from "#compiler/core/errors.ts"
 export { decideFolder, type FolderRefusal } from "#compiler/deploy/ledger/decide.ts"
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"

@@ -36,7 +36,9 @@ import { ConnectionLost, ServerError } from "#adapter/errors/failures.ts"
 import {
 	BlockSizeMismatched,
 	DecoderUnreplicated,
+	DriftUnchecked,
 	FileCommitRefused,
+	LedgerDamaged,
 	LedgerUnread,
 	LocksUnread,
 	LockUnread,
@@ -46,16 +48,19 @@ import {
 	NamespaceUnread,
 	OwnerUnread,
 	ProofsUnrecorded,
+	RecordFailed,
 	StackTooShallow,
+	StatementFailed,
 	SurveyFailed,
 	TransactionFailed,
 	UninstallRefused,
 	WalLevelMinimal
 } from "#adapter/migrate/errors.ts"
 import { CliError, DraftInputUnread, FileTooLarge } from "#cli/errors.ts"
-import { cliFix, migrateFix } from "#cli/refusals.ts"
+import { migrateFix } from "#cli/refusals.ts"
+import { malformedArtifact } from "#compiler/core/errors.ts"
 import { blockSize } from "#compiler/core/page.ts"
-import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 
 /** A reason a superuser fixes on the server, by its tag. */
 type ServerReason =
@@ -227,6 +232,10 @@ type Shared =
 	| "FileCommitRefused"
 	| "TransactionFailed"
 	| "UninstallRefused"
+	| "UninstallRefused in use"
+	| "StatementFailed session held"
+	| "DriftUnchecked damaged ledger"
+	| "RecordFailed no ledger"
 	| "DraftInputUnread"
 	| "FileTooLarge"
 
@@ -251,6 +260,20 @@ const refused = new ServerError({
 	detail: undefined,
 	hint: undefined
 })
+
+/** The server's refusal of a statement with `sqlstate` and `detail`. */
+const serverError = (sqlstate: Sqlstate, detail: string | undefined) =>
+	new ServerError({
+		sqlstate,
+		message: "refused",
+		constraint: undefined,
+		schema: undefined,
+		table: undefined,
+		column: undefined,
+		dataType: undefined,
+		detail,
+		hint: undefined
+	})
 
 /** A connection the transport lost under a query. */
 const lost = new ConnectionLost({ ended: { by: "transport" } })
@@ -345,11 +368,61 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		connectionLost,
 		"nothingRan"
 	),
+	stopped(
+		"UninstallRefused in use",
+		new UninstallRefused({ failure: serverError(sqlstates.objectInUse, undefined) }),
+		"stop the leaders",
+		"nothingRan"
+	),
+	stopped(
+		"StatementFailed session held",
+		new StatementFailed({
+			schema: "s",
+			folder: "20260101000000_f",
+			file: "01-setup.sql",
+			statement: 1,
+			failure: serverError(
+				sqlstates.dependentObjectsStillExist,
+				"function pg_temp_7.f(integer) depends on type s.t"
+			),
+			laws: []
+		}),
+		"end the session",
+		"resumes"
+	),
+	stopped(
+		"DriftUnchecked damaged ledger",
+		new DriftUnchecked({
+			schema: "s",
+			failure: new LedgerDamaged({
+				schema: "s",
+				error: malformedArtifact("ledger", ["row"], "a ledger row the apply runner writes")
+			})
+		}),
+		"the ledger was changed by hand",
+		"noVerdict"
+	),
+	stopped(
+		"RecordFailed no ledger",
+		new RecordFailed({
+			schema: "s",
+			at: { kind: "folder", folder: "20260101000000_f" },
+			failure: serverError(sqlstates.undefinedTable, undefined)
+		}),
+		"creates its ledger",
+		"resumes"
+	),
 	{
 		kind: "cli",
 		found: "DraftInputUnread",
 		error: new CliError({
-			reason: new DraftInputUnread({ input: "lockfile", cause: new Error("EACCES") })
+			reason: new DraftInputUnread({
+				fault: {
+					kind: "unread",
+					input: "lockfile",
+					failure: { path: "pnpm-lock.yaml", code: "EACCES", said: "permission denied" }
+				}
+			})
 		}),
 		names: "grizzle draft-key"
 	},
@@ -373,10 +446,8 @@ const fixText = (refusal: SharedRefusal): string => {
 	switch (refusal.kind) {
 		case "migrate":
 			return migrateFix[refusal.error.fix]
-		case "cli": {
-			const fix = refusal.error.fix
-			return fix === "own" ? "" : cliFix[fix]
-		}
+		case "cli":
+			return refusal.error.fix
 	}
 }
 
@@ -398,6 +469,10 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 			"FileCommitRefused",
 			"TransactionFailed",
 			"UninstallRefused",
+			"UninstallRefused in use",
+			"StatementFailed session held",
+			"DriftUnchecked damaged ledger",
+			"RecordFailed no ledger",
 			"DraftInputUnread",
 			"FileTooLarge"
 		] satisfies ReadonlyArray<Reached<Shared>>,
@@ -445,9 +520,29 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 			},
 			{
 				file: "packages/grizzle/src/cli/errors.ts",
-				original: '\tDraftInputUnread: "draftInput",',
-				replacement: '\tDraftInputUnread: "filesystem",',
+				original: '\t\tcase "DraftInputUnread":\n\t\t\treturn cliFix.draftInput',
+				replacement: '\t\tcase "DraftInputUnread":\n\t\t\treturn cliFix.filesystem',
 				why: "An unreadable draft input, the lockfile or grizzle's own files, is told to fix the migrations directory."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original: '\t\tcase sqlstates.objectInUse:\n\t\t\treturn "inUse"',
+				replacement: '\t\tcase sqlstates.objectInUse:\n\t\t\treturn "uninstall"',
+				why: "An uninstall refused for a slot a leader streams from is told to revoke a grant the DETAIL names, as before neon-r3 pub-cli-refusals#3, where no grant stands in the way."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original:
+					'\t\tcase "LedgerDamaged":\n\t\t\treturn "ledger"\n\t\tcase "LedgerUnread":\n\t\tcase "ReplayRefused":',
+				replacement:
+					'\t\tcase "LedgerDamaged":\n\t\t\treturn "unchecked"\n\t\tcase "LedgerUnread":\n\t\tcase "ReplayRefused":',
+				why: "A drift check stopped by a damaged ledger is told to run it again, as before neon-r3 pub-cli-refusals#3, which fails the same way."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/errors.ts",
+				original: "\t\t\treturn failureFix(reason.failure, diagnosisFix[reason.diagnosis])",
+				replacement: '\t\t\treturn failureFix(reason.failure, "statement")',
+				why: "A statement refused for another session's temporary object is told to fix the failing file, as before neon-r3 pub-cli-refusals#3, where the file is not at fault."
 			}
 		]
 	}

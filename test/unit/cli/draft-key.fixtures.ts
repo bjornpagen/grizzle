@@ -5,11 +5,11 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
 import {
 	type DraftContext,
 	type DraftInput,
-	draftInputOrder,
+	draftInputs,
 	draftKey,
 	grizzlePackages,
 	isGrizzleFile,
@@ -211,7 +211,7 @@ export const twinKeysAndTrace = (checkout: string, t: RunPair, c: Case<RunFeatur
 	)
 
 /** What a case changes of a project's inputs: one roster member, or something no member names. */
-export type Change =
+type Change =
 	| DraftInput
 	| "a hidden entry"
 	| "a file beside the configuration"
@@ -224,7 +224,17 @@ const noOps = [
 	"a file beside grizzle's sources"
 ] as const
 
-const changes: Arr.NonEmptyReadonlyArray<Change> = [...draftInputOrder, ...noOps]
+const changes: Arr.NonEmptyReadonlyArray<Change> = [...noOps, ...Rec.keys(draftInputs)]
+
+/**
+ * What a case of changedSpace is required to reach: each kind of change, and the configuration file moved to another
+ * directory beside the one migrations directory, its bytes and its modules' as they were, which moves where each served
+ * module imports it from and where a first migration names an abandoned schema's directory.
+ */
+export type ChangeSituation = Change | "a configuration moved beside its migrations directory"
+
+/** Which of the configuration's changes moves the configuration file and its modules to another directory. */
+const movedConfiguration = 2
 
 /** One change: what it changes, the text it writes, and which of a member's files it writes it into. */
 interface Changed {
@@ -258,6 +268,11 @@ export const changedSpace = aimed(changedGen, {
 	"a file beside grizzle's sources": map(changedGen, (d) => ({
 		...d,
 		change: "a file beside grizzle's sources"
+	})),
+	"a configuration moved beside its migrations directory": map(changedGen, (d) => ({
+		...d,
+		change: "configuration",
+		which: movedConfiguration
 	}))
 })
 
@@ -315,6 +330,22 @@ const changedTree = (context: DraftContext, d: Changed) =>
 					}
 				} satisfies DraftContext
 			case "configuration": {
+				if (d.which === movedConfiguration) {
+					const nested = `${project}/nested`
+					yield* fs.makeDirectory(nested)
+					const moved = Arr.map(
+						context.closure,
+						(m) => `${nested}/${Str.slice(project.length + 1)(m)}`
+					)
+					yield* Effect.forEach(Arr.zip(context.closure, moved), ([from, to]) =>
+						fs.rename(from, to)
+					)
+					return {
+						...context,
+						config: `${nested}/grizzle.config.ts`,
+						closure: moved
+					} satisfies DraftContext
+				}
 				if (d.which === 3) {
 					const renamed = `${project}/${otherConfigName}`
 					yield* fs.rename(context.config, renamed)
@@ -359,16 +390,19 @@ const changedTree = (context: DraftContext, d: Changed) =>
 
 /** Whether a change changes an input: a roster member's, where no no-op's does. */
 const changesAnInput = (change: Change): change is DraftInput =>
-	Arr.contains(draftInputOrder, change)
+	Arr.contains(Rec.keys(draftInputs), change)
 
 /**
  * One project's inputs keyed three times, each tree at a path of its own: as made, its twin at another path, which keys
  * alike, and a copy with one change made, which keys apart exactly when the change is a roster member's.
  */
-export const keyedApart = (d: Changed, c: Case<Change>) =>
+export const keyedApart = (d: Changed, c: Case<ChangeSituation>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			c.note(d.change)
+			if (d.change === "configuration" && d.which === movedConfiguration) {
+				c.note("a configuration moved beside its migrations directory")
+			}
 			const originalAt = yield* workspace("draftkey")
 			const twinAt = yield* workspace("draftkey")
 			const copyAt = yield* workspace("draftkey")
@@ -385,6 +419,32 @@ export const keyedApart = (d: Changed, c: Case<Change>) =>
 			} else {
 				assert.equal(after, key, `${d.change}: the key moved`)
 			}
+		})
+	)
+
+/**
+ * A project's tree under the system's temporary directory, with no lockfile at or above its configuration file's
+ * directory, keys nothing: the key is refused, naming that directory, since no input would name the packages it loads.
+ * `nesting` is how many directories the project stands under in its temporary directory.
+ */
+export const unlockedRefused = (nesting: number) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const base = yield* fs.makeTempDirectoryScoped()
+			const at = Arr.join([base, ...Array.from({ length: nesting }, () => "deeper")], "/")
+			yield* fs.makeDirectory(at, { recursive: true })
+			const context = yield* treeAt(at)
+			const project = Str.slice(0, -"/grizzle.config.ts".length)(context.config)
+			yield* fs.remove(`${project}/${lockfileName}`)
+			const refused = yield* Effect.flip(draftKey(context))
+			const reason = refused.reason
+			assert.ok(reason._tag === "DraftInputUnread", `the key's refusal: ${refused.message}`)
+			assert.deepEqual(
+				reason.fault,
+				{ kind: "noLockfile", lockfile: lockfileName, directory: project },
+				"the key of a project with no lockfile above it names its directory"
+			)
 		})
 	)
 

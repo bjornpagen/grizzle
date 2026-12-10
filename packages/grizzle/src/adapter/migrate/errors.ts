@@ -196,7 +196,12 @@ export type MigrateFix =
 	| "locks"
 	| "read"
 	| "statement"
+	| "drifted"
+	| "sessionHeld"
+	| "rows"
+	| "inUse"
 	| "record"
+	| "noLedger"
 	| "commit"
 	| "connection"
 	| "answer"
@@ -209,6 +214,7 @@ export type MigrateFix =
 	| "unchecked"
 	| "proofs"
 	| "uninstall"
+	| "uninstallRefused"
 	| "database"
 	| "unfit"
 	| "orphans"
@@ -1144,13 +1150,13 @@ export class StatementFailed extends Data.TaggedError("StatementFailed")<{
 	}
 
 	override get message(): string {
-		return `${this.folder}/${this.file} statement ${this.statement} failed${lawText(this.laws)}: ${failureText(this.failure)}${diagnosisFix[this.diagnosis]}`
+		return `${this.folder}/${this.file} statement ${this.statement} failed${lawText(this.laws)}: ${failureText(this.failure)}${diagnosisText[this.diagnosis]}`
 	}
 }
 
-/** What a statement over an object the catalog departs in tells the operator (StatementDiagnosis drifted). */
-const driftedFix =
-	"; the installation may have drifted from its snapshot, an object this statement names dropped, created or depended on outside any migration: run grizzle drift to see what changed, undo it, then run grizzle migrate again"
+/** What a statement over an object the catalog departs in found (StatementDiagnosis drifted). */
+const driftedText =
+	"; the installation may have drifted from its snapshot, an object this statement names dropped, created or depended on outside any migration"
 
 /** The schema a session's own temporary objects stand in, `pg_temp_<its proc number>`, as a DETAIL line names one. */
 const temporarySchemaLead = " pg_temp_"
@@ -1180,27 +1186,21 @@ const sessionHeld = (failure: ServerError): boolean =>
 	failure.detail !== undefined &&
 	Arr.some(Str.split("\n")(failure.detail), namesTemporary)
 
-/** What a drop another session's temporary object refused tells the operator (StatementDiagnosis sessionHeld). */
-const sessionHeldFix =
-	"; another session's temporary object, in the pg_temp schema the DETAIL names, depends on what this statement drops and stands until that session ends: end that session or let it end, then run grizzle migrate again"
+/** What a drop another session's temporary object refused found (StatementDiagnosis sessionHeld). */
+const sessionHeldText =
+	"; another session's temporary object, in the pg_temp schema the DETAIL names, depends on what this statement drops and stands until that session ends"
 
 /**
- * The fix of a drop PostgreSQL refused because what it drops is in use (55006): a replication slot a leader still
- * streams from, a live source's (physical/ddl/live.ts dropLiveSlot). grizzle ends no leader, so the operator stops it, a
- * one-time outage, and migrates again.
+ * What a drop PostgreSQL refused because what it drops is in use (55006) found: a replication slot a leader still
+ * streams from, a live source's (physical/ddl/live.ts dropLiveSlot). grizzle ends no leader.
  */
-const inUseFix =
-	"; a leader still streams from a replication slot this statement drops, and grizzle ends no leader: stop the leaders of the deployment before this one (a one-time outage), then run grizzle migrate again"
+const inUseText = "; a leader still streams from a replication slot this statement drops"
 
 /**
- * The fix of a domain's new CHECK refused by rows a column holds, PostgreSQL's VALIDATE of it (a check_violation naming
- * the column and no constraint, typecmds.c validateDomainCheckConstraint), a removed handle's code among them: the data
- * step that changes those rows, preferably a custom migration before the one that tightens the domain, or, now that the
- * refused folder is partially applied and resumes where it stopped, a change outside any migration, an immutable
- * relation's rows deleted and inserted again, never updated, which their guard refuses.
+ * What a domain's new CHECK refused by rows a column holds found, PostgreSQL's VALIDATE of it (a check_violation naming
+ * the column and no constraint, typecmds.c validateDomainCheckConstraint), a removed handle's code among them.
  */
-const rowsFix =
-	"; change or delete those rows in a data step first, preferably a custom migration (grizzle generate --custom) drafted before this one, or, now that this folder resumes where it stopped, outside any migration: delete an immutable relation's rows and insert them again, never UPDATE them"
+const rowsText = "; rows a column holds break the domain's new CHECK"
 
 /**
  * Why a statement of a migration file failed, by the fix that tells the operator what to do, each its own SQLSTATE's,
@@ -1210,9 +1210,9 @@ const rowsFix =
  *   snapshot, an object dropped or created outside any migration, which `grizzle drift` reports. The file's
  *   transaction rolled back, so nothing of it applied.
  * - `sessionHeld`: a drop refused (2BP01) for an object of another session's own, in that session's temporary schema
- *   (sessionHeld).
- * - `rows`: a domain's new CHECK refused by rows a column holds (rowsFix).
- * - `inUse`: a drop of a replication slot a leader still streams from (55006, inUseFix).
+ *   (sessionHeld, sessionHeldText).
+ * - `rows`: a domain's new CHECK refused by rows a column holds (rowsText).
+ * - `inUse`: a drop of a replication slot a leader still streams from (55006, inUseText).
  * - `other`: any other failure, which no fix names.
  */
 export type StatementDiagnosis = "drifted" | "sessionHeld" | "rows" | "inUse" | "other"
@@ -1237,13 +1237,22 @@ const diagnosisOf = (failure: StatementFailure): StatementDiagnosis => {
 	return failure.sqlstate === sqlstates.objectInUse ? "inUse" : "other"
 }
 
-/** What each diagnosis tells the operator, after the failure: nothing for one no fix names. */
-export const diagnosisFix: Readonly<Record<StatementDiagnosis, string>> = {
-	drifted: driftedFix,
-	sessionHeld: sessionHeldFix,
-	rows: rowsFix,
-	inUse: inUseFix,
+/** What each diagnosis found, after the failure: nothing for one no other fault explains. */
+const diagnosisText: Readonly<Record<StatementDiagnosis, string>> = {
+	drifted: driftedText,
+	sessionHeld: sessionHeldText,
+	rows: rowsText,
+	inUse: inUseText,
 	other: ""
+}
+
+/** The fix of each diagnosis, its own; a failure no fault explains is the file's to fix (`statement`). */
+const diagnosisFix: { readonly [D in StatementDiagnosis]: MigrateFix } = {
+	drifted: "drifted",
+	sessionHeld: "sessionHeld",
+	rows: "rows",
+	inUse: "inUse",
+	other: "statement"
 }
 
 /**
@@ -1328,11 +1337,14 @@ export class RecordFailed extends Data.TaggedError("RecordFailed")<{
 	readonly at: RecordPlace
 	readonly failure: StatementFailure
 }> {
+	/** Whether the server said the ledger does not exist (42P01): the folder ran before the schema was created. */
+	get ledgerAbsent(): boolean {
+		return this.failure._tag === "ServerError" && this.failure.sqlstate === sqlstates.undefinedTable
+	}
+
 	override get message(): string {
-		const absent =
-			this.failure._tag === "ServerError" && this.failure.sqlstate === sqlstates.undefinedTable
 		const creates = "a schema's first migration creates its ledger in its first file"
-		if (!absent) {
+		if (!this.ledgerAbsent) {
 			return `${recordText(this.at)} could not be recorded in the ledger: ${failureText(this.failure)}`
 		}
 		return this.at.kind === "folder"
@@ -1608,6 +1620,53 @@ const failureFix = (failure: StatementFailure, refused: MigrateFix): MigrateFix 
 	}
 }
 
+/**
+ * The fix of a drift check that reached no verdict, by what kept it from one: a damaged ledger the ledger's, a ledger
+ * read, the replay's or the catalog's failure by that failure (failureFix), the read's own refusal `unchecked`'s; a
+ * snapshot that does not render `unchecked`'s.
+ */
+const uncheckedFix = (failure: DriftUnchecked["failure"]): MigrateFix => {
+	switch (failure._tag) {
+		case "CompileError":
+			return "unchecked"
+		case "LedgerDamaged":
+			return "ledger"
+		case "LedgerUnread":
+		case "ReplayRefused":
+			return failureFix(failure.failure, "unchecked")
+		case "ServerError":
+		case "LockTableExhausted":
+		case "ConnectionLost":
+		case "BeginRefused":
+		case "RollbackRefused":
+		case "CommitLost":
+		case "CatalogRowRefused":
+		case "DriverFailure":
+		case "UnreadableAnswer":
+		case "InputTooLarge":
+		case "StatementTooLarge":
+			return failureFix(failure, "unchecked")
+	}
+}
+
+/**
+ * The fix of an uninstall the server refused, by its SQLSTATE: a role holding a privilege or an object anywhere else
+ * (2BP01) the DETAIL's grant to revoke; a slot a leader streams from (55006) the leaders to stop; any other its own.
+ */
+const uninstallFix = (failure: StatementFailure): MigrateFix => {
+	if (failure._tag !== "ServerError") {
+		return "uninstallRefused"
+	}
+	switch (failure.sqlstate) {
+		case sqlstates.dependentObjectsStillExist:
+			return "uninstall"
+		case sqlstates.objectInUse:
+			return "inUse"
+		default:
+			return "uninstallRefused"
+	}
+}
+
 /** The fix of each reason (MigrateFix), by what it found, never by the stage it stops at alone. */
 const fixOf = (reason: MigrateReason): MigrateFix => {
 	switch (reason._tag) {
@@ -1654,6 +1713,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "DatabaseUnread":
 			return failureFix(reason.failure, "read")
 		case "StatementFailed":
+			return failureFix(reason.failure, diagnosisFix[reason.diagnosis])
 		case "GuardedTableUnbracketed":
 		case "TransactionFailed":
 		case "FileCommitRefused":
@@ -1661,8 +1721,9 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "BracketFailed":
 		case "LedgerUnlocked":
 		case "AdviceRefused":
-		case "RecordFailed":
 			return failureFix(reason.failure, "record")
+		case "RecordFailed":
+			return failureFix(reason.failure, reason.ledgerAbsent ? "noLedger" : "record")
 		case "FileCommitLost":
 			return "commit"
 		case "SignInRefused":
@@ -1682,11 +1743,11 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "Drifted":
 			return "drift"
 		case "DriftUnchecked":
-			return "unchecked"
+			return uncheckedFix(reason.failure)
 		case "ProofsUnrecorded":
 			return failureFix(reason.failure, "proofs")
 		case "UninstallRefused":
-			return failureFix(reason.failure, "uninstall")
+			return failureFix(reason.failure, uninstallFix(reason.failure))
 		case "DatabaseUnfit":
 			return "unfit"
 		case "DatabaseRefused":

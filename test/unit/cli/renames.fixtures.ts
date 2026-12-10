@@ -26,7 +26,8 @@ import {
 	handleMaxBytes,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-import { type Rename, renameOf } from "#compiler/deploy/diff/plan.ts"
+import { type Declarations, type Rename, renameOf } from "#compiler/deploy/diff/plan.ts"
+import { closed, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	admittedNames,
@@ -34,7 +35,16 @@ import {
 	dictionaryNameGen,
 	refusedNames
 } from "#test/support/kernel/dict.ts"
-import { upTo } from "#test/support/up-to.ts"
+import {
+	asDrafted,
+	compile,
+	draftCodes,
+	draftedAt,
+	fromEmpty,
+	fromSnapshot,
+	generate,
+	noDeclarations
+} from "#test/support/migrate/kit.ts"
 
 /** A name the checker reads, through the naming door. */
 export const parsedName = (name: string): DeclaredName => succeeded(parseDeclaredName(name))
@@ -552,41 +562,64 @@ export const listingSpace = steeredAt(listingGen, {
 	"an alike repeat": alikeRepeatGen
 })
 
-/** A handle rename's new side: a roster and a handle. */
-interface Renamed {
-	readonly roster: string
-	readonly handle: string
-}
+/**
+ * How a handle rename stands against the installation it drafts from and the schema it drafts: a handle of a roster that
+ * continues as the roster its new side names (`continued`); one of a roster that continues as another (`across`); a
+ * handle the previous roster does not hold (`unheld`); a new handle the schema's roster does not declare
+ * (`undeclared`); or a new side naming a roster the schema lacks (`lacking`).
+ */
+export type HandleStanding = "continued" | "across" | "unheld" | "undeclared" | "lacking"
 
-/** The schema's rosters, of different conversions, and handle renames from a roster's old handles to rosters. */
-interface RosterCase {
-	readonly rosters: Arr.NonEmptyReadonlyArray<string>
-	readonly renames: Arr.NonEmptyReadonlyArray<Renamed>
+/** Every standing of a handle rename (HandleStanding). */
+export const handleStandings: Arr.NonEmptyReadonlyArray<HandleStanding> = [
+	"continued",
+	"across",
+	"unheld",
+	"undeclared",
+	"lacking"
+]
+
+/** A roster renamed by a case, as its two schemas name its rosters: Kind, then Other, each ordered. */
+const standingRosters = (kind: ReadonlyArray<string>, other: ReadonlyArray<string>) => {
+	const Kind = closed.ordered("Kind", kind)
+	const Other = closed.ordered("Other", other)
+	return schema("Standing", [Kind, Other], [])
 }
 
 /**
- * One or two rosters of different conversions, and one to three handle renames, each to one of them spelled alike or to
- * a declared name the schema may lack, each from and to its own handle.
+ * The draft a case of `standing` declares one handle rename for, over Kind [a, b] and Other [x] installed: the codes
+ * `grizzle generate --rename` drafts for the schema over Kind [a, c] and Other [x, y] (kit.ts draftCodes, the CLI's
+ * check of each handle rename before any code, then its codes), and the rename it declares.
  */
-export const rosterCaseGen: Gen<RosterCase> = (source) => {
-	const rosters = nonEmpty(
-		source.draw(uniqueArray(conversionGen, declaredOf, { min: 1, max: 2 })),
-		"a roster"
+export const standingDraft = (standing: HandleStanding) => {
+	const installed = compile(standingRosters(["a", "b"], ["x"]), asDrafted)
+	const { snapshot } = succeeded(
+		generate({
+			installation: installed,
+			timestamp: draftedAt(1),
+			previous: fromEmpty,
+			declared: noDeclarations,
+			name: "installed"
+		})
 	)
-	const count = source.draw(int(1, 3))
-	const renames = nonEmpty(
-		upTo(count, (at) => ({
-			roster: source.draw(
-				weighted([
-					[3, (inner) => inner.draw(alikeOf(inner.draw(element(rosters))))],
-					[1, declaredGen]
-				])
-			),
-			handle: `n${at}`
-		})),
-		"a handle rename"
-	)
-	return { rosters, renames }
+	const sides: { readonly [S in HandleStanding]: readonly [string, string, string, string] } = {
+		continued: ["Kind", "b", "Kind", "c"],
+		across: ["Kind", "b", "Other", "y"],
+		unheld: ["Kind", "z", "Kind", "c"],
+		undeclared: ["Kind", "b", "Kind", "q"],
+		lacking: ["Kind", "b", "Absent", "c"]
+	}
+	const [fromRoster, fromHandle, toRoster, toHandle] = sides[standing]
+	const declared: Declarations = {
+		renames: [
+			{
+				kind: "handle",
+				from: { kind: "handle", roster: parsedName(fromRoster), handle: fromHandle },
+				to: { kind: "handle", roster: parsedName(toRoster), handle: toHandle }
+			}
+		],
+		drops: [],
+		writes: []
+	}
+	return draftCodes(standingRosters(["a", "c"], ["x", "y"]), fromSnapshot(snapshot), declared)
 }
-
-export type Resolved = "resolved" | "resolved alike" | "two rosters" | "unknown"

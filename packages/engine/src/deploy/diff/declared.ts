@@ -4,10 +4,12 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import { carriedOn, spelledAxis } from "#compiler/analysis/theory/families.ts"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import { canonicalEquals, Refusal } from "#compiler/core/canonical.ts"
+import { catchRefusal } from "#compiler/core/canonical.ts"
 import {
 	type Misdeclaration,
 	misdeclared,
@@ -15,10 +17,12 @@ import {
 	namedSpelling,
 	undeclaredDrop
 } from "#compiler/core/errors.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	conversionOf,
 	type DeclaredName,
 	declaredAlike,
+	type HeldName,
 	identifierOf,
 	identity,
 	type Identity,
@@ -70,7 +74,12 @@ import {
 	writingClass
 } from "#compiler/deploy/snapshot/types.ts"
 import type { LawChecks, MigrationCheck } from "#compiler/deploy/snapshot/violation.ts"
-import { rosterCodec } from "#compiler/ir/codes.ts"
+import {
+	type HandleRenames,
+	type PreviousRoster,
+	rosterCodec,
+	type RosterRenames
+} from "#compiler/ir/codes.ts"
 import type { SideDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -113,6 +122,74 @@ import {
 	transformExpr,
 	transformStatement
 } from "#compiler/sql/transform.ts"
+
+/** A roster a schema declares, by its name, with its live handles: an ir/scalar.ts Roster, or a drafted codec's. */
+export interface LiveRoster {
+	readonly closed: HeldName
+	readonly handles: ReadonlyArray<string>
+}
+
+/**
+ * The handle renames `declared` declares, each checked once, against what the draft of schema `schema` starts from and
+ * the rosters it declares: the one check of a handle rename, which the codes a draft drafts (ir/codes.ts draftCodebook)
+ * and the renames a migration carries out (applyDeclarations) both read, so no code is drafted under a rename the draft
+ * refuses. Each renames a live handle of a roster the previous installation records (`renameUnheld`) to a handle the
+ * schema's roster its new side names declares (`renameUndeclared`), that roster the one the old side's continues as
+ * (rosterFates `fates`, `renameAcross`), each rename checked so in turn; then no handle is renamed twice
+ * (`renamedTwice`) or two onto one (`renamedOnto`). By the schema's roster, each old handle to its new one.
+ */
+export const handleRenames = (
+	previous: InstallationState,
+	fates: ReadonlyArray<PreviousRoster>,
+	declared: Declarations,
+	rosters: ReadonlyArray<LiveRoster>,
+	schema: string
+): Result.Result<RosterRenames, CompileError> =>
+	catchRefusal(() => {
+		const label = `grizzle generate of schema ${schema}`
+		const checked = declared.renames.flatMap((r) => {
+			if (r.kind !== "handle") {
+				return []
+			}
+			const { from, to } = r
+			const refuse = (m: Misdeclaration): never => {
+				throw new Refusal(misdeclared(SourceLoc(label, [namedSpelling(from)]), m))
+			}
+			const was = heldIn(previous.theory.relations, from.roster)
+			if (
+				was?.kind !== "closed" ||
+				!was.codes.some((c) => c.kind === "live" && c.handle === from.handle)
+			) {
+				return refuse({ kind: "renameUnheld", from, to })
+			}
+			const now = rosters.find((roster) => roster.closed === to.roster)
+			if (now === undefined || !now.handles.includes(to.handle)) {
+				return refuse({ kind: "renameUndeclared", from, to })
+			}
+			const fate = fates.find((f) => f.codec.roster === from.roster)?.fate
+			if (fate?.kind !== "continued" || fate.as !== now.closed) {
+				return refuse({ kind: "renameAcross", from, to })
+			}
+			return [{ roster: now.closed, from, to }]
+		})
+		const renames = new Map<HeldName, Map<string, string>>()
+		for (const { roster, from, to } of checked) {
+			const refuse = (n: Named, m: Misdeclaration): never => {
+				throw new Refusal(misdeclared(SourceLoc(label, [namedSpelling(n)]), m))
+			}
+			const handles = renames.getOrInsertComputed(roster, () => new Map<string, string>())
+			if (handles.has(from.handle)) {
+				return refuse(from, { kind: "renamedTwice", from })
+			}
+			if ([...handles.values()].includes(to.handle)) {
+				return refuse(to, { kind: "renamedOnto", to })
+			}
+			handles.set(from.handle, to.handle)
+		}
+		return new Map(
+			[...renames].map(([roster, handles]): readonly [HeldName, HandleRenames] => [roster, handles])
+		)
+	})
 
 /**
  * A draft's declarations (`--rename`, `--drop`) applied to the previous snapshot: the statements that carry out its
@@ -271,6 +348,8 @@ export const applyDeclarations = (
 	target: SnapshotContent,
 	installation: Installation,
 	declarations: Declarations,
+	renames: RosterRenames,
+	fates: ReadonlyArray<PreviousRoster>,
 	temporaries: TemporaryCensus,
 	checks: LawChecks
 ): Applied => {
@@ -362,37 +441,21 @@ export const applyDeclarations = (
 			!fieldTaken(relation, field)
 		)
 	}
-	/** The handle renames, by the target's roster, each target handle to its previous name. */
-	const handles = new Map<string, Map<string, string>>()
-	/** The handles the renames take away from each previous roster. */
-	const handlesAway = new Map<string, Set<string>>()
-	for (const r of declarations.renames) {
-		if (r.kind !== "handle") {
-			continue
-		}
-		const { from, to } = r
-		const was = heldIn(before, from.roster)
-		const now = heldIn(after, to.roster)
-		if (
-			was?.kind !== "closed" ||
-			!was.codes.some((c) => c.kind === "live" && c.handle === from.handle)
-		) {
-			return refuse(from, { kind: "renameUnheld", from, to })
-		}
-		if (
-			now?.kind !== "closed" ||
-			!now.codes.some((c) => c.kind === "live" && c.handle === to.handle)
-		) {
-			return refuse(from, { kind: "renameUndeclared", from, to })
-		}
-		if (!alike(targetName(from.roster), to.roster)) {
-			return refuse(from, { kind: "renameAcross", from, to })
-		}
-		const into = handles.getOrInsertComputed(to.roster, () => new Map<string, string>())
-		into.set(to.handle, from.handle)
-		const away = handlesAway.getOrInsertComputed(from.roster, () => new Set<string>())
-		away.add(from.handle)
-	}
+	/** The handle renames, by the target's roster, each target handle to its previous name, as handleRenames checked
+	 * them. */
+	const handles = new Map(
+		[...renames].map(([roster, held]) => [
+			roster,
+			new Map([...held].map(([from, to]) => [to, from] as const))
+		])
+	)
+	/** The handles the renames take away from each previous roster, the one each target roster continues. */
+	const handlesAway = new Map(
+		fates.flatMap(({ codec, fate }) => {
+			const held = fate.kind === "continued" ? renames.get(fate.as) : undefined
+			return held === undefined ? [] : [[codec.roster, new Set(held.keys())] as const]
+		})
+	)
 	/** The login renames, by the previous login's record name, to the target's login. */
 	const logins = new Map<string, HeldLogin>()
 	for (const r of declarations.renames) {

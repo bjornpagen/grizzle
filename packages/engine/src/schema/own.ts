@@ -8,7 +8,6 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { type NameRecord, nameRecord } from "#compiler/core/brand.ts"
 import {
 	arrayText,
@@ -38,7 +37,6 @@ import {
 	identity,
 	type HeldName
 } from "#compiler/core/identity.ts"
-import { handleMaxBytes } from "#compiler/core/identity.ts"
 import {
 	type ColumnIdent,
 	type ConstraintName,
@@ -1844,9 +1842,7 @@ class Owner {
 			})
 			switch (entry.desc.kind) {
 				case "relation":
-					break
 				case "closed":
-					this.#checkRoster(entry, entry.desc)
 					break
 				case "closedRelation":
 					this.#checkKeySlots(entry, entry.desc)
@@ -1931,30 +1927,6 @@ class Owner {
 			)
 		}
 		return declared.desc
-	}
-
-	/** A roster's handles fit the name its names constant holds each in. */
-	/**
-	 * A roster's handles must each be a name PostgreSQL stores as written: no NUL (a name ends at its first one, as
-	 * NAMEDATALEN's C string does), no lone surrogate (no UTF-8 encodes one), and at most `handleMaxBytes` bytes.
-	 */
-	#checkRoster(entry: RelationEntry, r: RosterDesc): void {
-		for (const handle of r.handles) {
-			if (handle.includes("\u0000") || !handle.isWellFormed()) {
-				refuse(
-					"MalformedDescription",
-					labeledChildLoc(entry.desc.loc, "handles", `roster of ${r.name}`),
-					`handles that hold no NUL and no lone surrogate, as a PostgreSQL name does; ${JSON.stringify(handle)} holds one`
-				)
-			}
-			if (utf8Length(handle) > handleMaxBytes) {
-				refuse(
-					"MalformedDescription",
-					labeledChildLoc(entry.desc.loc, "handles", `roster of ${r.name}`),
-					`handles of at most ${handleMaxBytes} UTF-8 bytes, the most a name holds (NAMEDATALEN - 1); ${JSON.stringify(handle)} has ${utf8Length(handle)}`
-				)
-			}
-		}
 	}
 
 	/**

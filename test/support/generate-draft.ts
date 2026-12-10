@@ -60,9 +60,8 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "TreeRefused":
 		case "TreeUnread":
 		case "FolderExists":
-		case "FolderUnwritten":
-		case "SnapshotUnwritten":
-		case "ServedUnwritten":
+		case "StageUnwritten":
+		case "PlacingFailed":
 		case "FileTooLarge":
 		case "MigrationsUnread":
 		case "DraftInputUnread":

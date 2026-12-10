@@ -307,9 +307,8 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "ConnectionEnvironmentRefused":
 		case "TreeUnread":
 		case "FolderExists":
-		case "FolderUnwritten":
-		case "SnapshotUnwritten":
-		case "ServedUnwritten":
+		case "StageUnwritten":
+		case "PlacingFailed":
 		case "FileTooLarge":
 		case "MigrationsUnread":
 		case "DraftInputUnread":
@@ -648,13 +647,20 @@ export const tampered = (x: Case, committed: Committed) =>
 			const read = yield* resolvedConfig(defineConfig(spec), `${ws}/${configName}`)
 			const resolved = succeeded(read)
 			const [schemaCheck] = yield* Effect.orDie(check(resolved, ws, silentPhases))
+			const findings = defined(schemaCheck, "the schema's check").findings
 			containsEqual(
-				Arr.map(defined(schemaCheck, "the schema's check").findings, (f) => ({
+				Arr.map(findings, (f) => ({
 					kind: f.kind,
 					where: entryOf(f.where)
 				})),
 				expected.finding,
 				label
+			)
+			const told = Arr.findFirst(findings, (f) => f.kind === expected.finding.kind)
+			assert.equal(
+				refusal.fix,
+				Option.getOrThrowWith(told, () => new Error(`${label}: check's finding`)).fix,
+				`${label}: generate tells the fix check tells of one fault`
 			)
 		})
 	)
