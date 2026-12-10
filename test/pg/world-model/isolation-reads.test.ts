@@ -30,7 +30,8 @@ export const isolationReads = programProperty({
 		},
 		{
 			file: "test/support/worlds/execute/session.ts",
-			original: '\t\t\t\tcase "page":\n',
+			original:
+				'\t\t\t\tcase "page":\n\t\t\t\t\treturn [\n\t\t\t\t\t\tpagedMember(\n\t\t\t\t\t\t\twhole.orderBy(\n\t\t\t\t\t\t\t\t...argumentsOf(Arr.map(read.order, (k) => [k.field, k.direction] as const))\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t)\n\t\t\t\t\t]\n',
 			replacement: '\t\t\t\tcase "page":\n\t\t\t\t\treturn []\n',
 			why: "A role's login declares no page it declares in its workload, so the installation holds no index a page under a declared order reads through but by chance: a page action's read, compiled under the snapshot, is refused at an index the installation lacks (UninstalledIndex)."
 		}

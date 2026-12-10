@@ -140,7 +140,7 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 				original:
 					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))\n",
 				replacement:
-					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i.toUpperCase())))\n",
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(Str.toUpperCase(i))))\n",
 				why: "A scan through a partial index conditions nothing the plan prints: the predicate read, an Index Scan of g_p that prints no condition and returns its predicate's 2000 rows, keyed by its Hash Join alone, is refused as reading 135 pages past 12, 2 × (2 searches of 2 levels + 2 rows)."
 			},
 			{

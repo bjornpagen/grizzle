@@ -115,7 +115,7 @@ export const commandLineWorkflow = property.explore(
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original: "\t\t\t\t\tcolumnDefault()\n",
 				replacement:
-					'\t\t\t\t\tcolumnDefault(),\n\t\t\t\t\tC.scalar(C.query([C.text("analyzed")], [C.from("pg_stats", "st").item], C.and([C.eq(C.from("pg_stats", "st").col("schemaname"), n.col("nspname")), C.eq(C.from("pg_stats", "st").col("tablename"), c.col("relname")), C.eq(C.from("pg_stats", "st").col("attname"), a.col("attname"))])))\n',
+					'\t\t\t\t\tcolumnDefault(),\n\t\t\t\t\tC.pinnedScalar(names, C.catalogCore([C.text("analyzed")], [C.from("pg_stats", "st").item], C.and([C.eq(C.from("pg_stats", "st").col("schemaname"), n.col("nspname")), C.eq(C.from("pg_stats", "st").col("tablename"), c.col("relname")), C.eq(C.from("pg_stats", "st").col("attname"), a.col("attname"))])), C.plan(["st"], []))\n',
 				why: "The drift check describes a column by whether ANALYZE wrote its statistics (pg_stats), which the never-analyzed scratch schema lacks, so migrate and drift refuse an analyzed populated database whose schema is the snapshot's: the refusal qti-pie's COLD review met at its grizzle pin 26760a21, `unexpected column statistics` on `__package_founding` and `__live_secret`, which every migrate of an analyzed database ended at."
 			}
 		]
