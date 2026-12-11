@@ -18,9 +18,12 @@
  *
  * Oracle: the policy's own semantics, over the writer's facts:
  * - every object a fact names is a relation of the installation or the call's own carrier;
- * - every update or delete of T is fed by a positive read of T and of each relation the filter reads: USING keeps a row
- *   of T the statement changes only where the membership holds of it;
+ * - every update or delete of T that reaches its rows by reads is fed by a positive read of T and of each relation the
+ *   filter reads: USING keeps a row of T the statement changes only where the membership holds of it;
  * - the insert of T is fed by none of them: WITH CHECK only refuses a row, so no row it writes is joined with them;
+ *   and so is a put's ON CONFLICT DO UPDATE (a write keyed by its arbiter, a put of an existing key an upsert since
+ *   26dc2598): PostgreSQL checks the UPDATE policy's USING over the row its arbitration meets and raises where it fails
+ *   (nodeModifyTable.c ExecOnConflictUpdate, WCO_RLS_CONFLICT_CHECK), refusing the statement and filtering no row;
  * - where the write states rows (an insert, a put), a statement that writes nothing, the entry's precheck, reads each
  *   relation the filter reads, its filter function's, by their rows, as the writes it lets run read them, and T by none,
  *   its key probe reading nothing;
@@ -130,18 +133,22 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 					for (const s of m.statements) {
 						for (const w of s.writes) {
 							const fed = Arr.map(fedBy(s, w), (r) => r.relation)
-							if (w.op === "update" || w.op === "delete") {
+							if ((w.op === "update" || w.op === "delete") && w.keyedBy !== "arbiter") {
 								assert.deepEqual(
 									Arr.filter(["T", ...reads], (r) => !fed.includes(r)),
 									[],
 									`${label}: an update or delete of T is fed by T and every relation the filter reads`
 								)
 							}
-							if (w.op === "insert" && w.relation === "T") {
+							if (
+								(w.op === "insert" || w.op === "update") &&
+								w.keyedBy === "arbiter" &&
+								w.relation === "T"
+							) {
 								assert.deepEqual(
 									Arr.filter(reads, (r) => fed.includes(r)),
 									[],
-									`${label}: an insert of T is fed by no relation the filter reads`
+									`${label}: an insert of T and its ON CONFLICT DO UPDATE are fed by no relation the filter reads`
 								)
 							}
 						}
@@ -197,13 +204,6 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 				replacement:
 					'\t\t\tr.kind === "relation" && ![...owned.writes.values()].some((w) => w.kind !== "whole" && w.writable.target === r.name) ? [r.name] : []\n',
 				why: 'A table the role writes through a query entry left unnamed, as at 1d105e86c: T reads as `?"policed_reads"."t"`, so a fact names an object the installation states no fact of; the property fails.'
-			},
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\t\tfound.context.reader === "owner" ? undefined : this.#statement.names.policyOf(table)',
-				replacement: "\t\t\tundefined",
-				why: "A read of T the role makes directly read past its policy's USING: a put's delete of T is fed by T alone, never by the Account and Grant the policy's membership reads; the property fails."
 			},
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",

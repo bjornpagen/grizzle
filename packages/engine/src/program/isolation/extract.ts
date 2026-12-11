@@ -2553,6 +2553,73 @@ const mergeOp = (w: MergeWhen): WriteFact["op"] | undefined => {
 	}
 }
 
+/**
+ * The row an assignment's value is read over (Walk #assigns): an UPDATE's (`updated`), which names no EXCLUDED; or the
+ * row an INSERT's ON CONFLICT DO UPDATE met (`arbitrated`), whose EXCLUDED is the row the INSERT proposed, each
+ * column the INSERT lists by the binding its proposed value carries (insertValues), none for a value that carries none.
+ * A column it does not list, its default's or a stored generation's (a value computed over the row, no single
+ * binding), is none of them, so EXCLUDED of it binds nothing: a lawful write may be refused there, never left unlocked.
+ */
+type AssignedRow =
+	| { readonly kind: "updated" }
+	| { readonly kind: "arbitrated"; readonly proposed: ReadonlyMap<string, BoundTo> }
+
+/** An UPDATE's row (AssignedRow `updated`). */
+const updatedRow: AssignedRow = { kind: "updated" }
+
+/**
+ * What an assignment's value binds over the row `row`, through casts: EXCLUDED.c, of an arbitrated row, what the
+ * proposed row's c binds, the value PostgreSQL assigns there, and of an UPDATE's row nothing; a searched CASE what every
+ * one of its arms binds (caseBinding); any other value what it carries (carriedBinding).
+ */
+const assignedBinding = (
+	value: Expr,
+	scope: Scope,
+	slotOf: (n: number) => SlotFill,
+	row: AssignedRow
+): BoundTo | undefined => {
+	const u = uncast(value)
+	if (u.kind === "excluded") {
+		return row.kind === "arbitrated" ? row.proposed.get(u.column) : undefined
+	}
+	return u.kind === "case"
+		? caseBinding(u, (e) => assignedBinding(e, scope, slotOf, row))
+		: carriedBinding(value, scope, slotOf)
+}
+
+/**
+ * What a searched CASE's value binds, each arm's value bound by `bound`: the ELSE's binding where every WHEN's arm binds
+ * it too, its result itself, or, where its result is a column or EXCLUDED's, a value its row holds once, the other side
+ * of an `=` among its WHEN's conjuncts (equalPairs) whose one side is that result as written, casts included, so the
+ * result equals it wherever the arm is taken; none else. So the value an update assigns a varlena it keeps where it is
+ * the stored one's (ir/compare.ts updatedValues), `CASE WHEN t.c = x THEN t.c ELSE x END`, binds what x binds; a WHEN
+ * over a cast of the result, which may equate values the result does not hold, or over a computed result, which the
+ * arm computes again, equates nothing.
+ */
+const caseBinding = (
+	e: Extract<Expr, { readonly kind: "case" }>,
+	bound: (value: Expr) => BoundTo | undefined
+): BoundTo | undefined => {
+	const otherwise = bound(e.else)
+	const equated = (when: Expr, result: Expr): ReadonlyArray<Expr> => {
+		if (result.kind !== "column" && result.kind !== "excluded") {
+			return []
+		}
+		const text = printExpr(result)
+		return conjunctsIn(when)
+			.flatMap(equalPairs)
+			.flatMap(([l, r]) => (printExpr(l) === text ? [r] : printExpr(r) === text ? [l] : []))
+	}
+	const armBinds = (when: Expr, result: Expr, b: BoundTo): boolean =>
+		[result, ...equated(when, result)].some((v) => {
+			const by = bound(v)
+			return by !== undefined && sameBoundTo(by, b)
+		})
+	return otherwise !== undefined && e.whens.every((w) => armBinds(w.when, w.result, otherwise))
+		? otherwise
+		: undefined
+}
+
 /** Whether an assignment gives its column the value the row `target` names holds there: `SET c = target.c`. */
 const keeps = (a: Assignment, target: string | undefined): boolean =>
 	a.value.kind === "column" && a.value.table === target && a.value.column === a.column
@@ -2925,14 +2992,17 @@ export class Walk<Top extends Arrival> {
 	 * only in rows a correlated read finds, the row's columns that read binds (keyedSet); a column assigned that row's
 	 * own value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it. And where
 	 * `at` is an update, each stored generated column its assignments change (regeneratedBy), with what PostgreSQL
-	 * computes again there (regeneratedBinding).
+	 * computes again there (regeneratedBinding). Of an INSERT's ON CONFLICT DO UPDATE (AssignedRow `arbitrated`), a
+	 * value EXCLUDED.c is the row the INSERT proposed, so it binds what that row's c does (insertValues), as the
+	 * INSERT's own write of c does.
 	 */
 	#assigns(
 		at: number | undefined,
 		assignments: ReadonlyArray<Assignment>,
 		target: string | undefined,
 		scope: Scope,
-		ctes: Ctes
+		ctes: Ctes,
+		row: AssignedRow
 	): void {
 		const assigned = new Map(
 			assignments.flatMap((a): ReadonlyArray<readonly [string, BoundTo | KeyedSet | undefined]> =>
@@ -2942,7 +3012,7 @@ export class Walk<Top extends Arrival> {
 							[
 								a.column,
 								keyedSet(a, target, scope, ctes, this.#statement) ??
-									carriedBinding(a.value, scope, this.#statement.slotOf)
+									assignedBinding(a.value, scope, this.#statement.slotOf, row)
 							]
 						]
 			)
@@ -3003,13 +3073,16 @@ export class Walk<Top extends Arrival> {
 						[s.alias.name, storedAt(s, s.table, undefined, this.#statement.names)]
 					])
 		const after: Context<Top> = { ...inner, scope }
+		const values = insertValues(s, inner.ctes, this.#statement)
+		const proposed = new Map(s.columns.map((column) => [column, values.get(column)] as const))
 		if (action?.kind === "doUpdate") {
 			this.#assigns(
 				at[1],
 				action.set,
 				s.alias.kind === "as" ? s.alias.name : undefined,
 				scope,
-				inner.ctes
+				inner.ctes,
+				{ kind: "arbitrated", proposed: values }
 			)
 		}
 		this.#feedingWrites(at, () => {
@@ -3034,8 +3107,6 @@ export class Walk<Top extends Arrival> {
 				}
 			}
 		})
-		const values = insertValues(s, inner.ctes, this.#statement)
-		const proposed = new Map(s.columns.map((column) => [column, values.get(column)] as const))
 		const relation = this.#statement.names.relationOf(s.table)
 		this.#sets(
 			at[0],
@@ -3078,7 +3149,8 @@ export class Walk<Top extends Arrival> {
 					namedIn(source, inner.ctes, this.#statement, inner.scope)
 				)
 			]),
-			inner.ctes
+			inner.ctes,
+			updatedRow
 		)
 		this.#feedingWrites(at, () =>
 			this.#core(
@@ -3141,7 +3213,7 @@ export class Walk<Top extends Arrival> {
 		for (const [i, w] of s.whens.entries()) {
 			const write = written[i]
 			if (write !== undefined) {
-				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope, inner.ctes)
+				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope, inner.ctes, updatedRow)
 			}
 		}
 		const on = [...conjunctsIn(s.on), ...innerConditions(using)]

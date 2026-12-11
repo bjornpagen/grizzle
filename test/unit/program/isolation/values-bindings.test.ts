@@ -9,6 +9,9 @@
  * membership check a role's write of a rule's relation renders over a one-row VALUES of the written row
  * (write/entry/render.ts renderMembership) bound the rule's Doc read at id own, not at the Note row's doc, and the
  * member's MyNote put and delete faulted `key` at Doc(id) under unit Docs (lanes ISO-BORROWS and RED-C, census B5).
+ * And the put, an INSERT ... ON CONFLICT (no) DO UPDATE SET doc = EXCLUDED.doc, updates the row it met to the doc the
+ * INSERT proposed, so EXCLUDED.c binds what the proposed c binds (extract.ts assignedBinding): reading it as binding
+ * nothing, its update bound no Docs key at the row's doc and faulted law __note_in_doc at Doc (lane VALUES-BINDINGS).
  *
  * The box: `SELECT 1 FROM app.s AS q WHERE EXISTS (SELECT 1 FROM [app.w AS q,] (VALUES (<item>)[, ($2)]) AS v(x),
  * app.r AS r WHERE r.c_id = v.x)`, the item $1 or the enclosing q.c_id, one row or two, W shadowing q before the list
@@ -279,6 +282,13 @@ export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRows
 						'\tif (source.kind === "values") {\n\t\treturn rowBindings(source.rows, source.columns, scope, statement.slotOf)\n\t}\n',
 					replacement: "",
 					why: "A VALUES list in FROM carries nothing, as before: the membership check's Doc read binds id own, one per row of the VALUES of the written row, and the member's write faults key at Doc(id) under unit Docs."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						'\t\treturn row.kind === "arbitrated" ? row.proposed.get(u.column) : undefined\n',
+					replacement: "\t\t\treturn undefined\n",
+					why: "EXCLUDED.c binds nothing, as before: the put's ON CONFLICT DO UPDATE SET doc = EXCLUDED.doc sets doc unbound, so its update binds no Docs key at the row's doc, and the member's put faults law __note_in_doc at Doc joined doc=id."
 				}
 			]
 		}

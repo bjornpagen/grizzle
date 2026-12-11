@@ -826,8 +826,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   split, an owner's put) reads it beneath its insert's NOT EXISTS under the rows lock, and every mutant passes:
   `analysis/isolation/borrows.ts` makesRows' `|| s.stashes` (a carrier-only statement judged by the gate), its
   counted-as-immutable arm (`p.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")`), and
-  `program/isolation/extract.ts`'s join of a read under two negations (`r.read.probes.length === 0` passes). Find a
-  witness or delete the code they guard, each deletion with its proof that no input reaches it (F-PUT's follow-up).
+  `program/isolation/extract.ts`'s join of a read under two negations (`r.read.probes.length === 0` passes). And a
+  fourth, `test/unit/program/isolation/policed-reads.test.ts`'s, whose witness was the pair's DELETE of T, a direct
+  read of T under the writer's row policy: extract.ts #source's read of the policy's USING
+  (`found.context.reader === "owner" ? undefined : this.#statement.names.policyOf(table)` replaced by `undefined`)
+  passes every case now that the put's write of T is an upsert, whose DO UPDATE PostgreSQL checks against USING by
+  raising, never by filtering (ExecOnConflictUpdate, WCO_RLS_CONFLICT_CHECK). Find a witness or delete the code they
+  guard, each deletion with its proof that no input reaches it (F-PUT's follow-up).
 - **BYTES-HALF-KILL.** `scalar/regex/inclusion.ts` bytesHalf's measure of the inner language's longest member within its
   bound (bytesWithin) has no witness in `test/unit/compute/transformed-guard.test.ts`'s byte cast property: comparing
   the operand's bound in its place survives, since a text's type now carries the longest member within its bound
