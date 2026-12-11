@@ -14,15 +14,20 @@
  * assignment or an IF whose condition alone reads it, and the prefix read only by its one assignment.
  *
  * Features: two and three readers; a netting of olds; a capture alone.
+ *
+ * And a capture costs its own rows' text, whatever the captures before it in its transaction set: it reads no side's
+ * captured rows (rules.ts judgeSuffixes `captured`), setting its own under its number, so no capture parses and writes
+ * again what an earlier one set, n captures of a transaction n^2 rows' text where each appended to one setting. Oracle:
+ * specification, every `current_setting` a capture's statements make, none of a captured side's name.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect, Order, String as Str } from "effect"
 import type { Expr, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { settingFunctionsOf } from "#test/support/judge.ts"
+import { captureFunctionsOf, settingFunctionsOf, settingSuffixOf } from "#test/support/judge.ts"
 import {
 	installedShape,
 	type Reached,
@@ -102,21 +107,15 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 	})
 
 /**
- * The suffix of the judge's setting `name` names (physical/ddl/rules.ts settingName): `<prefix> || '<suffix>'`, the
- * prefix variable concatenated with a text literal. Every name the judge's functions give set_config or current_setting
- * is one, so any other expression fails the property loudly rather than going uncounted.
+ * The suffix of the judge's setting `name` names (test/support/judge.ts settingSuffixOf): `<prefix> || '<suffix>'`, or
+ * a capture's numbered side, `<prefix> || '<stem>' || <number>::text`, by its stem, every capture's of that side alike.
+ * Every name the judge's functions give set_config or current_setting is one, so any other expression fails the
+ * property loudly rather than going uncounted.
  */
 const suffixOf = (name: Expr | undefined): string => {
-	assert.ok(
-		name?.kind === "binary" &&
-			name.op === "||" &&
-			name.left.kind === "plVar" &&
-			name.left.name === prefixVariable &&
-			name.right.kind === "literal" &&
-			name.right.value.kind === "text",
-		"a judge's setting is named `<prefix> || '<suffix>'`"
-	)
-	return name.right.value.value
+	const suffix = name === undefined ? undefined : settingSuffixOf(name)
+	assert.ok(suffix !== undefined, "a judge's setting is named `<prefix> || '<suffix>'`")
+	return suffix
 }
 
 /** The suffix each set_config (`fn` "set_config") or current_setting (`fn` "current_setting") of `e` names, at any depth. */
@@ -255,6 +254,74 @@ export const noPlanOfTheJudgesHoldsANameOfItsSettings = property.exhaust(finite(
 			replacement:
 				'\t\t{ kind: "perform", query: core([{ expr: clearedSetting(tags), name: { kind: "derived" } }], [], []) },\n',
 			why: "The judge's walk clears its tags by a PERFORM, a statement PL/pgSQL plans with the prefix's value under force_custom_plan: the property fails."
+		}
+	]
+})
+
+/** Whether `e` reads a setting whose name holds a captured side's stem (rules.ts judgeSuffixes `captured`). */
+const readsCaptured = (e: Expr): boolean => {
+	let reads = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === "current_setting") {
+				new Transform({
+					...identityHooks,
+					expr: (y) => {
+						reads ||=
+							y.kind === "literal" && y.value.kind === "text" && Str.startsWith("_d")(y.value.value)
+						return y
+					}
+				}).expr(x)
+			}
+			return x
+		}
+	}).expr(e)
+	return reads
+}
+
+/** A capture reads no rows any capture set: each sets its own under its number, so its cost is its own rows' text. */
+export const aCaptureReadsNoRowsAnyCaptureSet = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [
+		"two readers",
+		"three readers",
+		"a netting of olds",
+		"a capture alone"
+	] satisfies ReadonlyArray<ReachedOf<Reached>>,
+	check: (_, c: Case<Reached>) => (shape) =>
+		Effect.sync(() => {
+			c.note(shape.read === 2 ? "two readers" : "three readers")
+			c.note(shape.netted ? "a netting of olds" : "a capture alone")
+			const captures = captureFunctionsOf(installedShape(shape))
+			assert.ok(captures.length > 0, "the installation's captures")
+			const reading: Array<string> = []
+			for (const f of captures) {
+				new Transform({
+					...identityHooks,
+					expr: (e) => {
+						if (readsCaptured(e)) {
+							reading.push(f.created.name.name)
+						}
+						return e
+					}
+				}).plStatements(f.created.body.body)
+			}
+			assert.deepEqual(Arr.dedupe(reading), [], "no capture reads a captured side's setting")
+		}),
+	oracle: {
+		kind: "specification",
+		name: "every current_setting a capture's statements make: none of a captured side's name"
+	},
+	box: "T, mutable, its removed side read by two or three readers' containments, its added side by checks of those or by no rule",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: "\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n",
+			replacement:
+				'\t\t\t\t\t\t\t\tcast(binary("||", settingArray(capturedName(variable(settingVariables.prefix), judgeSuffixes.captured(own.tag, side.side), lit.int(1, types.integer)), deltaArrayType("s", side.delta)), variable(side.delta.name)), types.text)\n',
+			why: "Each capture appends its rows to the side's first capture's text, parsing and writing again every row an earlier capture set: the property fails."
 		}
 	]
 })

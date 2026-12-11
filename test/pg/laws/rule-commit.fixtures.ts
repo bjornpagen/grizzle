@@ -81,27 +81,27 @@ const catalogWrites = (session: RawSession) =>
 
 /**
  * The grantees of the marker other than its owner, whether that owner is the judge's definer, the owner of the
- * marker's trigger's function, and the roles but the prefix function's owner that may execute it: none, none, so no
+ * marker's trigger's function, and the grantees of the judge's secret other than its owner: none, true, none, so no
  * role but the judge's definer writes the marker or names a setting of the judge's (pg_class relacl, pg_proc proacl, or
- * their defaults where none is set, acldefault, which grants a table its owner alone and a function PUBLIC).
+ * their defaults where none is set, acldefault, which grants a table its owner alone).
  */
-const closed = (session: RawSession, marker: string, prefix: string) =>
+const closed = (session: RawSession, marker: string, secret: string) =>
 	Effect.map(
 		session.values(
-			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(marker)}) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(marker)}) AND c.oid = pg_catalog.to_regclass(${quoteString(marker)})), (SELECT count(*) FROM pg_catalog.pg_proc AS p, pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS g WHERE p.oid = pg_catalog.to_regprocedure(${quoteString(prefix)}) AND g.grantee <> p.proowner)`,
+			`SELECT (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(marker)}) AND g.grantee <> c.relowner), (SELECT pg_catalog.bool_and(c.relowner = p.proowner) FROM pg_catalog.pg_class AS c, pg_catalog.pg_trigger AS t JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid WHERE t.tgrelid = pg_catalog.to_regclass(${quoteString(marker)}) AND c.oid = pg_catalog.to_regclass(${quoteString(marker)})), (SELECT count(*) FROM pg_catalog.pg_class AS c, pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS g WHERE c.oid = pg_catalog.to_regclass(${quoteString(secret)}) AND g.grantee <> c.relowner)`,
 			[]
 		),
 		(rows) => ({
 			grantees: Number(rows[0]?.[0]),
 			definers: rows[0]?.[1] === true,
-			callers: Number(rows[0]?.[2])
+			readers: Number(rows[0]?.[2])
 		})
 	)
 
 /**
  * Writes the case's documents whole, one transaction each, in one fresh session, then drops one, then writes one again
  * in a transaction it rolls back, and reads what each leaves of the judge's marker and settings. The marker and the
- * prefix are their owner's alone, the judge's definer's. A served write's captures set its rows and arm the judge once:
+ * secret are their owner's alone, the judge's definer's. A served write's captures set its rows and arm the judge once:
  * the marker's row in and out, its nonce held. The whole judge's drop is a data step, inside its bracket, whose
  * captures set each removed row on its side of news, counted, and whose bracket's SET CONSTRAINTS ALL IMMEDIATE runs
  * the judge, which nets them away, before its re-check judges the step whole. Once the judge has run, at SET
@@ -121,10 +121,10 @@ export const runCommits = (
 		const marker = markerOf(installed.installation)
 		const settings = judgeSettingsOf(installed.installation)
 		c.note(k.judge === "whole" ? "a whole judge's marker" : "a probed judge's marker")
-		const owned = yield* closed(session, marker, settings.prefix)
-		if (owned.grantees > 0 || !owned.definers || owned.callers > 0) {
+		const owned = yield* closed(session, marker, settings.secret)
+		if (owned.grantees > 0 || !owned.definers || owned.readers > 0) {
 			return yield* new Judged({
-				message: `the marker or the prefix reaches beyond the judge's definer (${owned.grantees} other grantees of the marker, its definer's: ${String(owned.definers)}, ${owned.callers} other callers of the prefix) in ${Formatter.format(k)}`
+				message: `the marker or the secret reaches beyond the judge's definer (${owned.grantees} other grantees of the marker, its definer's: ${String(owned.definers)}, ${owned.readers} other grantees of the secret) in ${Formatter.format(k)}`
 			})
 		}
 		const empty = (after: string) =>

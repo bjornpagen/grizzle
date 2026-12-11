@@ -538,12 +538,7 @@ export const installedScope = (
 				...functionsOf("ruleJudge", { kind: "rule" }),
 				...Arr.map(
 					[...created(snapshot, "lawFunction", functionOf)],
-					(name): readonly [string, InstalledFunction] => [
-						name,
-						name === identifierOf(identity.judgePrefix())
-							? { kind: "judgePrefix" }
-							: { kind: "rule" }
-					]
+					(name): readonly [string, InstalledFunction] => [name, { kind: "rule" }]
 				),
 				...functionsOf("immutableGuard", { kind: "immutableGuard" }),
 				...functionsOf("snapshotGuard", { kind: "snapshotGuard" }),

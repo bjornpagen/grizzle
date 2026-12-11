@@ -21,6 +21,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import { judgeNames } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -35,7 +36,8 @@ import {
 	type SqlStatement,
 	type TransitionEvent,
 	transitionEvents,
-	ctesOfWith
+	ctesOfWith,
+	secretColumn
 } from "#compiler/sql/ast.ts"
 import { cast, exists, lit, param, types } from "#compiler/sql/build.ts"
 import {
@@ -110,6 +112,10 @@ export const settingFunctionsOf = (installation: Installation): ReadonlyArray<Ju
 			i.kind === "ruleJudgePart"
 	)
 
+/** Each capture of the installation's and each holder's twin (identity.ruleCapture, heldCapture). */
+export const captureFunctionsOf = (installation: Installation): ReadonlyArray<JudgeFunction> =>
+	functionsNamedBy(installation, (i) => i.kind === "ruleCapture" || i.kind === "heldCapture")
+
 /** The judge's own function (identity.ruleJudge), which its arm's deferred trigger runs. */
 const judgeOf = (installation: Installation): JudgeFunction =>
 	defined(
@@ -138,20 +144,23 @@ export const markerOf = (installation: Installation): string => {
  */
 interface JudgeSettings {
 	readonly prefix: string
+	readonly secret: string
 	readonly suffixes: ReadonlyArray<string>
 }
 
 /** The variable each function of the judge's reads its prefix into (physical/ddl/rules.ts settingVariables). */
 const prefixVariable = "__prefix"
 
-/** The judge's prefix function `installation` creates (identity.judgePrefix). */
-const prefixOf = (installation: Installation) =>
-	defined(
-		Arr.head(functionsNamedBy(installation, (i) => i.kind === "judgePrefix")).pipe(
-			Option.getOrUndefined
-		),
-		"the judge's prefix"
-	).created.name
+/** The rule judge's secret `installation` creates (identity.judgeSecret, physical/ddl/rules.ts addJudgeSecret). */
+const secretOf = (installation: Installation) => {
+	const named = identifierOf(identity.judgeSecret())
+	return defined(
+		Arr.findFirst(installation.statements, (s) =>
+			s.kind === "createSecret" && s.table.name === named ? Option.some(s.table) : Option.none()
+		).pipe(Option.getOrUndefined),
+		"the rule judge's secret"
+	)
+}
 
 /**
  * Each setting of the judge's `body` sets, at any depth: each `set_config` of `__prefix || '<suffix>'`, the prefix the
@@ -167,16 +176,9 @@ const settingsSetIn = (
 			expr: (x) => {
 				if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === "set_config") {
 					const [name, value] = x.args
-					if (
-						name?.kind === "binary" &&
-						name.op === "||" &&
-						name.left.kind === "plVar" &&
-						name.left.name === prefixVariable &&
-						name.right.kind === "literal" &&
-						name.right.value.kind === "text" &&
-						value !== undefined
-					) {
-						set.push({ suffix: name.right.value.value, value })
+					const suffix = name === undefined ? undefined : settingSuffixOf(name)
+					if (suffix !== undefined && value !== undefined) {
+						set.push({ suffix, value })
 					}
 				}
 				return x
@@ -186,19 +188,45 @@ const settingsSetIn = (
 	return set
 }
 
-export const judgeSettingsOf = (installation: Installation): JudgeSettings => {
-	const prefix = prefixOf(installation)
-	return {
-		prefix: `${printObjectName(prefix)}()`,
-		suffixes: Arr.dedupe(
-			Arr.flatMap(installation.statements, (s) =>
-				s.kind === "createFunction" && s.language === "plpgsql"
-					? Arr.map(settingsSetIn(s.body.body), (set) => set.suffix)
-					: []
-			)
-		)
-	}
+/**
+ * Whether `e` is the judge's prefix: its variable (physical/ddl/rules.ts prefixRead), or the prefix a netting computes
+ * off the secret's row it reads (rules.ts prefixAt), `'grizzle.j' || encode(...)`.
+ */
+const isPrefix = (e: Expr): boolean =>
+	(e.kind === "plVar" && e.name === prefixVariable) ||
+	(e.kind === "binary" &&
+		e.op === "||" &&
+		e.left.kind === "literal" &&
+		e.left.value.kind === "text" &&
+		e.left.value.value === "grizzle.j")
+
+/**
+ * The suffix a name of the judge's settings spells after the prefix (physical/ddl/rules.ts settingName, capturedName):
+ * `<prefix> || '<suffix>'`, or a capture's rows, `<prefix> || '<stem>' || <its number>::text`, by its stem.
+ */
+export const settingSuffixOf = (name: Expr): string | undefined => {
+	const named =
+		name.kind === "binary" && name.op === "||" && name.right.kind === "cast" ? name.left : name
+	return named.kind === "binary" &&
+		named.op === "||" &&
+		isPrefix(named.left) &&
+		named.right.kind === "literal" &&
+		named.right.value.kind === "text"
+		? named.right.value.value
+		: undefined
 }
+
+export const judgeSettingsOf = (installation: Installation): JudgeSettings => ({
+	prefix: `(SELECT 'grizzle.j' || pg_catalog.encode(pg_catalog.substring(r.${quoteIdent(secretColumn)}, 1, 16), 'hex') FROM ${printObjectName(secretOf(installation))} AS r WHERE r.ctid = '(0,1)')`,
+	secret: printObjectName(secretOf(installation)),
+	suffixes: Arr.dedupe(
+		Arr.flatMap(installation.statements, (s) =>
+			s.kind === "createFunction" && s.language === "plpgsql"
+				? Arr.map(settingsSetIn(s.body.body), (set) => set.suffix)
+				: []
+		)
+	)
+})
 
 /**
  * The rule judge's settings the session's transaction holds a value in (`judgeSettingsOf`), each by its suffix with
@@ -209,15 +237,39 @@ export const settingsHeld = (session: RawSession, settings: JudgeSettings) =>
 	Effect.map(
 		Arr.isReadonlyArrayNonEmpty(settings.suffixes)
 			? session.values(
-					`SELECT r.s, pg_catalog.current_setting(${settings.prefix} || r.s, true) FROM pg_catalog.unnest(ARRAY[${Arr.join(
-						Arr.map(settings.suffixes, (suffix) => `'${suffix}'`),
-						", "
-					)}]::text[]) AS r (s) WHERE COALESCE(pg_catalog.current_setting(${settings.prefix} || r.s, true), '') <> '' ORDER BY r.s`,
+					`SELECT r.s, pg_catalog.current_setting(${settings.prefix} || r.s, true) FROM (${heldNames(settings)}) AS r (s) WHERE COALESCE(pg_catalog.current_setting(${settings.prefix} || r.s, true), '') <> '' ORDER BY r.s`,
 					[]
 				)
 			: Effect.succeed([]),
 		(rows) => Arr.map(rows, (row) => ({ suffix: String(row[0]), value: String(row[1]) }))
 	)
+
+/**
+ * The suffixes of every setting the judge's functions may set, as a query of one column (`settingsHeld`): each fixed
+ * suffix, and each captured side's stem (physical/ddl/rules.ts judgeSuffixes `captured`, `_d<tag>_<side>_`) ended by
+ * each capture's number, from 1 to its table's count (`_c<tag>`), as the transaction holds it.
+ */
+const heldNames = (settings: JudgeSettings): string => {
+	const stems = Arr.flatMap(settings.suffixes, (suffix) => {
+		const tag = sideTag.exec(suffix)?.[1]
+		return tag === undefined ? [] : [{ stem: suffix, count: `_c${tag}` }]
+	})
+	const fixed = Arr.filter(settings.suffixes, (suffix) => !sideTag.test(suffix))
+	return Arr.join(
+		[
+			`SELECT pg_catalog.unnest(ARRAY[${Arr.join(
+				Arr.map(fixed, (suffix) => `'${suffix}'`),
+				", "
+			)}]::text[])`,
+			...Arr.map(
+				stems,
+				({ stem, count }) =>
+					`SELECT '${stem}' || k::text FROM pg_catalog.generate_series(1, COALESCE(NULLIF(pg_catalog.current_setting(${settings.prefix} || '${count}', true), ''), '0')::int4) AS g (k)`
+			)
+		],
+		" UNION ALL "
+	)
+}
 
 /**
  * The judge and each of its nettings, parts and blocks, each a function of its own, named by its identity (core
@@ -267,8 +319,11 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 const statementsIn = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
 	Arr.flatMap(body, (s) => [s, ...statementsIn(childStatementsOf(s))])
 
-/** The tag a judged table's side's setting names (physical/ddl/rules.ts judgeSuffixes `side`): `_d<tag>_<side>`. */
-const sideTag = regex("^_d(\\d+)_[ar]$")
+/**
+ * The tag a judged table's side's captured rows name (physical/ddl/rules.ts judgeSuffixes `captured`): the stem
+ * `_d<tag>_<side>_`, which each capture's number ends.
+ */
+const sideTag = regex("^_d(\\d+)_[ar]_$")
 
 /** The integer literals of `e`, at any depth. */
 const intsIn = (e: Expr): ReadonlyArray<bigint> => {

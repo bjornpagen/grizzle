@@ -99,12 +99,10 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 				why: "Every capture arms the judge again, so a deferred transaction of two captures queues it twice at its COMMIT, the second refused as its arm's nonce is no longer the transaction's; the property fails."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'\t\t\t\t\t\t\tappendedTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tdeltaArrayType(schema, side.delta),\n\t\t\t\t\t\t\t\tvariable(side.delta.name)\n\t\t\t\t\t\t\t)',
-				replacement:
-					'\t\t\t\t\t\t\tsetTo(\n\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n\t\t\t\t\t\t\t)',
-				why: "Each capture sets its table's rows in place of every earlier capture's, so the judge reads the last capture alone: the first answer of a visit and two answers, broken at no visit, is never judged, and its checkpoint commits it; the property fails."
+				file: "packages/engine/src/physical/ddl/deltas.ts",
+				original: '\t\t\t\tcall: call("generate_series", [lit.int(1, types.integer), count]),\n',
+				replacement: '\t\t\t\tcall: call("generate_series", [count, count]),\n',
+				why: "A netting claims its table's last capture alone, every earlier capture's rows skipped: the first answer of a visit and two answers, broken at no visit, is never judged, and its checkpoint commits it; the property fails."
 			}
 		]
 	})

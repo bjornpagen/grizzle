@@ -52,10 +52,8 @@ export const eachCaptureTriggerRunsAFunctionOfItsOwnThatTestsNoEventAndSetsItsOw
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", own.tag, side.side)),\n',
-				replacement:
-					'\t\t\t\t\t\t\t\tsettingName(settings, judgeSuffixes.side("d", 0, side.side)),\n',
+				original: "\t\t\t\t\t\t\t\t\tjudgeSuffixes.captured(own.tag, side.side),\n",
+				replacement: "\t\t\t\t\t\t\t\t\tjudgeSuffixes.captured(0, side.side),\n",
 				why: "Every capture sets the first table's sides, whatever table it captures: a capture of any other judged table sets a side of a table not its own; the property fails."
 			}
 		]

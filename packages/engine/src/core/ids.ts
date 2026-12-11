@@ -151,7 +151,6 @@ export type IdentityKind =
 	| "ruleDeltaSelection"
 	| "judgeMarker"
 	| "judgeSecret"
-	| "judgePrefix"
 	| "refusal"
 	| "borrow"
 	| "borrowEscalating"

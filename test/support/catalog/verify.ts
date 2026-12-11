@@ -58,13 +58,6 @@ export type InstalledFunction =
 	| { readonly kind: "claims" }
 	| { readonly kind: "immutableGuard" }
 	| { readonly kind: "rule" }
-	| {
-			/**
-			 * The rule judge's prefix (physical/ddl/rules.ts addJudgePrefix): STABLE, so no plan folds the prefix it
-			 * returns, and executable by no one but its owner.
-			 */
-			readonly kind: "judgePrefix"
-	  }
 	| { readonly kind: "stamp" }
 	| { readonly kind: "names" }
 	| { readonly kind: "live"; readonly domains: ReadonlyArray<string> }
@@ -1008,16 +1001,6 @@ const functionProblems = (j: Judging, f: Fn): ReadonlyArray<ErasureProblem> => {
 		case "rule":
 		case "clock":
 			return [...definer, ...grantProblems(j, held, allowed.none, allowed.none)]
-		case "judgePrefix":
-			return [
-				...installed,
-				...unless(f.volatility === "s", {
-					kind: "volatility",
-					function: f.name,
-					required: "STABLE"
-				}),
-				...grantProblems(j, held, allowed.none, allowed.none)
-			]
 		case "names":
 		case "live":
 		case "closedConstant":

@@ -79,10 +79,9 @@ export const aTransactionsCapturesWriteNoTableButOneRowOfTheMarkerAtTheirArmAndT
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					"\t\t\t\t\t\t\t\tdeltaArrayType(schema, side.delta),\n\t\t\t\t\t\t\t\tvariable(side.delta.name)\n",
+				original: "\t\t\t\t\t\t\t\tcast(variable(side.delta.name), types.text)\n",
 				replacement:
-					'\t\t\t\t\t\t\t\tdeltaArrayType(schema, side.delta),\n\t\t\t\t\t\t\t\tbinary("||", variable(side.delta.name), variable(side.delta.name))\n',
+					'\t\t\t\t\t\t\t\tcast(binary("||", variable(side.delta.name), variable(side.delta.name)), types.text)\n',
 				why: "Each capture appends its rows to themselves before it sets them: T's sides' settings hold each written row twice; the property fails."
 			}
 		]

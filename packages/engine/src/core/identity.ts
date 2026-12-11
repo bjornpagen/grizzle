@@ -2904,7 +2904,7 @@ export const identity = Object.freeze({
 		),
 	/**
 	 * The rule judge's secret (sql/ast.ts CreateSecret): the table of its one draw, which only the installation's owner
-	 * reads, from which the names of the judge's settings derive (`judgePrefix`).
+	 * reads, from which the names of the judge's settings derive (physical/ddl/rules.ts prefixAt).
 	 */
 	judgeSecret: (): Identity<"judgeSecret"> =>
 		mint(
@@ -2913,18 +2913,6 @@ export const identity = Object.freeze({
 			["judge", "secret"],
 			"the rule judge's secret",
 			readable("__judge_secret")
-		),
-	/**
-	 * The rule judge's prefix (physical/ddl/rules.ts judgePrefix): the STABLE function, revoked from PUBLIC, that
-	 * returns the prefix of the names of the judge's transaction-local settings, read off its secret.
-	 */
-	judgePrefix: (): Identity<"judgePrefix"> =>
-		mint(
-			"judgePrefix",
-			[],
-			["judge", "prefix"],
-			"the rule judge's prefix",
-			readable("__judge_prefix")
 		),
 	/** The name a migration sets a held object aside under. */
 	aside: (of: string): Identity<"aside"> =>

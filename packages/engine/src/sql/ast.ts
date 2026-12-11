@@ -2821,7 +2821,7 @@ export interface AlterPublication {
  * installation's secret, drawn from PostgreSQL's strong random source as the table is created, in the one statement
  * that creates it, so a migration draws it exactly once: two version 4 UUIDs, 244 random bits, hashed into 32 bytes.
  * The live secret, the AES-256 key of the live source's fan-out (physical/ddl/live.ts), and the judge's secret, from
- * which the names of the rule judge's settings derive (physical/ddl/rules.ts judgePrefix), are each one.
+ * which the names of the rule judge's settings derive (physical/ddl/rules.ts prefixAt), are each one.
  */
 export interface CreateSecret {
 	readonly kind: "createSecret"

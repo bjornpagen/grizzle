@@ -1,7 +1,7 @@
 /**
  * The rule judge's settings are its definer's alone against a login that turns on everything it can, on PostgreSQL 19
  * (physical/ddl/rules.ts addRules, JudgeSettings): each is named under the installation's prefix, `grizzle.j` and the 32
- * hex digits of its secret, which only the definer may compute, a placeholder no catalog view lists, and the judge
+ * hex digits of its secret, which only the definer may read, a placeholder no catalog view lists, and the judge
  * refuses a transaction whose settings were emptied under it. Over a judged installation (judge-secret.fixtures.ts), as
  * its login's role, each part in a transaction that captures a write:
  *
@@ -51,16 +51,17 @@ export const noMessageSettingResetOrGuessedNameHandsALoginTheJudgesSettingsOrFor
 				),
 		oracle: {
 			kind: "postgresql",
-			name: "the installation's secret, read by its owner from the prefix, absent from every message, constant and setting the login received; the COMMIT's SQLSTATE, 55000 after a RESET ALL and 23503 after a breaking write whatever names the login set"
+			name: "the installation's secret, read by its owner, absent from every message, constant and setting the login received; the COMMIT's SQLSTATE, 55000 after a RESET ALL and 23503 after a breaking write whatever names the login set"
 		},
 		box: "Document(pkg, doc) in Package(pkg), closed, in a package's unit, the rule judge's; its login's role writing both directly, each part its own transaction",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\tvolatility: "STABLE",\n',
-				replacement: '\t\t\tvolatility: "IMMUTABLE",\n',
-				why: "The prefix is IMMUTABLE: PostgreSQL folds its call into the plan of the expression that reads it, which debug_print_plan prints to the login, the secret among the plan's constants; the part every message fails."
+				original: "\t\t...settingsSet([clearedSetting(tags)]),\n",
+				replacement:
+					'\t\t{ kind: "perform", query: core([{ expr: clearedSetting(tags), name: { kind: "derived" } }], [], []) },\n',
+				why: "The judge's walk clears its tags by a PERFORM, a statement PL/pgSQL plans with its variables' values under force_custom_plan: the prefix is a constant of that plan, which debug_print_plan prints to the login; the part every message fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",

@@ -329,6 +329,49 @@ const rowsInto = (
 	}
 }
 
+/**
+ * The statement that sets `delta`'s variable to the rows every capture of the transaction set of it, the captures
+ * numbered 1 to `count` and each one's rows the array `rowsAt` reads at its number, in one statement that reads each
+ * capture's text once, the empty array where none set a row (rules.ts JudgeSettings, judgeSuffixes `captured`):
+ *
+ *   SELECT coalesce(array_agg(ROW(r2.<attribute>, ...)::<row type>), '{}') FROM generate_series(1, <count>) AS r1 (c1),
+ *     LATERAL unnest(<the rows of capture r1.c1>) AS r2 INTO <delta>
+ */
+export const capturedRows = (
+	schema: string,
+	delta: RuleDelta,
+	read: { readonly from: FromSource; readonly where: Expr },
+	count: Expr,
+	rowsAt: (k: Expr) => Expr
+): PlStatement =>
+	rowsInto(
+		schema,
+		delta,
+		delta.name,
+		attributesAt(delta, "r2"),
+		[
+			read.from,
+			{
+				kind: "function",
+				call: call("generate_series", [lit.int(1, types.integer), count]),
+				alias: "r1",
+				columns: { kind: "named", names: ["c1"], ordinality: false },
+				lateral: true,
+				rows: "operand"
+			},
+			{
+				kind: "function",
+				call: call("unnest", [rowsAt(col("r1", "c1"))]),
+				alias: "r2",
+				columns: { kind: "named", names: [], ordinality: false },
+				lateral: true,
+				rows: "operand"
+			}
+		],
+		[read.where],
+		[]
+	)
+
 /** Each of `delta`'s attributes read off its rows under `alias`, by name. */
 const attributesAt = (delta: RuleDelta, alias: string): NonEmptyReadonlyArray<Expr> =>
 	mapNonEmpty(delta.row, (c) => col(alias, c.name))
