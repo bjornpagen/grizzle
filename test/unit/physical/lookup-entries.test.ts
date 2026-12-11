@@ -7,12 +7,13 @@
  *   such text (DigestFault `undeclaredDigest`): no entry holds it and R declares no digest of it to seek by
  *   (digest-seeks.test.ts holds the digest's seek);
  * - otherwise the request's created index holds every key as itself where its entry, in any order of its keys, fits
- *   BTMaxItemSize; else it leaves out the keys the request binds by equality, the widest first, until the rest fit, a
- *   seek's fixed prefix among them, each left out a filter beside the index: no index holds a column by an image of it,
- *   and none holds one whose entry could pass the limit;
- * - a key it reads in its order or matches a prefix of stays: one of no byte bound is refused as unbounded, and an entry
- *   those still overfill is refused naming its varlenas among them (KeyFault `orderedColumns`), or for its bytes where it
- *   holds none;
+ *   BTMaxItemSize; else it leaves out keys, the widest first, until the rest fit, each left out a filter beside the
+ *   index: one rule for every key, whatever the request does with it, among those whose leaving takes no other key's
+ *   order with it, each it binds by equality (a seek's fixed prefix among them) and the last it holds, so a range's or a
+ *   prefix search's last text past the entry is a filter beside the index of its equalities. No index holds a column by
+ *   an image of it, and none holds one whose entry could pass the limit;
+ * - a request left no key is refused for the widest it binds: one of no byte bound as unbounded, a varlena it reads in
+ *   its order or matches a prefix of naming it (KeyFault `orderedColumns`), and an equality for its bytes;
  * - the created index's comment names each key it leaves out, so the draft states every lookup column read past it;
  * - a candidate key over the fields is admitted exactly where they fit an entry in any order, and otherwise refused.
  *
@@ -55,7 +56,7 @@ const filteredIn = (comment: string): ReadonlyArray<string> => {
 	})
 }
 
-/** A drafted lookup indexes only the keys that fit its entry in any order, leaves each equality that does not out as a filter its comment names, and is refused where its ordered keys alone overfill it. Its budget is the runner's: a new property, with no suite before it to carry a count from. */
+/** A drafted lookup indexes only the keys that fit its entry in any order, leaves out each that does not, an equality or its last ordered key, as a filter its comment names, and is refused where no key is left. Its budget is the runner's: a new property, with no suite before it to carry a count from. */
 export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachSuchEqualityOutAsAFilterItsCommentNames =
 	property.explore(lookupGen, {
 		needs: {},
@@ -66,7 +67,7 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 			"an ordered key held beside a filter",
 			"refused naming an ordered text",
 			"refused naming a prefixed text",
-			"refused naming an ordered numeric",
+			"an ordered key left out",
 			"refused as unbounded",
 			"served by the key's index",
 			"a seek's fixed text refused undigested"
@@ -121,14 +122,11 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 							"the refusal names the varlenas it reads in their order or matches a prefix of"
 						)
 						c.noteAll(
-							Arr.map(fault.columns, (col) => {
-								const sketch = byName.get(col.field)
-								return sketch?.kind === "numeric" || sketch?.kind === "bare numeric"
-									? "refused naming an ordered numeric"
-									: col.role === "order"
-										? "refused naming an ordered text"
-										: "refused naming a prefixed text"
-							})
+							Arr.map(fault.columns, (col) =>
+								col.role === "order"
+									? "refused naming an ordered text"
+									: "refused naming a prefixed text"
+							)
 						)
 						return
 					}
@@ -192,12 +190,16 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				)
 				c.note(left.length === 0 ? "every key held" : "an equality left out")
 				if (left.length > 0 && s.use !== "equality lookup") {
-					c.note("an ordered key held beside a filter")
+					c.note(
+						left.includes(fieldName(s.fields.length - 1)) && s.fixed < s.fields.length
+							? "an ordered key left out"
+							: "an ordered key held beside a filter"
+					)
 				}
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "BTMaxItemSize and pg_type's sizes and alignments, restated, every key as itself in any order, each equality left out widest first where the entry could pass the limit"
+			name: "BTMaxItemSize and pg_type's sizes and alignments, restated, every key as itself in any order, each equality or the last held key left out widest first where the entry could pass the limit"
 		},
 		kept: [
 			{
@@ -242,6 +244,12 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				replacement:
 					"const widest = rest.reduce((w, i) => (widthOf(i) < widthOf(w) ? i : w), first)",
 				why: "The narrowest equality left out first: a lookup over an integer and a text of no bound leaves the integer out, then the text, and is refused where an index of the integer serves it."
+			},
+			{
+				file: "packages/engine/src/schema/representability.ts",
+				original: '(i, place) => at(i).role === "equality" || place === places.length - 1',
+				replacement: '(i) => at(i).role === "equality"',
+				why: "Only an equality left out of an entry: a range's last text past the entry, qti-pie's Str(doc, path, value) read by value >= bound at a (doc, path), is refused as UnrepresentableKey where a filter beside the (doc, path) index serves it."
 			},
 			{
 				file: "packages/engine/src/schema/representability.ts",

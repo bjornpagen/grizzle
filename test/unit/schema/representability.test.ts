@@ -799,14 +799,15 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 /**
  * A GiST lookup's entry leaves out the equality its class stores widest first: an inet's GiST key (inet_ops,
  * GistInetKey) is its 22 bytes, and a text of 18 bytes, also a 22-byte datum, is two bounds in one varlena under
- * btree_gist, 50 bytes; beside an ordered text whose key leaves room for the inet alone, the lookup holds the inet and
- * leaves the text out as a filter, in either order of the two equalities. Its budget is the two orders.
+ * btree_gist, 50 bytes; beside an ordered text whose key leaves room for the inet alone and an ordered integer after it,
+ * which keeps the text from leaving, the lookup holds the inet and leaves the text out as a filter, in either order of
+ * the two equalities. Its budget is the two orders.
  */
 export const aGiSTLookupLeavesOutTheEqualityWhoseGiSTKeyIsWidestFirstNeverTheOneWhoseBTreeDatumIs =
 	property.exhaust(
 		finite((source) => source.draw(element(["inet first" as const, "text first" as const]))),
 		{
-			box: "a GiST lookup over an inet's and an 18-byte text's equalities and a 986-byte text it orders by, the two equalities in either order",
+			box: "a GiST lookup over an inet's and an 18-byte text's equalities, then a 970-byte text and an integer it orders by, the two equalities in either order",
 			needs: {},
 			situations: ["inet first", "text first"] satisfies ReadonlyArray<
 				Reached<"inet first" | "text first">
@@ -829,20 +830,26 @@ export const aGiSTLookupLeavesOutTheEqualityWhoseGiSTKeyIsWidestFirstNeverTheOne
 					const ordered = {
 						name: "title",
 						datum: columnDatum(
-							datumBound(textDesc("^[A-Z]{255}[A-Z]{255}[A-Z]{255}[A-Z]{221}$", "u"))
+							datumBound(textDesc("^[A-Z]{255}[A-Z]{255}[A-Z]{255}[A-Z]{205}$", "u"))
 						),
+						nullable: false,
+						role: "order" as const
+					}
+					const rank = {
+						name: "rank",
+						datum: columnDatum(datumBound({ kind: "pg", type: "int4" })),
 						nullable: false,
 						role: "order" as const
 					}
 					const columns =
 						order === "inet first"
-							? ([inet, short, ordered] as const)
-							: ([short, inet, ordered] as const)
+							? ([inet, short, ordered, rank] as const)
+							: ([short, inet, ordered, rank] as const)
 					const held = lookupEntry("gist", columns)
 					assert.ok(held.ok, "the lookup's GiST entry")
 					assert.deepEqual(
 						Arr.map(held.value, (at) => columns[at]?.name),
-						["address", "title"],
+						["address", "title", "rank"],
 						"the inet held, the text left out"
 					)
 				}),
@@ -882,16 +889,17 @@ type ColumnsFeature =
 	| "B-tree entry past the columns refused"
 	| "GiST entry past the columns refused"
 	| "lookup of equalities left one out"
-	| "lookup of ordered columns past the columns refused"
+	| "lookup of ordered columns left its last out"
 	| "entries of as many columns as an index holds admitted"
 
 /**
  * Every entry grizzle sizes holds at most INDEX_MAX_KEYS columns, whatever its bytes: 33 smallints, 112 bytes, are
  * refused as a B-tree entry and, beside a range, as a GiST entry, `columns` naming their count; a lookup binding 33 of
- * them by equality leaves the first out, the first of the widest, a filter beside its index, and one reading 33 in their order is refused; 32 of
- * each are admitted. Its budget is its cells.
+ * them by equality leaves the first out, the first of the widest, a filter beside its index, and one reading 33 in their
+ * order leaves its last out, the one whose leaving takes no other's order with it; 32 of each are admitted. Its budget
+ * is its cells.
  */
-export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeavingAnEqualityOutAndRefusingOrderedColumnsPastThem =
+export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeavingAnEqualityOrItsLastOrderedColumnOut =
 	property.exhaust(
 		finite((source) => source.draw(element([postgresIndexMaxKeys, postgresIndexMaxKeys + 1]))),
 		{
@@ -901,7 +909,7 @@ export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeav
 				"B-tree entry past the columns refused",
 				"GiST entry past the columns refused",
 				"lookup of equalities left one out",
-				"lookup of ordered columns past the columns refused",
+				"lookup of ordered columns left its last out",
 				"entries of as many columns as an index holds admitted"
 			] satisfies ReadonlyArray<Reached<ColumnsFeature>>,
 			check: (_, c: Case<ColumnsFeature>) => (count) =>
@@ -953,8 +961,12 @@ export const everyEntryHoldsAtMostINDEXMAXKEYSColumnsWhateverItsBytesALookupLeav
 						"the lookup holds INDEX_MAX_KEYS of its equalities, the first of them, as wide as the rest, a filter beside it"
 					)
 					c.note("lookup of equalities left one out")
-					assert.deepEqual(ordered, Result.err(fault), "the lookup's ordered columns refused")
-					c.note("lookup of ordered columns past the columns refused")
+					assert.deepEqual<Result.Result<ReadonlyArray<number>, unknown>>(
+						ordered,
+						Result.ok(Array.from({ length: postgresIndexMaxKeys }, (_, i) => i)),
+						"the lookup holds INDEX_MAX_KEYS of its ordered columns, its last a filter beside it"
+					)
+					c.note("lookup of ordered columns left its last out")
 				}),
 			oracle: { kind: "specification", name: "INDEX_MAX_KEYS, restated" },
 			kept: [],
@@ -992,26 +1004,35 @@ const orderedColumn = (name: string, desc: FieldDesc) => ({
 	role: "order" as const
 })
 
-/** Which ordered columns overfill a lookup's B-tree entry: a datum its type sizes alone, or one beside a text's. */
-type OrderedFeature = "a vector alone" | "a digest beside a text"
+/** Which ordered column overfills a lookup's B-tree entry alone: a datum its type sizes, or a text, alone or after a digest. */
+type OrderedFeature = "a vector alone" | "a text alone" | "a digest beside a text"
 
 /**
- * A lookup whose ordered columns overfill its B-tree entry names among them, as the varlenas a byte bound or a
- * precision shrinks, only those sized by their declaration (schema/representability.ts sizedBy): an ordered vector(1536), 6,152
- * bytes by its dimensions, is refused for its entry's bytes, never told to declare a byte bound; an order over a
- * SHA-256 digest, 36 bytes by its type, and a 2,690-byte text names the text alone. Its budget is its cells.
+ * A lookup left no column, its ordered column past its B-tree entry alone, names it, as the varlena a byte bound or a
+ * precision shrinks, only where its declaration sizes it (schema/representability.ts sizedBy): an ordered vector(1536),
+ * 6,152 bytes by its dimensions, is refused for its entry's bytes, never told to declare a byte bound, and a 2,730-byte
+ * text is refused naming it; an order over a SHA-256 digest, 36 bytes by its type, then that text leaves the text out, a
+ * filter beside the digest's index. Its budget is its cells.
  */
 export const aLookupsOrderedColumnsNameOnlyTheVarlenasTheirDeclarationSizesNeverAVectorOrADigestItsTypeSizes =
 	property.exhaust(
 		finite((source) =>
-			source.draw(element(["a vector alone" as const, "a digest beside a text" as const]))
+			source.draw(
+				element([
+					"a vector alone" as const,
+					"a text alone" as const,
+					"a digest beside a text" as const
+				])
+			)
 		),
 		{
-			box: "a B-tree lookup ordered by a vector(1536) alone, or by a digest and a 2,690-byte text",
+			box: "a B-tree lookup ordered by a vector(1536) alone, a 2,730-byte text alone, or a digest and that text",
 			needs: {},
-			situations: ["a vector alone", "a digest beside a text"] satisfies ReadonlyArray<
-				Reached<OrderedFeature>
-			>,
+			situations: [
+				"a vector alone",
+				"a text alone",
+				"a digest beside a text"
+			] satisfies ReadonlyArray<Reached<OrderedFeature>>,
 			check: (_, c: Case<OrderedFeature>) => (cell) =>
 				Effect.sync(() => {
 					c.note(cell)
@@ -1026,17 +1047,25 @@ export const aLookupsOrderedColumnsNameOnlyTheVarlenasTheirDeclarationSizesNever
 					}
 					const text = orderedColumn(
 						"t",
-						textDesc(`^${Arr.join(Arr.replicate("[A-Z]{255}", 10), "")}[A-Z]{140}$`, "u")
+						textDesc(`^${Arr.join(Arr.replicate("[A-Z]{255}", 10), "")}[A-Z]{180}$`, "u")
 					)
-					const refused = lookupEntry("btree", [orderedColumn("d", { kind: "sha256" }), text])
+					if (cell === "a digest beside a text") {
+						assert.deepEqual<Result.Result<ReadonlyArray<number>, unknown>>(
+							lookupEntry("btree", [orderedColumn("d", { kind: "sha256" }), text]),
+							Result.ok([0]),
+							"the digest held, the text after it a filter beside its index"
+						)
+						return
+					}
+					const refused = lookupEntry("btree", [text])
 					assert.ok(
 						!refused.ok && refused.error.kind === "orderedColumns",
-						"refused naming its varlenas"
+						"refused naming its varlena"
 					)
 					assert.deepEqual(
 						Arr.map(refused.error.columns, (col) => col.field),
 						["t"],
-						"the text alone, which a byte bound shrinks"
+						"the text, which a byte bound shrinks"
 					)
 				}),
 			oracle: {

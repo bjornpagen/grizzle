@@ -226,8 +226,8 @@ export interface RangeAloneFault {
 }
 
 /**
- * A lookup's B-tree entry that can reach `bytes`, above the B-tree limit `limit`, past every equality it leaves out as
- * a filter, for the columns it reads in their order or matches a prefix of, which only an index holding them serves and
+ * A lookup's B-tree entry that can reach `bytes`, above the B-tree limit `limit`, past every column it leaves out as a
+ * filter, for the columns it reads in their order or matches a prefix of, which only an index holding them serves and
  * a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at
  * (schema/representability.ts sizedBy).
  */
@@ -948,7 +948,7 @@ export const keyFaultText = (name: string, fault: IndexFault): string => {
 		case "btreeEntry":
 			return `${name}: its B-tree entry can reach ${fault.bytes} bytes in some order of its columns, above PostgreSQL's ${fault.limit}-byte limit (${fault.datums.map((d) => `${d.field} ${d.bytes} bytes`).join(", ")}); ${keyFix}`
 		case "orderedColumns":
-			return `${name}: its B-tree entry can reach ${fault.bytes} bytes, above PostgreSQL's ${fault.limit}-byte limit, past every equality it leaves out as a filter, for the columns it reads in their order or matches a prefix of (${fault.columns.map((c) => `${c.field} ${c.bytes} bytes, ${c.role === "order" ? "read in its order" : "a prefix matched"}`).join("; ")}); a byte bound (str.bytes(n)) or a precision on them that fits the entry admits it`
+			return `${name}: its B-tree entry can reach ${fault.bytes} bytes, above PostgreSQL's ${fault.limit}-byte limit, past every column it leaves out as a filter, for the columns it reads in their order or matches a prefix of (${fault.columns.map((c) => `${c.field} ${c.bytes} bytes, ${c.role === "order" ? "read in its order" : "a prefix matched"}`).join("; ")}); a byte bound (str.bytes(n)) or a precision on them that fits the entry admits it`
 		case "ranges":
 			return `${name}: a key with more than one range field (${fault.fields.join(", ")}) has no native lowering`
 		case "gistEntry":

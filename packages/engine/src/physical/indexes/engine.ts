@@ -775,10 +775,11 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * Uniqueness is never traded: a request never turns into or replaces a unique constraint, and enforcement objects
  * (keys) stay separate from access-path indexes. The index's key entry must fit its access method, like a key's, in any
  * order of its columns (schema/representability.ts btreeEntryBytes): a B-tree holds a column as itself or not at all,
- * never by an image. Where its keys could outgrow BTMaxItemSize, it leaves out the columns its requests bind by
- * equality, the widest first and a column of no byte bound widest of all, until the rest fits, each left out a filter
- * its reads apply beside the index; a column it orders by or matches a prefix of stays, and an entry those still
- * overfill is refused naming them (schema/representability.ts lookupEntry, KeyFault `orderedColumns`).
+ * never by an image. Where its keys could outgrow BTMaxItemSize, it leaves out columns, the widest first and a column
+ * of no byte bound widest of all, of those whose leaving takes no other's order with it (each its requests bind by
+ * equality, and its last, a range's or an order's column among them), until the rest fits, each left out a filter its
+ * reads apply beside the index; a lookup left no column is refused for the widest it binds
+ * (schema/representability.ts lookupEntry, KeyFault `orderedColumns`).
  *
  * A derived relation's stored table takes indexes like a table: the stored tables extension registers the table's
  * fields and inherited key indexes with the builder (`addIndexedView`), the key indexes serve requests as a table's key
@@ -1353,7 +1354,7 @@ const createIndex = (
 		return proposed
 	}
 	/** The index's keys: those of its proposed keys its access method's entry holds (`fittingKeys`), at most
-	 * INDEX_MAX_KEYS of them, each equality it leaves out a filter beside it. */
+	 * INDEX_MAX_KEYS of them, each key it leaves out a filter beside it. */
 	const heldKeys = (): NonEmptyReadonlyArray<IndexKey> => {
 		const entry = fittingKeys(method, planned.relation, proposed, roleOf)
 		return entry.ok

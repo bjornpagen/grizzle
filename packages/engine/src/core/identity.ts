@@ -1450,8 +1450,8 @@ const upkeepPartDisplay: Readonly<Record<UpkeepPart, string>> = {
 /**
  * What a B-tree entry does with a column: binds it by `equality`, reads its entries in its `order` (a seek, a page, a
  * range's last column), or matches a `prefix` of it (a prefix search's last column). A key's every column is an
- * equality. Only an equality's column may be left out of a lookup's entry, as a filter beside it, which keeps the
- * index's order (schema/representability.ts lookupEntry).
+ * equality. A lookup's entry leaves out, as a filter beside it, a column whose leaving takes no other column's order
+ * with it: an equality's, or its last column whatever its role (schema/representability.ts lookupEntry).
  */
 const entryRoleRoster = ["equality", "order", "prefix"] as const
 export type EntryRole = (typeof entryRoleRoster)[number]

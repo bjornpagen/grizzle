@@ -1310,7 +1310,7 @@ interface HeldColumn<D extends DatumBound> {
 /**
  * How an access method's entry sizes a lookup's columns (`sized`): the datum its class holds of a column, or why it
  * holds none of it; the bytes a held datum's key takes in the entry, as the method's class stores it, by which the
- * widest equality is left out first; the most bytes an entry of held columns reaches in any order of them; the most it
+ * widest column is left out first; the most bytes an entry of held columns reaches in any order of them; the most it
  * may reach; and the fault of held columns whose entry can pass it.
  */
 interface SizedEntry<D extends DatumBound> {
@@ -1331,13 +1331,15 @@ type Lookup = (
 
 /**
  * The columns of a lookup an entry `entry` sizes holds, by their places in order, or the lookup's fault. Every column,
- * where the entry holds each and they fit its limit, at most INDEX_MAX_KEYS of them (`indexColumns`); otherwise each
- * column the lookup binds by equality is left out, one the entry holds none of first, then the widest by the key its
- * method's class stores of it (SizedEntry `width`), the first of two as wide, until the rest fit: a column left out is
- * a filter the lookup's reads apply beside the index, never a column of it, since no index holds a column by an
- * image of it. A column it reads in its order, matches a prefix of or ranges stays, which only an index holding it
- * serves, and the entry refuses one it holds none of, more than INDEX_MAX_KEYS of them, or held columns that still
- * overfill it (SizedEntry `refused`). A lookup left no column is refused by the widest it binds.
+ * where the entry holds each and they fit its limit, at most INDEX_MAX_KEYS of them (`indexColumns`); otherwise a
+ * column is left out, one the entry holds none of first, then the widest by the key its method's class stores of it
+ * (SizedEntry `width`), the first of two as wide, until the rest fit: a column left out is a filter the lookup's reads
+ * apply beside the index, never a column of it, since no index holds a column by an image of it. One rule for every
+ * role: the columns that may leave are those whose leaving takes no other held column's order with it, each the
+ * lookup binds by equality and its last held column, whether it binds, reads in its order, ranges or matches a prefix
+ * of it, so a range's text past the entry is a filter beside the index of the equalities before it, and an order loses
+ * its last keys before its first. A lookup left no column is refused by the widest it binds (SizedEntry `refused`):
+ * one the entry holds none of, a datum alone past the limit, or more than INDEX_MAX_KEYS columns.
  */
 const sized =
 	<D extends DatumBound>(entry: SizedEntry<D>): Lookup =>
@@ -1357,7 +1359,9 @@ const sized =
 		}
 		let places: ReadonlyArray<number> = columns.map((_, i) => i)
 		while (!fits(places)) {
-			const [first, ...rest] = places.filter((i) => at(i).role === "equality")
+			const [first, ...rest] = places.filter(
+				(i, place) => at(i).role === "equality" || place === places.length - 1
+			)
 			if (first === undefined) {
 				break
 			}
@@ -1388,10 +1392,9 @@ const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, LookupFault> =
 		: Result.ok(c.datum.bound)
 
 /**
- * A lookup's B-tree entry, proved within BTMaxItemSize in any order of its columns (`btreeEntryBytes`): an entry those
- * it reads in its order or matches a prefix of still overfill names those of them a byte bound or a precision would
- * shrink, each sized by its declaration (`sizedBy`, `orderedColumns`), and is refused for its bytes where it holds
- * none.
+ * A lookup's B-tree entry, proved within BTMaxItemSize in any order of its columns (`btreeEntryBytes`): a lookup left
+ * no column whose widest it reads in its order or matches a prefix of names it where a byte bound or a precision would
+ * shrink it, sized by its declaration (`sizedBy`, `orderedColumns`), and is refused for its bytes otherwise.
  */
 const btreeLookup = sized<DatumBound>({
 	held: boundedDatum,
@@ -1454,7 +1457,7 @@ const lookupEntries: { readonly [M in IndexMethod]: Lookup } = {
 /**
  * The columns of `columns` an index of `method` holds, by their places in order, or the lookup's fault
  * (`lookupEntries`): the one rule of what a lookup's index holds, which planning drafts each created index's keys by
- * (physical/indexes/engine.ts createIndex) and coverage reads the equalities an index leaves out as filters by
+ * (physical/indexes/engine.ts createIndex) and coverage reads the columns an index leaves out as filters by
  * (physical/indexes/coverage.ts coveredOf), whatever the method.
  */
 export const lookupEntry = (

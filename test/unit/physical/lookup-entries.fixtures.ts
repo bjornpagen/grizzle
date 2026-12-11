@@ -106,33 +106,62 @@ const seekGen: Gen<LookupSketch> = (source) => {
 	return { fields, use, fixed: source.draw(int(1, fields.length - 1)), keyed: false }
 }
 
+/** A text of an octet bound past what any entry holds, even alone. */
+const pastLimit: Gen<KeyFieldSketch> = (source) => ({
+	kind: "octet domain",
+	bytes: source.draw(int(2700, 2800))
+})
+
 /**
- * A request whose last key is a text of an octet bound past what its entry leaves it beside its other keys, which it
- * reads in its order or matches a prefix of under `use`.
+ * A request of one key, a text of an octet bound past any entry, which it reads in its order or matches a prefix of
+ * under `use`: left out, it leaves no column, so the request is refused naming it.
  */
 const pastGen =
 	(use: Use): Gen<LookupSketch> =>
-	(source) => {
-		const others = source.draw(array(keyFieldGen, { min: 0, max: 2 }))
-		const last: KeyFieldSketch = { kind: "octet domain", bytes: source.draw(int(2700, 2800)) }
-		const fields = Arr.append(others, last)
-		return { fields, use, fixed: source.draw(fixedGen(use, fields.length - 1)), keyed: false }
-	}
+	(source) => ({ fields: [source.draw(pastLimit)], use, fixed: 0, keyed: false })
 
 /**
- * A range over numerics, of the widest precision a field takes, whose entry outgrows BTMaxItemSize where the equalities
- * it may leave out are too few to bring it under: refused for its bytes, its ordered numeric named.
+ * A request of one key, a text of no byte bound, which it reads in its order or matches a prefix of: left out, it
+ * leaves no column, and no entry holds it, so the request is refused as unbounded.
  */
-const numericsGen: Gen<LookupSketch> = (source) => {
-	const count = source.draw(int(6, 8))
-	const fields = Array.from({ length: count }, (): KeyFieldSketch => ({
-		kind: "numeric",
-		precision: source.draw(int(900, 1000)),
-		scale: 0
-	}))
-	const widest: KeyFieldSketch = { kind: "numeric", precision: 1000, scale: 0 }
-	const all = Arr.append(fields, widest)
-	return { fields: all, use: "page seek", fixed: 0, keyed: false }
+const unboundedGen: Gen<LookupSketch> = (source) => ({
+	fields: [{ kind: "wildcard" }],
+	use: source.draw(element(["range", "prefix search", "page seek", "take seek"] as const)),
+	fixed: 0,
+	keyed: false
+})
+
+/**
+ * A range whose equality prefix of keys of fixed width fits an entry and whose ranged key, last, is a text past any
+ * entry, of an octet bound or of none, as qti-pie's Str(doc, path, value) is read by `value >= bound` at a (doc, path):
+ * the ranged text is left out, a filter beside the prefix's index.
+ */
+const rangedGen: Gen<LookupSketch> = (source) => {
+	const prefix = source.draw(
+		array(
+			element([
+				{ kind: "fixed", type: "integer" } as const,
+				{ kind: "fixed", type: "bigint" } as const
+			]),
+			{
+				min: 1,
+				max: 2
+			}
+		)
+	)
+	const last = source.draw(
+		weighted([
+			[1, pastLimit],
+			[1, (): KeyFieldSketch => ({ kind: "wildcard" })]
+		])
+	)
+	const fields = Arr.append(prefix, last)
+	return {
+		fields,
+		use: source.draw(element(["range", "prefix search"] as const)),
+		fixed: prefix.length,
+		keyed: false
+	}
 }
 
 /**
@@ -159,7 +188,8 @@ export const lookupGen: Steered<LookupSketch, LookupFeature> = steeredAt(
 	{
 		"refused naming an ordered text": pastGen("page seek"),
 		"refused naming a prefixed text": pastGen("prefix search"),
-		"refused naming an ordered numeric": numericsGen,
+		"an ordered key left out": rangedGen,
+		"refused as unbounded": unboundedGen,
 		"a seek's fixed text refused undigested": seekGen
 	}
 )
@@ -182,11 +212,11 @@ const rolesOf = (s: LookupSketch): ReadonlyArray<EntryRole> =>
  * 2,704 bytes) and pg_type's sizes, every key as itself in any order (`btreeTupleBytes`): a request that binds a text of
  * no byte bound by equality is refused naming each such text, since no entry holds one and R declares no digest of it to
  * seek by (docs/limits.md "Keys and indexes"; DigestFault `undeclaredDigest`), and it binds none of R's keys; where its keys fit an entry,
- * every key; otherwise each key it binds by equality left out, the widest first (a key of no byte bound widest of all),
- * the first of two as wide, until the rest fit, each left out a filter beside the index. One it reads in its order or
- * matches a prefix of stays: one of no byte bound is refused as unbounded, and an entry those still overfill is
- * refused naming its varlenas among them, or for its bytes where it holds none. A request left no key is refused by
- * the widest it binds.
+ * every key; otherwise a key left out, the widest first (a key of no byte bound widest of all), the first of two as wide,
+ * of those whose leaving takes no other key's order with it: each it binds by equality, and the last it holds, whatever
+ * it does with it; until the rest fit, each left out a filter beside the index. A request left no key is refused by the
+ * widest it binds: one of no byte bound as unbounded, one it reads in its order or matches a prefix of naming it, and
+ * an equality for its bytes.
  */
 type LookupVerdict =
 	| { readonly kind: "undigested"; readonly fields: ReadonlyArray<string> }
@@ -214,8 +244,10 @@ export const lookupVerdict = (s: LookupSketch): LookupVerdict => {
 	}
 	let held: ReadonlyArray<number> = Arr.map(s.fields, (_, i) => i)
 	while (!fits(held)) {
-		const equalities = Arr.filter(held, (i) => roles[i] === "equality")
-		const [first, ...rest] = equalities
+		const [first, ...rest] = Arr.filter(
+			held,
+			(i, place) => roles[i] === "equality" || place === held.length - 1
+		)
 		if (first === undefined) {
 			break
 		}
@@ -303,7 +335,7 @@ export type LookupFeature =
 	| "an ordered key held beside a filter"
 	| "refused naming an ordered text"
 	| "refused naming a prefixed text"
-	| "refused naming an ordered numeric"
+	| "an ordered key left out"
 	| "refused as unbounded"
 	| "served by the key's index"
 	| "a seek's fixed text refused undigested"

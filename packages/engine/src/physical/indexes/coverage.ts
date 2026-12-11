@@ -149,8 +149,8 @@ export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | unde
 
 /**
  * The entry of an index of `method` over `keys` on `relation`, each key in its role (`roleOf`), as lookupEntry holds it
- * (schema/representability.ts): the places of the keys it holds, each equality it cannot hold or that overfills it left
- * out a filter beside it, or its fault. A law column, which a guard or a predecessor's first slot leaves NULL, gives the
+ * (schema/representability.ts): the places of the keys it holds, each key it cannot hold or that overfills it left out
+ * a filter beside it, or its fault. A law column, which a guard or a predecessor's first slot leaves NULL, gives the
  * entry its null bitmap; a field is NOT NULL.
  */
 export const fittingKeys = (
@@ -771,8 +771,8 @@ export const statedOf = (request: IndexRequest, relation: IndexedTable, label: s
 
 /**
  * A request as coverage reads it (see engine.ts `planIndexes`): as it states itself on its relation's table (Stated), its
- * placements those an index serving it holds, and the keys an index of its own leaves out of its entry, each an
- * equality its reads apply as a filter beside the index (`fittingKeys`), a B-tree's that overfill it and a GiST
+ * placements those an index serving it holds, and the keys an index of its own leaves out of its entry, each a
+ * key its reads apply as a filter beside the index (`fittingKeys`), a B-tree's that overfill it and a GiST
  * index's of a type no GiST class serves among them, none where every key fits: an index holding the rest serves it too.
  */
 export interface Covered extends Stated {
@@ -842,10 +842,12 @@ export const without = (
 ): ReadonlyArray<IndexKey> => keys.filter((k) => !left.some((l) => sameKey(k, l)))
 
 /**
- * A placement without the keys `left`, the equalities a request's entry leaves out as filters (Covered `filtered`): an
- * index that holds the rest serves the request, its reads applying the filters beside it; none where no key would place
- * it. A unique index's placement leaves nothing out, since fewer keys to hold its every key among admit no unique index
- * more, and an order's keys stay directed, since none is an equality (BlocksPlacement `directed`).
+ * A placement without the keys `left`, those a request's entry leaves out as filters (Covered `filtered`): an index that
+ * holds the rest serves the request, its reads applying the filters beside it; none where no key would place it. A
+ * unique index's placement leaves nothing out, since fewer keys to hold its every key among admit no unique index more,
+ * and an order's keys stay directed (BlocksPlacement `directed`): the entry leaves an order key out only with every key
+ * after it (schema/representability.ts lookupEntry), so the index keeps the order of those before it, and one it leaves
+ * out is a key of no index, whose direction `together` compares with none.
  */
 export const leavingOut = (
 	p: IndexPlacement,
