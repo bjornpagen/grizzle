@@ -98,5 +98,6 @@ const programs = Object.freeze({
 /** The login a CLI is generated for: its one role and that role's workload. */
 export const Server = g.login(Items, "server", [App], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [g.workload(App, programs)]
 })

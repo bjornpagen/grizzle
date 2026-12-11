@@ -13,6 +13,7 @@ import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { BuiltinTypeName, LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
+import type { Sla } from "#compiler/core/sla.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -2771,8 +2772,18 @@ const textParameters = [
 ] as const
 export type TextParameter = (typeof textParameters)[number]
 
-/** Every role-level setting Publish stores for a login: its search_path, and the settings of one text value. */
-const configurationParameters = ["search_path", ...textParameters] as const
+/**
+ * The settings a login's SLA states (SlaSetting): transaction_timeout, which PostgreSQL arms as each transaction starts,
+ * and idle_in_transaction_session_timeout, which it arms at each wait on the client inside one.
+ */
+const slaParameters = ["transaction_timeout", "idle_in_transaction_session_timeout"] as const
+export type SlaParameter = (typeof slaParameters)[number]
+
+/**
+ * Every role-level setting Publish stores for a login: its search_path, the settings its SLA states, and the settings
+ * of one text value.
+ */
+const configurationParameters = ["search_path", ...slaParameters, ...textParameters] as const
 export type ConfigurationParameter = (typeof configurationParameters)[number]
 
 /** A login default of one text value: its parameter, and the value it stores. */
@@ -2782,12 +2793,30 @@ export interface TextSetting {
 }
 
 /**
- * A login default, as ALTER ROLE ... SET stores it: a text parameter at its value, or search_path at closedSearchPath,
- * the one search_path grizzle sets, printed as its list of schemas. A role's own default outranks its database's, so
- * a login's sessions resolve no name through a path the database, the cluster or an operator chose; no other path is
- * representable.
+ * One of the two settings a login's SLA states as its role stores them (core/sla.ts Sla), each in milliseconds, the
+ * settings' unit (sql/print.ts slaSettingMillis): idle_in_transaction_session_timeout at the SLA, and
+ * transaction_timeout one millisecond past it. PostgreSQL arms transaction_timeout as a transaction starts
+ * (src/backend/access/transam/xact.c StartTransaction) and ends the session of one that outlives it, rolling it back
+ * and releasing its locks (FATAL 25P04), running or waiting on its client; an ERROR inside a transaction block disarms
+ * it (AbortTransaction, which releases the block's locks), and the backend waits on its client in the aborted block,
+ * holding its session, which idle_in_transaction_session_timeout ends (FATAL 25P03). PostgreSQL arms that one at each
+ * wait on the client inside a transaction, aborted or not, only below a positive transaction_timeout
+ * (src/backend/tcop/postgres.c PostgresMain: IdleInTransactionSessionTimeout < TransactionTimeout), so the one
+ * millisecond, the settings' quantum, is what arms it, never headroom. Each interval starts inside a call, after its
+ * start, so neither ends a call its client still waits on. Stored on the role, both outrank a database's, the
+ * cluster's and the server's own values of them.
  */
-export type RoleSetting = TextSetting | { readonly parameter: "search_path" }
+export type SlaSetting = {
+	readonly [P in SlaParameter]: { readonly parameter: P; readonly sla: Sla }
+}[SlaParameter]
+
+/**
+ * A login default, as ALTER ROLE ... SET stores it: a text parameter at its value, the login's SLA (SlaSetting), or
+ * search_path at closedSearchPath, the one search_path grizzle sets, printed as its list of schemas. A role's own
+ * default outranks its database's, so a login's sessions resolve no name through a path the database, the cluster or
+ * an operator chose; no other path is representable.
+ */
+export type RoleSetting = TextSetting | SlaSetting | { readonly parameter: "search_path" }
 
 /**
  * A setting an owner's session alone starts under, which no snapshot's record holds: row security off
@@ -2799,8 +2828,12 @@ export interface OwnerSetting {
 	readonly value: "off"
 }
 
-/** A setting a session's startup packet states (sql/print.ts printStartupOptions): a login default, or an owner's. */
-export type StartupSetting = RoleSetting | OwnerSetting
+/**
+ * A setting a session's startup packet states (sql/print.ts printStartupOptions): a fixed login default, or an
+ * owner's. A login's SLA is stored on its role alone (SlaSetting), never sent, so the bound a session of the login
+ * meets is the one its installation holds.
+ */
+export type StartupSetting = Exclude<RoleSetting, SlaSetting> | OwnerSetting
 
 /**
  * What CREATE ROLE makes a role: a login, LOGIN NOINHERIT CONNECTION LIMIT of its limit, or a theory role, NOLOGIN,

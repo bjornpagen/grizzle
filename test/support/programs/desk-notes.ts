@@ -38,7 +38,11 @@ export const notesAt = (name: string) => {
 	}
 	return {
 		schema: base,
-		login: login(base, "desk", [app], { connections: 1000, workload: [workload(app, programs)] }),
+		login: login(base, "desk", [app], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(app, programs)]
+		}),
 		programs
 	}
 }

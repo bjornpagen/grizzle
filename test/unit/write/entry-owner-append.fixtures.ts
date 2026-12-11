@@ -87,6 +87,7 @@ export const loginOf = (c: AppendCase) => {
 			: changeSetOver.sequence(owners, appends(changeSetOver.empty(writer)))
 	return login(base, "append_app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { write: unstated(write) })]
 	})
 }

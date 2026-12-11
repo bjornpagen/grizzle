@@ -67,7 +67,7 @@ const shapeAt = (shape: Shape, name: string): GeneratedVersion => {
 				base,
 				"server",
 				[role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })],
-				{ connections: 1000, workload: [] }
+				{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 			)
 		],
 		declarations: noDeclarations

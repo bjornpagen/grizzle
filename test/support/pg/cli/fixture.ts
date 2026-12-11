@@ -74,6 +74,7 @@ export const shopV1 = (name: string, programs: ShopWorkload) => {
 		writer,
 		server: login(s, "server", [reader, writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -126,6 +127,7 @@ export const shopV2 = (name: string, programs: ShopWorkload) => {
 		writer,
 		server: login(s, "server", [reader, writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -242,6 +244,7 @@ export const ledger = (name: string) => {
 		writer,
 		server: login(s, "server", [reader, writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -325,13 +328,17 @@ export const worlds = (name: string) => {
 				return r.match(d.added(Doc), { doc, owner, words }).find({ doc, owner, words })
 			})
 		)
+	/** The SLA the login `desk` declares, which the drift test plants its changes of the login's transaction_timeout by. */
+	const deskSla = { millis: 600_000 }
 	return {
 		schema: base,
 		editor,
 		viewer,
 		keeper,
+		deskSla,
 		desk: login(base, "desk", [editor, viewer, keeper], {
 			connections: 1000,
+			sla: deskSla,
 			workload: [workload(keeper, { keep })]
 		})
 	}
@@ -403,6 +410,7 @@ export const crossing = (name: string, stage: "repinned" | "followed up") => {
 		schema: s,
 		server: login(s, "server", [reader, writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(s, { item: Item, scaled })]
 		})
 	}

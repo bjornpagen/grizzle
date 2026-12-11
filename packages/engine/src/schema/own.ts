@@ -56,6 +56,7 @@ import {
 import { labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NonEmptyCanonicalSet, nonEmptyNameSet } from "#compiler/core/set.ts"
+import type { Sla } from "#compiler/core/sla.ts"
 import {
 	isDrawnType,
 	type AdmittedClosedRelation,
@@ -3434,6 +3435,8 @@ export interface OwnedLogin {
 	readonly roles: ReadonlyArray<OwnedRole>
 	/** The login's CONNECTION LIMIT, as it declares it (ir/desc.ts LoginDesc `connections`). */
 	readonly connections: SessionsLimit
+	/** The most any one call of the login may take, as it declares it (ir/desc.ts LoginDesc `sla`). */
+	readonly sla: Sla
 }
 
 const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
@@ -3738,7 +3741,8 @@ const ownLoginOf = (
 		loc: desc.loc,
 		base,
 		roles: roles.toSorted((a, b) => compareStrings(a.name, b.name)),
-		connections: desc.connections
+		connections: desc.connections,
+		sla: desc.sla
 	}
 }
 

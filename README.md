@@ -122,9 +122,15 @@ export const write = g.ChangeSet.empty(Member).insert(MyPost, [])
 /** The web app's login: the roles it opens and every program it runs. */
 export const Web = g.login(Blog, "web", [Member], {
 	connections: 20,
+	sla: { millis: 2_000 },
 	workload: [g.workload(Member, { feed: g.answered(feed), write })]
 })
 ```
+
+A login states the most sessions PostgreSQL admits of it at once, `connections`, and the most any one call of it may
+take, `sla`, in milliseconds, which its role stores as its transaction timeouts, so PostgreSQL ends a transaction of
+the login that outlives it, and releases its locks, even when its client is gone
+([Login SLAs](docs/operations.md#login-slas)).
 
 `g.answered` marks `feed` as request-response only (never live-watched), so a login whose reads are all answered needs
 no `LiveSource`; omit `g.answered` to make a read live-watchable over logical replication. Writing through a read-only
@@ -862,6 +868,7 @@ export const Analyst = g.role(Reporting, "analyst", g.wholeEntriesOf(Reporting),
 })
 export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
 	connections: 20,
+	sla: { millis: 5_000 },
 	workload: [
 		g.workload(Analyst, {
 			callLog: g.answered(g.paged(callLog)),
@@ -1166,7 +1173,7 @@ export const Indexer = g.login(
 	Blog,
 	"indexer",
 	[g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })],
-	{ connections: 2, workload: [] }
+	{ connections: 2, sla: { millis: 30_000 }, workload: [] }
 )
 ```
 

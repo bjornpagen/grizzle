@@ -377,6 +377,7 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 					const attempt = () =>
 						login(Reports, loginName(l.name), held, {
 							connections: { kind: "sessions", count: 1000 },
+							sla: { millis: 600_000 },
 							workload: []
 						})
 					switch (outcome.kind) {
@@ -391,6 +392,7 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 										base: schemaDescOf(Reports),
 										roles: Arr.map(held, (r) => roleDescOf(r)),
 										connections: { kind: "sessions", count: 1000 },
+										sla: { millis: 600_000 },
 										loc: SourceLoc("a described login", [])
 									}),
 									ownLogin

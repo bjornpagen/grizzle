@@ -213,6 +213,8 @@ export interface ErasureExpectation {
  */
 interface ExpectedLogin {
 	readonly roles: ReadonlySet<string>
+	/** The most any one call of the login may take, in milliseconds, as it declares it (login(...)'s `sla`). */
+	readonly slaMillis: number
 }
 
 /** An object of the installation a problem names: a relation is a table of the schema. */

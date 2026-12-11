@@ -34,6 +34,7 @@ const owned = query(owner).rule((r) => {
 })
 export const Desk = login(Shop, "desk", [clerk, owner, idle], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(clerk, { items: clerkItems }), workload(owner, { owned })]
 })
 

@@ -46,23 +46,30 @@ const items = query(Shelf).rule((r) => {
 const addItem = ChangeSet.empty(Shelf).insert(Item, [])
 
 const BareClerk = clerk("bare")
-export const Bare = login(Shelf, "bare", [BareClerk], { connections: 1000, workload: [] })
+export const Bare = login(Shelf, "bare", [BareClerk], {
+	connections: 1000,
+	sla: { millis: 600_000 },
+	workload: []
+})
 
 const WritesClerk = clerk("writes")
 export const Writes = login(Shelf, "writes", [WritesClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem })]
 })
 
 const WritesTwiceClerk = clerk("writesTwice")
 export const WritesTwice = login(Shelf, "writesTwice", [WritesTwiceClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem }), workload(Shelf, { addAgain: addItem })]
 })
 
 const ClockedClerk = clerk("clocked")
 export const Clocked = login(Shelf, "clocked", [ClockedClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [
 		workload(Shelf, {
 			due: clocked(
@@ -82,47 +89,55 @@ export const Clocked = login(Shelf, "clocked", [ClockedClerk], {
 const ReadsClerk = clerk("reads")
 export const Reads = login(Shelf, "reads", [ReadsClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { items })]
 })
 
 const PagesClerk = clerk("pages")
 export const Pages = login(Shelf, "pages", [PagesClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { page: paged(items.orderBy(["id", "asc"])) })]
 })
 
 const KeysClerk = clerk("keys")
 export const Keys = login(Shelf, "keys", [KeysClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { item: Item })]
 })
 
 const MixedClerk = clerk("mixed")
 export const Mixed = login(Shelf, "mixed", [MixedClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem }), workload(Shelf, { items })]
 })
 
 const AnsweredClerk = clerk("answered")
 export const Answered = login(Shelf, "answered", [AnsweredClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem, items: answered(items) })]
 })
 
 const AnsweredPagesClerk = clerk("answeredPages")
 export const AnsweredPages = login(Shelf, "answeredPages", [AnsweredPagesClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem, page: answered(paged(items.orderBy(["id", "asc"]))) })]
 })
 
 const AnsweredKeysClerk = clerk("answeredKeys")
 export const AnsweredKeys = login(Shelf, "answeredKeys", [AnsweredKeysClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { addItem, item: answered(Item) })]
 })
 
 const AnsweredBesideClerk = clerk("answeredBeside")
 export const AnsweredBeside = login(Shelf, "answeredBeside", [AnsweredBesideClerk], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(Shelf, { once: answered(items) }), workload(Shelf, { items })]
 })

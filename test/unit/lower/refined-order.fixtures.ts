@@ -164,6 +164,7 @@ export const installation = await compiledInstallation(
 		builtLogin(
 			login(Refined, "server", [reader], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(reader, { passedTags: passedTags("the tag alone", "asc") })]
 			})
 		),

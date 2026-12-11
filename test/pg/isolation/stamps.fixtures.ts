@@ -125,6 +125,7 @@ const stampShape = (name: string) => {
 		roles: { writer },
 		login: login(base, "app", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(writer, { event, mark, tick })]
 		})
 	}

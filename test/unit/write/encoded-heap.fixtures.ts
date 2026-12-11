@@ -57,6 +57,7 @@ const writer = role(Docs, "writer", wholeEntriesOf(Docs), {
 
 const server = login(Docs, "server", [writer], {
 	connections: 20,
+	sla: { millis: 600_000 },
 	workload: [
 		workload(writer, {
 			put: ChangeSet.empty(Docs).insert(Wide, []),

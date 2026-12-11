@@ -101,6 +101,32 @@ is refused at its build (`OpenError`, stage `config`); a `{ kind: "closing", att
 ([Sessions on the server](#deploying)). Size `connections` from the deployment: a kept deployment's processes times the
 sessions each needs at once, a closing one's instances live or frozen within the reap window.
 
+## Login SLAs
+
+Every login states the most any one call of it may take, `login(base, name, roles, { connections, sla, workload })`:
+`sla` is `{ millis }`, a positive integer of milliseconds up to 2,147,483,646. Nothing is unbounded by declaration, and
+the bound is per login: a student-facing login states its call budget, a bulk loader's login one that covers its
+longest call, measured.
+
+- **Installed.** The migration that creates a login stores, beside its other defaults, `ALTER ROLE … SET
+  idle_in_transaction_session_timeout = <millis>` and `ALTER ROLE … SET transaction_timeout = <millis + 1>`; one
+  whose declaration changes the SLA stores the new values, and the snapshot records them. A backend learns that its
+  client is gone only at its next read or write, so without them a client that dies mid-transaction leaves its
+  backend holding its locks and its session. PostgreSQL arms `transaction_timeout` as each transaction of the login
+  starts, an implicit one included, and ends the session of one that outlives it, running or waiting on its client
+  (FATAL 25P04), rolling it back and releasing its locks. An error inside a transaction block releases the block's
+  locks and disarms `transaction_timeout`, and the backend waits in the aborted block for its client's `ROLLBACK`;
+  `idle_in_transaction_session_timeout` ends that wait, as every wait on the client inside a transaction, at the SLA
+  (FATAL 25P03). PostgreSQL arms it only below a positive `transaction_timeout`, hence the one millisecond, the
+  settings' quantum. Each interval starts inside a call, after the call's start, so neither ends a call its client
+  still waits on. Stored on the role, both outrank the database's, the cluster's and the server's values.
+- **Drift-checked.** `grizzle drift`, and the drift check every migrate ends with, read each login's stored settings:
+  either timeout changed or reset by hand, or set on the login in the database alone, is drift.
+- **Served.** A login's served file carries its `sla`, beside its `connections`.
+
+Derive each login's `sla` from its own budget, never a shared number: a student-facing login's from its product's
+latency objective for its slowest call, a loader's from its longest call measured on production-sized data.
+
 ## Plan advice
 
 grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. grizzle assumes the library. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Each pooled session checks once, at its seal on its first lease, and a call on a session that did not load it fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.

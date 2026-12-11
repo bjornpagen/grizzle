@@ -104,6 +104,7 @@ export const seatsAt = (name: string) => {
 		holder,
 		desk: login(base, "desk", [holder], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(holder, {
 					insertSeat: ChangeSet.empty(holder).insert(holder.relations.MySeat, [])
@@ -347,6 +348,7 @@ export const staysAt = (name: string) => {
 		guest,
 		desk: login(base, "desk", [guest], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(guest, {
 					insertStay: ChangeSet.empty(guest).insert(guest.relations.MyStay, [])

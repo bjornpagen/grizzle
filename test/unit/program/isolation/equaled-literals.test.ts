@@ -110,7 +110,11 @@ const loginOf = (literal: Literal) => {
 		}
 	})()
 	return changeLogin(
-		login(Items, "app", [writer], { connections: 1000, workload: [workload(writer, { clear })] })
+		login(Items, "app", [writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(writer, { clear })]
+		})
 	)
 }
 

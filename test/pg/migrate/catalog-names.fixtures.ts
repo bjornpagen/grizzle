@@ -161,7 +161,13 @@ export const versionOf = (names: Names, name: string): Version => {
 	)
 	return {
 		schema: level,
-		logins: [login(level, "server", [writer, reader], { connections: 1000, workload: [] })]
+		logins: [
+			login(level, "server", [writer, reader], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: []
+			})
+		]
 	}
 }
 

@@ -37,6 +37,7 @@ export const seats = (name: string) => {
 		holder,
 		server: login(base, "server", [holder], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(holder, {
 					take: ChangeSet.empty(holder)

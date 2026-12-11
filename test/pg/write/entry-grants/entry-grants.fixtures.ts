@@ -37,6 +37,7 @@ export const notesAt = (name: string) => {
 		writer,
 		login: login(base, "notes", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					put: ChangeSet.empty(writer).put(writer.relations.MyNote, []),

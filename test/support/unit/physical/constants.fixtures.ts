@@ -146,6 +146,7 @@ export const installationOf = (owned: Owned, codes: Codebook): Installation => {
 				name: "desk",
 				roles: [app, reader, tagger],
 				connections: { kind: "sessions", count: 1000 },
+				sla: { millis: 600_000 },
 				loc
 			}),
 			ownLogin

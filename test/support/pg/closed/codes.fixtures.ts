@@ -162,7 +162,13 @@ export const setsOf = (name: string, state: RosterState) => {
 	const reader = role(base, "reader", { Sets }, { writes: {}, contexts: [], scope: {} })
 	const version: Version = {
 		schema: base,
-		logins: [login(base, "desk", [writer, reader], { connections: 1000, workload: [] })]
+		logins: [
+			login(base, "desk", [writer, reader], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: []
+			})
+		]
 	}
 	return { version, writer, reader }
 }

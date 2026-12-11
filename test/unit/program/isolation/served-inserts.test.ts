@@ -76,6 +76,7 @@ const loginOf = (family: Family) => {
 			)
 			return login(s, "server", [app], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [
 					workload(app, {
 						add: ChangeSet.empty(app).insert(app.relations.Owner, [{ owner: 1 }]),
@@ -98,6 +99,7 @@ const loginOf = (family: Family) => {
 			)
 			return login(s, "server", [app], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [
 					workload(app, {
 						add: ChangeSet.empty(app).insert(app.relations.Owner, [{ owner: 1, n: [] }]),

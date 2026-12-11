@@ -57,6 +57,7 @@ export const recordsLogin = (owner: Owner) => {
 	const add = ChangeSet.empty(writer).insertAll(recordsFacts(writer, found)([]))
 	const value = login(level, "app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { add })]
 	})
 	return changeLogin(value)

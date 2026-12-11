@@ -63,6 +63,10 @@ export const censusLogin = (negated: Negated) => {
 		})
 	)
 	return changeLogin(
-		login(base, "desk", [den], { connections: 1000, workload: [workload(den, { census })] })
+		login(base, "desk", [den], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(den, { census })]
+		})
 	)
 }

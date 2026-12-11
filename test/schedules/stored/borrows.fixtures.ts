@@ -47,6 +47,7 @@ export const stored = (name: string) => {
 		writer,
 		server: login(top, "server", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(writer, { put: ChangeSet.empty(base).insert(Doc, []) })]
 		})
 	}

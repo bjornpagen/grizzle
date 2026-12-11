@@ -570,6 +570,7 @@ export const servedFileOf = (
 			role,
 			schema,
 			connections: login.connections,
+			sla: login.sla,
 			prologue: {
 				seal: ledger.seal.text,
 				fence: prepared(ledger.fence),

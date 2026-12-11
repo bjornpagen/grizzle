@@ -2119,13 +2119,13 @@ export const Learner = g.role(
 	{ ...g.wholeEntriesOf(Qti), MySitting: mySittings },
 	{ writes: { MySitting: "insert" }, contexts: [Session], scope: {} }
 )
-export const LedgerApp = g.login(Ledger, "app", [Learner], { connections: 20, workload: [] })
+export const LedgerApp = g.login(Ledger, "app", [Learner], { connections: 20, sla: { millis: 2_000 }, workload: [] })
 export const QtiAuthor = g.role(Qti, "author", g.wholeEntriesOf(Qti), {
 	writes: g.wholeWritesOf(Qti),
 	contexts: [],
 	scope: {}
 })
-export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor], { connections: 20, workload: [] })
+export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor], { connections: 20, sla: { millis: 2_000 }, workload: [] })
 ```
 
 - **Each level is a PostgreSQL schema.** `schemaNameOf(Qti)` is `qti` and `schemaNameOf(Ledger)` is `ledger`: a level's
@@ -2303,6 +2303,7 @@ export const JobWorker = g.role(
 export const feeJob = g.ChangeSet.union(finishJob, g.ChangeSet.empty(Shop).insert(Fee, []))
 export const ShopApp = g.login(Shop, "shop", [JobWorker], {
 	connections: 20,
+	sla: { millis: 2_000 },
 	workload: [g.workload(JobWorker, { finishJob, pendingJobs, feeJob })]
 })
 ```

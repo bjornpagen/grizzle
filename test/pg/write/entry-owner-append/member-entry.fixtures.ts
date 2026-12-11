@@ -84,6 +84,7 @@ export const memberEntryAt = (name: string) => {
 		split,
 		login: login(base, "member_entry_app", [whole, split, entries], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(whole, {
 					seed: ChangeSet.empty(whole).insert(whole.relations.Editor, [])

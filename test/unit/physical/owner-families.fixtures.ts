@@ -177,7 +177,13 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	const owned = owning(base)
 	const own = ownLogin(
 		defined(
-			loginDescOf(login(base, "desk", [writerOf(shape)], { connections: 1000, workload: [] })),
+			loginDescOf(
+				login(base, "desk", [writerOf(shape)], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: []
+				})
+			),
 			"a login built by login(...)"
 		)
 	)

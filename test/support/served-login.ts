@@ -600,6 +600,7 @@ export const drawnLogin = (drawn: DrawnSchema, shapes: Arr.NonEmptyReadonlyArray
 		mapNonEmpty(roles, (r) => r.value),
 		{
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: Arr.flatMap(roles, (r) =>
 				Rec.isEmptyRecord(r.programs) ? [] : [workload(r.value, r.programs)]
 			)

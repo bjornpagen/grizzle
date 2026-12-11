@@ -96,6 +96,7 @@ export const faultsOf = (drawn: Drawn): ReadonlyArray<string> => {
 		changeLogin(
 			login(Base, "app", [writer], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(writer, { copies: changeOf(drawn) })]
 			})
 		)

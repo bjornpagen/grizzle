@@ -21,6 +21,7 @@
  * - a role or the login gains an attribute the snapshot denies it, of PostgreSQL's role attributes the test's
  *   administrator may set;
  * - the login's connection limit is set to another than the one it declares, unbounded, one session or one past it;
+ * - the login's SLA, its transaction_timeout, is set to another value, reset, or set again in the database alone;
  * - one role becomes a member of the other;
  * - a table is created in a schema of views, a role's or the schema of whole views;
  * - a role or the login is granted TEMPORARY on the database, which no installation grants any role;
@@ -80,6 +81,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 		"a role's setting",
 		"a role's attribute",
 		"a login's connection limit",
+		"a login's SLA",
 		"a membership granted",
 		"a table in a schema of views",
 		"a TEMPORARY grant beyond the snapshot",
@@ -133,6 +135,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 						keeper: roleNameOf(w.keeper, { kind: "stems" }),
 						login: roleNameOf(w.desk, { kind: "stems" }),
 						loginConnections: w.desk.connections,
+						loginSla: w.deskSla.millis,
 						viewSchemas: [
 							editorSchema,
 							identifierOf(identity.wholeSchema(identifierOf(installation)))

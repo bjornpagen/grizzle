@@ -186,7 +186,11 @@ const installationOf = (r: Resolved): Installation => {
 		],
 		"the login's roles"
 	)
-	const desk = login(Families, "desk", roles, { connections: 1000, workload: [] })
+	const desk = login(Families, "desk", roles, {
+		connections: 1000,
+		sla: { millis: 600_000 },
+		workload: []
+	})
 	const owned = owning(Families)
 	return succeeded(
 		compileInstallation(

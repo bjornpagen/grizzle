@@ -108,7 +108,7 @@ const librarySchemaOf = (use: LibraryUse, name: string) => {
 				role(s, "writer", { R }, { writes: { R: "insert" }, contexts: [], scope: {} }),
 				role(s, "reader", { R }, { writes: {}, contexts: [], scope: {} })
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	}
 }

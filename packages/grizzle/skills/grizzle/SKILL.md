@@ -124,7 +124,7 @@ export default g.defineConfig({
   lower relation, a containment between two lower relations among them, is `LevelRefused` when the schema is built. A process over a lower level serves its login's file, which holds what its programs may meet of the levels
   above, and a refusal by a law above it is `refused.kind` `above`, `refused.laws[0]` the law
   `{ kind: "above", level, law }`, beside every law of its own the host finds the stated row breaking (`refused.own`).
-- A login owns its workloads: `login(Blog, "web", [AnonBlog, MemberBlog], { connections: 20, workload: [anonReads, memberReads] })`.
+- A login owns its workloads: `login(Blog, "web", [AnonBlog, MemberBlog], { connections: 20, sla: { millis: 2_000 }, workload: [anonReads, memberReads] })`.
   `connections` is required, a positive integer, the login's `CONNECTION LIMIT`: at least its pool's `max` times the
   instances that hold sessions at once; `g.loginConnections(logins)` sums them for a test against `max_connections`
   (docs/operations.md "Login connection limits"). `workload: []` for a login that runs no program.

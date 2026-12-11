@@ -75,6 +75,7 @@ const shelve = ChangeSet.empty(Shelf).insert(Item, [])
 
 const Shelving = login(Shelf, "shelving", [shelver], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(shelver, { shelve })]
 })
 

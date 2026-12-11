@@ -90,6 +90,7 @@ export const sittingsAt = (name: string) => {
 		student,
 		desk: login(base, "desk", [student], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(student, { startAsStudent, actedAs })]
 		})
 	}

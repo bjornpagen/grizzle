@@ -364,6 +364,7 @@ const servedImportsIn = (desc: SchemaDesc, program: ProgramDesc) =>
 					base: desc,
 					roles: [role],
 					connections: { kind: "sessions", count: 1000 },
+					sla: { millis: 600_000 },
 					loc: SourceLoc("served imports", [])
 				}),
 				ownLogin

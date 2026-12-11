@@ -54,7 +54,7 @@ const unitOf = (shape: ServedShape, i: number): string => `export const q${i} = 
 export const k${i} = records("K${i}", q${i}, { run: Id }, ["run"])
 export const L${i} = schema.extend([S], "L${i}", k${i}.relations, k${i}.rules)
 export const R${i} = role(L${i}, "reader${i}", wholeEntriesOf(L${i}), { writes: {}, contexts: [], scope: {} })
-export const A${i} = login(L${i}, "app${i}", [R${i}], { connections: 1000, workload: [workload(R${i}, { read: recordsQuery(L${i}, k${i}) })] })
+export const A${i} = login(L${i}, "app${i}", [R${i}], { connections: 1000, sla: { millis: 600_000 }, workload: [workload(R${i}, { read: recordsQuery(L${i}, k${i}) })] })
 `
 
 /** The program of `units` units of a shape, its imports read through the gates' prelude as `entries` reaches it. */
@@ -103,7 +103,7 @@ export const k${i} = records("K${i}", q${i}, { run: Id }, ["run"])
 			", "
 		)}])
 export const R = role(L, "reader", wholeEntriesOf(L), { writes: {}, contexts: [], scope: {} })
-export const A = login(L, "app", [R], { connections: 1000, workload: [workload(R, { ${Arr.join(
+export const A = login(L, "app", [R], { connections: 1000, sla: { millis: 600_000 }, workload: [workload(R, { ${Arr.join(
 			Arr.map(indices(units), (i) => `read${i}: recordsQuery(L, k${i})`),
 			", "
 		)} })] })

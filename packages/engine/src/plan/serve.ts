@@ -79,6 +79,7 @@ export { readableOver } from "#compiler/analysis/derived/canonical.ts"
 export { footprintOf, type RoleProgram, servedImportsOf } from "#compiler/schema/reach.ts"
 export { type RefusedProgram, refusedProgram } from "#compiler/served/unserved.ts"
 export type { SessionsLimit } from "#compiler/core/connections.ts"
+export type { Sla } from "#compiler/core/sla.ts"
 export {
 	type ServedAbove,
 	type ServedChange,

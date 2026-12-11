@@ -78,7 +78,11 @@ export const gatesAt = (name: string) => {
 	return {
 		base,
 		staff,
-		desk: login(base, "desk", [staff], { connections: 1000, workload: [workload(staff, { mine })] })
+		desk: login(base, "desk", [staff], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(staff, { mine })]
+		})
 	}
 }
 

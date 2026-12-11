@@ -310,6 +310,7 @@ const loginOf: (
 	roles: readonly [AnyRole, ...ReadonlyArray<AnyRole>],
 	options: {
 		readonly connections: number
+		readonly sla: { readonly millis: number }
 		readonly workload: ReadonlyArray<Workload<AnyRole, Readonly<Record<string, unknown>>>>
 	}
 ) => AnyLogin = login
@@ -320,6 +321,7 @@ export const worldOf = (c: ReachedCase, name: string) => {
 	const built = new Map(Arr.map([first, ...rest], (r) => [r.rc.name, r] as const))
 	const server = loginOf(levels.top, "server", [first.role, ...Arr.map(rest, (r) => r.role)], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: Arr.map([first, ...rest], (r) => workload(r.role, r.programs))
 	})
 	const of = (role: RoleName) => defined(built.get(role), `the case's role ${role}`)

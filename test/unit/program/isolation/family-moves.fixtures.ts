@@ -173,6 +173,7 @@ const loginOf = (c: Case): unknown => {
 			)
 			return login(S, "moves_app", [writer, app], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(writer, { move }), workload(app, { copy })]
 			})
 		}
@@ -198,6 +199,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}
@@ -221,6 +223,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}
@@ -244,6 +247,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}
@@ -267,6 +271,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}
@@ -291,6 +296,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}
@@ -315,6 +321,7 @@ const loginOf = (c: Case): unknown => {
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], {
 						connections: 1000,
+						sla: { millis: 600_000 },
 						workload: [workload(app, { move })]
 					})
 				}

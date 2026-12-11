@@ -112,6 +112,7 @@ const firstOf = (name: string) => {
 	const { writer, put } = writerOf(base)
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { put })]
 	})
 	const version: Version = { schema: base, logins: [desk] }
@@ -150,7 +151,7 @@ const secondOf =
 									{ writes: { Note: "write" }, contexts: [], scope: {} }
 								)
 							],
-							{ connections: 1000, workload: [] }
+							{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 						)
 					]
 				}
@@ -177,7 +178,7 @@ const secondOf =
 									{ writes: { Note: "write" }, contexts: [], scope: {} }
 								)
 							],
-							{ connections: 1000, workload: [] }
+							{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 						)
 					]
 				}
@@ -203,7 +204,7 @@ const secondOf =
 									{ writes: { Note: "write" }, contexts: [], scope: {} }
 								)
 							],
-							{ connections: 1000, workload: [] }
+							{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 						)
 					]
 				}

@@ -538,7 +538,12 @@ export const versionFor = (c: FunctionCase, v: VersionSketch) => (name: string) 
 			contexts: [],
 			scope: {}
 		})
-		return { schema: s, logins: [login(s, "desk", [writer], { connections: 1000, workload: [] })] }
+		return {
+			schema: s,
+			logins: [
+				login(s, "desk", [writer], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+			]
+		}
 	}
 	const base = schema(name, [relation("B", { id: Id }, ["id"])], [])
 	const s = schema.extend([base], `${name}_fn`, [N, ...functions], [])
@@ -547,7 +552,12 @@ export const versionFor = (c: FunctionCase, v: VersionSketch) => (name: string) 
 		contexts: [],
 		scope: {}
 	})
-	return { schema: s, logins: [login(s, "desk", [writer], { connections: 1000, workload: [] })] }
+	return {
+		schema: s,
+		logins: [
+			login(s, "desk", [writer], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+		]
+	}
 }
 
 /** A version's drawn functions: none for a version that declares none. */

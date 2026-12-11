@@ -118,6 +118,7 @@ const familyWriters = (base: AnySchema) => {
 		app,
 		server: login(base, "server", [app], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(app, Rec.map(stepWrites(base), unstated))]
 		})
 	}

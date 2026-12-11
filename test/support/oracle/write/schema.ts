@@ -801,7 +801,14 @@ const worldOf = (value: WSchemaValue) => {
 		contexts: [],
 		scope: {}
 	})
-	return { writer, server: login(value, "server", [writer], { connections: 1000, workload: [] }) }
+	return {
+		writer,
+		server: login(value, "server", [writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
+	}
 }
 type WWorld = ReturnType<typeof worldOf>
 

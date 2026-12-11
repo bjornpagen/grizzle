@@ -94,6 +94,7 @@ const builtOf = (shape: RecordsShape) => {
 	})
 	const keeping = login(level, "keeping", [keeper], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(keeper, { back: recordsQuery(keeper, kept) })]
 	})
 	return { level, query, kept, keeping }

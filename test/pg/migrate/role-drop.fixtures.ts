@@ -38,7 +38,11 @@ const builtOf = (name: string) => {
 		base,
 		scribe,
 		reader,
-		desk: login(base, "desk", [scribe, reader], { connections: 1000, workload: [] })
+		desk: login(base, "desk", [scribe, reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 
@@ -60,7 +64,7 @@ const secondOf = (name: string): Version => {
 				base,
 				"desk",
 				[role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })],
-				{ connections: 1000, workload: [] }
+				{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 			)
 		]
 	}

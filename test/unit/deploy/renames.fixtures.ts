@@ -462,7 +462,7 @@ const subjectOf = (box: Box, at: "start" | "target"): Subject => {
 								base,
 								n,
 								[role(base, `r_${n}`, { Doc }, { writes: {}, contexts: [], scope: {} })],
-								{ connections: 1000, workload: [] }
+								{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 							)
 						),
 						"a login built by login(...)"

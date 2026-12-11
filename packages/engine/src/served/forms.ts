@@ -13,6 +13,7 @@ import type {
 	StoredRelationName
 } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
+import type { Sla } from "#compiler/core/sla.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ContextFactSource } from "#compiler/ir/desc.ts"
 import type { CallerParamDecl, ConstraintLaws, PageFill } from "#compiler/ir/products.ts"
@@ -69,6 +70,12 @@ export type ServedFile = {
 	 * client states a number of its own that could disagree with the server's.
 	 */
 	readonly connections: SessionsLimit
+	/**
+	 * The most any one call of the login may take, its SLA as the login declares it (core/sla.ts Sla), which its role
+	 * stores as its transaction_timeout: what a layer ends each call of the login at, counted from the call's start, so
+	 * the server's timeout, counted from the transaction's BEGIN, never ends a call its client still waits on.
+	 */
+	readonly sla: Sla
 	/**
 	 * The texts of every Db transaction's prologue the file fixes: the ledger's fence, then entering the snapshot guard.
 	 */

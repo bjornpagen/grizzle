@@ -96,7 +96,7 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 							scope: {}
 						})
 					],
-					{ connections: 1000, workload: [] }
+					{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 				)
 			},
 			{
@@ -111,7 +111,7 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 							scope: {}
 						})
 					],
-					{ connections: 1000, workload: [] }
+					{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 				)
 			},
 			{
@@ -126,7 +126,7 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 							scope: {}
 						})
 					],
-					{ connections: 1000, workload: [] }
+					{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 				)
 			},
 			{
@@ -141,7 +141,7 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 							scope: {}
 						})
 					],
-					{ connections: 1000, workload: [] }
+					{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 				)
 			}
 		],

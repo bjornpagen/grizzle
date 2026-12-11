@@ -122,6 +122,7 @@ export const builtOf = (name: string) => {
 		programs,
 		login: login(base, "server", [reader], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(reader, programs)]
 		})
 	}

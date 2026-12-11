@@ -87,6 +87,7 @@ export const loginOf = (alongside: Alongside) => {
 		return changeLogin(
 			login(Laws, "app", [claimer, retirer], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [claim, workload(retirer, { retire })]
 			})
 		)
@@ -104,6 +105,7 @@ export const loginOf = (alongside: Alongside) => {
 	return changeLogin(
 		login(Laws, "app", [claimer, retirer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [claim, workload(retirer, { retire })]
 		})
 	)

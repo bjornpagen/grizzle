@@ -55,6 +55,7 @@ const secretAt = (name: string) => {
 		writer,
 		login: login(base, "publisher", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					publish: ChangeSet.empty(writer)

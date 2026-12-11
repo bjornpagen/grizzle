@@ -91,6 +91,7 @@ export const reviewLoginOf = (drawn: Drawn) => {
 	)
 	const value = login(Review, "reviewer_app", [reviewer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(reviewer, { judge })]
 	})
 	return changeLogin(value)

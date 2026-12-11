@@ -248,7 +248,7 @@ const stackSchemaOf = (stack: Stack) => {
 			stacked,
 			"desk",
 			[role(stacked, "reader", { W }, { writes: {}, contexts: [], scope: {} })],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	}
 }

@@ -41,6 +41,7 @@ const writer = g.role(Notes, "writer", g.wholeEntriesOf(Notes), {
 
 export const Web = g.login(Notes, "web", [reader, writer], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [
 		g.workload(Notes, { published }),
 		g.workload(writer, { addNote: g.ChangeSet.empty(writer).insert(Note, []) })

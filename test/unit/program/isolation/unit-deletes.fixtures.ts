@@ -66,6 +66,10 @@ const writerOf = (deletion: Deletion) => {
 export const deletionLoginOf = (deletion: Deletion) => {
 	const { writer, clear } = writerOf(deletion)
 	return changeLogin(
-		login(Items, "app", [writer], { connections: 1000, workload: [workload(writer, { clear })] })
+		login(Items, "app", [writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(writer, { clear })]
+		})
 	)
 }

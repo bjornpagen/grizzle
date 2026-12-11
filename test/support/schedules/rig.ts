@@ -129,7 +129,11 @@ const rigLogins = (declared: RigWorlds) => ({
 		"direct" in declared
 			? [
 					declared.server,
-					login(declared.schema, "psql", [declared.direct], { connections: 1000, workload: [] })
+					login(declared.schema, "psql", [declared.direct], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					})
 				]
 			: [declared.server]
 })

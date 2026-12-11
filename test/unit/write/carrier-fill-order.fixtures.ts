@@ -174,6 +174,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 		changeLogin(
 			login(Views, "app", [proctor], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(proctor, { stop: changeOf(drawn) })]
 			})
 		)

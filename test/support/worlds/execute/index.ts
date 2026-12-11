@@ -880,7 +880,11 @@ const worldOver = (
 		}> =>
 			Effect.flatMap(
 				Effect.sync(() =>
-					loginBuilder(base, unheldLogin, [value], { connections: 1000, workload: [] })
+					loginBuilder(base, unheldLogin, [value], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					})
 				),
 				(unserved) =>
 					Effect.map(get(unserved.roles, value.name, "role of the unheld login"), (role) => ({

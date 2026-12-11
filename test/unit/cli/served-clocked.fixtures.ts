@@ -224,6 +224,7 @@ export const compiled = (c: Case, clocked: boolean) =>
 		})
 		const app = login(Box, "app", [worker], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(Box, programsOf(c, clocked))]
 		})
 		const proofs = Rec.fromEntries(

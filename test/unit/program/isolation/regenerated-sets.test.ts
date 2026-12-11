@@ -263,6 +263,7 @@ const putLogin = () => {
 	const act = ChangeSet.empty(writer).put(writer.relations.R, rows)
 	return login(S, "app", [admin, writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { act })]
 	})
 }
@@ -308,6 +309,7 @@ const digestLogin = (form: "put" | "insert") => {
 				)
 	return login(S, "app", [admin, writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { act })]
 	})
 }

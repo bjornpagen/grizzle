@@ -119,6 +119,7 @@ const sittingValue = (session: (typeof SESSIONS)[number]) => {
 	)
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(learner, { answer })]
 	})
 }
@@ -179,6 +180,7 @@ const currentValue = () => {
 	)
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(learner, { answer })]
 	})
 }
@@ -235,6 +237,7 @@ const anySessionValue = () => {
 	)
 	return login(Sitting, "app", [author, enrolment, learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(learner, { answer })]
 	})
 }
@@ -281,6 +284,7 @@ const buddyValue = () => {
 	)
 	return login(Pairs, "app", [enrolment, learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(learner, { answer })]
 	})
 }
@@ -330,6 +334,7 @@ const grantValue = () => {
 	)
 	return login(Probe, "probe_app", [admin, plain], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(plain, { assignPlain })]
 	})
 }

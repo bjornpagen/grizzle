@@ -123,6 +123,7 @@ export const loginOf = (c: ClaimedCase) => {
 		.insert(writer.relations.Member, [])
 	return login(base, "claimed_app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { write: unstated(write) })]
 	})
 }

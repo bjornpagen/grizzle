@@ -114,7 +114,7 @@ const definitionsOf = (name: string) => {
 			s,
 			"desk",
 			[role(s, "writer", { T }, { writes: { T: "insert" }, contexts: [], scope: {} })],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	}
 }

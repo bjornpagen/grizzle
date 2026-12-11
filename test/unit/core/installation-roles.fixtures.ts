@@ -78,7 +78,7 @@ const logins = {
 			plain,
 			"desk",
 			[role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		),
 		2: login(
 			plain,
@@ -87,7 +87,7 @@ const logins = {
 				role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} }),
 				role(plain, "reader", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	},
 	declaring: {
@@ -101,7 +101,7 @@ const logins = {
 					scope: {}
 				})
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		),
 		2: login(
 			declaring,
@@ -118,7 +118,7 @@ const logins = {
 					scope: {}
 				})
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	}
 } as const

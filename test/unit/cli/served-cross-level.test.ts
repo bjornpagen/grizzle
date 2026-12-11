@@ -291,19 +291,37 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 						? c.compiled === "listed"
 							? login(base, "app", [writer, loader], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [...programs, load]
 								})
 							: c.compiled === "unrecorded"
 								? login(base, "app", [writer, loader], {
 										connections: 1000,
+										sla: { millis: 600_000 },
 										workload: [note, load]
 									})
-								: login(base, "app", [writer, loader], { connections: 1000, workload: [load] })
+								: login(base, "app", [writer, loader], {
+										connections: 1000,
+										sla: { millis: 600_000 },
+										workload: [load]
+									})
 						: c.compiled === "listed"
-							? login(base, "app", [writer], { connections: 1000, workload: programs })
+							? login(base, "app", [writer], {
+									connections: 1000,
+									sla: { millis: 600_000 },
+									workload: programs
+								})
 							: c.compiled === "unrecorded"
-								? login(base, "app", [writer], { connections: 1000, workload: [note] })
-								: login(base, "app", [writer], { connections: 1000, workload: [] })
+								? login(base, "app", [writer], {
+										connections: 1000,
+										sla: { millis: 600_000 },
+										workload: [note]
+									})
+								: login(base, "app", [writer], {
+										connections: 1000,
+										sla: { millis: 600_000 },
+										workload: []
+									})
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({

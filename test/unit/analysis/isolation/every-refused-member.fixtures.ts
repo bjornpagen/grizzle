@@ -84,6 +84,7 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 			})
 			return login(S, `app${l}`, [writer], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [
 					workload(
 						writer,

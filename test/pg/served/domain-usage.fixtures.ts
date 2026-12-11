@@ -82,6 +82,7 @@ const builtOf = (name: string) => {
 	})
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { put, read })]
 	})
 	const version: Version = { schema: base, logins: [desk] }

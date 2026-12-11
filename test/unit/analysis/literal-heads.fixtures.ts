@@ -234,7 +234,7 @@ const installedOverQuery = (use: PlainUse): Result.Result<unknown, CompileError>
 					{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
 				)
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)
 }
@@ -265,7 +265,7 @@ const installedOverUnion = (use: UnionUse): Result.Result<unknown, CompileError>
 					{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
 				)
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)
 }
@@ -334,7 +334,7 @@ export const installedReaders = (
 						{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
 					)
 				],
-				{ connections: 1000, workload: [] }
+				{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 			)
 		)
 	}
@@ -360,7 +360,7 @@ export const installedReaders = (
 					{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
 				)
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)
 }
@@ -452,6 +452,7 @@ const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> =
 		return installedAs(
 			login(top, "desk", [role(top, "writer", { Part, Level }, writer)], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: []
 			})
 		)
@@ -465,6 +466,7 @@ const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> =
 	return installedAs(
 		login(top, "desk", [role(top, "writer", { Part, Level }, writer)], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: []
 		})
 	)
@@ -526,7 +528,7 @@ const installedOverAdmission = (): Result.Result<unknown, CompileError> => {
 					}
 				)
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)
 }
@@ -608,7 +610,7 @@ const installedOverGrants = (): Result.Result<unknown, CompileError> => {
 					{ writes: { Grant: "insert", PersonEmail: "write" }, contexts: [], scope: {} }
 				)
 			],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)
 }

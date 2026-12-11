@@ -230,7 +230,11 @@ export const writingWorld = <
 	>(role(reality, "app", relations, { writes, contexts: declared, scope: {} }))
 	return {
 		app,
-		server: login(base, "server", [app], { connections: 1000, workload: [workload(app, programs)] })
+		server: login(base, "server", [app], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(app, programs)]
+		})
 	}
 }
 /** The full world of a schema of B's relations whose login's workload holds P, as fullWorld types it. */

@@ -182,6 +182,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 					: ChangeSet.empty(writer).deleteWhere({ Mine: { number: param("number", natural) } })
 	const value = login(Policed, "app", [admin, writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { act })]
 	})
 	const built = defined(builtLogin(value), "a login built by login(...)")

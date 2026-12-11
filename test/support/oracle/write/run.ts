@@ -166,6 +166,7 @@ export const draftedAlone = (
 					logins: [
 						login(value, "server", [writer], {
 							connections: 1000,
+							sla: { millis: 600_000 },
 							workload: [workload(writer, programs)]
 						})
 					],
@@ -253,6 +254,7 @@ export const installTarget = (
 					logins: [
 						login(value, "server", [writer], {
 							connections: 1000,
+							sla: { millis: 600_000 },
 							workload: [workload(writer, programs)]
 						})
 					]

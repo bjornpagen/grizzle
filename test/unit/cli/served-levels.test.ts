@@ -82,10 +82,12 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const config = yield* Effect.flatMap(
@@ -197,10 +199,12 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const configOf = (withBelow: boolean) =>
@@ -304,10 +308,12 @@ export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsS
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const { configured, compiled } = yield* compiledOver(
@@ -386,10 +392,12 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const { configured, compiled } = yield* compiledOver(

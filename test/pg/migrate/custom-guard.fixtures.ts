@@ -309,7 +309,13 @@ export const draftedSlot = (where: "at" | "before" | "truncating") =>
 			)
 			return {
 				schema: base,
-				logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+				logins: [
+					login(base, "desk", [writer], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					})
+				]
 			}
 		}
 		const { m } = yield* installFirst("drafted_guard", (name) => ({
@@ -449,7 +455,13 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 		)
 		return {
 			schema: level,
-			logins: [login(level, "desk", [writer], { connections: 1000, workload: [] })]
+			logins: [
+				login(level, "desk", [writer], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: []
+				})
+			]
 		}
 	}
 	const rootAlone = (name: string): Version => {
@@ -462,7 +474,9 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 		)
 		return {
 			schema: base,
-			logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+			logins: [
+				login(base, "desk", [writer], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+			]
 		}
 	}
 	const { m } = yield* installFirst("level_guard", (name) => ({ version: levelled(name) }))

@@ -60,7 +60,8 @@ import type {
 	ServedSession,
 	ServedTables,
 	ServedVariants,
-	SessionsLimit
+	SessionsLimit,
+	Sla
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -207,6 +208,8 @@ export interface LoadedLogin {
 	readonly fingerprint: SchemaFingerprint
 	/** The login's CONNECTION LIMIT, which its pool's bound is derived from (pool/served.ts sessionBounds). */
 	readonly connections: SessionsLimit
+	/** The most any one call of the login may take (engine served/forms.ts ServedFile `sla`), which each call ends at. */
+	readonly sla: Sla
 	readonly prologue: PrologueStatements
 	/** What every session of the login's pool sends that no program states (wire/pool.ts makePool). */
 	readonly session: ServedSession
@@ -506,6 +509,7 @@ export const loadServed = (
 			role,
 			fingerprint: file.fingerprint,
 			connections: file.connections,
+			sla: file.sla,
 			prologue: file.prologue,
 			session: file.session,
 			roles: loadedRoles,

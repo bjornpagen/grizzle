@@ -72,10 +72,12 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const config = yield* Effect.flatMap(

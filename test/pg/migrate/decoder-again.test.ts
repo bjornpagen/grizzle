@@ -50,6 +50,7 @@ const versionOf = (name: string, serving: boolean): Version => {
 		logins: [
 			login(base, "desk", [reader], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: serving ? [workload(base, { note: Note })] : []
 			})
 		]

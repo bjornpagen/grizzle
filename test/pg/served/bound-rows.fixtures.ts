@@ -315,6 +315,7 @@ export const worldOf = (name: string) => {
 		programs,
 		server: login(installed, "server", [app], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(app, programs)]
 		})
 	}
@@ -353,6 +354,7 @@ export const unconditionedOf = (
 	).bind({ scorers: appOf(installed).admittedScorer })
 	return login(installed, "server", [app], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(app, { evaluate })]
 	})
 }

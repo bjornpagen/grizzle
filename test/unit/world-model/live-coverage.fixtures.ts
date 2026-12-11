@@ -180,7 +180,11 @@ const loginWithReads = (
 				(programs) => workload(value, programs)
 			)
 		)
-		return login(built.made.base, spec.name, members, { connections: 1000, workload: workloads })
+		return login(built.made.base, spec.name, members, {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: workloads
+		})
 	})
 
 /** What a served file's reads reach: each footprint's tables, their routes, and how many tables one holds. */

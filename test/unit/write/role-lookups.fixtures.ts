@@ -246,6 +246,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
 			return login(Notes, "notes", [admin(), member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act })]
 			})
 		}
@@ -272,6 +273,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
 			return login(Notes, "notes", [admin(), member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act })]
 			})
 		}
@@ -298,6 +300,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 						: empty.deleteWhere({ Note: { no: param("no", natural) } })
 			return login(Notes, "notes", [admin(), member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act })]
 			})
 		}
@@ -338,6 +341,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
 			return login(Seen, "seen", [admin, member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act }), workload(admin, { record })]
 			})
 		}
@@ -359,6 +363,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
 			return login(Seen, "seen", [admin, member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act }), workload(admin, { record })]
 			})
 		}
@@ -387,6 +392,7 @@ const itemsLogin = () => {
 	)
 	return login(Items, "items", [admin, member], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(member, { act })]
 	})
 }
@@ -430,6 +436,7 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			return login(Crews, "crews", [member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act })]
 			})
 		}
@@ -465,6 +472,7 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			return login(Crews, "crews", [member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(member, { act })]
 			})
 		}
@@ -490,6 +498,7 @@ const sharesLogin = (write: Exclude<Write, "insert">) => {
 			: empty.deleteWhere({ MyDocs: { id: param("id", int4) } })
 	return login(Shares, "shares", [member], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(member, { act })]
 	})
 }

@@ -121,6 +121,7 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 	).bind({ assignable: target })
 	return login(top, "app", [admin, writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { act })]
 	})
 }

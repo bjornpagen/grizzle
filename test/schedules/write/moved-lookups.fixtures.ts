@@ -66,6 +66,7 @@ export const movedLookups = (name: string) => {
 		writer,
 		server: login(base, "server", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					bump,

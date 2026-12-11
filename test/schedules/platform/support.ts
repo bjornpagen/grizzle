@@ -187,6 +187,7 @@ const racesAt = (name: string) => {
 		direct,
 		server: login(base, "server", [app], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(app, racesPrograms)]
 		})
 	}

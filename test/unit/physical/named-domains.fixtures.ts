@@ -76,6 +76,7 @@ export const installationOf = (c: NamedCase): Installation => {
 				name: "desk",
 				roles: [app],
 				connections: { kind: "sessions", count: 1000 },
+				sla: { millis: 600_000 },
 				loc
 			}),
 			ownLogin

@@ -545,10 +545,18 @@ export const installedScope = (
 			triggers: expectedTriggers(snapshot),
 			rowSecure: created(snapshot, "rowSecurity", rowSecureOf),
 			logins: new Map(
-				Arr.map(
-					installation.worlds,
-					(l) => [l.role, { roles: new Set(Arr.map(l.roles, (r) => r.role)) }] as const
-				)
+				Arr.map(installation.worlds, (l) => {
+					const declared = Arr.findFirst(
+						installation.settings.logins,
+						(d) => d.name === l.name
+					).pipe(
+						Option.getOrThrowWith(() => new Error(`the installation declares no login ${l.name}`))
+					)
+					return [
+						l.role,
+						{ roles: new Set(Arr.map(l.roles, (r) => r.role)), slaMillis: declared.sla.millis }
+					] as const
+				})
 			),
 			barrierViews: new Set(Arr.flatMap(scoped, (s) => s.barrierViews)),
 			queryWorlds: new Set(Arr.flatMap(scoped, (s) => s.queryWorld)),
@@ -867,13 +875,24 @@ const searchDefaults: ReadonlyArray<string> = Arr.map(
 	(s) => `${s.parameter}=${s.value}`
 )
 
-/** A login stores exactly the fixed defaults, and the search policy's parameters exactly when one of its roles searches. */
+/**
+ * A login stores exactly the fixed defaults, its declared SLA as its idle_in_transaction_session_timeout and one
+ * millisecond past it as its transaction_timeout, which PostgreSQL requires of transaction_timeout to arm the other
+ * (postgres.c PostgresMain), each in milliseconds, unitless as ALTER ROLE ... SET of an integer stores it, and the search
+ * policy's parameters exactly when one of its roles searches.
+ */
 const loginDefaultProblems = (
 	login: string,
 	config: ReadonlyArray<string>,
+	slaMillis: number,
 	searches: boolean
 ): ReadonlyArray<ReachProblem> => {
-	const expected = [...fixedDefaults, ...(searches ? searchDefaults : [])]
+	const expected = [
+		...fixedDefaults,
+		`idle_in_transaction_session_timeout=${slaMillis}`,
+		`transaction_timeout=${slaMillis + 1}`,
+		...(searches ? searchDefaults : [])
+	]
 	return [
 		...Arr.flatMap(config, (setting) =>
 			unless(Arr.contains(expected, setting), { kind: "loginDefaultExtra", login, setting })
@@ -918,7 +937,7 @@ const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<
 			)
 		]
 	})
-	const loginProblems = Arr.flatMap([...scope.erasure.logins], ([login, { roles }]) => [
+	const loginProblems = Arr.flatMap([...scope.erasure.logins], ([login, { roles, slaMillis }]) => [
 		...Arr.flatMap(catalog.foreignGrants, (g) =>
 			unless(g.grantee !== login, {
 				kind: "loginForeignGrant",
@@ -935,6 +954,7 @@ const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<
 					loginDefaultProblems(
 						login,
 						installed.config,
+						slaMillis,
 						Arr.some([...reached], ([role, schemas]) => roles.has(role) && schemas.size > 0)
 					)
 			}
@@ -966,7 +986,8 @@ const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<
  *   when a column it reads (of the views it reads, or of its whole closed relations' payloads) or a column of a table it
  *   inserts into is, or rests through the schema's domains on, that schema's `vector`, so it can name the type a search
  *   binds; and each login stores exactly the fixed defaults (`search_path = pg_catalog, pg_temp`,
- *   `extra_float_digits = 1`, `bytea_output = hex` and lc_monetary, lc_numeric and lc_time at C.UTF-8) plus, exactly
+ *   `extra_float_digits = 1`, `bytea_output = hex` and lc_monetary, lc_numeric and lc_time at C.UTF-8), its declared
+ *   SLA as `idle_in_transaction_session_timeout` and one millisecond past it as `transaction_timeout`, plus, exactly
  *   when one of its roles
  *   names the vector type, `hnsw.iterative_scan = strict_order` (check/approximate/policy.ts), which PostgreSQL applies
  *   at login and never on SET ROLE.

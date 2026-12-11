@@ -134,6 +134,7 @@ export const readingsOf = (c: MembershipCase, written: Written): Readings => {
 				name: "desk",
 				roles: [app],
 				connections: { kind: "sessions", count: 1000 },
+				sla: { millis: 600_000 },
 				loc
 			}),
 			ownLogin

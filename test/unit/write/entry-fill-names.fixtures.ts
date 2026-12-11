@@ -72,6 +72,7 @@ export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyA
 		changeLogin(
 			login(base, "app", [writer], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [workload(writer, { change: unstated(change) })]
 			})
 		)

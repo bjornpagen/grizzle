@@ -958,7 +958,7 @@ const builtOf = (spec: SchemaSpec) => {
 			value,
 			"server",
 			[role(value, "reader", value.relations, { writes: {}, contexts: [], scope: {} })],
-			{ connections: 1000, workload: [] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	}
 }

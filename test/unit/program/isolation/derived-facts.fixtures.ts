@@ -72,6 +72,7 @@ const declaringLogin = () => {
 	)
 	return login(declaring, "app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { member })]
 	})
 }
@@ -95,6 +96,7 @@ const aboveLogin = () => {
 	)
 	return login(above, "app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { member })]
 	})
 }

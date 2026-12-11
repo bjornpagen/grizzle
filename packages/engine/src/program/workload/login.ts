@@ -6,6 +6,7 @@ import { mostConnections, type SessionsLimit } from "#compiler/core/connections.
 import { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
+import { mostSlaMillis, type Sla } from "#compiler/core/sla.ts"
 import { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { isLevelOf, sameRoleLevel } from "#compiler/schema/levels.ts"
 import { builderLoc, malformed, ownedEntry } from "#compiler/schema/protocol.ts"
@@ -23,22 +24,41 @@ import type {
 	WorkloadsOver
 } from "#compiler/types/schema/world.ts"
 
-/** A login's options as login(...) admits them: its connection limit, and its workloads, each parsed. */
+/** A login's options as login(...) admits them: its connection limit, its SLA, and its workloads, each parsed. */
 interface AdmittedOptions {
 	readonly connections: SessionsLimit
+	readonly sla: Sla
 	readonly workloads: ReadonlyArray<ParsedWorkload>
+}
+
+/** The members of a login's options, and of its SLA, each enumerable and no other (enumeratesExactly). */
+const optionMembers = ["connections", "sla", "workload"] as const
+const slaMembers = ["millis"] as const
+
+/**
+ * Whether `record`'s own enumerable members are exactly `members`: a member that is not enumerable, which a spread or a
+ * JSON text of the record would drop, is none of them, and any other is one too many.
+ */
+const enumeratesExactly = (
+	record: Readonly<Record<string, unknown>>,
+	members: ReadonlyArray<string>
+): boolean => {
+	const own = Object.keys(record)
+	return own.length === members.length && members.every((m) => own.includes(m))
 }
 
 /**
  * The options of a login, admitted: `options.connections`, a positive integer of at most mostConnections, its
- * CONNECTION LIMIT, and `options.workload`, a list of workload values, each over the login's base, a level of it, or
+ * CONNECTION LIMIT, `options.sla`, a record `{ millis }` of one positive integer of at most mostSlaMillis, the most any
+ * one call of the login may take (core/sla.ts Sla), and `options.workload`, a list of workload values, each over the login's base, a level of it, or
  * one of its roles, one level with it (levels.ts sameRoleLevel, as a login's compile runs it, program/workload/roles.ts
  * programsOn), and no two of their programs of one name, since a Db of the login reaches each program by its name
  * (`db.workload.<name>`), each parsed (value.ts ParsedWorkload), in their order. The base and the name are read first,
  * so every refusal names them: a base no schema builder made, or a name that is no text, is MalformedDescription. A
  * JavaScript caller's options are read here once, under hostRead (core/host.ts), into a copy of their list: a value
- * that is no options record of exactly those two members, one whose reading throws, a count that is no positive
- * integer of at most mostConnections, or a workload no workload(...) built, is MalformedDescription; a workload over
+ * that is no options record of exactly those three members, one whose reading throws, a count that is no positive
+ * integer of at most mostConnections, an SLA that is no record of exactly its count of milliseconds, a positive integer
+ * of at most mostSlaMillis, or a workload no workload(...) built, is MalformedDescription; a workload over
  * another schema, or a program name two workloads share, is LoginRefused.
  */
 const admitOptions = (
@@ -63,17 +83,12 @@ const admitOptions = (
 		throw malformed(label, "login(base, name, roles, options): exactly four arguments")
 	}
 	const shape =
-		"options { connections, workload }: the login's connection limit and the workloads it owns"
+		"options { connections, sla, workload }: the login's connection limit, the most any one call of it may take, and the workloads it owns"
 	const unread = (): CompileError =>
 		malformed(label, `${shape}, a record whose reading throws nothing`)
 	const read = orThrow(
 		hostRead(unread, () => {
-			if (
-				!isPlainRecord(options) ||
-				Object.keys(options).length !== 2 ||
-				!Object.hasOwn(options, "connections") ||
-				!Object.hasOwn(options, "workload")
-			) {
+			if (!isPlainRecord(options) || !enumeratesExactly(options, optionMembers)) {
 				return Result.err(malformed(label, shape))
 			}
 			const count = options["connections"]
@@ -90,9 +105,25 @@ const admitOptions = (
 					)
 				)
 			}
+			const sla = options["sla"]
+			const millis =
+				isPlainRecord(sla) && enumeratesExactly(sla, slaMembers) ? sla["millis"] : undefined
+			if (
+				typeof millis !== "number" ||
+				!Number.isSafeInteger(millis) ||
+				millis < 1 ||
+				millis > mostSlaMillis
+			) {
+				return Result.err(
+					malformed(
+						label,
+						`options.sla: { millis }, the most any one call of the login may take, a count of milliseconds from 1 to ${mostSlaMillis}`
+					)
+				)
+			}
 			const listed = options["workload"]
 			return isList(listed)
-				? Result.ok({ count, listed: [...listed] })
+				? Result.ok({ count, millis, listed: [...listed] })
 				: Result.err(
 						malformed(label, "options.workload: a list of workloads built by workload(...)")
 					)
@@ -140,8 +171,19 @@ const admitOptions = (
 	}
 	return {
 		connections: { kind: "sessions", count: read.count },
+		sla: { millis: read.millis },
 		workloads: parsed
 	}
+}
+
+/**
+ * A login's bounds as its caller states them, beside its workloads: `connections`, its CONNECTION LIMIT, and `sla`, the
+ * most any one call of it may take, `{ millis }` (core/sla.ts Sla). One interface of no type parameter, so a call's
+ * options type relates them once, never per instantiation of the login's signature.
+ */
+interface LoginBounds {
+	readonly connections: number
+	readonly sla: { readonly millis: number }
 }
 
 /**
@@ -160,8 +202,9 @@ export const loginWorkloads = (value: unknown): ReadonlyArray<ParsedWorkload> | 
 
 /**
  * One credential and one pool for roles over the base, admitting at most `connections` sessions at once (its CONNECTION
- * LIMIT, core/connections.ts ConnectionLimit, a positive integer: no login is unbounded), and the workloads it owns, `[]` for
- * none: each role is in exactly one login, the login's roles share its base, and each workload is over the base, a
+ * LIMIT, core/connections.ts ConnectionLimit, a positive integer: no login is unbounded), taking at most `sla` for any
+ * one call (`{ millis }`, core/sla.ts Sla, its role's transaction_timeout: no call of a login is unbounded either), and
+ * the workloads it owns, `[]` for none: each role is in exactly one login, the login's roles share its base, and each workload is over the base, a
  * level of it, or one of its roles, no two programs of one name among them. Each role is reached through the login by its name, `Web.roles.member`, with the
  * programs a Db of it runs, which Db.open takes.
  *
@@ -187,17 +230,20 @@ export const login = builderOfStatedArity(
 			RolesNamedApart<Name, Roles[number]["name"]> &
 			MembersTyped<Roles>,
 		...options: readonly [
-			options: {
-				readonly connections: number
+			options: LoginBounds & {
 				readonly workload: Ws & WorkloadsOver<Base, Roles[number], Ws[number]> & MembersTyped<Ws>
 			} & ([SharedNames<Ws, never>] extends [never]
-				? unknown
-				: Refusal<"two programs of one name across a login's workloads">)
+					? unknown
+					: Refusal<"two programs of one name across a login's workloads">)
 		]
 	): Login<Base, Name, readonly [...Roles], Ws> => {
-		const { connections, workloads } = admitOptions(base, name, roles, options)
+		const { connections, sla, workloads } = admitOptions(base, name, roles, options)
 		const [{ workload }] = options
-		const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, { connections, workload })
+		const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, {
+			connections,
+			sla,
+			workload
+		})
 		admitted.set(value, Object.freeze(workloads))
 		return value
 	}

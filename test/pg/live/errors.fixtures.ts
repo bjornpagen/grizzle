@@ -132,6 +132,7 @@ export const notebook = (name: string) => {
 		direct,
 		app: login(base, "app", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					notes,
@@ -141,7 +142,11 @@ export const notebook = (name: string) => {
 				})
 			]
 		}),
-		psql: login(base, "notes_psql", [direct], { connections: 1000, workload: [] })
+		psql: login(base, "notes_psql", [direct], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 

@@ -68,6 +68,7 @@ export const places = (name: string) => {
 		writer,
 		server: login(base, "server", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					stamp: ChangeSet.empty(base)
@@ -321,6 +322,7 @@ export const cleared = (name: string) => {
 		clearer,
 		server: login(base, "server", [writer, clearer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					stamp: ChangeSet.empty(base).insert(Session, []),

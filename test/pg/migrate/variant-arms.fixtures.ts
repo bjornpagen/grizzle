@@ -82,6 +82,7 @@ const firstAt = (name: string) => {
 	}
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: base, logins: [desk] }
@@ -127,6 +128,7 @@ const secondAt = (name: string) => {
 	}
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: base, logins: [desk] }
@@ -464,6 +466,7 @@ const subsetFirstAt = (name: string) => {
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: base, logins: [desk] }
@@ -494,6 +497,7 @@ const subsetSecondAt = (name: string) => {
 	}
 	const desk = login(base, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: base, logins: [desk] }
@@ -521,7 +525,11 @@ const subsetTakenInBelowAt = (name: string): Version => {
 	return {
 		schema: base,
 		logins: [
-			login(base, "desk", [writer], { connections: 1000, workload: [workload(writer, programs)] })
+			login(base, "desk", [writer], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [workload(writer, programs)]
+			})
 		]
 	}
 }
@@ -542,7 +550,11 @@ const subsetLeftOutAt = (name: string): Version => {
 	return {
 		schema: base,
 		logins: [
-			login(base, "desk", [writer], { connections: 1000, workload: [workload(writer, programs)] })
+			login(base, "desk", [writer], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [workload(writer, programs)]
+			})
 		]
 	}
 }

@@ -112,10 +112,12 @@ const buildOf =
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
 							: login(base, "sign_in", [identity], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program })]
 								})
 					}
@@ -140,10 +142,12 @@ const buildOf =
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
 							: login(base, "sign_in", [identity], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program })]
 								})
 					}
@@ -164,10 +168,12 @@ const buildOf =
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
 							: login(base, "sign_in", [identity], {
 									connections: 1000,
+									sla: { millis: 600_000 },
 									workload: [workload(identity, { program })]
 								})
 					}

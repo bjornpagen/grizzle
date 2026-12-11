@@ -441,7 +441,7 @@ export const compiled = (s: Shops, declared: ReadonlyArray<InsertDeclared>) => {
 	const base: AnySchema = s
 	const roles = Arr.map(declared, (d) => roleOf(s, d.name, d.role))
 	const logins = isNonEmpty(roles)
-		? [login(base, "desk", roles, { connections: 1000, workload: [] })]
+		? [login(base, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })]
 		: []
 	return compileInstallation(
 		owned,

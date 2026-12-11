@@ -71,7 +71,9 @@ const beforeLibrary = (name: string): Version => {
 	)
 	return {
 		schema: app,
-		logins: [login(app, "desk", [writer], { connections: 1000, workload: [] })]
+		logins: [
+			login(app, "desk", [writer], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+		]
 	}
 }
 
@@ -155,6 +157,7 @@ END
 	}
 	const desk = login(app, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: app, logins: [desk] }
@@ -318,6 +321,7 @@ const exactArmOf = (name: string) => {
 	}
 	const desk = login(app, "desk", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, programs)]
 	})
 	const version: Version = { schema: app, logins: [desk] }

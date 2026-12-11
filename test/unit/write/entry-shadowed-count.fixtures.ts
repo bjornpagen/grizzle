@@ -83,6 +83,7 @@ export const loginOf = (c: ShadowCase) => {
 		.insert(writer.relations.Member, [])
 	return login(base, "shadow_app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { write: unstated(write) })]
 	})
 }

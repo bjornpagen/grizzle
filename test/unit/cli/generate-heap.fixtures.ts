@@ -71,6 +71,7 @@ export const heapConfig = (c: HeapCase) => {
 		)
 		return login(base, `web${String(k)}`, [app], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(
 					app,

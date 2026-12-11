@@ -172,10 +172,24 @@ const loginsOf = (p: Point): ReadonlyArray<AnyLogin> => {
 	const clerk = roleOf("clerk", p.writes.clerk)
 	const keeper = roleOf("keeper", p.writes.keeper)
 	return p.logins === "one"
-		? [login(Library, "desk", [clerk, keeper], { connections: 1000, workload: [] })]
+		? [
+				login(Library, "desk", [clerk, keeper], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: []
+				})
+			]
 		: [
-				login(Library, "desk", [clerk], { connections: 1000, workload: [] }),
-				login(Library, "counter", [keeper], { connections: 1000, workload: [] })
+				login(Library, "desk", [clerk], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: []
+				}),
+				login(Library, "counter", [keeper], {
+					connections: 1000,
+					sla: { millis: 600_000 },
+					workload: []
+				})
 			]
 }
 

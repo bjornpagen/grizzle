@@ -99,6 +99,7 @@ const loginOf = (place: Place) => {
 	)
 	return login(S, "app", [writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(writer, { close, open })]
 	})
 }

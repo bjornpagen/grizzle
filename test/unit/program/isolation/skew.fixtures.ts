@@ -48,6 +48,7 @@ const exclusionShape = (name: string) => {
 	)
 	return login(base, "app", [desk], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(desk, { book, block })]
 	})
 }
@@ -121,6 +122,7 @@ const sittingShape = (name: string) => {
 	)
 	return login(base, "app", [learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(learner, { extend, start })]
 	})
 }
@@ -158,6 +160,7 @@ const meetingShape = (name: string) => {
 	)
 	return login(base, "app", [visitor], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(visitor, { arrive, arriveInTurn })]
 	})
 }

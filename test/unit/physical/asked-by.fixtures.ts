@@ -80,7 +80,7 @@ const configuredOf = (
 			Arr.map(roles, (name) =>
 				role(Base, name, wholeEntriesOf(Base), { writes: {}, contexts: [], scope: {} })
 			),
-			{ connections: 1000, workload: [workload(Base, served)] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [workload(Base, served)] }
 		)
 		const config = yield* Effect.flatMap(
 			resolveConfig(

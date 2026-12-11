@@ -89,6 +89,7 @@ export const loginOf = (via: Via) => {
 	})
 	return login(Shelved, "shelves", [counter, shelver], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [
 			workload(counter, {
 				count: unstated(

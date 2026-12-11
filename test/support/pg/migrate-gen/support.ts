@@ -794,6 +794,7 @@ const worldsOf = (
 								name: "server",
 								roles: [writer, reader],
 								connections: { kind: "sessions", count: 1000 },
+								sla: { millis: 600_000 },
 								loc
 							})
 					)
@@ -801,6 +802,7 @@ const worldsOf = (
 						name: "server",
 						roles: [writer],
 						connections: { kind: "sessions", count: 1000 },
+						sla: { millis: 600_000 },
 						loc
 					})
 	)

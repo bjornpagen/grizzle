@@ -144,7 +144,7 @@ const Plain = login(
 	Shelf,
 	"plain",
 	[role(Shelf, "shelver", { Item }, { writes: {}, contexts: [], scope: {} })],
-	{ connections: 1000, workload: [] }
+	{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 )
 
 const Session = context.claims("Session", { sub: Id })
@@ -161,7 +161,7 @@ export const Claiming = login(
 		role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} }),
 		role(Shelf, "browser", { Item }, { writes: {}, contexts: [], scope: {} })
 	],
-	{ connections: 1000, workload: [] }
+	{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 )
 
 /**

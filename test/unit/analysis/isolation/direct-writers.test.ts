@@ -122,14 +122,27 @@ const loginOf = (c: Case) => {
 	const { Seen, member, admin, zed, put, record } = worldOf(c)
 	switch (c.writers) {
 		case "changeset":
-			return login(Seen, "seen", [admin, member], { connections: 1000, workload: [put, record] })
+			return login(Seen, "seen", [admin, member], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [put, record]
+			})
 		case "direct":
-			return login(Seen, "seen", [admin, member], { connections: 1000, workload: [put] })
+			return login(Seen, "seen", [admin, member], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [put]
+			})
 		case "two direct":
-			return login(Seen, "seen", [zed, admin, member], { connections: 1000, workload: [put] })
+			return login(Seen, "seen", [zed, admin, member], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: [put]
+			})
 		case "changeset and direct":
 			return login(Seen, "seen", [zed, admin, member], {
 				connections: 1000,
+				sla: { millis: 600_000 },
 				workload: [put, record]
 			})
 	}
@@ -286,8 +299,16 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 				if (c.writers === "two direct") {
 					k.note("Visit written by two direct roles of two logins, out of order")
 					const { Seen, admin, zed } = worldOf(c)
-					const one = changeLogin(login(Seen, "one", [zed], { connections: 1000, workload: [] }))
-					const two = changeLogin(login(Seen, "two", [admin], { connections: 1000, workload: [] }))
+					const one = changeLogin(
+						login(Seen, "one", [zed], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+					)
+					const two = changeLogin(
+						login(Seen, "two", [admin], {
+							connections: 1000,
+							sla: { millis: 600_000 },
+							workload: []
+						})
+					)
 					const writes = succeeded(
 						installationWrites(one.artifacts, [one, two]),
 						"the installation's writes over logins one and two"

@@ -75,6 +75,7 @@ const copyShape = (name: string): Shape => {
 		roles: { joiner, setter },
 		login: login(base, "app", [joiner, setter], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(joiner, { join }), workload(setter, { set })]
 		})
 	}

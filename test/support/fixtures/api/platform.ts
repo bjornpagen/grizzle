@@ -709,6 +709,7 @@ export const platformAt = (name: string) => {
 		billing,
 		server: login(extended, "server", [billing], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(billing, billingPrograms)]
 		})
 	}

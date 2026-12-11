@@ -47,7 +47,9 @@ export const own = query(Author).rule((q) => {
 	return q.match(Author.relations.R0, stored).find(stored)
 })
 used(own)
-export const App = login(E, "app", [Author], { connections: 1000,
+export const App = login(E, "app", [Author], {
+	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [
 		workload(Author, {
 			read,

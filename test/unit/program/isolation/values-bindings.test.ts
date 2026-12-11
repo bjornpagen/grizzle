@@ -225,6 +225,7 @@ const loginOf = (write: Write) => {
 			: ChangeSet.empty(member).deleteWhere({ MyNote: { no: queryParam("no", natural) } })
 	return login(Notes, "app", [admin, member], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(member, { act })]
 	})
 }

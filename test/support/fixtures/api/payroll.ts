@@ -500,6 +500,7 @@ export const reportingWorlds = (installed: PayrollNamed<string>) => {
 		auditor,
 		server: login(reporting, "server", [hr, clerk, approver, auditor], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(hr, {
 					noop: ChangeSet.empty(installed),

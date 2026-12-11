@@ -99,6 +99,7 @@ export const changeLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Program
 	)
 	const value = login(Levels, "app", roles, {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: Arr.map(drawn, (held, i) =>
 			workload(
 				defined(roles[i], "a drawn role"),
@@ -138,6 +139,7 @@ export const footprintsLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Pro
 	)
 	const value = login(Levels, "app", roles, {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: Arr.map(drawn, (held, i) =>
 			workload(defined(roles[i], "a drawn role"), {
 				...Rec.fromEntries(Arr.map(held, (p) => [`${p}${i}`, programs[p].value()] as const)),

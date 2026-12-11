@@ -82,7 +82,11 @@ const loginOf = (roles: number) => {
 	})
 	const together = Arr.map(all, (each, at) => workload(each, programsOf(each, at)))
 	return {
-		app: login(Items, "app", all, { connections: 1000, workload: together }),
+		app: login(Items, "app", all, {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: together
+		}),
 		together,
 		apart: Arr.flatMap(all, (each, at) =>
 			Arr.map(Rec.toEntries(programsOf(each, at)), ([name, program]) =>

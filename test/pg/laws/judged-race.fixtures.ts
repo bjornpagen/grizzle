@@ -73,6 +73,7 @@ const adoptionShape = (name: string): Shape => {
 		roles: { adder, keeper },
 		login: login(base, "app", [adder, keeper], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(adder, { adopt }), workload(keeper, { drop })]
 		})
 	}

@@ -115,6 +115,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				)
 				const app = login(Box, "app", [writer, reader], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, programs)]
 				})
 				const direct = c.direct
@@ -126,7 +127,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 									Box,
 									"psql",
 									[role(Box, "direct", wholeEntriesOf(Box), listsOf(direct.kind, direct.writes))],
-									{ connections: 1000, workload: [] }
+									{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 								)
 							]
 				if (
@@ -288,7 +289,11 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				const visitor = () =>
 					role(Box, "visitor", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} })
 				for (const composed of [
-					login(Box, "composing", [visitor()], { connections: 1000, workload: [] }),
+					login(Box, "composing", [visitor()], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					}),
 					login(
 						Box,
 						"app",
@@ -297,7 +302,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 							role(Box, "reader", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} }),
 							visitor()
 						],
-						{ connections: 1000, workload: [] }
+						{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 					)
 				]) {
 					const refused = yield* Effect.match(compileServed(composed, snapshot, []), {

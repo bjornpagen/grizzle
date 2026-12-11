@@ -13,6 +13,7 @@ export const coldLogin = (installed: WorkNamed<string>) => {
 	const reads = workReads(installed)
 	return login(installed, "server", [reader, writer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [
 			workload(reader, {
 				automaticTasksFor: reads.automaticTasksFor,

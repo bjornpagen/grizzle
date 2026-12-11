@@ -74,7 +74,10 @@ const box: Gen<Limits> = (s) =>
 const versionOf = (name: string, connections: number) => {
 	const base = schema(name, [Note], [])
 	const scribe = role(base, "scribe", { Note }, { writes: {}, contexts: [], scope: {} })
-	return { base, desk: login(base, "desk", [scribe], { connections, workload: [] }) }
+	return {
+		base,
+		desk: login(base, "desk", [scribe], { connections, sla: { millis: 600_000 }, workload: [] })
+	}
 }
 
 /** Whether `window`'s server refused its startup for the role's connection limit: 53300 raised in InitializeSessionUserId. */

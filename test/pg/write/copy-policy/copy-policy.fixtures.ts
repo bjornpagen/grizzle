@@ -71,6 +71,7 @@ export const showsAt = (name: string) => {
 		editor,
 		login: login(base, "shows", [buyer, editor, seller], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(seller, {
 					sell: ChangeSet.empty(seller).insert(seller.relations.Ticket, [])

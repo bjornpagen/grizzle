@@ -182,7 +182,13 @@ const versionOf = (name: string) => {
 	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	return {
 		schema: base,
-		logins: [login(base, "desk", [scribe, reader], { connections: 1000, workload: [] })]
+		logins: [
+			login(base, "desk", [scribe, reader], {
+				connections: 1000,
+				sla: { millis: 600_000 },
+				workload: []
+			})
+		]
 	}
 }
 

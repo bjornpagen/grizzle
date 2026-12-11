@@ -434,7 +434,7 @@ const workloadType = (spec: WorkloadSpec): string =>
  * role of the served login.
  */
 const servedLines = (role: string, i: number): ReadonlyArray<string> => [
-	`export const l${i} = login(Work, "l${i}", [Writer, Reader, Clerk], { connections: 1000, workload: [w${i}] })`,
+	`export const l${i} = login(Work, "l${i}", [Writer, Reader, Clerk], { connections: 1000, sla: { millis: 600_000 }, workload: [w${i}] })`,
 	`export const s${i} = Result.getOrThrow(served<typeof l${i}, "transaction">(file, "l${i}", "transaction"))`,
 	`export const o${i} = Db.open(s${i}.roles.${role}, {})`,
 	`export type d${i} = Expect<Equals<Effect.Success<typeof o${i}>, OpenedAs<(typeof l${i})["roles"]["${role}"]>>>`,

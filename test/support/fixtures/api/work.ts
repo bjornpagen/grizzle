@@ -97,7 +97,11 @@ export const workWorlds = (installed: WorkNamed<string>) => {
 	return {
 		reader,
 		writer,
-		server: login(installed, "server", [reader, writer], { connections: 1000, workload: [] })
+		server: login(installed, "server", [reader, writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 
@@ -374,7 +378,11 @@ export const plansWorlds = (installed: PlansNamed<string>) => {
 	)
 	return {
 		reader,
-		server: login(installed, "server", [reader], { connections: 1000, workload: [] })
+		server: login(installed, "server", [reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 

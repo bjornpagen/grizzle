@@ -104,6 +104,7 @@ import {
 	type QualifiedFunctionRef,
 	readConditions,
 	type RoleSetting,
+	type SlaSetting,
 	type RoleAttributes,
 	secretColumn,
 	selectColumns,
@@ -562,20 +563,69 @@ const printedSearchPath = closedSearchPath.map(quoteIdent).join(", ")
 
 /**
  * A login default as ALTER ROLE ... SET spells it: search_path's schemas as a list, each quoted, since PostgreSQL reads
- * one string literal as a path of one schema; a text parameter's value as one string literal.
+ * one string literal as a path of one schema; a setting of an SLA as its milliseconds (slaSettingMillis), an integer,
+ * the setting's own unit; a text parameter's value as one string literal.
  */
-export const printRoleSetting = (setting: RoleSetting): string =>
-	setting.parameter === "search_path"
-		? `search_path = ${printedSearchPath}`
-		: `${setting.parameter} = ${quoteString(setting.value)}`
+export const printRoleSetting = (setting: RoleSetting): string => {
+	if (setting.parameter === "search_path") {
+		return `search_path = ${printedSearchPath}`
+	}
+	if (
+		setting.parameter === "transaction_timeout" ||
+		setting.parameter === "idle_in_transaction_session_timeout"
+	) {
+		return `${setting.parameter} = ${slaSettingMillis(setting).toString()}`
+	}
+	return `${setting.parameter} = ${quoteString(setting.value)}`
+}
 
 /**
- * A login default's value as PostgreSQL stores it, the text after `<parameter>=` in pg_db_role_setting, which SHOW
- * prints too: a text parameter's value as it is; search_path's schemas each as quote_identifier spells it, joined by
- * ", ", which leaves closedSearchPath's two names bare.
+ * A login default's value as PostgreSQL stores it, the text after `<parameter>=` in pg_db_role_setting: a text
+ * parameter's value as it is; a setting of an SLA as the integer ALTER ROLE ... SET stated (printRoleSetting), which
+ * PostgreSQL stores as it was written (guc.c flatten_set_variable_args), unitless; search_path's schemas each as
+ * quote_identifier spells it, joined by ", ", which leaves closedSearchPath's two names bare.
  */
-export const storedSettingValue = (setting: RoleSetting): string =>
-	setting.parameter === "search_path" ? closedSearchPath.join(", ") : setting.value
+export const storedSettingValue = (setting: RoleSetting): string => {
+	if (setting.parameter === "search_path") {
+		return closedSearchPath.join(", ")
+	}
+	if (
+		setting.parameter === "transaction_timeout" ||
+		setting.parameter === "idle_in_transaction_session_timeout"
+	) {
+		return slaSettingMillis(setting).toString()
+	}
+	return setting.value
+}
+
+/**
+ * The milliseconds a setting of a login's SLA stores (sql/ast.ts SlaSetting): idle_in_transaction_session_timeout the
+ * SLA, and transaction_timeout one millisecond, the settings' quantum, past it, which PostgreSQL requires of
+ * transaction_timeout to arm idle_in_transaction_session_timeout (src/backend/tcop/postgres.c PostgresMain), the one
+ * timeout that ends a backend waiting in an aborted transaction block, whose transaction_timeout AbortTransaction
+ * disarmed. Never headroom: each interval starts after its call's start, so neither ends a call its client waits on.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0's timeouts (src/backend/tcop/postgres.c PostgresMain, src/backend/access/transam/xact.c
+ *   AbortTransaction)
+ * @unit milliseconds
+ * @scope each of the two settings one login's role stores from its SLA
+ * @derivation PostgresMain arms the idle-in-transaction timer, in an aborted block and in an open one alike, only when
+ *   `IdleInTransactionSessionTimeout < TransactionTimeout || TransactionTimeout == 0`
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/tcop/postgres.c#L4667-L4668 and #L4681-L4682), and
+ *   AbortTransaction runs `if (TransactionTimeout > 0) disable_timeout(TRANSACTION_TIMEOUT, false);`
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/access/transam/xact.c#L2880-L2881); both settings
+ *   are ints of milliseconds (guc_parameters.dat, GUC_UNIT_MS), so the least transaction_timeout strictly above an
+ *   idle timeout of the SLA is the SLA plus one; verified 2026-12-11
+ */
+const slaSettingMillis = (setting: SlaSetting): number => {
+	switch (setting.parameter) {
+		case "idle_in_transaction_session_timeout":
+			return setting.sla.millis
+		case "transaction_timeout":
+			return setting.sla.millis + 1
+	}
+}
 
 /**
  * A text as one argument of a startup packet's options, which PostgreSQL splits at whitespace, taking the character

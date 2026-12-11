@@ -105,7 +105,13 @@ export const eachRolesCatalogGrantsAreItsListsRelationByRelationAndPostgreSQLRef
 								const base: AnySchema = shops
 								return {
 									schema: base,
-									logins: [login(base, "desk", roles, { connections: 1000, workload: [] })]
+									logins: [
+										login(base, "desk", roles, {
+											connections: 1000,
+											sla: { millis: 600_000 },
+											workload: []
+										})
+									]
 								}
 							},
 							{ ambient: ordinarySession, label: "rolemodes" }

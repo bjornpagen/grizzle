@@ -115,6 +115,7 @@ export const oracleLogin = (desc: SchemaDesc): LoginDesc => {
 				name: "server",
 				roles: [app],
 				connections: { kind: "sessions", count: 1000 },
+				sla: { millis: 600_000 },
 				loc
 			})
 		)

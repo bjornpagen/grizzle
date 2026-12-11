@@ -140,6 +140,10 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 	return {
 		schema: base,
 		roles: { importer, learner },
-		login: login(base, "app", [importer, learner], { connections: 1000, workload: workloads })
+		login: login(base, "app", [importer, learner], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: workloads
+		})
 	}
 }

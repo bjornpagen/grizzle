@@ -71,7 +71,9 @@ const versionOf = (name: string, law: boolean): Version => {
 	)
 	return {
 		schema: base,
-		logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+		logins: [
+			login(base, "desk", [writer], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+		]
 	}
 }
 

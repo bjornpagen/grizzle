@@ -1480,6 +1480,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane DRIFT-FN recorded a literal pack without the elements its literal spells (deploy/snapshot/recorded.ts RecordedPack), which no reader of a record reads, the drift check reading them back from its literal: each recorded packConstant is a recordedPack of the same statement but its elements",
 		step: packsByLiteral
+	},
+	{
+		pin: "2a07d702f9e2d608151d89a62852d9763bd6754b",
+		from: "14:3a21c5a7089cdaf377d49fbb507c877f708253f8cf5e2e0a7317fa1ea5e8b525",
+		to: "14:2566ca8438ef7351db154ee37cafd149a08b9f0798bbcdc1f9cfeea7fdba628e",
+		change:
+			"lane CONN-SLA gave each login its SLA (core/sla.ts Sla), which its role stores as transaction_timeout and idle_in_transaction_session_timeout, login defaults of a new kind (sql/ast.ts SlaSetting) among manifest.json's role defaults, which moved the record's type and no record: a record of an earlier format holds neither default, and the migration generate drafts from it stores each login's (deploy/diff/diff.ts defaults, a default the previous record lacks)",
+		step: unchanged
 	}
 ]
 

@@ -58,6 +58,7 @@ export const shadowAt = (name: string) => {
 		base,
 		login: login(base, "shadow_app", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(writer, {
 					alone: owners,

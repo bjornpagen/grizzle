@@ -102,7 +102,7 @@ export const pairsOf = (head: Head) => {
 			Pairs,
 			"server",
 			[role(Pairs, "reader", { Left, Right }, { writes: {}, contexts: [], scope: {} })],
-			{ connections: 1000, workload: [workload(Pairs, { pairs })] }
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [workload(Pairs, { pairs })] }
 		)
 	}
 }

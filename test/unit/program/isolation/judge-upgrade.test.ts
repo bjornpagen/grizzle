@@ -127,7 +127,11 @@ const loginOf = (c: UpgradeCase, base: typeof Ledger | typeof Laws) => {
 					})
 				)
 	return changeLogin(
-		login(base, "app", [writer], { connections: 1000, workload: [workload(writer, { member })] })
+		login(base, "app", [writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [workload(writer, { member })]
+		})
 	)
 }
 

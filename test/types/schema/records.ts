@@ -189,7 +189,7 @@ const caseLines = (shape: RecordsShape, at: number): ReadonlyArray<string> => {
 		`export const Reader${at} = role(level${at}, "reader", wholeEntriesOf(level${at}), { writes: {}, contexts: [], scope: {} })`,
 		`export const Writer${at} = role(level${at}, "writer", wholeEntriesOf(level${at}), { writes: writesUnder("insert", kept${at}.relations.map((r) => r.name)), contexts: [], scope: {} })`,
 		`export const written${at} = (rows: ReadonlyArray<HeadOf<typeof q${at}>>) => ChangeSet.empty(Writer${at}).insertAll(recordsFacts(level${at}, kept${at})(rows.map((row) => [${ownerValues(shape)}, row] as const)))`,
-		`export const App${at} = login(level${at}, "app", [Reader${at}], { connections: 1000, workload: [workload(Reader${at}, { read: read${at} })] })`,
+		`export const App${at} = login(level${at}, "app", [Reader${at}], { connections: 1000, sla: { millis: 600_000 }, workload: [workload(Reader${at}, { read: read${at} })] })`,
 		"// @ts-expect-error -- refusal: a key lists each field once",
 		`export const twice${at} = records("Twice", q${at}, ${owner.fields}, ["run", "run"])`,
 		""

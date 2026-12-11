@@ -50,6 +50,7 @@ const loginOf = (first: boolean) => {
 	})
 	return login(Checks, "server", first ? [Reader, Writer] : [Writer, Reader], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(Reader, { items: answered(items) })]
 	})
 }

@@ -105,7 +105,7 @@ const built = (use: Use) => {
 			role(s, "writer", { Links }, { writes: { Links: "insert" }, contexts: [], scope: {} }),
 			role(s, "reader", { Links }, { writes: {}, contexts: [], scope: {} })
 		],
-		{ connections: 1000, workload: [] }
+		{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 	)
 }
 

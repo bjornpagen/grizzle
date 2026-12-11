@@ -69,7 +69,11 @@ export const searchWorlds = (installed: SearchNamed<string>) => {
 	return {
 		searcher,
 		writer,
-		server: login(installed, "server", [searcher, writer], { connections: 1000, workload: [] })
+		server: login(installed, "server", [searcher, writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 

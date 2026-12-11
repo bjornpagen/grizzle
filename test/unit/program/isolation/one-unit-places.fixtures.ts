@@ -83,6 +83,7 @@ export const putsOf = (): ReadonlyArray<{
 			changeLogin(
 				login(Runs, "places_app", [app], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(app, { putPay, insertRun })]
 				})
 			)

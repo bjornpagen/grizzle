@@ -132,6 +132,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		codes: artifacts.names.codes,
 		login: login(value, "registry_app", [app], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(app, { grade: unstated(grade) })]
 		})
 	}

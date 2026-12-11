@@ -81,6 +81,7 @@ const worldOf = (drawn: Drawn) => {
 				S,
 				app: login(S, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, { copy })]
 				})
 			}
@@ -107,6 +108,7 @@ const worldOf = (drawn: Drawn) => {
 				S,
 				app: login(S, "app", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(writer, { copy })]
 				})
 			}

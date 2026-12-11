@@ -364,7 +364,7 @@ export const buildExecutesWorld = (w: ExecutesWorld, name: string) => {
 		schema: s,
 		rosters,
 		relations,
-		login: login(s, "desk", roles, { connections: 1000, workload: [] })
+		login: login(s, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })
 	}
 }
 

@@ -58,7 +58,13 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 	const desk = succeeded(
 		ownLogin(
 			defined(
-				loginDescOf(login(base, "desk", [reader], { connections: 1000, workload: [] })),
+				loginDescOf(
+					login(base, "desk", [reader], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					})
+				),
 				"a login built by login(...)"
 			)
 		)

@@ -43,6 +43,7 @@ export const visitsAt = (name: string) => {
 		base,
 		login: login(base, "visits", [student, filer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(filer, { file: ChangeSet.empty(filer).insert(filer.relations.Visit, []) })
 			]

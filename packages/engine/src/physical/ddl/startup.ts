@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { OwnerSetting, RoleSetting } from "#compiler/sql/ast.ts"
+import type { Sla } from "#compiler/core/sla.ts"
+import type { OwnerSetting, RoleSetting, SlaSetting } from "#compiler/sql/ast.ts"
 import { printStartupOptions } from "#compiler/sql/print.ts"
 
 /**
@@ -42,6 +43,19 @@ export const roleDefaultSettings = [
  * included, and pg sends them in place of the environment's PGOPTIONS, which it reads only when a client names none.
  */
 export const loginStartupOptions: string = printStartupOptions(roleDefaultSettings)
+
+/**
+ * The login defaults its own declaration states beside the fixed ones (roleDefaultSettings): its SLA, as its role's
+ * transaction_timeout and idle_in_transaction_session_timeout (sql/ast.ts SlaSetting), which the installation stores
+ * as ALTER ROLE ... SET, a migration sets again where the declaration changed it, and admission reads back from the
+ * manifest like every other default. They are no startup option (sql/ast.ts StartupSetting): the role's stored
+ * settings alone state them, so a session of the login meets the bound its installation holds, whichever client
+ * opened it.
+ */
+export const slaSettings = (sla: Sla): NonEmptyReadonlyArray<SlaSetting> => [
+	{ parameter: "transaction_timeout", sla },
+	{ parameter: "idle_in_transaction_session_timeout", sla }
+]
 
 /**
  * READ COMMITTED as an owner's session's default level: every BEGIN grizzle sends names its level (sql/ast.ts

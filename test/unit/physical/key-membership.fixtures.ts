@@ -56,6 +56,7 @@ const loginOf = (c: MembershipCase) => {
 		})
 		return login(base, "server", [reader], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(reader, { read })]
 		})
 	}
@@ -68,6 +69,7 @@ const loginOf = (c: MembershipCase) => {
 	})
 	return login(base, "server", [reader], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(reader, { read })]
 	})
 }

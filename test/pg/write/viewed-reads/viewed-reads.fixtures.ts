@@ -59,7 +59,14 @@ const worldOf = (base: Schema) => {
 		{ Fruit, Crate, Tray, Ripe: ripe, RipeIds: ripeIds },
 		{ writes: { Crate: "insert", Tray: "insert", Fruit: "write" }, contexts: [], scope: {} }
 	)
-	return { writer, writers: login(base, "writers", [writer], { connections: 1000, workload: [] }) }
+	return {
+		writer,
+		writers: login(base, "writers", [writer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
+	}
 }
 
 type Writer = ReturnType<typeof worldOf>["writer"]

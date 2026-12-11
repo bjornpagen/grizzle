@@ -113,6 +113,7 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 			builtLogin(
 				login(value, "server", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(value, { [member]: change })]
 				})
 			),

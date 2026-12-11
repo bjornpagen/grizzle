@@ -310,7 +310,7 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 		roleOf(s, w.name, w.writes)
 	)
 	const logins = isNonEmpty(roles)
-		? [login(s, "desk", roles, { connections: 1000, workload: [] })]
+		? [login(s, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })]
 		: []
 	return compileInstallation(
 		owned,

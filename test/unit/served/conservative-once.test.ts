@@ -79,6 +79,7 @@ const window = query(reader)
 
 const app = login(Items, "app", [reader], {
 	connections: 1000,
+	sla: { millis: 600_000 },
 	workload: [workload(reader, { items: answered(items), window: answered(paged(window)) })]
 })
 

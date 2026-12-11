@@ -126,7 +126,11 @@ const worldOf = (declared: string, n: Names) => {
 	return {
 		schema: base,
 		roles,
-		login: login(base, n.login, roles, { connections: 1000, workload: [] })
+		login: login(base, n.login, roles, {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 

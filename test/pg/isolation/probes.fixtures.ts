@@ -88,6 +88,7 @@ const probes = (name: string) => {
 		direct,
 		server: login(base, "server", [author], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(author, {
 					addDoc: ChangeSet.empty(author).insert(author.relations.MyDoc, []),

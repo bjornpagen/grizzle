@@ -970,7 +970,7 @@ const loginUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number, rol
 		v.schema,
 		nameUnderPrefix(e, prefixBytes, past),
 		[role(v.schema, roleName, v.schema.relations, { writes: {}, contexts: [], scope: {} })],
-		{ connections: 1000, workload: [] }
+		{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 	)
 }
 
@@ -1127,7 +1127,7 @@ export const valueOf = (
 				v.schema,
 				"Reader",
 				[role(v.schema, "auditor", v.schema.relations, { writes: {}, contexts: [], scope: {} })],
-				{ connections: 1000, workload: [] }
+				{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 			)
 			return answering({ schemas, logins: [...listed(f.of), named] })
 		}

@@ -93,6 +93,7 @@ export const fencedLoginOf = (drawn: Drawn) => {
 	)
 	const value = login(Fenced, "app", [writer, publisher, learner], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [
 			...(drawn.gate ? [workload(writer, { gate })] : []),
 			workload(

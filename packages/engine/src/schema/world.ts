@@ -16,6 +16,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
+import type { Sla } from "#compiler/core/sla.ts"
 import { recordLogin, recordRole } from "#compiler/core/stems.ts"
 import {
 	levelRelations,
@@ -745,7 +746,7 @@ const isQueryEntry = (value: EntryValue): value is DefinitionQuery => ownedKind(
  *   names the contexts the role declares, the facts its Db's claims hold: each query entry matches only those
  *   (entryContext), and so does each program on the role (check/checker.ts, OutsideRole context); `scope` the owners of
  *   the units its claims bind. The role keeps the base's statements whose every relation is a whole entry.
- * - `login(base, name, roles, { connections: 1000, workload? })`: one credential and one pool for roles over `base`, and the workloads it
+ * - `login(base, name, roles, { connections: 1000, sla: { millis: 2000 }, workload: [] })`: one credential and one pool for roles over `base`, and the workloads it
  *   owns. Every role is in exactly one login, which the builder records (loginOfRole); role and login names are distinct
  *   within the login. Each role is reached through the login by its name, `Web.roles.member`, which Db.open takes.
  *
@@ -1023,7 +1024,7 @@ const admitLogin = (
 	base: unknown,
 	name: unknown,
 	roles: unknown,
-	connections: SessionsLimit
+	admitted: { readonly connections: SessionsLimit; readonly sla: Sla }
 ): LoginDesc => {
 	const baseEntry = ownedEntry(base, "schema")
 	if (baseEntry === undefined) {
@@ -1064,7 +1065,8 @@ const admitLogin = (
 		admitLoginRoles(baseDesc, {
 			name: loginName,
 			roles: descs,
-			connections,
+			connections: admitted.connections,
+			sla: admitted.sla,
 			loc: builderLoc(label, [baseDesc.name, loginName])
 		})
 	)
@@ -1094,7 +1096,7 @@ const isLoginOf = <
 
 /**
  * login(base, name, roles, options): the core of the public login (program/workload/login.ts), which admits the
- * options first, its connection limit among them. The value holds the base, each role by its name reached
+ * options first, its connection limit and its SLA among them. The value holds the base, each role by its name reached
  * through the login (`Web.roles.member`, what Db.open takes), the workloads and the connection limit's count; each
  * role is recorded as this login's.
  */
@@ -1107,9 +1109,9 @@ export const loginBuilder = <
 	base: Base,
 	name: Name,
 	roles: Roles,
-	options: { readonly connections: SessionsLimit; readonly workload: Ws }
+	options: { readonly connections: SessionsLimit; readonly sla: Sla; readonly workload: Ws }
 ): Login<Base, Name, readonly [...Roles], Ws> => {
-	const desc = admitLogin(base, name, roles, options.connections)
+	const desc = admitLogin(base, name, roles, options)
 	const workload: ReadonlyArray<AnyWorkload> = frozenTuple(options.workload)
 	/** Role names are identifiers whose first character is no underscore, so none is an accessor of the prototype. */
 	const reached: Record<string, AnyLoginRole> = {}

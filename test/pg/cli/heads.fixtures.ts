@@ -76,6 +76,7 @@ const headsSchema = (name: string, version: HeadsVersion) => {
 		schema: base,
 		login: login(base, "app", [writer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [workload(writer, { add })]
 		})
 	}

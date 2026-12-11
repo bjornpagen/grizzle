@@ -274,7 +274,11 @@ const nextVersion = (name: string, p: Plan) => {
 	})
 	return {
 		schema: value,
-		login: login(value, "readers", [reader], { connections: 1000, workload: [] })
+		login: login(value, "readers", [reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 

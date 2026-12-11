@@ -96,7 +96,7 @@ import {
 	sessionSealFunction
 } from "#compiler/physical/ddl/session.ts"
 import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
-import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
+import { roleDefaultSettings, slaSettings } from "#compiler/physical/ddl/startup.ts"
 import type { RoleCall, RoleReach } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type { EntryDeletes, HeadStanding } from "#compiler/schema/entry.ts"
@@ -2083,7 +2083,10 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   again in its startup options (`loginStartupOptions`): `search_path = pg_catalog, pg_temp` (closedSearchPath), so
  *   no name a login's statement holds resolves through a path anyone else chose, `extra_float_digits = 1` (float text
  *   is shortest round-trip only when it is positive), `DateStyle = 'ISO, YMD'` (date_out writes YYYY-MM-DD, a date's
- *   host text) and lc_monetary, lc_numeric and lc_time at C.UTF-8. For a login
+ *   host text) and lc_monetary, lc_numeric and lc_time at C.UTF-8; and its SLA (`slaSettings`),
+ *   `idle_in_transaction_session_timeout = <milliseconds>` and `transaction_timeout` one millisecond past it, its own
+ *   declaration's, so PostgreSQL ends a transaction of the login that outlives any call of it, and its locks with it,
+ *   though its client is gone. For a login
  *   one of whose roles can name the vector type, the strict-order iterative scan too (`searchPolicySettings`): an
  *   `hnsw.*` parameter is a placeholder until the vector library is loaded in the session, and the migration
  *   identity, which is no superuser, may store one only after that (42501 before), so those defaults are a group of
@@ -2249,7 +2252,7 @@ export const addWorlds = (
 		appendAll(writers, added.writers)
 		const settings = (list: ReadonlyArray<RoleSetting>): ReadonlyArray<LoginDefault> =>
 			list.map((setting) => ({ role: added.installed.role, setting }))
-		appendAll(loginDefaults, settings(roleDefaultSettings))
+		appendAll(loginDefaults, settings([...roleDefaultSettings, ...slaSettings(login.login.sla)]))
 		if (added.vector) {
 			appendAll(searchDefaults, settings(searchPolicySettings))
 		}

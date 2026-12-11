@@ -103,7 +103,13 @@ const loginOf = (depth: number, entries: 1 | 2) => {
 	return succeeded(
 		ownLogin(
 			defined(
-				loginDescOf(login(Base, "server", [reader], { connections: 1000, workload: [] })),
+				loginDescOf(
+					login(Base, "server", [reader], {
+						connections: 1000,
+						sla: { millis: 600_000 },
+						workload: []
+					})
+				),
 				"the case's login describes itself"
 			)
 		),

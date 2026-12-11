@@ -17,6 +17,7 @@ type Planted =
 	| "a role's setting"
 	| "a role's attribute"
 	| "a login's connection limit"
+	| "a login's SLA"
 	| "a membership granted"
 	| "a table in a schema of views"
 	| "a TEMPORARY grant beyond the snapshot"
@@ -39,6 +40,7 @@ const plantsOf = (each: () => Option.Option<Picks>): Plants => ({
 	"a role's setting": each(),
 	"a role's attribute": each(),
 	"a login's connection limit": each(),
+	"a login's SLA": each(),
 	"a membership granted": each(),
 	"a table in a schema of views": each(),
 	"a TEMPORARY grant beyond the snapshot": each(),
@@ -81,6 +83,8 @@ export interface DriftNames {
 	readonly login: string
 	/** The login's declared connection limit (login(...)'s `connections`). */
 	readonly loginConnections: number
+	/** The login's declared SLA in milliseconds (login(...)'s `sla`), which its role's timeouts are stored from. */
+	readonly loginSla: number
 	readonly viewSchemas: Arr.NonEmptyReadonlyArray<string>
 }
 
@@ -287,6 +291,34 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 				}
 				return change
 			}
+			case "a login's SLA": {
+				const login = quoteIdent(n.login)
+				const inDatabase = `ALTER ROLE ${login} IN DATABASE ${quoteIdent(n.database)}`
+				/** The SLA's settings as the login stores them (sql/print.ts slaSettingMillis). */
+				const stored: Arr.NonEmptyReadonlyArray<readonly [string, number]> = [
+					["idle_in_transaction_session_timeout", n.loginSla],
+					["transaction_timeout", n.loginSla + 1]
+				]
+				const [parameter, value] = pickFrom(stored, first)
+				const restored = `ALTER ROLE ${login} SET ${parameter} = ${value}`
+				/** One of them at another value, reset, or set again in the database alone, where it outranks the role's own
+				 * at login. */
+				const [plant, undo] = pickFrom<readonly [string, string]>(
+					[
+						[`ALTER ROLE ${login} SET ${parameter} = ${value + 1}`, restored],
+						[`ALTER ROLE ${login} RESET ${parameter}`, restored],
+						[`${inDatabase} SET ${parameter} = ${value}`, `${inDatabase} RESET ${parameter}`]
+					],
+					second
+				)
+				const change: Change = {
+					plant: [plant],
+					undo: [undo],
+					named: parameter,
+					reaches: []
+				}
+				return change
+			}
 			case "a membership granted": {
 				const [granted, member] = pickFrom(
 					[
@@ -387,9 +419,10 @@ const aimCandidates = 32
 
 /**
  * A case's plants as the generator draws them: where the case's turn aims at a privilege granted beside a role's column
- * grants, which the catalog decides and no draw of picks foresees, that privilege alone (besideColumnGrants); else the
- * drawn ones, or, where steering names situations no case has reached and they reach none, the first of up to
- * `aimCandidates` further draws that reaches one, else the drawn ones; a rotating case is drawn unaimed.
+ * grants, which the catalog decides and no draw of picks foresees, that privilege alone (besideColumnGrants); else,
+ * where steering names situations no case has reached, the drawn ones where they reach the case's aimed one, else the
+ * first of `aimCandidates` further draws that reaches it, else the drawn ones where they reach any pending one, else
+ * the first further draw that does, else the drawn ones; a rotating case is drawn unaimed.
  */
 export const aimedPlantsGen: Steered<Plants, DriftFeature>["under"] = (steering) => (source) => {
 	if (
@@ -406,16 +439,17 @@ export const aimedPlantsGen: Steered<Plants, DriftFeature>["under"] = (steering)
 	return Option.match(steering, {
 		onNone: () => drawnPlants,
 		onSome: (pending) => {
+			const aimedAt = (p: Plants) => Arr.some(plantsFeatures(p), (f) => pending.aimed(f))
 			const reaches = (p: Plants) => Arr.some(plantsFeatures(p), (f) => pending.has(f))
-			return reaches(drawnPlants)
-				? drawnPlants
-				: Option.getOrElse(
-						Arr.findFirst(
-							source.draw(array(plantsGen, { min: aimCandidates, max: aimCandidates })),
-							reaches
-						),
-						() => drawnPlants
-					)
+			if (aimedAt(drawnPlants)) {
+				return drawnPlants
+			}
+			const candidates = source.draw(array(plantsGen, { min: aimCandidates, max: aimCandidates }))
+			return Option.getOrElse(Arr.findFirst(candidates, aimedAt), () =>
+				reaches(drawnPlants)
+					? drawnPlants
+					: Option.getOrElse(Arr.findFirst(candidates, reaches), () => drawnPlants)
+			)
 		}
 	})
 }

@@ -604,6 +604,7 @@ export const changeTrip = (
 			compiledLogin(
 				login(built.value, "server", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(built.value, { w: changes })]
 				}),
 				firstCodes
@@ -685,6 +686,7 @@ export const boundTrip = (
 			compiledLogin(
 				login(Search, "server", [writer], {
 					connections: 1000,
+					sla: { millis: 600_000 },
 					workload: [workload(Search, { scored: changes })]
 				}),
 				firstCodes

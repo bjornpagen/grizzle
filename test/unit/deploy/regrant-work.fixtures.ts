@@ -45,7 +45,9 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 	const desk: OwnedLogin = succeeded(
 		ownLogin(
 			defined(
-				loginDescOf(login(base, "desk", roles, { connections: 1000, workload: [] })),
+				loginDescOf(
+					login(base, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+				),
 				"a login built by login(...)"
 			)
 		)

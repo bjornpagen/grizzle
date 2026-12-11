@@ -99,6 +99,7 @@ const loginOf = (cleared: Cleared) => {
 				: empty.deleteWhere({ Session: at, Note: at })
 	return login(base, "server", [clearer], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [workload(clearer, { clear })]
 	})
 }

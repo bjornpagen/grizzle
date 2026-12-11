@@ -108,7 +108,9 @@ export const installedViewOf = (shape: Shape): Effect.Effect<InstalledView, Serv
 	const owned = owning(Top)
 	const reader = role(Top, "reader", entries, { writes: {}, contexts: [], scope: {} })
 	const served = defined(
-		builtLogin(login(Top, "server", [reader], { connections: 1000, workload: [] })),
+		builtLogin(
+			login(Top, "server", [reader], { connections: 1000, sla: { millis: 600_000 }, workload: [] })
+		),
 		"login"
 	)
 	return Effect.map(

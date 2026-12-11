@@ -81,6 +81,7 @@ const loginOf = (c: Case) => {
 	)
 	return login(base, "server", c.refs === "direct" ? [app, direct] : [app], {
 		connections: 1000,
+		sla: { millis: 600_000 },
 		workload: [
 			workload(app, {
 				putItem: ChangeSet.empty(app).put(app.relations.Item, []),

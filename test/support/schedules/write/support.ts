@@ -259,6 +259,7 @@ const renamedSched = (name: string) => {
 		claimer,
 		server: login(base, "server", [app, inserter, claimer], {
 			connections: 1000,
+			sla: { millis: 600_000 },
 			workload: [
 				workload(app, { noop: ChangeSet.empty(app), ...writers }),
 				workload(inserter, { addBadges: addBadges(inserter) }),

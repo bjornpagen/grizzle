@@ -99,9 +99,21 @@ export const queueBenchWorlds = (s: Parameters<typeof fullWorld>[0]) => {
 		worker,
 		enqueuer,
 		operator,
-		workers: login(s, "workers", [worker], { connections: 1000, workload: [] }),
-		enqueuers: login(s, "enqueuers", [enqueuer], { connections: 1000, workload: [] }),
-		operators: login(s, "operators", [operator], { connections: 1000, workload: [] })
+		workers: login(s, "workers", [worker], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		}),
+		enqueuers: login(s, "enqueuers", [enqueuer], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		}),
+		operators: login(s, "operators", [operator], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: []
+		})
 	}
 }
 
