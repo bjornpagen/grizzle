@@ -1,10 +1,7 @@
 import { Array as Arr, Brand, Effect, Option } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
-import { headFill, headSources } from "#compiler/physical/ddl/stamps.ts"
-import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
-import { printStatement } from "#compiler/sql/print.ts"
 import type { Names } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { TransactionRolledBack } from "#test/support/substrate/errors.ts"
@@ -33,23 +30,6 @@ export const installationGroup = (names: Names): ResetGroup =>
  * (kernel/naming.ts Names storedTables): the write oracle's every group of a generated schema.
  */
 export const tablesGroup = (tables: ReadonlyArray<string>): ResetGroup => ResetGroup({ tables })
-
-/**
- * The fill of every place's head of `installation` from its relation as it stands (physical/ddl/stamps.ts headFill),
- * each a statement: what a seed that writes a place's rows as the owner runs after them, as a migration fills a head it
- * creates beside stored rows, so every place after it is past every row the seed wrote. A clock's head needs none: the
- * seed stamps each clock it writes, as every writer of a clock's rows does (physical/ddl/clocked.ts), and its stamps
- * leave the head above every row it wrote.
- */
-export const headFills = (installation: Installation): ReadonlyArray<string> => {
-	const instants = installation.laws.theory.instants
-	return Arr.flatMap([...instants.places.values()], (place) => {
-		const sources = headSources(instants, place)
-		return Arr.isReadonlyArrayNonEmpty(sources)
-			? [printStatement(headFill(installation.names, place, sources))]
-			: []
-	})
-}
 
 /**
  * The tables one reset empties, by schema and name in oid order: the tables `seeds` selects, a query of one oid column,

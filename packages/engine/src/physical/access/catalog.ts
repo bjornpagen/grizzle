@@ -51,7 +51,12 @@ import {
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
-import { headStamper, headStamperType, headTables } from "#compiler/physical/ddl/stamps.ts"
+import {
+	type HeadTable,
+	headStamper,
+	headStamperType,
+	headTables
+} from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
@@ -550,17 +555,21 @@ const keyedTable = (
 })
 
 /**
- * A head's table as the binding reads it, a keyed table (`keyedTable`) beside its stamper, a transaction's id a read
- * compares beside the key alone (physical/ddl/clocked.ts), of the type its CREATE TABLE declares it by
+ * A head's table as the binding reads it, a keyed table (`keyedTable`), a clock's beside its stamper, a transaction's
+ * id a read compares beside the key alone (physical/ddl/clocked.ts), of the type its CREATE TABLE declares it by
  * (physical/ddl/stamps.ts headStamperType), whose equality is identity, a column no B-tree keys, its equality a filter.
- * So a clock's guard's probe of its head binds the head's key, which the head's primary key serves.
+ * So a clock's guard's probe of its head binds the head's key, which the head's primary key serves. A place's head
+ * holds its key alone.
  */
 const headTable = (
 	names: PhysicalNames,
-	head: KeyedTable,
+	head: HeadTable,
 	installation: ColumnInstallation
 ): BindTable => {
 	const keyed = keyedTable(names, head, installation)
+	if (head.kind === "place") {
+		return keyed
+	}
 	return {
 		...keyed,
 		columns: new Map<string, BindColumn>([

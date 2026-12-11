@@ -13,27 +13,33 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
-	type HeadFeature,
-	headGen,
-	runHead
+	type ClockFeature,
+	clockGen,
+	type PlaceFeature,
+	placeGen,
+	type ReadFeature,
+	readGen,
+	runClock,
+	runPlace,
+	runPlaceRead
 } from "#test/pg/write/head-writes/head-writes.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A call stamping several relations of one key's scope locks and sets the key's head once. */
 export const aCallStampingSeveralRelationsOfOneScopeKeyLocksAndSetsTheKeysHeadOnce =
-	property.exhaust(finite(headGen), {
+	property.exhaust(finite(clockGen), {
 		box: "one, two or three relations of one learner's scope stamped a call, over two or three calls",
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"a call stamping 1 relations of one learner",
 			"a call stamping 2 relations of one learner",
 			"a call stamping 3 relations of one learner"
-		] satisfies ReadonlyArray<Reached<HeadFeature>>,
+		] satisfies ReadonlyArray<Reached<ClockFeature>>,
 		check:
-			({ substrate }, c: Case<HeadFeature>) =>
+			({ substrate }, c: Case<ClockFeature>) =>
 			(drawn) =>
 				Effect.provideServiceEffect(
-					runHead(drawn, (f) => c.note(f)),
+					runClock(drawn, (f) => c.note(f)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
@@ -51,3 +57,71 @@ export const aCallStampingSeveralRelationsOfOneScopeKeyLocksAndSetsTheKeysHeadOn
 			}
 		]
 	})
+
+/** A call stamping a place's groups writes each group's head once, its lock, and never sets it. */
+export const aCallStampingAPlacesGroupsLocksEachGroupsHeadOnceAndSetsNone = property.exhaust(
+	finite(placeGen),
+	{
+		box: "one or two learners' groups of a place stamped a call, over two or three calls",
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: [
+			"a call stamping 1 groups of a place",
+			"a call stamping 2 groups of a place"
+		] satisfies ReadonlyArray<Reached<PlaceFeature>>,
+		check:
+			({ substrate }, c: Case<PlaceFeature>) =>
+			(drawn) =>
+				Effect.provideServiceEffect(
+					runPlace(drawn, (f) => c.note(f)),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "one heap LOCK of each group's head a call after the first, which inserts it, and no UPDATE, read from PostgreSQL's WAL"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: "\t\t\t\twhere: [lit.bool(false)],\n",
+				replacement: "\t\t\t\twhere: [],\n",
+				why: "Each stamp's lock updates the head it meets, so every call after the first writes an UPDATE of its group's head beside its lock."
+			}
+		]
+	}
+)
+
+/** A stamp reads its group's greatest place by one descent of its relation's primary key, whatever the group holds. */
+export const aStampReadsItsGroupsGreatestPlaceByOneDescentOfTheKey = property.exhaust(
+	finite(readGen),
+	{
+		box: "a group of 10 or 3000 stored places, then one call stamping it",
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: [
+			"a group of 10 stored places",
+			"a group of 3000 stored places"
+		] satisfies ReadonlyArray<Reached<ReadFeature>>,
+		check:
+			({ substrate }, c: Case<ReadFeature>) =>
+			(drawn) =>
+				Effect.provideServiceEffect(
+					runPlaceRead(drawn, (f) => c.note(f)),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "specification",
+			name: "one B-tree descent to the group's last entry and one heap page, from pg_stat_statements and the key's levels (pageinspect)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: "\t\t\t\t\t\torderBy: [desc(place)],\n",
+				replacement: "\t\t\t\t\t\torderBy: [asc(place)],\n",
+				why: "The stamp reads its group's least place, so a group holding places stamps one it holds and the call is refused at the key."
+			}
+		]
+	}
+)

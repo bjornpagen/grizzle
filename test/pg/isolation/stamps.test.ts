@@ -105,7 +105,7 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			},
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: '\t\t\t\t\t\t\t\t[target(call("max", [col(stored, head.field.column)]))],\n',
+				original: "\t\t\t\t\t\t\t\t[target(place)],\n",
 				replacement: "\t\t\t\t\t\t\t\t[target(lit.int(-1, types.bigint))],\n",
 				why: "A place's head stays where it is on every call after the first: the second committed call at a child takes place 0 again."
 			},

@@ -2820,10 +2820,14 @@ class Differ {
 	/**
 	 * The fill of the head whose table the target names `table`, created by this migration, from every relation it counts
 	 * on whose table may hold rows (physical/ddl/stamps.ts headSources, headFill): a new relation's holds none, so its
-	 * head starts empty, as a fresh installation's; none where none may.
+	 * head starts empty, as a fresh installation's; none where none may, and none of a place's head, which holds no
+	 * value, its stamp inserting the row it locks.
 	 */
 	headFillOf(table: ObjectName): ReadonlyArray<SqlStatement> {
 		const head = this.headOf(table)
+		if (head.kind === "place") {
+			return []
+		}
 		const { names } = this.input.installation
 		const [first, ...rest] = headSources(this.input.installation.laws.theory.instants, head).filter(
 			(s) => this.mayHoldRows(names.relation(s.relation))

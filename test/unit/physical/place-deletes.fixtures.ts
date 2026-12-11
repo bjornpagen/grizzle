@@ -10,7 +10,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
-import { headStamper } from "#compiler/physical/ddl/stamps.ts"
+import { type HeadTable, headTables } from "#compiler/physical/ddl/stamps.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, int4, natural, place } from "#compiler/public/fields.ts"
 import { param } from "#compiler/public/query.ts"
@@ -132,11 +132,14 @@ interface Sent {
 /** Whether two tables are one. */
 export const sameTable = (a: Table, b: Table): boolean => a.schema === b.schema && a.name === b.name
 
-/** Every head's table `statements` create, each a table of a stamper column (physical/ddl/stamps.ts), with its
- * primary key as an advice names it. */
-const headsIn = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<HeadOf> =>
+/** Every head's table `statements` create, each one of `heads` (physical/ddl/stamps.ts headTables), with its primary
+ * key as an advice names it. */
+const headsIn = (
+	statements: ReadonlyArray<SqlStatement>,
+	heads: ReadonlyArray<HeadTable>
+): ReadonlyArray<HeadOf> =>
 	Arr.flatMap(statements, (s) =>
-		s.kind === "createTable" && Arr.some(s.columns, (c) => c.name === headStamper)
+		s.kind === "createTable" && Arr.some(heads, (h) => sameTable(h.table, s.table))
 			? [
 					{
 						table: { schema: s.table.schema, name: s.table.name },
@@ -172,7 +175,10 @@ export const sentOf = (cleared: Cleared): Sent => {
 		Arr.flatMap(r.members, (m) => (m.kind === "change" ? variantChanges(m.variants) : []))
 	)
 	return {
-		heads: headsIn(installation.statements),
+		heads: headsIn(
+			installation.statements,
+			headTables(installation.laws.theory.instants, installation.names)
+		),
 		targets: Arr.flatMap(changes, (change) =>
 			Arr.flatMap(change.program.statements, (statement) =>
 				Arr.flatMap(statementTexts(statement), targetsIn)

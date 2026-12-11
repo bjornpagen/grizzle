@@ -160,10 +160,10 @@ export const aPlaceThatStatesNoOrderCompilesAndStampsExactlyAsOneOrderedByAField
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {\n',
+					'\t\t\t\t\t\t\t\t\t\tfirstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]),\n',
 				replacement:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), head.order.kind === "by" ? lit.int(0, types.bigint) : lit.int(1, types.bigint)]), {\n',
-				why: "An unordered place's head starts its group at 1, not 0, so a group's first row would hold 1 and leave 0 a gap: its stamp function differs from the ordered place's, and the property fails."
+					'\t\t\t\t\t\t\t\t\t\tfirstNonNull([binary("+", greatest, one), head.order.kind === "by" ? lit.int(0, types.bigint) : lit.int(1, types.bigint)]),\n',
+				why: "An unordered place's stamp starts its group at 1, not 0, so a group's first row would hold 1 and leave 0 a gap: its stamp function differs from the ordered place's, and the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/instants.ts",

@@ -110,10 +110,10 @@ const clockText = (clock: Clock): string => `${clock.relation}.${clock.field.nam
 
 /**
  * A place (ir/desc.ts Writing place): a natural last in its relation's primary key, after at least one field, its child
- * the key's fields before it, its group, which the insert that adds a row stamps `coalesce(h + 1, 0)`, h the group's
- * head, the greatest place it holds, none where it holds none: one place for every row of the call in the group, so a group's
- * places run gapless from 0 in the order its rows' calls commit, and its relation admits no put and no delete, which
- * would state a place or leave a gap. `order` is how a migration that adds the place to a table holding rows numbers
+ * the key's fields before it, its group, which the insert that adds a row stamps `coalesce(h + 1, 0)`, h the greatest
+ * place the group holds, read once the group's head is locked, none where it holds none: one place for every row of
+ * the call in the group, so a group's places run gapless from 0 in the order its rows' calls commit, and its relation
+ * admits no put and no delete, which would state a place or leave a gap. `order` is how a migration that adds the place to a table holding rows numbers
  * them (PlaceOrder), the one thing a place reads beyond its group.
  */
 export interface PlaceHead {

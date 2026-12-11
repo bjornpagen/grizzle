@@ -3,8 +3,8 @@
  * (ir/instant.ts stampAt): an instant with the call's instant of its clock's scope, `greatest(c, h + 1)`, c the
  * installation's reading of the database's clock in microseconds (physical/ddl/clock.ts) and h the key's head, the last
  * instant stamped in the scope at it, none for a key never stamped; a place with `coalesce(h + 1, 0)`, h the greatest
- * place its group holds. The head is the key's row of the head's table, which the head's stamp function locks and
- * reads (physical/ddl/stamps.ts).
+ * place its group holds, read from the group's rows. The head is the key's row of the head's table, which the head's
+ * stamp function locks, and reads where it is a clock's (physical/ddl/stamps.ts).
  *
  * Its input is read once, then each head's stamps are taken once per key, each key read once from the input's distinct
  * keys, so the stamps are keyed by their key and want no second duplicate elimination, and the input is read again

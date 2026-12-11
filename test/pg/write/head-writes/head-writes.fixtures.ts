@@ -1,9 +1,9 @@
-/** What the property of head-writes.test.ts reads: its schema, its box, and each case's run. */
+/** What the properties of head-writes.test.ts read: their schemas, their boxes, and each case's run. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Predicate, Record as Rec, String as Str } from "effect"
 import {
 	attemptLabel,
 	installWrites,
@@ -11,9 +11,12 @@ import {
 	openFull,
 	type OpenedDb
 } from "#bench/write/support/writes.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { instant, int4 } from "#compiler/public/fields.ts"
+import { instant, int4, place } from "#compiler/public/fields.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
+import { pgCluster } from "#test/support/env.ts"
+import { openSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Three relations of a learner's scope, each with a clock, `at`, which every insert of it stamps. */
@@ -22,37 +25,42 @@ const Answer = relation("Answer", { learner: int4, n: int4, at: instant }, ["lea
 const Mark = relation("Mark", { learner: int4, n: int4, at: instant }, ["learner", "n", "at"])
 
 /** The relations, in the unit of their learner, whose scope's head every clock of them stamps from. */
-const build = (name: string) =>
+const clocked = (name: string) =>
 	schema(name, [Visit, Answer, Mark], [unit("Learner", { learner: int4 }, "keyed")])
 
-/** A case: how many of the scope's relations one call inserts a row of, each one stamping statement, and how many calls. */
-interface HeadCase {
+/** A learner's tries, `n` a place whose group is the learner, which every insert of a try stamps. */
+const Try = relation("Try", { learner: int4, n: place }, ["learner", "n"])
+
+/** The tries, in the unit of their learner. */
+const placed = (name: string) => schema(name, [Try], [unit("Learner", { learner: int4 }, "keyed")])
+
+/** A case of a clock: how many of the scope's relations one call inserts a row of, each one stamping statement, and how many calls. */
+interface ClockCase {
 	readonly relations: 1 | 2 | 3
 	readonly calls: 2 | 3
 }
 
-export const headGen: Gen<HeadCase> = (s) => ({
+export const clockGen: Gen<ClockCase> = (s) => ({
 	relations: s.draw(element([1, 2, 3] as const)),
 	calls: s.draw(element([2, 3] as const))
 })
 
-export type HeadFeature = `a call stamping ${HeadCase["relations"]} relations of one learner`
+export type ClockFeature = `a call stamping ${ClockCase["relations"]} relations of one learner`
 
-/** The call `k` of a case: a row of each of its first `relations` relations at the learner, at `n` = k. */
-const callOf = (S: ReturnType<typeof build>, c: HeadCase, k: number) => {
-	const rows = [{ learner: 1, n: k }]
-	const one = ChangeSet.empty(S).insert(Visit, rows)
-	switch (c.relations) {
-		case 1:
-			return one
-		case 2:
-			return one.insert(Answer, rows)
-		case 3:
-			return one.insert(Answer, rows).insert(Mark, rows)
-	}
+/** A case of a place: how many learners' groups one call inserts a try of, and how many calls. */
+interface PlaceCase {
+	readonly groups: 1 | 2
+	readonly calls: 2 | 3
 }
 
-/** What one call wrote to the scope's head, from the WAL between its start and its end: its records by type. */
+export const placeGen: Gen<PlaceCase> = (s) => ({
+	groups: s.draw(element([1, 2] as const)),
+	calls: s.draw(element([2, 3] as const))
+})
+
+export type PlaceFeature = `a call stamping ${PlaceCase["groups"]} groups of a place`
+
+/** What one call wrote to a head's table, from the WAL between its start and its end: its records by type. */
 interface HeadWrites {
 	readonly locks: number
 	readonly updates: number
@@ -60,30 +68,39 @@ interface HeadWrites {
 }
 
 /**
- * One case on a fresh installation: `calls` calls, each inserting one row of each of the case's relations at one learner
- * and so stamping the learner's head once a statement; for each call after the first, the WAL records it wrote of the
- * head's table (pg_walinspect, as the bootstrap superuser): a heap LOCK, an UPDATE or HOT_UPDATE, an INSERT. The bound
- * (physical/ddl/stamps.ts, clocked.ts): one lock and one update of each key's head a call, whatever its statements; the
- * first call inserts the head too.
+ * One case on a fresh installation of `installed`, whose one head table's name starts with `prefix`: `calls` calls,
+ * the call `k` being `callOf(k)`; for each call, the WAL records it wrote of the head's table (pg_walinspect, as the
+ * bootstrap superuser): a heap LOCK, an UPDATE or HOT_UPDATE, an INSERT; asserted equal to `due(k)`.
  */
-export const runHead = (c: HeadCase, noteReached: (f: HeadFeature) => void) =>
+const runCalls = <S extends ReturnType<typeof clocked> | ReturnType<typeof placed>>(spec: {
+	readonly build: (name: string) => S
+	readonly label: string
+	readonly writes: Readonly<Record<string, "insert">>
+	readonly prefix: string
+	readonly calls: number
+	readonly callOf: (S: S, k: number) => unknown
+	readonly due: (k: number) => HeadWrites
+	readonly what: string
+}) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("HeadWrites"), "headwrites", {
+			const fx = yield* installWrites(spec.build("HeadWrites"), spec.label, {
 				programs: {},
-				writes: { Visit: "insert", Answer: "insert", Mark: "insert" },
+				writes: spec.writes,
 				logins: () => []
 			})
-			const S = build(fx.installed.declared)
+			const S = spec.build(fx.installed.declared)
 			const db = yield* openFull(fx, S)
 			const substrate = yield* Substrate
 			yield* substrate.superuser("CREATE EXTENSION IF NOT EXISTS pg_walinspect")
+			const walinspect = yield* extensionSchema("pg_walinspect")
+			const [first] = Rec.keys(spec.writes)
 			const head = yield* substrate.superuserRead((rows) =>
 				rows(
-					`SELECT c.relfilenode::text, (SELECT d.oid::text FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = (SELECT v.relnamespace FROM pg_catalog.pg_class AS v WHERE v.oid = ${quoteLiteral(fx.table("Visit"))}::pg_catalog.regclass) AND c.relkind = 'r' AND pg_catalog.starts_with(c.relname, '__learner_head_')`
+					`SELECT c.relfilenode::text, (SELECT d.oid::text FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()) FROM pg_catalog.pg_class AS c WHERE c.relnamespace = (SELECT v.relnamespace FROM pg_catalog.pg_class AS v WHERE v.oid = ${quoteLiteral(fx.table(String(first)))}::pg_catalog.regclass) AND c.relkind = 'r' AND pg_catalog.starts_with(c.relname, ${quoteLiteral(spec.prefix)})`
 				)
 			)
-			assert.equal(head.length, 1, "the installation holds one head table, the learner scope's")
+			assert.equal(head.length, 1, `the installation holds one head table, ${spec.prefix}…`)
 			const [filenode, database] = [String(head[0]?.[0]), String(head[0]?.[1])]
 			const lsn = substrate.superuserRead((rows) =>
 				Effect.map(rows("SELECT pg_catalog.pg_current_wal_insert_lsn()::text"), (r) =>
@@ -104,28 +121,168 @@ export const runHead = (c: HeadCase, noteReached: (f: HeadFeature) => void) =>
 					)
 				)
 			const calls: Array<HeadWrites> = []
-			for (const k of indices(c.calls)) {
+			for (const k of indices(spec.calls)) {
 				const before = yield* lsn
-				yield* applied(db, callOf(S, c, k), `call ${k}`)
+				yield* applied(db, spec.callOf(S, k), `call ${k}`)
 				const after = yield* lsn
 				const wrote = yield* writesBetween(before, after)
 				calls.push(wrote)
 			}
-			assert.deepEqual(
-				calls,
-				Arr.map(indices(c.calls), (k): HeadWrites => ({
-					locks: 1,
-					updates: 1,
-					inserts: k === 0 ? 1 : 0
-				})),
-				`each call stamping ${c.relations} relations of one learner locks and sets the learner's head once, the first inserting it`
-			)
-			noteReached(`a call stamping ${c.relations} relations of one learner`)
+			assert.deepEqual(calls, Arr.map(indices(spec.calls), spec.due), spec.what)
 		})
 	)
 
-/** The schema pg_walinspect's functions stand in: the database's default, public. */
-const walinspect = "public"
+/** The call `k` of a clock's case: a row of each of its first `relations` relations at the learner, at `n` = k. */
+const clockCall = (S: ReturnType<typeof clocked>, c: ClockCase, k: number) => {
+	const rows = [{ learner: 1, n: k }]
+	const one = ChangeSet.empty(S).insert(Visit, rows)
+	switch (c.relations) {
+		case 1:
+			return one
+		case 2:
+			return one.insert(Answer, rows)
+		case 3:
+			return one.insert(Answer, rows).insert(Mark, rows)
+	}
+}
+
+/**
+ * A clock's case: each call inserts one row of each of the case's relations at one learner and so stamps the learner's
+ * head once a statement. The bound (physical/ddl/stamps.ts, clocked.ts): one lock and one update of each key's head a
+ * call, whatever its statements; the first call inserts the head too.
+ */
+export const runClock = (c: ClockCase, noteReached: (f: ClockFeature) => void) =>
+	Effect.tap(
+		runCalls({
+			build: clocked,
+			label: "headwrites",
+			writes: { Visit: "insert", Answer: "insert", Mark: "insert" },
+			prefix: "__learner_head_",
+			calls: c.calls,
+			callOf: (S, k) => clockCall(S, c, k),
+			due: (k) => ({ locks: 1, updates: 1, inserts: k === 0 ? 1 : 0 }),
+			what: `each call stamping ${c.relations} relations of one learner locks and sets the learner's head once, the first inserting it`
+		}),
+		() => Effect.sync(() => noteReached(`a call stamping ${c.relations} relations of one learner`))
+	)
+
+/**
+ * A place's case: each call inserts one try of each of the case's learners, so stamps each learner's group once. The
+ * bound (physical/ddl/stamps.ts): the place is read from the group's rows, so a call writes each group's head once, its
+ * lock, the first call inserting it instead, and never sets it.
+ */
+export const runPlace = (c: PlaceCase, noteReached: (f: PlaceFeature) => void) =>
+	Effect.tap(
+		runCalls({
+			build: placed,
+			label: "placewrites",
+			writes: { Try: "insert" },
+			prefix: "__head_try_",
+			calls: c.calls,
+			callOf: (S, _k) =>
+				ChangeSet.empty(S).insert(
+					Try,
+					Arr.map(indices(c.groups), (g) => ({ learner: g + 1 }))
+				),
+			due: (k) => ({
+				locks: k === 0 ? 0 : c.groups,
+				updates: 0,
+				inserts: k === 0 ? c.groups : 0
+			}),
+			what: `each call stamping ${c.groups} groups of a place locks each group's head once, the first inserting it, and sets none`
+		}),
+		() => Effect.sync(() => noteReached(`a call stamping ${c.groups} groups of a place`))
+	)
+
+/** A case of a place's read: how many tries its group holds stored before the call that stamps it. */
+interface ReadCase {
+	readonly stored: 10 | 3000
+}
+
+export const readGen: Gen<ReadCase> = (s) => ({ stored: s.draw(element([10, 3000] as const)) })
+
+export type ReadFeature = `a group of ${ReadCase["stored"]} stored places`
+
+/**
+ * A place's read on a fresh installation: the group of learner 1 holding `stored` tries, places 0 to `stored` - 1,
+ * written by the owner; then one call inserting a try of it, stamped `stored`. The read of the group's greatest place,
+ * the stamp's statement over Try's table, `ORDER BY "n" DESC LIMIT 1` (physical/ddl/stamps.ts), its blocks hit or read
+ * as pg_stat_statements counts them, is one descent of Try's primary key, the group a prefix of it, to the group's last
+ * entry, and one heap page of its row: at most the key's levels above its leaves, plus one leaf, plus one heap page
+ * (pageinspect bt_metap), whatever the group holds.
+ */
+export const runPlaceRead = (c: ReadCase, noteReached: (f: ReadFeature) => void) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const substrate = yield* Substrate
+			const fx = yield* installWrites(placed("HeadWrites"), "placereads", {
+				programs: {},
+				writes: { Try: "insert" },
+				logins: () => []
+			})
+			for (const setting of tracked) {
+				yield* substrate.admin.query(
+					`ALTER DATABASE ${quoteIdent(substrate.database)} SET ${setting}`,
+					[]
+				)
+			}
+			const S = placed(fx.installed.declared)
+			const tries = fx.table("Try")
+			yield* substrate.superuser(
+				`INSERT INTO ${tries} SELECT 1, n FROM pg_catalog.generate_series(0, ${c.stored - 1}) AS g (n)`
+			)
+			yield* substrate.superuser("CREATE EXTENSION IF NOT EXISTS pageinspect")
+			const pageinspect = yield* extensionSchema("pageinspect")
+			const [levels, relname] = yield* substrate.superuserRead((rows) =>
+				Effect.map(
+					rows(
+						`SELECT m.level::text, c.relname::text FROM pg_catalog.pg_class AS c, ${pageinspect}.bt_metap((SELECT i.indexrelid::pg_catalog.regclass::pg_catalog.text FROM pg_catalog.pg_index AS i WHERE i.indrelid = c.oid AND i.indisprimary)) AS m WHERE c.oid = ${quoteLiteral(tries)}::pg_catalog.regclass`
+					),
+					(r) => [Number(r[0]?.[0]), String(r[0]?.[1])] as const
+				)
+			)
+			const db = yield* openFull(fx, S)
+			yield* applied(db, ChangeSet.empty(S).insert(Try, [{ learner: 1 }]), "the stamping call")
+			const statistics = yield* openSession(substrate.cluster, {
+				database: pgCluster.owner,
+				credentials: substrate.owner,
+				label: "statement statistics"
+			})
+			const rows = yield* statistics.values(
+				"SELECT coalesce(sum(s.calls), 0)::text, coalesce(sum(s.shared_blks_hit + s.shared_blks_read), 0)::text FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND NOT s.toplevel AND pg_catalog.strpos(s.query, 'DESC LIMIT') > 0 AND pg_catalog.strpos(s.query, pg_catalog.quote_ident($2::text)) > 0",
+				[substrate.database, relname]
+			)
+			const [calls, blocks] = Arr.map(
+				Arr.flatMap(rows, (row) => Arr.filter(row, Predicate.isString)),
+				Number
+			)
+			assert.equal(calls, 1, "the call stamps its group once, one read of its greatest place")
+			assert.ok(
+				(blocks ?? Number.POSITIVE_INFINITY) <= levels + 2,
+				`the read of a group of ${c.stored} places touches ${blocks} blocks, where one descent of the key (${levels} levels above its leaves, a leaf) and a heap page are ${levels + 2}`
+			)
+			noteReached(`a group of ${c.stored} stored places`)
+		})
+	)
+
+/**
+ * The settings that turn pg_stat_statements on in the case's database alone, nested statements counted (each the
+ * owner's to set, pg.config.ts ownerParameters).
+ */
+const tracked = ["compute_query_id = 'on'", "pg_stat_statements.track = 'all'"] as const
+
+/** The schema the extension `name` is installed in, which its functions stand in, as an SQL name. */
+const extensionSchema = (name: string) =>
+	Effect.flatMap(Substrate, (substrate) =>
+		substrate.superuserRead((rows) =>
+			Effect.map(
+				rows(
+					`SELECT e.extnamespace::pg_catalog.regnamespace::pg_catalog.text FROM pg_catalog.pg_extension AS e WHERE e.extname = ${quoteLiteral(name)}`
+				),
+				(r) => String(r[0]?.[0])
+			)
+		)
+	)
 
 /** `text` as an SQL literal. */
 const quoteLiteral = (text: string): string => `'${Str.replaceAll("'", "''")(text)}'`

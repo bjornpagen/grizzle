@@ -86,7 +86,7 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 									yield* file
 								}
 								const heads = yield* owner.values(
-									`SELECT c.oid::regclass::text, (SELECT count(*) FROM aclexplode(coalesce(c.relacl, '{}')) AS a WHERE a.grantee <> c.relowner) FROM pg_class AS c JOIN pg_attribute AS t ON t.attrelid = c.oid AND t.attname = '__stamper' WHERE c.relkind = 'r'`,
+									`SELECT c.oid::regclass::text, (SELECT count(*) FROM aclexplode(coalesce(c.relacl, '{}')) AS a WHERE a.grantee <> c.relowner) FROM pg_class AS c WHERE c.relkind = 'r' AND starts_with(c.relname, '__head_claim_attempt_')`,
 									[]
 								)
 								assert.equal(
@@ -144,9 +144,9 @@ export const aFilteredWriterReachesNoHeadOutsideItsRows = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\telse: proposed\n",
-				replacement: "\t\t\t\t\t\telse: next\n",
-				why: "A place stamped one past its group's head: clerk's direct stamps advance it, and filer's next claim stores a place past a gap."
+				original: "\t\t\t\t\t\torderBy: [desc(place)],\n",
+				replacement: "\t\t\t\t\t\torderBy: [asc(place)],\n",
+				why: "A place stamped one past its group's least place, not its greatest: filer's next claim at a group of two or more stamps a place the group holds, and is refused at the key."
 			}
 		]
 	}

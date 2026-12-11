@@ -19,7 +19,8 @@
  * (support/schedules/rig.ts rigTemplate and rigIn): `writer` runs at the level generate certifies, READ COMMITTED.
  *
  * A case's stored state gives each of the items 1 and 2 of child 1 none, one or two places before the calls, nesting no
- * mark, each group's head filled from them as a migration fills it (schedules/rig.ts replace). Two writers A and B, two
+ * mark, and no group's head row (schedules/rig.ts replace): a place's head holds no value, so the calls' stamps insert
+ * the rows they lock, two first stamps of one group meeting at the head's primary key. Two writers A and B, two
  * Dbs of `writer` over DbLayers of their own, run one call each, A `held` and B `stamp`, each stating one row at each
  * item it names, at a stage of its own, nesting none, one or two marks, each retried after a TransientFailure until it
  * answers. In `concurrent`, the schema's owner holds Gate in SHARE mode while A runs: A's rows are stamped, its groups'
@@ -309,9 +310,8 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original:
-					'\t\t\t\tbefore.map((statement): PlStatement => ({ kind: "modify", statement })),\n',
-				replacement: "\t\t\t\t[],\n",
+				original: "\t\t\tbody: appendNonEmpty<PlStatement>([locked], {\n",
+				replacement: "\t\t\tbody: appendNonEmpty<PlStatement>([], {\n",
 				why: "A place's stamp reads its group's greatest place in the statement that meets the head, with no lock of the head before it: B, stamping an item A stamps concurrently, reads the group before A commits, so it stamps A's place again and is refused at the key."
 			}
 		]
@@ -451,9 +451,10 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\t\t\telse: proposed\n",
-				replacement: "\t\t\t\t\t\telse: next\n",
-				why: "A place stamped one past its group's head rather than one past the greatest place its group holds: a cleared group's next insert stamps one past its old head, not 0, and the cleared item's place departs."
+				original:
+					'\t\t\t\t\t\t\t\t\t\t\teq(col(stored, f.column), defined(children[i], "a group field\'s key value"))\n',
+				replacement: "\t\t\t\t\t\t\t\t\t\t\tlit.bool(true)\n",
+				why: "A place stamped one past the greatest place of every group rather than its own: a cleared group's next insert stamps one past another item's places, not 0, and the cleared item's place departs."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
@@ -465,10 +466,10 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {\n',
+					'\t\t\t\t\t\t\t\t\t\tfirstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]),\n',
 				replacement:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(1, types.bigint)]), {\n',
-				why: "A place's first stamp at a group that holds none is 1, not 0: a cleared item, whose head another transaction stamped, stamps 1, a gap below its first. (A group of no head is not a witness: the stamp's lock inserts its head at 0 in its own transaction, so a proposed 1 reads as that stamp kept.)"
+					'\t\t\t\t\t\t\t\t\t\tfirstNonNull([binary("+", greatest, one), lit.int(1, types.bigint)]),\n',
+				why: "A place's first stamp at a group that holds none is 1, not 0: a cleared item stamps 1, a gap below its first."
 			}
 		]
 	})

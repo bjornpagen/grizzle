@@ -1270,8 +1270,9 @@ and no count for a write to read.
   reaches goes whole, a family owner's members with it, so an insert into the group again stamps 0; a delete whose rows
   state any other field, a row of a group rather than the group, is refused (`written`).
 - **Its group's own.** A stamp's place is one past the greatest place its group holds, read once its group's head is
-  locked, the head keeping only the place its own transaction took; so a stamp no row took, whoever made it and at
-  whatever group, leaves no gap, and no role holds any privilege on a head's table.
+  locked, by one descent of the relation's primary key, the group a prefix of it. The head holds no value: its row is
+  the lock alone, so a call writes it once, its lock, and a stamp no row took, whoever made it and at whatever group,
+  leaves no gap; no role holds any privilege on a head's table.
 - **Its order is the migration's.** A place's declaration says nothing a write reads beyond the place itself; it states
   only how a migration that adds the place to a table holding rows numbers them. `place` states no order: a relation
   created with it numbers nothing, and a migration that adds it to stored rows gives every one place 0, which keeps them
