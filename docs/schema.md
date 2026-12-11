@@ -359,10 +359,12 @@ generated value outside the domain refuses its row, `refused` on the pattern's r
 implicitly: a term of another integer width, numeric typmod or domain, `natural` included, is `GeneratedRefused`
 (`type`); write the `Type.cast`. A generated text is in NFC, proved where its schema compiles: a text in NFC joined to
 another can be in none (`e` and U+0301 compose to `é`), and grizzle never normalizes, so each `Text.concat` of the term
-must join at a normalization boundary, the text after it opening with a code point below U+0300 (`Text.concat(row.word,
-" ")`) or the text before it closing in ASCII but a letter, `<`, `=` or `>` (`Text.concat(Text.concat(row.ns, "}"),
+must join at a normalization boundary, the text after it opening with a stable starter, a code point of combining
+class 0 that composes with nothing before it (`Text.concat(row.word, " ")`, a letter, a digit, a CJK ideograph), or
+the text before it closing in one that also composes with nothing after it (`Text.concat(Text.concat(row.ns, "}"),
 row.local)`), as the operands' patterns state them; a whiteSpace collapse or replace keeps its operand's NFC, and any
-other text operation is proved only of operands below U+0300. A term not proved is `GeneratedRefused` (`notNfc`, naming
+other text operation is proved only of operands of stable starters alone (`Text.lowerAscii` of any text is refused:
+`W` and U+030A fold to `w` and U+030A, whose NFC is U+1E98). A term not proved is `GeneratedRefused` (`notNfc`, naming
 the operation); state the operands' patterns so it is, or write the field as a caller field. A term is total: every read it makes has a value at every row, a closed read
 among them, whose key is proved held (Closed relations, below), so a generated field is never absent.
 

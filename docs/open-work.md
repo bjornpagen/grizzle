@@ -586,14 +586,20 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   strataComputed): it is neither the host's, which fills a key generation from a row's fields before any key is
   compared, nor the call's one value. Fix on a consumer's ask: the statement fills it after the call's record stamps its
   computed reads (`write/insert/stamp.ts` stampedInput), the host comparing the key at its stated reads.
-- **GENERATED-NFC-BOUNDARIES.** A generated text is proved in NFC at normalization boundaries (`check/nfc.ts`), and
-  the boundaries it knows are narrow: before a code point below U+0300 and after ASCII but a letter, `<`, `=` or `>`
-  (`core/text.ts` nfcAlphabet, inertAlphabet). So a generation joining before any other stable starter (a CJK
-  ideograph, U+1D4B3) or after a Latin letter that composes with nothing that follows is refused as `notNfc`, though
-  every value is in NFC; and a closed relation's payload is shaped by its type, never by the rows it holds. No consumer
-  generation is refused (qti-pie's and metis's all prove). Fix: a generated table of the NFC_QC=Yes, combining-class-0
-  code points of PostgreSQL's Unicode version (and those that start no canonical composition), held to Node's
-  normalization over every code point by a test, and C.at shaped by its column's rows.
+- **NFC-WHEN-GUARD.** A generated text's NFC proof (`check/nfc.ts`) reads no when-guard: in `Logic.when(Text.matches(t,
+  P), (x) => f(x), otherwise)` the operand x is proved in P's language, yet its shape is t's, so a transform of any
+  text guarded into ASCII digits, as test/unit/compute/transformed-guard.test.ts aGuardOver's translate of 0 to A
+  under `^ ?[0-9]+ ?$`, is refused as `notNfc` though every value it stores is in NFC (the test stores that case's
+  digest meanwhile). Fix: the shape of a guarded operand meets the guard pattern's alphabet and edges. Next for lane
+  NC-NFC-CHECK.
+- **RESOLVE-REFERENCE-NFC.** `Text.resolveReference` is proved in NFC only where its operands' code points are all
+  stable starters: RFC 3986 resolution cuts and joins at `/`, `?`, `#` and `:`, each a boundary before and after, so it
+  likely keeps any text in NFC, but no proof says so yet, and a generated resolution of any text is refused as
+  `notNfc` (test/unit/physical/library.test.ts resolves printable ASCII meanwhile).
+- **GENERATED-NFC-CLOSED-ROWS.** A generated text's proof (`check/nfc.ts`) shapes a closed relation's payload read
+  (C.at) by its field's type, never by the rows the relation holds, so a join before or after a closed text whose type
+  admits combining marks is refused as `notNfc` though every row it holds joins at a boundary. No consumer generation
+  is refused. Fix: C.at shaped by its column's rows.
 - **ACCUMULATED-TEXT-NFC.** A text a write computes that no generation proof covers, an accumulated concat fold's
   running text (qti-pie's `piecesWas` and `piecesAfter`), a call's computed field or a query's head copied into a
   stored field, is refused as `textNotNfc` at the write where it is in no NFC (R3-UTF8-3's CHECK and

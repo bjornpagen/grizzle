@@ -293,8 +293,8 @@ export const valueOf = (term: Term, row: Row): string => {
 }
 
 /**
- * The classes of code points the rule is restated over, each within the next: `inert`, ASCII but its letters and `<`,
- * `=` and `>`, which a text has a normalization boundary before and after; `low`, below U+0300, which a text has one
+ * The classes of the code points the fields and literals draw, each within the next: `inert`, white space and ASCII
+ * punctuation, which a text has a normalization boundary before and after; `low`, below U+0300, which a text has one
  * before; and `any`.
  */
 type Class = "inert" | "low" | "any"

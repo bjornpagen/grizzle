@@ -11,6 +11,7 @@ import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { Id } from "#test/support/ids.ts"
+import { storableTexts } from "#test/support/storable.ts"
 import { stringsOver } from "#test/support/unit/text/generators.ts"
 
 /** The guard over the cast: the text's bytes within [low, high], or none. */
@@ -63,7 +64,7 @@ export const caseGen: Gen<Case> = (source) => ({
 	source: source.draw(sourceGen),
 	guard: source.draw(guardGen),
 	target: source.draw(int(0, 40)),
-	texts: source.draw(array(stringsOver(element(alphabet), 14), { min: 1, max: 12 }))
+	texts: source.draw(array(storableTexts(stringsOver(element(alphabet), 14)), { min: 1, max: 12 }))
 })
 
 /** The bytes the text's own type bounds it to: four a code point for a pattern's, none for any text. */

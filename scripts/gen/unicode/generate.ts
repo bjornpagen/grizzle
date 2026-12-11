@@ -201,3 +201,142 @@ export const lowerSource = (): string =>
 		],
 		"\n"
 	)
+
+/** A code point's text, one code point. */
+const textOf = (point: number): string => String.fromCodePoint(point)
+
+/** A text's code points. */
+const pointsOf = (text: string): ReadonlyArray<number> =>
+	Arr.map(Array.from(text), (c) =>
+		Option.getOrThrowWith(Str.codePointAt(0)(c), () => new Error("a code point of a text"))
+	)
+
+/**
+ * U+0345, COMBINING GREEK YPOGEGRAMMENI, of canonical combining class 240, the greatest: a code point of any other
+ * nonzero class after it is reordered before it by canonical ordering, and one of class 0 is not.
+ */
+const greatestClass = 0x345
+
+/**
+ * Whether a code point is of canonical combining class 0, read off the running Node's normalization: canonical ordering
+ * moves it before U+0345 (greatestClass) exactly where its class is nonzero and below 240, and U+0345 is the only code
+ * point of class 240.
+ */
+const isStarter = (point: number): boolean => {
+	const probe = `${textOf(greatestClass)}${textOf(point)}`
+	return (
+		point !== greatestClass &&
+		Str.normalize("NFD")(probe) === `${textOf(greatestClass)}${Str.normalize("NFD")(textOf(point))}`
+	)
+}
+
+/**
+ * The code points the running Node's canonical decompositions place first and after the first: every code point a
+ * canonical composition may take as its first (each that starts a decomposition of two or more code points) and as its
+ * second (each that follows the first), the Hangul jamo among them through the syllables' decompositions.
+ */
+const compositionParts = (): {
+	readonly firsts: ReadonlySet<number>
+	readonly seconds: ReadonlySet<number>
+} => {
+	const firsts = new Set<number>()
+	const seconds = new Set<number>()
+	for (let point = 0; point <= lastCodePoint; point++) {
+		if (isSurrogate(point)) {
+			continue
+		}
+		const [first, ...rest] = pointsOf(Str.normalize("NFD")(textOf(point)))
+		if (first === undefined || rest.length === 0) {
+			continue
+		}
+		firsts.add(first)
+		for (const next of rest) {
+			seconds.add(next)
+		}
+	}
+	return { firsts, seconds }
+}
+
+/**
+ * The code points a text has a normalization boundary before (UAX #15 section 9; ICU's hasCompBoundaryBefore, a code
+ * point of NFC_Quick_Check Yes and canonical combining class 0), as the running Node normalizes: assigned (no
+ * unassigned or surrogate code point, whose properties a later Unicode may set), in NFC itself, a starter whose
+ * decomposition begins with a starter, and its decomposition's first (itself, where it decomposes to itself; a code
+ * point that decomposes further is in no decomposition) no code point a canonical composition may take second. A text of these alone is in NFC, and the NFC of a text joined before one is the NFCs of
+ * the two joined. And those a text has a boundary after as well: of the first set, decomposing to themselves and the
+ * first of no canonical composition, so nothing after one composes with it or reorders past it.
+ */
+const boundariesOfRunningNode = (): {
+	readonly before: ReadonlyArray<boolean>
+	readonly after: ReadonlyArray<boolean>
+} => {
+	const { firsts, seconds } = compositionParts()
+	const unassigned = regex.as("^[\\p{Cn}\\p{Cs}]$", "u")
+	const before: Array<boolean> = []
+	const after: Array<boolean> = []
+	for (let point = 0; point <= lastCodePoint; point++) {
+		const text = textOf(point)
+		if (isSurrogate(point) || unassigned.test(text)) {
+			before.push(false)
+			after.push(false)
+			continue
+		}
+		const decomposed = pointsOf(Str.normalize("NFD")(text))
+		const head = decomposed[0] ?? point
+		const isBefore =
+			Str.normalize("NFC")(text) === text &&
+			isStarter(point) &&
+			isStarter(head) &&
+			!seconds.has(head)
+		before.push(isBefore)
+		after.push(isBefore && decomposed.length === 1 && !firsts.has(point))
+	}
+	return { before, after }
+}
+
+/** A set of code points, each `true` at its index, as one text: runs `start:count` in base 36, joined by commas. */
+const runsOf = (holds: ReadonlyArray<boolean>): string => {
+	const runs: Array<string> = []
+	let start = -1
+	for (let point = 0; point <= holds.length; point++) {
+		const held = holds[point] === true
+		if (held && start < 0) {
+			start = point
+		} else if (!held && start >= 0) {
+			runs.push(`${start.toString(36)}:${(point - start).toString(36)}`)
+			start = -1
+		}
+	}
+	return Arr.join(runs, ",")
+}
+
+/** The normalization boundaries of the running Node, before and after, each as runs (runsOf). */
+export const nfcRunsOfRunningNode = (): { readonly before: string; readonly after: string } => {
+	const { before, after } = boundariesOfRunningNode()
+	return { before: runsOf(before), after: runsOf(after) }
+}
+
+/** The module packages/text/src/nfc.generated.ts holds. */
+export const nfcSource = (): string => {
+	const { before, after } = nfcRunsOfRunningNode()
+	return Arr.join(
+		[
+			"/**",
+			" * The code points a text has a normalization boundary before, and after, generated by `node",
+			` * scripts/gen/unicode/main.ts\` from the running Node's normalization (Unicode ${unicodeVersion()}; scripts/gen/unicode/`,
+			" * generate.ts boundariesOfRunningNode): runs `start:count` in base 36, joined by commas in code point order. Do not",
+			" * edit: regenerate it.",
+			" */",
+			"",
+			"/** The code points a text has a normalization boundary before (see the header). */",
+			"export const boundaryBeforeRuns =",
+			`\t"${before}"`,
+			"",
+			"/** The code points a text has a normalization boundary before and after (see the header). */",
+			"export const boundaryAfterRuns =",
+			`\t"${after}"`,
+			""
+		],
+		"\n"
+	)
+}

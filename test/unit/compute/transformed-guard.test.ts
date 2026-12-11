@@ -16,11 +16,13 @@
  * Features: each route admitted and refused, for the guard and for the byte cast; each text and target of a token.
  */
 
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 
 import {
@@ -221,7 +223,7 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 					str.bytes(bytes),
 					regexField<string>(target.source, [target.flags])
 				)
-				const checked = checkedIn(
+				const compiled = checkedIn(
 					schema(
 						"Bounded",
 						[
@@ -236,9 +238,36 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 						[]
 					)
 				)
+				/**
+				 * A chain whose stored text the compile cannot prove in NFC (check/nfc.ts), ASCII's case fold of any text
+				 * among them (W and U+030A fold to w and U+030A, whose NFC is U+1E98), is refused as notNfc once its casts
+				 * and bounds are admitted, the last rule a generated field meets: only a chain over any text, whose alphabet
+				 * holds combining marks, and never one over the listed characters, each a stable starter. Its bounds are
+				 * then judged as admitted.
+				 */
+				const notNfc =
+					!compiled.ok &&
+					compiled.error.reason._tag === "GeneratedRefused" &&
+					compiled.error.reason.rule.kind === "notNfc"
+				if (notNfc) {
+					assert.equal(
+						c.operand.over.kind,
+						"every",
+						`${Formatter.format(c)}: a chain over the listed characters is proved in NFC`
+					)
+				}
+				const checked: Result.Result<unknown, CompileError> = notNfc
+					? Result.ok(undefined)
+					: compiled
 				const route = Arr.lastNonEmpty(c.steps).kind
 				run.note(`${route} ${checked.ok ? "admitted" : "refused"}`)
-				installsStored(c.steps, OperandText, TargetText)
+				if (installsStored(c.steps, OperandText, TargetText) === "notNfc") {
+					assert.equal(
+						c.operand.over.kind,
+						"every",
+						`${Formatter.format(c)}: a chain over the listed characters stored uncast is proved in NFC`
+					)
+				}
 				/**
 				 * The one inclusion judgment: the operand's language within its bound inside the target's language. Every
 				 * language is inside every text's, whatever bounds the operand's passes, so there the bytes alone decide
@@ -355,7 +384,7 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 					"test/unit/compute/transformed-guard.test.ts#aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenTheBoundItsOperationsProveAndTheirLanguageFitIt:-:1.5.0.0.0.1.2.0.0.0.0"
 				),
 				reason:
-					"qti-pie's key: lowerAscii(collapse(x)) over x of at most 2587 bytes, stored in a generated field of that type, which the collapse and the case fold each keep within x's bound",
+					"lowerAscii(collapse(x)) over a bounded text, a former qti-pie key: x of at most 2587 bytes, stored in a generated field of that type, which the collapse and the case fold each keep within x's bound",
 				since: "2026-11-08"
 			},
 			{

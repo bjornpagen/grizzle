@@ -25,7 +25,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { workloadExtension } from "#compiler/physical/access/extension.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"
-import { bool, float8, int4 } from "#compiler/public/fields.ts"
+import { bool, float8, int4, sha256 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import { numericText, float8Text, lexicalForm, str } from "#compiler/public/text.ts"
@@ -40,6 +40,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { asDrafted, compile } from "#test/support/migrate/kit.ts"
+import { checkedIn } from "#test/support/policy.ts"
 import { patternOver } from "#test/support/unit/text/generators.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -274,7 +275,17 @@ export const relationOf = (c: Case) =>
 			case "refined": {
 				const Target = regexField<string>(c.operation.target, [])
 				return {
-					n: guarded(Target, (x) => computeCore.cast(x, Target), computeCore.literal(Target, ""))
+					n: generatedField(
+						sha256,
+						computeCore.sha256(
+							computeCore.when(
+								computeCore.matches(subject, computeCore.pattern(c.guard)),
+								(x: unknown) => computeCore.cast(x, Target),
+								computeCore.literal(Target, "")
+							)
+						),
+						[]
+					)
 				}
 			}
 		}
@@ -1145,17 +1156,26 @@ export const chained = (steps: ReadonlyArray<Step>, term: unknown): unknown =>
  * domain the judge (ir/scalar.ts enteredType), and a workload reading the relation: the schema is admitted, and it
  * installs with the workload's plan as `grizzle generate` drafts it (compile, completeInstallOptions). A stored
  * computation's own refinement, a translation's image or a collapse's or a concatenation's byte bound, names no domain,
- * so neither the generated column nor the workload asks for one.
+ * so neither the generated column nor the workload asks for one. A chain the compile cannot prove keeps a text in NFC
+ * (check/nfc.ts) is refused as notNfc where the schema is checked (`"notNfc"`), a stored text grizzle must hold in NFC.
  */
 export const installsStored = (
 	steps: Arr.NonEmptyReadonlyArray<Step>,
 	Operand: RegexText<string>,
 	Target: RegexText<string>
-): void => {
+): "installed" | "notNfc" => {
 	const Stored = relation.generated("R", { id: Id, t: Operand }, ["id"], (r) => ({
 		n: generatedField(Target, chained(steps, r.t), [])
 	}))
 	const Installed = schema("Stored", [Stored], [])
+	const checked = checkedIn(Installed)
+	if (
+		!checked.ok &&
+		checked.error.reason._tag === "GeneratedRefused" &&
+		checked.error.reason.rule.kind === "notNfc"
+	) {
+		return "notNfc"
+	}
 	const reads = queryOver(Installed).rule((r: RuleValue) => {
 		const row = varsOver(Stored, "row")
 		return r.match(Stored, row).find(row)
@@ -1169,6 +1189,7 @@ export const installsStored = (
 		`the workload over ${Formatter.format(steps)} stored uncast`
 	)
 	compile(Installed, { ...asDrafted, extensions: [workloadExtension(plan)] })
+	return "installed"
 }
 
 /**

@@ -621,7 +621,8 @@ holds this section to, member by member:
   term, since a read casts its parameters to their domain and a read stores nothing. A generated text is proved in NFC
   where its schema compiles, or refused there (GeneratedRefused `notNfc`, naming the operation; check/nfc.ts): NFC is
   not closed under concatenation, so each join of its term must fall at a normalization boundary (UAX #15 section 9),
-  the text after it opening below U+0300 or the text before it closing in ASCII but a letter, `<`, `=` or `>`, and its
+  the text after it opening with a stable starter or the text before it closing in one that composes with nothing after
+  it (grizzle-text nfc.ts, generated from Unicode's normalization), and its
   column carries no NFC CHECK. Any other text a write computes in no NFC, a call's computed field or a query's head, is
   refused as `textNotNfc` at its field, by the host where it computes the value and by the column's CHECK where
   PostgreSQL does. grizzle never normalizes a text, at a boundary or anywhere

@@ -65,21 +65,6 @@ export const nfcSensitiveClass = `[^\\x01-\\u${(firstNfcSensitiveUnit - 1).toStr
 export const nfcAlphabet: CharSet = charSet([[0, firstNfcSensitiveUnit - 1]])
 
 /**
- * The code points a text has a normalization boundary after as well as before (UAX #15 section 9, ICU's
- * hasBoundaryAfter): ASCII but NUL, the letters, and `<`, `=` and `>`, which combine with U+0338 into U+226E, U+2260
- * and U+226F. Each is of nfcAlphabet, decomposes to nothing, and is the first of no canonical composition, so nothing
- * after it composes with it or reorders past it: a text in NFC ending in one, joined to any text in NFC, is in NFC.
- *
- * @formatConstant UnicodeData.txt: no primary composite (a pair NFC composes) starts with an ASCII code point but a letter, `<`, `=` or `>`
- */
-export const inertAlphabet: CharSet = charSet([
-	[0x01, 0x3b],
-	[0x3f, 0x40],
-	[0x5b, 0x60],
-	[0x7b, 0x7f]
-])
-
-/**
  * What the text analysis proved of a language's normal form: `proved`, every member is in Unicode Normalization Form
  * C, as the code points its members draw on are all below U+0300 (dfaNfc over its canonical automaton, alphabetNfc over
  * its members' structure past the automaton's bounds); `unproved`, a member may be in none, which a stored column of it

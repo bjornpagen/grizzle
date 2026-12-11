@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { boundaryAfter, boundaryBefore } from "@bjornpagen/grizzle-text/nfc"
 import {
 	type CharSet,
 	charSet,
@@ -15,7 +16,7 @@ import { alphabetOf, edgeOf } from "@bjornpagen/grizzle-text/regex/source"
 import { codePoints, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import type { ExprId } from "#compiler/core/ids.ts"
-import { inertAlphabet, isNfc, nfcAlphabet } from "#compiler/core/text.ts"
+import { isNfc, nfcAlphabet } from "#compiler/core/text.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, checksNfc, type ScalarType, textOf, textPatterns } from "#compiler/ir/scalar.ts"
 import { nativeOp, type NativeFn } from "#compiler/scalar/compute/registry.ts"
@@ -28,7 +29,7 @@ import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
  * column's NFC CHECK refuse at a lawful write. NFC is not closed under concatenation ("e" joined to U+0301 is no NFC),
  * so the proof reads where a term joins texts: at a normalization boundary (UAX #15 section 9) the NFC of two texts
  * joined is their NFCs joined, so two texts in NFC joined there are in NFC. A text has a boundary before a code point
- * below U+0300 (core/text.ts nfcAlphabet) and after one of inertAlphabet.
+ * of grizzle-text nfc.ts boundaryBefore (NFC_Quick_Check Yes, combining class 0) and after one of boundaryAfter.
  */
 
 /** What a term's every value is in NFC by, or the operation that may leave one in none, by its spelling. */
@@ -41,7 +42,7 @@ const proved: NfcVerdict = Object.freeze({ kind: "proved" })
 /**
  * What the proof knows of a text term's values: the code points each may hold (`alphabet`), those a nonempty one's
  * first and last may be (`first`, `last`, each within the alphabet), whether one may be the empty text (`empty`), and
- * its NFC verdict, proved wherever its alphabet lies below U+0300 (`shaped`).
+ * its NFC verdict, proved wherever its alphabet lies in boundaryBefore (`shaped`).
  */
 interface TextShape {
 	readonly alphabet: CharSet
@@ -51,7 +52,7 @@ interface TextShape {
 	readonly nfc: NfcVerdict
 }
 
-/** A shape, its verdict proved wherever its alphabet is nfcAlphabet's, its edges within its alphabet. */
+/** A shape, its verdict proved wherever its alphabet is boundaryBefore's, its edges within its alphabet. */
 const shaped = (
 	alphabet: CharSet,
 	first: CharSet,
@@ -63,7 +64,7 @@ const shaped = (
 	first: intersection(first, alphabet),
 	last: intersection(last, alphabet),
 	empty,
-	nfc: within(alphabet, nfcAlphabet) ? proved : nfc
+	nfc: within(alphabet, boundaryBefore) ? proved : nfc
 })
 
 /** The shape of a value nothing is known of but its verdict: any text, the empty one among them. */
@@ -132,7 +133,7 @@ const literalText = (e: ScalarExpr): string | undefined =>
 	e.kind === "literal" && e.value.kind === "text" ? e.value.value : undefined
 
 /**
- * Whether translate(x, from, to) only swaps a code point of inertAlphabet for another: `from` and `to` literals of its
+ * Whether translate(x, from, to) only swaps a code point of boundaryAfter for another: `from` and `to` literals of its
  * code points alone, and each of `from`'s first occurrences a code point of `to` at its position, so none is deleted.
  * Swapping a code point a text has a boundary before and after for another keeps the text in NFC (XML's whiteSpace
  * replace, Text.replaceWhitespace, among them).
@@ -145,7 +146,7 @@ const swapsInert = (from: ScalarExpr, to: ScalarExpr): boolean => {
 	}
 	const fs = codePoints(f)
 	const ts = codePoints(t)
-	const inert = (cps: ReadonlyArray<number>) => cps.every((cp) => within(single(cp), inertAlphabet))
+	const inert = (cps: ReadonlyArray<number>) => cps.every((cp) => within(single(cp), boundaryAfter))
 	return inert(fs) && inert(ts) && fs.every((cp, i) => fs.indexOf(cp) < i || i < ts.length)
 }
 
@@ -169,11 +170,12 @@ const ascii: CharSet = charSet([[0x01, 0x7f]])
 
 /**
  * The shape of a native operation's text value over its operands' shapes (`args`), each operation's NFC rule beside
- * its own: a concatenation is in NFC where it joins at a boundary, the right operand's first code point below U+0300
- * or the left's last of inertAlphabet; a whiteSpace collapse removes and replaces only code points of inertAlphabet, so
- * a text in NFC stays in it; a translation that swaps code points of inertAlphabet alone keeps one in it; a cut before
- * (from) a code point below U+0300 cuts at a boundary, and a trim of code points of inertAlphabet trims at one; every
- * other text operation, a lowercase among them, is proved only where its value's code points all lie below U+0300.
+ * its own: a concatenation is in NFC where it joins at a boundary, the right operand's first code point of
+ * boundaryBefore or the left's last of boundaryAfter; a whiteSpace collapse removes and replaces only code points of boundaryAfter, so
+ * a text in NFC stays in it; a translation that swaps code points of boundaryAfter alone keeps one in it; a cut before
+ * (from) a code point of boundaryBefore cuts at a boundary, and a trim of code points of boundaryAfter trims at one;
+ * every other text operation is proved only where its value's code points all lie in boundaryBefore, a lowercase where
+ * its operand's lie below U+0300, whose image it computes.
  */
 const operationShape = (
 	fn: NativeFn,
@@ -193,7 +195,7 @@ const operationShape = (
 				over(
 					args,
 					verdict(
-						within(right.first, nfcAlphabet) || within(x.last, inertAlphabet),
+						within(right.first, boundaryBefore) || within(x.last, boundaryAfter),
 						spelling.concat
 					)
 				)
@@ -257,7 +259,7 @@ const operationShape = (
 				x.first,
 				x.alphabet,
 				true,
-				over(args, verdict(within(arg(1).alphabet, nfcAlphabet), spelling.cutBefore))
+				over(args, verdict(within(arg(1).alphabet, boundaryBefore), spelling.cutBefore))
 			)
 		case "cutFrom":
 			return shaped(
@@ -265,7 +267,7 @@ const operationShape = (
 				arg(1).alphabet,
 				x.last,
 				true,
-				over(args, verdict(within(arg(1).alphabet, nfcAlphabet), spelling.cutFrom))
+				over(args, verdict(within(arg(1).alphabet, boundaryBefore), spelling.cutFrom))
 			)
 		case "trim":
 			return shaped(
@@ -273,7 +275,7 @@ const operationShape = (
 				x.alphabet,
 				x.alphabet,
 				true,
-				over(args, verdict(within(arg(1).alphabet, inertAlphabet), spelling.trim))
+				over(args, verdict(within(arg(1).alphabet, boundaryAfter), spelling.trim))
 			)
 		case "resolveReference": {
 			const alphabet = union([x.alphabet, arg(1).alphabet, ascii])

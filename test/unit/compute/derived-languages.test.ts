@@ -8,7 +8,8 @@
  *
  * The count is work, never time: V8's precise coverage counts each function's calls (kernel/calls.ts callCounts). The
  * box: one to three patterns over one family's alphabet, a text field of each, and generated fields of its collapse and
- * of its ASCII fold; the schema built afresh and owned once, then its law model compiled once and twice more. The two
+ * of the SHA-256 digest of its ASCII fold, a digest since the fold of a text holding combining marks may leave NFC
+ * (W and U+030A folds to w and U+030A, whose NFC is U+1E98), which no generated text may store (check/nfc.ts); the schema built afresh and owned once, then its law model compiled once and twice more. The two
  * later compiles derive no image again: no pattern's collapse sources (scalar/regex/whitespace.ts collapseSources) and
  * no image under a map (scalar/regex/translate.ts imageOf) are computed again.
  *
@@ -23,6 +24,7 @@ import { element, type Gen, int, uniqueArray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { compileLaws } from "#compiler/laws/model/model.ts"
+import { sha256 } from "#compiler/public/fields.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
@@ -48,7 +50,7 @@ const patternsGen: Gen<Arr.NonEmptyReadonlyArray<string>> = (source) => {
 
 /**
  * The schema of a case, built afresh: a relation of a text field t<i> of each pattern, and for each, generated fields
- * of its collapse, c<i>, and of its ASCII fold, f<i>.
+ * of its collapse, c<i>, and of its ASCII fold's SHA-256 digest, f<i>.
  */
 const schemaOf = (patterns: Arr.NonEmptyReadonlyArray<string>) =>
 	schema(
@@ -65,7 +67,10 @@ const schemaOf = (patterns: Arr.NonEmptyReadonlyArray<string>) =>
 					Rec.fromEntries(
 						Arr.flatMap(patterns, (_, i) => [
 							[`c${i}`, generatedField(anyText, computeCore.collapse(row[`t${i}`]), [])] as const,
-							[`f${i}`, generatedField(anyText, computeCore.lowerAscii(row[`t${i}`]), [])] as const
+							[
+								`f${i}`,
+								generatedField(sha256, computeCore.sha256(computeCore.lowerAscii(row[`t${i}`])), [])
+							] as const
 						])
 					),
 				[]

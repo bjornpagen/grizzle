@@ -75,18 +75,25 @@ const Target = variant(
 	{ link: (a) => Logic.eq(Text.resolveReference(a.href, ""), a.href) }
 )
 
+/**
+ * Printable ASCII: what a generated resolution reads and stores, so its text is proved in NFC (check/nfc.ts), every
+ * code point a stable starter; a resolution of any text is unproved, and refused in a generated field
+ * (docs/open-work.md RESOLVE-REFERENCE-NFC).
+ */
+const Ascii = str.regex("^[ -~]*$")
+
 /** The schema, its Links relation calling Text.resolveReference at `use`, and a login of a writer and a reader. */
 const built = (use: Use) => {
 	const plain = {
 		id: Id,
-		base: text,
-		href: use === "a domain's predicate" ? Unfragmented : text
+		base: use === "a generated field" ? Ascii : text,
+		href: use === "a domain's predicate" ? Unfragmented : use === "a generated field" ? Ascii : text
 	}
 	const fields = use === "a variant's arm check" ? { ...plain, target: Target } : plain
 	const Links =
 		use === "a generated field"
 			? relation.generated("Links", fields, ["id"], (r) => ({
-					target: generatedField(text, Text.resolveReference(r.base, r.href), [])
+					target: generatedField(Ascii, Text.resolveReference(r.base, r.href), [])
 				}))
 			: relation("Links", fields, ["id"])
 	const statements =
