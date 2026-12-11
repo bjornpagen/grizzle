@@ -16,14 +16,16 @@ import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { readerLogin } from "#test/support/serving.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A note of a child, under the unit of its child. */
 const Note = relation("Note", { child: int8, n: int8, v: int8 }, ["child", "n"])
 
-/** The notes of a value at least 0, a selection of Note's rows, which the installation stores (analysis/derived/storage.ts
- * copiedRelation), kept by its upkeep at the children a write touched. */
-const build = (name: string) => {
+/** The notes of a value at least 0, a selection of Note's rows, which the installation stores where a served read
+ * reaches it (analysis/derived/storage.ts copiedRelation, DerivedReaders): the login `serving`'s reader reads it whole
+ * (test/support/serving.ts readerLogin), and its upkeep keeps it at the children a write touched. */
+const built = (name: string) => {
 	const base = schema(name, [Note], [unit("Child", { child: int8 }, "keyed")])
 	const Kept = derived(
 		"Kept",
@@ -32,8 +34,10 @@ const build = (name: string) => {
 			return r.match(Note, { child, n, v: x }).where(Logic.ge(x, 0n)).find({ child, n, v: x })
 		})
 	)
-	return schema.extend([base], `${name}_1`, [Kept], [])
+	return { top: schema.extend([base], `${name}_1`, [Kept], []), Kept }
 }
+
+const build = (name: string) => built(name).top
 
 type Schema = ReturnType<typeof build>
 
@@ -77,7 +81,10 @@ export const runUpkeep = (c: UpkeepCase, noteReached: (f: UpkeepFeature) => void
 			const fx = yield* installWrites(build("PlainUpkeep"), "plainupkeep", {
 				programs: { add: notes(build("PlainUpkeep"), 0, 1) },
 				writes: {},
-				logins: () => []
+				logins: (name) => {
+					const { top, Kept } = built(name)
+					return [readerLogin(top, [Kept])]
+				}
 			})
 			const S: Schema = build(fx.installed.declared)
 			const db = yield* openFull(fx, S)
