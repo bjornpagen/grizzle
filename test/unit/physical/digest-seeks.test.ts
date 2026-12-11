@@ -360,8 +360,24 @@ export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKe
 			kind: "specification",
 			name: "README's lookup rule: a lookup whose other equalities, a parent's field among them, bind a key of its relation reads its one row and rechecks the text on it; a bounded text, or one sought by its digest, is looked up as itself"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/digest-seeks.test.ts#anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKeyAndRechecksItsTextThere:-:0.1.2.1"
+				),
+				reason:
+					"T's key beside O, t of a byte bound bound to S's text at S's key s = 1: the binding (sql/bind.ts #reach) took S's key, which a literal holds whole, for the anchor of each parent's row and read the child, derived whole, per parent, so no index looked T up by t; red at b9d858f8",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t? [...rows.keys()].some((a) => !constant.has(a)) || [...reached.values()].includes("key")\n',
+				replacement: '\t\t\t? rows.size > 0 || [...reached.values()].includes("key")\n',
+				why: "A key the child's own values hold whole (S's at a literal) reads as the anchor each parent's row binds: the child, derived whole, is read per parent, its relation sought by its key at each, and no index looks T or U up by its text for every parent at once."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: "\tif (keyed || keyHeld(rows, correlated)) {\n",

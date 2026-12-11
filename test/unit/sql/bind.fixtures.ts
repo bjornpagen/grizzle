@@ -123,7 +123,7 @@ export type BindFeature =
 	| "a column no B-tree holds left a filter"
 	| "a derived table joined to an earlier item by a hash"
 	| "a derived table over a stored read that no key of it binds, joined to an earlier item by a hash"
-	| "a derived table read per earlier row at its stored read's key"
+	| "a derived table whose stored read a literal holds at its whole key, derived once"
 	| "a context source's row named by the scope, its level's one item"
 	| "a world view's read planned under its body's aliases, the reader's qual pushed past its barrier"
 	| "a world view's read whose qual its barrier keeps out"
@@ -160,7 +160,7 @@ export const bindFeatures = [
 	"a column no B-tree holds left a filter",
 	"a derived table joined to an earlier item by a hash",
 	"a derived table over a stored read that no key of it binds, joined to an earlier item by a hash",
-	"a derived table read per earlier row at its stored read's key",
+	"a derived table whose stored read a literal holds at its whole key, derived once",
 	"a context source's row named by the scope, its level's one item",
 	"a world view's read planned under its body's aliases, the reader's qual pushed past its barrier",
 	"a world view's read whose qual its barrier keeps out",
@@ -696,7 +696,7 @@ export const bindAims = {
 			fixed: Arr.filter(fixedColumns, (f) => f !== "a" && f !== "b" && source.draw(boolean)),
 			ranged: false
 		}),
-	"a derived table read per earlier row at its stored read's key": (source): BindCase => ({
+	"a derived table whose stored read a literal holds at its whole key, derived once": (source): BindCase => ({
 		place: { kind: "joined", over: "stored" },
 		fixed: [
 			"a",
@@ -1276,9 +1276,9 @@ type SpecifiedRead =
  * its bindings hold T's key and one holds many values; else the one range past its bindings, of a column of many values
  * it does not bind, after every binding; else a seek where one bound column holds many values, every binding its
  * index's; else whole. Beneath a window, the reader's equality binds T only at a column every window partitions by.
- * Inside groups its level joins to an item before it: over T itself, the join binds T at b, the groups read per row of S
- * at its key, as a probe is; over a CTE of T's rows, it binds none of T's columns, the groups derived once and joined
- * by a hash.
+ * Inside groups its level joins to an item before it, the groups are derived once, T read as their own level fixes
+ * it: the join at b binds no key of T, and a literal binding T's key a holds the same one row at every row of S, so no
+ * row of S anchors them; over a CTE of T's rows, the join binds none of T's columns.
  */
 export const specified = (c: BindCase): SpecifiedRead => {
 	const held = Arr.filter(c.fixed, (f) => f !== "d")
@@ -1294,9 +1294,6 @@ export const specified = (c: BindCase): SpecifiedRead => {
 		case "world":
 			return c.place.leaky ? { kind: "whole" } : { kind: "index", probe: false, bound: ["a"] }
 		case "joined": {
-			if (c.place.over === "stored" && Arr.contains(held, "a")) {
-				return { kind: "index", probe: false, bound: sorted(["b", ...held]) }
-			}
 			const many = Arr.some(held, (f) => f !== "f")
 			return many ? { kind: "index", probe: false, bound: sorted(held) } : { kind: "whole" }
 		}

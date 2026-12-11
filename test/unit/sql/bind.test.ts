@@ -531,10 +531,12 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 						} else if (drawn.place.over === "stored" && Arr.contains(drawn.fixed, "a")) {
 							assert.deepEqual(
 								joins,
-								{ lateral: [true], where: false, hashed: false },
-								"T's groups at a = 7 read T at its key a, so they are read per row of S at it and b, the join's condition their read's binding"
+								{ lateral: [false], where: true, hashed: true },
+								"T's groups at a = 7 read T's one row at its key a, the same at every row of S, so no row of S anchors them: they are derived once and joined to S by a hash at b"
 							)
-							c.note("a derived table read per earlier row at its stored read's key")
+							c.note(
+								"a derived table whose stored read a literal holds at its whole key, derived once"
+							)
 						} else {
 							assert.deepEqual(
 								joins,
