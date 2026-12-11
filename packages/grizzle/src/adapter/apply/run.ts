@@ -69,6 +69,7 @@ import type { Unmatched } from "#adapter/witness/index.ts"
 import type {
 	AdmittedFacts,
 	BoundStatement,
+	CallSnapshot,
 	BoundWrite,
 	Execution,
 	ExecutionPart,
@@ -94,6 +95,7 @@ import type {
 import {
 	aboveJudgement,
 	admittedCall,
+	admittedSnapshot,
 	bindSettled,
 	type bindWrite,
 	defect,
@@ -369,9 +371,10 @@ const measuredStatements = (
 /**
  * One application of a write as its flight carries it (`encodedInputs`): its read-backs' execution inputs; its
  * statements as its flight sends them, each one execution over every fact of the call (`writtenStatements`), the one
- * encoding of its facts the application holds while its flight runs; and its write bound again from its calls where one
- * is read (`again`), a function of the calls as their first bind was (bind.ts bindSettled), so no row the bind filled is
- * held past the encoding: the rows a refusal is judged over.
+ * encoding of its facts the application holds while its flight runs; and its write bound again where one is read
+ * (`again`), from its calls' facts as their admission read them (normalize.ts admittedSnapshot), so no row the bind
+ * filled is held past the encoding and nothing its callers hold is read again: the rows a refusal is judged over are the
+ * rows its flight sent, whatever its callers did to their facts since its fit.
  */
 export interface EncodedInputs extends ExecutionInputs {
 	readonly kind: "encoded"
@@ -381,24 +384,41 @@ export interface EncodedInputs extends ExecutionInputs {
 
 /**
  * A call's inputs as its flight carries them (EncodedInputs), of its statements measured (`measured`), written now,
- * the measured rows dropped as this returns: `again` binds the calls of `members` again, each admitted, where a refusal
- * is judged, so neither bind's rows, nor any read of the call's facts, is held while the flight runs, and its host holds
- * the encoding alone (test/unit/write/encoded-heap.test.ts). A call refused by a statement reads its facts a second time.
+ * the measured rows dropped as this returns: `again` binds the calls of `admitted` again from their snapshots
+ * (normalize.ts admittedSnapshot: their admitted records, each bytes value copied), where a refusal is judged, so no
+ * bind's rows are held while the flight runs (test/unit/write/encoded-heap.test.ts) and no caller's fact is read again.
  */
 const writtenInputs = (
 	entry: WriteEntry,
 	params: CallParams,
 	measured: MeasuredWrite,
-	members: Arr.NonEmptyReadonlyArray<MemberFacts>
+	admitted: Arr.NonEmptyReadonlyArray<AdmittedFacts>
 ): Result.Result<EncodedInputs, InputFailure> =>
 	Result.map(writtenStatements(measured), (written) => ({
 		kind: "encoded",
 		written,
-		again: () => boundAgain(entry, params, members),
+		again: againOf(entry, params, Arr.map(admitted, admittedSnapshot)),
 		...params.ready
 	}))
 
-/** The write of the calls of `members` bound again (`writtenInputs` `again`), each admitted as its first bind admitted it. */
+/**
+ * The witness's bind of calls of `snapshots` (`boundAgain`), a closure over them alone: made apart from the calls'
+ * admissions, so it holds none of them (a closure holds every variable its function's scope shares with another).
+ */
+const againOf =
+	(
+		entry: WriteEntry,
+		params: CallParams,
+		snapshots: Arr.NonEmptyReadonlyArray<CallSnapshot>
+	): (() => BoundWrite) =>
+	() =>
+		boundAgain(
+			entry,
+			params,
+			Arr.map(snapshots, (snapshot) => snapshot())
+		)
+
+/** The write of the calls of `members`, their snapshots, bound again (`writtenInputs` `again`), each admitted as its first bind admitted it. */
 const boundAgain = (
 	entry: WriteEntry,
 	params: CallParams,
@@ -429,7 +449,7 @@ export const encodedInputs = (
 		const measured = yield* Effect.fromResult(measuredWrite(entry, params, [admitted]))
 		return measured.kind === "rejected"
 			? measured
-			: yield* Effect.fromResult(writtenInputs(entry, params, measured, [call.members]))
+			: yield* Effect.fromResult(writtenInputs(entry, params, measured, [admitted]))
 	})
 
 /** The outcome a classified failure means. */
@@ -819,7 +839,7 @@ export const fitWrite = <R>(
 		)
 		return measured.kind === "rejected"
 			? measured
-			: yield* fittedMeasured(frame, entry, params, measured, [call.members], reads, wire)
+			: yield* fittedMeasured(frame, entry, params, measured, [admitted], reads, wire)
 	})
 
 /**
@@ -833,12 +853,12 @@ export const fittedMeasured = <R>(
 	entry: WriteEntry,
 	params: CallParams,
 	measured: MeasuredWrite,
-	members: Arr.NonEmptyReadonlyArray<MemberFacts>,
+	admitted: Arr.NonEmptyReadonlyArray<AdmittedFacts>,
 	reads: BoundReads<R>,
 	wire: WireSession
 ): Effect.Effect<FittedWrite<R>, ApplyError> =>
 	Effect.gen(function* () {
-		const inputs = yield* writtenInputs(entry, params, measured, members).pipe(
+		const inputs = yield* writtenInputs(entry, params, measured, admitted).pipe(
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)

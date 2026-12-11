@@ -19,8 +19,10 @@ import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import {
 	factsOf,
 	type HeapCase,
+	type HeapKind,
 	type HeapReport,
-	loadedWriter
+	loadedWriter,
+	memberOf
 } from "#test/unit/write/encoded-heap.fixtures.ts"
 
 /** V8's heap snapshot as it serializes it: flat node and edge tables, their fields named by `meta`. */
@@ -111,15 +113,20 @@ const retainedBy = (heap: HeapSnapshot, name: string): number => {
 	)
 }
 
-const member = Option.getOrThrow(Arr.findFirst(loadedWriter.members, (m) => m.name === "put"))
-if (member.kind !== "change" || member.variants.kind !== "change") {
-	throw new Error("put is a change of one variant")
+/** The change that writes facts of `kind` (encoded-heap.fixtures.ts memberOf), and how its call reads them. */
+const changeOf = (kind: HeapKind) => {
+	const member = Option.getOrThrow(
+		Arr.findFirst(loadedWriter.members, (m) => m.name === memberOf(kind))
+	)
+	if (member.kind !== "change" || member.variants.kind !== "change") {
+		throw new Error(`${memberOf(kind)} is a change of one variant`)
+	}
+	const change = member.variants.change
+	if (change.call.kind !== "facts") {
+		throw new Error(`${memberOf(kind)} takes facts`)
+	}
+	return { entry: change.entry, call: change.call }
 }
-const change = member.variants.change
-if (change.call.kind !== "facts") {
-	throw new Error("put takes facts")
-}
-const call = change.call
 
 /**
  * The case's call, held as its caller holds it, beside the one object holding its readied inputs, made in a frame of
@@ -127,8 +134,9 @@ const call = change.call
  * what the object retains is theirs.
  */
 const readiedCall = (c: HeapCase) => {
+	const { entry, call } = changeOf(c.kind)
 	const host = Result.getOrThrow(call.call(factsOf(c), {}))
-	const inputs = Effect.runSync(encodedInputs(change.entry, host))
+	const inputs = Effect.runSync(encodedInputs(entry, host))
 	if (inputs.kind !== "encoded") {
 		throw new Error("the call is readied for its flight")
 	}

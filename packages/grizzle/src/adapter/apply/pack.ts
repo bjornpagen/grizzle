@@ -34,7 +34,7 @@ import {
 	statementParse,
 	type WireLimits
 } from "#adapter/wire/batch.ts"
-import type { AdmittedFacts, ArrayMeasure, BoundParam, MemberFacts } from "#compiler/plan/change.ts"
+import type { AdmittedFacts, ArrayMeasure, BoundParam } from "#compiler/plan/change.ts"
 import type { StatementName } from "#compiler/plan/runtime.ts"
 import {
 	addedMeasures,
@@ -56,15 +56,14 @@ export interface Packed {
 
 /**
  * A unit of a bulk load bound alone (Packer `unit`), held until its call is sealed: the frame its call runs in (its
- * Db's, with the instant its parameters state), its facts as its caller gave them
- * (`members`, which a refusal's witness binds again), its call's parameters read, its facts admitted once, its write
+ * Db's, with the instant its parameters state), its call's parameters read, its facts admitted once (what its
+ * call's refusal's witness binds again from, run.ts writtenInputs), its write
  * settled alone and measured (`alone`), and the rest of its flight's bytes beside its write statements (`rest`), its
  * frame's and its read-backs'.
  */
 export interface BoundUnit {
 	readonly kind: "unit"
 	readonly frame: Frame
-	readonly members: MemberFacts
 	readonly params: CallParams
 	readonly admitted: AdmittedFacts
 	readonly alone: MeasuredWrite

@@ -708,7 +708,6 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 			return {
 				kind: "unit",
 				frame,
-				members: host.members,
 				params: read,
 				admitted,
 				alone,
@@ -721,7 +720,7 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 			change.entry,
 			unit.params,
 			unit.alone,
-			[unit.members],
+			[unit.admitted],
 			change.reads,
 			ctx.wire
 		),
@@ -740,7 +739,7 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 						change.entry,
 						first.params,
 						measured,
-						Arr.map(units, (unit) => unit.members),
+						Arr.map(units, (unit) => unit.admitted),
 						change.reads,
 						ctx.wire
 					)

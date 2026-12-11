@@ -7,8 +7,17 @@ import { Array as Arr, String as Str } from "effect"
 import { loadServed } from "#adapter/served/load.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { int8 } from "#compiler/public/fields.ts"
-import { login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
+import { bytea, drawn, int8, natural } from "#compiler/public/fields.ts"
+import {
+	fin,
+	login,
+	on,
+	ordered,
+	relation,
+	role,
+	schema,
+	wholeEntriesOf
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
@@ -22,17 +31,39 @@ const Wide = relation("Wide", { doc: int8, path: Text, at: int8, body: Text }, [
 	"at"
 ])
 
-const Docs = schema("Docs", [Wide], [])
+/** Wide's nodes with their bodies in bytes: each a caller's array, which a fitted call's snapshot copies into its own. */
+const WideBytes = relation("WideBytes", { doc: int8, path: Text, at: int8, body: bytea }, [
+	"doc",
+	"path",
+	"at"
+])
+
+/** A document of an ordered family of Node, inserted with its nodes nested in it: a nested write. */
+const Doc = relation("Doc", { doc: int8, path: Text, nodes: drawn(natural) }, ["doc"])
+
+const Node = relation("Node", { doc: int8, at: drawn(natural), body: Text }, ["doc", "at"])
+
+const Docs = schema(
+	"Docs",
+	[Wide, WideBytes, Doc, Node],
+	[ordered(on(Node, "doc", "at"), fin(Doc, "nodes"))]
+)
 
 const writer = role(Docs, "writer", wholeEntriesOf(Docs), {
-	writes: { Wide: "insert" },
+	writes: { Wide: "insert", WideBytes: "insert", Doc: "insert", Node: "insert" },
 	contexts: [],
 	scope: {}
 })
 
 const server = login(Docs, "server", [writer], {
 	connections: 20,
-	workload: [workload(writer, { put: ChangeSet.empty(Docs).insert(Wide, []) })]
+	workload: [
+		workload(writer, {
+			put: ChangeSet.empty(Docs).insert(Wide, []),
+			putBytes: ChangeSet.empty(Docs).insert(WideBytes, []),
+			putNested: ChangeSet.empty(Docs).insert(Doc, [])
+		})
+	]
 })
 
 /** The login's one role, loaded from its served file as a layer loads it. */
@@ -41,10 +72,29 @@ export const loadedWriter = defined(
 	"the role writer"
 )
 
-/** A case: how many facts one call inserts, and how wide each fact's body is. */
+/**
+ * A case: how many facts one call inserts, how wide each fact's body is, and what its body is: a text, a caller's bytes
+ * array, or a text of a node nested eight to a document.
+ */
 export type HeapCase = {
 	readonly facts: number
 	readonly body: number
+	readonly kind: HeapKind
+}
+
+/** What a case's facts are, by the member that writes them. */
+export type HeapKind = "text" | "bytes" | "nested"
+
+/** The member that writes a case's facts. */
+export const memberOf = (kind: HeapKind): string => {
+	switch (kind) {
+		case "text":
+			return "put"
+		case "bytes":
+			return "putBytes"
+		case "nested":
+			return "putNested"
+	}
 }
 
 /**
@@ -54,20 +104,57 @@ export type HeapCase = {
  */
 export const heapCaseGen: Gen<HeapCase> = (s) => ({
 	facts: s.draw(element([16000, 32000] as const)),
-	body: s.draw(element([8, 16, 24] as const))
+	body: s.draw(element([8, 16, 24] as const)),
+	kind: s.draw(element(["text", "bytes", "nested"] as const))
 })
 
-/** A call's facts of a case: fact `i` of document i mod 7, a path, at i, a body `body` bytes wide. */
-export const factsOf = (c: HeapCase) => ({
-	insert: {
-		Wide: Arr.map(indices(c.facts), (i) => ({
-			doc: BigInt(i % 7),
-			path: `document/${Str.padStart(6, "0")(String(i % 997))}/${Str.repeat(8)("p")}`,
-			at: BigInt(i),
-			body: `${Str.repeat(c.body)("b")}${String(i)}`
-		}))
+/** Fact `i`'s body, `body` bytes wide and its number. */
+const bodyOf = (body: number, i: number): string => `${Str.repeat(body)("b")}${String(i)}`
+
+/** Fact `i`'s path. */
+const pathOf = (i: number): string =>
+	`document/${Str.padStart(6, "0")(String(i % 997))}/${Str.repeat(8)("p")}`
+
+/**
+ * A call's facts of a case: fact `i` of document i mod 7, a path, at i, a body `body` bytes wide, as a text or as a
+ * caller's bytes array; or, nested, documents of eight nodes, each node such a body.
+ */
+export const factsOf = (c: HeapCase) => {
+	switch (c.kind) {
+		case "text":
+			return {
+				insert: {
+					Wide: Arr.map(indices(c.facts), (i) => ({
+						doc: BigInt(i % 7),
+						path: pathOf(i),
+						at: BigInt(i),
+						body: bodyOf(c.body, i)
+					}))
+				}
+			}
+		case "bytes":
+			return {
+				insert: {
+					WideBytes: Arr.map(indices(c.facts), (i) => ({
+						doc: BigInt(i % 7),
+						path: pathOf(i),
+						at: BigInt(i),
+						body: new TextEncoder().encode(bodyOf(c.body, i))
+					}))
+				}
+			}
+		case "nested":
+			return {
+				insert: {
+					Doc: Arr.map(indices(c.facts / 8), (d) => ({
+						doc: BigInt(d),
+						path: pathOf(d),
+						nodes: Arr.map(indices(8), (n) => ({ body: bodyOf(c.body, d * 8 + n) }))
+					}))
+				}
+			}
 	}
-})
+}
 
 /**
  * What the child reports: the bytes the call's inputs readied for its flight retain, every node of V8's heap reachable

@@ -203,7 +203,7 @@ export const keyedAt = (
 				inForce(bindFrame),
 				new FactTally()
 			)
-		),
+		).roots,
 		set
 	)
 	return keyedTexts(set)

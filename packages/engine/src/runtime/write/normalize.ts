@@ -11,6 +11,7 @@ import {
 } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
 import { sortInPlace } from "#compiler/core/order.ts"
@@ -40,6 +41,11 @@ import {
 import type { Heading } from "#compiler/ir/rel.ts"
 import { type ScalarType, type RangeCarrier, rangeOf } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
+import {
+	levelOrder,
+	type NestedReading,
+	type NestedShape
+} from "#compiler/runtime/write/addition.ts"
 import { type Columns, textAt } from "#compiler/runtime/write/cells.ts"
 import { keptReads } from "#compiler/runtime/write/decoded.ts"
 import {
@@ -63,7 +69,8 @@ import {
 	type NestedWalk,
 	type NestingData,
 	statementFills,
-	type WalkedRoot,
+	type Level,
+	type Walked,
 	walkedRoots
 } from "#compiler/runtime/write/nesting.ts"
 import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
@@ -899,29 +906,38 @@ export const normalizeChangeSet = (
 	)
 
 /**
- * One input's facts as its call's admission leaves them (`admittedFacts`, step 1 of `normalizeChangeSet`), member by
- * member, each a function of that member's facts alone: a single input's admitted, their key generations filled and
- * their starts held; a nested input's walked (nesting.ts WalkedRoot), which its stratum's set holds as the facts are
- * settled (`settledFacts`).
+ * One member of a single input as its call's admission leaves it (`admittedFacts`), a function of the member's facts
+ * alone: its facts as admission read them (`read`), frozen records of admitted values, which a refusal's witness binds
+ * again from (`admittedSnapshot`), each bytes value of its `bytes` fields owned there; and as the input holds them,
+ * their key generations filled and their starts held (`entries`).
  */
-type AdmittedInput =
-	| {
-			readonly kind: "single"
-			readonly members: ReadonlyArray<ReadonlyArray<IdentifiedFact>>
-	  }
-	| {
-			readonly kind: "nested"
-			readonly members: ReadonlyArray<ReadonlyArray<WalkedRoot>>
-	  }
+interface AdmittedSingle {
+	readonly member: string
+	readonly bytes: ReadonlyArray<string>
+	readonly read: ReadonlyArray<Fact>
+	readonly entries: ReadonlyArray<IdentifiedFact>
+}
 
 /**
- * A call's facts admitted (step 1 of `normalizeChangeSet`), none judged against another yet: each group's inputs'
- * (AdmittedInput), in the groups' and inputs' order; how many facts the call states (FactTally); and the bytes values
- * it holds, each the one value of its digest (scalar/values/bytes.ts DigestBook). A bulk loader's unit is admitted
- * once, then settled alone to size it and with the units of its call (`settledFacts`), so no fact of it is read twice.
+ * One member of a nested input as its call's admission leaves it (`admittedFacts`): its walk (nesting.ts Walked), its
+ * roots, which its stratum's set holds as the facts are settled (`settledFacts`), and the readings it was walked from,
+ * which a refusal's witness walks again (`admittedSnapshot`).
+ */
+interface AdmittedNested {
+	readonly member: string
+	readonly walked: Walked
+}
+
+/**
+ * A call's facts admitted (step 1 of `normalizeChangeSet`), none judged against another yet: each single input's members
+ * (AdmittedSingle) and each nested input's (AdmittedNested), each kind's inputs in the groups' and inputs' order, which
+ * settling reads by each input's own kind; how many facts the call states (FactTally); and the bytes values it holds,
+ * each the one value of its digest (scalar/values/bytes.ts DigestBook). A bulk loader's unit is admitted once, then
+ * settled alone to size it and with the units of its call (`settledFacts`), so no fact of it is read twice.
  */
 export interface AdmittedFacts {
-	readonly inputs: ReadonlyArray<ReadonlyArray<AdmittedInput>>
+	readonly singles: ReadonlyArray<ReadonlyArray<AdmittedSingle>>
+	readonly nesteds: ReadonlyArray<ReadonlyArray<AdmittedNested>>
 	readonly stated: number
 	readonly book: DigestBook
 }
@@ -953,28 +969,35 @@ export const admittedFacts = (
 			? Result.err(encodeFailure("factShape", slotPlace(member)))
 			: Result.ok(given)
 	}
+	const singles: Array<ReadonlyArray<AdmittedSingle>> = []
+	const nesteds: Array<ReadonlyArray<AdmittedNested>> = []
 	const admission = filledEach(groups, (group) =>
 		filledEach(
 			group.inputs,
-			(input): Result.Result<AdmittedInput, EncodingFailure | MessageBound | FactsBound> => {
+			(input): Result.Result<void, EncodingFailure | MessageBound | FactsBound> => {
 				switch (input.kind) {
 					case "nested":
 						return Result.map(
 							filledEach(input.members, (member) =>
 								Result.flatMap(givenOf(member.name), (given) =>
-									walkedRoots(
-										input.nesting,
-										input.fills,
-										walk,
-										member.name,
-										given,
-										book,
-										transport,
-										stated
+									Result.map(
+										walkedRoots(
+											input.nesting,
+											input.fills,
+											walk,
+											member.name,
+											given,
+											book,
+											transport,
+											stated
+										),
+										(walked): AdmittedNested => ({ member: member.name, walked })
 									)
 								)
 							),
-							(members) => ({ kind: "nested", members }) as const
+							(members) => {
+								nesteds.push(members)
+							}
 						)
 					case "single":
 						return Result.map(
@@ -983,19 +1006,177 @@ export const admittedFacts = (
 									Result.flatMap(
 										admit(member.normalize, member.name, given, book, transport, stated),
 										(read) =>
-											Result.map(filledFacts(input.fill, evaluate, member.name, read), (filled) =>
-												startedFacts(input.starts, filled)
+											Result.map(
+												filledFacts(input.fill, evaluate, member.name, read),
+												(filled): AdmittedSingle => ({
+													member: member.name,
+													bytes: bytesFields(member.normalize),
+													read: Object.freeze(read.map((e) => e.fact)),
+													entries: startedFacts(input.starts, filled)
+												})
 											)
 									)
 								)
 							),
-							(members) => ({ kind: "single", members }) as const
+							(members) => {
+								singles.push(members)
+							}
 						)
 				}
 			}
 		)
 	)
-	return Result.map(admission, (inputsOf) => ({ inputs: inputsOf, stated: stated.count, book }))
+	return Result.map(admission, () => ({ singles, nesteds, stated: stated.count, book }))
+}
+
+/** The fields of a member's heading whose values are bytes, each a caller's array as admission reads it. */
+const bytesFields = (normalize: RelationNormalizer): ReadonlyArray<string> =>
+	normalize.plan.entries.filter((f) => f.spec.carrier === "bytes").map((f) => f.name)
+
+/**
+ * A call's facts as its admission read them (`admittedSnapshot`), what a refusal's witness binds the call again from
+ * (run.ts writtenInputs): each member's facts, given where the witness binds them, built then of what the snapshot
+ * holds alone, so nothing the caller holds is read again, whatever the caller did to its facts since the call's fit.
+ */
+export type CallSnapshot = () => MemberFacts
+
+/**
+ * A single member's admitted records as a snapshot holds them (`singleSnapshot`): each record without its bytes fields
+ * (`records`), and every bytes value, record by record and field by field in `bytes`' order, in one buffer of the
+ * snapshot's own (`buffer`), value `i` from `ends[i]` to `ends[i + 1]`: a value's bytes and four of its end, and no array
+ * object of its own until the witness binds the records again (`singleFacts`).
+ */
+interface SingleSnapshot {
+	readonly member: string
+	readonly records: ReadonlyArray<Fact>
+	readonly bytes: ReadonlyArray<string>
+	readonly buffer: Uint8Array
+	readonly ends: Uint32Array
+}
+
+/** A nested member's facts as a snapshot holds them: each a tree of frozen records its readings rebuild (`readFacts`). */
+interface NestedSnapshot {
+	readonly member: string
+	readonly records: ReadonlyArray<Fact>
+}
+
+/**
+ * The snapshot of a call's admission (CallSnapshot): a single input's members' admitted records, their bytes values in a
+ * buffer of the snapshot's own (`singleSnapshot`); a nested input's members' facts rebuilt of the readings its walk
+ * made, each a tree of frozen records, members at their owners' count fields, each bytes value copied (`readFacts`).
+ * Given, each member's facts are its records, a single member's with views of their bytes.
+ */
+export const admittedSnapshot = (admission: AdmittedFacts): CallSnapshot => {
+	const singles = admission.singles.flatMap((members) => members.map(singleSnapshot))
+	const nesteds = admission.nesteds.flatMap((members) =>
+		members.map((one): NestedSnapshot => ({
+			member: one.member,
+			records: Object.freeze(
+				one.walked.readings.map((reading) => readFact(reading, one.walked.counts))
+			)
+		}))
+	)
+	return () => {
+		const out = new Map<string, ReadonlyArray<unknown>>()
+		for (const one of singles) {
+			out.getOrInsertComputed(one.member, () => singleFacts(one))
+		}
+		for (const one of nesteds) {
+			out.getOrInsertComputed(one.member, () => one.records)
+		}
+		return out
+	}
+}
+
+/** A single member's admitted records as a snapshot holds them (SingleSnapshot). */
+const singleSnapshot = (one: AdmittedSingle): SingleSnapshot => {
+	const values = one.read.flatMap((fact) =>
+		one.bytes.map((field) => admitted({ carrier: "bytes" }, fact[field]).bytes)
+	)
+	const ends = new Uint32Array(values.length + 1)
+	const buffer = new Uint8Array(values.reduce((n, v) => n + v.length, 0))
+	let at = 0
+	for (const [i, value] of values.entries()) {
+		buffer.set(value, at)
+		at += value.length
+		ends[i + 1] = at
+	}
+	return {
+		member: one.member,
+		records:
+			one.bytes.length === 0
+				? one.read
+				: one.read.map((fact) => recordOf(fact, (field) => !one.bytes.includes(field))),
+		bytes: one.bytes,
+		buffer,
+		ends
+	}
+}
+
+/** The records of a single member's snapshot, each with views of its bytes values in the snapshot's buffer. */
+const singleFacts = (one: SingleSnapshot): ReadonlyArray<Fact> =>
+	Object.freeze(
+		one.records.map((record, r) => {
+			const fact: Record<string, unknown> = {}
+			Reflect.setPrototypeOf(fact, null)
+			Object.assign(fact, record)
+			for (const [i, field] of one.bytes.entries()) {
+				const at = r * one.bytes.length + i
+				fact[field] = one.buffer.subarray(
+					defined(one.ends[at], "a bytes value's start"),
+					defined(one.ends[at + 1], "a bytes value's end")
+				)
+			}
+			return Object.freeze(fact)
+		})
+	)
+
+/** A frozen record of no prototype of the fields of `fact` that `keeps` keeps, as admission's records are. */
+const recordOf = (
+	fact: Readonly<Record<string, unknown>>,
+	keeps: (field: string) => boolean
+): Fact => {
+	const record: Record<string, unknown> = {}
+	Reflect.setPrototypeOf(record, null)
+	return Object.freeze(
+		Object.assign(
+			record,
+			Object.fromEntries(Object.entries(fact).filter(([field]) => keeps(field)))
+		)
+	)
+}
+
+/**
+ * A nested fact as its reading read it (addition.ts NestedReading): each node a frozen record of no prototype of the
+ * values its level read, by its heading's names, each bytes value copied into an array of its own, and its members in
+ * order at their family's count field (`counts`), built members first, as the reading reads them.
+ */
+const readFact = (reading: NestedReading<Level>, counts: ReadonlyMap<FamilyName, string>): Fact => {
+	/** The reading's nodes in levelOrder's pre-order, each read at its order's mirror (addition.ts NestedReading). */
+	const order = levelOrder(
+		{ own: "", members: new Map([...counts].map(([family, count]) => [family, count] as const)) },
+		reading.shape
+	)
+	const built = new Map<NestedShape, Fact>()
+	for (const [at, { level, read }] of reading.reads.entries()) {
+		const node = defined(order[order.length - 1 - at], "a node of each level read").node
+		const record: Record<string, unknown> = {}
+		Reflect.setPrototypeOf(record, null)
+		for (const [i, field] of level.normalize.plan.entries.entries()) {
+			const value = read.values[i]
+			record[field.name] =
+				field.spec.carrier === "bytes" && value instanceof Uint8Array
+					? new Uint8Array(value)
+					: value
+		}
+		for (const group of node.families) {
+			record[defined(counts.get(group.family), "a family's count field")] = Object.freeze(
+				group.members.map((m) => defined(built.get(m), "a member built before its owner"))
+			)
+		}
+		built.set(node, Object.freeze(record))
+	}
+	return defined(built.get(reading.shape), "the reading's root")
 }
 
 /**
@@ -1018,24 +1199,12 @@ const startedFacts = (
 				)
 			}))
 
-/** The admission of input `input` of group `group` of `facts`, which a binding's groups name alike in every call. */
-const admittedInput = (facts: AdmittedFacts, group: number, input: number): AdmittedInput =>
+/** The admission of the `at`th input of one kind, `of`, of a call, member `member`'s: the binding's groups name it alike in every call. */
+const admittedAt = <A>(of: ReadonlyArray<ReadonlyArray<A>>, at: number, member: number): A =>
 	defined(
-		defined(facts.inputs[group], `group ${group}'s admitted inputs`)[input],
-		`input ${input} of group ${group}, admitted`
+		defined(of[at], `admitted input ${at}`)[member],
+		`member ${member} of admitted input ${at}`
 	)
-
-/** The admitted facts of member `member` of a single input, `of` its admission in one call. */
-const singleMember = (of: AdmittedInput, member: number): ReadonlyArray<IdentifiedFact> =>
-	of.kind === "single"
-		? defined(of.members[member], `member ${member}'s admitted facts`)
-		: defect("a single input's admission is a single input's")
-
-/** The walked facts of member `member` of a nested input, `of` its admission in one call. */
-const nestedMember = (of: AdmittedInput, member: number): ReadonlyArray<WalkedRoot> =>
-	of.kind === "nested"
-		? defined(of.members[member], `member ${member}'s walked facts`)
-		: defect("a nested input's admission is a nested input's")
 
 /**
  * Steps 2 to 4 of `normalizeChangeSet` over the facts of `calls`, each admitted once (`admittedFacts`), as one call's:
@@ -1078,7 +1247,10 @@ export const settledFacts = (
 	const nested = new Map<StratumAt, NestedSet>()
 	const reached = new Map<StratumAt, Map<StoredRelationName, CheckedFacts>>()
 	const admittedGroups: Array<AdmittedGroup> = []
-	for (const [g, { stratum, facts, inputs: enumerated }] of groups.entries()) {
+	/** How many single and nested inputs the groups before have: the next of each kind's position in every call. */
+	let singleAt = 0
+	let nestedAt = 0
+	for (const { stratum, facts, inputs: enumerated } of groups) {
 		const sets: GroupSets = {
 			insert: new TextsMap(),
 			put: new TextsMap(),
@@ -1086,7 +1258,7 @@ export const settledFacts = (
 			units: new TextsMap()
 		}
 		const slotOf = new Map<keyof GroupSets, SlotData>()
-		for (const [i, input] of enumerated.entries()) {
+		for (const input of enumerated) {
 			switch (input.kind) {
 				case "nested": {
 					slotOf.set("insert", input.slot)
@@ -1101,7 +1273,7 @@ export const settledFacts = (
 					}
 					for (const [m, member] of input.members.entries()) {
 						const tops = calls.flatMap((call) =>
-							heldRoots(input.nesting, nestedMember(admittedInput(call, g, i), m), set)
+							heldRoots(input.nesting, admittedAt(call.nesteds, nestedAt, m).walked.roots, set)
 						)
 						const own = admit(member.normalize, member.name, tops, book, transport, new FactTally())
 						if (!own.ok) {
@@ -1109,6 +1281,7 @@ export const settledFacts = (
 						}
 						collect(sets.insert, own.value)
 					}
+					nestedAt += 1
 					break
 				}
 				case "single": {
@@ -1116,9 +1289,10 @@ export const settledFacts = (
 					slotOf.set(category, input.slot)
 					for (const m of input.members.keys()) {
 						for (const call of calls) {
-							collect(sets[category], singleMember(admittedInput(call, g, i), m))
+							collect(sets[category], admittedAt(call.singles, singleAt, m).entries)
 						}
 					}
+					singleAt += 1
 					break
 				}
 			}

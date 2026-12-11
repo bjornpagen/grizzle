@@ -242,6 +242,17 @@ export interface WalkedRoot {
 }
 
 /**
+ * A nested member's walk (`walkedRoots`): its facts walked (`roots`), and the readings they were walked from, each a
+ * fact's levels as its one read read them (addition.ts NestedReading), with the count field each family's members stand
+ * at in their owner's fact (`counts`): what the facts were, as their read admitted them (normalize.ts admittedSnapshot).
+ */
+export interface Walked {
+	readonly roots: ReadonlyArray<WalkedRoot>
+	readonly readings: ReadonlyArray<NestedReading<Level>>
+	readonly counts: ReadonlyMap<FamilyName, string>
+}
+
+/**
  * The facts of a nested member `member` walked, by the nesting's levels' normalizers for that member, each walked
  * leaving `left`, the nesting's statement fills (`statementFills`), to its family statement (WalkedRoot), each counted
  * with every row it nests among the facts the call states (`stated`). Every fact is read, split along its sequences and
@@ -262,7 +273,7 @@ export const walkedRoots = (
 	book: DigestBook,
 	transport: Transport,
 	stated: FactTally
-): Result.Result<ReadonlyArray<WalkedRoot>, EncodingFailure | MessageBound | FactsBound> => {
+): Result.Result<Walked, EncodingFailure | MessageBound | FactsBound> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -315,10 +326,12 @@ export const walkedRoots = (
 	const write = { member, book, transport }
 	/** The host nodes of `items` at `levels`, each read into its reading by `readingOf`, then measured and admitted, one
 	 * after another, or the first refusal of either. */
+	/** The readings the walk is made of, each as `hostsOf` reads it, in the order of the facts. */
+	const readings: Array<NestedReading<Level>> = []
 	const hostsOf = <A>(
 		levels: NestingLevels<Level>,
 		items: Iterable<A>,
-		readingOf: (item: A) => Result.Result<NestedReading<unknown>, EncodingFailure>
+		readingOf: (item: A) => Result.Result<NestedReading<Level>, EncodingFailure>
 	): Result.Result<ReadonlyArray<HostNode>, EncodingFailure | MessageBound> => {
 		const built: Array<HostNode> = []
 		for (const item of items) {
@@ -326,6 +339,7 @@ export const walkedRoots = (
 			if (!reading.ok) {
 				return reading
 			}
+			readings.push(reading.value)
 			const host = hostNodes(levels, reading.value, write)
 			if (!host.ok) {
 				return host
@@ -375,7 +389,11 @@ export const walkedRoots = (
 			reached
 		})
 	}
-	return Result.ok(roots)
+	return Result.ok({
+		roots,
+		readings,
+		counts: new Map(nesting.sequences.map((f) => [f.id, f.count] as const))
+	})
 }
 
 /**
@@ -504,7 +522,7 @@ export const nestedRowsOf = (
  * its relation's columns, resolved once for the write, in the order an admitted fact's identity holds their texts
  * (codec/recordset.ts RelationNormalizer fields), which a level's admitted fact is laid out by as cells and texts.
  */
-interface Level {
+export interface Level {
 	readonly normalize: RelationNormalizer
 	readonly fields: ReadonlyArray<{ readonly name: string; readonly at: number }>
 }

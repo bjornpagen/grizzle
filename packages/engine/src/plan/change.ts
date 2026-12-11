@@ -109,7 +109,7 @@ export {
 	type BoundStatement,
 	type BoundWrite
 } from "#compiler/runtime/write/bind.ts"
-export type { AdmittedFacts } from "#compiler/runtime/write/normalize.ts"
+export type { AdmittedFacts, CallSnapshot } from "#compiler/runtime/write/normalize.ts"
 export type { Execution } from "#compiler/runtime/write/executions.ts"
 export type { ArrayMeasure, BoundParam, MeasuredArray } from "#compiler/core/wire.ts"
 export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
