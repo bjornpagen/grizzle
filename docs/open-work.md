@@ -205,6 +205,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **BORROW-LOOP-BOUNDS.** The plain borrow function (write/borrow/function.ts `__borrow`) loops `FOR at IN 1 ..
+  cardinality(ids)`, and pl_exec.c exec_stmt_fori plans and evaluates both bounds as expressions on a session's first
+  call, so every writer that borrows a unit plans 3 expressions in that body where its assignment alone is the work
+  (test/types/examples/cold-plans.test.ts: pay 16, record 16, charge 41, setQuantity 14, closeTask 17 plans, each 2 of
+  them the bounds). The loop itself is the right cost (355c6540: a call's backend CPU 5.9 us to 0.72 us); the bounds
+  are not: plan each once, or derive both in the one statement that takes the locks, the (rank, id) lock order kept.
+  FOREACH over the ids is excluded (its sign would carry the mode, and a lock id's class field uses all 16 bits, lock.ts
+  classOfId), and two loops split by mode break the order and plan 4 (WARM-MEMORY's Neon round,
+  neon-raw/WARM-MEMORY/c-borrow-loop). The bound: one planned expression for the lock taking in the body, so each
+  borrowing writer's first call plans 2 fewer. A lane of its own; cold-plans tightens with it.
 - **READ-AFTER-OTHER-INSERT.** An insert statement reads its own relation only before its INSERT (sql/after-insert.ts
   noReadAfterInsert, an ICE in write/insert/protocol.ts buildInsert); the same rule applied to every emitted statement
   fires on a family's additions statement (write/family/additions.ts), whose seam CTE reads the member before each
