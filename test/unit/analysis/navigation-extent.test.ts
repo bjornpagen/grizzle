@@ -55,8 +55,8 @@ export const anUnrestrictedImportOfOneRuleIsReadAtEachReadOverTheUnitsAndWholeOv
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: '\t\t\tsharing.extent === "units" &&\n',
-				replacement: '\t\t\tsharing.extent === "every" &&\n',
+				original: '\t\t\t(extent === "written" || extent === "units") &&\n',
+				replacement: '\t\t\textent === "every" &&\n',
 				why: "The import of one rule is kept whole over the units and read at each read over every row: a probe reads every unit's rows at its chain's head, as the cull left qti's declared names, and the check over every row reads every row again at each read; the property fails."
 			}
 		]

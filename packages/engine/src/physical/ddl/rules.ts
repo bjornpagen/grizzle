@@ -401,7 +401,7 @@ const compileProbe = (
 		relation.loc,
 		deltas,
 		selections,
-		"units"
+		"written"
 	)
 
 /**

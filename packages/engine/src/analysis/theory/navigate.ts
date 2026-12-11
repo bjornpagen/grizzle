@@ -277,16 +277,22 @@ export type ImportSharing =
 	| { readonly kind: "perRead" }
 
 /**
- * What a rule statement's region holds: the units a transaction wrote (`units`), a probe's or a whole rule's unit
- * statement, or every row (`every`), a rule's check over every row, which the migration that adds the rule runs. Over
- * the units, an import of one rule no parameter restricts, which read whole reads every unit's rows, is read at each
- * read instead, a step of the chain keyed by the steps before it (`Navigator.rule`): a probe of the assembled catalog
- * read qti's attribute rows of one name and kinds for every package, the import whole at the chain's head, where read
- * at each read it reads the delta's package's. Over every row, it is read whole, once: the check reads every unit
- * anyway, and at each read it was read again for every row of every read before it (test/unit/physical/judge-size).
- * An import of several rules stays whole over either.
+ * What a rule statement's region holds: the rows a transaction wrote and what they reach (`written`), a probe's; the
+ * units it wrote (`units`), a whole rule's or an upkeep's unit statement; or every row (`every`), a rule's check over
+ * every row, which the migration that adds the rule runs. Over the written rows or the units, an import of one rule no
+ * parameter restricts, which read whole reads every unit's rows, is read at each read instead, a step of the chain
+ * keyed by the steps before it (`Navigator.rule`): a probe of the assembled catalog read qti's attribute rows of one
+ * name and kinds for every package, the import whole at the chain's head, where read at each read it reads the delta's
+ * package's. Over every row, it is read whole, once: the check reads every unit anyway, and at each read it was read
+ * again for every row of every read before it (test/unit/physical/judge-size). An import of several rules stays one
+ * node, never distributed, over each; over the written rows a read of an import navigation keeps whole at a variable
+ * another read of an import bound is a step of its own, restricted inside to the values the steps before it bind
+ * (`sharedWithin`, Placement `keyed`), since a probe reads what the write reaches and one node for several reads is
+ * keyed at what every read binds before it, through no import's rows: a read of a union at the `b` of another read of
+ * it bound nothing before it but the unit, so the one node was every node of the document (test/unit/physical/
+ * probe-keyed-reads, judge-size's containment).
  */
-export type RegionExtent = "units" | "every"
+export type RegionExtent = "written" | "units" | "every"
 
 /**
  * What a query's navigation reads beside the query (Navigation `navigated`): how its imports are shared (ImportSharing),
@@ -324,6 +330,7 @@ export class Navigation {
 	 */
 	readonly #navigations: Readonly<Record<SharingKey, Map<string, InferredQuery>>> = {
 		perRead: new Map(),
+		written: new Map(),
 		units: new Map(),
 		every: new Map()
 	}
@@ -615,10 +622,14 @@ const fromRegion = (rule: InferredRule): boolean =>
  * bindings each read's own, a join of its rows. Of a union, the rules whose head fixes a field the read binds to
  * another literal are dropped (`armsAt`): no row of theirs meets the read, so a selection of one rule of a union by the
  * literal its head fixes, qti's statements of one required fact (`select(PackageFact, fact = author)`), computes that
- * rule alone. The keys of the imports of one rule no parameter restricts over the units a transaction wrote
- * (`unrestricted`, RegionExtent `units`): `Navigator.rule` reads those at each read again, keyed by the steps before.
- * And the reads of the imports of several rules no parameter restricts over those units (`partnered`), each still one
- * read of its one node, which the chain places after the steps that bind its columns, its partners (`#chain`).
+ * rule alone. The keys of the imports of one rule no parameter restricts over the written rows or the units
+ * (`unrestricted`, RegionExtent `written`, `units`): `Navigator.rule` reads those at each read again, keyed by the steps
+ * before. Over the units, the reads of the imports of several rules no parameter restricts (Placement `partnered`), each
+ * still one read of its one node, which the chain places after the steps that bind its columns, its partners
+ * (`#chain`); over the written rows, every other read of an import (Placement `keyed`), placed by the steps before it
+ * and, where a read of an import bound a variable it reads, a step of its own restricted inside where it stands
+ * (`Navigator.#grouped`), so no read of it is keyed at less than what the write reaches. An import of one rule that calls a declared function over the written rows alone
+ * (`callsOnce`) stays whole and first over either.
  */
 const sharedWithin = (
 	flat: Flat,
@@ -629,7 +640,7 @@ const sharedWithin = (
 ): {
 	readonly flat: Flat
 	readonly unrestricted: ReadonlySet<string>
-	readonly partnered: ReadonlySet<Read>
+	readonly placed: Placed
 } => {
 	const fixed = flatFixed(flat, loc)
 	/** A fixed term an import is restricted inside to: one that reads a parameter, a channel among them. */
@@ -638,21 +649,22 @@ const sharedWithin = (
 		return held !== undefined && leavesOf(held).params.length > 0 ? held : undefined
 	}
 	const unrestricted = new Set<string>()
-	const partnered = new Set<Read>()
+	const placed = new Map<Read, Placement>()
+	/** The region's extent, `perRead` for a write member's query, whose reads of an import none of this places. */
+	const extent = sharing.kind === "perStatement" ? sharing.extent : "perRead"
 	const reads = flat.reads.map((r): Read => {
 		if (r.source.kind !== "query") {
 			return r
 		}
 		const read = armsAt(r.source, r.bindings, fixed)
-		const inside = boundInside(read, r.bindings, byParameter, columns)
 		const stage = r.source.query.stage
-		const overUnits =
-			inside === read &&
-			sharing.kind === "perStatement" &&
-			sharing.extent === "units" &&
+		const placeable =
+			(extent === "written" || extent === "units") &&
 			stage.kind === "rules" &&
 			!(stage.arms.length === 1 && callsOnce(stage.arms[0]))
-		if (overUnits && stage.arms.length === 1) {
+		const inside = boundInside(read, r.bindings, byParameter, columns)
+		const free = placeable && inside === read
+		if (free && stage.arms.length === 1) {
 			unrestricted.add(interned.importKey(r.source.query, scalarBinds(r.source.bind) ?? new Map()))
 			return r
 		}
@@ -660,13 +672,29 @@ const sharedWithin = (
 			...r,
 			source: { ...inside, query: navigateQuery(inside.query, loc, columns, sharing, interned) }
 		}
-		if (overUnits) {
-			partnered.add(navigated)
+		if (placeable && extent === "written") {
+			placed.set(navigated, { kind: "keyed", apart: { ...r, source: read } })
+		} else if (free) {
+			placed.set(navigated, { kind: "partnered" })
 		}
 		return navigated
 	})
-	return { flat: { ...flat, reads }, unrestricted, partnered }
+	return { flat: { ...flat, reads }, unrestricted, placed }
 }
+
+/**
+ * How the chain places a read of an import navigation keeps whole among its steps (`sharedWithin`, Navigator #chain):
+ * `partnered`, over the units, a match of the rule's own placed once the steps before it bind what they bind of its
+ * columns; `keyed`, over the written rows, so placed too where nothing it reads was first bound by a read of an import,
+ * the steps before it keying its one node, and otherwise `apart`, the read as a step of its own, restricted inside to
+ * what the steps before it bind: no key set of one node reads through an import's rows (lower/shapes/share/keys.ts
+ * Lookups), so a node read at a variable another read of an import binds is keyed at the unit alone. Every other read
+ * of such an import is a match of the rule's own before every step.
+ */
+type Placement = { readonly kind: "partnered" } | { readonly kind: "keyed"; readonly apart: Read }
+
+/** Each read of an import a rule's chain places among its steps, by how (Placement). */
+type Placed = ReadonlyMap<Read, Placement>
 
 /** The imports a rule's navigation reads whole, each one read of one node, by key (`importKey`). */
 type KeptImports = ReadonlySet<string>
@@ -1006,7 +1034,7 @@ class Navigator {
 		}
 		return [
 			this.#filteredAfter(
-				this.#chain(read.flat, depth, read.partnered),
+				this.#chain(read.flat, depth, read.placed),
 				depth,
 				pinnedBy(flatFixed(read.flat, rule.loc)),
 				rule.loc
@@ -1405,23 +1433,26 @@ class Navigator {
 	 * order (module doc). Each condition is placed inside the first step after which every variable it reads is bound; a
 	 * condition no variable of which a step binds stays the rule's own; the relational filters are left to `rule`.
 	 *
-	 * Each import the rule reads whole (`sharedWithin`) is a match of the rule itself, never a step (`matchWhole`): every
-	 * read of it is an occurrence of one region, so the checker builds it once for all of them (check/checker.ts
+	 * Each import the rule reads whole (`sharedWithin`) is a match of the rule itself (`matchWhole`) but where it is read
+	 * at a variable a read of an import bound first, over the written rows (Placement `keyed`), a step of its own: every
+	 * other read of it is an occurrence of one region, so the checker builds it once for all of them (check/checker.ts
 	 * #imported) and the lowering computes it once per row of what binds its parameters, the unit's channels, a join of
 	 * its rows at each read (lower/optimize/cte-policy), where a step of its own at each read would be a node of its own,
 	 * correlated to that step's region. One a parameter restricts stands before the steps, its variables bound from then
-	 * on, so the chain's steps read by them. One no parameter restricts over the units (`partnered`) is placed among the
+	 * on, so the chain's steps read by them. One no parameter restricts over the units (Placement `partnered`) is placed among the
 	 * steps by their order, once the steps before it have bound what they bind of its columns: those steps are the
 	 * partners that restrict its rows at each read. Placed before every step, it bound the variables the steps after it
 	 * were keyed by, so no step restricted it, and the lowering computed it whole: metis's judge of a first budget, over
 	 * the delta of an assignment, read every document's timing scopes, a union over the content alone that each read
 	 * joined at the package and path its sitting's test content bound, and every rate-paced assignment, at each COMMIT.
 	 */
-	#chain(flat: Flat, depth: number, partnered: ReadonlySet<Read>): Chain {
+	#chain(flat: Flat, depth: number, placed: Placed): Chain {
 		const declared = new Map(flat.vars.map((v) => [v.id, v] as const))
 		const known = new Set<string>()
+		/** The variables a read of an import bound first, a match of the rule's own or a step (`place`). */
+		const imported = new Set<string>()
 		let reads: ReadonlyArray<Read> = [
-			...flat.reads.filter((r) => r.source.kind !== "query" || partnered.has(r)),
+			...flat.reads.filter((r) => r.source.kind !== "query" || placed.has(r)),
 			...flat.grouped
 		]
 		let pending: Array<InferredExpr> = []
@@ -1575,6 +1606,7 @@ class Navigator {
 					}
 					known.add(id)
 					first.add(id)
+					imported.add(id)
 					vars.push(declared.get(id) ?? this.#refuse({ kind: "undeclaredVariable", variable: id }))
 				}
 			}
@@ -1594,7 +1626,7 @@ class Navigator {
 			})
 		}
 		for (const read of flat.reads) {
-			if (read.source.kind === "query" && !partnered.has(read)) {
+			if (read.source.kind === "query" && !placed.has(read)) {
 				matchWhole(read)
 			}
 		}
@@ -1606,11 +1638,42 @@ class Navigator {
 		 * regionMatches): bound at the step's input alone, the rule delivered the -0 one read held where the written rule
 		 * delivered +0.
 		 */
-		const place = (read: Read): void => {
-			if (partnered.has(read)) {
-				matchWhole(read)
+		const place = (at: Read): void => {
+			const placement = placed.get(at)
+			if (placement?.kind === "partnered" || (placement?.kind === "keyed" && !readsImported(at))) {
+				matchWhole(at)
 				return
 			}
+			stepOf(placement?.kind === "keyed" ? placement.apart : at)
+		}
+		/**
+		 * Whether `read` reads a variable a read of an import bound first (`imported`), itself or one an equality still
+		 * pending equates with it, at any remove.
+		 */
+		const readsImported = (read: Read): boolean => {
+			const reached = new Set(Object.values(read.bindings).flatMap((e) => [...readsOf(e)]))
+			for (let grew = true; grew;) {
+				grew = false
+				for (const c of pending) {
+					if (
+						c.kind === "compare" &&
+						c.op === "eq" &&
+						c.left.kind === "var" &&
+						c.right.kind === "var"
+					) {
+						const [l, r] = [c.left.var, c.right.var]
+						if (reached.has(l) !== reached.has(r)) {
+							reached.add(l)
+							reached.add(r)
+							grew = true
+						}
+					}
+				}
+			}
+			return [...reached].some((id) => imported.has(id))
+		}
+		/** `read` placed next as a step of its own (`place`). */
+		const stepOf = (read: Read): void => {
 			const successor = successorAt(read)
 			const passing = new Passing(depth)
 			const own = new Set<string>()
@@ -1708,6 +1771,9 @@ class Navigator {
 			appendAll(vars, stepVars)
 			for (const id of outputs) {
 				known.add(id)
+				if (read.source.kind === "query") {
+					imported.add(id)
+				}
 			}
 		}
 		for (const read of flat.region) {

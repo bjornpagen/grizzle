@@ -199,7 +199,9 @@ export const navigatedTogether = (c: Together, note: (r: TogetherReached) => voi
 	}
 	assert.notEqual(alone.units, alone.every, "the two extents navigate the query apart")
 	const shared = new Navigation(facts)
-	const order: ReadonlyArray<RegionExtent> = c.unitsFirst ? ["units", "every"] : ["every", "units"]
+	const order: ReadonlyArray<keyof typeof alone> = c.unitsFirst
+		? ["units", "every"]
+		: ["every", "units"]
 	for (const extent of order) {
 		assert.equal(
 			navigatedIdentity(c.reads, extent, shared),
