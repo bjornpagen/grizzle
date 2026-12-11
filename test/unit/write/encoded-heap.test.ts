@@ -10,11 +10,13 @@
  * parameter's bytes as they are, a text parameter's at most two bytes of V8's heap for each of its UTF-8 bytes, so the
  * inputs hold at most twice their parameters' bytes beyond the call's own facts, which its caller holds.
  *
- * Property, per case: the served write's call of the case's facts readied in a child under --expose-gc, after a first
- * readying in the same process has run every function it calls (encoded-heap.child.ts), the memory live with the call's
- * facts made and again with its inputs held, every garbage collected each time: what the inputs hold is within twice
- * the bytes of every parameter its flight sends. Oracle: specification, the bound stated above. Kill: the inputs keep a
- * bound write of the call, as the bound write was kept through the flight.
+ * Property, per case: the served write's call of the case's facts readied in a child under --expose-gc and
+ * --single-threaded-gc, so each collection has swept every store it freed, an ArrayBuffer's among them, before the
+ * memory is read (V8 sweeps them concurrently otherwise, and a store the first readying freed could still count), after
+ * a first readying in the same process has run every function it calls (encoded-heap.child.ts), the memory live with
+ * the call's facts made and again with its inputs held, every garbage collected each time: what the inputs hold is
+ * within twice the bytes of every parameter its flight sends. Oracle: specification, the bound stated above. Kill: the
+ * inputs keep a bound write of the call, as the bound write was kept through the flight.
  *
  * Features: none required.
  */
@@ -42,6 +44,7 @@ export const aCallReadiedForItsFlightHoldsItsParametersEncodingOnceAndNoneOfItsB
 						[
 							...hardenedNode,
 							"--expose-gc",
+							"--single-threaded-gc",
 							`${checkout}/test/unit/write/encoded-heap.child.ts`,
 							jsonText(c)
 						],

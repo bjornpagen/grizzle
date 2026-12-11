@@ -1,7 +1,8 @@
 /**
- * The child encoded-heap.test.ts starts under `--expose-gc`, given a case (encoded-heap.fixtures.ts HeapCase): the
- * served write's call of the case's facts readied for its flight (adapter/apply/run.ts encodedInputs) twice, the first
- * so that every function the second calls has run, the second measured: the memory live once every garbage is
+ * The child encoded-heap.test.ts starts under `--expose-gc` and `--single-threaded-gc`, given a case
+ * (encoded-heap.fixtures.ts HeapCase): the served write's call of the case's facts readied for its flight
+ * (adapter/apply/run.ts encodedInputs) twice, the first so that every function the second calls has run, the second
+ * measured: the memory live once every garbage is
  * collected, V8's heap (node:v8 getHeapStatistics, used_heap_size) and the ArrayBuffers' stores (process.memoryUsage
  * arrayBuffers), with the call's facts made, and again with its inputs held; and the bytes of every parameter of every
  * statement its flight sends, a text's UTF-8 and a binary array's own. It prints one JSON line (HeapReport).
