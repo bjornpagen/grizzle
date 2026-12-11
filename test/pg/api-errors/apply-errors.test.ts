@@ -48,6 +48,10 @@ import {
 	classFault,
 	type UndeclaredFeature,
 	undeclaredCaseGen,
+	undeclaredFacts,
+	undeclaredFeature,
+	undeclaredKey,
+	undeclaredMember,
 	undeclaredParams,
 	encodingCaseGen,
 	type EncodingFeature,
@@ -214,15 +218,16 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 	})
 
 /**
- * A call whose params hold a key its member declares no parameter of is refused as input naming the member and the key,
- * before any SQL, and stores nothing.
+ * A call whose params hold a key its member declares no parameter of, or one its ChangeSet.bind closed, is refused as
+ * input naming the member and the key, before any SQL, and stores nothing.
  */
 export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsInputNamingTheMemberAndTheKey =
 	property.exhaust(finite(undeclaredCaseGen), {
 		needs: { fixture: Substrate.fresh(applyTemplate) },
 		situations: [
 			"the described member's params, one key more",
-			"an array member's params, which it declares none of"
+			"an array member's params, which it declares none of",
+			"the bound member's params, holding the parameter its bind closed"
 		] satisfies ReadonlyArray<Reached<UndeclaredFeature>>,
 		check:
 			({ fixture }, cx: Case<UndeclaredFeature>) =>
@@ -240,18 +245,21 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 									sealText(o.installed.schema)
 								)
 								const mark = tap.mark()
-								const change = member(members, c.form)
+								const change = member(members, undeclaredMember(c))
 								assertVariant(change, "kind", "change", "a ChangeSet loads as a change member")
 								const tapped = { ...ctx, pool }
 								const input = {
 									params: undeclaredParams(c),
-									facts: c.form === "parameter" ? {} : { insert: { Typed: [live] } }
+									facts: undeclaredFacts(c)
 								}
 								const answered = yield* writeOnce(memberCalls(tapped, change))(input).pipe(
 									writeAnswerOf,
 									Effect.result
 								)
-								assert.ok(Result.isFailure(answered), `${c.form} admits a params key ${c.key}`)
+								assert.ok(
+									Result.isFailure(answered),
+									`${undeclaredMember(c)} admits a params key ${undeclaredKey(c)}`
+								)
 								assert.equal(answered.failure._tag, "input", answered.failure.message)
 								const applied = yield* Effect.result(
 									changeApplication(tapped, variantOf(tapped, change.variants))(input)
@@ -264,17 +272,13 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 								)
 								assert.deepEqual(
 									applied.failure.reason.fault,
-									{ kind: "undeclared", program: c.form, parameter: c.key },
+									{ kind: "undeclared", program: undeclaredMember(c), parameter: undeclaredKey(c) },
 									"the refusal names the member and the key"
 								)
 								assert.equal(tap.since(mark).frontend.length, 0, "no statement before the refusal")
 								const state = yield* tableState(o.installed, Typed)
 								assert.deepEqual(state, [])
-								cx.note(
-									c.form === "parameter"
-										? "the described member's params, one key more"
-										: "an array member's params, which it declares none of"
-								)
+								cx.note(undeclaredFeature(c))
 							}),
 							Substrate,
 							taken.substrate
@@ -283,9 +287,9 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 				).pipe(bounded),
 		oracle: {
 			kind: "specification",
-			name: "the member's declared parameters: a key of its params outside them is refused as itself, naming the member"
+			name: "the parameters the member's call states, every one it declares but those its ChangeSet.bind closed: a key of its params outside them is refused as itself, naming the member"
 		},
-		box: "the described member and the array member, each called with one key more than it declares: a parameter another member takes, a parameter misspelt, the field the described member reads",
+		box: "the described member and the array member, each called with one key more than it declares: a parameter another member takes, a parameter misspelt, the field the described member reads; and the described member bound, called with the parameter its bind closed",
 		kept: [],
 		kills: [
 			{
@@ -308,6 +312,12 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 				original: "\t\t\t(key) => !Arr.some(declared, (decl) => decl.name === key)\n",
 				replacement: "\t\t\t() => false\n",
 				why: "A key of the params that names no parameter binds nothing: a parameter the caller meant and misspelled, or one another member takes, is dropped without a word, and the write runs."
+			},
+			{
+				file: "packages/grizzle/src/adapter/reader/params.ts",
+				original: "\t\tArr.filter(declared, (decl) => !bound.has(decl.name)),\n",
+				replacement: "\t\tdeclared,\n",
+				why: "A call of a bound ChangeSet reads every name its program declares, the ones bind closed among them, so a key naming a closed parameter is admitted and its value then overridden by the bound one without a word (apply/run.ts declaredParams), where it is refused as undeclared; a caller's presence check over the declared names (dead936a) refused every bound call as leaving it out."
 			}
 		]
 	})

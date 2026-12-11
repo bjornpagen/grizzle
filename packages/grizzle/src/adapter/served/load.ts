@@ -13,7 +13,7 @@ import {
 	ServedLoginRefused
 } from "#adapter/errors/failures.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
-import { readParams } from "#adapter/reader/params.ts"
+import { readCallParams } from "#adapter/reader/params.ts"
 import { type ParamCodecs, paramCodecs } from "#adapter/reader/relations.ts"
 import { type ReadProgram, readProgram } from "#adapter/reader/run.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
@@ -136,8 +136,8 @@ const noMemberFacts: ReadonlyMap<string, ReadonlyArray<unknown>> = new Map()
 
 /**
  * How each call of the ChangeSet `program`, as its workload serves it, which declares the parameters `declared`, binds
- * `bound` and holds array members `members`, reads its host inputs: its parameters by their declared names
- * (reader/params.ts readParams), then its facts where it holds array members.
+ * `bound` and holds array members `members`, reads its host inputs: its parameters by the names a call states, every
+ * declared one but those `bound` holds (reader/params.ts readCallParams), then its facts where it holds array members.
  */
 const changeCall = (
 	program: string,
@@ -149,7 +149,7 @@ const changeCall = (
 		? {
 				kind: "facts",
 				call: (facts, params) =>
-					Result.flatMap(readParams(program, declared, params), (read) =>
+					Result.flatMap(readCallParams(program, declared, bound, params), (read) =>
 						Result.map(toResult(memberFactsOf(facts, members)), (factsRead) => ({
 							params: read,
 							bound,
@@ -160,7 +160,7 @@ const changeCall = (
 		: {
 				kind: "params",
 				call: (params) =>
-					Result.map(readParams(program, declared, params), (read) => ({
+					Result.map(readCallParams(program, declared, bound, params), (read) => ({
 						params: read,
 						bound,
 						members: noMemberFacts

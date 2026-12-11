@@ -2,7 +2,7 @@ import { Array as Arr, Effect } from "effect"
 import type { CompiledChange } from "#adapter/apply/compile.ts"
 import type { HostCall } from "#adapter/apply/run.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
-import { readParams } from "#adapter/reader/params.ts"
+import { readCallParams } from "#adapter/reader/params.ts"
 import {
 	type ChangeSetInput,
 	type GroupData,
@@ -35,7 +35,7 @@ export const collectInputs = (
 
 /**
  * The call of a ChangeSet value compiled in process as the program `program` (run.ts HostCall): the caller's parameters,
- * read by its declared names (reader/params.ts readParams), the value's bound values, and its members' facts
+ * read by the names a call states (reader/params.ts readCallParams), the value's bound values, and its members' facts
  * (`collectInputs`).
  */
 export const changeCall = (
@@ -43,7 +43,7 @@ export const changeCall = (
 	compiled: CompiledChange,
 	params: unknown
 ): Effect.Effect<HostCall, CallInputRefused> =>
-	readParams(program, compiled.program.params, params).pipe(
+	readCallParams(program, compiled.program.params, compiled.change.values, params).pipe(
 		Effect.fromResult,
 		Effect.map((read): HostCall => ({
 			params: read,

@@ -103,22 +103,31 @@ const beyond = int(0, 2 ** 20)
  * type. The installation's login serves them, so it installs every type their parameters are cast to, `label`'s own
  * pattern domain among them.
  */
+const described = changeSetOver.empty(Fixture).insert(
+	Typed,
+	query(Fixture).rule((r) => {
+		const { id } = v(Seed, "seed")
+		return r.match(Seed, { slot: 0, id }).find({
+			id,
+			n: param("n", Typed.fields.n),
+			b: param("b", Typed.fields.b),
+			flag: param("flag", Typed.fields.flag),
+			label: param("label", Typed.fields.label),
+			during: param("during", Typed.fields.during)
+		})
+	})
+)
+
+/**
+ * The parameter of the described member its bound twin closes with ChangeSet.bind: its value travels with the member,
+ * and a call's params name it no more.
+ */
+const closedParam = "n"
+
 export const programs = Object.freeze({
 	array: changeSetOver.empty(Fixture).insert(Typed, []),
-	parameter: changeSetOver.empty(Fixture).insert(
-		Typed,
-		query(Fixture).rule((r) => {
-			const { id } = v(Seed, "seed")
-			return r.match(Seed, { slot: 0, id }).find({
-				id,
-				n: param("n", Typed.fields.n),
-				b: param("b", Typed.fields.b),
-				flag: param("flag", Typed.fields.flag),
-				label: param("label", Typed.fields.label),
-				during: param("during", Typed.fields.during)
-			})
-		})
-	)
+	parameter: described,
+	bound: described.bind({ [closedParam]: liveParams.n })
 })
 
 /**
@@ -262,27 +271,65 @@ const undeclaredKeyNames: Arr.NonEmptyReadonlyArray<UndeclaredKey> = nonEmptyLis
 	"undeclaredKeys"
 )
 
-/** A call of a member whose params hold one key more than the member declares, under a live value. */
-interface UndeclaredCase {
-	readonly form: Form
-	readonly key: UndeclaredKey
-}
+/**
+ * A call of a member whose params hold a key the member's call states no parameter of, under a live value: one key more
+ * than a member declares (`extra`), or, of the bound member, the described member's every parameter, the one its bind
+ * closed among them (`closed`).
+ */
+type UndeclaredCase =
+	| { readonly kind: "extra"; readonly form: Form; readonly key: UndeclaredKey }
+	| { readonly kind: "closed" }
 
 export type UndeclaredFeature =
 	| "the described member's params, one key more"
 	| "an array member's params, which it declares none of"
+	| "the bound member's params, holding the parameter its bind closed"
 
-export const undeclaredCaseGen: Gen<UndeclaredCase> = (source) => ({
-	form: source.draw(element(forms)),
-	key: source.draw(element(undeclaredKeyNames))
-})
+export const undeclaredCaseGen: Gen<UndeclaredCase> = (source) =>
+	source.draw(element(["extra", "closed"] as const)) === "closed"
+		? { kind: "closed" }
+		: {
+				kind: "extra",
+				form: source.draw(element(forms)),
+				key: source.draw(element(undeclaredKeyNames))
+			}
+
+/** The member a case calls, by its name in the workload. */
+export const undeclaredMember = (c: UndeclaredCase): keyof typeof programs =>
+	c.kind === "closed" ? "bound" : c.form
+
+/** The key a case's call holds that its member's call states no parameter of. */
+export const undeclaredKey = (c: UndeclaredCase): string =>
+	c.kind === "closed" ? closedParam : c.key
+
+/** What a case reaches. */
+export const undeclaredFeature = (c: UndeclaredCase): UndeclaredFeature => {
+	switch (c.kind) {
+		case "closed":
+			return "the bound member's params, holding the parameter its bind closed"
+		case "extra":
+			return c.form === "parameter"
+				? "the described member's params, one key more"
+				: "an array member's params, which it declares none of"
+	}
+}
 
 /** The params a case's call passes: its member's own, the described member's live values, and the undeclared key. */
-export const undeclaredParams = (c: UndeclaredCase): ParamMap =>
-	callersParams({
-		...(c.form === "parameter" ? liveParams : {}),
-		[c.key]: undeclaredKeys[c.key]
-	})
+export const undeclaredParams = (c: UndeclaredCase): ParamMap => {
+	switch (c.kind) {
+		case "closed":
+			return callersParams(liveParams)
+		case "extra":
+			return callersParams({
+				...(c.form === "parameter" ? liveParams : {}),
+				[c.key]: undeclaredKeys[c.key]
+			})
+	}
+}
+
+/** The facts a case's call passes: an array member's one fact, none for a member that declares no array. */
+export const undeclaredFacts = (c: UndeclaredCase): Readonly<Record<string, unknown>> =>
+	c.kind === "extra" && c.form === "array" ? { insert: { Typed: [live] } } : {}
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
 export const applyInstall = Object.freeze({ label: "real", programs })

@@ -94,6 +94,25 @@ export const readParams = (
 	})
 
 /**
+ * The parameters of the ChangeSet `program`, which declares `declared` and whose ChangeSet.bind closed `bound`, off a
+ * JavaScript caller's map of them, read as readParams reads a program's: by the names a call states, every declared one
+ * but those bind closed, whose values travel with the program (apply/run.ts declaredParams). So a call's key naming a
+ * closed parameter is refused as `undeclared`, as one naming no parameter is, never admitted and then overridden by the
+ * value bind closed it to.
+ */
+export const readCallParams = (
+	program: string,
+	declared: ReadonlyArray<CallerParamDecl>,
+	bound: ReadonlyMap<string, unknown>,
+	params: unknown
+): Result.Result<ParamValues, CallInputRefused> =>
+	readParams(
+		program,
+		Arr.filter(declared, (decl) => !bound.has(decl.name)),
+		params
+	)
+
+/**
  * The value of `record`'s own property `name`, a data property's value or what its getter returns called once, or
  * undefined where it holds none: never a value it inherits, Object.prototype's members among them.
  */
