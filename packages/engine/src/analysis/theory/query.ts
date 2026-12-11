@@ -660,6 +660,21 @@ const existenceRules = (rule: InferredRule): ReadonlyArray<InferredRule> => {
 }
 
 /** Flattens definitions, each inlined definition's variables under a fresh prefix of its own. */
+/**
+ * Whether a definition a rule matches `reads` times stays one match of the arm (DefinedMatch) rather than inlined: one
+ * of several rules, whose inlining distributes the arm into one arm for each; or one of one rule that joins, matched
+ * more than once, whose inlining spells its matches again at each read, so a chain of such definitions each matching
+ * the one below `u` times is an arm of `u` to the depth matches, each a probe's occurrence. A definition read once, or
+ * one that reads one relation alone, is inlined, as navigation inlines such an import (analysis/theory/navigate.ts
+ * sharedImports).
+ */
+const kept = (inlined: Inlined, reads: number): boolean =>
+	inlined.arms.length > 1 || (reads > 1 && inlined.arms[0].matches.length > 1)
+
+/** The identity a rule's matches of one source share (Flattener `kept`): a relation by its name, a query as the one object. */
+const sourceKey = (source: InferredSource): unknown =>
+	source.kind === "relation" ? source.name : source.kind === "query" ? source.query : source
+
 class Flattener {
 	readonly env: LiveEnv
 	#next = 0
@@ -840,6 +855,11 @@ class Flattener {
 				negated
 			}
 		]
+		const reads = new Map<unknown, number>()
+		for (const match of rule.matches) {
+			const key = sourceKey(match.source)
+			reads.set(key, (reads.get(key) ?? 0) + 1)
+		}
 		for (const match of rule.matches) {
 			const bindings = mapBindings(match.bindings, leaves)
 			for (const e of Object.values(match.bindings)) {
@@ -865,15 +885,14 @@ class Flattener {
 					break
 				}
 				case "inlined":
-					partials =
-						matched.arms.length > 1
-							? partials.map((p) => ({
-									...p,
-									matches: [...p.matches, this.#defined(relation, matched, bindings, match.loc)]
-								}))
-							: partials.flatMap((p) =>
-									matched.arms.map((arm) => this.#merged(relation, p, arm, bindings))
-								)
+					partials = kept(matched, reads.get(sourceKey(match.source)) ?? 0)
+						? partials.map((p) => ({
+								...p,
+								matches: [...p.matches, this.#defined(relation, matched, bindings, match.loc)]
+							}))
+						: partials.flatMap((p) =>
+								matched.arms.map((arm) => this.#merged(relation, p, arm, bindings))
+							)
 			}
 		}
 		return partials.map((partial) => {
@@ -2776,6 +2795,37 @@ interface Touch {
 	readonly region: Region
 }
 
+/**
+ * The facts of the definition `m` reads that a transaction's write of `relation` on `side` gains, as queries of rules,
+ * one for each set of its heading fields its candidates derive as a variable (Moved, `byFields`), none where the write
+ * gains none: each candidate of its arms the write's touches reach (`gainedOf`), read from the rows written outward,
+ * every other match and every negation as it stands at COMMIT, so each row is a fact of the definition as the
+ * transaction leaves it at the fields it delivers, and every fact it gains is a row, as a stored relation's delta form
+ * reads its definition (`gainedFacts`). A match of a definition inside it gains in turn by its own gained facts, so a
+ * write's gains reach up the definition DAG level by level, each definition's computed once for every reader of it at
+ * one depth (MovedMemo `gained`), and a reader's probe reads its occurrence's gained facts as its facts, never the
+ * definition again, where they deliver every field it binds; where they deliver fewer, a head field derived by a
+ * computed term or a literal, it reads the definition as it stands at the fields they hold (Region `groups` `gained`).
+ * Read by the keys they moved and confirmed as they stand, each reader read the definition again, whole at those keys,
+ * so a chain of definitions each matching the one below twice read every level below it at every reader's every
+ * occurrence (test/unit/physical/judge-size).
+ */
+const gainedOfDefinition = (
+	m: DefinedMatch,
+	relation: string,
+	side: ProbeSide,
+	depth: number,
+	memo: MovedMemo,
+	loc: SourceLoc
+): ReadonlyArray<Moved> =>
+	memo.gained(movedKey(m.source), depth, () =>
+		byFields(
+			gainedOf(m.arms, relation, side, depth, memo, loc),
+			Object.keys(m.arms[0].head).toSorted(compareStrings),
+			loc
+		)
+	)
+
 /** How a write of `relation` on `side` touches the match `m` (Touch), its groups' region nested `depth` deep. */
 const matchTouches = (
 	m: ArmMatch,
@@ -2800,21 +2850,35 @@ const matchTouches = (
 			const keys = Object.entries(m.bindings)
 				.flatMap(([f, e]) => (isBare(e) ? [] : [f]))
 				.toSorted(compareStrings)
-			return bothWays.flatMap((direction) =>
-				movedOf(m, keys, [direction], relation, side, depth + 1, memo, loc).map((moved): Touch => ({
-					direction,
+			const added = gainedOfDefinition(m, relation, side, depth + 1, memo, loc).map(
+				(gained): Touch => ({
+					direction: "added",
 					region: {
 						kind: "groups",
 						depth,
-						touched: moved.query,
-						keys: moved.fields,
-						read:
-							direction === "added"
-								? { kind: "gained", query: m.source.query, fields }
-								: { kind: "lost" }
+						touched: gained.query,
+						keys: gained.fields,
+						read: fields.every((f) => gained.fields.includes(f))
+							? { kind: "lost" }
+							: { kind: "gained", query: m.source.query, fields }
 					}
-				}))
+				})
 			)
+			return [
+				...added,
+				...movedOf(m, keys, ["removed"], relation, side, depth + 1, memo, loc).map(
+					(moved): Touch => ({
+						direction: "removed",
+						region: {
+							kind: "groups",
+							depth,
+							touched: moved.query,
+							keys: moved.fields,
+							read: { kind: "lost" }
+						}
+					})
+				)
+			]
 		}
 		case "grouped": {
 			const fields = Object.keys(m.bindings)
@@ -2996,6 +3060,7 @@ class MovedMemo {
 	readonly #relation: string
 	readonly #proofs: Proofs
 	readonly #moved = new Map<string | InferredQuery, Map<string, ReadonlyArray<Moved>>>()
+	readonly #gained = new Map<string | InferredQuery, Map<number, ReadonlyArray<Moved>>>()
 	readonly #covers = new WeakMap<LiveArm, Map<ArmMatch, Covering>>()
 	readonly #assigned = new WeakMap<LiveArm, ReadonlyMap<StoredMatch, StoredCovering>>()
 	readonly #regained = new WeakMap<Negation, Regained | "unregained">()
@@ -3008,6 +3073,20 @@ class MovedMemo {
 	/** What the walk has moved of the definition read once by `key` (`movedKey`), by fields, directions and depth. */
 	movesOf(key: string | InferredQuery): Map<string, ReadonlyArray<Moved>> {
 		return this.#moved.getOrInsertComputed(key, () => new Map<string, ReadonlyArray<Moved>>())
+	}
+
+	/**
+	 * What the walk gains of the definition read once by `key` (`movedKey`) at `depth` (`gainedOfDefinition`), computed by
+	 * `compute` the first time.
+	 */
+	gained(
+		key: string | InferredQuery,
+		depth: number,
+		compute: () => ReadonlyArray<Moved>
+	): ReadonlyArray<Moved> {
+		return this.#gained
+			.getOrInsertComputed(key, () => new Map<number, ReadonlyArray<Moved>>())
+			.getOrInsertComputed(depth, compute)
 	}
 
 	/** How a sibling covers `m` in `arm` (`coverOf`), `uncovered` where the walk's proofs are none. */
@@ -3105,31 +3184,43 @@ const movedOf = (
 			loc
 		)
 	)
+	const moved = byFields(candidates, fields, loc)
+	bySource.set(key, moved)
+	return moved
+}
+
+/**
+ * `candidates` of a definition's facts as queries of rules (Moved), one for each set of `fields` they deliver: each
+ * candidate a rule over its region, its matches, conditions and negations as the candidate keeps them (`armRule`: a
+ * relaxed candidate keeps none, a gained one every negation as it stands), delivering every field of `fields` its arm
+ * derives as a variable its region leaves bound or as a literal, those that deliver the same fields one query.
+ */
+const byFields = (
+	candidates: ReadonlyArray<{ readonly arm: LiveArm; readonly candidate: Candidate }>,
+	fields: ReadonlyArray<string>,
+	loc: SourceLoc
+): ReadonlyArray<Moved> => {
 	const groups = new Map<string, { fields: ReadonlyArray<string>; rules: Array<InferredRule> }>()
 	for (const { arm, candidate: c } of candidates) {
 		const bound = fields.flatMap((f) => {
 			const mapped = mapLeaves(headOf(arm, f, loc), c.leaves)
-			return mapped.kind !== "var" || c.unbound(mapped) ? [] : [[f, mapped] as const]
+			return mapped.kind === "literal" || (mapped.kind === "var" && !c.unbound(mapped))
+				? [[f, mapped] as const]
+				: []
 		})
 		const r = {
 			fields: bound.map(([f]) => f),
-			rule: overRegion(
-				c.region,
-				ruleDesc(c.vars, c.matches.map(matchDesc), c.where, Object.fromEntries(bound), loc),
-				loc
-			)
+			rule: overRegion(c.region, armRule(c, Object.fromEntries(bound), loc), loc)
 		}
 		const k = r.fields.join(",")
 		const group = groups.get(k) ?? { fields: r.fields, rules: [] }
 		group.rules.push(r.rule)
 		groups.set(k, group)
 	}
-	const moved = [...groups.values()].flatMap((g): ReadonlyArray<Moved> => {
+	return [...groups.values()].flatMap((g): ReadonlyArray<Moved> => {
 		const [first, ...more] = g.rules
 		return first === undefined ? [] : [{ fields: g.fields, query: queryOf([first, ...more], loc) }]
 	})
-	bySource.set(key, moved)
-	return moved
 }
 
 /**
@@ -5690,18 +5781,24 @@ class WitnessBuilder {
 		readonly absent: ReadonlyArray<PendingOccurrence>
 	}): Witness {
 		const parent = new Map<string, string>()
+		const size = new Map<string, number>()
+		/** The root of `v`'s class, every variable on the way pointed at it (path compression). */
 		const find = (v: string): string => {
-			let at = v
-			for (let up = parent.get(at); up !== undefined && up !== at; up = parent.get(at)) {
-				at = up
+			let root = v
+			for (let up = parent.get(root); up !== undefined; up = parent.get(root)) {
+				root = up
 			}
-			parent.set(v, at)
-			return at
+			for (let at = v, up = parent.get(at); up !== undefined; at = up, up = parent.get(at)) {
+				parent.set(at, root)
+			}
+			return root
 		}
 		for (const [a, b] of this.#links) {
 			const [ra, rb] = [find(a), find(b)]
 			if (ra !== rb) {
-				parent.set(ra, rb)
+				const [small, large] = (size.get(ra) ?? 1) < (size.get(rb) ?? 1) ? [ra, rb] : [rb, ra]
+				parent.set(small, large)
+				size.set(large, (size.get(large) ?? 1) + (size.get(small) ?? 1))
 			}
 		}
 		const classes = new Map<string, number>()

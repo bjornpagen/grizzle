@@ -33,7 +33,7 @@ import { tableOfSource } from "#test/support/sql.ts"
 
 /**
  * One case: a chain of `depth` queries over Node, each the join of `uses` matches of the one before it, every match
- * within one document, each by the field the one before it binds; and a whole rule over the last, a check of its kind.
+ * within one document, each by the field the one before it binds; and a rule over the last, a check of its kind.
  * Each level's `uses` matches of the one below read the first at the row's own `a` and each later one at the `b` of the
  * one before, delivering the first's `a` and `k` and the last's `b`: the walk `uses` steps up the parent links, which
  * unfolded is the level below's rule `uses` times over. Each level is its own value (once1 to thrice3), its heading
@@ -259,7 +259,7 @@ const deltaReadsOf = (
 }
 
 /**
- * Every statement of the chain's whole rule reads the transaction's deltas as arrays, never a table of pg_temp: an
+ * Every statement of the chain's rule reads the transaction's deltas as arrays, never a table of pg_temp: an
  * argument of its block, which PostgreSQL holds in memory, so no plan of it depends on a relation a session made, which
  * every emptying invalidated and the next COMMIT planned again, and no session makes one.
  */
@@ -319,11 +319,24 @@ const judgeNodeReads = (statement: JudgeStatement): number => {
 }
 
 /**
- * Judges each statement of the chain's whole rule: it reads Node's table as often as the definitions it reads read it,
- * where each join of a definition read more than once is computed once per unit: the leaf, a scan of Node alone, read
- * where each of its readers' `uses` matches stands, by the keys the reads before it bound (cte-policy rule 4), and every
- * level above it once, so `uses` reads of Node whatever the chain's depth; unfolded, a definition read `uses` times at
- * each of `depth` levels reads Node `uses` to the `depth` times.
+ * The reads of Node a probe statement of the chain makes: each level's gained facts computed once (analysis/theory/query.ts
+ * gainedOfDefinition), every reader of a level reading them as its occurrence's facts, and each of a level's `uses`
+ * occurrences reading the level's other `uses - 1` matches as they stand at the keys its facts fix, each the level
+ * below unfolded there, `uses` to the level's depth less one reads of Node: `uses (uses - 1) uses^(L - 1)` at level L,
+ * `uses (uses^depth - 1)` in all. No probe keyed by the written rows does better than `uses^depth - 1` without
+ * recursion: the walk a fact holds is `uses^depth` rows, each reached by one lookup from the row before it, so a
+ * statement of fewer FROM items over Node never reaches the walk's far end from a row written at its near end (the
+ * induction in research/agent-raw/f-probe-share/d4-lb-b, answered Breaks to "fewer than n - 1 FROM items suffice").
+ * The whole rule reads Node `uses` times only by reading every row of the written unit, each level computed once over
+ * it: probes read the rows the write reaches, never the unit.
+ */
+const chainReadsOf = (c: Chain): number => c.uses * (c.uses ** c.depth - 1)
+
+/**
+ * Judges each statement of the chain's probed rule: it reads Node's table no more often than each level's gained facts
+ * computed once and each occurrence's other matches read where they stand let it (`chainReadsOf`); flattened, each
+ * level's definition inlined into the arm, the arm's `uses^depth` occurrences of Node each read the others again,
+ * `uses^depth (uses^depth - 1)` reads, 702 for a chain three deep of three reads a level where 60.
  */
 export const judged = (c: Chain, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
@@ -343,8 +356,8 @@ export const judged = (c: Chain, note: (r: Reached) => void): void => {
 	for (const { query: statement } of statements) {
 		const reads = nodeReadsOf(statement)
 		assert.ok(
-			reads <= c.uses,
-			`a statement of the chain ${c.depth} deep, each level reading the one below ${c.uses} times, reads Node ${reads} times, where its leaf's readers read it ${c.uses} times`
+			reads <= chainReadsOf(c),
+			`a statement of the chain ${c.depth} deep, each level reading the one below ${c.uses} times, reads Node ${reads} times, where its levels' gained facts, each read once, read it ${chainReadsOf(c)} times`
 		)
 	}
 }
@@ -352,7 +365,7 @@ export const judged = (c: Chain, note: (r: Reached) => void): void => {
 /**
  * One case of the union box: a definition over `width` reads of one union of `arms` rules over Node, each rule the
  * nodes of one kind, every read within one document, the first at the row's own `a` and each later one at the `b` of
- * the one before; and a whole rule over it, a check of its kind. Distributed into its conjunctions, the rule is one
+ * the one before; and a rule over it, a check of its kind. Distributed into its conjunctions, the rule is one
  * conjunction for each choice of a rule at every read, `arms` to the `width`, each reading Node `width` times.
  */
 export type Unions =
@@ -642,15 +655,26 @@ export const unionSchemaOf = (u: Unions): FixtureSchema => {
 }
 
 /**
- * Judges each statement of the union box's whole rule. Over reads side by side, it reads Node `arms` times, once in
- * each rule of the union, which navigation reads whole, one node per unit every read of which joins its rows;
- * distributed into its conjunctions, it read Node `width` times in each of `arms` to the `width` conjunctions. Over a
- * chain, it reads Node at most four times whatever the depth, each of the lowest level's two rules at the two sets of
- * values a level is read at, the unit's channels and the channels with kind 0, which the first rule of the level above
- * fixes: each level is one node per unit at each set of values, which every rule of the level above reads at the
- * unit's channels (check/checker.ts #sharedImport) and the lowering computes once in the unit's region (cte-policy rule
- * 3b); distributed, it read Node two to the depth times, or four to the depth where each rule reads the level below
- * twice.
+ * The reads of Node a probe statement of a chain of unions makes, `reads` matches of the level below in each of a
+ * level's two rules, at the commit that stated them: a ratchet, so a landing that raises one fails here and one that
+ * lowers one states its new count. Each level's gained facts are computed once, each rule's occurrence of the level
+ * below reading the rule's other `reads - 1` matches where they stand, each the level below unfolded there, `2 reads`
+ * to the level's depth less one reads of Node, so the construction's ceiling is the sum over the levels L of
+ * `2 reads (reads - 1) (2 reads)^(L - 1)`, 0 for one read a rule and 4, 20, 84 and 340 for two; the statement reads
+ * fewer where navigation reads a union where it stands once for the keys its readers share. Flattened, every choice of
+ * a rule at every level was an arm, each occurrence of Node reading every other again: 49, 96 and 128 two to four deep.
+ */
+const unionChainCounted: { readonly [R in 1 | 2]: { readonly [D in 1 | 2 | 3 | 4]: number } } = {
+	1: { 1: 0, 2: 0, 3: 0, 4: 0 },
+	2: { 1: 2, 2: 18, 3: 50, 4: 82 }
+}
+
+/**
+ * Judges each statement of the union box's probed rule. Over `width` reads side by side, the union's gained facts are
+ * computed once, each read of it holding them as its facts and reading the union's other `width - 1` reads where they
+ * stand, each the union's `arms` rules over Node: `width (width - 1) arms` reads of Node, none for one read, where
+ * distributed into its conjunctions it was one arm for each choice of a rule at every read, each read of Node reading
+ * every other again. Over a chain, the reads its counted ratchet states (`unionChainCounted`).
  */
 export const judgedUnions = (u: Unions, note: (r: UnionReached) => void): void => {
 	const owned = owning(unionSchemaOf(u))
@@ -664,13 +688,14 @@ export const judgedUnions = (u: Unions, note: (r: UnionReached) => void): void =
 		if (u.reads === 2) {
 			note("a chain of unions each rule reading the level below twice")
 		}
-		for (const { query: statement } of statements) {
-			const reads = nodeReadsOf(statement)
-			assert.ok(
-				reads <= 4,
-				`a statement over a chain of unions ${u.depth} deep, each rule reading the level below ${u.reads} times, reads Node ${reads} times, where the lowest level's two rules read it at two sets of values, four times`
-			)
-		}
+		const counted = unionChainCounted[u.reads][u.depth]
+		assert.equal(
+			Arr.reduce(statements, 0, (most, { query: statement }) =>
+				Math.max(most, nodeReadsOf(statement))
+			),
+			counted,
+			`the most reads of Node a statement over a chain of unions ${u.depth} deep, each rule reading the level below ${u.reads} times, makes, its counted ${counted}`
+		)
 		return
 	}
 	note(
@@ -686,15 +711,15 @@ export const judgedUnions = (u: Unions, note: (r: UnionReached) => void): void =
 	for (const { query: statement } of statements) {
 		const reads = nodeReadsOf(statement)
 		assert.ok(
-			reads <= u.arms,
-			`a statement over ${u.width} reads of a union of ${u.arms} rules over Node reads Node ${reads} times, where the union's rules read it ${u.arms} times`
+			reads <= u.width * (u.width - 1) * u.arms,
+			`a statement over ${u.width} reads of a union of ${u.arms} rules over Node reads Node ${reads} times, where each read's others, read where they stand, read it ${u.width * (u.width - 1) * u.arms} times`
 		)
 	}
 }
 
 /**
  * One case of the box of checks over every row: the chain box's case (`Chain`) or the union box's (`Unions`), its rule
- * the same whole rule over the same definitions.
+ * the same rule over the same definitions.
  */
 type EveryRowCase =
 	| { readonly box: "chain"; readonly chain: Chain }
@@ -727,7 +752,7 @@ const definitionsReadsOf = (c: EveryRowCase): number => {
 }
 
 /**
- * Checks the full violation query of the case's whole rule, its check over every row (deploy/snapshot/violation.ts
+ * Checks the full violation query of the case's rule, its check over every row (deploy/snapshot/violation.ts
  * lawChecks, physical/ddl/rules.ts everyRowCheck), which the migration that adds the rule runs once: it reads Node as
  * often as the definitions it reads read it, each spelled once (`definitionsReadsOf`), the reads the judge's statements
  * make of them: every rule statement reads each import its unfolding multiplies whole (analysis/theory/navigate.ts
@@ -777,7 +802,7 @@ export const checkedOverEveryRow = (c: EveryRowCase, note: (r: EveryRowReached) 
 }
 
 /**
- * One case of the containment box: a whole rule From ⊆ To over a union `depth` levels above a union of two rules over
+ * One case of the containment box: a rule From ⊆ To over a union `depth` levels above a union of two rules over
  * Node (`meetLeaf`), From its every fact and To, the side its facts meet, a union of `width` rules each reading it at
  * the fact's terms, and, where `negated`, one rule more that reads it twice and negates a definition over it at the
  * second read's `b`: the shape of the reset line's targeted_branch_rule_in_forward_branch_rule, ForwardBranchRule's
@@ -926,24 +951,25 @@ const containmentSchemaOf = (c: Containment): FixtureSchema => {
 }
 
 /**
- * The reads of Node the containment's statement makes, each restriction of the leaf union spelled once: three, its
- * reads, for each set of values the statement reads the leaf at, the unit's, the fact's (`doc` and `a`, at which every
- * rule of To reads the level), and, with the negation, the negated definition's (the unit's and the second read's
- * `b`); and one for each rule of To past the first, its read of Node beside the level. Whatever the depth: each level
- * reads the one below at its own values or at the unit's alone, both already read.
+ * The most reads of Node a probe statement of the containment makes, by its depth, width and negation, at the commit
+ * that stated them: a ratchet, so a landing that raises one fails here and one that lowers one states its new count.
+ * A write of Node gains From's facts once, each level's gained facts computed once, and meets To at each gained fact's
+ * terms, each of To's rules reading its level where it stands there, the level unfolded: so each case reads Node its
+ * level's unfolding more than the whole rule's three a set of values, and each rule of To past the first one more.
+ * With the negation, the statement also reads what the write withdraws of the negated definition (movedOf) and the
+ * level at the second read's `b`. Flattened, a level above the leaf was an arm for each choice of its rules: 25, 32
+ * and 39 one level up, 40 to 87 two.
  */
-const containmentReadsOf = (c: Containment): number => 3 * (c.negated ? 3 : 2) + (c.width - 1)
+const containmentCounted = (c: Containment): number =>
+	({
+		0: { 1: [5, 22], 2: [6, 26], 3: [7, 30] },
+		1: { 1: [14, 38], 2: [15, 45], 3: [16, 52] },
+		2: { 1: [26, 59], 2: [27, 66], 3: [28, 73] }
+	})[c.depth][c.width][c.negated ? 1 : 0] ?? Number.NaN
 
 /**
- * Judges each statement of the containment's whole rule: it reads Node as often as the leaf's restrictions read it,
- * each spelled once (`containmentReadsOf`). The definitions both sides read at the unit's channels are one node, bound
- * at the outermost region that re-exposes the channel (check/checker.ts Checker held), read under one name at every depth
- * (analysis/theory/navigate.ts `received`), and computed once in that region, whose filters' tests read it in the
- * filter's SELECT (lower/optimize/cte-policy filteredRegion); those To's rules read at the fact's terms are one node, every
- * rule of To reading it, a filter passing a term the rule fixes as that term (navigate.ts `pinnedBy`). Before, each read
- * inside the negation of To was a node of its own region, spelled at every read: the reset line's
- * targeted_branch_rule_in_forward_branch_rule, 465 KB with a definition at the package spelled 3, 4, 7 and 18 times,
- * planned in 12.1 s at a fresh backend's first COMMIT.
+ * Judges the containment's probed statements: the most reads of Node one of them makes is its counted
+ * (`containmentCounted`).
  */
 export const judgedContainment = (c: Containment, note: (r: ContainmentReached) => void): void => {
 	const owned = owning(containmentSchemaOf(c))
@@ -959,14 +985,14 @@ export const judgedContainment = (c: Containment, note: (r: ContainmentReached) 
 	if (c.depth === 2) {
 		note("a union two levels above the leaf")
 	}
-	const bound = containmentReadsOf(c)
-	for (const { query: statement } of statements) {
-		const reads = nodeReadsOf(statement)
-		assert.ok(
-			reads <= bound,
-			`${Formatter.format(c)}: a statement of the containment reads Node ${reads} times, where the leaf's restrictions, each spelled once, read it ${bound} times`
-		)
-	}
+	const counted = containmentCounted(c)
+	assert.equal(
+		Arr.reduce(statements, 0, (most, { query: statement }) =>
+			Math.max(most, nodeReadsOf(statement))
+		),
+		counted,
+		`${Formatter.format(c)}: the most reads of Node a statement of the containment makes, its counted ${counted}`
+	)
 }
 
 /**

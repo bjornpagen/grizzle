@@ -1,15 +1,17 @@
 /**
- * A whole rule's statement is the size of the definitions it reads, not of their unfolding (analysis/theory/navigate.ts,
- * lower/optimize/cte-policy): a join of definitions its rule reads more than once in its unfolding is computed once per
- * unit and every read of it joins its rows, so a chain of queries each reading the one below it `uses` times reads
- * Node's table `uses` times, at the leaf's one reader, where unfolded at every reference each level multiplied the
- * statement, a chain `depth` deep of `uses` reads per
- * level reading Node `uses` to the `depth` times (edullm IMPL-TESTS on 5447: the assembled-catalog part's largest
- * statement 1.2 MB, 3798 SELECTs and 1186 reads of qti.node, whose planning at a session's first COMMIT took 12.4 GB).
- * A definition read once, and a scan of one relation, is read where it stands, by the keys the reads before it bound.
- * The rule's check over every row, the migration's full violation query, is held to the same size over both boxes.
+ * A probed rule's statement is the size of the definitions it reads, not of their unfolding (analysis/theory/query.ts
+ * gainedOfDefinition, Flattener `kept`): a definition of several rules, or of one rule that joins and that a rule reads
+ * more than once, stays one match of the arm, its gained facts computed once in the statement and read as each of its
+ * occurrences' facts, every occurrence reading its arm's other matches where they stand at the keys those facts fix.
+ * Flattened, each level of a chain of such definitions was inlined into the arm, its `uses^depth` occurrences of Node
+ * each reading every other again, `uses^depth (uses^depth - 1)` reads (702 for three levels of three reads, where 60);
+ * a probe keyed by the written rows reads at least `uses^depth - 1`, the walk a fact holds (judge-size.fixtures.ts
+ * chainReadsOf). The whole rule's `uses` reads are reads of the written unit's every row, which probes never make
+ * (analysis/theory/unit.ts: whole only over one sealed unit). The rule's check over every row, the migration's full
+ * violation query, is held to the definitions' own size over both boxes (edullm IMPL-TESTS on 5447: the assembled
+ * catalog's largest statement 1.2 MB, 3798 SELECTs and 1186 reads of qti.node, planned in 12.4 GB).
  *
- * Oracle: a specification, read off the chain: its leaf reads Node once, and no other definition reads it.
+ * Oracle: a specification, read off the chain: each level's gained facts once, each occurrence's others where they stand.
  *
  * Features: a definition read once, twice and three times; a chain three deep.
  */
@@ -40,8 +42,11 @@ import {
 	unionsGen
 } from "#test/support/unit/physical/judge-size.fixtures.ts"
 
-/** A whole rule's statement over a chain of definitions reads Node's table at its leaf's reader's uses alone, however deep the chain. */
-export const aWholeRulesStatementOverAChainOfDefinitionsReadsTheLeafsRelationOnceHoweverTheChainMultipliesIt =
+/**
+ * A probed rule's statement over a chain of definitions reads each level's gained facts once and each occurrence's
+ * other matches where they stand, `uses (uses^depth - 1)` reads of Node at most, however the unfolding multiplies them.
+ */
+export const aProbedRulesStatementOverAChainOfDefinitionsReadsEachLevelsGainedFactsOnce =
 	property.exhaust(finite(chainGen), {
 		needs: {},
 		situations: [
@@ -53,36 +58,39 @@ export const aWholeRulesStatementOverAChainOfDefinitionsReadsTheLeafsRelationOnc
 		check: (_, c: Case<Reached>) => (chain) => Effect.sync(() => judged(chain, c.note)),
 		oracle: {
 			kind: "specification",
-			name: "the chain: its leaf reads Node once, at each of its one reader's uses, and no other definition reads it"
+			name: "the chain: each level's gained facts once, each occurrence's other matches where they stand"
 		},
-		box: "every chain of one to three queries over Node, each reading the one below one to three times, under a whole rule's check",
+		box: "every chain of one to three queries over Node, each reading the one below one to three times, under a probed rule's check",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\t\tif (!isNonEmpty(joined)) {\n\t\t\treturn new Set(",
-				replacement: "\t\tif (isNonEmpty(joined) || !isNonEmpty(joined)) {\n\t\t\treturn new Set(",
-				why: "Navigation keeps no import whole, as before: each read of a definition inlines it, so a chain two deep of two reads per level reads Node four times and three deep eight; the property fails."
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original:
+					"\tinlined.arms.length > 1 || (reads > 1 && inlined.arms[0].matches.length > 1)\n",
+				replacement: "\tinlined.arms.length > 1\n",
+				why: "A definition of one rule is inlined at every read, as before: each level's matches are spelled again in the level above, the arm holds uses^depth occurrences of Node, each reading every other, and a chain two deep of two reads a level reads Node 12 times, past its 6; the property fails."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: '\t\t\tconst held = cost === "scan" ? undefined : holder(node, references)',
-				replacement: "\t\t\tconst held = undefined",
-				why: "A shared node correlated to its region is inlined at each read (rule 3, as before), so the import navigation keeps whole is spelled at every read of it, each level's definition again inside the one above, and a chain three deep reads Node four times or more; the property fails."
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\t\t\t\t\tread: fields.every((f) => gained.fields.includes(f))\n",
+				replacement: "\t\t\t\t\t\tread: fields.length < 0\n",
+				why: "An occurrence reads its definition again where it stands at the keys its gained facts hold, as movedOf's keys were read: every level is read once more at each of its occurrences, past the chain's bound; the property fails."
 			}
 		]
 	})
 
 /**
- * A whole rule's statement over reads of a union reads each of the union's rules once, however many reads of it the
- * rule joins: navigation reads the union whole (analysis/theory/navigate.ts sharedImports `unions`), one node per unit
- * every read of which joins its rows, its rules navigated inside it, where distributed into the rule's conjunctions
- * it was one conjunction for each choice of a rule at every read, the union's rules to the power of
- * its reads, each reading Node at every read (edullm IMPL-TESTS on 5447: the prefixed map response rules, 533 KB and
- * 2158 SELECTs each).
+ * A probed rule's statement over reads of a union reads the union's gained facts once, however many reads of it the
+ * rule joins: the union stays one match at every read (analysis/theory/query.ts DefinedMatch), its gained facts
+ * computed once and read as each read's facts, each read reading the union's other reads where they stand,
+ * `width (width - 1) arms` reads of Node over reads side by side; over a chain of unions, the reads its ratchet counts
+ * (judge-size.fixtures.ts unionChainCounted). Distributed into the rule's conjunctions it was one arm for each choice of
+ * a rule at every read, the union's rules to the power of its reads (edullm IMPL-TESTS on 5447: the prefixed map
+ * response rules, 533 KB and 2158 SELECTs each).
  */
-export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHoweverManyReadsItJoins =
-	property.exhaust(finite(unionsGen), {
+export const aProbedRulesStatementOverReadsOfAUnionReadsTheUnionsGainedFactsOnce = property.exhaust(
+	finite(unionsGen),
+	{
 		needs: {},
 		situations: [
 			"a union read once",
@@ -96,13 +104,13 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 			Effect.sync(() => judgedUnions(unions, c.note)),
 		oracle: {
 			kind: "specification",
-			name: "the union: its rules read Node once each, and no read of the union reads it again"
+			name: "the union: its gained facts once, each read's others where they stand; a chain of unions its counted reads"
 		},
-		box: "one to three reads of a union of two or three rules over Node, each the nodes of one kind, or a chain one to four deep of unions of two rules each reading the level below once or twice, under a whole rule's check",
+		box: "one to three reads of a union of two or three rules over Node, each the nodes of one kind, or a chain one to four deep of unions of two rules each reading the level below once or twice, under a probed rule's check",
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/physical/judge-size.test.ts#aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHoweverManyReadsItJoins:-:1.1.0"
+					"test/unit/physical/judge-size.test.ts#aProbedRulesStatementOverReadsOfAUnionReadsTheUnionsGainedFactsOnce:-:1.1.0"
 				),
 				reason:
 					"A chain of unions one deep, each rule reading the level below twice, its second rule's read of Node at `kind <> 0` under the check's violation `kind > 100`: the read whose range its level excludes at points, split into its disjoint seeks (86b7e39b), read `kind > 100 AND kind < 0` beside `kind > 100 AND kind > 0`, Node five times where four, the point 0 outside the range, its `<>` implied (REDS4's census at dc1f439e)",
@@ -145,24 +153,23 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 				why: "A node several readers read is dominated by none of them, as though its readers met only above every root, so the node the rules of a union read is held in no region and inlined at each read, and a chain of unions three deep reads Node eight times; the property fails."
 			}
 		]
-	})
+	}
+)
 
 /**
- * A whole rule's containment reads each definition its sides share once per set of values it reads it at, however many
- * rules of the met side, levels above the leaf or negations inside it read it: the definitions both sides read at the
- * unit's channels one node, computed once in the unit's region, whose negation of the met side reads it there, and those
- * the met side's rules read at the fact's terms one node every rule reads. Before, every read inside the negation was a
- * node of its own region, correlated to a column that region's occurrence binds, which no region holds, so spelled at
- * every read, a level's restrictions renamed at every depth (the reset line's targeted_branch_rule_in_forward_branch_rule
- * on edullm's pantry: 465 KB, 2,097 SELECTs and 128 reads of qti.node, a definition at the package spelled 3, 4, 7 and
- * 18 times, planned in 12.1 s at a fresh backend's first COMMIT, 58% of the judge's first-call planning).
+ * A probed containment's statement reads Node its counted times for each depth, width and negation (judge-size.fixtures.ts
+ * containmentCounted, a ratchet): a write of Node gains From's facts once, each level's gained facts computed once, and
+ * meets To at each gained fact's terms, each rule of To reading its level where it stands there. Flattened, a level
+ * above the leaf was an arm for each choice of its rules, 25 to 39 reads one level up and 40 to 87 two, where 14 to 52
+ * and 26 to 73. Whole, the reset line's targeted_branch_rule_in_forward_branch_rule on edullm's pantry spelled a
+ * definition at the package 3, 4, 7 and 18 times, 465 KB planned in 12.1 s.
  *
- * Oracle: a specification, read off the case: Node read three times for each set of values the leaf is read at, and once
- * for each further rule of the met side.
+ * Oracle: a specification, read off the case: the counted reads of Node by depth, width and negation, at the commit that
+ * stated them.
  *
  * Features: a met side of three rules; a negation inside the met side; a union two levels above the leaf.
  */
-export const aWholeRulesContainmentReadsEachDefinitionItsSidesShareOncePerSetOfValues =
+export const aProbedContainmentReadsNodeItsCountedTimesForEachDepthWidthAndNegation =
 	property.exhaust(finite(containmentGen), {
 		needs: {},
 		situations: [
@@ -174,9 +181,9 @@ export const aWholeRulesContainmentReadsEachDefinitionItsSidesShareOncePerSetOfV
 			Effect.sync(() => judgedContainment(containment, c.note)),
 		oracle: {
 			kind: "specification",
-			name: "the leaf's restrictions: Node read three times at each set of values the statement reads the leaf at, once more for each further rule of the met side"
+			name: "the counted reads of Node by the containment's depth, width and negation"
 		},
-		box: "every containment From ⊆ To over a union zero to two levels above a union over Node, To one to three rules each reading it at the fact's terms, with or without a rule that negates a definition over it",
+		box: "every containment From ⊆ To over a union zero to two levels above a union over Node, To one to three rules each reading it at the fact's terms, with or without a rule that negates a definition over it, judged by probes",
 		kept: [],
 		kills: [
 			{
@@ -254,7 +261,7 @@ export const aRulesCheckOverEveryRowReadsEachDefinitionOnceHoweverItsRuleMultipl
 			kind: "specification",
 			name: "the definitions: the check over every row reads Node as often as they read it, each spelled once"
 		},
-		box: "the chain box's and the union box's cases, every one, under the whole rule's check over every row",
+		box: "the chain box's and the union box's cases, every one, under the rule's check over every row",
 		kept: [],
 		kills: [
 			{
@@ -275,11 +282,11 @@ export const aRulesCheckOverEveryRowReadsEachDefinitionOnceHoweverItsRuleMultipl
 	})
 
 /**
- * A whole rule's statements read every delta as an array, an argument of their block, never a session's table: a plan
+ * A probed rule's statements read every delta as an array, an argument of their block, never a session's table: a plan
  * that read a session's table was made again at every COMMIT after the judge emptied it, and its stand-up wrote the
  * catalog at its session's first write.
  */
-export const aWholeRulesStatementsReadEveryDeltaAsAnArray = property.exhaust(finite(chainGen), {
+export const aProbedRulesStatementsReadEveryDeltaAsAnArray = property.exhaust(finite(chainGen), {
 	needs: {},
 	situations: [
 		"a definition read once",
@@ -292,7 +299,7 @@ export const aWholeRulesStatementsReadEveryDeltaAsAnArray = property.exhaust(fin
 		kind: "specification",
 		name: "the judge's statements: no FROM source a table of pg_temp, and some an unnest of a delta's array"
 	},
-	box: "every chain of one to three queries over Node, each reading the one below one to three times, under a whole rule's check",
+	box: "every chain of one to three queries over Node, each reading the one below one to three times, under a probed rule's check",
 	kept: [],
 	kills: [
 		{
