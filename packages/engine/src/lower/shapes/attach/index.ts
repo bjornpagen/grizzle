@@ -333,7 +333,7 @@ const keyedRows = (
 		}
 	})
 	const restriction = correlated.map((c) => c.entry)
-	const { env: within, held, ctes } = atRowWalk(child, env, restriction)
+	const { env: within, held, ctes } = atRowWalk(cx, child, env, restriction)
 	/** Whether the child is a fold by every column the Attach correlates, which holds them below its aggregate. */
 	const foldHolds = child.kind === "Group" && holdsInside(child, restriction)
 	if (foldHolds) {

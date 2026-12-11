@@ -67,6 +67,7 @@ import type {
 import {
 	copyClassesOf,
 	heldAtLeftKeys,
+	restrictedByValues,
 	semiJoinDriven
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
@@ -1346,6 +1347,20 @@ export class LowerContext {
 	 */
 	computedAt(node: RelNode): ComputedAt {
 		return this.#scope.once(node)
+	}
+
+	/**
+	 * Whether a read of `node` at values reads the statement's one evaluation of it and keeps its rows at them (`keptAt`):
+	 * the statement computes it once whole (`computedAt`, a CTE or a carrier of every row it delivers), at rows the
+	 * statement's own values bound (cte-policy restrictedByValues), so a filter of that evaluation is what a derivation
+	 * at the values would deliver, at the cost of rows the call already pays for; and it is no node that restricts its
+	 * rows inside (`restrictsInside`), whose lowering, not a filter over it, places a restriction, so one is derived at
+	 * the values where a restriction reaches it, as before. Every restriction walk under the statement stops at such a
+	 * node (share/keys.ts restrictionWalk), and the statement's dispatch reads it there however it is restricted
+	 * (share/statements.ts StatementSharing), never deriving its sub-query again at a reader's values.
+	 */
+	readsEvaluation(node: RelNode): boolean {
+		return this.computedAt(node)?.length === 0 && restrictedByValues(node) && !restrictsInside(node)
 	}
 
 	/** The scope whose statement computes the nodes `once` names once, at the key sets it gives (computedAt). */

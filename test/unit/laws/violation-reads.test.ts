@@ -174,9 +174,9 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
 				original:
-					"\t\t\t\t\t\t: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))\n",
+					"\t\t\t\t\t\t: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))\n",
 				replacement:
-					"\t\t\t\t\t\t: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, false))\n",
+					"\t\t\t\t\t\t: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, false))\n",
 				why: "A key set reads its step uncorrelated beside the distinct keys of the rows before it (lower/shapes/region keySetOf), a stored table joined to them by PostgreSQL's estimates, never a lookup at each key; the nested case's key set fails the first box by its loose joins."
 			}
 		]

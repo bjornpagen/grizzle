@@ -513,7 +513,7 @@ const regionSelect = (
 		chain === undefined
 			? undefined
 			: heldChain(cx, env, node, chain, chainBound(node, restricted, sites), rowSites, holding)
-	const own = heldSources(node, env, restriction, holding)
+	const own = heldSources(cx, node, env, restriction, holding)
 	const scope = atSites(cx, own, sites, holding)
 	/**
 	 * The region's form, decided before its parts are placed: along its chain (chainedSelect), whose steps are its
@@ -623,6 +623,7 @@ const regionSelect = (
  * read again at the unit's document.
  */
 const heldSources = (
+	cx: LowerContext,
 	node: NodeOf<"MatchRegion">,
 	env: Env,
 	restriction: ColumnEqualities,
@@ -631,7 +632,7 @@ const heldSources = (
 	if (!isNonEmpty(restriction)) {
 		return env
 	}
-	const walked = pushedInto(node, restriction, "held", holding)
+	const walked = pushedInto(cx, node, restriction, "held", holding)
 	const own = new Set(
 		node.occurrences.flatMap((o) =>
 			readAtKeys(o.source) &&
@@ -669,7 +670,7 @@ const atSites = (
 		return {
 			site,
 			equalities,
-			walked: pushedInto(site.source, equalities, "held", held)
+			walked: pushedInto(cx, site.source, equalities, "held", held)
 		}
 	})
 	return heldEnv(
@@ -1121,7 +1122,7 @@ const keySetOf = (
 				const rows =
 					source.kind === "Base"
 						? fencedAt(cx, env, source, equalities)
-						: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
+						: readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))
 				const heading = cx.narrowing.heading(source)
 				const carried = keys.flatMap((k) => (k.kind === "correlated" ? [k] : []))
 				const named = cx.freshColumns(
@@ -1196,6 +1197,7 @@ const siteReads = (
 				held,
 				read: (columnsAt, scope) =>
 					readAt(
+						cx,
 						scope,
 						source,
 						siteEqualities(
@@ -1243,13 +1245,14 @@ const fencedAt = (
  * reads of the rows before it are in scope, never in the region's.
  */
 const readAt = (
+	cx: LowerContext,
 	scope: Env,
 	source: RelNode,
 	equalities: ColumnEqualities,
 	lateral: (node: RelNode, scope: Env) => InputSource
 ): InputSource => {
 	const own = freshCtes<RelNode>()
-	const rows = lateral(source, restrictedAt(scope, source, equalities, own))
+	const rows = lateral(source, restrictedAt(cx, scope, source, equalities, own))
 	const item = rows.item
 	if (item.kind !== "derived") {
 		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)
@@ -1263,12 +1266,13 @@ const readAt = (
  * several reads held once in `holding`.
  */
 const restrictedAt = (
+	cx: LowerContext,
 	env: Env,
 	source: RelNode,
 	equalities: ColumnEqualities,
 	holding: CteTable<RelNode>
 ): Env => {
-	const walked = pushedInto(source, equalities, "held", holding)
+	const walked = pushedInto(cx, source, equalities, "held", holding)
 	return heldEnv(
 		restrictedEnv(
 			env,

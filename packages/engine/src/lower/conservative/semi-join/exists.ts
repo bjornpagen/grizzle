@@ -157,6 +157,7 @@ export const existenceTest = (
 			entry: { column: p.right, value: equalTo(columnIn(left.map, p.left)) }
 		}))
 		const placed = place(
+			cx,
 			node.right,
 			rightEnv,
 			entries.map((e) => e.entry)
@@ -360,7 +361,7 @@ const heldAt = (
 	restriction: NonEmptyReadonlyArray<ColumnEqualities[number]>,
 	place: AtLeft
 ): OperandSelect => {
-	const placed = place(node, env, restriction)
+	const placed = place(cx, node, env, restriction)
 	const rows = cx.source(node, placed.env)
 	const heading = cx.narrowing.heading(node)
 	const kept = equalitiesOver(
@@ -459,7 +460,7 @@ const perKey = (
 		column: p.right,
 		value: equalTo(columnIn(at, p.left))
 	}))
-	const placed = place(node.right, extendEnv(env, [[node.left.id, at]]), restriction)
+	const placed = place(cx, node.right, extendEnv(env, [[node.left.id, at]]), restriction)
 	const right = cx.source(node.right, placed.env)
 	const heading = cx.narrowing.heading(node.right)
 	const kept = equalitiesOver(
@@ -639,6 +640,7 @@ export const existenceOf = (
  * then states no more, neither as a restriction of the right side nor as a pair of the test's condition.
  */
 export type AtLeft = (
+	cx: LowerContext,
 	node: RelNode,
 	env: Env,
 	restriction: ColumnEqualities
@@ -648,7 +650,7 @@ export type AtLeft = (
  * A right side lowered where it stands: a lowering that derives no set once reads each node where it is read, the
  * whole right side kept at the left side's values.
  */
-export const asItStands: AtLeft = (_, env) => ({ env, ctes: [], held: noRestriction })
+export const asItStands: AtLeft = (_cx, _node, env) => ({ env, ctes: [], held: noRestriction })
 
 /**
  * Whether a lowering's existence tests meet every row of their left sides: a law's full violation query, the

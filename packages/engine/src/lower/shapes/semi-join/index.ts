@@ -88,7 +88,7 @@ export const readPerDrivingRow = (
 	restriction: ColumnEqualities,
 	origin: NameOrigin
 ): InputSource => {
-	const placed = atRowWalk(node, env, restriction)
+	const placed = atRowWalk(cx, node, env, restriction)
 	const source = cx.source(node, placed.env)
 	const heading = cx.narrowing.heading(node)
 	const kept = equalitiesOver(
@@ -118,9 +118,9 @@ export const readPerDrivingRow = (
  * driver row, and an existence test's right side at its left side's values (semi-join/exists.ts AtLeft), are read
  * so.
  */
-export const atRowWalk: AtLeft = (node, env, restriction) => {
+export const atRowWalk: AtLeft = (cx, node, env, restriction) => {
 	const holding = freshCtes<RelNode>()
-	const placed = pushedInto(node, restriction, "held", holding)
+	const placed = pushedInto(cx, node, restriction, "held", holding)
 	const within = heldEnv(
 		restrictedEnv(
 			env,

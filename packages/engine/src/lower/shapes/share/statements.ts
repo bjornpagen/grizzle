@@ -1133,11 +1133,12 @@ export class StatementSharing {
 		const carried = (n: RelNode): boolean => this.#carrierIn(n, filling) !== undefined
 		const materialize = statementCtes(this.index, node, carried)
 		/**
-		 * A node a restriction reaches (keyed.ts restrictionWalk) is lowered where it is read, at the values, never read
-		 * from its carrier or its CTE, whose rows are its whole.
+		 * A node a restriction reaches (keyed.ts restrictionWalk) is lowered where it is read, at the values, but one the
+		 * statement evaluates once at rows its values bound (LowerContext readsEvaluation), which is read from its
+		 * carrier or its CTE and kept at the values (LowerContext keptAt), the walk passing nothing under it.
 		 */
 		const inScope: NodeDispatch = (n, ncx, nenv) =>
-			nenv.restricted.has(n)
+			nenv.restricted.has(n) && !ncx.readsEvaluation(n)
 				? restrictedRead(ncx, n, nenv, (at, within) => this.#inner(n, at, within))
 				: (this.#readCarrier(n, ncx, filling) ?? this.#inPlace(n, ncx, nenv, scope))
 		/**

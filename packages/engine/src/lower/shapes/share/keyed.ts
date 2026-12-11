@@ -229,17 +229,27 @@ export interface WalkPlacement {
 	readonly held: ReadonlyMap<RelNode, CteTable<RelNode>>
 }
 
-/** The restriction `restrictionWalk` places under `root` (WalkPlacement), a node held under the root held in `table`. */
+/**
+ * The restriction `restrictionWalk` places under `root` (WalkPlacement) where `cx` lowers it, a node held under the root
+ * held in `table`: the walk stops at each node `cx`'s statement evaluates once (LowerContext readsEvaluation), which is
+ * read from its evaluation at the values, never held or derived again under the root.
+ */
 export const pushedInto = (
+	cx: LowerContext,
 	root: RelNode,
 	restriction: ColumnEqualities,
 	reach: WalkReach,
 	table: CteTable<RelNode>
 ): WalkPlacement => {
-	const reaches = restrictionWalk(root, restriction, reach)
+	const evaluated = (node: RelNode): boolean => cx.readsEvaluation(node)
+	const reaches = restrictionWalk(root, restriction, reach, evaluated)
 	return {
 		restricted: new Map(reaches.map((r) => [r.node, r.equalities] as const)),
-		held: new Map(heldOnce(root, reaches).map((r) => [r.node, table] as const))
+		held: new Map(
+			heldOnce(root, reaches)
+				.filter((r) => !evaluated(r.node))
+				.map((r) => [r.node, table] as const)
+		)
 	}
 }
 
@@ -389,7 +399,7 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(node, equalities, "once", freshCtes())
+			const placed = pushedInto(cx, node, equalities, "once", freshCtes())
 			const rows = cx.wrap(
 				inner(
 					cx,
@@ -442,7 +452,7 @@ export class KeyedLowering {
 				column: n.name,
 				value: equalTo(col(keyRows.alias, n.column))
 			}))
-			const placed = pushedInto(node, equalities, "once", freshCtes())
+			const placed = pushedInto(cx, node, equalities, "once", freshCtes())
 			const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
 			const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
 			return select(factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], []))

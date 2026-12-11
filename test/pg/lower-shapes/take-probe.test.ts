@@ -103,9 +103,9 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: ": readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))",
+			original: ": readAt(cx, env, source, equalities, (node, at) => cx.sourceAs(node, at, true))",
 			replacement:
-				': readAt(env, source, equalities, (node, at) => cx.sourcePerValue(node, at, "repeating"))',
+				': readAt(cx, env, source, equalities, (node, at) => cx.sourcePerValue(node, at, "repeating"))',
 			why: "A key set's take is read LATERAL once a value of its key, though the key set holds each once: a Memoize between the keys and their takes."
 		},
 		{

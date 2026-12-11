@@ -2006,11 +2006,21 @@ export type WalkReach = "once" | "held"
  * first step every assignment, which per due key read all 97,379 assignments again; edullm's latest decision read the
  * latest attempt of each session of its stage, a fold every item session's attachment read beside it, derived whole
  * for the database.
+ *
+ * A node the statement already evaluates whole at rows its own values bound (`evaluated`, LowerContext
+ * readsEvaluation) is the walk's leaf: reached, it keeps the restriction on its own rows, read from that evaluation and
+ * filtered at the values (LowerContext keptAt), and passes nothing to the nodes under it, which its evaluation has
+ * derived once already. Where the walk passed the values on, every reader at a row derived the evaluation's sub-query
+ * again at the row: qti-pie's presence sign derived its readings twice and its open visit three times in one statement,
+ * 44 index scans for about 15 keyed facts. The key analysis walks with none (`noEvaluations`): it plans the reads and
+ * the indexes of a lowering that passes the values into every node, a superset of the reads one that stops at an
+ * evaluation makes.
  */
 export const restrictionWalk = <V>(
 	root: RelNode,
 	restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: V }>,
-	reach: WalkReach
+	reach: WalkReach,
+	evaluated: (node: RelNode) => boolean
 ): ReadonlyArray<RestrictionReach<V>> => {
 	type Equalities = ReadonlyArray<{ readonly column: FieldName; readonly value: V }>
 	const reads = readsWithin(root)
@@ -2187,16 +2197,22 @@ export const restrictionWalk = <V>(
 			continue
 		}
 		const fenced = at.some((a) => a.fenced)
+		const leaf = evaluated(node)
 		out.push({
 			node,
 			readers: [first.reader, ...rest.map((a) => a.reader)],
 			reached: common,
-			equalities: fenced || restrictsInside(node) ? common : []
+			equalities: leaf || fenced || restrictsInside(node) ? common : []
 		})
-		into(node, common)
+		if (!leaf) {
+			into(node, common)
+		}
 	}
 	return out
 }
+
+/** No node evaluated once: the walk passes the values into every node it reaches (restrictionWalk `evaluated`). */
+export const noEvaluations = (_node: RelNode): boolean => false
 
 /**
  * The nodes of `reaches`, a restriction's reach under `root` (restrictionWalk), the root's query holds once (keyed.ts
@@ -2287,7 +2303,7 @@ const rowReading = (nodes: Iterable<RelNode>, paged: ReadonlyArray<PagedRead>): 
 		root: RelNode,
 		restriction: ReadonlyArray<{ readonly column: FieldName; readonly value: unknown }>
 	): void => {
-		const reaches = restrictionWalk(root, restriction, "held")
+		const reaches = restrictionWalk(root, restriction, "held", noEvaluations)
 		const steps = [{ node: root, equalities: restriction }, ...reaches]
 		/** The nodes under the row sites found below, each read at its site's columns alone. */
 		const beneath = new Set<RelNode>()

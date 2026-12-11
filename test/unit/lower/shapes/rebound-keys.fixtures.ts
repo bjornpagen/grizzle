@@ -9,6 +9,7 @@ import {
 	KeyAnalysis,
 	Lookups,
 	noPagedReads,
+	noEvaluations,
 	restrictionWalk,
 	whole
 } from "#compiler/lower/shapes/share/keys.ts"
@@ -223,7 +224,8 @@ export const rangeReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => 
 			const reached = restrictionWalk(
 				node.child,
 				Arr.map(node.correlation, (c) => ({ column: c.child, value: c.parent })),
-				"held"
+				"held",
+				noEvaluations
 			)
 			return [
 				Option.match(
