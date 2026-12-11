@@ -12,7 +12,7 @@ import {
 	subset
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import { everyRowProbe, type ProbedRule } from "#compiler/analysis/theory/query.ts"
+import { everyRowProbe, lawProofs, type ProbedRule } from "#compiler/analysis/theory/query.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { noClock } from "#compiler/ir/clock.ts"
@@ -116,12 +116,16 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 	)
 	const foundBy = (r: ProbedRule) => {
 		const checked = succeeded(
-			checkQuery(artifacts.laws.checked, overEveryRow(everyRowProbe(r, stored, rule.law.loc)), {
-				read: "region",
-				clock: noClock,
-				label: "the check over every row",
-				session: CheckSession.own()
-			})
+			checkQuery(
+				artifacts.laws.checked,
+				overEveryRow(everyRowProbe(r, stored, lawProofs(theory), rule.law.loc)),
+				{
+					read: "region",
+					clock: noClock,
+					label: "the check over every row",
+					session: CheckSession.own()
+				}
+			)
 		)
 		const root = defined(checked.dag.root, "the probe's root")
 		return {

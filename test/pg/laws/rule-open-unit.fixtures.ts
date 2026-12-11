@@ -54,7 +54,7 @@ const learner = unit("Learner", { child: int4 }, "keyed")
  * its child is: Seated, every presence at a seat, a plain containment; Present, a presence that scored stands at an open
  * seat, a containment between two selected sides; Capped, a presence scores at most its seat's cap, a check over their
  * join. In one unit, Present is Covered, no presence of Exposed, the scored presences at no open seat: the same law
- * stated as a rule over a query, its negation of Seat judged whole there. Seat and Bench are mutable, so each
+ * stated as a rule over a query, its negation of Seat probed there. Seat and Bench are mutable, so each
  * containment is held by its own row probes (laws/model/plan.ts targetChanges, RuleHolder `rows`), in one unit as across two. Seated holds every Presence in its seat at the seat's key, so where the seat is immutable the check's region
  * reads a seat written only where it replaces one removed (analysis/theory/unit.ts witnessesOf); Seat and Bench are
  * mutable, their caps updated in place, so it reads every seat written.
@@ -74,8 +74,8 @@ const schemaOf = (shape: Shape) => {
 			)
 			/** Each presence's score beside its seat's cap, by its child alone: a unit no wider than the learner's, so its
 			 * upkeep would re-derive a learner's whole unit at each write and it is live (analysis/derived/storage.ts), and
-			 * Capped, a check of each row, is judged whole over its definition, which reads every presence beside its seat
-			 * as the slot-keyed join did. */
+			 * Capped, a check of each row, is probed over its definition from the rows a write touched, held by the
+			 * learner's unit, which a write borrows exclusively. */
 			const Over = derived(
 				"Over",
 				query(Base).rule((r) => {
@@ -89,8 +89,8 @@ const schemaOf = (shape: Shape) => {
 			)
 			/** The scored presences at no open seat, which Present forbids across two units, as a rule over a query states
 			 * it: a negation of Seat at its openness, under the presence's score, the one law of the shape that reads a seat
-			 * closed in place. By its child alone, as Over is, so it is live, and Covered is judged whole over its
-			 * definition in the learner's unit, never a CHECK of a table its upkeep keeps. */
+			 * closed in place. By its child alone, as Over is, so it is live, and Covered is probed over its definition
+			 * in the learner's unit, never a CHECK of a table its upkeep keeps. */
 			const Exposed = derived(
 				"Exposed",
 				query(Base).rule((r) => {
@@ -294,13 +294,13 @@ export const keptOpen: Arr.NonEmptyReadonlyArray<OpenCase> = [
 ]
 
 export type OpenFeature =
-	| "judged whole in one unit"
+	| "probed in one unit, held by it"
 	| "probed across two units"
 	| `${Op["kind"]} accepted`
 	| `${Exclude<Op["kind"], "delete presence">} refused`
 
 export const openFeatures: readonly [OpenFeature, ...Array<OpenFeature>] = [
-	"judged whole in one unit",
+	"probed in one unit, held by it",
 	"probed across two units",
 	"put seat accepted",
 	"put presence accepted",
@@ -509,18 +509,21 @@ export const runOpen = (
 ) =>
 	Effect.gen(function* () {
 		const rules = installed.installation.laws.rules
-		const whole = drawn.shape === "one unit"
+		const held = drawn.shape === "one unit"
 		assert.ok(
 			Arr.isReadonlyArrayNonEmpty(rules) &&
 				Arr.every(
 					rules,
-					(r) => (r.rule.kind === "whole") === (whole && r.law.detail.kind !== "containment")
+					(r) =>
+						r.rule.kind !== "whole" &&
+						r.rule.kind !== "transition" &&
+						(r.rule.held.kind === "unit") === (held && r.law.detail.kind !== "containment")
 				),
-			whole
-				? "Capped, over Presence and Seat, one unit's mutable relations, is judged whole, and each containment into the mutable Seat is probed"
-				: "every rule over Presence and Bench, two units' mutable relations, is probed"
+			held
+				? "Capped and Covered, over Presence and Seat, one unit's mutable relations, are probed, held by the learner's unit, and each containment into the mutable Seat is probed by its own rows"
+				: "every rule over Presence and Bench, two units' mutable relations, is probed, held by no unit"
 		)
-		c.note(whole ? "judged whole in one unit" : "probed across two units")
+		c.note(held ? "probed in one unit, held by it" : "probed across two units")
 		const n = spelling(installed, drawn.shape)
 		const seed: State = {
 			seats: new Map(Arr.map(drawn.seats, (r) => [keyOf(r.child, r.slot), r] as const)),

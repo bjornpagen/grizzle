@@ -21,7 +21,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
+import { judgeStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -72,22 +72,25 @@ type Judged = (typeof judgings)[number]
 const bindingSchema = (judged: Judged) => {
 	const name = judged === "probed" ? "ProbedBinding" : "WholeBinding"
 	const Node = nodeOf(judged === "probed" ? ["path", "pkg", "start"] : ["pkg", "path", "start"])
-	const Base = schema(
-		name,
-		[Node, Ref, Named],
-		[
-			key(on(Named, "pkg", "name")),
-			...(judged === "probed"
-				? [
+	const Base =
+		judged === "probed"
+			? schema(
+					name,
+					[Node, Ref, Named],
+					[
+						key(on(Named, "pkg", "name")),
 						mutable(Node),
 						mutable(Ref),
 						mutable(Named),
 						unit("Package", { pkg: int4 }, "keyed"),
 						unit("Path", { path: int4 }, "keyed")
 					]
-				: [])
-		]
-	)
+				)
+			: schema(
+					name,
+					[Node, Ref, Named],
+					[key(on(Named, "pkg", "name")), unit.sealed("Package", { pkg: int4 }, "keyed")]
+				)
 	const Resolved = derived(
 		"Resolved",
 		query(Base).rule((r) => {
@@ -262,7 +265,7 @@ export const runBinding = (
 			`every rule of the ${b.judged} judgment ${b.judged === "whole" ? "judged whole" : "probed"}`
 		)
 		const rows = writtenRows(b)
-		const statements = judgedStatementsOf(installed.installation)
+		const statements = judgeStatementsOf(installed.installation)
 		const judged = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
@@ -270,11 +273,13 @@ export const runBinding = (
 		)
 		for (const rule of installed.installation.laws.rules) {
 			const identity = identifierOf(rule.named)
-			const read = Arr.filter(statements, (s) => s.rule === identity)
+			const read = Arr.filter(statements, (s) => s.kind === "rule" && s.rule === identity)
 			assert.ok(read.length > 0, `the judge tests ${identity}`)
 			const ran = Arr.filter(
 				judged,
-				(p) => p.statement.kind !== "producer" && p.statement.rule === identity
+				(p) =>
+					(p.statement.kind === "rule" || p.statement.kind === "guard") &&
+					p.statement.rule === identity
 			)
 			assert.ok(ran.length > 0, `the judge runs a statement of ${identity} over the rows written`)
 			for (const { plan } of ran) {

@@ -149,7 +149,7 @@ export const queryColumns = (checked: CheckedSchema, loc: SourceLoc): QueryColum
 
 /**
  * `columns` read at the definition each query `definitionOf` reads it as: a walked copy of a query at the query it was
- * walked from (physical/ddl/rules.ts, analysis/theory/unit.ts WholeRule `definitionOf`).
+ * walked from (physical/ddl/rules.ts, analysis/theory/unit.ts UnitForm `definitionOf`).
  */
 export const definedAt = (
 	columns: QueryColumns,

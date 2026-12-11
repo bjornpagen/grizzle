@@ -6,16 +6,26 @@ import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { Fn, Logic, Type } from "#compiler/public/compute.ts"
 import { int4, money } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, derived, fn, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
+import {
+	check,
+	contained,
+	derived,
+	fn,
+	mutable,
+	on,
+	relation,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 
 /** The value the rule reads beside its relation's rows: a declared function's call of each volatility, or a conversion
  * of an integer to money, which reads the session's lc_monetary. */
 const values = ["an immutable function", "a stable function", "a conversion to money"] as const
-/** Where the derived relation the check reads computes it: in its head, or in a condition of its rule. */
+/** Where the derived relation the rule reads computes it: in its head, or in a condition of its rule. */
 const sites = ["head", "condition"] as const
-/** How the rule is judged: whole over the units a transaction wrote (A and W immutable), or by its probes (A and W
- * mutable, each in a unit of its own, so the check reads the rows of two units). */
+/** How the rule is judged: whole over the units a transaction founded (A and W closed in one sealed unit), or by its
+ * probes (A and W mutable in an open unit). */
 const judgements = ["whole", "probes"] as const
 
 interface Case {
@@ -34,8 +44,8 @@ export type Feature = Case["value"] | `in the ${Case["site"]}` | `judged by ${Ca
 
 const A = relation("A", { id: int4, n: int4, x: int4 }, ["id", "n"])
 
-/** An id D reads A's rows at, keyed by its own field. */
-const W = relation("W", { wid: int4 }, ["wid"])
+/** An id D reads A's rows at, keyed by it, so W sits in A's unit. */
+const W = relation("W", { id: int4 }, ["id"])
 
 /** The declared function of the case's volatility, `x` doubled. */
 const doubled = (volatility: "immutable" | "stable") =>
@@ -49,31 +59,28 @@ const doubled = (volatility: "immutable" | "stable") =>
 		body: fn.body`SELECT $1 * 2`
 	})
 
-/** A's and W's schema, both immutable where the case is judged whole and mutable where its probes judge it, A in the
- * unit of its id and W in the unit of its own, with `doubled`. */
+/** A's and W's schema, with `doubled`: A and W closed in the sealed unit of their id where the case is judged whole,
+ * mutable in the open unit of their id where its probes judge it. */
 const baseOf = (c: Case) => {
 	const called = doubled(c.value === "a stable function" ? "stable" : "immutable")
 	return {
 		called,
-		Base: schema(
-			"Stable",
-			[A, W, called],
+		Base:
 			c.judged === "probes"
-				? [
-						unit("As", { id: int4 }, "keyed"),
-						unit("Ws", { wid: int4 }, "keyed"),
-						mutable(A),
-						mutable(W)
-					]
-				: []
-		)
+				? schema(
+						"Stable",
+						[A, W, called],
+						[unit("As", { id: int4 }, "keyed"), mutable(A), mutable(W)]
+					)
+				: schema("Stable", [A, W, called], [unit.sealed("As", { id: int4 }, "keyed")])
 	}
 }
 
 /**
- * Each value's schema at each site: A(id, n, x) and W(wid); D, A's rows at an id W holds with w, the value of x, and u,
- * the value of n, computed in D's head, or each of x and n and the condition that x's value is at most n's; and a check
- * over D that w is at most u.
+ * Each value's schema at each site: A(id, n, x) and W(id); D, A's rows at an id W holds with w, the value of x, and u,
+ * the value of n, computed in D's head, or each of x and n and the condition that x's value is at most n's; and the
+ * rule over D: where its probes judge it, a check that w is at most u; where it is judged whole, D at its id contained
+ * in W, since in a sealed unit D is stored and a check over it alone is its table's native CHECK, no rule.
  */
 const schemas = {
 	"function, head": (c: Case) => {
@@ -84,11 +91,20 @@ const schemas = {
 				const { id, n, x } = v(A, "a")
 				return r
 					.match(A, { id, n, x })
-					.match(W, { wid: id })
+					.match(W, { id })
 					.find({ id, w: Fn.call(called, { x }), u: Fn.call(called, { x: n }) })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
+		return schema.extend(
+			[Base],
+			"Stable_1",
+			[D],
+			[
+				c.judged === "probes"
+					? check("Bounded", D, (t) => Logic.le(t.w, t.u))
+					: contained(on(D, "id"), on(W, "id"))
+			]
+		)
 	},
 	"function, condition": (c: Case) => {
 		const { called, Base } = baseOf(c)
@@ -98,12 +114,21 @@ const schemas = {
 				const { id, n, x } = v(A, "a")
 				return r
 					.match(A, { id, n, x })
-					.match(W, { wid: id })
+					.match(W, { id })
 					.where(Logic.le(Fn.call(called, { x }), Fn.call(called, { x: n })))
 					.find({ id, w: x, u: n })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
+		return schema.extend(
+			[Base],
+			"Stable_1",
+			[D],
+			[
+				c.judged === "probes"
+					? check("Bounded", D, (t) => Logic.le(t.w, t.u))
+					: contained(on(D, "id"), on(W, "id"))
+			]
+		)
 	},
 	"money, head": (c: Case) => {
 		const { Base } = baseOf(c)
@@ -113,11 +138,20 @@ const schemas = {
 				const { id, n, x } = v(A, "a")
 				return r
 					.match(A, { id, n, x })
-					.match(W, { wid: id })
+					.match(W, { id })
 					.find({ id, w: Type.cast(x, money), u: Type.cast(n, money) })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
+		return schema.extend(
+			[Base],
+			"Stable_1",
+			[D],
+			[
+				c.judged === "probes"
+					? check("Bounded", D, (t) => Logic.le(t.w, t.u))
+					: contained(on(D, "id"), on(W, "id"))
+			]
+		)
 	},
 	"money, condition": (c: Case) => {
 		const { Base } = baseOf(c)
@@ -127,12 +161,21 @@ const schemas = {
 				const { id, n, x } = v(A, "a")
 				return r
 					.match(A, { id, n, x })
-					.match(W, { wid: id })
+					.match(W, { id })
 					.where(Logic.le(Type.cast(x, money), Type.cast(n, money)))
 					.find({ id, w: x, u: n })
 			})
 		)
-		return schema.extend([Base], "Stable_1", [D], [check("Bounded", D, (t) => Logic.le(t.w, t.u))])
+		return schema.extend(
+			[Base],
+			"Stable_1",
+			[D],
+			[
+				c.judged === "probes"
+					? check("Bounded", D, (t) => Logic.le(t.w, t.u))
+					: contained(on(D, "id"), on(W, "id"))
+			]
+		)
 	}
 } as const
 
@@ -160,19 +203,23 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 				`${c.value} in the ${c.site} is refused as UnsupportedOperation, not ${reason._tag}`
 			)
 		}
-		return assert.equal(reason.at.label, "check Bounded", "the refusal stands at the rule")
+		return assert.equal(
+			reason.at.label,
+			c.judged === "probes" ? "check Bounded" : "contained D(id) in W(id)",
+			"the refusal stands at the rule"
+		)
 	}
 	if (!artifacts.ok) {
 		return assert.fail(`an immutable value's rule builds: ${artifacts.error.message}`)
 	}
 	const [rule, ...more] = artifacts.value.laws.rules
 	if (rule === undefined || more.length > 0) {
-		return assert.fail("the schema states one rule, the check")
+		return assert.fail("the schema states one rule over D")
 	}
 	assert.equal(
 		rule.rule.kind === "whole",
 		c.judged === "whole",
-		"the check is judged whole exactly where A is immutable"
+		"the rule is judged whole exactly where A and W sit in a sealed unit"
 	)
 	assert.ok(
 		theoryViolations(artifacts.value.laws.checked, artifacts.value.laws.theory).ok,

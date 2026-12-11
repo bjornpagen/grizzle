@@ -1,4 +1,4 @@
-/** What immutable-update.test.ts reads: its space over rule-whole.fixtures.ts's whole judges, and each case's run. */
+/** What immutable-update.test.ts reads: its space over rule-whole.fixtures.ts's immutable judges, and each case's run. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
@@ -40,7 +40,7 @@ type Write =
 	| { readonly kind: "update"; readonly target: Target; readonly value: Value }
 	| { readonly kind: "delete" | "truncate"; readonly of: Deleted }
 
-/** A case: the shape of the whole judge it runs on, the row at start `at` of the stored document, and the write. */
+/** A case: the shape of the immutable judge it runs on, the row at start `at` of the stored document, and the write. */
 interface Rewrite {
 	readonly shape: ShapeKey
 	readonly at: Start

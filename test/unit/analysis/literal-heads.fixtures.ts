@@ -62,7 +62,7 @@ type UnionUse = Extract<
 /** The use a write member makes of the union `scoped`. */
 type WriteUse = Extract<Use, "a write member's query over a union's literal">
 
-/** The use whose union a whole rule's walk binds to its unit's channels. */
+/** The use whose union a stored relation's upkeep walk binds to its unit's channels. */
 type WalkUse = Extract<
 	Use,
 	| "a union's literal beside a channel-bound recursive import"
@@ -370,7 +370,13 @@ const Part = relation("Part", { doc: int4, start: int4, parent: int4 }, ["doc", 
 /** A part's level, natural. */
 const Level = relation("Level", { doc: int4, start: int4, level: natural }, ["doc", "start"])
 
-const Parts = schema("LiteralHeadsParts", [Part, Level], [])
+/** Parts and levels sealed in their document, which one transaction writes whole, as pantry's package is: a rule over
+ * the walk below is judged whole over the documents a transaction founded. */
+const Parts = schema(
+	"LiteralHeadsParts",
+	[Part, Level],
+	[unit.sealed("Document", { doc: int4 }, "keyed")]
+)
 
 /** Every part a document's root reaches, its document carried through every step: a recursion local to the document. */
 const descent = query(Parts).recursive("Descent", {
@@ -420,9 +426,10 @@ const Leveled = derived("Leveled", leveled)
 
 /**
  * The parts Leveled holds at level 0n, a document's roots: a selection of the union at the literal its first rule's head
- * fixes, as qti's statements of one required fact select a union at the literal one of its rules fixes. A whole rule's
- * statement over it reads the union's walked copy, which reads the recursion at the document's channels, at the
- * literal, typed at the column it binds (analysis/theory/navigate.ts boundInside), the union's.
+ * fixes, as qti's statements of one required fact select a union at the literal one of its rules fixes. Its upkeep's
+ * statement over the documents a transaction founded reads the union's walked copy, which reads the recursion at the
+ * document's channels, at the literal, typed at the column it binds (analysis/theory/navigate.ts boundInside), the
+ * union's.
  */
 const Roots = derived(
 	"Roots",
@@ -433,11 +440,11 @@ const Roots = derived(
 )
 
 /**
- * The installation of a check over Leveled or Roots, a whole rule judged per document: its walk reads the recursion at
- * the document's channels, so each query it reads that reads the recursion is a copy that reads them, which only its
- * import types. Over Leveled the statement reads the union's copy whole; over Roots it reads the copy at level 0n and
- * types the literal at the copy's heading, read at the union the copy was walked from (WholeRule `definitionOf`):
- * compiled, or the refusal it meets.
+ * The installation of a check over Leveled or Roots, each stored in its document and its check its table's native
+ * CHECK: its upkeep's walk per document reads the recursion at the document's channels, so each query it reads that
+ * reads the recursion is a copy that reads them, which only its import types. Over Leveled the upkeep reads the union's
+ * copy whole; over Roots it reads the copy at level 0n and types the literal at the copy's heading, read at the union
+ * the copy was walked from (analysis/theory/unit.ts UnitForm `definitionOf`): compiled, or the refusal it meets.
  */
 const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> => {
 	const writer = { writes: { Part: "insert", Level: "insert" }, contexts: [], scope: {} } as const
@@ -609,6 +616,78 @@ const installedOverGrants = (): Result.Result<unknown, CompileError> => {
 					{ writes: { Grant: "insert", PersonEmail: "write" }, contexts: [], scope: {} }
 				)
 			],
+			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
+		)
+	)
+}
+
+/** A tag an item may carry. */
+const Tag = closed.unordered("Tag", ["plain", "bold"])
+
+/** The tags an item may be listed under, a closed relation: no unit holds it, so a rule reading it alone binds none. */
+const Listed = closed.relation("Listed", { tag: closedId(Tag) }, ["tag"], [{ tag: "plain" }])
+
+/** An item's tag. */
+const Tagged = relation("Tagged", { id: int4, tag: closedId(Tag) }, ["id"])
+
+/** Tagged items, each item a unit of its own, sealed, which one transaction writes whole. */
+const Sealed = schema(
+	"LiteralHeadsSealed",
+	[Tag, Listed, Tagged],
+	[unit.sealed("Items", { id: int4 }, "keyed")]
+)
+
+/** Each item's tag, a query of the unit's own relation: a walk per unit reads it bound, which changes nothing in it. */
+const tags = query(Sealed).rule((r) => {
+	const { id, tag } = v(Tagged, "tagged")
+	return r.match(Tagged, { id, tag }).find({ id, tag })
+})
+
+/** A derived relation of each item `tags` holds at a tag Listed holds, stored in the item's unit and checked. */
+const sealedReaderOf = <const Name extends string>(name: RelationName<Name>) =>
+	derived(
+		name,
+		query(Sealed).rule((r) => {
+			const { id, tag } = v(tags, "tags")
+			return r.match(tags, { id, tag }).match(Listed, { tag }).find({ id, tag })
+		})
+	)
+
+const Sealed0 = sealedReaderOf("Sealed0")
+const Sealed1 = sealedReaderOf("Sealed1")
+const Sealed2 = sealedReaderOf("Sealed2")
+
+/**
+ * An installation of one or of three derived relations in the sealed unit Items, each reading Tagged at a tag `listed`
+ * holds and checked, so each is stored and its upkeep's walk per unit reads its definition, whose outermost rule binds
+ * the unit, and `listed`, which binds none: compiled, or the refusal it meets.
+ */
+export const installedSealedReaders = (
+	readers: "one reader" | "three readers"
+): Result.Result<unknown, CompileError> => {
+	const top =
+		readers === "one reader"
+			? schema.extend(
+					[Sealed],
+					"LiteralHeadsSealedOne",
+					[Sealed0],
+					[check("Few0", Sealed0, (x) => Logic.lt(x.id, 1000))]
+				)
+			: schema.extend(
+					[Sealed],
+					"LiteralHeadsSealedThree",
+					[Sealed0, Sealed1, Sealed2],
+					[
+						check("Few0", Sealed0, (x) => Logic.lt(x.id, 1000)),
+						check("Few1", Sealed1, (x) => Logic.lt(x.id, 1000)),
+						check("Few2", Sealed2, (x) => Logic.lt(x.id, 1000))
+					]
+				)
+	return installedAs(
+		login(
+			top,
+			"desk",
+			[role(top, "writer", { Tagged }, { writes: { Tagged: "insert" }, contexts: [], scope: {} })],
 			{ connections: 1000, sla: { millis: 600_000 }, workload: [] }
 		)
 	)

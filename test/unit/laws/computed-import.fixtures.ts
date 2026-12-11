@@ -14,32 +14,33 @@ import { owning } from "#test/support/policy.ts"
 
 /** The term D matches the union's g at, of T's x: a sum or a conditional. */
 const terms = ["a sum", "a conditional"] as const
-/** How the rule is judged: whole over the units a transaction wrote (immutable relations), or by its probes. */
-const judgements = ["whole", "probes"] as const
+/** What T, U and S are: closed in no unit, or open, each in the unit of its key's first field. Either way the
+ * containment is judged by its probes (analysis/theory/unit.ts wholeRule: no relation sits in a sealed unit); over closed
+ * relations each probe's chain reads Low whole at the term. */
+const relationKinds = ["closed", "open"] as const
 
 interface Case {
 	readonly term: (typeof terms)[number]
-	readonly judged: (typeof judgements)[number]
+	readonly relations: (typeof relationKinds)[number]
 }
 
 export const caseGen: Gen<Case> = (s) => ({
 	term: s.draw(element(terms)),
-	judged: s.draw(element(judgements))
+	relations: s.draw(element(relationKinds))
 })
 
-export type Feature = Case["term"] | `judged by ${Case["judged"]}`
+export type Feature = Case["term"] | `over ${Case["relations"]} relations`
 
 /**
  * The case's schema: T(package, id, x) and U(package, id, g, w), keyed by package first, and S(pack, w), keyed by its
- * pack, immutable unless the case is probed, open then each inside the unit of its key's first field, so the
- * containment reads two units; Low, the union of U's rows of w at most 5 and of w above 9, an import of two rules read
+ * pack, closed in no unit, or open, each inside the unit of its key's first field, so the containment reads two units; Low, the union of U's rows of w at most 5 and of w above 9, an import of two rules read
  * whole; D, the w of each Low row of a T row's package whose g is the case's term of the T row's x; and D in S.
  */
 const schemaOf = (c: Case) => {
 	const T = relation("T", { package: int4, id: int4, x: int4 }, ["package", "id"])
 	const U = relation("U", { package: int4, id: int4, g: int4, w: int4 }, ["package", "id"])
 	const S = relation("S", { pack: int4, w: int4 }, ["pack", "w"])
-	const Base = schema("computed_import", [T, U, S], c.judged === "probes" ? opened([T, U, S]) : [])
+	const Base = schema("computed_import", [T, U, S], c.relations === "open" ? opened([T, U, S]) : [])
 	const low = query(Base)
 		.rule((r) => {
 			const { package: unit, g, w } = v(U, "u")
@@ -72,7 +73,8 @@ const schemaOf = (c: Case) => {
 	)
 }
 
-/** One case: the schema compiles to its installation, its judge's statements among it. */
+/** One case: the schema compiles to its installation, its judge's statements among it, the containment judged by its
+ * probes. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
 	const installation = fixtureInstallation(owned, installOptions(owned, "pinned"))
@@ -81,12 +83,9 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 		`a containment over a union matched at ${c.term} of another match's variable compiles: ${installation.ok ? "" : installation.error.message}`
 	)
 	assert.ok(
-		Arr.every(
-			installation.value.laws.rules,
-			(r) => (r.rule.kind === "whole") === (c.judged === "whole")
-		),
-		`the containment is judged ${c.judged === "whole" ? "whole" : "by its probes"}`
+		Arr.every(installation.value.laws.rules, (r) => r.rule.kind !== "whole"),
+		"the containment is judged by its probes"
 	)
 	note(c.term)
-	note(`judged by ${c.judged}`)
+	note(`over ${c.relations} relations`)
 }

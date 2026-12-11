@@ -8,11 +8,12 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
-import type { WholeRule } from "#compiler/analysis/theory/query.ts"
+import { lawOfRule, type WholeRule } from "#compiler/analysis/theory/query.ts"
 import {
 	type FieldContainment,
 	type RegionFacts,
 	regionFacts,
+	ruleUnit,
 	wholeRule
 } from "#compiler/analysis/theory/unit.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
@@ -92,17 +93,41 @@ const deltaOf = (
 	return side === "added" ? without(after, before) : without(before, after)
 }
 
-/** The rule a theory states over its D, judged whole: the theory's one check law, which no other statement states. */
+/**
+ * `facts` with every ordinary relation of `t`, each keyed by its document first, held by one sealed declared unit at
+ * its document, Doc: the facts under which a rule over them is judged whole (unit.ts wholeRule), every row of a
+ * document written by the one transaction that founds it. The nodes' schemas declare no unit, so their D stays live and
+ * their check a rule over a query: sealing Doc in the schema would store D, founded with its document, and leave no rule
+ * over a query to judge. The facts' containments and keys stand as `facts` holds them.
+ */
+const sealedAtDoc = (t: TestTheory, facts: RegionFacts): RegionFacts => ({
+	...facts,
+	members: new Map([
+		...facts.members,
+		...Arr.flatMap(Rec.toEntries(t.relations), ([name, r]) =>
+			r.kind === "relation"
+				? [[name, { unit: "Doc", fields: [statedFieldName("doc")] }] as const]
+				: []
+		)
+	]),
+	sealed: (unit) => unit === "Doc" || facts.sealed(unit)
+})
+
+/** The theory's one check law, a rule over a query over its D, and its violation query. */
+const checkRuleOf = (t: TestTheory) => {
+	const [found, ...more] = Arr.flatMap(t.laws, (law) =>
+		law.shape === "check" && law.detail.kind === "rule" ? [{ law, detail: law.detail }] : []
+	)
+	assert.equal(more.length, 0, "the theory states one check over a query")
+	return defined(found, "the theory states its check over a query")
+}
+
+/** The rule a theory states over its D, judged whole over facts sealed at Doc: the theory's one check law. */
 export const wholeRuleOf = (
 	t: TestTheory
 ): { readonly law: TheoryLaw; readonly rule: WholeRule } => {
-	const [found, ...more] = Arr.flatMap(t.laws, (law) =>
-		law.shape === "check" && law.detail.kind === "rule" && law.detail.rule.kind === "whole"
-			? [{ law, rule: law.detail.rule }]
-			: []
-	)
-	assert.equal(more.length, 0, "the theory judges one check whole")
-	return defined(found, "the theory judges its check whole")
+	const { law } = checkRuleOf(t)
+	return { law, rule: wholeRuleOver(t, t.regionFacts) }
 }
 
 /** The rules of a whole rule's region, the step every outermost rule of its judged query matches (unit.ts regionOf). */
@@ -623,11 +648,24 @@ export const nodeTheoryOf = (box: NodeBox): TestTheory => {
 
 const loc = SourceLoc("region-proofs", [])
 
-/** `t`'s whole rule decided again over region facts `facts` (unit.ts wholeRule). */
+/** `t`'s whole rule decided again over region facts `facts`, sealed at Doc (unit.ts wholeRule). */
 export const wholeRuleOver = (t: TestTheory, facts: RegionFacts): WholeRule => {
-	const { rule } = wholeRuleOf(t)
+	const { detail } = checkRuleOf(t)
+	const sealed = sealedAtDoc(t, facts)
+	const rule = detail.rule
+	assert.ok(rule.kind !== "transition", "the check's rule is no transition's")
 	return defined(
-		wholeRule(rule.law, rule.everyRow, relationsOf(t), facts, loc),
+		wholeRule(
+			lawOfRule(rule),
+			detail.violation,
+			defined(
+				ruleUnit(detail.violation, relationsOf(t), sealed),
+				"the rule's unit at the document"
+			),
+			relationsOf(t),
+			sealed,
+			loc
+		),
 		"the rule is whole over facts that add containments among relations it reads none of"
 	)
 }

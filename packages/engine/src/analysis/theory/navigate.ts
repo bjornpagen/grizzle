@@ -56,8 +56,9 @@ import { equalityIsIdentity, type ScalarType } from "#compiler/ir/scalar.ts"
  *
  * Navigation re-associates the rule's conjunction; it changes no fact the rule derives. Each imported query the rule
  * matches is inlined, its variables renamed apart, its parameters replaced by what its bind map binds them to, and its
- * head equated with the terms the match binds it at (`#inline`), a bare literal of either, which stands for the
- * import's column, typed at that column's descriptor (analysis/theory/columns.ts, leaves.ts atColumn); a variable then
+ * head equated with the terms the match binds it at (`#inline`), a bare literal the match binds, which stands for the
+ * import's column, typed at that column's descriptor (analysis/theory/columns.ts, leaves.ts atColumn), as the head's
+ * own literals are where the import is read (`boundInside`); a variable then
  * bound by no match is the term an equality defines (`#defined`), so a literal it replaces a variable by is a term of
  * the variable's column, which stands wherever the variable stood, first among them. The matches are then read in an
  * order of their own (`#chain`): from the values the rule holds, its parameters and literals, each next match the
@@ -67,15 +68,12 @@ import { equalityIsIdentity, type ScalarType } from "#compiler/ir/scalar.ts"
  * lookup keyed at more than the contained read's image, which narrows the container's rows that hold the contained
  * read's; then the one with the most columns keyed so far, bound
  * to a parameter or to a variable the steps placed bound, directly or by an equality with them, then the one with the
- * most columns bound at all, literals among them; then one whose every row is beside a row of another that reads every
- * row of its relation (Navigation `within`: a containment the schema states of its relation into the other's over
- * every row, at the variables both bind; #chain `readsAll`), then the earliest declared among equals: a literal alone
+ * most columns bound at all, literals among them; then the earliest declared among equals: a literal alone
  * is no key, a constant every key's rows may share, so a read a literal alone binds never goes before one a key binds.
  * That is how a rule's probe starts from the row its write touched; how a member walks a qti package: from the
  * package's documents by its own key, down to a node's children by (package, path, parent), and up to a node's parent
  * by its primary key, never by (package, path) alone while a narrower lookup is left, nor by an item's placed
- * expressions, (package, path) under a placement; and how a check over every row of a relation whose rows each sit
- * beside a row of another starts at its rows, never at every row of the other.
+ * expressions, (package, path) under a placement.
  *
  * Each match is its own step: an import of one rule over its relation, every column a variable the steps before it bound
  * read through a channel (ir/desc.ts Channel) its bind map binds to that variable, every parameter of the rule passed in
@@ -314,8 +312,8 @@ type Binds = ReadonlyMap<string, InferredExpr>
  * queries and rules its compile reads, never in the paths through them. Its owner is the compile whose queries share
  * it: a write's every member (write/frontend/compile.ts), whose queries read the same imports, each navigated once for
  * the ChangeSet where each member navigated and digested them again (edullm's evaluate: 97 members over one call's
- * imports); a judge's one statement (physical/ddl/rules.ts). With the containments its chains are ordered by
- * (`within`).
+ * imports); a judge's one statement (physical/ddl/rules.ts). With the keys and containments its chains are ordered by
+ * (`narrower`).
  */
 export class Navigation {
 	/**
@@ -437,19 +435,6 @@ export class Navigation {
 					return x?.kind === "var" && y?.kind === "var" && x.var === y.var
 				})
 		)
-	}
-
-	/**
-	 * Whether every row read `a` reads is beside a row of the relation read `b` reads: both read stored relations, and
-	 * the schema states a's relation contained in b's over every row (`#containments`), each pair of fields one variable
-	 * both reads bind. A law every committed state holds, it orders a chain and never what the chain derives: where `b`
-	 * reads every row of its relation (Navigator #chain `readsAll`), a chain that starts at `a` reads a's rows, each of
-	 * which meets a row of `b` by the variables it binds, where one that starts at `b` reads every row of b's relation,
-	 * each beside few of a's rows or none, as a check over every row of qti's typed field values, each beside its node,
-	 * read every node.
-	 */
-	within(a: Read, b: Read): boolean {
-		return this.#between(a, b).length > 0
 	}
 
 	/**
@@ -1263,10 +1248,7 @@ class Navigator {
 					return this.#refuse({ kind: "importedHead", field })
 				}
 				if (head.kind !== "var" || outer.kind !== "var" || renamed.get(head.var) !== outer.var) {
-					const equation = equal(
-						lift(atColumn(head, field, columns)),
-						atColumn(outer, field, columns)
-					)
+					const equation = equal(lift(head), atColumn(outer, field, columns))
 					where.push(equation)
 					equations.add(equation)
 				}
@@ -1360,10 +1342,7 @@ class Navigator {
 	 * (`boundInside`), it took that term's type, and a read of the import delivered its column at the base where it
 	 * states the domain: metis's judge of a first budget met the timing limits' stage as a bigint at TestBudget's step,
 	 * refused as operands of two types. A variable no inlined import binds, one a probe's region or another condition
-	 * of the rule equates with a term, is defined by the first equality that does. A bare literal, which has no type of
-	 * its own and takes the type of the term it meets, defines no variable, so a condition the rule states of a variable
-	 * at a literal, `kind = 1`, stays a condition of the term that defines it; the equations `#inline` states hold no
-	 * bare literal (leaves.ts atColumn), so every such variable has a term to be defined by. A variable a read binds stays
+	 * of the rule equates with a term, is defined by the first equality that does. A variable a read binds stays
 	 * the read's own, so every relational filter and the head still read the row the chain delivers. Every variable left
 	 * is one a read binds.
 	 */
@@ -1374,7 +1353,7 @@ class Navigator {
 			)
 		)
 		const defines = (v: InferredExpr, term: InferredExpr): string | undefined => {
-			if (v.kind !== "var" || isBare(term) || readsOf(term).has(v.var)) {
+			if (v.kind !== "var" || readsOf(term).has(v.var)) {
 				return undefined
 			}
 			return bound.has(v.var) ? undefined : v.var
@@ -1562,33 +1541,6 @@ class Navigator {
 			}
 			return { read: r, keyed, bound }
 		}
-		/**
-		 * Whether read `r` reads every row of its relation: each of its columns bound to a variable of its own, at that
-		 * column alone, which no step placed, no equality still pending fixes (`values`) and no suffix test seeks
-		 * (`seeks`), and no condition still pending reads its variables alone, with values the steps placed. A read a
-		 * literal, a value or a condition of its own restricts may hold fewer rows than a read contained in its relation:
-		 * qti's `q` elements are few, the first children of every node many.
-		 */
-		const readsAll = (
-			r: Read,
-			values: ReadonlyMap<string, boolean>,
-			seeks: ReadonlySet<string>
-		): boolean => {
-			const own = new Set<string>()
-			for (const e of Object.values(r.bindings)) {
-				if (
-					e.kind !== "var" ||
-					own.has(e.var) ||
-					known.has(e.var) ||
-					values.has(e.var) ||
-					seeks.has(e.var)
-				) {
-					return false
-				}
-				own.add(e.var)
-			}
-			return pending.every((c) => ![...readsOf(c)].every((id) => own.has(id) || known.has(id)))
-		}
 		const vars: Array<VarDesc> = []
 		const matches: Array<InferredMatch> = []
 		/**
@@ -1774,12 +1726,7 @@ class Navigator {
 				}
 				const at = lookupOf(r, values, seeks)
 				const held = lookupOf(current, values, seeks)
-				if (
-					this.#interned.narrower(at, held) ||
-					(!this.#interned.narrower(held, at) &&
-						this.#interned.within(r, current) &&
-						readsAll(current, values, seeks))
-				) {
+				if (this.#interned.narrower(at, held)) {
 					best = i
 				}
 			}
@@ -2457,8 +2404,8 @@ const boundInside = (
  * several rules, where one of its conjunctions (`splits`) joins, is navigated with each such import read whole, one
  * node, each of its rules navigated inside it (`sharedImports`), under either sharing. It is navigated within its
  * compile's navigation `interned`, which navigates each query of one identity once for every query of the compile
- * (Navigation `navigated`), its imports read whole interned there, and orders each chain by the containments of the
- * schema's theory it holds (Navigation `within`).
+ * (Navigation `navigated`), its imports read whole interned there, and orders each chain by the keys and containments
+ * of the schema's theory it holds (Navigation `narrower`).
  */
 export const navigateQuery = (
 	query: InferredQuery,

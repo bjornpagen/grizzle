@@ -450,10 +450,8 @@ export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHold
 							})
 						const own = yield* work(t.regionFacts)
 						const more = yield* work(withUnrelated(t.regionFacts, unrelated))
-						const { definitionOf: _own, ...ownRegion } = own.rule
-						const { definitionOf: _more, ...moreRegion } = more.rule
 						assert.ok(
-							canonicalEquals(ownRegion, moreRegion),
+							canonicalEquals(own.rule, more.rule),
 							"the region over facts with unrelated containments is the region over the theory's own"
 						)
 						assert.equal(

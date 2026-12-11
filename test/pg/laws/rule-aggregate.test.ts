@@ -244,8 +244,9 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					"\t\treturn folds(rule.head)\n\t\t\t? [this.#groupedArm(relation, rule, groupFields(rule.head), columns)]\n\t\t\t: this.#conjunctive(relation, rule, columns)",
-				replacement: "\t\treturn this.#conjunctive(relation, rule, columns)",
+					"\t\treturn folds(rule.head)\n\t\t\t? [this.#groupedArm(relation, rule, groupFields(rule.head), columns)]\n\t\t\t: existenceRules(rule).flatMap((r) => this.#conjunctive(relation, r, columns))",
+				replacement:
+					"\t\treturn existenceRules(rule).flatMap((r) => this.#conjunctive(relation, r, columns))",
 				why: "The probes read an aggregating definition as a conjunction again, as before the fix, which they cannot: every shape's schema fails to compile, the trigger first."
 			},
 			{

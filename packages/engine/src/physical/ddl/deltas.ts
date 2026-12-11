@@ -74,6 +74,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { digestedHooks } from "#compiler/sql/type-schemas.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
 
@@ -566,11 +567,18 @@ export interface SelectionNaming {
 export class DeltaSelections {
 	readonly #naming: SelectionNaming
 	readonly #deltas: ReadonlyMap<string, ReadDelta>
+	readonly #installed: ReadonlySet<string>
 	readonly #selections = new Map<string, Map<string, DeltaSelection>>()
 
-	constructor(naming: SelectionNaming, deltas: ReadonlyArray<ReadDelta>) {
+	/** `installed`, the installation's schemas, whose names a selection's identity reads none of (`select`). */
+	constructor(
+		naming: SelectionNaming,
+		deltas: ReadonlyArray<ReadDelta>,
+		installed: ReadonlySet<string>
+	) {
 		this.#naming = naming
 		this.#deltas = new Map(deltas.map((d) => [d.delta.name, d] as const))
+		this.#installed = installed
 	}
 
 	/** The side whose delta is named `name`, none where no delta is. */
@@ -581,11 +589,13 @@ export class DeltaSelections {
 	/**
 	 * The selection of `of`'s delta under `conjuncts`, each over its rows `r1`: each conjunct once, in the order of its
 	 * text as an identity reads it, each pattern by its language (row-functions.ts byLanguage), so every statement that
-	 * reads the delta under the same conditions reads one array, and two spellings of one language one.
+	 * reads the delta under the same conditions reads one array, and two spellings of one language one. Its texts name
+	 * no schema of the installation (sql/type-schemas.ts digestedHooks): a flag's bits cast to the installation's type
+	 * read alike in a migrated history and a fresh install of it under other names, so both name one function.
 	 */
 	select(of: ReadDelta, conjuncts: ReadonlyArray<Expr>): DeltaSelection {
 		const named = new Transform({
-			...identityHooks,
+			...digestedHooks(this.#installed),
 			expr: (e) => byLanguage((are) => this.#naming.languageOf(are), e)
 		})
 		const distinct = [

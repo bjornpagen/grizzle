@@ -6,13 +6,15 @@
  * reference read beside its declaration by (package, resolution, assembly) alone, its identifier bound to the bounded
  * text of the declaration's attribute value, every unresolved reference of the assembly filtered per declaration.
  *
- * Property: over every case, the installation plans an index of U whose keys are exactly package and g, the columns
- * the step reading U binds, a whole rule's led by package.
+ * Property: over every case, the installation plans an index of U whose keys are exactly the columns its reader binds:
+ * package and g, the step's, and, for the upkeep, whose removal reads U at a stored row's w too, w; the upkeep's led by
+ * package.
  *
- * The box: T(package, id, x) and U(package, id, g, w), keyed by package first, and S(pack, w), immutable, so the
- * containment of D in S is unit-local and judged whole, or mutable, S in a unit of its own, so its probes judge it; D
- * the w of each U row of a T row's package whose g is a term of the T row's x: a sum, a conditional, or a bounded
- * text's guarded cast into another bounded text than g's, the CASE the lowering prints for it.
+ * The box: T(package, id, x) and U(package, id, g, w), keyed by package first, and S(pack, w): T and U in the sealed
+ * unit of their package, so D is stored there and its upkeep reads U over the units a transaction founds, or every one
+ * mutable, S in a unit of its own, so D is live and the probes of its containment in S read U; D the w of each U row
+ * of a T row's package whose g is a term of the T row's x: a sum, a conditional, or a bounded text's guarded cast into
+ * another bounded text than g's, the CASE the lowering prints for it.
  *
  * Oracle: specification, the planned indexes against the columns the step binds.
  */
@@ -31,15 +33,15 @@ export const aColumnAStepBindsToATermOfItsChannelsIsAKeyOfTheIndexTheStepAsks = 
 			"a sum",
 			"a conditional",
 			"a bounded text's guarded cast",
-			"judged by whole",
-			"judged by probes"
+			"read by D's upkeep",
+			"read by the rule's probes"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c) => (drawn) => Effect.sync(() => judged(drawn, (f) => c.note(f))),
 		oracle: {
 			kind: "specification",
-			name: "the planned indexes: one of U of exactly package and g, the columns the step binds, a whole rule's led by package"
+			name: "the planned indexes: one of U of exactly the columns its reader binds, package and g, and w for the upkeep, the upkeep's led by package"
 		},
-		box: "U read by the step at package and g, g bound to a sum, a conditional or a bounded text's guarded cast of T's x, the containment judged whole or by its probes",
+		box: "U read by the step at package and g, g bound to a sum, a conditional or a bounded text's guarded cast of T's x, by D's upkeep over a sealed unit or by the containment's probes",
 		kept: [],
 		kills: [
 			{

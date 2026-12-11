@@ -3,8 +3,9 @@
  * wrote: a step of a chain runs once per row of the occurrences before it (ir/rel.ts Step), so every occurrence before a
  * step is made distinct (analysis/physical/consumers.ts), and a whole rule's region of unit keys is a step of its own
  * (analysis/theory/unit.ts regionOf), made distinct before the rule's step reads it. On PostgreSQL 19, over
- * ProbedRegion and WholeRegion (rule-region.fixtures.ts): T keyed by its unit, Stated, a derived relation of each unit's
- * g, and a rule over Stated, a key by the unit, probed, or a check, judged whole.
+ * ProbedRegion (rule-region.fixtures.ts): T keyed by its unit, Stated, a derived relation of each unit's g, and a key
+ * over Stated by the unit, probed from the rows written. A whole rule's region, read over a sealed unit alone, is held to
+ * the units a founding write wrote by rule-whole.test.ts's locality.
  *
  * Each case writes rows of one unit that all state one g, so they derive one fact, and explains every judged statement
  * over the deltas that hold them, before the judge reads them, since it deletes them once its statements have; then
@@ -16,17 +17,11 @@
  * Oracle: universal, bound: each judged statement's work, every row each node of its plan handles over all of its
  * loops, grows under eight times for four times the rows that derive one fact.
  *
- * Features: a probed rule's region, and a whole rule's.
+ * Features: a probe's region.
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	probedRegionTemplate,
-	type RepeatsFeature,
-	repeatsGen,
-	runRepeats,
-	wholeRegionTemplate
-} from "#test/pg/laws/rule-region.fixtures.ts"
+import { keyRegionTemplate, repeatsGen, runRepeats } from "#test/pg/laws/rule-region.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -37,19 +32,13 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  */
 export const aRulesJudgeReadsItsRegionAsTheSetOfBindingsItsRowsGiveNeverOnceAgainPerRowThatDerivesTheSameFact =
 	property.explore(repeatsGen, {
-		needs: {
-			whole: Substrate.rolledBack(wholeRegionTemplate),
-			probed: Substrate.rolledBack(probedRegionTemplate)
-		},
-		situations: [
-			"a probed rule's region",
-			"a whole rule's region"
-		] satisfies ReadonlyArray<RepeatsFeature>,
+		needs: { key: Substrate.rolledBack(keyRegionTemplate) },
+		situations: ["a probe's region"] as const,
 		check:
-			({ whole, probed }, c) =>
+			({ key }, c) =>
 			(drawn) =>
 				Effect.gen(function* () {
-					const { connection, value } = yield* drawn.judged === "probed" ? probed : whole
+					const { connection, value } = yield* key
 					yield* runRepeats(value, connection, drawn, c)
 				}),
 		oracle: {
@@ -63,7 +52,7 @@ export const aRulesJudgeReadsItsRegionAsTheSetOfBindingsItsRowsGiveNeverOnceAgai
 				original:
 					'\t\t\t\tlone.has(o) || node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")',
 				replacement: "\t\t\t\tlone.has(o)",
-				why: "An occurrence before a step passes its repeats on, so a probe's region delivers one binding per row it read of the delta and a whole rule's region one unit per row, and the read of the unit after it runs once per row: each box's work grows sixteen times for four times the rows."
+				why: "An occurrence before a step passes its repeats on, so a probe's region delivers one binding per row it read of the delta, and the read of the unit after it runs once per row: each box's work grows sixteen times for four times the rows."
 			}
 		]
 	})

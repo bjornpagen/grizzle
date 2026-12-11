@@ -75,11 +75,17 @@ type Seed = "roots" | "a fixed document"
 export type Law = "contained" | "parent contained" | "check" | "key"
 
 /**
- * Whether every relation the walk reads is immutable, or Node is mutable: in the unit of its document, every relation's
- * key leading with it, so every write of their rows borrows the document the walk stays in; or in the unit of a node's
- * place, (doc, start), every relation's whole key, which no borrow of one place covers a walk of the document by.
+ * Where the walk's relations sit: immutable in no unit; immutable in the sealed unit of their document, every row of a
+ * document inserted by the one transaction that founds it; or Node mutable, in the unit of its document, every
+ * relation's key leading with it, so every write of their rows borrows the document the walk stays in, or in the unit
+ * of a node's place, (doc, start), every relation's whole key, which no borrow of one place covers a walk of the
+ * document by.
  */
-type Mutability = "immutable" | "Node mutable in its document" | "Node mutable in its place"
+type Mutability =
+	| "immutable"
+	| "sealed in its document"
+	| "Node mutable in its document"
+	| "Node mutable in its place"
 
 interface WalkCase {
 	readonly seed: Seed
@@ -93,32 +99,52 @@ export const walkCase: Gen<WalkCase> = (s) => ({
 	step: s.draw(element(steps)),
 	law: s.draw(element<Law>(["contained", "parent contained", "check", "key"])),
 	mutability: s.draw(
-		element<Mutability>(["immutable", "Node mutable in its document", "Node mutable in its place"])
+		element<Mutability>([
+			"immutable",
+			"sealed in its document",
+			"Node mutable in its document",
+			"Node mutable in its place"
+		])
 	)
 })
 
 /**
- * The rule (analysis/theory/unit.ts unitLocalRecursion, wholeRule): a rule over a recursion is judged whole, and so
- * compiles, exactly when every relation it reads is immutable or all of them sit in one declared unit no wider than the
- * walk's, the document, the base delivers its unit from a stored relation's leading key field, and every step carries
- * it from self through every match into its head, a derived relation a step reads read through its definition; it is
- * refused otherwise, since no probe reads a recursion.
+ * The rule (analysis/theory/unit.ts unitLocalRecursion, wholeRule, analysis/derived/storage.ts): a rule over a recursion
+ * compiles exactly when every relation it reads sits in one sealed declared unit no wider than the walk's, the
+ * document, the base delivers its unit from a stored relation's leading key field, and every step carries it from self
+ * through every match into its head, a derived relation a step reads read through its definition: the walk is then
+ * stored, founded with its document, and the rule reads its rows; it is refused otherwise, since no probe reads a
+ * recursion and a whole read of a unit that grows across transactions is no rule's strategy.
  */
 export const localWalk = (c: WalkCase): boolean =>
-	c.mutability !== "Node mutable in its place" &&
+	c.mutability === "sealed in its document" &&
 	c.seed === "roots" &&
 	(c.step === "child" || c.step === "derived child")
 
-const Base = (mutability: Mutability) =>
-	schema(
-		"UnitWalk",
-		[Node, Link, Claim],
-		mutability === "Node mutable in its document"
-			? [unit("Document", { doc: int4 }, "keyed"), mutable(Node)]
-			: mutability === "Node mutable in its place"
-				? [unit("Place", { doc: int4, start: int4 }, "keyed"), mutable(Node)]
-				: []
-	)
+const Base = (mutability: Mutability) => {
+	switch (mutability) {
+		case "immutable":
+			return schema("UnitWalk", [Node, Link, Claim], [])
+		case "sealed in its document":
+			return schema(
+				"UnitWalk",
+				[Node, Link, Claim],
+				[unit.sealed("Document", { doc: int4 }, "keyed")]
+			)
+		case "Node mutable in its document":
+			return schema(
+				"UnitWalk",
+				[Node, Link, Claim],
+				[unit("Document", { doc: int4 }, "keyed"), mutable(Node)]
+			)
+		case "Node mutable in its place":
+			return schema(
+				"UnitWalk",
+				[Node, Link, Claim],
+				[unit("Place", { doc: int4, start: int4 }, "keyed"), mutable(Node)]
+			)
+	}
+}
 
 /** The case's schema: the derived relations its step reads, the walk, and the rule over it. */
 export const walkSchemaOf = (c: WalkCase) => {
@@ -231,4 +257,4 @@ export const endedOf = (
 
 /** The refusal a rule over a recursion that is not unit-local meets: no probe reads a recursion. */
 export const notLocalRefusal: Ended =
-	"refused Refused: a rule reads a recursion only where it is unit-local: every relation it reads immutable or all of them in one declared unit, every match of it within one unit, and every step carrying the unit from self into its head"
+	"refused Refused: a rule reads a recursion only where every relation it reads sits in one sealed declared unit, every match of it within one unit and every step carrying the unit from self into its head, so the founding write that writes the unit reads it whole: declare the unit sealed (unit.sealed) where one transaction founds its rows"

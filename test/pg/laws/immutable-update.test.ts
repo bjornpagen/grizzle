@@ -2,13 +2,14 @@
  * An immutable relation, a closed one, refuses every DELETE of a row, every TRUNCATE and every UPDATE that changes a
  * row, the owner's included (physical/ddl/immutable.ts): no role holds UPDATE or DELETE on it, and its table's immutability guard refuses
  * the table's owner, who holds every privilege, with the error a role meets, insufficient_privilege naming the table. A
- * closed relation's facts are inserted, never changed or removed: a unit-local rule's judge reads its relations under this
- * premise (analysis/theory/unit.ts wholeRule), taking a unit from the rows a transaction gave a relation only where it
- * lost one there, and so does a stored relation's upkeep, whose delta program reads a closed holder's added rows alone
- * at every write but a migration's data step (analysis/theory/upkeep.ts), so a write the guard let through would commit a
- * state no judge and no upkeep read.
+ * closed relation's facts are inserted, never changed or removed: the judge reads its relations under this premise, its
+ * probes reading none of a closed relation's removed rows, nor of the rows it gains where a sibling pins a key of them
+ * (analysis/theory/query.ts Cover `fresh`), and so does a stored relation's upkeep, whose delta program reads a closed
+ * holder's added rows alone at every write but a migration's data step (analysis/theory/upkeep.ts), so a write the
+ * guard let through would commit a state no judge and no upkeep read.
  *
- * Over each unit shape's whole judge of rule-whole.fixtures.ts, a document stored whole, then the owner's DELETE of a
+ * Over each unit shape's immutable judge of rule-whole.fixtures.ts, its relations closed in no unit, a document stored
+ * whole, then the owner's DELETE of a
  * node's or an expression's row, TRUNCATE of the nodes or the expressions, or UPDATE of a node's kind or parent, a key
  * field of it, or an expression's type, to a drawn value, at a drawn row: a DELETE or a TRUNCATE refused, nothing stored
  * changed; an UPDATE refused alike where it changes the row, and run where it sets the value the row holds.
@@ -40,7 +41,7 @@ export const aDeleteATruncateOrAnUpdateOfAnImmutableRelationThatChangesARowIsRef
 		],
 		check: (judges, c) => (rewrite) =>
 			Effect.gen(function* () {
-				const judge = yield* judges[`whole ${rewrite.shape}`]
+				const judge = yield* judges[`immutable ${rewrite.shape}`]
 				const session = yield* judge.substrate.session({ ...ownerSession(), label: "owner" })
 				yield* runRewrite(judge.value, session, rewrite, c)
 			}).pipe(Effect.scoped),
@@ -54,7 +55,7 @@ export const aDeleteATruncateOrAnUpdateOfAnImmutableRelationThatChangesARowIsRef
 				file: "packages/engine/src/physical/ddl/immutable.ts",
 				original: "\t\tif (relation.mutable) {",
 				replacement: "\t\tif (relation.mutable || true) {",
-				why: "No immutable relation's table carries the guard, so the owner's UPDATE of a node's kind commits beside its document's other rows, a fact changed in place that no unit-local rule's judge reads, and its DELETE of a row commits, a fact removed."
+				why: "No immutable relation's table carries the guard, so the owner's UPDATE of a node's kind commits beside its document's other rows, a fact changed in place that no probe of the judge reads, and its DELETE of a row commits, a fact removed."
 			},
 			{
 				file: "packages/engine/src/sql/catalog.ts",

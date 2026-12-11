@@ -4,7 +4,7 @@
  * closed, its definition monotone (no negation, no fold) over closed holders, which no role updates or deletes, so no
  * write withdraws a fact of it and a
  * row of it at a key, once committed, stands there in every later committed state, as a closed relation's does; or a
- * founded form, which inserts at the founding write alone. Such a relation is an insert-only lookup target, so a read
+ * founded form, which only its sealed unit's founding transaction's writes reach. Such a relation is an insert-only lookup target, so a read
  * of a unit's rows contained in it learns the unit's key from its row at the key the read binds (analysis/isolation/
  * borrows.ts determinedSite). Before, every stored relation but a founded one was changed, its rows deleted and
  * inserted again by the judge whatever its form, and metis's sitting facts, each contained in SittingTest(child,

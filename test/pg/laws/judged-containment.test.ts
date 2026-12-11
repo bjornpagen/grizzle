@@ -101,9 +101,10 @@ export const aContainmentIntoATargetAWriteChangesIsJudgedAtCommitAndRefusesExact
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: '\t\t\t: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }\n',
+				original:
+					'\t\t\t: { kind: "judged", rule: probedRuleOf(law, d, unheld), holder: "rows" }\n',
 				replacement:
-					'\t\t\t: sideReadsAlike(d.from) && sideReadsAlike(d.to) ? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" } : unjudgedNative("pred")\n',
+					'\t\t\t: sideReadsAlike(d.from) && sideReadsAlike(d.to) ? { kind: "judged", rule: probedRuleOf(law, d, unheld), holder: "rows" } : unjudgedNative("pred")\n',
 				why: "A containment into a mutable target whose side is selected by a computed value is its foreign key again, over the law columns its generated columns compute: G in T is native; the property fails at its first case."
 			}
 		]

@@ -9,7 +9,7 @@
  * constraint and queues its event again, so it runs at COMMIT over every capture. A SET CONSTRAINTS ALL IMMEDIATE
  * between statements, a checkpoint, fires it at once over every capture so far.
  *
- * Over each unit shape's whole judge of rule-whole.fixtures.ts, a document stored whole, then one statement in a
+ * Over each unit shape's sealed judge of rule-whole.fixtures.ts, a document stored whole, then one statement in a
  * transaction of its own, deferred, under a standing SET CONSTRAINTS ALL IMMEDIATE, or followed by a checkpoint: a
  * lawful document, one that breaks One type (a key), or a delete that breaks Expressed (a containment), the document's
  * two tables written by one statement in either order, so either one's capture runs first. The breaking insert is
@@ -49,7 +49,7 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 		] satisfies ReadonlyArray<ImmediateFeature>,
 		check: (judges, c) => (k) =>
 			Effect.gen(function* () {
-				const judge = yield* judges[`whole ${k.shape}`]
+				const judge = yield* judges[`sealed ${k.shape}`]
 				const session = yield* judge.substrate.session({ ...ownerSession(), label: "writer" })
 				yield* runImmediate(judge.value, session, k, c)
 			}).pipe(Effect.scoped),

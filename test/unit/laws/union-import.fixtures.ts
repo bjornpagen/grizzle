@@ -3,7 +3,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, type Aimed, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { Navigation, navigateQuery } from "#compiler/analysis/theory/navigate.ts"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -144,9 +144,9 @@ const snapStageRows = (facts: HostFacts): number =>
 	).length
 
 /**
- * One case: the shape compiles, its one rule is judged whole, and its check over every row, the violation query
- * navigated as the judge navigates it (physical/ddl/rules.ts judgedStatement), read by the reference evaluator, finds
- * exactly the facts the violation query does.
+ * One case: the shape compiles, its one rule is judged by its probes, held by the learner's unit its relations sit in,
+ * and its check over every row, the violation query navigated as the judge navigates it (physical/ddl/rules.ts
+ * judgedStatement), read by the reference evaluator, finds exactly the facts the violation query does.
  */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const artifacts = artifactsOf(c.shape)
@@ -154,12 +154,19 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 	if (rule === undefined || more.length > 0) {
 		return assert.fail("the schema states one rule, the containment")
 	}
-	if (rule.rule.kind !== "whole") {
+	if (rule.rule.kind === "whole") {
 		return assert.fail(
-			"the containment is unit-local, judged whole over the children a transaction wrote"
+			"the containment is unit-local over a unit that grows, judged by its probes from the rows written"
 		)
 	}
 	const theory = artifacts.laws.theory
+	const stated = defined(
+		Arr.findFirst(theory.laws, (law) => law.id === rule.law.id).pipe(Option.getOrUndefined),
+		"the containment's law"
+	)
+	if (stated.detail.kind !== "rule") {
+		return assert.fail("the containment is a rule over a query")
+	}
 	const violations = succeeded(theoryViolations(artifacts.laws.checked, theory))
 	const forbid = defined(violations.forbids.get(rule.law.id), "the containment's violation query")
 	if (forbid.kind !== "Forbid") {
@@ -170,7 +177,7 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 		checkQuery(
 			artifacts.laws.checked,
 			navigateQuery(
-				rule.rule.everyRow,
+				stated.detail.violation,
 				loc,
 				queryColumns(artifacts.laws.checked, loc),
 				{ kind: "perStatement", extent: "every" },

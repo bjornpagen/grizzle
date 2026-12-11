@@ -15,6 +15,7 @@ import {
 	field,
 	relation
 } from "#test/support/fixtures/ir/desc.ts"
+import { judgeStatementsOf } from "#test/support/judge.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { owning } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -138,11 +139,15 @@ const nestedUnions = (depth: number): SchemaDesc => {
 	})
 }
 
-/** The calls the installation's compile of the schema of depth `depth` makes in each counted module. */
+/**
+ * The calls the installation's compile of the schema of depth `depth` makes in the counted modules, `calls`, and the
+ * judge statements it compiles, `statements` (test/support/judge.ts judgeStatementsOf): the check's probes, one from
+ * each relation it reads, each holding the unions nested below the relation's arm.
+ */
 export const callsAt = (depth: number) =>
 	Effect.gen(function* () {
 		const owned = owning(nestedUnions(depth))
-		const [, counts] = yield* everyCallCount(
+		const [installation, counts] = yield* everyCallCount(
 			Effect.sync(() =>
 				succeeded(
 					fixtureInstallation(owned, installOptions(owned, "pinned")),
@@ -151,11 +156,12 @@ export const callsAt = (depth: number) =>
 			),
 			(file) => file === counted.copies || file === counted.digests
 		)
-		return Arr.reduce(
+		const calls = Arr.reduce(
 			Arr.filter([...counts], ([key]) =>
 				Arr.some([counted.copies, counted.digests], (file) => Str.startsWith(`${file}:`)(key))
 			),
 			0,
 			(n, [, k]) => n + k
 		)
+		return { calls, statements: judgeStatementsOf(installation).length }
 	})

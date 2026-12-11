@@ -268,6 +268,43 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   nothing still takes one, through the rule judge's bookkeeping (F-A1 step 4, F-JUDGE). Once that bookkeeping is gone: a
   budget property over generated programs, pg_snapshot_xmax before and after each flight, holding at most one per write
   call, none per read and none per call that changes no row (X-1, lane F-XID).
+
+- **RECURSION-DELTA.** A rule over a recursion outside a sealed unit is refused at compile time (analysis/theory/query.ts
+  Flattener #stage): no probe reads a recursion, and its whole read over a unit that grows across transactions is no
+  rule's strategy (analysis/theory/unit.ts wholeRule). No consumer states one today (F-DELTA's census of metis, its qti-pie
+  ledger and pantry, 2026-12-11). The sound delta form (research/agent-raw/f-delta/r3-recursion, Neon): store the
+  recursion under the unit's exclusive borrow and keep it by semi-naive insertion and delete-and-rederive, its seeds
+  and steps partitioned at the checker, each step's self matches and forward and backward join keys carried with the
+  covering indexes they need, then probe the rule over the stored relation's netted delta. Its reads are bounded by the
+  facts a write derives or withdraws, never by the unit: an unrelated or redundant write reads nothing, a leaf added or
+  removed O(1) for a unary walk and O(depth) for an ancestor pair, a chain cut the facts it removes, which is inherent;
+  plain delete-and-rederive over-deletes on a graph of alternative paths, which local re-anchoring bounds. Built where a
+  consumer states such a rule.
+
+- **ARM-FOLD** (owner F-DELTA). A probed rule's block runs one statement for each side of its relations a write touched
+  (physical/ddl/rules.ts probedBlock), where a whole judgement of the rule ran one: qti-pie's beacon, a put of
+  PartClock beside Presence, runs some 24 statements more a call than main's whole rules did, +1 to 2 ms of a 6 ms
+  call in concurrent pairs, every guard missing and every excess statement a rule's second or third written arm. A
+  learner's save judged whole grows with the learner (11 ms of judging at 300 response snapshots, 19 to 34 at 1,000)
+  where probes stay at 7 to 10, so the probes stand; the regression is the arms. Fix: fold a rule's co-written arms
+  into one statement without planning or starting an unwritten arm (research/agent-raw/f-delta r9 to r11: a UNION ALL
+  over every arm pays every empty arm's locks and executor start a call; Neon's two-phase dispatch over the written
+  arms; the decider a measurement of a statement's SPI cost beside an empty arm's start). The budget
+  test/unit/physical/rule-parts aProbedRulesBlockRunsItsCountedStatementsAWrite counts 3 for a rule of three written
+  arms; the fold lowers it to 1.
+
+- **SUSPENSION-CANDIDATES.** A write that withdraws facts through a negation reads its probe's candidates at the
+  fields the negation binds alone (analysis/theory/query.ts movedOf, relaxedOf): the arm's other matches and the
+  comparisons that bound the candidates are dropped, so a suspension of a learner's visit, negated by a session's
+  snapshots (qti-pie's SessionSnapshot), re-checks every snapshot of the learner, where only the snapshots of that
+  visit, at or after its beginning, can lose a fact. Measured in test/pg/laws/rule-unit-slope's fixture: a suspension
+  of a fresh visit begun after every snapshot read 1,041 snapshot rows at 1,041 snapshots against 17 at 21, linear in
+  the learner's unit, where its candidates are none. Whole judging read the unit whole at every write; probes read it
+  at such a write alone. Fix: keep in the relaxed candidate the matches and comparisons that bind a candidate's fields
+  from the written row (the visit's beginning, then the snapshots at or after it), each read by a key range; a
+  suspension at a visit's end, which can withdraw only the snapshots after it, reads none (research/agent-raw/f-delta,
+  s07 #3).
+
 - **ONE-TRIP-FOLLOW-UPS.** A write call is one flight, each statement one execution over every fact. Left, verified
   in research/one-trip (Neon round, verdicts.md per slice): (a) the borrow statement still projects its recorded lock
   arrays' text to the host (write/borrow/statement.ts recordedBorrowQuery), as carrier fills did; (b) a member slot's
@@ -377,6 +414,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   unit form. Under A1 a flight is a whole transaction judged once at its end, so its one-run premise holds by
   construction there; the mark is then needed only for a direct SQL writer that runs SET CONSTRAINTS ALL IMMEDIATE and
   writes on, and F-A1 decides then whether that path keeps it.
+- **WITHDRAWN-ALONE-REACH.** Since rules over an open unit are judged by their probes, analysis/theory/unit.ts
+  `withdrawnAlone` (and the Required `along` it reads) narrows only a whole rule's region over a sealed unit holding a
+  mutable relation, which a sealed unit refuses, and an upkeep's region. Turning it off changed none of qti-pie's
+  generated migrations (pantry and ledger at 427763f8, F-DELTA's census); metis is not yet measured. Measure metis's
+  generated migrations with it off, and delete it where they too change nothing.
+- **IMMEDIATE-PARTIAL-CAPTURE** (owner F-JUDGE). Once SET CONSTRAINTS ALL IMMEDIATE holds, the judge runs inside the
+  first capture's INSERT of its marker (its constraint trigger immediate at that nested statement's end, trigger depth
+  2), before the same statement's other captures: a statement that writes several tables (data-modifying CTEs) is
+  judged over the deltas of the tables captured so far, so a whole rule reads a stored relation its holders' uncaptured
+  rows have not yet upkept and refuses a lawful write (test/pg/laws/rule-immediate, the sealed judge, token
+  `-:0.1.0`; red at main 5fa520c6 once that judge's unit is sealed). PostgreSQL's IMMEDIATE checks at the statement's
+  end, after every capture of it. A founded form is kept by the unit form there (physical/ddl/rules.ts
+  `partFoundings`, trigger depth below 2), which keeps its stored rows exact but not current mid-statement.
 - **JUDGE-APPEND-REPARSE.** Each capture appends a side's rows to its setting by reading the setting's whole text back as
   an array, appending, and writing it again (physical/ddl/rules.ts `appendedTo`), so k captures of one table in a
   transaction parse O(k²) rows of text. A capture's own numbered setting, joined by its netting, would parse each once.

@@ -1,4 +1,4 @@
-/** What rule-immediate.test.ts reads: its space over rule-whole.fixtures.ts's whole judges, and each case's run. */
+/** What rule-immediate.test.ts reads: its space over rule-whole.fixtures.ts's sealed judges, and each case's run. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
@@ -46,7 +46,7 @@ type Order = (typeof orders)[number]
 const writes = ["lawful insert", "breaking insert", "breaking delete"] as const
 type Write = (typeof writes)[number]
 
-/** A case: the whole judge's unit shape, when the judge runs, and the one statement the transaction writes. */
+/** A case: the sealed judge's unit shape, when the judge runs, and the one statement the transaction writes. */
 interface Immediate {
 	readonly shape: ShapeKey
 	readonly mode: Mode
@@ -131,7 +131,7 @@ export const runImmediate = (
 		const statements = statementsOf(tables, op)
 		const write = oneStatement(k.order === "reversed" ? Arr.reverse(statements) : statements)
 		/** The delete of document 1's expression removes a closed relation's row: a data step's, inside its bracket. */
-		const bracket = bracketOf("whole", installed, [op])
+		const bracket = bracketOf("sealed", installed, [op])
 		yield* session.begin
 		if (k.mode === "standing immediate") {
 			yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])

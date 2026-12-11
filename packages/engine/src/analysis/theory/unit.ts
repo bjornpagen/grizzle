@@ -1,8 +1,12 @@
 /**
  * Unit-local rules: a rule over a query every fact of whose violation lies within one unit, a value of the key every
- * relation it reads leads with, each of them immutable or all of them in one declared unit (ir/unit.ts), which the
- * judge reads whole over the units a transaction wrote, never probing the rows it wrote (analysis/theory/query.ts
- * WholeRule).
+ * relation it reads leads with, each of them immutable or all of them in one declared unit (ir/unit.ts, `ruleUnit`).
+ * The unit analysis decides which declared unit holds the rule's occurrences at a write's key (query.ts RuleHeld),
+ * which the borrow rules read, whichever strategy judges it. The judge reads a rule whole over the units a
+ * transaction wrote only where every relation it reads sits in one sealed declared unit (`wholeRule`,
+ * analysis/theory/query.ts WholeRule), every row of which the transaction that founds it inserts and no later write
+ * changes, so the units it reads are rows that transaction wrote; every other rule is probed from the rows written
+ * (query.ts ProbedRule), so no judge reads a unit that grows across transactions whole.
  *
  * A rule is unit-local when its violation query (query.ts violationQuery), the one the migration that adds it runs,
  * joins within one unit at every rule of it: every stored relation it reads leads its primary key with k fields of one
@@ -61,6 +65,7 @@ import {
 	type RelationRead,
 	type RegionSide,
 	ruleDesc,
+	type RuleHeld,
 	type RuleLaw,
 	type WholeRule,
 	type Yields
@@ -1440,7 +1445,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 /**
  * The restricting pass (see the header): a decided query (Decided) read with its unit bound as `mode` says
  * (`Restriction`), over the region's step `region`, each copy it makes of a query recorded as made of that query
- * (`definitions`, WholeRule `definitionOf`). A pure reading of the deciding walk's decision: every query, stage and rule
+ * (`definitions`, UnitForm `definitionOf`). A pure reading of the deciding walk's decision: every query, stage and rule
  * it reads is one the walk found unit-local, so it decides nothing and refuses nothing. It shares every part of the text
  * it leaves as it was, the query itself where it changes nothing, so a query the laws' violations import, read by each
  * law live as one (query.ts liveReading), is one query in every statement the judge navigates (navigate.ts boundInside).
@@ -1692,6 +1697,11 @@ export interface RegionFacts extends ContainmentFacts {
 	 * unit a transaction writes are the transaction's own until it commits (`membershipOf`).
 	 */
 	readonly members: ReadonlyMap<string, DeclaredMember>
+	/**
+	 * Whether a declared unit is sealed (analysis/theory/frozen.ts foundedAt): every row of every relation under it at
+	 * a key is inserted by the one transaction that founds it there, and no other write changes them (`wholeRule`).
+	 */
+	readonly sealed: (unit: string) => boolean
 }
 
 /**
@@ -1712,20 +1722,26 @@ const containmentFacts = (
 	roots: parts.roots
 })
 
-/** Region facts of `parts`: its containments indexed (`containmentFacts`), beside its keys and its members. */
+/** Region facts of `parts`: its containments indexed (`containmentFacts`), beside its keys, members and seals. */
 export const regionFacts = (
-	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members">
-): RegionFacts => ({ ...containmentFacts(parts), keys: parts.keys, members: parts.members })
+	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members" | "sealed">
+): RegionFacts => ({
+	...containmentFacts(parts),
+	keys: parts.keys,
+	members: parts.members,
+	sealed: parts.sealed
+})
 
 /**
  * The region facts of a schema whose containments are `contained` (`containmentFactsOf`), over `relations`, the theory's,
- * and `members`: each relation with its keys (RegionFacts `keys`), whatever its kind, its primary key, then each other
- * key not already held as a set of its fields.
+ * `members` and `sealed`: each relation with its keys (RegionFacts `keys`), whatever its kind, its primary key, then
+ * each other key not already held as a set of its fields.
  */
 export const regionFactsOf = (
 	contained: ContainmentFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	members: ReadonlyMap<string, DeclaredMember>
+	members: ReadonlyMap<string, DeclaredMember>,
+	sealed: (unit: string) => boolean
 ): RegionFacts => ({
 	...contained,
 	keys: new Map(
@@ -1742,7 +1758,8 @@ export const regionFactsOf = (
 			return [r.name, held] as const
 		})
 	),
-	members
+	members,
+	sealed
 })
 
 /**
@@ -2479,7 +2496,8 @@ const restrictToUnits = (
 	relations: ReadonlyMap<string, TheoryRelation>,
 	loc: SourceLoc,
 	reading: RegionReading
-): Pick<WholeRule, "judged" | "sides" | "definitionOf"> & { readonly region: InferredQuery } => {
+): Pick<WholeRule, "judged" | "sides"> &
+	Pick<UnitForm, "definitionOf"> & { readonly region: InferredQuery } => {
 	const region = regionOf(found.unit, found.regions, facts, relations, loc, reading)
 	const definitions = new WeakMap<InferredQuery, InferredQuery>()
 	const judged = restricted(found.decided, "region", {
@@ -2495,7 +2513,7 @@ const restrictToUnits = (
 
 /** What a query unit-local at a width reads (`unitAt`): its unit, every occurrence of a stored relation it reads, every
  * occurrence of a holder with the conditions on its row, and how its head delivers the unit. */
-interface UnitFound {
+export interface UnitFound {
 	readonly unit: Unit
 	readonly reads: NonEmptyReadonlyArray<RelationRead>
 	readonly regions: ReadonlyArray<RegionRead>
@@ -2615,24 +2633,27 @@ const unitAt = (
 }
 
 /**
- * The whole rule of `law`, whose violation query is `violation`, where it is unit-local (see the header), decided once
- * when the schema compiles: every stored relation it reads immutable, so every row it reads holds the values it was
- * inserted with until it is deleted, which its immutability guard holds against every UPDATE
- * (physical/ddl/immutable.ts), or, where it reads a mutable one, every relation it reads sitting in one declared unit
- * whose key leads its own, the admission a stored relation's definition passes (`membershipOf`): every write of their
- * rows, a mutable relation's updates and deletes among them, borrows that unit exclusively, so the rows the judge reads
- * at a unit its transaction wrote are that transaction's alone until it commits, and an update of a column the rule
- * reads is captured as any write of its side is (query.ts wholeTouches), the unit written; at the widest unit key its
- * joins allow, its violation restricted to the units a transaction wrote (`restrictToUnits`); none where it is not
- * unit-local, which its probes judge.
+ * A rule's unit (see the header), decided once when the schema compiles: the unit-local reading of its violation
+ * query at the widest unit key its joins allow (UnitFound), and the declared unit every relation it reads sits in,
+ * whose key leads that unit (`membershipOf`), where there is one. Every stored relation it reads is immutable, so
+ * every row it reads holds the values it was inserted with until it is deleted, which its immutability guard holds
+ * against every UPDATE (physical/ddl/immutable.ts), or, where it reads a mutable one, every relation it reads sits in
+ * that one declared unit, the admission a stored relation's definition passes: every write of their rows, a mutable
+ * relation's updates and deletes among them, borrows that unit exclusively, so the rows a judge reads at a unit its
+ * transaction wrote are that transaction's alone until it commits. None where the query is unit-local at no width, or
+ * reads a mutable relation outside one declared unit.
  */
-export const wholeRule = (
-	law: RuleLaw<LawSide>,
+export interface RuleUnit {
+	readonly found: UnitFound
+	readonly membership: Membership
+}
+
+/** The unit of the rule whose violation query is `violation` (RuleUnit), where it has one. */
+export const ruleUnit = (
 	violation: InferredQuery,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	facts: RegionFacts,
-	loc: SourceLoc
-): WholeRule | undefined => {
+	facts: RegionFacts
+): RuleUnit | undefined => {
 	const stored = storedReads(violation, relations, new Set())
 	const [first, ...rest] = stored
 	if (first === undefined) {
@@ -2645,28 +2666,55 @@ export const wholeRule = (
 			continue
 		}
 		const membership = membershipOf(found.unit, (relation) => facts.members.get(relation))
-		if (all.some((r) => r.mutable) && membership.kind === "outside") {
-			return undefined
-		}
-		const { judged, sides, definitionOf } = restrictToUnits(found, facts, relations, loc, {
-			kind: "rule"
-		})
-		return Object.freeze({
-			kind: "whole",
-			law,
-			reads: found.reads,
-			unit: found.unit,
-			declared:
-				membership.kind === "member"
-					? ({ kind: "unit", unit: membership.member.unit } as const)
-					: ({ kind: "none" } as const),
-			judged,
-			sides,
-			definitionOf,
-			everyRow: violation
-		})
+		return all.some((r) => r.mutable) && membership.kind === "outside"
+			? undefined
+			: { found, membership }
 	}
 	return undefined
+}
+
+/**
+ * The declared unit that holds the occurrences of a rule whose unit is `unit` (query.ts RuleHeld): the one declared
+ * unit every relation it reads sits in, where there is one; none for a rule unit-local at no width.
+ */
+export const ruleHeld = (unit: RuleUnit | undefined): RuleHeld =>
+	unit?.membership.kind === "member"
+		? { kind: "unit", unit: unit.membership.member.unit }
+		: { kind: "none" }
+
+/**
+ * The whole rule of `law`, whose violation query is `violation` and whose unit is `unit` (`ruleUnit`), where every
+ * relation it reads sits in one sealed declared unit (RegionFacts `sealed`, analysis/theory/frozen.ts foundedAt): every
+ * row there at a key is inserted by the one transaction that founds it, so the units a transaction writes are units it
+ * founds, every row of which it wrote, and its violation restricted to them (`restrictToUnits`) reads the rows written
+ * alone. None for any other rule, which its probes judge from the rows written: a whole read of a unit that grows
+ * across transactions is no rule's strategy.
+ */
+export const wholeRule = (
+	law: RuleLaw<LawSide>,
+	violation: InferredQuery,
+	unit: RuleUnit,
+	relations: ReadonlyMap<string, TheoryRelation>,
+	facts: RegionFacts,
+	loc: SourceLoc
+): WholeRule | undefined => {
+	const { found, membership } = unit
+	if (membership.kind !== "member" || !facts.sealed(membership.member.unit)) {
+		return undefined
+	}
+	const { judged, sides } = restrictToUnits(found, facts, relations, loc, {
+		kind: "rule"
+	})
+	return Object.freeze({
+		kind: "whole",
+		law,
+		reads: found.reads,
+		unit: found.unit,
+		sealed: { kind: "unit", unit: membership.member.unit } as const,
+		judged,
+		sides,
+		everyRow: violation
+	})
 }
 
 /** The widest unit a query over `stored` may have: the shortest primary key among them. */
@@ -2692,7 +2740,7 @@ export interface DeclaredMember {
  * each written under a borrow of its own. What a whole rule's discharge (`wholeRule`, WholeRule `declared`) and a
  * stored relation's admission (`storedUnit`, which slices its head's fields at the m places) read alike.
  */
-type Membership =
+export type Membership =
 	| { readonly kind: "member"; readonly member: DeclaredMember }
 	| { readonly kind: "outside"; readonly lacks: UnitLocality }
 
@@ -4084,7 +4132,8 @@ export interface StoredUpkeep {
 	readonly sides: ReadonlyArray<RegionSide>
 	/** Each side of a holder a write of which can withdraw a stored row, as its form's own proof gives them: a unit
 	 * form's and a counted form's at each holder read's polarity (`withdrawingOf`), a delta form's its loss's sides
-	 * (analysis/theory/upkeep.ts lossSides), none for a founded form, which inserts at the founding write alone. What the
+	 * (analysis/theory/upkeep.ts lossSides), none for a founded form, whose holders' rows only the founding transaction
+	 * writes (`storedUpkeep`). What the
 	 * borrow rules read as the writes that make a row of it absent (analysis/isolation/borrows.ts borrowInstallation). */
 	readonly withdrawing: ReadonlyArray<HolderSide>
 	/** Each holder its definition reads, with the field of it that holds each field of the stored relation in every
@@ -4092,8 +4141,8 @@ export interface StoredUpkeep {
 	 * (analysis/isolation/borrows.ts upkeptPlaces). */
 	readonly lineage: Lineage
 	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, read
-	 * and inserted at the units a founding write founded, each group's count moved by the rows a write added and removed
-	 * there, or its delta program. */
+	 * and inserted at the fresh units a founding write founded, each group's count moved by the rows a write added and
+	 * removed there, or its delta program. */
 	readonly form: UnitForm | FoundedForm | CountedForm | DeltaForm
 	/** The stored relation's declaration, which a refusal of its upkeep names. */
 	readonly loc: SourceLoc
@@ -4137,7 +4186,10 @@ const withdrawingOf = (
 /**
  * The unit form of an upkeep (analysis/theory/upkeep.ts): the units a transaction wrote (`region`, a query of their keys
  * under u0…u(k-1)), and its definition read at those units alone (`judged`), whose rows replace the stored rows there;
- * and the definition each query `judged` reads was walked from (WholeRule `definitionOf`). Its region reads both sides of
+ * and the query each query `judged` reads was walked from, itself where the walk copied none (`definitionOf`): a copy
+ * reads the unit's channels its import binds (`passedChannels`), which only that import types, so a union's heading is
+ * its definition's, checked where no channel is (analysis/theory/navigate.ts boundInside), never the copy's, checked
+ * alone. Its region reads both sides of
  * every occurrence, where a rule's reads only the sides that can break it: a removal, which no positive occurrence of a
  * rule reads, is a change of the stored rows. A witness narrows it as it narrows a rule's (`proofsOf`): a positive
  * occurrence of a closed holder its witness proves opens no fact by a row it gained, so it changes no stored row there.
@@ -4388,35 +4440,42 @@ const topRules = (stage: InferredStage): TopRules => {
 	}
 }
 
-/** The upkeep of stored relation `relation`, admitted at `stored` over `definition`, read live (`StoredUpkeep`), its
- * unit form, or its founded form where its declared unit is founded (`founded`). */
+/**
+ * The upkeep of stored relation `relation`, admitted at `stored` over `definition`, read live (`StoredUpkeep`): its unit
+ * form, whose rows at the units a judge run's deltas touch replace the stored rows there; or, where its declared unit is
+ * sealed (`sealed`, analysis/theory/frozen.ts foundedAt), its founded form (FoundedForm), which keeps the unit form for
+ * every run but one whose units are all fresh, and no side of another transaction's writes withdraws a row of it
+ * (`withdrawing` none), since no other transaction writes a holder's row at a unit the founding transaction holds
+ * (physical/ddl/seal.ts).
+ */
 export const storedUpkeep = (
 	relation: string,
 	admitted: Admitted,
 	facts: RegionFacts,
 	loc: SourceLoc,
-	kind: (UnitForm | FoundedForm)["kind"]
+	unit: "sealed" | "open"
 ): StoredUpkeep => {
 	const { reads, form, sides, withdrawing, lineage } = unitForm(admitted, facts, loc, "both")
+	const found = admitted.found
 	return Object.freeze({
 		relation,
 		stored: admitted.stored,
 		reads,
 		sides,
-		withdrawing: kind === "unit" ? withdrawing : [],
+		withdrawing: unit === "open" ? withdrawing : [],
 		lineage,
 		form:
-			kind === "unit"
+			unit === "open"
 				? form
 				: Object.freeze({
-						kind,
+						kind: "founded",
 						unit: admitted.stored.declared.unit,
 						region: form.region,
 						judged: form.judged,
 						definitionOf: form.definitionOf,
-						needs: foundingNeeds(admitted.found, topRules(admitted.definition.stage), sides, loc),
+						needs: foundingNeeds(found, topRules(admitted.definition.stage), sides, loc),
 						keyed: new Map(
-							[...holdersOf(admitted.found.unit)].map(
+							[...holdersOf(found.unit)].map(
 								([holder, fields]) =>
 									[
 										holder,

@@ -1,13 +1,14 @@
 /**
- * A whole rule's per-unit step reads every relation its import inlines at the unit (analysis/theory/navigate.ts
- * equatedWith, fixedTerms): an import a rule binds at a variable its conditions equate with another, which the unit's
- * channel fixes, is restricted inside to the unit, where navigation took only the direct equalities and read the import
+ * A stored relation's upkeep reads every relation its import inlines at the unit (analysis/theory/navigate.ts
+ * equatedWith, fixedTerms): an import a definition binds at a variable its conditions equate with another, which the
+ * unit's channel fixes, is restricted inside to the unit, where navigation took only the direct equalities and read the import
  * apart from the unit, every package's rows. pantry's catalog statements (scope_duration_read_check_e_1_derived) read
  * every stored test's placed references in each publish so (PUBLISH2): readRows inlines testReadingRows over
  * placedReferences, bound at the placed reference's package, equal to the unit's only through the inlined head.
  *
- * Property: over UnitBound (rule-unit-bound.fixtures.ts), the smallest such shape, a check over Typed judged whole, on
- * PostgreSQL 19: every statement the judge runs of the check, explained with ANALYZE as PL/pgSQL plans it, touches at
+ * Property: over UnitBound (rule-unit-bound.fixtures.ts), the smallest such shape, Typed stored in the sealed unit of
+ * its document, on
+ * PostgreSQL 19: every statement the judge runs of Typed's upkeep, explained with ANALYZE as PL/pgSQL plans it, touches at
  * most its plan's nodes times the rows the transaction wrote, beside forty stored units as large as the written one.
  * The oracle is the bound, rows counted over every loop, never a clock.
  *
@@ -25,8 +26,8 @@ import {
 } from "#test/pg/laws/rule-unit-bound.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** A whole rule's statement reads its inlined import's every relation at the unit written, with statistics or none. */
-export const aWholeRulesStatementReadsAnImportItInlinesAtTheUnitWrittenAlone = property.exhaust(
+/** A stored relation's upkeep reads its inlined import's every relation at the unit written, with statistics or none. */
+export const aStoredRelationsUpkeepReadsAnImportItInlinesAtTheUnitWrittenAlone = property.exhaust(
 	finite(unitGen),
 	{
 		needs: Substrate.oneOf(unitBoundTemplates, Substrate.rolledBack),
@@ -40,7 +41,7 @@ export const aWholeRulesStatementReadsAnImportItInlinesAtTheUnitWrittenAlone = p
 			}),
 		oracle: {
 			kind: "universal",
-			name: "bound: every statement the judge runs of the check touches at most its plan's nodes times the rows the transaction wrote, counted over all loops"
+			name: "bound: every statement the judge runs of Typed's upkeep touches at most its plan's nodes times the rows the transaction wrote, counted over all loops"
 		},
 		box: "a written document of 64, 128 and 256 nodes beside forty stored, with no statistics and analyzed",
 		kept: [],

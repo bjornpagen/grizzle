@@ -1,6 +1,6 @@
 /**
  * A probe whose every row reads a learner's rows at the unit of the content it was written over runs only where the
- * written units hold such a row (analysis/theory/query.ts probeGuard, physical/ddl/rules.ts probedBlocks): the judge
+ * written units hold such a row (analysis/theory/query.ts probeGuard, physical/ddl/rules.ts probedArms): the judge
  * runs the guard, the rows of that relation at the written rows' units, first, and the probe, which PL/pgSQL plans
  * when it first runs it, only where the guard finds one. On PostgreSQL 19, a check over a learner's values joined to
  * the content they read: a write of the content with no value of its package stands runs no probe, nor where only

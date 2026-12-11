@@ -2,7 +2,10 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 /**
  * A publish's work held to its laws, in counts PostgreSQL states, never time: the insert of every member of a
  * qti-pie-shaped unit (planned-queries.fixtures.ts publishGen: members each a child of the first, wide, many facts each,
- * a stored or live join of them a rule checks), made on a brand-new backend and again on the same session.
+ * a join of them a rule checks), made on a brand-new backend and again on the same session. The join is read live,
+ * never stored: a check over a derived relation stores it only where the judge reads it whole, over one sealed unit,
+ * and Doc is no sealed unit, since a mutable member is refused under one, so the check is judged by its probes and the
+ * installation reads the join live (checked.holding is live), and no case keeps a stored join.
  *
  * - **Statements at their written width.** The call sends at most one statement that writes for each relation it
  *   writes (statementsOf, steps write, single and familyWrite): a write of k relations is never cut into more.
@@ -87,9 +90,7 @@ const writing: ReadonlySet<string> = new Set(["write", "single", "familyWrite"])
 /** A publish's insert of every member meets its laws, cold and warm (see the header). */
 export const aPublishWritesAtItsWidthAndPlansNothingWarm = property.explore(publishGen, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: ["a rule over a query judged", "a stored join kept"] satisfies ReadonlyArray<
-		Reached<PlannedFeature>
-	>,
+	situations: ["a rule over a query judged"] satisfies ReadonlyArray<Reached<PlannedFeature>>,
 	check:
 		({ substrate }, c: Case<PlannedFeature>) =>
 		(s) =>

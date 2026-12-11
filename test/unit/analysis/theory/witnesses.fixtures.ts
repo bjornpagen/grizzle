@@ -123,12 +123,18 @@ export const ruleOf = (plan: RulePlan): QueryRule => {
 				kind: "check",
 				name: "Below",
 				predicate: { kind: "literal", value: true },
-				side: sideOf(plan.arms, "a")
+				side: sideOf(plan.arms, "a"),
+				held: { kind: "none" }
 			}
 		case "key":
-			return { kind: "key", side: sideOf(plan.arms, "a") }
+			return { kind: "key", side: sideOf(plan.arms, "a"), held: { kind: "none" } }
 		case "contained":
-			return { kind: "contained", from: sideOf(plan.arms, "a"), to: sideOf(plan.target, "b") }
+			return {
+				kind: "contained",
+				from: sideOf(plan.arms, "a"),
+				to: sideOf(plan.target, "b"),
+				held: { kind: "none" }
+			}
 	}
 }
 

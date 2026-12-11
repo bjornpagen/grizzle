@@ -1566,7 +1566,7 @@ export const whenFound = (
  * IF EXISTS (<query>) THEN <body> END IF, its query built inside its EXISTS (`exists`): `body` run where `query` holds a row, the query read to its first row and no
  * further, an EXISTS sublink being planned and run as a LIMIT 1 is (PostgreSQL 19, src/backend/optimizer/plan/subselect.c
  * make_subplan at 215-216), so a test whose answer is whether a row stands reads one row of each relation it seeks at
- * each of its keys, never every row that matches there: a probe's guard (physical/ddl/rules.ts probedBlocks,
+ * each of its keys, never every row that matches there: a probe's guard (physical/ddl/rules.ts probedArms,
  * analysis/theory/query.ts probeGuard), whose rows are a learner's beside the content they read, all of a package's
  * learners', where `whenFound`, which PostgreSQL plans and runs for every row, read every one of them (qti-pie's
  * takeSitting under LEDGER-VALUECELL: member_place read by its package, about 11.6k pages warm at 1x and 15.6k at 10x).

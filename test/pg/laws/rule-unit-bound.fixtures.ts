@@ -5,15 +5,14 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { planNodes, rowsTouched } from "#bench/harness/explain.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, derived, relation, schema } from "#compiler/public/schema.ts"
+import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
+import { judgeRun, judgeStatementsOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -21,8 +20,8 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 /**
  * pantry's catalog statements in their smallest shape (scope_duration_read_check_e_1_derived): a document's nodes and
- * references, each keyed by its unit (pkg, path) and its start, immutable, so the check over Typed is judged whole over
- * the units a transaction wrote. Typed reads Read, a one-rule import of Ref beside Placed, a union import of the nodes of
+ * references, each keyed by its unit (pkg, path) and its start, sealed in their document, so Typed is stored and kept
+ * by its upkeep over the units a transaction founds. Typed reads Read, a one-rule import of Ref beside Placed, a union import of the nodes of
  * two kinds, at (pkg, path, start): Placed's unit variables reach the outer rule's only through Read's head equalities,
  * which inlining Read states.
  */
@@ -36,7 +35,11 @@ const Ref = relation("Ref", { pkg: int4, path: int4, start: int4, name: int4 }, 
 	"path",
 	"start"
 ])
-const Base = schema("UnitBound", [Node, Ref], [])
+const Base = schema(
+	"UnitBound",
+	[Node, Ref],
+	[unit.sealed("Document", { pkg: int4, path: int4 }, "keyed")]
+)
 const Placed = query(Base)
 	.rule((r) => {
 		const { pkg, path, start } = v(Node, "n")
@@ -148,10 +151,10 @@ const writtenRows = (u: Unit): number => u.nodes + Math.floor((u.nodes - 1) / 2)
 /**
  * One case in its one transaction over a clone of its size's template (unitBoundTemplates), which the case's end rolls
  * back: the case's document of package 1 written through the captures beside the template's `stored` committed ones,
- * and ANALYZE where the case draws it; then every statement the judge runs of the check, explained with ANALYZE as PL/pgSQL plans it over the
- * deltas that hold the rows (test/support/judge.ts judgeRun), and the judge run, which accepts them. The check is
- * judged whole over the written unit, so each statement reads the written unit alone: its rows touched, every row each
- * node of its plan handled over all of its loops, at most its plan's nodes times the rows written. A read of Placed at
+ * and ANALYZE where the case draws it; then every statement the judge runs of Typed's upkeep, explained with ANALYZE as
+ * PL/pgSQL plans it over the deltas that hold the rows (test/support/judge.ts judgeRun), and the judge run, which accepts
+ * them. The upkeep reads the written unit alone: its rows touched, every row each node of its plan handled over all of
+ * its loops, at most its plan's nodes times the rows written. A read of Placed at
  * no unit, its union of every package's nodes of kinds 1 and 2, touches every stored document's.
  */
 export const runUnit = (
@@ -170,26 +173,23 @@ export const runUnit = (
 			yield* connection.query(sql, [])
 		}
 		const rows = writtenRows(u)
-		const statements = judgedStatementsOf(installed.installation)
+		const statements = judgeStatementsOf(installed.installation)
 		const judged = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			statements
 		)
-		const [rule] = installed.installation.laws.rules
-		assert.ok(rule?.rule.kind === "whole", "the check is judged whole over its units")
-		const identity = identifierOf(rule.named)
 		const ran = Arr.filter(
 			judged,
-			(p) => p.statement.kind !== "producer" && p.statement.rule === identity
+			(p) => p.statement.kind === "upkeep" && p.statement.relation === "Typed"
 		)
-		assert.ok(ran.length > 0, "the judge runs a statement of the check over the unit written")
+		assert.ok(ran.length > 0, "the judge runs Typed's upkeep over the unit written")
 		for (const { plan } of ran) {
 			const nodes = Arr.fromIterable(planNodes(plan)).length
 			const touched = rowsTouched(plan)
 			assert.ok(
 				touched <= nodes * rows,
-				`${Formatter.format(u)}: the check's statement touches ${touched} rows, past its ${nodes} nodes times the ${rows} rows the transaction wrote`
+				`${Formatter.format(u)}: Typed's upkeep statement touches ${touched} rows, past its ${nodes} nodes times the ${rows} rows the transaction wrote`
 			)
 		}
 		yield* connection.query("SET CONSTRAINTS ALL IMMEDIATE", [])

@@ -26,15 +26,16 @@ import { owning } from "#test/support/policy.ts"
 type Join = "g" | "h" | "gh"
 
 /**
- * One case: whether T, U and S are immutable, so the containment over D is unit-local and judged whole, or mutable, T
- * and U in the unit of their package and S in the unit of its pack, so it reads the rows of two units and is probed;
- * the columns D joins T and U by beside `package`; whether D holds U's w to a literal; whether a second rule reads U
- * across units, E's g of every U row held in Q, keyed by g alone, whose probes of Q's deletes read U by g, every unit's
- * rows of it; and whether U declares a key over g alone, which a read of U that binds g looks it up by, a key its unit
- * does not lead.
+ * One case: whether T and U sit in the sealed unit of their package, so D, unit-local, is stored and kept by an upkeep
+ * that reads each package its transaction founds, or are mutable, T and U in the unit of their package and S in the
+ * unit of its pack, so D reads the rows of two units, is live, and the containment over it is probed; the columns D
+ * joins T and U by beside `package`; whether D holds U's w to a literal; whether a second rule reads U across units,
+ * E's g of every U row held in Q, keyed by g alone and mutable in the unit of its g, whose probes of Q's deletes read U
+ * by g, every unit's rows of it; and whether U declares a key over g alone, which a read of U that binds g looks it up
+ * by, a key its unit does not lead.
  */
 interface Shape {
-	readonly unitLocal: boolean
+	readonly sealed: boolean
 	readonly join: Join
 	readonly literal: boolean
 	readonly crossing: boolean
@@ -42,7 +43,7 @@ interface Shape {
 }
 
 export const shapeGen: Gen<Shape> = (s) => ({
-	unitLocal: s.draw(boolean),
+	sealed: s.draw(boolean),
 	join: s.draw(element<Join>(["g", "h", "gh"])),
 	literal: s.draw(boolean),
 	crossing: s.draw(boolean),
@@ -50,48 +51,56 @@ export const shapeGen: Gen<Shape> = (s) => ({
 })
 
 export type Reached =
-	| "a whole rule's read by a join"
+	| "an upkeep's read by a join"
 	| "a probe's read by a join"
-	| "a whole rule's read beside a read across units"
-	| "a whole rule's read by a key its unit does not lead"
+	| "an upkeep's read beside a read across units"
+	| "an upkeep's read by a key its unit does not lead"
 
 /** The columns of the join, beside `package`. */
 const joinColumns = (join: Join): ReadonlyArray<"g" | "h"> => (join === "gh" ? ["g", "h"] : [join])
 
 /**
  * The schema of a shape: T and U keyed by their unit, `package`, then a column of their own, S by its pack and x, and
- * D, T's x of each T row and U row that agree on the join, of one package where the rule is unit-local and of any two
- * where it is probed, so D is live in both, held in S at its pack.
+ * D, T's x of each T row and U row that agree on the join, of one package where T and U are sealed, so D is stored in
+ * their unit, and of any two where they are mutable, so D is live, held in S at its pack.
  */
-const schemaOf = (shape: Shape) => {
+export const schemaOf = (shape: Shape) => {
 	const T = relation("T", { package: int4, id: int4, g: int4, h: int4, x: int4 }, ["package", "id"])
 	const U = relation("U", { package: int4, id: int4, g: int4, h: int4, w: int4 }, ["package", "id"])
 	const S = relation("S", { pack: int4, x: int4 }, ["pack", "x"])
 	const Q = relation("Q", { g: int4 }, ["g"])
-	const Base = schema(
-		"rule_requests",
-		[T, U, S, Q],
-		[
-			...(shape.keyedByG ? [key(on(U, "g"))] : []),
-			...(shape.unitLocal
-				? []
-				: [
-						unit("Package", { package: int4 }, "keyed"),
-						unit("Packs", { pack: int4 }, "keyed"),
-						unit("Gs", { g: int4 }, "keyed"),
-						mutable(T),
-						mutable(U),
-						mutable(S),
-						mutable(Q)
-					])
-		]
-	)
+	const keyedByG = shape.keyedByG ? [key(on(U, "g"))] : []
+	const Base = shape.sealed
+		? schema(
+				"rule_requests",
+				[T, U, S, Q],
+				[
+					...keyedByG,
+					unit.sealed("Package", { package: int4 }, "keyed"),
+					unit("Gs", { g: int4 }, "keyed"),
+					mutable(Q)
+				]
+			)
+		: schema(
+				"rule_requests",
+				[T, U, S, Q],
+				[
+					...keyedByG,
+					unit("Package", { package: int4 }, "keyed"),
+					unit("Packs", { pack: int4 }, "keyed"),
+					unit("Gs", { g: int4 }, "keyed"),
+					mutable(T),
+					mutable(U),
+					mutable(S),
+					mutable(Q)
+				]
+			)
 	const D = derived(
 		"D",
 		query(Base).rule((r) => {
 			const { package: packageNo, g, h, x } = v(T, "t")
 			const joined = shape.join === "g" ? { g } : shape.join === "h" ? { h } : { g, h }
-			const together = shape.unitLocal ? { package: packageNo } : {}
+			const together = shape.sealed ? { package: packageNo } : {}
 			return r
 				.match(T, { package: packageNo, ...joined, x })
 				.match(U, { ...together, ...joined, ...(shape.literal ? { w: 1 } : {}) })
@@ -127,40 +136,59 @@ const fieldsOf = (index: PlannedIndex): ReadonlyArray<string> =>
 /** Whether a read of U by the join looks it up by its key over g alone, a key its unit does not lead. */
 const byKeyOfG = (shape: Shape): boolean => shape.keyedByG && shape.join !== "h"
 
+/** The reads a judged statement makes (`judged`): a relation and the columns it is read by. */
+interface Read {
+	readonly relation: string
+	readonly fields: ReadonlyArray<string>
+}
+
 /**
- * Judges the indexes of `shape`'s installation. Each probe reads the relation it joins the delta's rows to by the join's
- * columns and `package`, U also by its literal w, or U by its key over g alone where it declares one and the join binds
- * g: that read is a lookup an index serves, an index of U and one of T whose keys are exactly those columns. A whole
- * rule's statement reads D as a chain from its unit (analysis/theory/navigate.ts): first the relation the unit and the
- * literals bind most, U at the unit and its w where D holds it to a literal, then the other at each of its rows by the
- * join's columns and `package`, U by its key over g alone where it declares one and the join binds g, each an index of
- * exactly its columns; T, read first where no literal binds U, is a range of its key's index at the unit. A whole rule's
- * read binds its unit but by a key the unit does not lead, so every index it creates for its requests leads with
- * `package`, and its read by U's key over g asks for no index, the key's own serving it.
+ * The reads of `shape`'s judged statements. Each probe reads the relation it joins the delta's rows to by the join's
+ * columns, U also by its literal w, or U by its key over g alone where it declares one and the join binds g. D's upkeep
+ * reads each package its transaction founds as a chain from the unit (analysis/theory/navigate.ts): first the relation
+ * the unit and the literals bind most, U at the unit and its w where D holds it to a literal, then T at each of its
+ * rows by the join's columns and `package`, its removal reading T at a stored row's x too, so one index of T by those
+ * and x serves both; where no literal binds U, T is a range of its key's index at the unit and U is read at each of its
+ * rows by the join's columns and `package`, or by its key over g alone where it declares one and the join binds g,
+ * whose removal reads T at the unit and a stored row's x.
+ */
+const readsOf = (shape: Shape): ReadonlyArray<Read> => {
+	const across = joinColumns(shape.join)
+	const joined = ["package", ...across]
+	if (!shape.sealed) {
+		return [
+			{
+				relation: "U",
+				fields: byKeyOfG(shape) ? ["g"] : [...across, ...(shape.literal ? ["w"] : [])]
+			},
+			{ relation: "T", fields: across }
+		]
+	}
+	if (shape.literal) {
+		return [
+			{ relation: "U", fields: ["package", "w"] },
+			{ relation: "T", fields: [...joined, "x"] }
+		]
+	}
+	return byKeyOfG(shape)
+		? [
+				{ relation: "U", fields: ["g"] },
+				{ relation: "T", fields: ["package", "x"] }
+			]
+		: [{ relation: "U", fields: joined }]
+}
+
+/**
+ * Judges the indexes of `shape`'s installation: each read its judged statements make (`readsOf`) is a lookup an index
+ * of exactly its columns serves. A read of the upkeep of D, stored in the sealed unit of its package, binds its unit, so
+ * every index the upkeep creates for its requests leads with `package` (physical/ddl/rules.ts unitLead), never one
+ * another column leads, which a probe's read of U by g across every unit (E in Q) would share, and its read by U's key
+ * over g asks for no index, the key's own serving it.
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
-	const joined = ["package", ...joinColumns(shape.join)]
-	const across = joinColumns(shape.join)
-	const reads: ReadonlyArray<{
-		readonly relation: string
-		readonly fields: ReadonlyArray<string>
-	}> = !shape.unitLocal
-		? [
-				{
-					relation: "U",
-					fields: byKeyOfG(shape) ? ["g"] : [...across, ...(shape.literal ? ["w"] : [])]
-				},
-				{ relation: "T", fields: across }
-			]
-		: shape.literal
-			? [
-					{ relation: "U", fields: ["package", "w"] },
-					{ relation: "T", fields: joined }
-				]
-			: [{ relation: "U", fields: byKeyOfG(shape) ? ["g"] : joined }]
-	for (const read of reads) {
+	for (const read of readsOf(shape)) {
 		const serving = Arr.filter(
 			installation.indexes,
 			(index) =>
@@ -171,44 +199,37 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 		)
 		assert.ok(
 			serving.length > 0,
-			`${read.relation} is read by (${Arr.join(read.fields, ", ")}), a read of ${shape.unitLocal ? "the whole rule's chain" : "a probe's chain"}, so an index of exactly those columns serves it`
+			`${read.relation} is read by (${Arr.join(read.fields, ", ")}), a read of ${shape.sealed ? "D's upkeep" : "a probe's chain"}, so an index of exactly those columns serves it`
 		)
 	}
-	if (shape.unitLocal) {
-		const whole = new Set<string>(
-			Arr.flatMap(installation.laws.rules, (rule) =>
-				rule.rule.kind === "whole" ? [String(rule.law.id)] : []
-			)
-		)
-		assert.ok(
-			whole.size > 0,
-			"the containment over immutable relations of one unit is judged whole"
-		)
-		for (const index of installation.indexes) {
-			const asked = Arr.some(
-				index.requests,
-				(r) =>
-					r.role === "lawMaintenance" &&
-					r.justification.kind === "law" &&
-					whole.has(String(r.justification.law))
-			)
-			if (index.index.kind === "created" && asked) {
-				assert.equal(
-					fieldsOf(index)[0],
-					"package",
-					`${index.relation}(${Arr.join(fieldsOf(index), ", ")}), an index a whole rule asks for, leads with its unit's key`
-				)
-			}
-		}
-		note(
-			shape.crossing
-				? "a whole rule's read beside a read across units"
-				: "a whole rule's read by a join"
-		)
-		if (byKeyOfG(shape) && !shape.literal) {
-			note("a whole rule's read by a key its unit does not lead")
-		}
-	} else {
+	if (!shape.sealed) {
 		note("a probe's read by a join")
+		return
+	}
+	assert.ok(
+		Arr.some(installation.laws.theory.upkeeps, (u) => String(u.relation) === "D"),
+		"D, unit-local over the sealed unit of its package, is stored and kept by its upkeep"
+	)
+	for (const index of installation.indexes) {
+		const asked = Arr.some(
+			index.requests,
+			(r) =>
+				r.role === "lawMaintenance" &&
+				r.justification.kind === "enforcement" &&
+				String(r.justification.of) === "D"
+		)
+		if (index.index.kind === "created" && asked) {
+			assert.equal(
+				fieldsOf(index)[0],
+				"package",
+				`${index.relation}(${Arr.join(fieldsOf(index), ", ")}), an index D's upkeep asks for, leads with its unit's key`
+			)
+		}
+	}
+	note(
+		shape.crossing ? "an upkeep's read beside a read across units" : "an upkeep's read by a join"
+	)
+	if (byKeyOfG(shape) && !shape.literal) {
+		note("an upkeep's read by a key its unit does not lead")
 	}
 }

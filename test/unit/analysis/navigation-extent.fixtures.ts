@@ -108,7 +108,7 @@ const queryOf = (c: Extent): InferredQuery => {
 const loc = SourceLoc("navigation extent", [])
 const columns = queryColumns(checking(Base), loc)
 
-/** The containments Base's theory holds, which order a chain (analysis/theory/navigate.ts Navigation `within`). */
+/** The containments Base's theory holds, which order a chain (analysis/theory/navigate.ts Navigation `narrower`). */
 const facts = succeeded(buildTheory(checking(Base))).regionFacts
 
 /** The reads of an import a navigated query keeps, each a match of a query source, at any depth. */

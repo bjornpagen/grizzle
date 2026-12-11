@@ -8,10 +8,12 @@
  *
  * Property: over every case, the schema compiles to its installation.
  *
- * The box: T(package, id, x) and U(package, id, g, w), keyed by package first, and S(pack, w), immutable, so the
- * containment of D in S is unit-local and judged whole, or mutable, S in a unit of its own, so its probes judge it;
- * Low, a union of two rules over U, read whole; D the w of each Low row of a T row's package whose g is a sum or a
- * conditional of the T row's x.
+ * The box: T(package, id, x) and U(package, id, g, w), keyed by package first, and S(pack, w), closed in no unit, or
+ * mutable, S in a unit of its own; either way the containment of D in S is judged by its probes, no relation it reads
+ * sitting in a sealed unit (analysis/theory/unit.ts wholeRule), and over closed relations each probe's chain reads the
+ * import whole at the term. A sealed unit is no case: there D is stored and the judge reads its table, never the
+ * import. Low, a union of two rules over U, read whole; D the w of each Low row of a T row's package whose g is a sum
+ * or a conditional of the T row's x.
  *
  * Oracle: the builders' admission, a schema schema.extend builds compiles to its installation.
  */
@@ -29,15 +31,15 @@ export const anImportReadWholeAndMatchedAtATermOfAnotherMatchsVariableCompiles =
 		situations: [
 			"a sum",
 			"a conditional",
-			"judged by whole",
-			"judged by probes"
+			"over closed relations",
+			"over open relations"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c) => (drawn) => Effect.sync(() => judged(drawn, (f) => c.note(f))),
 		oracle: {
 			kind: "specification",
 			name: "the builders' admission: a schema schema.extend builds compiles to its installation"
 		},
-		box: "a union of two rules over U matched at a sum or a conditional of T's x, the containment judged whole or by its probes",
+		box: "a union of two rules over U matched at a sum or a conditional of T's x, over closed or open relations, the containment judged by its probes",
 		kept: [],
 		kills: [
 			{

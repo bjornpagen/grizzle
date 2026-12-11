@@ -35,6 +35,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	installed,
 	installedReaders,
+	installedSealedReaders,
 	type Use,
 	uses
 } from "#test/unit/analysis/literal-heads.fixtures.ts"
@@ -75,19 +76,6 @@ export const aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReads
 					why: "A head literal navigation substitutes stays bare, so `scope < 5` over the rule fixing scope at 0n is `0 < 5`, refused as a literal standing first."
 				},
 				{
-					file: "packages/engine/src/physical/ddl/rules.ts",
-					original: "\t\t\tdefinedAt(b.columns, unit.definitionOf),\n",
-					replacement: "\t\t\tb.columns,\n",
-					why: "A whole rule's statement over its units reads the heading of the walked copy of the union it selects at a literal, checked alone, where the copy's recursive import reads the document's channel, which only its import types: refused as a channel bound to a column, as pantry's assembledPartRows was (tests.ts:1040)."
-				},
-				{
-					file: "packages/engine/src/analysis/theory/navigate.ts",
-					original:
-						"\t\t\t\t\tconst equation = equal(\n\t\t\t\t\t\tlift(atColumn(head, field, columns)),\n",
-					replacement: "\t\t\t\t\tconst equation = equal(\n\t\t\t\t\t\tlift(head),\n",
-					why: "An inlined import's head literal is equated bare with the variable its match binds, which the navigation then replaces by it, so a selection reading the variable first reads a bare literal first."
-				},
-				{
 					file: "packages/engine/src/check/checker.ts",
 					original: "\t\tthis.cx.carry(node, carries)\n\t\treturn node\n",
 					replacement:
@@ -106,8 +94,9 @@ const headingChecks = {
 /**
  * An import's heading is checked once per installation however many statements navigation reads it in: the
  * installation holds one QueryColumns (physical/ddl/context.ts InstallBuilder.columns), every law reads the import in
- * its violation as one live query (analysis/theory/query.ts liveReading), and a whole rule's statement over its units
- * reads a walked copy's heading at the definition it was walked from (WholeRule `definitionOf`), so every statement the
+ * its violation as one live query (analysis/theory/query.ts liveReading), and a stored relation's upkeep over its units
+ * reads a walked copy's heading at the definition it was walked from (analysis/theory/unit.ts UnitForm `definitionOf`),
+ * so every statement the
  * judge navigates reads the one import's, and three checked derived relations reading `fixed`, each with its own judge
  * statements that inline it and type its head literal at its heading, check its heading as often as one does.
  */
@@ -169,16 +158,17 @@ const walkCopies = {
 } as const
 
 /**
- * A whole rule's walk copies only the queries it changes: over checked readers of a query of a stored relation, each
- * law's walk per unit copies its violation, whose outermost rule it reads per unit, and nothing the violation imports,
- * neither the reader's live definition nor the query, which it leaves as they were (analysis/theory/unit.ts Walked), so
- * an installation of one reader makes one copy and of three readers three, where a walk that copied all it read made a
- * copy of every query below each violation, and of each again in every walk that decides a unit.
+ * A walk per unit copies only the queries it changes: over checked readers in one sealed unit, each reading `tags`, a
+ * query of the unit's own relation, beside a closed relation, each reader stored in the unit, one canonical relation
+ * (the readers' definitions are one), each check the native CHECK of its table, the one walk is the stored relation's
+ * upkeep's: it copies the definition, whose outermost rule it reads per unit, and reads `tags` bound, which changes
+ * nothing in it, so it leaves `tags` as it was (analysis/theory/unit.ts `restricted`), one copy for one reader and one
+ * for three, where a walk that copied all it read made a copy of `tags` too.
  */
-export const aWholeRulesWalkCopiesOnlyTheQueriesItChanges = property.exhaust(
+export const aWalkPerUnitCopiesOnlyTheQueriesItChanges = property.exhaust(
 	finite((source) => source.draw(element(["one reader", "three readers"] as const))),
 	{
-		box: "an installation of one and of three checked derived relations reading a query of a stored relation",
+		box: "an installation of one and of three checked derived relations in a sealed unit reading a query of its relation",
 		needs: { calls: callCounting },
 		situations: ["one reader", "three readers"] satisfies ReadonlyArray<
 			Reached<"one reader" | "three readers">
@@ -187,24 +177,23 @@ export const aWholeRulesWalkCopiesOnlyTheQueriesItChanges = property.exhaust(
 			Effect.gen(function* () {
 				c.note(readers)
 				const [read, counted] = yield* callCounts(
-					Effect.sync(() => installedReaders(readers)),
+					Effect.sync(() => installedSealedReaders(readers)),
 					walkCopies
 				)
 				succeeded(read, "the installation compiles")
-				const laws = readers === "one reader" ? 1 : 3
 				assert.ok(
-					counted.copy === laws,
-					`${readers} make ${counted.copy} copies of a query in their walks, one per law, ${laws}, expected`
+					counted.copy === 1,
+					`${readers} make ${counted.copy} copies of a query in their walks, the stored relation's definition alone, 1, expected`
 				)
 			}),
-		oracle: { kind: "specification", name: "work counted: the queries a whole rule's walks copy" },
+		oracle: { kind: "specification", name: "work counted: the queries the upkeeps' walks copy" },
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original: "\tif (stage === d.query.stage) {\n\t\treturn d.query\n\t}\n",
 				replacement: "",
-				why: "The walk copies every query it reads, changed or not: the reader's live definition and the query below each violation, in each law's walk per unit and in every walk that decides its unit, more copies than laws."
+				why: "The walk copies every query it reads, changed or not: the upkeep's walk copies `tags`, which it reads bound and leaves as it was, beside the definition it reads per unit, two copies where one is made."
 			}
 		]
 	}

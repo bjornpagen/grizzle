@@ -1,23 +1,13 @@
 /** What the property of rule-region.test.ts reads: its schemas and templates, its space, and each case's run. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { rowsTouched } from "#bench/harness/explain.ts"
-import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	check,
-	derived,
-	key,
-	mutable,
-	on,
-	relation,
-	schema,
-	unit
-} from "#compiler/public/schema.ts"
+import { derived, key, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -29,66 +19,39 @@ import type { PgConnection } from "#test/support/pg.ts"
 /** A row of a unit, `package` its unit: its id, and the value g it states. */
 const T = relation("T", { package: int4, id: int4, g: int4 }, ["package", "id"])
 
-/** How a rule's judge reads what a transaction wrote: by probes over its rows, or whole over the units they hold. */
-const judgings = ["probed", "whole"] as const
-type Judged = (typeof judgings)[number]
-
 /**
- * The rule each judgment holds over Stated, each unit's g, a derived relation every row of its unit derives its fact of,
- * so a unit's rows that state one g derive one fact, each a read of the unit's rows once per binding of its region:
- *
- * - `probed`: T mutable in the unit of its whole key, (package, id), wider than the package a key over Stated pairs its
- *   rows within, so no borrow of one row covers it, and One g, that key, probed: each probe reads the rows a
- *   transaction wrote of T as its region, then the unit's Stated rows at each binding of it;
- * - `whole`: T immutable, and Natural g, a check over Stated, unit-local and judged whole: its step reads the unit's
- *   Stated rows once per unit of its region. A key would pair the unit's rows with each other in that one read, the
- *   square of the unit at any region, so the check is the rule whose read of a unit is linear.
+ * The schema each case judges, over Stated, each unit's g, a derived relation every row of its unit derives its fact
+ * of, so a unit's rows that state one g derive one fact, each a read of the unit's rows once per binding of its region:
+ * T mutable in the unit of its whole key, (package, id), wider than the package a key over Stated pairs its rows within,
+ * so no borrow of one row covers it, and One g, that key, probed: each probe reads the rows a transaction wrote of T as
+ * its region, then the unit's Stated rows at each binding of it. A whole rule's region of unit keys is read only over
+ * a sealed unit, whose founding writes it whole (analysis/theory/unit.ts wholeRule; rule-whole.test.ts, its locality).
  */
-const regionSchema = (judged: Judged) => {
-	switch (judged) {
-		case "probed": {
-			const Base = schema(
-				"ProbedRegion",
-				[T],
-				[mutable(T), unit("Row", { package: int4, id: int4 }, "keyed")]
-			)
-			const Stated = derived(
-				"Stated",
-				query(Base).rule((r) => {
-					const { package: unit, g } = v(T, "t")
-					return r.match(T, { package: unit, g }).find({ package: unit, g })
-				})
-			)
-			return schema.extend([Base], "ProbedRegion_1", [Stated], [key(on(Stated, "package"))])
-		}
-		case "whole": {
-			const Base = schema("WholeRegion", [T], [])
-			const Stated = derived(
-				"Stated",
-				query(Base).rule((r) => {
-					const { package: unit, g } = v(T, "t")
-					return r.match(T, { package: unit, g }).find({ package: unit, g })
-				})
-			)
-			return schema.extend(
-				[Base],
-				"WholeRegion_1",
-				[Stated],
-				[check("Natural_g", Stated, (s) => Logic.ge(s.g, 0))]
-			)
-		}
-	}
+const regionSchema = () => {
+	const Base = schema(
+		"ProbedRegion",
+		[T],
+		[mutable(T), unit("Row", { package: int4, id: int4 }, "keyed")]
+	)
+	const Stated = derived(
+		"Stated",
+		query(Base).rule((r) => {
+			const { package: unit, g } = v(T, "t")
+			return r.match(T, { package: unit, g }).find({ package: unit, g })
+		})
+	)
+	return schema.extend([Base], "ProbedRegion_1", [Stated], [key(on(Stated, "package"))])
 }
 
-const templateOf = (judged: Judged) => {
-	const value = regionSchema(judged)
+const templateOf = () => {
+	const value = regionSchema()
 	return migratedTemplate({
 		declaredIn: import.meta,
-		name: `${judged} region`,
+		name: "probed region",
 		content: { schema: value.name, logins: [] },
 		versions: [{ schema: value, declarations: noDeclarations }],
 		options: {
-			label: `${judged}_region`,
+			label: "probed_region",
 			extensions: [],
 			compile: fixtureInstallation,
 			ambient: ordinarySession,
@@ -97,23 +60,18 @@ const templateOf = (judged: Judged) => {
 	})
 }
 
-export const wholeRegionTemplate = templateOf("whole")
-export const probedRegionTemplate = templateOf("probed")
+export const keyRegionTemplate = templateOf()
 
-/** A case: how its rule is judged, the rows first written, and the g they all state. */
+/** A case: the rows first written, and the g they all state. */
 interface Repeats {
-	readonly judged: Judged
 	readonly rows: number
 	readonly g: number
 }
 
 export const repeatsGen: Gen<Repeats> = (s) => ({
-	judged: s.draw(element(judgings)),
 	rows: s.draw(int(40, 120)),
 	g: s.draw(int(0, 9))
 })
-
-export type RepeatsFeature = "a probed rule's region" | "a whole rule's region"
 
 /**
  * The rows each of `statements`, the judge's tests of rules, and each guard over one, handles at every node of its plan
@@ -160,15 +118,13 @@ export const runRepeats = (
 	installed: Installed,
 	connection: PgConnection,
 	drawn: Repeats,
-	c: Case<RepeatsFeature>
+	c: Case<"a probe's region">
 ) =>
 	Effect.gen(function* () {
 		const [rule, ...others] = installed.installation.laws.rules
 		assert.ok(
-			rule !== undefined &&
-				others.length === 0 &&
-				(rule.rule.kind === "whole") === (drawn.judged === "whole"),
-			`the ${drawn.judged} judgment's one rule ${drawn.judged === "whole" ? "judged whole" : "probed"}`
+			rule !== undefined && others.length === 0 && rule.rule.kind !== "whole",
+			"the key's one rule probed from the rows written"
 		)
 		for (const sql of written(installed, 0, drawn.rows - 1, drawn.g)) {
 			yield* connection.query(sql, [])
@@ -190,5 +146,5 @@ export const runRepeats = (
 			Arr.every(Arr.zip(some, more), ([w, m]) => m.work < 8 * Math.max(w.work, 1)),
 			`${Formatter.format(drawn)}: each judged statement's work grows with the rows a unit's write derives one fact from no faster than the rows, under eight times for four times as many, ${Formatter.format(works(some))} for ${drawn.rows} rows and then ${Formatter.format(works(more))} for ${4 * drawn.rows}`
 		)
-		c.note(drawn.judged === "probed" ? "a probed rule's region" : "a whole rule's region")
+		c.note("a probe's region")
 	})
