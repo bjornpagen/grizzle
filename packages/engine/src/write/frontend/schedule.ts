@@ -4,7 +4,7 @@ import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
 import type { ColumnKey, FamilyKey, LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
-import { type UnitDelete, type UnitMember, unitRelations } from "#compiler/write/delete/unit.ts"
+import { type UnitDelete, type UnitBelow, unitRelations } from "#compiler/write/delete/unit.ts"
 
 /**
  * One of a stratum's family statements, as the schedule orders it among the stratum's actions: its deletes of whole
@@ -20,8 +20,8 @@ export type FamilyNode = FamilyAdditions | FamilyRemovals | UnitRemovals
 export interface UnitRemovals {
 	readonly kind: "unit"
 	readonly units: NonEmptyReadonlyArray<UnitDelete>
-	/** Every relation below the units' roots, judged together (write/delete/unit.ts UnitMember). */
-	readonly below: ReadonlyArray<UnitMember>
+	/** Every relation below the units' roots, judged together (write/delete/unit.ts UnitBelow). */
+	readonly below: ReadonlyArray<UnitBelow>
 }
 
 /**

@@ -138,7 +138,7 @@ import type {
 	FamilySource,
 	UnitDelete,
 	UnitMatch,
-	UnitMember,
+	UnitBelow,
 	UnitTree
 } from "#compiler/write/delete/unit.ts"
 import {
@@ -1632,7 +1632,7 @@ const compile = (
 	const unitBelow = (
 		roots: NonEmptyReadonlyArray<StoredRelationName>,
 		loc: SourceLoc
-	): ReadonlyArray<UnitMember> => {
+	): ReadonlyArray<UnitBelow> => {
 		const reached: Array<StoredRelationName> = [...roots]
 		for (const owner of reached) {
 			for (const f of families) {
@@ -1674,7 +1674,7 @@ const compile = (
 			ordered.push(next)
 			remaining = remaining.filter((name) => name !== next)
 		}
-		return ordered.map((name): UnitMember => {
+		return ordered.map((name): UnitBelow => {
 			refuseClosedChange("delete", name, loc)
 			const target = targetOf(name, loc)
 			if (target.entry.kind !== "whole") {

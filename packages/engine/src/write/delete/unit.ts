@@ -199,7 +199,7 @@ export type UnitMatch =
  * `families`, each family's owner above it in the unit; a tree's relation (`tree`, its own tree, `UnitTree`) with the
  * whole tree of each such node.
  */
-export interface UnitMember {
+export interface UnitBelow {
 	readonly relation: RelationInfo
 	readonly families: NonEmptyReadonlyArray<Family>
 	readonly tree: UnitTree
@@ -274,7 +274,7 @@ type PrefixRule = Prefix | { readonly kind: "none" }
 export const unitSql = (
 	w: WriteContext,
 	units: NonEmptyReadonlyArray<UnitDelete>,
-	below: ReadonlyArray<UnitMember>,
+	below: ReadonlyArray<UnitBelow>,
 	added: (relation: RelationInfo) => ReadonlyArray<AddedRows>,
 	filled: FilledSlots
 ): FamilyWriteSql => {
@@ -1244,7 +1244,7 @@ export const unitSql = (
 /** Every relation a stratum's unit deletes remove rows of: each root, then the relations below them, in order. */
 export const unitRelations = (
 	units: NonEmptyReadonlyArray<UnitDelete>,
-	below: ReadonlyArray<UnitMember>
+	below: ReadonlyArray<UnitBelow>
 ): NonEmptyReadonlyArray<RelationInfo> => {
 	const [first, ...rest] = units
 	return [first.relation, ...rest.map((u) => u.relation), ...below.map((m) => m.relation)]
