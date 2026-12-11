@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
-import { descentsOf, type PlanNode, planNodes, rowsRead } from "#bench/harness/explain.ts"
+import { type PlanNode, planDescents, rowsRead } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -216,7 +216,7 @@ export const runImportUpkeep = (
 			yield* run([nodesOf(installed, c, 1, 1), namedOf(installed, c, 1, 1)])
 			for (const plan of yield* founded(Structure.name)) {
 				const read = rowsRead(plan)
-				const descents = planNodes(plan).reduce((sum, n) => sum + descentsOf(n), 0)
+				const descents = planDescents(plan)
 				assert.ok(
 					read <= 2 * named && descents <= 2 * named,
 					`${Formatter.format(c)}, with every table ${state}: Structure's upkeep reads ${String(read)} rows by ${String(descents)} index descents, past twice the founded package's ${String(named)} names: it reads the places of the ${String(own)} nodes the write gave Node, which open no fact but beside a name`

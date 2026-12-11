@@ -159,6 +159,14 @@ export const aDocumentsMediaSlotsInNoUnitAreEachReadOnceWithNoAdviceInForce = pr
 				original: '\t\t\t\t: ordered.filter((c) => c.bound.rank === "key" || reaches(s, c.o))\n',
 				replacement: "\t\t\t\t: ordered\n",
 				why: "After the package's files every candidate is admitted: the slots are read beside each file in a fenced step, whatever advice is in force, and each target probed per pair."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original:
+					'const indexScanning: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan"])\n',
+				replacement:
+					'const indexScanning: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan", "Bitmap Index Scan"])\n',
+				why: "Each bitmap index scan counted twice, once itself and once through the Bitmap Heap Scan that reads its bitmap: the plans that read the files or the slots by a bitmap, which no advice forbids, count past 2 + files + slots descents they made."
 			}
 		]
 	}

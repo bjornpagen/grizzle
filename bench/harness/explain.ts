@@ -1017,35 +1017,50 @@ export const scannedRows = (n: PlanNode): number => loopRows(n) * n.actualLoops
 const scanned = (nodes: Iterable<PlanNode>): number =>
 	Iterator.from(nodes).reduce((sum, n) => sum + scannedRows(n), 0)
 
-/** The nodes that descend into an index themselves, each counting its descents under ANALYZE (Index Searches). */
-const indexDescending: ReadonlySet<string> = new Set([
-	"Index Scan",
-	"Index Only Scan",
-	"Bitmap Index Scan"
-])
-
-/** The nodes that combine or read bitmaps their children built, each descent made by a bitmap index scan beneath. */
-const bitmapReading: ReadonlySet<string> = new Set(["Bitmap Heap Scan", "BitmapAnd", "BitmapOr"])
+/** The scans that descend an index themselves and read their relation's rows, each counting its descents under ANALYZE. */
+const indexScanning: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan"])
 
 /**
- * The descents a node made into an index over all of its loops, the one count of them: an index scan's PostgreSQL's
- * own (Index Searches), which a skip scan or an array of keys makes more than one a loop, else one a loop; a bitmap's,
- * those of the bitmap index scans beneath it; none for any other node, a sequential scan's among them.
+ * The descents an Index Scan, an Index Only Scan or a Bitmap Index Scan made over all of its loops: PostgreSQL's own
+ * (Index Searches), which a skip scan or an array of keys makes more than one a loop, else one a loop.
  */
-export const descentsOf = (n: PlanNode): number =>
-	indexDescending.has(n.nodeType)
-		? Option.getOrElse(n.indexSearches, () => n.actualLoops)
-		: bitmapReading.has(n.nodeType)
-			? Arr.reduce(n.children, 0, (sum, child) => sum + descentsOf(child))
+const searches = (n: PlanNode): number => Option.getOrElse(n.indexSearches, () => n.actualLoops)
+
+/** The nodes that combine the bitmaps their children built. */
+const bitmapCombining: ReadonlySet<string> = new Set(["BitmapAnd", "BitmapOr"])
+
+/**
+ * The descents a bitmap made: its Bitmap Index Scans', through each BitmapAnd and BitmapOr that combines them; none for
+ * any other node, as an InitPlan or a SubPlan a Bitmap Heap Scan's expressions run, whose scans count themselves.
+ */
+const bitmapDescents = (n: PlanNode): number =>
+	n.nodeType === "Bitmap Index Scan"
+		? searches(n)
+		: bitmapCombining.has(n.nodeType)
+			? Arr.reduce(n.children, 0, (sum, child) => sum + bitmapDescents(child))
 			: 0
 
 /**
- * The descents a whole plan made into indexes: each index-descending node's own (descentsOf), each counted once. A sum
- * of descentsOf over every node counts each bitmap index scan twice, once itself and once in the bitmap that reads it.
+ * The descents a node made into its relation's indexes, the one count of them: an index scan's own (`searches`); a
+ * Bitmap Heap Scan's, those of the bitmap index scans its bitmap combines, which name no relation themselves and sit
+ * beneath exactly one heap scan, so each is counted once, at the scan of the relation it reads; none for any other node,
+ * a sequential scan, a bitmap index scan and a BitmapAnd or BitmapOr among them.
  */
+const descentsOf = (n: PlanNode): number =>
+	indexScanning.has(n.nodeType)
+		? searches(n)
+		: n.nodeType === "Bitmap Heap Scan"
+			? Arr.reduce(n.children, 0, (sum, child) => sum + bitmapDescents(child))
+			: 0
+
+/** The descents a whole plan made into indexes, each counted once (`descentsOf`). */
 export const planDescents = (plan: PlanNode): number =>
+	Iterator.from(planNodes(plan)).reduce((sum, n) => sum + descentsOf(n), 0)
+
+/** The descents a plan made into `relation`'s indexes, each counted once (`descentsOf`). */
+export const relationDescents = (plan: PlanNode, relation: string): number =>
 	Iterator.from(planNodes(plan)).reduce(
-		(sum, n) => sum + (indexDescending.has(n.nodeType) ? descentsOf(n) : 0),
+		(sum, n) => sum + (Option.contains(n.relation, relation) ? descentsOf(n) : 0),
 		0
 	)
 

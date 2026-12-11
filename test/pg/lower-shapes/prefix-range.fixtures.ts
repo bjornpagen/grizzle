@@ -5,7 +5,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { descentsOf, type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, relationDescents } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -147,8 +147,8 @@ const sitting = 1
 const pkg = 1
 
 /** A relation's table as a plan names it, its bare relation name. */
-const planned = (installed: Installed, table: typeof Node | typeof Attribute): string | undefined =>
-	regex('\\."([^"]+)"$').exec(namesOf(installed).table(table))?.[1]
+const planned = (installed: Installed, table: typeof Node | typeof Attribute): string =>
+	namesOf(installed).tableIdent(table)
 
 /**
  * An equality a scan's seek or filter states of the document's package or path, the column under the scan's alias as
@@ -163,10 +163,10 @@ const statedEquality = regex('\\((?:(?:"[^"]+"|\\w+)\\.)?(package|path) = ([^()\
  */
 const statedOf = (
 	plan: PlanNode,
-	relation: string | undefined
+	relation: string
 ): ReadonlyArray<ReadonlyArray<readonly [column: string, value: string]>> =>
 	Arr.map(
-		Arr.filter([...planNodes(plan)], (n) => Option.getOrUndefined(n.relation) === relation),
+		Arr.filter([...planNodes(plan)], (n) => Option.contains(n.relation, relation)),
 		(n) =>
 			Arr.flatMap([n.indexCond, n.recheckCond, n.filter], (condition) =>
 				Option.match(condition, {
@@ -190,11 +190,7 @@ const equality = ([column, value]: readonly [column: string, value: string]): st
  * restriction holds the served document's package and path, and a key set's column of a read at the key set over
  * them holds the same value, which varies more: the nodes and the attributes alike are sought at the restriction's.
  */
-const unsought = (
-	plan: PlanNode,
-	attribute: string | undefined,
-	node: string | undefined
-): ReadonlyArray<string> => {
+const unsought = (plan: PlanNode, attribute: string, node: string): ReadonlyArray<string> => {
 	const sought = new Set(Arr.map(Arr.flatten(statedOf(plan, node)), equality))
 	return Arr.flatMap(statedOf(plan, attribute), (scan) =>
 		Arr.flatMap(["package", "path"] as const, (column) => {
@@ -280,10 +276,7 @@ export const runPrefixRange = (
 		const node = planned(installed, Node)
 		const bounded = (nodes: number) =>
 			Effect.map(servedRun(session, read, { sitting }), (plan) => {
-				const made = Iterator.from(planNodes(plan)).reduce(
-					(sum, n) => sum + (Option.getOrUndefined(n.relation) === attribute ? descentsOf(n) : 0),
-					0
-				)
+				const made = relationDescents(plan, attribute)
 				assert.ok(
 					made <= c.documents,
 					`${Formatter.format(c)}: the read of the sitting's content beside ${String(nodes)} nodes a document descends the attributes' indexes ${String(made)} times, past its bound ${String(c.documents)} (once a served document)\n${read.statement.sql}`

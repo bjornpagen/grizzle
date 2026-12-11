@@ -5,7 +5,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, relationDescents, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { outline } from "#bench/query/support/plans.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -95,14 +95,6 @@ const readOf = (plan: PlanNode, table: string): { readonly rows: number; readonl
 		),
 		{ rows: 0, slack: 0 },
 		(sum, n) => ({ rows: sum.rows + scannedRows(n), slack: sum.slack + n.actualLoops / 200 })
-	)
-
-/** The descents a plan's scans of `table` made into its indexes over every loop (bench/harness/explain.ts descentsOf). */
-const descentsInto = (plan: PlanNode, table: string): number =>
-	Arr.reduce(
-		Arr.filter(Arr.fromIterable(planNodes(plan)), (n) => Option.contains(n.relation, table)),
-		0,
-		(sum, n) => sum + descentsOf(n)
 	)
 
 /** A row the read delivers, its values joined by spaces. */
@@ -279,7 +271,7 @@ export const runPairs = (clone: RolledBack<Generated>, c: PairsCase, k: Case<Pai
 		)
 		const table = namesOf(installed).tableIdent(Crossed)
 		const pairs = c.keys + c.lacking
-		const descents = descentsInto(plan, table)
+		const descents = relationDescents(plan, table)
 		const scanned = readOf(plan, table)
 		const bound = c.keys * c.each
 		assert.ok(

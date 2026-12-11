@@ -5,7 +5,7 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, relationDescents, scannedRows } from "#bench/harness/explain.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -236,19 +236,17 @@ interface Read {
 	readonly descents: number
 }
 
-const readOf = (plan: PlanNode, table: string): Read =>
-	Arr.reduce(
-		Arr.filter(
-			[...planNodes(plan)],
-			(n) => Option.contains(n.relation, table) && n.nodeType !== "Bitmap Index Scan"
-		),
-		{ rows: 0, buffers: 0, descents: 0 },
-		(sum, n) => ({
-			rows: sum.rows + scannedRows(n),
-			buffers: sum.buffers + n.buffers.sharedHit + n.buffers.sharedRead,
-			descents: sum.descents + descentsOf(n)
-		})
+const readOf = (plan: PlanNode, table: string): Read => {
+	const scans = Arr.filter(
+		[...planNodes(plan)],
+		(n) => Option.contains(n.relation, table) && n.nodeType !== "Bitmap Index Scan"
 	)
+	return {
+		rows: Arr.reduce(scans, 0, (sum, n) => sum + scannedRows(n)),
+		buffers: Arr.reduce(scans, 0, (sum, n) => sum + n.buffers.sharedHit + n.buffers.sharedRead),
+		descents: relationDescents(plan, table)
+	}
+}
 
 /**
  * Whether the buffers a read's scans touch, `before` at one corpus and `after` at one `growth` times as large, grew by
