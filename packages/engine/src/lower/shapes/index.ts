@@ -1472,7 +1472,7 @@ export class OptimizedDelivery<
 			return {
 				statement: placed(
 					this.#place({
-						query: checkedAttachment(cx, attach, built.query, parentKey, child.heading),
+						query: this.#formedAttachment(attach, built, parentKey),
 						role,
 						heading: child.heading,
 						fused: [],
@@ -1545,8 +1545,38 @@ export class OptimizedDelivery<
 	}
 
 	/**
-	 * An attachment part's rows from the rows `held` holds, the parent key's columns `parentKey` then the child's
-	 * `child`, in the attachment's order (PipelinedAttachment order).
+	 * An attachment part's rows, formed before they are ordered: rows the attachment's set deduplicates (lower/shapes/
+	 * attach attachedSet) and delivers in an order are read as a derived table, which PostgreSQL plans apart (its DISTINCT
+	 * or grouping keeps it whole, prepjointree.c is_simple_subquery), and ordered as the part reads them
+	 * (`#heldAttachment`): a DISTINCT's ORDER BY reads only its targets (parse_clause.c transformDistinctClause, 42P10),
+	 * which an output the statement refines by a cast no longer is. Not a CTE, as a part's rows read by the parts under it
+	 * are (`#formed`): this part's are read once, and a CTE of one scan is work the plan laws refuse. Rows that
+	 * deduplicate nothing, or delivered in no order, are the part's query as it is.
+	 */
+	#formedAttachment(
+		attach: NodeOf<"Attach">,
+		built: PipelinedAttachment,
+		parentKey: Heading
+	): Select {
+		const cx = this.cx
+		const child = attach.child
+		if (attach.order === undefined || !deduplicates(built.rows)) {
+			return checkedAttachment(cx, attach, built.query, parentKey, child.heading)
+		}
+		const rows = checkedAttachment(cx, attach, built.rows, parentKey, child.heading)
+		return this.#heldAttachment(
+			{ rows: () => rows },
+			parentKey,
+			deliveredHeading(child.heading),
+			built.order,
+			{ kind: "node", node: attach.id }
+		)
+	}
+
+	/**
+	 * An attachment part's rows from the rows `held` delivers (a held CTE's read, or the part's own rows formed apart,
+	 * `#formedAttachment`), the parent key's columns `parentKey` then the child's `child`, in the attachment's order
+	 * (PipelinedAttachment order).
 	 */
 	#heldAttachment(
 		held: HeldRows,

@@ -16,8 +16,7 @@ const elisionRank: { readonly [R in ElisionReason]: number } = {
 	atMostOneRow: 11,
 	fixedKeyComponent: 12,
 	existentialObservation: 13,
-	perParentAttachment: 14,
-	injectiveRepresentation: 15
+	injectiveRepresentation: 14
 }
 
 /**

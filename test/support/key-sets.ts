@@ -87,12 +87,17 @@ const derivedCore = (item: FromItem | undefined, what: string): SelectCore => {
  * the FROM item of its attachment core that its first column, the parent key's first, reads (keyItem), wherever the
  * lowering places it among the core's other FROM items (a child derived whole or read at a prefix's values stands
  * first, shapes/attach pipelinedAttachment). A key item that reads a CTE is the seeded recursion's; one that reads a
- * derived table of a CTE's rows is the held rows', whose query is the attachment's; any other is the key set itself.
+ * derived table of a CTE's rows is the held rows', whose query is the attachment's; a derived table wider than the key
+ * is the part's rows formed apart, whose query is the attachment's (keySetAt); any other is the key set itself.
  */
-const keySetCore = (query: OperandSelect, outer: ReadonlyArray<WithClause>): SelectCore => {
+const keySetCore = (
+	query: OperandSelect,
+	outer: ReadonlyArray<WithClause>,
+	keyWidth: number
+): SelectCore => {
 	const scope = query.with.kind === "none" ? outer : [...outer, query.with]
 	const core = coreOf(query)
-	return keySetAt(core === undefined ? undefined : keyItem(core), scope)
+	return keySetAt(core === undefined ? undefined : keyItem(core), scope, keyWidth)
 }
 
 /** The relations an expression reads through its column references, at any depth. */
@@ -120,17 +125,29 @@ const keyItem = (core: SelectCore): FromItem | undefined => {
 	)
 }
 
-/** The key set an attachment core's key item reads (keySetCore). */
-const keySetAt = (first: FromItem | undefined, scope: ReadonlyArray<WithClause>): SelectCore => {
+/**
+ * The key set an attachment core's key item reads (keySetCore), the parent key `keyWidth` columns wide: a derived table
+ * of more columns than the key is no key set but the part's own rows formed apart, its attachment core inside it
+ * (shapes/index.ts #formedAttachment), whose key set is read there.
+ */
+const keySetAt = (
+	first: FromItem | undefined,
+	scope: ReadonlyArray<WithClause>,
+	keyWidth: number
+): SelectCore => {
 	if (first?.kind === "cte") {
 		const recursion = definedIn(first.name, scope).body
 		const seed = recursion.kind === "setOp" ? recursion.arms[0] : undefined
 		const seedCore = seed?.kind === "core" ? seed : undefined
 		return derivedCore(seedCore?.from[0], "a seeded attachment's first seed source")
 	}
-	const read = first?.kind === "derived" ? coreOf(first.query)?.from[0] : undefined
+	const inner = first?.kind === "derived" ? coreOf(first.query) : undefined
+	const read = inner?.from[0]
 	if (read?.kind === "cte") {
-		return keySetCore(definedIn(read.name, scope), scope)
+		return keySetCore(definedIn(read.name, scope), scope, keyWidth)
+	}
+	if (first?.kind === "derived" && inner !== undefined && inner.targets.length > keyWidth) {
+		return keySetCore(first.query, scope, keyWidth)
 	}
 	return derivedCore(first, "an attachment core's key item")
 }
@@ -168,7 +185,11 @@ export const keySetSites = <Slot extends ConservativeParamSlot>(program: {
 	const out: Array<KeySetSite> = []
 	const under = (tree: StatementTree<DeliveredPart>, parent: KeySetParent): void => {
 		for (const a of tree.attachments) {
-			const core = keySetCore(deliveredOf(program.parts, a.statement), [])
+			const core = keySetCore(
+				deliveredOf(program.parts, a.statement),
+				[],
+				keyColumns(a.statement.role).length
+			)
 			out.push({
 				attach: a.attach,
 				part: a.statement,

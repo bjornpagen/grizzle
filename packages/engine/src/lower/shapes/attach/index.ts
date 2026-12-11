@@ -1,11 +1,11 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	concatNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { resultTextCasts } from "#compiler/codec/scalar.ts"
+import type { FactColumn } from "#compiler/ir/compare.ts"
 import type { Heading, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -32,6 +32,7 @@ import {
 	parentKeysSource
 } from "#compiler/lower/conservative/deliver.ts"
 import { foldIdentity } from "#compiler/lower/conservative/group/index.ts"
+import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import {
 	orderItemsIn,
 	orderItemsOf,
@@ -62,6 +63,7 @@ import type {
 	OperandSelect,
 	OrderItem,
 	Select,
+	SetCore,
 	Target
 } from "#compiler/sql/ast.ts"
 import {
@@ -112,9 +114,31 @@ export const fusedLayout = (
 })
 
 /**
+ * An attachment's rows, `columns` over `from` where `where` holds, the child's at each parent key: as they are where
+ * the facts prove the child unique per parent binding (ShapeFacts childUniquePerParent), so no row repeats, and a set
+ * of facts (conservative/context.ts factSetCore) where nothing proves it. The one place an attachment decides whether
+ * its rows are deduplicated, its fused array's and its part's alike, each once over every parent's rows; the child's
+ * read at a parent key (keyedRows) deduplicates nothing, so no deduplication runs again for each parent row.
+ */
+const attachedSet = (
+	facts: ShapeFacts,
+	attach: NodeOf<"Attach">,
+	columns: ReadonlyArray<FactColumn>,
+	from: ReadonlyArray<FromItem>,
+	where: ReadonlyArray<Expr>
+): SetCore =>
+	facts.childUniquePerParent(attach).kind === "unproved"
+		? factSetCore(columns, from, where)
+		: provedCore(
+				"certified",
+				columns.map((c) => c.target),
+				from,
+				where
+			)
+
+/**
  * The child's rows for the parent bound in `parentMap`: SELECT [DISTINCT] <child heading> FROM (<child>) WHERE
- * <child column> = <parent column> ..., deduplicated unless the facts prove the child unique per parent binding, as a
- * set of facts (conservative/context.ts factSetCore).
+ * <child column> = <parent column> ..., an attachment's set (`attachedSet`).
  */
 const childRows = (
 	cx: LowerContext,
@@ -128,9 +152,7 @@ const childRows = (
 	const source = cx.source(child, env)
 	const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 	return select(
-		facts.childUniquePerParent(attach).kind === "unproved"
-			? factSetCore(headingFacts(child.heading, source.map), [source.item], where)
-			: provedCore("certified", headingTargets(child.heading, source.map), [source.item], where)
+		attachedSet(facts, attach, headingFacts(child.heading, source.map), [source.item], where)
 	)
 }
 
@@ -323,9 +345,14 @@ export const attachmentItems = (
  * (context.ts equalitiesTo, the conservative lowering's equalities: a key the Attach pairs with two parent columns
  * is restricted to both), each value carried into the nodes under it that read it (share/keyed.ts restrictionWalk), a
  * fold's keys below its aggregate and a union's in each arm, read as a LATERAL derived table PostgreSQL never pulls up:
- * a fold grouped, any other child under DISTINCT. So it runs once per parent key, each relation it reads restricted by
- * the key's values, and never joins its child to the parents' keys, which PostgreSQL may plan as the child derived
- * whole again for each key, the key a filter above it, nor reads it from a CTE derived whole, which no index reads.
+ * a fold grouped, any other child read apart (conservative/step headingRead: its rows fenced by an OFFSET 0, the one
+ * row of no column by a LIMIT 1). So it runs once per parent key, each relation it reads restricted by the key's
+ * values, and never joins its child to the parents' keys, which PostgreSQL may plan as the child derived whole again
+ * for each key, the key a filter above it, nor reads it from a CTE derived whole, which no index reads. Its rows are
+ * deduplicated by no node of their own: the part that reads them is the attachment's set (`attachedSet`), deduplicated
+ * once over every parent key's rows where the facts prove nothing, where a DISTINCT here was a sort or a hash run again
+ * for each parent row, its table sized by PostgreSQL's estimate of the whole child and reset at each, even where the
+ * parent's guard left no row to read (qti-pie's timeback testItemsOf, 0.07 to 0.16 ms a parent row).
  */
 const keyedRows = (
 	cx: LowerContext,
@@ -361,10 +388,7 @@ const keyedRows = (
 		source.map,
 		correlated.flatMap((c) => (held.includes(c.entry) ? [] : [c.equality]))
 	)
-	return withLeading(
-		select(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),
-		ctes
-	)
+	return withLeading(headingRead(child.heading, source.map, source.item, where, []), ctes)
 }
 
 /**
@@ -487,8 +511,8 @@ const filledGroups = (
  *     LATERAL (<child, for r1's values>) AS r3(c4, c5, c6) [ORDER BY r1.c1, <child order>]
  *
  * The parent key columns `parentColumns` first (deliver.ts parentColumnsOf), then the child's heading. The parent's
- * rows are read as the set of their parent key values (ParentRows keys), each once, so DISTINCT is elided when the
- * facts prove the child unique per parent binding.
+ * rows are read as the set of their parent key values (ParentRows keys), each once, so the part's rows are the
+ * attachment's set (`attachedSet`), DISTINCT elided where the facts prove the child unique per parent binding.
  *
  * The child is read as the CTE policy's attachmentRead decides, so no form derives it again for each parent row:
  *
@@ -501,8 +525,8 @@ const filledGroups = (
  *   child's relation (a grant's debited total folded every debit of every grant). A fold, a union or a join the child
  *   reads is read at the key too, the fold's keys below its aggregate, never a CTE of it derived whole for every
  *   parent at once and joined to each key beside (edullm's latest decision: the latest attempt of each session of its
- *   stage, a fold every attempt of the database fed). Any other child is its rows for the key under DISTINCT, which
- *   PostgreSQL never flattens either: flattened beside its parents' keys, the child was a join PostgreSQL planned as
+ *   stage, a fold every attempt of the database fed). Any other child is its rows for the key behind an OFFSET 0,
+ *   which PostgreSQL never flattens either: flattened beside its parents' keys, the child was a join PostgreSQL planned as
  *   the child derived whole for each key, with every scan of a many-row table it estimates at one row (edullm's
  *   `versions`, every package's classifications derived for each of 183 heads).
  * - `take`: the take's one form, its probe per parent (R20, take/index.ts takeShape), LATERAL beside the parent keys'
@@ -534,12 +558,15 @@ export const pipelinedAttachment = (
 	/**
 	 * The part's rows: the parent keys beside the child at each (`perKey`), beside the take's form (`take`), or beside the
 	 * child derived once, whole, and joined to them at its correlation (`whole`), its parent keys read through the parent's
-	 * map and its child columns through its own.
+	 * map and its child columns through its own; and where the attachment's set is taken (`set`): over them, by the part
+	 * (`owed`), or already, by a form that reads the child's rows as the attachment's set before it joins them to the
+	 * parent keys (`taken`), whose pairs with the parent keys' set are then a set.
 	 */
 	const part = ((): {
 		readonly from: ReadonlyArray<FromItem>
 		readonly child: ColumnMap
 		readonly where: ReadonlyArray<Expr>
+		readonly set: "owed" | "taken"
 	} => {
 		switch (read.kind) {
 			case "perKey": {
@@ -551,14 +578,16 @@ export const pipelinedAttachment = (
 						origin,
 						true
 					)
-					return { from: [parent.item, source.item], child: source.map, where: [] }
+					return { from: [parent.item, source.item], child: source.map, where: [], set: "owed" }
 				}
 				/**
 				 * The child at each distinct value of the prefix its parent keys hold whole (cte-policy attachmentPrefix), a
 				 * range of its key read once a value, a MATERIALIZED CTE of the part's query, so its rows are derived once
 				 * whatever join PostgreSQL places them in, where a derived table beside the parent keys was read again for
 				 * each key on a nested loop's inner side; then joined to the parent keys on every column the attachment
-				 * correlates.
+				 * correlates. The CTE is the attachment's set over the child's rows (`attachedSet`): the child reads no outer row
+				 * (attachmentPrefix), so it is evaluated once and its rows at every prefix value are one evaluation's, unique
+				 * where the facts prove its rows unique, and their pairs with the parent keys' set a set.
 				 */
 				const keysAgain = parentKeysSource(cx, rows, parentColumns, {
 					kind: "node",
@@ -604,7 +633,13 @@ export const pipelinedAttachment = (
 					materialized: "MATERIALIZED",
 					query: namedQuery(
 						select(
-							factSetCore(headingFacts(child.heading, source.map), [prefixRows, source.item], [])
+							attachedSet(
+								facts,
+								attach,
+								headingFacts(child.heading, source.map),
+								[prefixRows, source.item],
+								[]
+							)
 						),
 						cteColumns
 					)
@@ -622,7 +657,8 @@ export const pipelinedAttachment = (
 				return {
 					from: [cteRefAs(name, childAlias), parent.item],
 					child: childMap,
-					where: correlationEqualities(cx, attach, child.heading, childMap, parentMap)
+					where: correlationEqualities(cx, attach, child.heading, childMap, parentMap),
+					set: "taken"
 				}
 			}
 			case "take": {
@@ -630,7 +666,8 @@ export const pipelinedAttachment = (
 				return {
 					from: [parent.item, source.item],
 					child: source.map,
-					where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+					where: correlationEqualities(cx, attach, child.heading, source.map, parentMap),
+					set: "owed"
 				}
 			}
 			case "whole": {
@@ -655,7 +692,8 @@ export const pipelinedAttachment = (
 						return {
 							from: [parent.item, source.item],
 							child: source.map,
-							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap),
+							set: "owed"
 						}
 					}
 					case "total": {
@@ -663,7 +701,8 @@ export const pipelinedAttachment = (
 						return {
 							from: [source.item, parent.item],
 							child: source.map,
-							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+							where: correlationEqualities(cx, attach, child.heading, source.map, parentMap),
+							set: "owed"
 						}
 					}
 				}
@@ -678,19 +717,16 @@ export const pipelinedAttachment = (
 			? partialOrder
 			: orderIsTotal(facts, attach.child, attach.order, child.heading)
 	)
+	const columns = [
+		...headingFacts(parentColumns, parentMap),
+		...headingFacts(child.heading, part.child)
+	]
 	const body =
-		childUnique.kind === "unproved"
-			? factSetCore(
-					[...headingFacts(parentColumns, parentMap), ...headingFacts(child.heading, part.child)],
-					part.from,
-					part.where
-				)
+		part.set === "owed"
+			? attachedSet(facts, attach, columns, part.from, part.where)
 			: provedCore(
 					"certified",
-					concatNonEmpty(
-						keys.map((k) => target(columnIn(parentMap, k.name))),
-						headingTargets(child.heading, part.child)
-					),
+					columns.map((c) => c.target),
 					part.from,
 					part.where
 				)

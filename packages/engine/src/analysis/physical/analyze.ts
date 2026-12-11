@@ -1,13 +1,12 @@
 import {
 	type ConsumerEdge,
 	classifyEdges,
-	consumerIn,
 	type ObservingEdge,
 	observedNodes,
 	type RootObservation
 } from "#compiler/analysis/physical/consumers.ts"
 
-import { type Justification, withReason } from "#compiler/analysis/physical/fds.ts"
+import type { Justification } from "#compiler/analysis/physical/fds.ts"
 
 import {
 	deliversSet,
@@ -346,12 +345,7 @@ const analysisOver = (
 		if (found === "unproved") {
 			return [{ edge, heading, discharged: false }]
 		}
-		/** An attached child is judged per parent binding. */
-		const proof =
-			consumerIn(edge.consumer, "child") !== undefined
-				? withReason(found, ["perParentAttachment"])
-				: found
-		return [{ edge, heading, discharged: true, proof }]
+		return [{ edge, heading, discharged: true, proof: found }]
 	})
 	return {
 		dag,

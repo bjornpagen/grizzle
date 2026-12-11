@@ -46,7 +46,6 @@ const multiplicityRuleClass: {
 	"R17.elide.fixedKeyComponent": "elision",
 	"R17.elide.existentialObservation": "elision",
 	"R17.elide.globalRecursiveClosure": "elision",
-	"R17.elide.perParentAttachment": "elision",
 	"R17.elide.inheritedDerivedKey": "elision",
 	"R17.elide.deduplicatedInput": "elision",
 	"R17.elide.finiteFacts": "elision",
@@ -172,10 +171,11 @@ const readerLabel = (reader: Observing["reader"]): string =>
 /**
  * The verifier's own consumer table, stated from the README's meaning of each node and shared with nothing the engine
  * classifies, so a consumer the engine misclassifies still meets its obligation here. A bound (a take, an approximate
- * nearest search), a fold (a group with aggregates, an ordered-set aggregate, a window), an attachment's delivered child
- * and the program's public result observe their input's repeats; every other consumer passes them on, where the
- * analysis's uniqueness of the consumer carries them, or ignores them (an emptiness test, a grouping without
- * aggregates, a set operator, recursion's UNION, a law's violation query). The pinned set forms are judged by setForms.
+ * nearest search), a fold (a group with aggregates, an ordered-set aggregate, a window) and the program's public result
+ * observe their input's repeats; every other consumer passes them on, where the analysis's uniqueness of the consumer
+ * carries them, or ignores them (an emptiness test, a grouping without aggregates, a set operator, recursion's UNION, a
+ * law's violation query, an attachment's child, whose repeats the attachment's own set absorbs: lower/shapes/attach
+ * attachedSet deduplicates every child nothing proves unique per parent). The pinned set forms are judged by setForms.
  * It states meaning alone: the engine's observations for work (analysis/physical/consumers.ts: a region's lone factor,
  * an occurrence before a step, a projection that calls a function) change no reader's rows, so a plan without their
  * DISTINCT is slower, never wrong, and only the elisions that read its rows as a set answer for it here.
@@ -200,8 +200,6 @@ export const observingEdges = (
 				return by(node.input, "an ordered-set aggregate reads every row")
 			case "Window":
 				return by(node.input, "a window function numbers or folds every row")
-			case "Attach":
-				return by(node.child, "a delivered attachment is a set per parent")
 			case "Call":
 				return Arr.flatMap(callArgs(node.function), (a) =>
 					a.kind === "rows" ? by(a.rows, "a call reads its rows argument whole") : []
@@ -226,6 +224,7 @@ export const observingEdges = (
 			case "Difference":
 			case "Recursive":
 			case "Forbid":
+			case "Attach":
 				return []
 		}
 	}),

@@ -29,7 +29,6 @@ export type ElisionReason =
 	| "fixedKeyComponent"
 	| "existentialObservation"
 	| "globalRecursiveClosure"
-	| "perParentAttachment"
 	| "inheritedDerivedKey"
 	| "deduplicatedInput"
 	| "finiteFacts"

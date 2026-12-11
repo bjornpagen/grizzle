@@ -33,9 +33,9 @@ export interface NodeConsumer {
  *
  * A consumer preserves repeats (it passes them on: a filter, a projection, a join, a concatenation, an ordering),
  * ignores them (they cannot change its result: an emptiness test, an exact set operator, a grouping without aggregates,
- * recursive UNION, a law's violation query), or observes them (they change its meaning: COUNT, SUM and every other
- * admitted fold, a bound, pagination, row numbering, top-k selection, a delivered attachment, the program's public
- * result). Folds observe without exception: MIN and MAX tolerating repeats is no reason to infer the same of COUNT,
+ * recursive UNION, a law's violation query, an attachment's child, whose repeats the attachment's own set absorbs), or
+ * observes them (they change its meaning: COUNT, SUM and every other admitted fold, a bound, pagination, row numbering,
+ * top-k selection, the program's public result). Folds observe without exception: MIN and MAX tolerating repeats is no reason to infer the same of COUNT,
  * SUM or AVG. INTERSECT, EXCEPT and the recursive UNION are always their set forms (dedup/policy.ts pins them), so
  * they ignore their inputs' repeats.
  *
@@ -177,9 +177,16 @@ const loneFactors = (
 
 /**
  * The edges of one consumer, in structural order. A consumer passes its input's repeats on unless its own realization
- * deduplicates them. Existence tests, set operators, grouping without aggregates and the recursive UNION ignore them;
- * bounds, aggregate folds, ordered-set aggregates, window functions, candidate bounds and a delivered attachment's
- * child, a set per parent, observe them.
+ * deduplicates them. Existence tests, set operators, grouping without aggregates, the recursive UNION and an
+ * attachment's child ignore them; bounds, aggregate folds, ordered-set aggregates, window functions and candidate bounds
+ * observe them.
+ *
+ * An attachment's child is a set per parent as delivered, and the attachment's own set makes it one: its part's rows
+ * are a set of facts over the parent key and the child's columns, its fused array's over the child's at each parent
+ * (lower/shapes/attach attachedSet), deduplicated where nothing proves the child unique per parent. That set is the
+ * one deduplication the attachment owes, read once over every parent's rows, so no DISTINCT is placed in the child for
+ * it: placed there, it ran again for each parent key the child is read at (lower/shapes/attach keyedRows), a sort or a
+ * hash rescanned and reset each time, even with no child row to read.
  */
 const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerEdge> => {
 	/** A preserving consumer realized with an exact duplicate-eliminating operator absorbs its input's repeats. */
@@ -251,7 +258,7 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 		case "ApproximateNearest":
 			return [observe(node.source, "source")]
 		case "Attach":
-			return [pass(node.parent, "parent"), observe(node.child, "child")]
+			return [pass(node.parent, "parent"), ignore(node.child, "child")]
 		case "Forbid":
 			return [ignore(node.violation, "violation")]
 		case "Call":

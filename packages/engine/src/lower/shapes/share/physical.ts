@@ -1,5 +1,4 @@
 import { deliveredRowsKey, type PhysicalAnalysis } from "#compiler/analysis/physical/analyze.ts"
-import { consumerIn } from "#compiler/analysis/physical/consumers.ts"
 import type { Identification, Justification } from "#compiler/analysis/physical/fds.ts"
 import {
 	type FixedFacts,
@@ -20,18 +19,15 @@ import type { KeySet, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 export type Unique = Exclude<Uniqueness, { readonly kind: "none" }>
 
 /**
- * Why an attachment's child rows are unique per parent binding: the obligation of its observing child edge discharged
- * by a key of the child (analysis/physical/analyze.ts Obligation), or a child edge that does not observe, the child's
- * realization absorbing repeats; or nothing proves it.
+ * Why an attachment's child rows are unique per parent binding: the child's realized rows proved distinct facts
+ * (analysis/physical/props.ts PhysicalProps facts), or nothing proves it, and the attachment's own set deduplicates
+ * them (lower/shapes/attach attachedSet).
  */
 export type ChildUniqueness =
-	| { readonly kind: "discharged"; readonly proof: Justification }
-	| { readonly kind: "absorbed" }
+	| { readonly kind: "proved"; readonly proof: Justification }
 	| { readonly kind: "unproved" }
 
 const unprovedChild: ChildUniqueness = Object.freeze({ kind: "unproved" })
-
-const absorbedChild: ChildUniqueness = Object.freeze({ kind: "absorbed" })
 
 /**
  * The physical facts every shape lowering reads.
@@ -44,9 +40,11 @@ const absorbedChild: ChildUniqueness = Object.freeze({ kind: "absorbed" })
  *
  * Every observing consumer a shape lowers discharges its own input's obligation when the facts do not prove the input
  * unique ("verify that ... no sensitive consumer sees unproved multiplicity"): a bound deduplicates
- * before it selects, a delivered attachment its rows per parent; a fold reads its input as the placement realized it,
+ * before it selects; a fold reads its input as the placement realized it,
  * one row per bound tuple, since its bound tuple is a key of the input (ir/rel.ts FoldInput). Where
- * the placement already realized the input `distinct`, the input is unique and no second DISTINCT is emitted.
+ * the placement already realized the input `distinct`, the input is unique and no second DISTINCT is emitted. An
+ * attachment's child is no consumer's obligation: the attachment's own set deduplicates it where these facts prove it
+ * nothing (`childUniquePerParent`, lower/shapes/attach attachedSet).
  */
 export interface ShapeFacts {
 	/** The evidence context the template is compiled for. */
@@ -98,31 +96,16 @@ interface AnalysisFactsOptions {
 
 /**
  * The facts of a placement (dedup/plan.ts): its physical analysis, run over its realization (analysis/physical
- * analyzePhysical with `realization`), gives uniqueness and keys under that realization, cardinality bounds and the
- * per-parent discharge of each attachment's child obligation.
+ * analyzePhysical with `realization`), gives uniqueness and keys under that realization, cardinality bounds and
+ * whether each attachment's child is unique per parent.
  */
 export const shapeFactsFromPlan = (
 	plan: { readonly analysis: PhysicalAnalysis },
 	options: AnalysisFactsOptions
 ): ShapeFacts => {
 	const analysis = plan.analysis
-	/**
-	 * The attachments of the analyzed DAG, by label, those whose child edge observes, and the proof of each one whose
-	 * obligation is discharged.
-	 */
+	/** The attachments of the analyzed DAG, by label. */
 	const analyzed = new Set<NodeId>(analysis.order.map((node) => node.id))
-	const childProof = new Map<NodeId, Justification>()
-	const childObserved = new Set<NodeId>()
-	for (const o of analysis.obligations) {
-		const attach = consumerIn(o.edge.consumer, "child")
-		if (attach === undefined) {
-			continue
-		}
-		childObserved.add(attach.id)
-		if (o.discharged) {
-			childProof.set(attach.id, o.proof)
-		}
-	}
 	/** The analysis reads every node of the DAG the shapes lower (analysis/physical analyzePhysical). */
 	const propsOf = (node: RelNode) => analysis.of(node).props
 	return {
@@ -137,18 +120,12 @@ export const shapeFactsFromPlan = (
 		keyedBy: (node, columns) => keyedBy(propsOf(node), columns),
 		fixed: (node) => propsOf(node).fixed,
 		/**
-		 * A child edge that observes and is discharged proves the child unique per parent; a child edge that does not
-		 * observe (the child is realized distinct, absorbing repeats) proves it too.
+		 * The child's rows as realized, distinct facts within one evaluation (PhysicalProps facts), so within each parent
+		 * binding, which the child is evaluated once at; an attachment outside the analyzed DAG proves nothing.
 		 */
 		childUniquePerParent: (attach) => {
-			const proof = childProof.get(attach.id)
-			if (!analyzed.has(attach.id)) {
-				return unprovedChild
-			}
-			if (proof !== undefined) {
-				return { kind: "discharged", proof }
-			}
-			return childObserved.has(attach.id) ? unprovedChild : absorbedChild
+			const facts = analyzed.has(attach.id) ? propsOf(attach.child).facts : "unproved"
+			return facts === "unproved" ? unprovedChild : { kind: "proved", proof: facts }
 		},
 		derivedDefinition: options.derivedDefinition,
 		certify: options.certify
