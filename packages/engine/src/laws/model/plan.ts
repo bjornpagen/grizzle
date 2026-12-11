@@ -1016,14 +1016,40 @@ export interface PlannedRule {
  * - `judge`: by the set judge (physical/ddl/rules.ts addRules), which captures the rows each statement writes of every
  *   table the rule reads into the transaction's log and reads them all at COMMIT, a fixed entry each transaction pays
  *   once (its log's slot and its claims), whatever it wrote, for one read of each delta however many rows it holds;
- * - `rows`: by its own deferred constraint trigger on each table it reads (physical/ddl/rules.ts addRowProbes), queued
- *   for each row an event of the table touched and run at COMMIT over that row alone, its probe one advised keyed read
- *   of the other side, so a write pays exactly the probes of the rows it wrote, the transaction no entry: a
- *   containment of field terms into a target a write changes (`targetChanges`), where the foreign key it replaces paid
- *   one direct probe per row and the judge's entry was dearer than the write (a 1-row insert of a Child under a mutable
- *   Parent: 39 pages and 6 tuples written judged, against the foreign key's 16 and 1).
+ * - `rows`: a containment of field terms into a target a write changes (`targetChanges`), by its own deferred
+ *   constraint trigger on each table it reads (physical/ddl/rules.ts addRowProbes), queued for each row an event of the
+ *   table touched and run at COMMIT over that row alone, its probe one advised keyed read of the other side, the
+ *   transaction no entry: the foreign key it replaces paid one direct probe per row and the judge's entry was dearer
+ *   than the write (a 1-row insert of a Child under a mutable Parent: 39 pages and 6 tuples written judged, against the
+ *   foreign key's 16 and 1);
+ * - `probes`: a plain containment into a target no write changes, by its own triggers on its source (physical/ddl/rules.ts
+ *   addStatementProbes), the transaction no entry. Its source's rows are probed by a trigger FOR EACH STATEMENT reading
+ *   the statement's rows (its transition table), its target read once at each distinct key they name and locked at none
+ *   (lower/optimize/dedup/policy.ts placementTarget), at the statement's end: a key found there is met for good, the
+ *   target closed, its guards refusing every UPDATE, DELETE and TRUNCATE (physical/ddl/immutable.ts); a key missing is
+ *   refused there where `timing` is immediate, and where it is deferred its rows are parked (one row of an UNLOGGED table
+ *   of the law's, inserted and deleted at once, whose deferred constraint trigger probes the rows still standing again at
+ *   COMMIT). Where the foreign key it replaces probed and locked its target once per row (ri_triggers.c
+ *   ri_FastPathCheck, LockTupleKeyShare): 4,000 rows at one key, 4,000 descents and, under two writers, a MultiXact;
+ *   here one descent and no lock (test/pg/laws/distinct-probes).
  */
-export type RuleHolder = "judge" | "rows"
+export type RuleHolder =
+	| { readonly kind: "judge" }
+	| { readonly kind: "rows" }
+	| { readonly kind: "probes"; readonly timing: ProbeTiming }
+
+/**
+ * When a law its probes hold (RuleHolder `probes`) refuses a key its source names and its target lacks: as a foreign
+ * key's deferral (ForeignKeyDeferral), by the schema-wide rule, immediate but on a cycle of the references that order a
+ * write's statements or into a replaceable target (laws/model/model.ts compileLaws), or deferred to COMMIT.
+ */
+export type ProbeTiming = "rule" | "deferred"
+
+/** The set judge (RuleHolder `judge`). */
+const judgeHolder: RuleHolder = Object.freeze({ kind: "judge" })
+
+/** Its own row triggers (RuleHolder `rows`). */
+const rowsHolder: RuleHolder = Object.freeze({ kind: "rows" })
 
 /** A law that reads closed relations alone, discharged by the migration: no native, no rule. */
 const migrationPlan = (law: TheoryLaw): LawPlan => ({
@@ -1246,15 +1272,15 @@ const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" 
  *   reads, its selection's among them, is a loss of the row's old image there, so a row moved out of a side by an
  *   update in place is a loss there;
  * - a plain containment (`isPlain`) into a target a key holds apart (`keyHolds`), at a declared key's fields or a
- *   superkey's, is native, its foreign key the same law, which generate proves here: its referencing columns are its
- *   source's fields, each NOT NULL as every column of a relation is, so MATCH SIMPLE checks every source row, and its
- *   referenced columns are its target's fields under that key's UNIQUE or one over the superkey, which the key
- *   implies, so the rows a source row's values find are exactly the target facts the law asks for: it refuses exactly
- *   the states the law's violation query finds broken, at the statement where it is immediate and at COMMIT where it
- *   is deferred (test/pg/laws/plain-native). No write changes its target, so PostgreSQL checks it only by the direct
- *   probe of a source row's insert. It adds no law column, its writers keep the isolation a foreign key admits, and its
- *   existence evidence, which every evidence catalog reads (catalog.ts existenceConstraints), holds at every statement
- *   where its key is immediate and at a committed snapshot where it is deferred;
+ *   superkey's, no write changing its target, is held by its probes (RuleHolder `probes`), timed as its foreign key
+ *   would be (`stated`): its source's rows probed once per statement at each distinct key they name, the target read
+ *   through that key's index and locked at none, a closed target losing no row (its guards refuse every UPDATE, DELETE
+ *   and TRUNCATE), so a key met at a statement's end is met at every later one. It refuses exactly the states the law's
+ *   violation query finds broken, at the statement where it is immediate and at COMMIT where it is deferred
+ *   (test/pg/laws/plain-native), where the foreign key it replaces probed and locked its target once per source row
+ *   (test/pg/laws/distinct-probes). It adds no law column and no UNIQUE, and its existence evidence, which every
+ *   evidence catalog reads (catalog.ts existenceConstraints), holds at every statement where it is immediate and at a
+ *   committed snapshot where it is deferred;
  * - into a target no write changes, a containment with a pred term, or a side whose selection computes, casts or
  *   branches (`readsAlike`), is native: its law columns compute the term or the selection in a generated column, where
  *   a judged query would negate the
@@ -1275,7 +1301,8 @@ const containmentDischarge = (
 	d: ContainmentDetail,
 	projected: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	facts: RegionFacts
+	facts: RegionFacts,
+	timing: ProbeTiming
 ): ContainmentDischarge => {
 	const changing = targetDischarge(law, d)
 	if (changing !== undefined) {
@@ -1289,9 +1316,11 @@ const containmentDischarge = (
 		from: lawSideOf(d.from),
 		to: lawSideOf(d.to)
 	}
-	const alike = sideReadsAlike(d.from) && sideReadsAlike(d.to)
-	if ((isPlain(d) && keyHolds(projected, d.to)) || !alike) {
+	if (!(sideReadsAlike(d.from) && sideReadsAlike(d.to))) {
 		return unchangingNative
+	}
+	if (isPlain(d) && keyHolds(projected, d.to)) {
+		return { kind: "judged", rule: probedRuleOf(law, d), holder: { kind: "probes", timing } }
 	}
 	const whole = wholeRule(
 		stated,
@@ -1304,8 +1333,8 @@ const containmentDischarge = (
 		return unchangingNative
 	}
 	return mutableSide(d.from)
-		? { kind: "judged", rule: whole, holder: "judge" }
-		: { kind: "judged", rule: probedRuleOf(law, d), holder: "judge" }
+		? { kind: "judged", rule: whole, holder: judgeHolder }
+		: { kind: "judged", rule: probedRuleOf(law, d), holder: judgeHolder }
 }
 
 /** The rule the probes of the containment `d`, a law of `law`, judge it by: its sides as the probes read them. */
@@ -1334,7 +1363,7 @@ const targetDischarge = (
 		? unjudgedNative("coverage")
 		: [...d.from.terms, ...d.to.terms].some((t) => t.kind === "pred")
 			? unjudgedNative("pred")
-			: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
+			: { kind: "judged", rule: probedRuleOf(law, d), holder: rowsHolder }
 }
 
 /**
@@ -1574,7 +1603,7 @@ const scalarParts = (
 			) {
 				return []
 			}
-			switch (containmentDischarge(law, d, projected, relationMap, facts).kind) {
+			switch (containmentDischarge(law, d, projected, relationMap, facts, "deferred").kind) {
 				case "native":
 					return [d]
 				case "judged":
@@ -2787,7 +2816,7 @@ export class Recognizer {
 					)
 				)
 			case "trigger":
-				return judgedPlan(law, route.rule, "judge", [])
+				return judgedPlan(law, route.rule, judgeHolder, [])
 		}
 	}
 
@@ -2919,7 +2948,8 @@ export class Recognizer {
 			d,
 			this.#projectedKeys,
 			this.#relationMap,
-			this.#facts
+			this.#facts,
+			this.#statedDeferral(law, d)
 		)
 		switch (discharge.kind) {
 			case "native":

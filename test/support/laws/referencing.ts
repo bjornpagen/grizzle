@@ -21,12 +21,11 @@
  * holds a value: a family's holding reference names its owner's key where its count is above 0 (‹k⁺›), and the rows
  * equal at the columns that pair with that key reference one owner, as at the key itself. The property
  * holds where one B-tree entry holds the columns that pair with some key: a referencing column of a text
- * of no bound is indexed by the longest leading run of the columns an entry holds (test/support/laws/reverse.ts
- * expectedOf).
+ * of no bound is indexed by the longest leading run of the columns an entry holds (laws/model/plan.ts btreeRun).
  *
- * A foreign key into a closed target, a table its immutability guard fires on the rows of (physical/ddl/immutable.ts),
- * needs none: no write deletes or re-keys a row of it, so its RI trigger never probes the referencing side, and the law
- * model plans no index there (laws/model/plan.ts ReverseProbe).
+ * A containment into a closed target, a table its immutability guard fires on the rows of (physical/ddl/immutable.ts),
+ * needs none: it is held by its statement probes (laws/model/plan.ts RuleHolder `probes`), no foreign key, and no
+ * write deletes or re-keys a row of its target to probe the referencing side for.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"

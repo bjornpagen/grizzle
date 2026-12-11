@@ -27,7 +27,7 @@ import type {
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
-import { identifierOf } from "#compiler/core/identity.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -1337,30 +1337,56 @@ const borrowsLead = (
 /**
  * What a write's flight sends last (runtime/write/flight.ts WriteImmediate): SET CONSTRAINTS IMMEDIATE of every
  * deferrable foreign key, a native one or a PERIOD key's, that references or is held by a relation the write writes,
- * each by its table's schema and its installed name, in code point order of those names; none where no such key is.
+ * and of the park of every deferred containment its probes hold out of a relation it writes, each by its table's schema
+ * and its installed name, in code point order of those names; none where no such constraint is.
  */
 const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate => {
 	const written = new Set(frontend.written.map((r) => r.name))
-	const keys = frontend.laws.natives
-		.flatMap((n) =>
-			n.namespace === "constraint" &&
-			(n.object.kind === "PeriodForeignKey" ||
-				(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
-			(written.has(n.object.relation.name) || written.has(n.object.target.name))
-				? [
-						Object.freeze({
-							schema: names.relation(n.object.relation.name).schema,
-							name: identifierOf(n.named)
-						})
-					]
-				: []
+	const keys = frontend.laws.natives.flatMap((n) =>
+		n.namespace === "constraint" &&
+		(n.object.kind === "PeriodForeignKey" ||
+			(n.object.kind === "ForeignKey" && n.object.deferrable)) &&
+		(written.has(n.object.relation.name) || written.has(n.object.target.name))
+			? [
+					Object.freeze({
+						schema: names.relation(n.object.relation.name).schema,
+						name: identifierOf(n.named)
+					})
+				]
+			: []
+	)
+	/**
+	 * The park of each containment its probes hold deferred whose source the write writes (laws/model/model.ts HeldBy),
+	 * whose deferred trigger, by its one name in its source's schema, checks at COMMIT the rows a statement parked
+	 * (physical/ddl/rules.ts addProbes): each schema's once.
+	 */
+	const parks = [
+		...new Set(
+			frontend.laws.rules.flatMap((r) => {
+				const source =
+					r.rule.kind === "contained" &&
+					r.holder.kind === "probes" &&
+					r.holder.timing === "deferred"
+						? r.rule.from.relation
+						: undefined
+				return frontend.written.flatMap((w) =>
+					w.name === source ? [names.relation(w.name).schema] : []
+				)
+			})
 		)
-		.toSorted((a, b) => compareStrings(a.schema, b.schema) || compareStrings(a.name, b.name))
-	return isNonEmpty(keys)
+	].map((schema) => Object.freeze({ schema, name: identifierOf(identity.probeParkTrigger()) }))
+	const constrained = [...keys, ...parks].toSorted(
+		(a, b) => compareStrings(a.schema, b.schema) || compareStrings(a.name, b.name)
+	)
+	return isNonEmpty(constrained)
 		? Object.freeze({
 				kind: "set",
 				text: prepared(
-					emitText({ kind: "setConstraintsImmediate", constraints: keys }, emptyNameMap, costChosen)
+					emitText(
+						{ kind: "setConstraintsImmediate", constraints: constrained },
+						emptyNameMap,
+						costChosen
+					)
 				)
 			})
 		: noImmediate

@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 /**
  * What the binding reads of an installation (sql/bind.ts ReadCatalog): each stored table, its relation, the installed
  * columns an index serves, its fields and the law columns its laws add, each by its arm and with its kind (sql/bind.ts
@@ -20,7 +21,7 @@
  * (physical/indexes/engine.ts refusedUndigested), so the rule of what serves a value no entry holds and a hash class
  * serves has one place.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -61,7 +62,6 @@ import {
 	type CreateConstraintTrigger,
 	type CreateImmutableGuardTrigger,
 	type CreateTransitionTrigger,
-	judgeMarkerColumn,
 	type NameKey,
 	nameKey,
 	type ObjectName,
@@ -550,36 +550,44 @@ const keyedTable = (
 
 /**
  * The tables of the installation's own bookkeeping as the binding reads them (physical/ddl/rules.ts addRules,
- * physical/ddl/live.ts): the rule judge's marker (sql/ast.ts CreateJudgeMarker), its one nonce, which a capture inserts
- * and deletes by tuple id and the judge reads off its NEW row; and each secret (CreateSecret), its one row's bytes,
+ * physical/ddl/live.ts): each commit marker (sql/ast.ts CreateCommitMarker), its columns, which a capture or a statement
+ * probe inserts and deletes by tuple id and its trigger reads off its NEW row; and each secret (CreateSecret), its one row's bytes,
  * which the judge's prefix reads whole. No key: neither is read at a value of any column.
  */
 const bookkeeping = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
 	new Map(
 		statements.flatMap((s): ReadonlyArray<readonly [NameKey, BindTable]> =>
-			s.kind === "createJudgeMarker"
-				? [[nameKey(s.table), bookkeepingTable(s.table, judgeMarkerColumn, pgTypes.uuid)]]
+			s.kind === "createCommitMarker"
+				? [[nameKey(s.table), bookkeepingTable(s.table, s.columns)]]
 				: s.kind === "createSecret"
-					? [[nameKey(s.table), bookkeepingTable(s.table, secretColumn, pgTypes.bytea)]]
+					? [
+							[
+								nameKey(s.table),
+								bookkeepingTable(s.table, [{ name: secretColumn, type: pgTypes.bytea }])
+							]
+						]
 					: []
 		)
 	)
 
-/** A bookkeeping table (`bookkeeping`) of its one column `field`, of the type `own`, whose equality is its identity. */
-const bookkeepingTable = (table: ObjectName, field: string, own: TypeRef): BindTable => ({
+/** A bookkeeping table (`bookkeeping`) of its columns `columns`, each of its type, whose equality is its identity. */
+const bookkeepingTable = (
+	table: ObjectName,
+	columns: NonEmptyReadonlyArray<{ readonly name: string; readonly type: TypeRef }>
+): BindTable => ({
 	relation: table.name,
-	columns: new Map([
-		[
-			field,
+	columns: new Map(
+		columns.map((c) => [
+			c.name,
 			{
 				kind: "scalar",
-				column: { kind: "field", field },
-				types: { own, base: own, identity: true },
+				column: { kind: "field", field: c.name },
+				types: { own: c.type, base: c.type, identity: true },
 				holds: "many",
 				fixesOrder: true
 			}
-		]
-	]),
+		])
+	),
 	keys: [],
 	hashRow: { kind: "none" },
 	owed: new Map(),
@@ -618,8 +626,8 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		statements.flatMap((s) =>
 			s.kind === "createTable"
 				? [[nameKey(s.table), new Map(s.columns.map((c) => [c.name, c.type] as const))] as const]
-				: s.kind === "createJudgeMarker"
-					? [[nameKey(s.table), new Map([[judgeMarkerColumn, pgTypes.uuid]])] as const]
+				: s.kind === "createCommitMarker"
+					? [[nameKey(s.table), new Map(s.columns.map((c) => [c.name, c.type] as const))] as const]
 					: []
 		)
 	)

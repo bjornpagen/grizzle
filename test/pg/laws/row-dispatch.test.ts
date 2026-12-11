@@ -52,15 +52,16 @@ export const aTransactionsRowProbesReadExactlyTheTablesOfTheRulesOverTheRowsItsE
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t\t\tcondition: anyHolds(mapNonEmpty(k.params, (p) => p.variable)),",
-				replacement: "\t\t\t\t\t\t\tcondition: lit.bool(true),",
+				original: "\t\t\t\t\t\tcondition: anyHolds(mapNonEmpty(k.params, (p) => p.variable)),",
+				replacement: "\t\t\t\t\t\tcondition: lit.bool(true),",
 				why: "Every block of a row probe runs whatever its event wrote: a parent's insert runs the blocks of Parent's olds too, reading Child and Tag, which its row's rules never read; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t...event("DELETE", [...noRow(news), ...rowOf(olds, "removed", "OLD")])',
+				original:
+					'\t\t\t\t\t? event("DELETE", [...noRow(rowNews), ...rowOf(rowOlds, "removed", "OLD")])',
 				replacement:
-					'\t\t\t...event("DELETE", [...rowOf(news, "added", "OLD"), ...rowOf(olds, "removed", "OLD")])',
+					'\t\t\t\t\t? event("DELETE", [...rowOf(rowNews, "added", "OLD"), ...rowOf(rowOlds, "removed", "OLD")])',
 				why: "A delete fills the side of news with the row it removed: a parent's delete runs Parent's block of news too, reading Root, which no rule over the lost row reads; the property fails."
 			}
 		]

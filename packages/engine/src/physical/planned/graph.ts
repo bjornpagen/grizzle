@@ -1452,7 +1452,7 @@ class Indexed {
 			case "storedTableShape":
 				this.shape(s.name)
 				return
-			case "createJudgeMarker":
+			case "createCommitMarker":
 				this.shape(s.table)
 				return
 			case "createDomain":

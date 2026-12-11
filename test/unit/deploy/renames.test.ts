@@ -175,7 +175,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 							st.kind === "createTransitionTrigger" ||
 							st.kind === "createImmutableGuardTrigger" ||
 							st.kind === "createRowType" ||
-							st.kind === "createJudgeMarker"
+							st.kind === "createCommitMarker"
 					),
 					[],
 					"a respelling creates no trigger, row type or marker of the rule judge's, the row probes' or the immutability guards' anew"
@@ -269,9 +269,8 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					"\t\t\t\tconst named = identity.rowProbeBlock(\n\t\t\t\t\tinstalledTrigger(b.model, rule),\n",
-				replacement: "\t\t\t\tconst named = identity.rowProbeBlock(\n\t\t\t\t\trule.named,\n",
+				original: "\t\t\t\tconst rule_ = installedTrigger(b.model, rule)\n",
+				replacement: "\t\t\t\tconst rule_ = rule.named\n",
 				why: "A row probe's block is named by its rule's own trigger, minted from its law as the schema spells what it reads, so a respelled relation or field names another block: each of the rule's is dropped and created anew."
 			},
 			{

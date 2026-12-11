@@ -1,10 +1,10 @@
 /**
  * Every B-tree index the law model plans fits its entry for every value its columns admit, or the schema is refused
  * with UnrepresentableKey naming that index's columns, where PostgreSQL would refuse the first write that outgrew it
- * (54000): the UNIQUE a containment references where its target's columns are a superkey of a declared key, as well as
- * the declared keys ownership checks first. The containment's reverse index never refuses here: its referencing columns
- * are of the target's types, whose UNIQUE an admitted schema fits in any order of them, so no admitted containment's
- * referencing run outgrows an entry (reverse-index.test.ts plans the run where one does).
+ * (54000): the declared keys ownership checks first. A containment into B, at its key or a superkey of it, is held by
+ * its probes (laws/model/plan.ts RuleHolder `probes`), which install no UNIQUE and no reverse index: its probe reads B
+ * at its key's index, so a key refused for a text no pattern bounds is refused once, the probe's fault the key's
+ * (physical/indexes/engine.ts refusedUndigested).
  *
  * Each case draws a target relation B, its declared key, and a containment from a source relation A into a side of B
  * that is B's key or a superkey of it, in a drawn order, every pair of one type: a fixed-width type, a text bounded by
@@ -12,11 +12,11 @@
  * text of a bounded pattern, or the wildcard, which bounds nothing, so no index holds it. The oracle restates PostgreSQL:
  * index_form_tuple's layout of each index's columns in any order of them (heaptuple.c fill_val), each datum at its worst
  * padding, against nbtree.h's BTMaxItemSize, the indexes checked in the order compilation meets them: A's and B's
- * primary keys, then the target's UNIQUE where one is planned. The first that fails is the refusal, by its columns and
+ * primary keys. The first that fails is the refusal, by its columns and
  * its fault: a text of no byte bound, unbounded, or an entry past the limit.
  *
- * Features: the target the declared key or a superkey; admitted; the declared key refused; the target's UNIQUE refused
- * over the limit, or admitted at the limit; a text no pattern bounds, refused.
+ * Features: the target the declared key or a superkey; admitted; the declared key refused; a text no pattern bounds,
+ * refused.
  */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
@@ -122,17 +122,7 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 				const checked: ReadonlyArray<{
 					readonly columns: IndexColumns
 					readonly feature: (fault: KeyFault) => PlannedFeature
-				}> = [
-					{ columns: columns(s.keyOrder, nameAt), feature: () => "declared key refused" },
-					...(s.target.superkey
-						? [
-								{
-									columns: columns(s.target.order, nameAt),
-									feature: (): PlannedFeature => "target UNIQUE refused, over the limit"
-								}
-							]
-						: [])
-				]
+				}> = [{ columns: columns(s.keyOrder, nameAt), feature: () => "declared key refused" }]
 				const failing = Arr.flatMap(checked, (index) => {
 					const fault = faultOf(index.columns)
 					return fault === undefined ? [] : [{ ...index, fault }]
@@ -140,9 +130,6 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 				if (!Arr.isReadonlyArrayNonEmpty(failing)) {
 					succeeded(compiled, "every planned index fits")
 					c.note("admitted")
-					if (s.target.superkey && s.boundary.kind === "at") {
-						c.note("target UNIQUE at the limit, admitted")
-					}
 					return
 				}
 				const keys = refused(compiled, "UnrepresentableKey").reason.keys
@@ -181,10 +168,11 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 				why: "An entry of exactly BTMaxItemSize is refused (schema/representability.ts btreeEntry)."
 			},
 			{
-				file: "packages/engine/src/schema/representability.ts",
-				original: "\t\t\t(offset, c) => afterAtWorst(offset, c.datum),",
-				replacement: "\t\t\t(offset, c) => alignUp(offset, c.datum.align) + c.datum.bytes,",
-				why: "A planned UNIQUE measured in the order it lists its columns, every offset as if exact: a target UNIQUE past the any-order bound is admitted, which a reference listing its columns in another order would refuse."
+				file: "packages/engine/src/physical/indexes/engine.ts",
+				original:
+					"\tfor (const k of undigested.filter((u) => !keyOwns(keyTermText(u.column)))) {\n",
+				replacement: "\tfor (const k of undigested) {\n",
+				why: "A containment's probe of B at a key B declares over a text no pattern bounds refuses again what the key refused: one cause, named twice; the wildcard key's refusal fails."
 			}
 		]
 	})

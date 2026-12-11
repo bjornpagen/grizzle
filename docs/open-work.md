@@ -249,6 +249,16 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   `xml_slot fill in xml_slot_reference` through (xml, extractor, start, name) with place a filter, 10,000 rows filtered
   a probe, 31 s (quadratic in the call's references). Analysed, the same probe takes the primary key. The bound: a
   keyed probe reaches its key's index whatever the statistics. Owner: F-LOCKCUT (the no-advice plan law).
+- **CONTAINMENT-FOLD.** A containment into a closed target is held by its statement probe, a statement-level trigger
+  over the inserted rows that probes the target once for each distinct key (physical/ddl/rules.ts addProbes), its
+  deferred misses parked to COMMIT. Against a plain foreign key's per-row check that costs a one-row write statements,
+  plans and locks: shop clerk cancel makes 16 statements warm (7 and one row probe before), plans 21 and compiles 8 on
+  its first call (11 and 4), and locks 14 relations (11) (test/types/examples ratchets). The fix is the fold, after F-A1
+  step 2a's closed DML: the probe as a guard CTE over the write's own RETURNING in its own statement, no trigger, park
+  or marker (research/agent-raw/contain-distinct/r4/fold-verdicts.md), which brings cancel back to 7 statements and
+  0 probes. Its evidence too: a containment from a mutable source into a closed target holds at COMMIT, its source's
+  UPDATE probed row by row there (laws/model/model.ts #heldBy), where its immediate foreign key held at every
+  statement; the fold's guard over an UPDATE's RETURNING holds it at the statement again.
 
 - **SHARED-DERIVATION.** A derived relation that only its schema's laws read is live where its upkeep would run at
   served writes (analysis/derived/storage.ts, `unserved`): no table, each law over it judged on its definition at the

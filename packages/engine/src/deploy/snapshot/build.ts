@@ -657,7 +657,7 @@ const keyIndexOf = (
 		case "head":
 		case "headStamp":
 		case "founding":
-		case "judgeMarker":
+		case "commitMarker":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":

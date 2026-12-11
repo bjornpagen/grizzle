@@ -1715,7 +1715,7 @@ export class Transform {
 					? s
 					: { ...s, table, function: fn, twin }
 			}
-			case "createJudgeMarker":
+			case "createCommitMarker":
 			case "createSecret": {
 				const table = this.name(s.table, "relation")
 				return table === s.table ? s : { ...s, table }

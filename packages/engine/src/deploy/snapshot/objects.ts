@@ -33,7 +33,7 @@ import {
 	type CreateRowType,
 	type CreateSchema,
 	type CreateSecret,
-	type CreateJudgeMarker,
+	type CreateCommitMarker,
 	type CreateTable,
 	type CreateView,
 	type DomainConstraint,
@@ -220,9 +220,9 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			 * The rule judge's marker (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE, its revoke and its deferred
 			 * trigger, which runs the judge; its table is no relation's, so no snapshot table names it.
 			 */
-			readonly kind: "judgeMarker"
+			readonly kind: "commitMarker"
 			readonly object: O
-			readonly create: CreateJudgeMarker
+			readonly create: CreateCommitMarker
 	  }
 	| {
 			/** A keyed table (physical/ddl/context.ts KeyedTable), a head's (physical/ddl/stamps.ts) or the sealed sessions'
@@ -590,8 +590,8 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a founding table's CREATE TABLE and its revoke")
-		case "judgeMarker":
-			return s?.kind === "createJudgeMarker" &&
+		case "commitMarker":
+			return s?.kind === "createCommitMarker" &&
 				o.ddl.length === 3 &&
 				o.ddl[1]?.kind === "revoke" &&
 				o.ddl[2]?.kind === "createConstraintTrigger"
@@ -625,7 +625,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "head":
 		case "sessions":
 		case "founding":
-		case "judgeMarker":
+		case "commitMarker":
 			return v.create.table
 		case "storedTable":
 			return v.create.name
@@ -811,7 +811,7 @@ export const builtOver = <O extends AnyObject>(
 		case "sessions":
 		case "headStamp":
 		case "founding":
-		case "judgeMarker":
+		case "commitMarker":
 		case "validation":
 			return undefined
 	}
@@ -926,7 +926,7 @@ const objectParts = <O extends AnyObject>(
 		case "sessions":
 		case "headStamp":
 		case "founding":
-		case "judgeMarker":
+		case "commitMarker":
 		case "validation":
 			return []
 	}

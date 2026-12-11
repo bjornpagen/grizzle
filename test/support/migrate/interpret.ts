@@ -24,7 +24,6 @@ import {
 	type SetOperand,
 	sourceQualifier,
 	type SqlStatement,
-	judgeMarkerColumn,
 	type TableConstraint,
 	tableConstraints,
 	type Update,
@@ -3833,13 +3832,17 @@ class Model {
 				})
 				return
 			}
-			case "createJudgeMarker":
+			case "createCommitMarker":
 				if (!this.#ours(s.table)) {
 					return
 				}
-				this.#claimRelation(s.table.name, `the judge's marker ${printObjectName(s.table)}`)
+				this.#claimRelation(s.table.name, `the commit marker ${printObjectName(s.table)}`)
 				this.#tables.set(s.table.name, {
-					columns: [{ name: judgeMarkerColumn, type: types.uuid, generation: { kind: "none" } }],
+					columns: Arr.map(s.columns, (c) => ({
+						name: c.name,
+						type: c.type,
+						generation: { kind: "none" }
+					})),
 					rows: []
 				})
 				return

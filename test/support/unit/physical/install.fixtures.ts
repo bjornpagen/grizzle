@@ -151,7 +151,7 @@ export const justifiedBy: { readonly [K in PhysicalKind]: Justified } = {
 	index: "a law or a program",
 	validation: "any reason",
 	ruleJudge: "any reason",
-	judgeMarker: "any reason",
+	commitMarker: "any reason",
 	lawFunction: "a law or a program",
 	lawTrigger: "a law or a program",
 	immutableGuard: "any reason",
@@ -389,7 +389,7 @@ const createdNames = (statement: ManifestStatement): ReadonlyArray<ResolvedName>
 		case "createSchema":
 			return [schemaName(statement.name)]
 		case "createTable":
-		case "createJudgeMarker":
+		case "createCommitMarker":
 		case "createSecret":
 			return [objectName("relation", statement.table), objectName("type", statement.table)]
 		case "createStoredTable":
@@ -470,7 +470,7 @@ const rolesNamed = (statement: ManifestStatement): ReadonlyArray<string> => {
 		case "packConstant":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
-		case "createJudgeMarker":
+		case "createCommitMarker":
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "createSecret":

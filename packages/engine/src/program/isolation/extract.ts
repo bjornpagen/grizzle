@@ -4889,7 +4889,7 @@ const statementColumns = (
 		case "createFunction":
 		case "createImmutableGuardTrigger":
 		case "createIndex":
-		case "createJudgeMarker":
+		case "createCommitMarker":
 		case "createSecret":
 		case "createPolicy":
 		case "createPublication":

@@ -57,6 +57,7 @@ import {
 	derived,
 	desc,
 	eq,
+	exists,
 	gt,
 	isIn,
 	lit,
@@ -466,6 +467,51 @@ export const eventRow = (
 		[]
 	)
 }
+
+/**
+ * The rows of `array`, an array of `delta`'s rows, that still stand in `table` with the image they were written with
+ * (`image`: its primary key's columns and every column a probe reads), into the variable `target`: one seek of the
+ * table's primary key for each row. A probe parked for COMMIT (physical/ddl/rules.ts addProbes) is judged over these
+ * alone, so a parked row deleted or rewritten before COMMIT is no row its block reads, and a key it named is unmet only
+ * where a row still standing names it, where its block's own standing check read the rows apart from its keys.
+ *
+ *   SELECT coalesce(array_agg(ROW(r2.<column>, ...)::<row type>), '{}') FROM unnest(<array>) AS r2
+ *     WHERE EXISTS (SELECT FROM <table> AS r1 WHERE r1.<image column> = r2.<image column> AND ...) INTO <target>
+ */
+export const standingRows = (
+	schema: string,
+	delta: RuleDelta,
+	target: string,
+	array: Expr,
+	table: ObjectName,
+	image: NonEmptyReadonlyArray<string>
+): PlStatement =>
+	rowsInto(
+		schema,
+		delta,
+		target,
+		mapNonEmpty(delta.row, (c): Expr => col("r2", c.name)),
+		[
+			{
+				kind: "function",
+				call: call("unnest", [array]),
+				alias: "r2",
+				columns: { kind: "named", names: [], ordinality: false },
+				lateral: false,
+				rows: "operand"
+			}
+		],
+		[
+			exists(writtenSublink, () =>
+				simpleSelect(
+					[],
+					[{ kind: "table", table, alias: "r1" }],
+					mapNonEmpty(image, (c) => eq(col("r1", c), col("r2", c)))
+				)
+			)
+		],
+		[]
+	)
 
 /** The empty array of `delta`'s rows into its variable: the side a row trigger's event wrote no row of. */
 export const noEventRow = (schema: string, delta: RuleDelta): PlStatement => ({

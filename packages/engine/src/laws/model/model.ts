@@ -463,6 +463,16 @@ export const constraintLawMap = (entries: ReadonlyArray<ConstraintLaw>): Constra
 }
 
 /**
+ * Where a rule trigger is held (plan.ts RuleHolder), its probes' timing settled by the schema-wide deferral
+ * (`#deferral`): by the set judge; or by its probes (physical/ddl/rules.ts addStatementProbes), a key its source names
+ * and its target lacks refused at the statement's end where `immediate`, and parked for COMMIT where `deferred`.
+ */
+export type HeldBy =
+	| { readonly kind: "judge" }
+	| { readonly kind: "rows" }
+	| { readonly kind: "probes"; readonly timing: "immediate" | "deferred" }
+
+/**
  * A law judged at every COMMIT, held as `holder` says (plan.ts RuleHolder): by the set judge and the captures that feed
  * it (physical/ddl/rules.ts addRules), or by its own deferred row trigger on each table it reads (addRowProbes); a rule
  * over a query (analysis/theory/query.ts), or a containment the law model discharges to probes (plan.ts
@@ -479,7 +489,7 @@ export interface RuleTrigger {
 	/** Its law as the borrow rules read it (`triggerLawsOver`): its witnesses and what holds its occurrences, made once. */
 	readonly trigger: TriggerLaw
 	readonly rule: QueryRule
-	readonly holder: RuleHolder
+	readonly holder: HeldBy
 	/** The part of its law it judges (plan.ts PlannedRule `part`), which `named` is minted from with the law. */
 	readonly part: RulePart
 	readonly named: Identity<"lawTrigger">
@@ -882,14 +892,21 @@ export type CycleSource =
 	  }
 
 /** The edges of the foreign key graph `plans` order a write's statements by (`#deferral`): every foreign key its family
- * does not fix deferred, from its relation to its target. A PERIOD foreign key is none: always deferred, it is checked
+ * does not fix deferred, from its relation to its target, and every containment its probes hold that the rule may
+ * keep immediate (plan.ts ProbeTiming), from its source to its target, which orders a write's statements as a foreign
+ * key does. A PERIOD foreign key is none: always deferred, it is checked
  * at the COMMIT, so it orders no statement (write/frontend/schedule.ts scheduleStratum) and closes no cycle. */
 const fkEdges = (plans: ReadonlyArray<LawPlan>): ReadonlyArray<readonly [string, string]> =>
-	plans.flatMap((plan) =>
-		plan.natives.flatMap((n): ReadonlyArray<readonly [string, string]> =>
+	plans.flatMap((plan) => [
+		...plan.natives.flatMap((n): ReadonlyArray<readonly [string, string]> =>
 			n.kind === "ForeignKey" && n.deferral !== "deferred" ? [[n.relation.name, n.target.name]] : []
+		),
+		...plan.rules.flatMap((r): ReadonlyArray<readonly [string, string]> =>
+			r.holder.kind === "probes" && r.holder.timing !== "deferred" && r.rule.kind === "contained"
+				? [[r.rule.from.relation, r.rule.to.relation]]
+				: []
 		)
-	)
+	])
 
 /** A foreign key the schema-wide deferral rule decides, as the rule asks about it: its relation, its target and the
  * target's fields it references as plain columns. */
@@ -993,7 +1010,10 @@ const enforcedOf = (
 	}
 	for (const r of rules) {
 		for (const law of [r.law.id, ...r.implied]) {
-			listed(law, "commit")
+			listed(
+				law,
+				r.holder.kind === "probes" && r.holder.timing === "immediate" ? "statement" : "commit"
+			)
 		}
 	}
 	return latest
@@ -1503,7 +1523,8 @@ class Specializer {
 						this.#ruleTrigger(
 							plan.law,
 							rule,
-							impliedRules.get(ruleKey(plan.law.id, rule.part)) ?? []
+							impliedRules.get(ruleKey(plan.law.id, rule.part)) ?? [],
+							deferred
 						)
 					)
 		)
@@ -1666,8 +1687,14 @@ class Specializer {
 	 * ordinary relation it reads, a function of its own. A check's own name is no trigger's: its triggers stand on every table it reads, beside
 	 * each table's own constraints, so its name is unique in no table's namespace.
 	 */
-	#ruleTrigger(law: TheoryLaw, planned: PlannedRule, implied: ReadonlyArray<LawId>): RuleTrigger {
-		const { rule, holder, part } = planned
+	#ruleTrigger(
+		law: TheoryLaw,
+		planned: PlannedRule,
+		implied: ReadonlyArray<LawId>,
+		deferral: Deferral
+	): RuleTrigger {
+		const { rule, part } = planned
+		const holder = this.#heldBy(rule, planned.holder, deferral)
 		const named = this.#named(identity.lawTrigger(law.named, part))
 		const tables = [...law.reads].flatMap((name): ReadonlyArray<RuleTable> => {
 			const relation = this.theory.relations[name]
@@ -1700,6 +1727,43 @@ class Specializer {
 			held: lawHolding(rule)
 		}
 		return { law, implied, trigger, rule, holder, part, named, tables: [first, ...rest], covered }
+	}
+
+	/**
+	 * Where a rule is held (HeldBy): its plan's holder, a probes holder's timing the rule's (ProbeTiming `rule`) settled as
+	 * a foreign key's is (`#deferral`): deferred on a cycle of the references that order a write's statements or into a
+	 * replaceable target, its target holding a field its terms do not name; else immediate.
+	 */
+	#heldBy(rule: QueryRule, holder: RuleHolder, deferral: Deferral): HeldBy {
+		switch (holder.kind) {
+			case "judge":
+			case "rows":
+				return holder
+			case "probes": {
+				if (holder.timing === "deferred" || rule.kind !== "contained") {
+					return { kind: "probes", timing: "deferred" }
+				}
+				const relation = defined(
+					this.theory.relations[rule.from.relation],
+					"a probed rule's source"
+				)
+				if (relation.kind === "relation" && relation.mutable) {
+					return { kind: "probes", timing: "deferred" }
+				}
+				const target = defined(this.theory.relations[rule.to.relation], "a probed rule's target")
+				const named = new Set(rule.to.terms.map((t) => t.field))
+				return {
+					kind: "probes",
+					timing: deferral.rule({
+						relation,
+						target,
+						targetFields: target.fields.filter((f) => named.has(f.name))
+					})
+						? "deferred"
+						: "immediate"
+				}
+			}
+		}
 	}
 
 	/** The law `id` names, which the theory states. */

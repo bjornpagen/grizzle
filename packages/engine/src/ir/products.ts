@@ -606,7 +606,7 @@ export const physicalKinds = [
 	"validation",
 	"ruleJudge",
 	"lawFunction",
-	"judgeMarker",
+	"commitMarker",
 	"lawTrigger",
 	"immutableGuard",
 	"immutableTrigger",

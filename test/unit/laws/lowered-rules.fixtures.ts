@@ -88,12 +88,10 @@ import {
  *
  * A third box states, over R2 keyed by id, holding a second field a or not, and S on R2's level or the one above it, a
  * containment of S's x into R2's id on S's level, and the rule of S's x into D, R2's ids, one match of R2 binding id to
- * the head term, on the level above R2's, one or both. Each plans one foreign key from S's x into R2's id, the rule's
- * part deferred to COMMIT and the stated containment's as the schema-wide rule decides it (laws/model/model.ts
- * #deferral): immediate into a target whose every field it references, deferred into one with a field beyond them,
- * which a write may replace. The two are one constraint, its name read off its sides alone (laws/model/model.ts
- * nativeIdentity), immediate where the stated containment's is and naming both laws; one of each deferral, under one
- * name, was a defect of the installation (physical/obligations/graph.ts add).
+ * the head term, on the level above R2's, one or both. The rule's part plans one foreign key from S's x into R2's id,
+ * deferred to COMMIT, naming the rule's law; the stated containment is held by its probes (laws/model/plan.ts
+ * RuleHolder `probes`), timed as the schema-wide rule decides it (laws/model/model.ts #deferral): immediate into a
+ * target whose every field it references, deferred into one with a field beyond them, which a write may replace.
  *
  * Planted in a scratch copy, each of these fails the first box: a lowering that drops a match's constant column; one
  * whose superkey plans no UNIQUE; and one that ignores condition 4, lowering a definition whose matches share a
@@ -1045,44 +1043,50 @@ export const assertShared = (
 	c: SharedCase,
 	installation: Installation
 ): readonly [SharedFeature, SharedFeature] => {
-	const keys = foreignKeysFromS(installation)
-	assert.equal(keys.length, 1, "one foreign key from S")
-	const fk = defined(keys[0], "the foreign key from S")
-	const sides: readonly [ReadonlyArray<string>, string, ReadonlyArray<string>] = [
-		Arr.map(fk.columns, (col) => col.column),
-		fk.references.name,
-		Arr.map(fk.referencedColumns, (col) => col.column)
-	]
-	assert.deepEqual(
-		sides,
-		[
-			[installation.names.column("S", "x")],
-			tableOf(installation, "R2"),
-			[installation.names.column("R2", "id")]
-		],
-		"the foreign key is S's x into R2's id"
+	const probed = Arr.flatMap(installation.laws.rules, (r) =>
+		r.rule.kind === "contained" && r.rule.from.relation === "S" && r.holder.kind === "probes"
+			? [{ law: r.law.id, timing: r.holder.timing }]
+			: []
 	)
+	assert.equal(probed.length, c.stated ? 1 : 0, "the stated containment, held by its probes")
+	const keys = foreignKeysFromS(installation)
+	assert.equal(keys.length, c.rule ? 1 : 0, "one foreign key from S, the rule's part's")
 	const laws = lawsBesidePrimary(installation)
 	const named = (c.stated ? 1 : 0) + (c.rule ? 1 : 0)
 	assert.equal(laws.length, named, "S's table names one law per law the case states")
-	assert.deepEqual(
-		new Set(
-			lawsOfConstraint(
-				installation.constraintToLaw,
-				{ kind: "table", name: tableOf(installation, "S") },
-				fk.name
-			)
-		),
-		new Set(laws),
-		"the foreign key names every law S's table holds beside its primary key's"
-	)
-	const deferred = !c.stated || c.wide
+	for (const fk of keys) {
+		const sides: readonly [ReadonlyArray<string>, string, ReadonlyArray<string>] = [
+			Arr.map(fk.columns, (col) => col.column),
+			fk.references.name,
+			Arr.map(fk.referencedColumns, (col) => col.column)
+		]
+		assert.deepEqual(
+			sides,
+			[
+				[installation.names.column("S", "x")],
+				tableOf(installation, "R2"),
+				[installation.names.column("R2", "id")]
+			],
+			"the foreign key is S's x into R2's id"
+		)
+		assert.deepEqual(
+			new Set(
+				lawsOfConstraint(
+					installation.constraintToLaw,
+					{ kind: "table", name: tableOf(installation, "S") },
+					fk.name
+				)
+			),
+			new Set(Arr.filter(laws, (l) => !Arr.some(probed, (p) => p.law === l))),
+			"the foreign key names the rule's law alone"
+		)
+		assert.equal(fk.deferrable, "INITIALLY DEFERRED", "the rule's part is deferred to COMMIT")
+	}
+	const timing = probed[0]?.timing ?? "deferred"
 	assert.equal(
-		fk.deferrable,
-		deferred ? "INITIALLY DEFERRED" : "NOT DEFERRABLE",
-		deferred
-			? "the foreign key is deferred: no stated containment holds it immediate, or R2 holds a field it does not reference"
-			: "the foreign key is immediate, as the stated containment's is"
+		timing,
+		c.stated && !c.wide ? "immediate" : "deferred",
+		"the stated containment is immediate into a target whose every field it references, deferred where R2 holds a field beyond them"
 	)
-	return [deferred ? "deferred" : "immediate", named === 2 ? "both laws" : "one law"]
+	return [timing, named === 2 ? "both laws" : "one law"]
 }

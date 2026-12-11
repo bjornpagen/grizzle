@@ -346,7 +346,7 @@ const judgedTables: ReadonlySet<PhysicalKind> = new Set<PhysicalKind>([
 	"storedTable",
 	"founding",
 	"head",
-	"judgeMarker"
+	"commitMarker"
 ])
 
 /**

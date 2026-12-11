@@ -1119,6 +1119,34 @@ const clockInlined = everyNode((node) => {
 })
 
 /**
+ * Each recorded rule judge's marker as a commit marker (sql/ast.ts CreateCommitMarker): the object kind judgeMarker and
+ * its CREATE, CreateJudgeMarker, one fixed column, become a commitMarker whose CREATE states its columns, the judge's
+ * one nonce (uuid), so a park of a probes holder is the same object kind. The marker keeps its name and its trigger, so
+ * the migration generate drafts from the crossed record leaves it where its CREATE is unchanged.
+ */
+const commitMarkers = everyNode((node) => {
+	const isObject = Object.hasOwn(node, "ident") && Object.hasOwn(node, "ddl")
+	switch (node["kind"]) {
+		case "createJudgeMarker":
+			return {
+				kind: "createCommitMarker",
+				table: node["table"],
+				columns: [
+					{
+						name: "nonce",
+						type: { kind: "builtin", name: "uuid", array: false },
+						collation: "default"
+					}
+				]
+			}
+		case "judgeMarker":
+			return isObject ? { ...node, kind: "commitMarker" } : node
+		default:
+			return node
+	}
+})
+
+/**
  * Each recorded constant of a format before constants' bodies were recorded, `{ header, reach }` with no source, is a
  * crossed constant (deploy/snapshot/recorded.ts CrossedConstant) of the same header and reach: all that record states
  * of it, its body being only in the committed migration file that created it. A constant recorded with its source's
@@ -1771,6 +1799,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane NO-ADVICE-LAW added the count-holding function a loader's call runs first under no plan advice (write/borrow/counts.ts, identity borrowCounts), whose body calls pg_try_advisory_xact_lock, pg_advisory_lock_shared, pg_advisory_unlock_shared and pg_restore_relation_stats (sql/ast.ts builtin functions): members the record's type widened, which every recorded statement holds as it stands, and the migration that reaches the format, under `absent`, creates the function and grants every role EXECUTE on it",
 		step: unchanged
+	},
+	{
+		pin: "d28b6fbbfeb6d217cff6c1498741e6daceb1eda0",
+		from: "14:728cbc6d83dda8525e280f99174f7a0d1284610f8326926e546f3eca0d256efc",
+		to: "14:a0f84ba5ee71911072e7d7d5b2375baff17ca973599308c10645b36164906ac7",
+		change:
+			"lane CONTAIN-DISTINCT held a containment into a target no write changes by its probes, one statement probe at each distinct key, its deferred misses parked in a commit marker of its own (sql/ast.ts CreateCommitMarker), so the rule judge's marker (judgeMarker, CreateJudgeMarker) is a commit marker too: each recorded one becomes a commitMarker whose CREATE states its one nonce column, its name and trigger kept, so the drafted migration leaves it",
+		step: commitMarkers
 	}
 ]
 

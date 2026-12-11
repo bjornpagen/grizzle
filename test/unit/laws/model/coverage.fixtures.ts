@@ -185,11 +185,11 @@ export const checkShape = (s: Shape): void => {
 }
 
 /** What closes the references A → C → B back into A: a PERIOD foreign key, a plain one, or nothing. */
-export type Closer = "a PERIOD foreign key" | "a plain foreign key" | "nothing"
+export type Closer = "a PERIOD foreign key" | "a plain containment" | "nothing"
 
 export const closers: Arr.NonEmptyReadonlyArray<Closer> = [
 	"a PERIOD foreign key",
-	"a plain foreign key",
+	"a plain containment",
 	"nothing"
 ]
 
@@ -211,7 +211,7 @@ const cycleOf = (closer: Closer): SchemaDesc => ({
 		contained(on("C", ["x"]), on("B", ["id"])),
 		...(closer === "a PERIOD foreign key"
 			? [contained(on("B", ["g", "t"]), on("A", ["k", "s"]))]
-			: closer === "a plain foreign key"
+			: closer === "a plain containment"
 				? [contained(on("B", ["g"]), on("A", ["id"]))]
 				: [])
 	],
@@ -219,9 +219,9 @@ const cycleOf = (closer: Closer): SchemaDesc => ({
 })
 
 /**
- * The cycles of the foreign keys that order a write's statements, and A's reference into C on them, as the closer
- * makes them: a plain closer makes A, B and C one cycle, A's reference deferred on it; a PERIOD one, checked at the
- * COMMIT, orders no statement, so it closes none and A's reference stays immediate, as with no closer.
+ * The cycles of the references that order a write's statements, and A's reference into C on them, as the closer makes
+ * them: a plain closer, held by its probes, makes A, B and C one cycle, A's reference deferred on it; a PERIOD one,
+ * checked at the COMMIT, orders no statement, so it closes none and A's reference stays immediate, as with no closer.
  */
 export const checkCloser = (closer: Closer): void => {
 	const model = modelOf(cycleOf(closer))
@@ -229,22 +229,27 @@ export const checkCloser = (closer: Closer): void => {
 	const owned = owning(cycleOf(closer))
 	succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const natives = nativesOf(model)
-	const [reference, ...more] = Arr.filter(
-		natives,
-		(o): o is NativeOf<"ForeignKey"> => o.kind === "ForeignKey" && o.relation.name === "A"
+	/** A's containment into C, held by its probes (laws/model/model.ts HeldBy `probes`): its timing. */
+	const [reference, ...more] = Arr.flatMap(model.rules, (r) =>
+		r.rule.kind === "contained" && r.rule.from.relation === "A" && r.holder.kind === "probes"
+			? [r.holder.timing]
+			: []
 	)
-	assert.ok(reference !== undefined && more.length === 0, "one foreign key from A")
-	const cycle = closer === "a plain foreign key"
+	assert.ok(
+		reference !== undefined && more.length === 0,
+		"one containment from A held by its probes"
+	)
+	const cycle = closer === "a plain containment"
 	assert.deepEqual(
 		{
 			periods: Arr.filter(natives, (o) => o.kind === "PeriodForeignKey").length,
 			cycles: model.fkCycles,
-			deferrable: reference.deferrable
+			timing: reference
 		},
 		{
 			periods: closer === "a PERIOD foreign key" ? 1 : 0,
 			cycles: cycle ? [["A", "B", "C"]] : [],
-			deferrable: cycle
+			timing: cycle ? "deferred" : "immediate"
 		}
 	)
 }
