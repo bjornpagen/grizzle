@@ -23,7 +23,7 @@ import {
 	containedBuilder,
 	countedBuilder,
 	emptyBuilder,
-	exitedBuilder,
+	transitionBuilder,
 	finBuilder,
 	foldBuilder,
 	keyBuilder,
@@ -158,7 +158,11 @@ import type {
 	Monoid as MonoidOf,
 	Mutable,
 	Empty,
+	AnyTransition,
+	Steppable,
 	Transition,
+	TransitionTarget,
+	MirrorsNoTransition,
 	NoSetKey,
 	OrderedFamily,
 	IndexOfCount,
@@ -792,7 +796,9 @@ export const key = builder(
 	"key",
 	[1, 1],
 	<
-		S extends Side<AnyRelation | AnyDerived | Selection<AnyRelation | AnyDerived>>,
+		S extends Side<
+			AnyRelation | AnyDerived | AnyTransition | Selection<AnyRelation | AnyDerived | AnyTransition>
+		>,
 		N extends string,
 		C
 	>(
@@ -840,6 +846,35 @@ type ScalarKeyed<R> = R extends {
 	: unknown
 
 /**
+ * entered(R): the rows a call leaves R holding at keys it found holding none, a source only a law reads. R is mutable in
+ * its schema (the schema refuses a closed relation's transition, TransitionsOpen) and keyed by scalars. Its heading is
+ * R's. A law over it is judged over the call's net change, at COMMIT, where no write is proved unable to make one.
+ */
+export const entered = builder(
+	"entered",
+	[1, 1],
+	<R extends AnyRelation>(
+		target: R & ScalarKeyed<R>,
+		...extra: readonly []
+	): Transition<R, "entered"> => transitionBuilder<R, "entered">("entered", target, extra)
+)
+
+/**
+ * step(R): the pairs of rows a call found and leaves at one key of R that differ at some field, a source only a law
+ * reads, its heading R's key fields once and every other field f as old_<f> and new_<f> (Steppable refuses a relation
+ * with no other field, and one whose key field is spelled so). R is mutable in its schema and keyed by scalars, and the
+ * schema keeps its rows (StepsKept: empty(name, exited(R))), so a key's every change is a step.
+ */
+export const step = builder(
+	"step",
+	[1, 1],
+	<R extends AnyRelation>(
+		target: R & ScalarKeyed<R> & Steppable<R>,
+		...extra: readonly []
+	): Transition<R, "step"> => transitionBuilder<R, "step">("step", target, extra)
+)
+
+/**
  * exited(R): the rows of the open relation R a call removes at keys it leaves holding none, a source only a law reads:
  * empty(name, exited(R)) states R's rows are never removed. R is mutable in its schema (the schema refuses a closed
  * relation's transition, TransitionsOpen) and keyed by scalars.
@@ -847,15 +882,18 @@ type ScalarKeyed<R> = R extends {
 export const exited = builder(
 	"exited",
 	[1, 1],
-	<R extends AnyRelation>(target: R & ScalarKeyed<R>, ...extra: readonly []): Transition<R> =>
-		exitedBuilder<R>(target, extra)
+	<R extends AnyRelation>(
+		target: R & ScalarKeyed<R>,
+		...extra: readonly []
+	): Transition<R, "exited"> => transitionBuilder<R, "exited">("exited", target, extra)
 )
 
 /**
  * empty(name, source): the source holds no row, a law named `name`. empty(name, exited(R)) is discharged where the
  * schema's writes compile: a ChangeSet that can remove a row of R at a key it leaves holding none (a delete of R, a
  * delete of an owner whose family R is, a put whose key holds a range) is refused, in the types and when it compiles,
- * naming the law, so it emits no SQL and no write pays for it.
+ * naming the law, so it emits no SQL and no write pays for it. Over entered(R) or step(R) it is judged over the call's
+ * net change, at COMMIT. A selection's emptiness is a check's: check(name, T, (t) => Logic.not(φ)).
  */
 export const empty = builder(
 	"empty",
@@ -972,7 +1010,7 @@ export const check = builder(
 	[3, 3],
 	<
 		const Name extends string,
-		R extends AnyRelation | RuleReadDerived,
+		R extends AnyRelation | RuleReadDerived | AnyTransition,
 		N extends string,
 		C,
 		Pr extends PredicateLike
@@ -981,7 +1019,9 @@ export const check = builder(
 		target: R & Showing<N, C>,
 		predicate: (
 			row: RowScalars<Shows<N, C>>
-		) => Pr & Parameterless<Pr> & (R extends RuleReadDerived ? unknown : Hosted<Pr>),
+		) => Pr &
+			Parameterless<Pr> &
+			(R extends RuleReadDerived | AnyTransition ? unknown : Hosted<Pr>),
 		...extra: readonly []
 	): Check<Name, R> => checkBuilder<Name, R>(name, target, predicate, extra)
 )
@@ -998,7 +1038,8 @@ export const on = builder(
 			| AnyRelation
 			| AnyClosed
 			| RuleReadDerived
-			| Selection<AnyRelation | AnyClosed | RuleReadDerived>,
+			| AnyTransition
+			| Selection<AnyRelation | AnyClosed | RuleReadDerived | AnyTransition>,
 		C,
 		const T extends readonly [SideTermOf<C>, ...SideTermOf<C>[]]
 	>(
@@ -1025,7 +1066,7 @@ export const select = builder(
 	"select",
 	[2, 2],
 	<
-		R extends AnyRelation | AnyClosed | RuleReadDerived,
+		R extends AnyRelation | AnyClosed | RuleReadDerived | AnyTransition,
 		N extends string,
 		C,
 		Pr extends PredicateLike
@@ -1049,7 +1090,8 @@ export const contained = builder(
 		left: L & SideShows<NL, CL>,
 		right: R &
 			SideShows<NR, CR> &
-			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>> &
+			TransitionTarget<L, R>,
 		...extra: readonly []
 	): Containment<L, R> => containedBuilder<L, R>(left, right, extra)
 )
@@ -1059,10 +1101,11 @@ export const mirrors = builder(
 	"mirrors",
 	[2, 2],
 	<L extends AnySide, R extends AnySide, NL extends string, CL, NR extends string, CR>(
-		left: L & SideShows<NL, CL>,
+		left: L & SideShows<NL, CL> & MirrorsNoTransition<L>,
 		right: R &
 			SideShows<NR, CR> &
-			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>>,
+			SidesCompatible<SideHosts<CL, L["terms"]>, SideHosts<CR, R["terms"]>> &
+			MirrorsNoTransition<R>,
 		...extra: readonly []
 	): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
 )
@@ -1220,7 +1263,7 @@ export const fold = builder(
 	>(
 		family: Fa,
 		monoid: M,
-		step: S &
+		stepSide: S &
 			SideShows<SN, SC> &
 			(
 				| Side<MemberRelationOf<Fa> | Selection<MemberRelationOf<Fa>>>
@@ -1235,7 +1278,7 @@ export const fold = builder(
 			) &
 			FoldEnd<Fa, M, EC, EK, E["terms"], SC, S["terms"]>,
 		...extra: readonly []
-	): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, step, end, extra)
+	): Fold<Fa, M, S, E> => foldBuilder<Fa, M, S, E>(family, monoid, stepSide, end, extra)
 )
 
 /**

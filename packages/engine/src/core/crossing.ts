@@ -1435,6 +1435,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane DRIFT-FN recorded every function by the form PostgreSQL stores its body in, so the drift check holds every installed function's body: an SQL constant and a literal pack whole (their RETURN bodies), a PL/pgSQL constant by its header and its source's digest (deploy/snapshot/recorded.ts RecordedConstant `source`), where a constant was recorded by its header alone; a recorded constant of no source is a crossed constant (CrossedConstant), its header and reach, which the draft holds to its target's signature",
 		step: constantsByBody
+	},
+	{
+		pin: "0f6d89a5c1c43ee1aeb81883bf3c69e6ef6741ae",
+		from: "14:cf1725a668e9942f626f4af31f29b877acf605ae51eb2eb876d52260ad94b8d0",
+		to: "14:d5ec5e498346d7b95b8a5bc3f3dc61b0f27b26871a0f69249151de2404f78176",
+		change:
+			"lane F-TRANSITION-3 replaced a statement's empty arm by the transition arm, every law over entered(R), step(R) or exited(R), which moved the record's type and no record: no consumer's committed record states empty(name, exited(R)), the one statement of the arm it replaced, since it landed at 0c281318 (metis, qti-pie and den state none): the record is unchanged",
+		step: unchanged
 	}
 ]
 

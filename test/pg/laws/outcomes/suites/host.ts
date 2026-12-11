@@ -298,6 +298,7 @@ const brokenOf = (law: Law): Broken | undefined => {
 		case "tree":
 		case "above":
 		case "fold":
+		case "transition":
 		case "variant":
 		case "sealed":
 			return undefined

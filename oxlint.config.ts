@@ -68,6 +68,7 @@ const DICTIONARY_MINTS = [
 	"test/types/schema/scoped-entries.dictionary.ts",
 	"test/types/schema/empty-level.dictionary.ts",
 	"test/types/schema/never-exited.dictionary.ts",
+	"test/types/schema/transitions.dictionary.ts",
 	"test/types/schema/derived-shape.dictionary.ts",
 	"test/types/schema/fold-carriers.dictionary.ts",
 	"test/types/changeset/nesting.dictionary.ts",

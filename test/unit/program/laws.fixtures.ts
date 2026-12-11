@@ -48,6 +48,7 @@ import {
 	onBuilder,
 	selectBuilder,
 	statementDescOf,
+	transitionBuilder,
 	unitBuilder
 } from "#compiler/schema/statements.ts"
 import { type ObjectName, tableConstraints } from "#compiler/sql/ast.ts"
@@ -129,6 +130,7 @@ type StatementCase =
 	| { readonly kind: "mirrors"; readonly left: number; readonly right: number }
 	| { readonly kind: "coverage"; readonly from: number; readonly to: number }
 	| { readonly kind: "mutable"; readonly table: number }
+	| { readonly kind: "entered"; readonly table: number; readonly field: string }
 
 /** The schema's levels: one, or the tables a level above the core, restating the core's statements at these indices. */
 type Levels =
@@ -334,8 +336,9 @@ const tableGen =
 			: drawnTable
 	}
 
-/** The statements a case's tables admit: a key, a selected key and a check over an integer, a containment and a
- * mirrors between two tables keyed by their ids, a coverage between two keyed by their ranges. */
+/** The statements a case's tables admit: a key, a selected key and a check over an integer, a check over the rows a
+ * call enters into a table keyed by its id, a containment and a mirrors between two tables keyed by their ids, a
+ * coverage between two keyed by their ranges. */
 const statementGens = (
 	tables: ReadonlyArray<TableCase>
 ): Arr.NonEmptyReadonlyArray<Gen<StatementCase>> => {
@@ -349,6 +352,7 @@ const statementGens = (
 	}
 	const ids = pairs("id")
 	const ranges = pairs("range")
+	const entered = Arr.filter(integral, ({ table }) => tables[table]?.keyed === "id")
 	const tableIndices = Arr.map(indexed, ({ i }) => i)
 	return nonEmpty(
 		[
@@ -366,6 +370,9 @@ const statementGens = (
 						(kind) =>
 							(s: Source): StatementCase => ({ kind, ...s.draw(element(integral)) })
 					)
+				: []),
+			...(Arr.isReadonlyArrayNonEmpty(entered)
+				? [(s: Source): StatementCase => ({ kind: "entered", ...s.draw(element(entered)) })]
 				: []),
 			...(Arr.isReadonlyArrayNonEmpty(ids)
 				? [
@@ -601,16 +608,28 @@ export const levelsOf = (
 				return containedBuilder(sideOf(s.from, ["id", "w"]), sideOf(s.to, ["id", "w"]), [])
 			case "mutable":
 				return mutableBuilder(valueAt(s.table), [])
+			case "entered":
+				return checkBuilder(
+					`Entered_${s.field}`,
+					transitionBuilder("entered", valueAt(s.table), []),
+					(row: Row) => logicValue.ge(term(row, s.field), 0),
+					[]
+				)
 		}
 	})
+	/** The tables a case's statements open: each mutable's, and each entered's, whose transition is an open table's. */
+	const open = Arr.flatMap(c.statements, (s) =>
+		s.kind === "mutable" || s.kind === "entered" ? [valueAt(s.table)] : []
+	)
+	/** The mutable of each table only an entered opens, which the schema states beside it. */
+	const enteredOpen = Arr.flatMap(c.statements, (s) =>
+		s.kind === "entered" ? [mutableBuilder(valueAt(s.table), [])] : []
+	)
 	/**
 	 * The units the mutable tables sit in (test/support/open.ts opened), stated on the base level, the core's: a unit is
 	 * stated at or below every relation under it, and the core's relations key by id first, as every table does.
 	 */
-	const units = Arr.filter(
-		opened(Arr.flatMap(c.statements, (s) => (s.kind === "mutable" ? [valueAt(s.table)] : []))),
-		(s) => statementDescOf(s)?.kind === "unit"
-	)
+	const units = Arr.filter(opened(open), (s) => statementDescOf(s)?.kind === "unit")
 	const tables: Level = {
 		relations: [
 			...Arr.map(values, (v) => [v.name, v] as const),
@@ -642,7 +661,12 @@ export const levelsOf = (
 				)
 			)
 		],
-		statements: [...statements, ...(c.arms ? kiloArms : []), ...(c.sealed ? [victorUnit] : [])]
+		statements: [
+			...statements,
+			...enteredOpen,
+			...(c.arms ? kiloArms : []),
+			...(c.sealed ? [victorUnit] : [])
+		]
 	}
 	const base: Level = {
 		relations: Rec.toEntries(core.relations),
@@ -965,7 +989,8 @@ export const lawKinds = {
 	domain: "a domain law",
 	pattern: "a pattern law",
 	variant: "a variant law",
-	sealed: "a sealed law"
+	sealed: "a sealed law",
+	transition: "a transition law"
 } as const satisfies { readonly [K in OwnLaw["kind"]]: `a ${K} law` }
 
 export type LawsFeature =

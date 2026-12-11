@@ -65,7 +65,7 @@ export const theoryViolations = (
 					forbid: vb.forbid(law.id, lawViolation(vb, sides, theory.families, statements, law, d))
 				}
 			}
-			const admitted = unwrap(ruleViolation(checked, law, d.violation))
+			const admitted = unwrap(ruleViolation(checked, law, d.rule, d.violation))
 			return { kind: "query", id: law.id, query: admitted.dag, root: admitted.root }
 		})
 		const supply = new LabelSupply(

@@ -1085,7 +1085,9 @@ const ruleNameOf = (installation: Installation, law: LawId): RuleName => {
 				: "Parented"
 	}
 	assert.ok(detail.kind === "rule", `the law ${law} is a rule or a containment`)
-	return nameOfLaw(detail.rule.kind === "whole" ? detail.rule.law : detail.rule)
+	const rule = detail.rule
+	assert.ok(rule.kind !== "transition", `the law ${law} is no transition's`)
+	return nameOfLaw(rule.kind === "whole" ? rule.law : rule)
 }
 
 /** The law of the rule or containment `rule` that `installation` states, whichever strategy discharges it. */

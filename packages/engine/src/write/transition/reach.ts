@@ -3,6 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TransitionDesc, TransitionKind } from "#compiler/ir/desc.ts"
 import { unitRelations } from "#compiler/write/delete/unit.ts"
 import type { FamilyAt, FamilyNode, RowChanges } from "#compiler/write/frontend/schedule.ts"
 import type {
@@ -11,21 +12,6 @@ import type {
 	ChosenTargets,
 	PutChoice
 } from "#compiler/write/put/choose.ts"
-
-/**
- * A transition of an open relation a law reads, over a call's state before (R0) and after (R1), its rows the primary key
- * partition of the netted delta: entered(R), the rows at keys R0 holds none at and R1 holds one; step(R), the pairs of
- * rows at one key R0 and R1 both hold that differ at some field; exited(R), the rows at keys R0 holds one at and R1
- * none. The schema states them of an open relation keyed by scalars alone (schema/own.ts closedTransition,
- * rangeTransition), so a put at a key writes the one row of that key.
- */
-export type Transition = "entered" | "step" | "exited"
-
-/** A law over one transition of a relation: the transition and the relation whose rows it reads. */
-export interface TransitionLaw {
-	readonly transition: Transition
-	readonly relation: string
-}
 
 /**
  * A write of a flight, as its plan runs it: one of a stratum's actions, a put with its choice, or one of its family
@@ -60,7 +46,7 @@ export type Unreached =
 	| "inPlace"
 
 /** What one write does to each transition of one relation it writes rows of: reaches it, or why not. */
-type Effect = { readonly [T in Transition]: "reaches" | Unreached }
+type Effect = { readonly [T in TransitionKind]: "reaches" | Unreached }
 
 /** A write of R's rows that makes no row of the law's transition, and why, once per way it writes them. */
 export interface Untouched {
@@ -225,12 +211,12 @@ const effectsOf = (
  * relation's rows can (`Unreached`), else reachable by each write that may. A transition reads the netted change of
  * the whole call, so a write that may make a row of it makes the law due, whatever another write leaves.
  */
-export const transitionReach = (chosen: ChosenTargets, law: TransitionLaw): Reach => {
+export const transitionReach = (chosen: ChosenTargets, law: TransitionDesc): Reach => {
 	const written = flightWrites(chosen).flatMap((write) => {
 		const effects = effectsOf(chosen, write, law.relation)
 		return isNonEmpty(effects) ? [{ write, effects }] : []
 	})
-	const reaching = (t: Transition) =>
+	const reaching = (t: TransitionKind) =>
 		written.filter(({ effects }) => effects.some((e) => e[t] === "reaches"))
 	const entering = reaching("entered")
 	const exiting = reaching("exited")
@@ -238,9 +224,9 @@ export const transitionReach = (chosen: ChosenTargets, law: TransitionLaw): Reac
 	 * that removes one and another that adds one, whose keys may meet. */
 	const paired = isNonEmpty(entering) && isNonEmpty(exiting) ? [...entering, ...exiting] : []
 	const by =
-		law.transition === "step"
+		law.kind === "step"
 			? written.filter((w) => w.effects.some((e) => e.step === "reaches") || paired.includes(w))
-			: law.transition === "entered"
+			: law.kind === "entered"
 				? entering
 				: exiting
 	if (isNonEmpty(by)) {
@@ -250,7 +236,7 @@ export const transitionReach = (chosen: ChosenTargets, law: TransitionLaw): Reac
 		kind: "vacuous",
 		writes: written.flatMap(({ write, effects }): ReadonlyArray<Untouched> => {
 			const why = effects.flatMap((e): ReadonlyArray<Unreached> => {
-				const touch = e[law.transition]
+				const touch = e[law.kind]
 				return touch === "reaches" ? [] : [touch]
 			})
 			return isNonEmpty(why) ? [{ write, why }] : []

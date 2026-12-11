@@ -525,6 +525,7 @@ const lawName = (law: Law): string => {
 		case "pattern":
 		case "variant":
 		case "sealed":
+		case "transition":
 			return law.kind
 	}
 }

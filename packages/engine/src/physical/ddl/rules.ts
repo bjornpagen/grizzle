@@ -27,6 +27,7 @@ import {
 	lawProofs,
 	type RuleLaw,
 	touchedOn,
+	type TransitionRule,
 	type WholeRule
 } from "#compiler/analysis/theory/query.ts"
 import {
@@ -306,8 +307,28 @@ const distinctReasons = (reasons: ReadonlyArray<PhysicalReason>): ReadonlyArray<
 	...new Map(reasons.map((r) => [canonicalTextOf(r), r] as const)).values()
 ]
 
-/** The SQLSTATE condition a rule's kind raises under. */
-const conditionOf = (rule: RuleTrigger): string => conditionOfLaw(lawOfRule(rule.rule))
+/**
+ * The deltas of the transaction that installs a transition rule (`everyRowCheck`): it changes no row, so each side of
+ * each relation it reads is empty.
+ */
+const noTransition = (): DeltaRelation => ({ kind: "empty" })
+
+/** The SQLSTATE condition a rule's kind raises under: a transition rule's by its law's kind, as a relation's law's. */
+const conditionOf = (rule: RuleTrigger): string => {
+	const r = rule.rule
+	if (r.kind !== "transition") {
+		return conditionOfLaw(lawOfRule(r))
+	}
+	switch (r.law.kind) {
+		case "empty":
+		case "check":
+			return "check_violation"
+		case "key":
+			return "unique_violation"
+		case "contained":
+			return "foreign_key_violation"
+	}
+}
 
 /** The SQLSTATE condition a law raises under: 23503 for a containment, 23505 for a key, 23514 for a check. */
 const conditionOfLaw = (law: RuleLaw<LawSide>): string => {
@@ -1409,13 +1430,18 @@ export const addRules = (
 		return [...sideBlock("added"), ...sideBlock("removed")]
 	}
 	/**
-	 * The judge's block of a whole rule: its violation over the units the transaction wrote (WholeRule `judged`), read
-	 * once whatever tables the transaction wrote of it, raising where it holds a row. Its region reads the delta of each
-	 * side its occurrences read of each holder of its unit, the sides its touches name (analysis/theory/query.ts
-	 * wholeTouches, unit.ts regionOf).
+	 * The judge's one block of a rule whose violation `query` it reads whole over its region (`unitBlock`,
+	 * `transitionBlock`), lowered over `columns` under `label`: one call reading each delta of a side the rule's touches
+	 * name (RuleTrigger `tables`), raising under the rule's law naming `raised`'s table where it finds a row; none where
+	 * the violation is provably none (Compiled).
 	 */
-	const unitBlock = (rule: RuleTrigger, unit: WholeRule): ReadonlyArray<Judged> => {
-		const label = `rule ${rule.law.named.display} over the units a transaction wrote`
+	const regionBlock = (
+		rule: RuleTrigger,
+		query: InferredQuery,
+		columns: QueryColumns,
+		label: string,
+		raised: TheoryTable
+	): ReadonlyArray<Judged> => {
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined => {
 			const t = tableOf(name)
 			return t === undefined ? undefined : sessionDelta(t, side)
@@ -1423,8 +1449,8 @@ export const addRules = (
 		const lowered = judgedStatement(
 			b,
 			catalog,
-			unit.judged,
-			definedAt(b.columns, unit.definitionOf),
+			query,
+			columns,
 			label,
 			rule.law.loc,
 			deltas,
@@ -1434,19 +1460,6 @@ export const addRules = (
 		if (lowered.kind === "none") {
 			return []
 		}
-		/**
-		 * The table its refusal names: the first, in its unit's order, of the tables whose writes can change it, the
-		 * holders its region reads a side of (RuleTrigger `tables`, WholeRule `sides`), each a table the constraint map
-		 * names its law by. A closed holder its region reads only where it loses rows, which only a data step does, whose
-		 * bracket's re-check judges the rule whole (physical/ddl/recheck.ts), is none of them, wherever it sorts among the
-		 * holders, a closed holder that sorts first among them included.
-		 */
-		const holders = unit.unit.holders.map((h) => h.relation)
-		const holder = headNonEmpty(
-			sortNonEmpty(rule.tables, (x, y) =>
-				compareNumbers(holders.indexOf(x.relation.name), holders.indexOf(y.relation.name))
-			)
-		)
 		const [first, ...rest] = rule.tables.flatMap((rt) =>
 			defined(
 				tableOf(rt.relation.name),
@@ -1473,16 +1486,55 @@ export const addRules = (
 							by: ruleRequester(rule),
 							body: {
 								declare: [],
-								body: [whenFound(lowered.statement, [raiseOf(b, rule, holder.relation)])]
+								body: [whenFound(lowered.statement, [raiseOf(b, rule, raised)])]
 							}
 						},
-						`the block of rule ${rule.law.named.display} over its units`,
+						`the block of ${label}`,
 						noNeed
 					)
 				]
 			}
 		]
 	}
+	/**
+	 * A whole rule's block (`regionBlock`), its violation over the units a transaction wrote, its refusal naming the
+	 * first, in its unit's order, of the tables whose writes can change it, the holders its region reads a side of
+	 * (RuleTrigger `tables`, WholeRule `sides`), each a table the constraint map names its law by. A closed holder its
+	 * region reads only where it loses rows, which only a data step does, whose bracket's re-check judges the rule whole
+	 * (physical/ddl/recheck.ts), is none of them, wherever it sorts among the holders, a closed holder that sorts first
+	 * among them included.
+	 */
+	const unitBlock = (rule: RuleTrigger, unit: WholeRule): ReadonlyArray<Judged> => {
+		const holders = unit.unit.holders.map((h) => h.relation)
+		const holder = headNonEmpty(
+			sortNonEmpty(rule.tables, (x, y) =>
+				compareNumbers(holders.indexOf(x.relation.name), holders.indexOf(y.relation.name))
+			)
+		)
+		return regionBlock(
+			rule,
+			unit.judged,
+			definedAt(b.columns, unit.definitionOf),
+			`rule ${rule.law.named.display} over the units a transaction wrote`,
+			holder.relation
+		)
+	}
+	/**
+	 * A transition rule's block (`regionBlock`, analysis/theory/query.ts TransitionRule): its violation over the call's
+	 * net change, read from the netted deltas of each transition's relation, both sides, every field (TransitionRule
+	 * `sides`), its refusal naming its subject's table.
+	 */
+	const transitionBlock = (rule: RuleTrigger, transition: TransitionRule): ReadonlyArray<Judged> =>
+		regionBlock(
+			rule,
+			transition.judged,
+			b.columns,
+			`rule ${rule.law.named.display} over the call's transitions`,
+			defined(
+				tableOf(headNonEmpty(transition.relations)),
+				`the judged table ${headNonEmpty(transition.relations)}, the subject of ${rule.law.named.display}`
+			).relation
+		)
 	/**
 	 * The judge's block of a stored relation's upkeep, phase A of its part (analysis/theory/unit.ts StoredUpkeep), its
 	 * statements its form's (analysis/theory/upkeep.ts), a unit form's in one call and a delta form's removal and gain in
@@ -2241,18 +2293,41 @@ export const addRules = (
 		const r = rule.rule
 		const label = `rule ${rule.law.named.display} over every row`
 		const stored = (name: string): boolean => readTable(rule, name) !== undefined
+		/** What the check reads (`everyRowCheck`): a whole rule's violation, a transition rule's over the transaction
+		 * that installs it, which changes no row, so every delta its violation reads is empty and it finds none, and a
+		 * probed rule's probes over every row; and the tables it starts from. */
+		const over = ((): {
+			readonly query: InferredQuery
+			readonly deltas: (name: string, side: DeltaSide) => DeltaRelation | undefined
+			readonly starts: NonEmptyReadonlyArray<string> | undefined
+		} => {
+			switch (r.kind) {
+				case "whole":
+					return {
+						query: r.everyRow,
+						deltas: everyRow(rule),
+						starts: mapNonEmpty(r.unit.holders, (h) => h.relation)
+					}
+				case "transition":
+					return {
+						query: r.judged,
+						deltas: noTransition,
+						starts: r.relations
+					}
+				case "contained":
+				case "key":
+				case "check":
+					return {
+						query: everyRowProbe(r, stored, rule.law.loc),
+						deltas: everyRow(rule),
+						starts: everyRowStarts(r, stored)
+					}
+			}
+		})()
 		const query = once((): OperandSelect =>
 			headed(
-				lowerJudged(
-					b,
-					catalog,
-					r.kind === "whole" ? r.everyRow : everyRowProbe(r, stored, rule.law.loc),
-					b.columns,
-					label,
-					rule.law.loc,
-					everyRow(rule),
-					"every"
-				).rows.statement,
+				lowerJudged(b, catalog, over.query, b.columns, label, rule.law.loc, over.deltas, "every")
+					.rows.statement,
 				new DeltaSelections(b, [])
 			)
 		)
@@ -2268,12 +2343,8 @@ export const addRules = (
 						})
 					}
 				: { kind: "standing" }
-		const starts =
-			r.kind === "whole"
-				? mapNonEmpty(r.unit.holders, (h) => h.relation)
-				: everyRowStarts(r, stored)
 		return {
-			starts: starts === undefined ? { kind: "standing" } : tablesOf(starts),
+			starts: over.starts === undefined ? { kind: "standing" } : tablesOf(over.starts),
 			query
 		}
 	}
@@ -2288,6 +2359,8 @@ export const addRules = (
 				return rule.tables.flatMap((rt) => probedBlocks(rule, r, rt))
 			case "whole":
 				return unitBlock(rule, r)
+			case "transition":
+				return transitionBlock(rule, r)
 		}
 	}
 	/**

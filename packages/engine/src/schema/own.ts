@@ -114,7 +114,14 @@ import {
 	type VariantFieldDesc,
 	type WriteMode,
 	type Writing,
-	writtenNames
+	writtenNames,
+	type Located,
+	type TransitionDesc,
+	type TransitionLawDesc,
+	type TransitionSideDesc,
+	type TransitionTargetDesc,
+	transitionFields,
+	transitionsOf
 } from "#compiler/ir/desc.ts"
 import type { Inserts } from "#compiler/ir/law.ts"
 import type { OwnedSchema } from "#compiler/ir/products.ts"
@@ -419,6 +426,53 @@ export interface SidePair {
 	readonly right: TermDesc
 }
 
+/** A transition side's scope: its transition and its selection, its terms paired apart (OwnedTransitionLaw). */
+export type TransitionSideScope = Omit<TransitionSideDesc, "terms">
+
+/** What a containment from a transition is in, its scope: a relation's side's, or another transition side's. */
+export type TransitionTargetScope =
+	| { readonly kind: "relation"; readonly scope: SideScope }
+	| { readonly kind: "transition"; readonly scope: TransitionSideScope }
+
+/**
+ * A law over a transition as ownership admitted it (ir/desc.ts TransitionLawDesc): each transition it reads an ordinary
+ * open relation's keyed by scalars, a step's relation kept and with a field to change (`#transitionHeading`), every
+ * field it reads one of the transition's heading; a containment's two sides of one width, their terms paired by
+ * position once (pairSides).
+ */
+export type OwnedTransitionLaw =
+	| Exclude<TransitionLawDesc, { readonly kind: "contained" }>
+	| {
+			readonly kind: "contained"
+			readonly left: TransitionSideScope
+			readonly right: TransitionTargetScope
+			readonly pairs: NonEmptyReadonlyArray<SidePair>
+	  }
+
+/** The relation of each transition an owned law over transitions reads, each once, its subject's first. */
+export const ownedTransitionRelations = (
+	law: OwnedTransitionLaw
+): NonEmptyReadonlyArray<string> => {
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return [law.source.relation]
+		case "key":
+			return [law.side.source.relation]
+		case "contained": {
+			const subject = law.left.source.relation
+			const target = law.right
+			return target.kind === "transition" && target.scope.source.relation !== subject
+				? [subject, target.scope.source.relation]
+				: [subject]
+		}
+	}
+}
+
+/** The relation a law over a transition reads as a side: a containment's target where it is a relation's side. */
+export const ownedTargetRelations = (law: OwnedTransitionLaw): ReadonlyArray<string> =>
+	law.kind === "contained" && law.right.kind === "relation" ? [law.right.scope.relation] : []
+
 /**
  * What ownership made of a key statement. A key over a whole relation whose terms are all fields is a candidate key of
  * the relation, its identity minted, which the relation's keys hold beside its primary key. A key over a selection or
@@ -437,7 +491,8 @@ export type OwnedKeyLaw =
  * position. A family, a tree and a fold are their Descriptions, whose families the theory resolves.
  */
 export type OwnedStatement =
-	| Extract<StatementDesc, { readonly kind: "mutable" | "race" | "unit" | "series" | "empty" }>
+	| Extract<StatementDesc, { readonly kind: "mutable" | "race" | "unit" | "series" }>
+	| (Located & { readonly kind: "transition"; readonly law: OwnedTransitionLaw })
 	| (Extract<StatementDesc, { readonly kind: "key" }> & { readonly key: OwnedKeyLaw })
 	| (Omit<Extract<StatementDesc, { readonly kind: "check" }>, "name"> & {
 			readonly name: DeclaredName
@@ -851,6 +906,12 @@ const naturalOwned = ((): {
 /** natural's domain descriptor, which every schema holds whatever its fields (Owner #collectFields). */
 export const naturalDomain: DomainFieldDesc = naturalOwned.desc
 
+/** A transition side's scope (TransitionSideScope): its transition and its selection. */
+const transitionScopeOf = (side: TransitionSideDesc): TransitionSideScope => ({
+	source: side.source,
+	selection: side.selection
+})
+
 const scopeOf = (side: SideDesc): SideScope => ({
 	relation: side.relation,
 	selection: side.selection
@@ -858,8 +919,8 @@ const scopeOf = (side: SideDesc): SideScope => ({
 
 /** The terms of a statement's two sides paired by position (OwnedStatement): sides of one width. */
 const pairSides = (
-	left: SideDesc,
-	right: SideDesc,
+	left: { readonly terms: NonEmptyReadonlyArray<TermDesc> },
+	right: { readonly terms: NonEmptyReadonlyArray<TermDesc> },
 	s: StatementEntry
 ): NonEmptyReadonlyArray<SidePair> => {
 	const unequal = (): never =>
@@ -1178,8 +1239,8 @@ const canonicalizer = (): Canonicalizer => {
 		)
 	}
 
-	/** A side under the rules: its selection's. */
-	const side = (s: SideDesc): Canonical<SideDesc> => {
+	/** A side under the rules, a relation's or a transition's: its selection's. */
+	const side = <S extends { readonly selection: SelectionDesc }>(s: S): Canonical<S> => {
 		const chosen = selection(s.selection)
 		return madeOf(
 			Object.freeze({ ...s, selection: chosen.form }),
@@ -1214,14 +1275,65 @@ const canonicalizer = (): Canonicalizer => {
 				const step = side(s.step)
 				return madeOf(Object.freeze({ ...s, step: step.form }), new Map([["step", step.text]]))
 			}
+			case "transition": {
+				const law = transitionLaw(s.law)
+				return madeOf(Object.freeze({ ...s, law: law.form }), new Map([["law", law.text]]))
+			}
 			case "mutable":
 			case "race":
-			case "empty":
 			case "family":
 			case "tree":
 			case "unit":
 			case "series":
 				return asIs(s)
+		}
+	}
+
+	/** A law over a transition under the rules: a check's predicate and each side's selection, as a relation's law's. */
+	const transitionLaw = (law: TransitionLawDesc): Canonical<TransitionLawDesc> => {
+		switch (law.kind) {
+			case "empty":
+				return asIs(law)
+			case "check": {
+				const p = predicate(law.predicate)
+				return madeOf(
+					Object.freeze({ ...law, predicate: p.form }),
+					new Map([["predicate", p.text]])
+				)
+			}
+			case "key": {
+				const one = side(law.side)
+				return madeOf(Object.freeze({ ...law, side: one.form }), new Map([["side", one.text]]))
+			}
+			case "contained": {
+				const left = side(law.left)
+				const right = ((): Canonical<TransitionTargetDesc> => {
+					const target = law.right
+					switch (target.kind) {
+						case "relation": {
+							const one = side(target.side)
+							return madeOf(
+								Object.freeze({ ...target, side: one.form }),
+								new Map([["side", one.text]])
+							)
+						}
+						case "transition": {
+							const one = side(target.side)
+							return madeOf(
+								Object.freeze({ ...target, side: one.form }),
+								new Map([["side", one.text]])
+							)
+						}
+					}
+				})()
+				return madeOf(
+					Object.freeze({ ...law, left: left.form, right: right.form }),
+					new Map([
+						["left", left.text],
+						["right", right.text]
+					])
+				)
+			}
 		}
 	}
 
@@ -1274,8 +1386,8 @@ export const statementLabel = (s: StatementDesc): string => {
 			return `mutable ${s.relation}`
 		case "race":
 			return `race ${s.relation}`
-		case "empty":
-			return `empty ${s.name}`
+		case "transition":
+			return transitionLawLabel(s.law)
 		case "check":
 			return `check ${s.name}`
 		case "contained":
@@ -1290,6 +1402,28 @@ export const statementLabel = (s: StatementDesc): string => {
 			return `unit ${s.name}`
 		case "series":
 			return `series ${s.relation}`
+	}
+}
+
+/**
+ * The relation a law over a transition keeps, empty(name, exited(R)): one whose writes it decides, since no write of R
+ * compiles that removes a row of it (write/frontend/compile.ts). Every other law over a transition is judged at COMMIT
+ * and decides no write.
+ */
+export const keptBy = (law: TransitionLawDesc | OwnedTransitionLaw): ReadonlyArray<string> =>
+	law.kind === "empty" && law.source.kind === "exited" ? [law.source.relation] : []
+
+/** A law over a transition as a diagnostic names it: its kind, its name where it has one, and what it reads. */
+const transitionLawLabel = (law: TransitionLawDesc): string => {
+	const spelled = (t: TransitionDesc): string => `${t.kind}(${t.relation})`
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return `${law.kind} ${law.name} over ${spelled(law.source)}`
+		case "key":
+			return `key over ${spelled(law.side.source)}`
+		case "contained":
+			return `contained ${spelled(law.left.source)} in ${law.right.kind === "relation" ? law.right.side.relation : spelled(law.right.side.source)}`
 	}
 }
 
@@ -1547,7 +1681,10 @@ class Owner {
 	/** Each raced relation, by the race statement that races it (#checkRaces). */
 	readonly #raced = new Map<string, StatementEntry>()
 	/** The statements over a transition of a relation (StatementDesc empty), each judged open once every mutable is read. */
-	readonly #transitions: Array<StatementEntry> = []
+	readonly #transitions: Array<{
+		readonly entry: StatementEntry
+		readonly law: TransitionLawDesc
+	}> = []
 
 	/**
 	 * Each level's statements, root first, as the level writes them, each in canonical form with its canonical text
@@ -2032,12 +2169,22 @@ class Owner {
 	}
 
 	#requireFields(entry: LawRelationEntry, fields: ReadonlyArray<string>, s: StatementEntry): void {
+		this.#requireFieldsIn(entry.desc.name, entry.heading, fields, s)
+	}
+
+	/** Each of `fields` is a field of `heading`, the heading of `name`, a relation's or a transition's. */
+	#requireFieldsIn(
+		name: string,
+		heading: Readonly<Record<string, FieldDesc>>,
+		fields: Iterable<string>,
+		s: StatementEntry
+	): void {
 		for (const f of fields) {
-			if (!Object.hasOwn(entry.heading, f)) {
+			if (!Object.hasOwn(heading, f)) {
 				refuseSchema(s.desc.loc, {
 					kind: "statementField",
 					statement: statementLabel(s.desc),
-					relation: entry.desc.name,
+					relation: name,
 					field: f
 				})
 			}
@@ -2094,18 +2241,37 @@ class Owner {
 	 */
 	#checkSide(side: SideDesc, s: StatementEntry): LawRelationEntry {
 		const entry = this.#lawRelation(side.relation, s)
-		this.#requireFields(
-			entry,
+		this.#checkSideOver(side.relation, entry.heading, side, s)
+		return entry
+	}
+
+	/**
+	 * A side over the heading of `name`, a stored relation's or a transition's (`#checkSide`): each term a field of it
+	 * with equality, each pred term's field natural, and its selection a predicate over its own row, every field it
+	 * reads one of the heading and every handle it compares with a closedId field one of its roster's.
+	 */
+	#checkSideOver(
+		name: string,
+		heading: Readonly<Record<string, FieldDesc>>,
+		side: {
+			readonly terms: NonEmptyReadonlyArray<TermDesc>
+			readonly selection: SelectionDesc
+		},
+		s: StatementEntry
+	): void {
+		this.#requireFieldsIn(
+			name,
+			heading,
 			side.terms.map((t) => t.field),
 			s
 		)
 		for (const t of side.terms) {
-			const desc = entry.heading[t.field]
+			const desc = heading[t.field]
 			if (desc !== undefined && !declaredCapabilities(desc).includes("equality")) {
 				refuseSchemaGap(s.desc.loc, {
 					kind: "sideEquality",
 					statement: statementLabel(s.desc),
-					relation: side.relation,
+					relation: name,
 					field: t.field
 				})
 			}
@@ -2113,27 +2279,109 @@ class Owner {
 				refuseSchema(s.desc.loc, {
 					kind: "predNatural",
 					statement: statementLabel(s.desc),
-					relation: side.relation,
+					relation: name,
 					field: t.field
 				})
 			}
 		}
 		for (const conjunct of side.selection.conjuncts) {
-			const foreign = foreignInput(conjunct)
-			if (foreign !== undefined) {
-				refuseWith(
-					rowOnlyRefusal(
-						foreign,
-						s.desc.loc,
-						(what) =>
-							`${statementLabel(s.desc)} selects ${side.relation} by its row only, not ${what}`
-					).reason
-				)
-			}
-			this.#requireFields(entry, [...fieldRefs(conjunct, new Set())], s)
-			this.#checkPredicateHandles(conjunct, entry.heading, s)
+			this.#rowOnly(conjunct, name, s)
+			this.#requireFieldsIn(name, heading, fieldRefs(conjunct, new Set()), s)
+			this.#checkPredicateHandles(conjunct, heading, s)
 		}
-		return entry
+	}
+
+	/** A predicate a statement states over a row of `name` alone, or its refusal naming the input it reads beside it. */
+	#rowOnly(predicate: ExprDesc, name: string, s: StatementEntry): void {
+		const foreign = foreignInput(predicate)
+		if (foreign !== undefined) {
+			refuseWith(
+				rowOnlyRefusal(
+					foreign,
+					s.desc.loc,
+					(what) => `${statementLabel(s.desc)} reads ${name} by its row only, not ${what}`
+				).reason
+			)
+		}
+	}
+
+	/**
+	 * The heading of a transition a law reads (ir/desc.ts TransitionDesc), refused unless its relation is an ordinary
+	 * relation keyed by scalars (`rangeTransition`; whether it is open, `#checkTransitions` judges once every statement
+	 * is read), and a step's relation has a field outside its key (`stepOfKey`) and no key field spelled as old_<f> or
+	 * new_<f> of another field (`stepNames`): the heading its laws read (schema/statements.ts transitionFields).
+	 */
+	#transitionHeading(t: TransitionDesc, s: StatementEntry): Readonly<Record<string, FieldDesc>> {
+		const entry = this.#ordinary(t.relation, s, "transition")
+		const key = entry.desc.primaryKey
+		const refuse = (kind: "rangeTransition" | "stepOfKey" | "stepNames"): never =>
+			refuseSchema(s.desc.loc, { kind, statement: statementLabel(s.desc), relation: t.relation })
+		if (key.some((f) => rangedField(entry.desc.fields, f))) {
+			refuse("rangeTransition")
+		}
+		const heading = transitionFields(t.kind, key, entry.heading)
+		if (t.kind === "step") {
+			const payload = Object.keys(entry.heading).filter((f) => !key.includes(f))
+			if (payload.length === 0) {
+				refuse("stepOfKey")
+			}
+			if (Object.keys(heading).length !== key.length + 2 * payload.length) {
+				refuse("stepNames")
+			}
+		}
+		return heading
+	}
+
+	/**
+	 * A law over a transition as ownership admits it (OwnedTransitionLaw): every transition it reads by its heading
+	 * (`#transitionHeading`), a check's predicate over its row alone and its fields, a side's terms and selection over
+	 * the transition's heading (`#checkSideOver`), and a containment's target a relation's side (`#checkRuleSide`) or
+	 * another transition's, the two sides paired by position.
+	 */
+	#transitionLaw(law: TransitionLawDesc, s: StatementEntry): OwnedTransitionLaw {
+		const spelled = (t: TransitionDesc): string => `${t.kind}(${t.relation})`
+		switch (law.kind) {
+			case "empty":
+				this.#transitionHeading(law.source, s)
+				return law
+			case "check": {
+				const heading = this.#transitionHeading(law.source, s)
+				this.#rowOnly(law.predicate, spelled(law.source), s)
+				this.#requireFieldsIn(spelled(law.source), heading, fieldRefs(law.predicate, new Set()), s)
+				this.#checkPredicateHandles(law.predicate, heading, s)
+				return law
+			}
+			case "key": {
+				const t = law.side.source
+				this.#checkSideOver(spelled(t), this.#transitionHeading(t, s), law.side, s)
+				return law
+			}
+			case "contained": {
+				const left = law.left
+				this.#checkSideOver(spelled(left.source), this.#transitionHeading(left.source, s), left, s)
+				const right = law.right
+				switch (right.kind) {
+					case "relation":
+						this.#checkRuleSide(right.side, s)
+						return {
+							kind: "contained",
+							left: transitionScopeOf(left),
+							right: { kind: "relation", scope: scopeOf(right.side) },
+							pairs: pairSides(left, right.side, s)
+						}
+					case "transition": {
+						const t = right.side.source
+						this.#checkSideOver(spelled(t), this.#transitionHeading(t, s), right.side, s)
+						return {
+							kind: "contained",
+							left: transitionScopeOf(left),
+							right: { kind: "transition", scope: transitionScopeOf(right.side) },
+							pairs: pairSides(left, right.side, s)
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/** The closed relation `heading`'s field `field` references, a closedId descriptor through any depth of domains. */
@@ -2312,8 +2560,8 @@ class Owner {
 			case "race":
 			case "series":
 				return decides([d.relation])
-			case "empty":
-				return decides([d.source.relation])
+			case "transition":
+				return decides(keptBy(d.law))
 			case "unit":
 				return
 			case "check":
@@ -2433,17 +2681,10 @@ class Owner {
 				this.#ordinary(d.relation, s, "mutable")
 				this.#mutable.add(d.relation)
 				return d
-			case "empty": {
-				const entry = this.#ordinary(d.source.relation, s, "transition")
-				if (entry.desc.primaryKey.some((f) => rangedField(entry.desc.fields, f))) {
-					refuseSchema(s.desc.loc, {
-						kind: "rangeTransition",
-						statement: statementLabel(s.desc),
-						relation: d.source.relation
-					})
-				}
-				this.#transitions.push(s)
-				return d
+			case "transition": {
+				const law = this.#transitionLaw(d.law, s)
+				this.#transitions.push({ entry: s, law: d.law })
+				return { kind: "transition", law, loc: d.loc }
 			}
 			case "race": {
 				const entry = this.#ordinary(d.relation, s, "race")
@@ -2598,18 +2839,27 @@ class Owner {
 	}
 
 	/**
-	 * Each statement over a transition against the schema's mutables: a transition is an open relation's, its rows changed
-	 * or deleted under its unit, and a closed relation's facts never change.
+	 * Each law over a transition against the schema's other statements: every transition it reads is an open relation's,
+	 * its rows changed or deleted under its unit, since a closed relation's facts never change (`closedTransition`); and
+	 * every step it reads is of a relation the schema keeps, empty(name, exited(R)) (`stepUnkept`), so a key's every
+	 * change is a step, never a delete and an insert again that no step law reads.
 	 */
 	#checkTransitions(): void {
-		for (const s of this.#transitions) {
-			const d = s.desc
-			if (d.kind === "empty" && !this.#mutable.has(d.source.relation)) {
-				refuseSchema(d.loc, {
-					kind: "closedTransition",
-					statement: statementLabel(d),
-					relation: d.source.relation
-				})
+		const kept = new Set(this.#transitions.flatMap((t) => keptBy(t.law)))
+		for (const { entry, law } of this.#transitions) {
+			for (const t of transitionsOf(law)) {
+				const refuse = (kind: "closedTransition" | "stepUnkept"): never =>
+					refuseSchema(entry.desc.loc, {
+						kind,
+						statement: statementLabel(entry.desc),
+						relation: t.relation
+					})
+				if (!this.#mutable.has(t.relation)) {
+					refuse("closedTransition")
+				}
+				if (t.kind === "step" && !kept.has(t.relation)) {
+					refuse("stepUnkept")
+				}
 			}
 		}
 	}

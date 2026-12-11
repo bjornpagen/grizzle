@@ -15,5 +15,9 @@ export const probedRule = (rule: QueryRule): ProbedRule => {
 			return assert.fail(
 				"a probed rule: this one is unit-local, judged whole over its units, with no probe"
 			)
+		case "transition":
+			return assert.fail(
+				"a probed rule: this one is a transition's, judged over a call's netted deltas, with no probe"
+			)
 	}
 }

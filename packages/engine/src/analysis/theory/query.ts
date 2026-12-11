@@ -57,6 +57,7 @@ import type {
 	Located,
 	SelectionDesc,
 	TermDesc,
+	TransitionKind,
 	VarDesc
 } from "#compiler/ir/desc.ts"
 import {
@@ -65,6 +66,7 @@ import {
 	exprChildren,
 	mapExpr,
 	refusalCondition,
+	stepField,
 	termText
 } from "#compiler/ir/desc.ts"
 import { type ClockHead, type Instants, sameHead, scopeOrder } from "#compiler/ir/instant.ts"
@@ -73,6 +75,7 @@ import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { Unit } from "#compiler/ir/unit.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import { type GuardedTerm, guardedTerm, naturalType } from "#compiler/scalar/natural.ts"
+import type { OwnedTransitionLaw } from "#compiler/schema/own.ts"
 
 /**
  * Rules over queries: a rule whose side reads a derived relation, judged on its definition, live.
@@ -242,10 +245,102 @@ export type RuleLaw<S> =
  * whole, its violation read once over each unit a transaction wrote (`WholeRule`); any other by its probes of the facts
  * each row a transaction wrote touches (`ProbedRule`).
  */
-export type QueryRule = ProbedRule | WholeRule
+export type QueryRule = ProbedRule | WholeRule | TransitionRule
+
+/**
+ * A law over a transition of an open relation (schema/own.ts OwnedTransitionLaw) no write's compilation discharges, judged
+ * at COMMIT by the rule judge over the call's net change: empty(name, T) of entered(R) or step(R), check(name, T, φ),
+ * key(on(T, t…)) and contained(on(T, t…), target). Its violation (`judged`) reads each transition it reads as the
+ * primary key partition of its relation's netted deltas (`transitionRows`), and a relation target as the call leaves
+ * it. A row of a transition exists only where the call wrote its relation, so only that relation's writes can break it:
+ * its judge captures both sides of each transition's relation, every field of its heading (`sides`), so its images are
+ * whole rows and its netted deltas R1 minus R0 and R0 minus R1 exactly (physical/ddl/deltas.ts), whatever else reads it.
+ */
+export interface TransitionRule {
+	readonly kind: "transition"
+	readonly law: OwnedTransitionLaw
+	/** The relation of each transition it reads, once, its subject's first: the table its refusal names. */
+	readonly relations: NonEmptyReadonlyArray<string>
+	/** Every relation its violation reads: each transition's relation, then a relation target's, each once. */
+	readonly reads: NonEmptyReadonlyArray<string>
+	/** Both sides of each transition's relation, every field of its heading. */
+	readonly sides: NonEmptyReadonlyArray<RegionSide>
+	/** Its violation over the call's net change, which the judge runs at COMMIT. */
+	readonly judged: InferredQuery
+}
+
+/** A relation whose transition a law reads (`transitionRows`): its name, its primary key's fields and its others. */
+export interface TransitionRelation {
+	readonly name: string
+	readonly key: NonEmptyReadonlyArray<string>
+	readonly others: ReadonlyArray<string>
+}
+
+/** The variable a transition's rows bind field `field` of the call's state `at` to (`transitionRows`). */
+const transitionVar = (at: "new" | "old", field: string): string => `${at}.${field}`
+
+/**
+ * The rows of the transition `kind` of `r`, the primary key partition of its netted deltas, `added` (R1 minus R0) and
+ * `removed` (R0 minus R1), whose images are whole rows (TransitionRule `sides`), so a key holds one row on each side at
+ * most: entered(R), an added row at a key no removed row holds; exited(R), a removed row at a key no added row holds;
+ * step(R), an added row and the removed row at its key, which differ, the key once and every other field f as
+ * old_<f> and new_<f> (ir/desc.ts transitionFields).
+ */
+export const transitionRows = (
+	kind: TransitionKind,
+	r: TransitionRelation,
+	loc: SourceLoc
+): InferredQuery => {
+	const delta = (side: ProbeSide): InferredSource => ({ kind: "delta", side, relation: r.name })
+	const fields = [...r.key, ...r.others]
+	const bound = (at: "new" | "old", names: ReadonlyArray<string>) =>
+		Object.fromEntries(names.map((f) => [f, varRef(transitionVar(at, f))] as const))
+	const vars = (at: "new" | "old", names: ReadonlyArray<string>): ReadonlyArray<VarDesc> =>
+		names.map((f) => ({ id: transitionVar(at, f), origin: undefined, loc }))
+	const alone = (side: ProbeSide, other: ProbeSide): InferredRule =>
+		ruleDesc(
+			vars("new", fields),
+			[{ source: delta(side), bindings: bound("new", fields), loc }],
+			[{ kind: "absent", source: delta(other), bindings: bound("new", r.key) }],
+			bound("new", fields),
+			loc
+		)
+	switch (kind) {
+		case "entered":
+			return queryOf([alone("added", "removed")], loc)
+		case "exited":
+			return queryOf([alone("removed", "added")], loc)
+		case "step":
+			return queryOf(
+				[
+					ruleDesc(
+						[...vars("new", fields), ...vars("old", r.others)],
+						[
+							{ source: delta("added"), bindings: bound("new", fields), loc },
+							{
+								source: delta("removed"),
+								bindings: { ...bound("new", r.key), ...bound("old", r.others) },
+								loc
+							}
+						],
+						[],
+						Object.fromEntries([
+							...r.key.map((f) => [f, varRef(transitionVar("new", f))] as const),
+							...r.others.flatMap((f) => [
+								[stepField("old", f), varRef(transitionVar("old", f))] as const,
+								[stepField("new", f), varRef(transitionVar("new", f))] as const
+							])
+						]),
+						loc
+					)
+				],
+				loc
+			)
+	}
+}
 
 /** The law a rule over a query states, whichever strategy judges it: its identity is the law's alone. */
-export const lawOfRule = (rule: QueryRule): RuleLaw<LawSide> => {
+export const lawOfRule = (rule: ProbedRule | WholeRule): RuleLaw<LawSide> => {
 	switch (rule.kind) {
 		case "contained":
 		case "key":
@@ -1388,7 +1483,7 @@ interface SideReading {
 }
 
 const sideReading = (
-	relation: string,
+	relation: string | undefined,
 	terms: NonEmptyReadonlyArray<ProbedTerm>,
 	selection: SelectionDesc,
 	also: ReadonlyArray<string>,
@@ -1404,7 +1499,11 @@ const sideReading = (
 	const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(id(f)) }
 	const guarded = mapNonEmpty(terms, probedTerm)
 	return {
-		vars: fields.map((f) => ({ id: id(f), origin: { relation, field: f }, loc })),
+		vars: fields.map((f) => ({
+			id: id(f),
+			origin: relation === undefined ? undefined : { relation, field: f },
+			loc
+		})),
 		bindings: Object.fromEntries(fields.map((f) => [f, varRef(id(f))] as const)),
 		where: [
 			...selection.conjuncts.map((c) => mapLeaves(c, leaves)),
@@ -1479,6 +1578,8 @@ export const ruleReads = (rule: QueryRule): ReadonlySet<string> => {
 			)
 		case "whole":
 			return new Set(rule.reads.map((r) => r.relation).toSorted(compareStrings))
+		case "transition":
+			return new Set(rule.reads.toSorted(compareStrings))
 	}
 }
 
@@ -2177,16 +2278,16 @@ interface WholeSide {
 }
 
 const wholeSide = (
-	side: LawSide,
-	live: LiveReading,
+	side: ViolationSide,
+	read: SideSource,
 	also: ReadonlyArray<string>,
 	prefix: string,
 	loc: SourceLoc
 ): WholeSide => {
-	const r = sideReading(side.relation, side.terms, side.selection, also, prefix, loc)
+	const r = sideReading(read.origin, side.terms, side.selection, also, prefix, loc)
 	return {
 		vars: r.vars,
-		match: { source: live.relation(side.relation), bindings: r.bindings, loc },
+		match: { source: read.source, bindings: r.bindings, loc },
 		where: r.where,
 		terms: r.terms,
 		fields: r.bindings
@@ -2219,11 +2320,35 @@ export const violationQuery = (
 	rule: RuleLaw<LawSide>,
 	live: LiveReading,
 	loc: SourceLoc
+): InferredQuery =>
+	violationOver(
+		rule,
+		(side) => ({ source: live.relation(side.relation), origin: side.relation }),
+		loc
+	)
+
+/** What a side of a violation reads (`violationOver`): its terms, its selection and its source's heading. */
+export type ViolationSide = Pick<LawSide, "terms" | "selection" | "heading">
+
+/**
+ * Where a side of a violation reads its rows (`violationOver`): its source, and the relation its variables are named
+ * after, none for a source that is no relation (a transition, TransitionRule).
+ */
+export interface SideSource {
+	readonly source: InferredSource
+	readonly origin: string | undefined
+}
+
+/** The violation query of a rule (`violationQuery`), each side read from the source `read` gives it. */
+export const violationOver = <S extends ViolationSide>(
+	rule: RuleLaw<S>,
+	read: (side: S) => SideSource,
+	loc: SourceLoc
 ): InferredQuery => {
 	switch (rule.kind) {
 		case "contained": {
-			const from = wholeSide(rule.from, live, [], "s0.", loc)
-			const to = wholeSide(rule.to, live, [], "s1.", loc)
+			const from = wholeSide(rule.from, read(rule.from), [], "s0.", loc)
+			const to = wholeSide(rule.to, read(rule.to), [], "s1.", loc)
 			return queryOf(
 				[
 					ruleDesc(
@@ -2248,7 +2373,7 @@ export const violationQuery = (
 			)
 		}
 		case "key": {
-			const side = wholeSide(rule.side, live, rule.side.heading, "s0.", loc)
+			const side = wholeSide(rule.side, read(rule.side), rule.side.heading, "s0.", loc)
 			const keyTerms = mapNonEmpty(side.terms, (_, i) => varRef(keyId(i)))
 			const counted = imported(
 				[
@@ -2293,7 +2418,7 @@ export const violationQuery = (
 		}
 		case "check": {
 			const heading = rule.side.heading
-			const one = wholeSide(rule.side, live, heading, "s0.", loc)
+			const one = wholeSide(rule.side, read(rule.side), heading, "s0.", loc)
 			const leaves: LeafRewrite = { var: () => undefined, field: (f) => wholeField(one, f, loc) }
 			return queryOf(
 				[
@@ -4958,17 +5083,18 @@ export const touches = (rule: QueryRule, relation: string, proofs: Proofs): Touc
 		case "check":
 			return probedTouches(rule, relation, proofs)
 		case "whole":
-			return wholeTouches(rule, relation)
+		case "transition":
+			return regionTouches(rule.sides, relation)
 	}
 }
 
 /**
- * What writing `relation` can break of a whole rule (`touches`): the sides of it the rule's region reads (WholeRule
- * `sides`), each with the columns its occurrences there bind.
+ * What writing `relation` can break of a whole rule or a transition rule (`touches`): the sides of it the rule's region
+ * reads (WholeRule `sides`, TransitionRule `sides`), each with the columns its occurrences there bind.
  */
-const wholeTouches = (rule: WholeRule, relation: string): Touches | undefined => {
+const regionTouches = (sides: ReadonlyArray<RegionSide>, relation: string): Touches | undefined => {
 	const on = (side: ProbeSide): SideRead =>
-		rule.sides.find((s) => s.relation === relation && s.side === side)?.columns ?? "unread"
+		sides.find((s) => s.relation === relation && s.side === side)?.columns ?? "unread"
 	return touchesOf(on("added"), on("removed"))
 }
 
@@ -5078,14 +5204,15 @@ const probedTouches = (rule: ProbedRule, relation: string, proofs: Proofs): Touc
  * (Cover, `occurrencesOf`), each once, in the order the rule's walk first meets it, then each negation of it a target's
  * sibling arm regains (Regained, `regainedBy`): why a probe of the rows a write
  * adds to the relation reads none of them there, what generate records beside the installation (deploy/snapshot
- * build.ts provedOf). None for a whole rule, whose region reads every occurrence by its witnesses (unit.ts).
+ * build.ts provedOf). None for a whole rule, whose region reads every occurrence by its witnesses (unit.ts), and none for a
+ * transition rule, which reads each row its relation's write leaves in its netted deltas.
  */
 export const coversOf = (
 	rule: QueryRule,
 	relation: string,
 	proofs: Proofs
 ): ReadonlyArray<Proved> => {
-	if (rule.kind === "whole") {
+	if (rule.kind === "whole" || rule.kind === "transition") {
 		return []
 	}
 	const seen = new TupleSet<ReadonlyArray<string>>()
@@ -5512,6 +5639,18 @@ const armsAt = (
 export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 	const scopes = new Scopes()
 	switch (rule.kind) {
+		case "transition":
+			return [
+				{
+					rows: mapNonEmpty(rule.sides, (side) => ({
+						relation: side.relation,
+						fields: new Map<string, number>(),
+						reads: new Set(side.columns)
+					})),
+					present: [],
+					absent: []
+				}
+			]
 		case "whole": {
 			const at = (polarities: ReadonlyArray<Yields>): ReadonlyArray<WitnessOccurrence> =>
 				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [unclassed(r)] : []))

@@ -58,7 +58,7 @@ export const aFlightReachesALawsTransitionByEachWriteThatMayMakeARowOfItAndIsVac
 					"the write"
 				)
 				const reach = transitionReach(prepared.chosen, {
-					transition: c.transition,
+					kind: c.transition,
 					relation: c.relation
 				})
 				const expected = expectedOf(c)

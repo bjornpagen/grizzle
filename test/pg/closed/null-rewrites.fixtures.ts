@@ -627,6 +627,7 @@ const namesLaw = (law: Law, relation: string): boolean => {
 		case "pattern":
 		case "variant":
 		case "sealed":
+		case "transition":
 			return false
 	}
 }

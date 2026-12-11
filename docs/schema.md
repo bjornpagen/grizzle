@@ -1519,7 +1519,7 @@ export const Signs = g.schema(
 	"Signs",
 	[LiveSign],
 	[
-		g.unit("Learner", { child: Child }),
+		g.unit("Learner", { child: Child }, "keyed"),
 		g.mutable(LiveSign),
 		g.empty("SignsNeverWithdrawn", g.exited(LiveSign))
 	]
@@ -1536,6 +1536,61 @@ export const Signs = g.schema(
   family R is, which removes R's rows with it. A put of R replaces its row at its key and removes none, so it compiles,
   whatever statements it lowers to.
 - A change of a kept row is a put of its new value; what ends is recorded as a fact beside it, never as its absence.
+
+### Laws over transitions
+
+Each open relation R has three transitions, each a call's net change partitioned by R's primary key, read only by laws:
+
+- **`entered(R)`**: the rows the call leaves at keys it found holding none. Its heading is R's.
+- **`step(R)`**: the pairs of rows the call found and leaves at one key that differ at some field. Its heading is R's
+  primary key fields once, under their names, and every other field `f` twice, its value before the call as `old_<f>`
+  and after it as `new_<f>`. A relation all of whose fields are its key has no step, nor one whose key field is spelled
+  as `old_<f>` or `new_<f>` of another field. A schema stating a law over `step(R)` keeps R, `empty(name, exited(R))`:
+  otherwise a key deleted and inserted again would escape every step law.
+- **`exited(R)`**: the rows the call removes at keys it leaves holding none (Rows kept for good).
+
+A transition is net: a row changed twice in a call is one step from where the call found it to where it leaves it, a
+row removed and inserted again at its key is a step, and a change undone within the call is none. `check`, `select`,
+`on`, `key`, `contained` and `empty` read a transition as they read a relation, and a containment into a transition
+reads a transition on its source too: a transition is read only positively, so no state's tuples are held in one call's
+change, and `mirrors` reads none.
+
+```ts
+import * as g from "@bjornpagen/grizzle"
+
+const childKey = Symbol("Child")
+const Child = g.domain(childKey, "Child", g.int8)
+
+/** A learner's sign: its window and the instant it runs to, changed in place, never removed. */
+export const Sign = g.relation("Sign", { child: Child, n: g.int8, to: g.int8 }, ["child"])
+/** The windows opened, each a learner's number. */
+export const Open = g.relation("Open", { child: Child, n: g.int8 }, ["child", "n"])
+
+export const Signs = g.schema(
+	"Signs",
+	[Sign, Open],
+	[
+		g.unit("Learner", { child: Child }, "keyed"),
+		g.mutable(Sign),
+		g.empty("SignsKept", g.exited(Sign)),
+		g.check("StartsAtZero", g.entered(Sign), (s) => g.Logic.eq(s.n, 0n)),
+		g.check("NeverFalls", g.step(Sign), (s) => g.Logic.ge(s.new_to, s.old_to)),
+		g.contained(
+			g.on(
+				g.select(g.step(Sign), (s) => g.Logic.ne(s.new_n, s.old_n)),
+				"child",
+				"new_n"
+			),
+			g.on(Open, "child", "n")
+		)
+	]
+)
+```
+
+The rule judge holds every law over `entered(R)` or `step(R)` at COMMIT: it captures R's changed rows whole, nets them,
+and reads each transition as the primary key partition of the net change, a containment's target as the call leaves
+it. A refusal names the law under a check's, a key's or a containment's SQLSTATE, as the same law over a relation's
+facts raises. A migration that adds such a law checks nothing: installing it makes no transition.
 
 ## Derived tables
 

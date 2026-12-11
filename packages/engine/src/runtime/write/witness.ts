@@ -1179,6 +1179,7 @@ const levelStates = (level: ScalarType, law: StatedLaw): boolean => {
 		case "tree":
 		case "fold":
 		case "sealed":
+		case "transition":
 			return false
 	}
 }

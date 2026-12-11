@@ -2,12 +2,13 @@
  * The transition-reach box's schema, writes and oracle (test/unit/write/transition-reach.test.ts).
  */
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import type { TransitionKind } from "#compiler/ir/desc.ts"
 import { domain, drawn, int4, int8, natural } from "#compiler/public/fields.ts"
 import { counted, fin, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
-import type { Transition, Unreached } from "#compiler/write/transition/reach.ts"
+import type { Unreached } from "#compiler/write/transition/reach.ts"
 
 const childKey = Symbol("Child")
 const Child = domain(childKey, "Child", int8)
@@ -31,7 +32,7 @@ export const Box = schema(
 
 const relations = ["Sitting", "Sign", "Mark"] as const
 type Relation = (typeof relations)[number]
-const transitions = ["entered", "step", "exited"] as const satisfies ReadonlyArray<Transition>
+const transitions = ["entered", "step", "exited"] as const satisfies ReadonlyArray<TransitionKind>
 
 export const writes = [
 	"insert Sign",
@@ -50,7 +51,7 @@ type Write = (typeof writes)[number]
 interface ReachCase {
 	readonly write: Write
 	readonly relation: Relation
-	readonly transition: Transition
+	readonly transition: TransitionKind
 }
 
 /** A law of the box over one write: the write, the relation and the transition, each drawn. */

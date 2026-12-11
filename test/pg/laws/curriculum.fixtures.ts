@@ -484,6 +484,7 @@ const lawOf = (refused: Law): CurriculumLaw | undefined => {
 		case "pattern":
 		case "variant":
 		case "sealed":
+		case "transition":
 		case "tree":
 			return undefined
 	}

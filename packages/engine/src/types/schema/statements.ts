@@ -1,5 +1,6 @@
 import type { Delivering } from "#compiler/core/phantom.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
+import type { TransitionKind } from "#compiler/ir/desc.ts"
 import type { stepCarriers } from "#compiler/ir/monoid.ts"
 import type { carrierSql, SqlTag } from "#compiler/scalar/registry.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"
@@ -77,18 +78,101 @@ export interface Mutable<R> {
 	readonly relation: R
 }
 
+export type { TransitionKind }
+
 /**
- * exited(R): the rows of the open relation R a call removes at keys it leaves holding none, a source only a law reads
- * (Empty). R is open in its schema (TransitionsOpen) and keyed by scalars (exited's ScalarKeyed).
+ * entered(R), step(R) or exited(R) (TransitionKind): a source only a law reads, never a relation, a ChangeSet's member
+ * or a query's. R is open in its schema (TransitionsOpen) and keyed by scalars (ScalarKeyed). It shows its name, the
+ * transition's spelling, and its heading (TransitionHeading), which a check's row, a selection's and a side's terms
+ * read as a relation's.
  */
-export interface Transition<R> {
+export interface Transition<R, K extends TransitionKind = TransitionKind> {
 	readonly kind: "transition"
-	readonly transition: "exited"
+	readonly transition: K
 	readonly relation: R
+	readonly name: string
+	readonly heading: TransitionHeading<R, K>
 }
 
 /** Any transition: covariant in its relation. */
 export type AnyTransition = Transition<unknown>
+
+/** Whether a law side S reads a transition: its source is one, or a selection of one. */
+type ReadsTransition<S> = S extends { readonly source: infer Src }
+	? Src extends AnyTransition
+		? true
+		: Src extends { readonly relation: AnyTransition }
+			? true
+			: false
+	: false
+
+/**
+ * A transition is read only positively: a containment's target reads one only where its source reads one too, since
+ * a state's tuples held in one call's transition would be a law no later call could keep.
+ */
+export type TransitionTarget<L, R> =
+	ReadsTransition<R> extends true
+		? ReadsTransition<L> extends true
+			? unknown
+			: Refusal<"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change">
+		: unknown
+
+/** mirrors reads no transition: its containment one way would read a transition as a state's target (TransitionTarget). */
+export type MirrorsNoTransition<S> =
+	ReadsTransition<S> extends true
+		? Refusal<"mirrors over a transition: a transition is read only positively, so state each containment from it apart">
+		: unknown
+
+/**
+ * A transition's heading: entered(R)'s and exited(R)'s R's own; step(R)'s R's primary key fields once, under their names,
+ * and every other field f twice, its value before the call under old_<f> and after it under new_<f>, so no key field is
+ * stated twice and no field of the pair is absent.
+ */
+export type TransitionHeading<R, K extends TransitionKind> = R extends {
+	readonly heading: infer C
+	readonly primaryKey: infer P extends ReadonlyArray<string>
+}
+	? K extends "step"
+		? StepHeading<C, P[number]>
+		: C
+	: unknown
+
+/** step(R)'s heading over R's heading C and its primary key fields P (TransitionHeading). */
+type StepHeading<C, P> = {
+	readonly [F in keyof C & string as F extends P ? F : `old_${F}` | `new_${F}`]: C[F]
+}
+
+/**
+ * The refusal of step(R) over a relation every field of which its primary key holds: its rows never change at a key,
+ * so its steps are none.
+ */
+type StepOfKeyRefusal =
+	Refusal<"step(R) of a relation with a field outside its primary key: a relation all of whose fields are its key never changes a row at a key">
+
+/** The refusal of step(R) over a relation one of whose key fields is spelled as old_<f> or new_<f> of another field. */
+type StepNameRefusal =
+	Refusal<"step(R) of a relation no key field of which is named old_<f> or new_<f> of another of its fields: step(R) names each other field f's two values so">
+
+/**
+ * A step's relation R has a field outside its primary key and no key field spelled as old_<f> or new_<f> of another
+ * field f; unknown where the key or the fields are not known, which the run time judges.
+ */
+export type Steppable<R> = R extends {
+	readonly primaryKey: infer P extends ReadonlyArray<string>
+	readonly fields: infer F
+}
+	? [Exclude<keyof F & string, P[number]>] extends [never]
+		? StepOfKeyRefusal
+		: [
+					Extract<
+						P[number],
+						| `old_${Exclude<keyof F & string, P[number]>}`
+						| `new_${Exclude<keyof F & string, P[number]>}`
+					>
+			  ] extends [never]
+			? unknown
+			: StepNameRefusal
+	: unknown
 
 /**
  * empty(name, source): the source holds no row, a law named `name`. Over exited(R) it is discharged where the

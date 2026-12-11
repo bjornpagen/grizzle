@@ -39,7 +39,7 @@ const boxCases: ReadonlyArray<NeverExitedCase> = [
 		verdict: {
 			kind: "refusal",
 			refusal:
-				"a transition of an open relation: exited(R) reads a relation mutable(R) opens inside its unit, and a closed relation's facts are never changed or deleted"
+				"a transition of an open relation: entered(R), step(R) and exited(R) read a relation mutable(R) opens inside its unit, and a closed relation's facts are never changed or deleted"
 		}
 	},
 	{
@@ -127,7 +127,7 @@ export const Sign = relation("Sign", { child: Child, at: int8, last: int8 }, ["c
 export const Mark = relation("Mark", { child: Child, at: int8 }, ["child", "at"])
 export const Note = relation("Note", { child: Child, at: int8 }, ["child", "at"])
 export const Lease = relation("Lease", { child: Child, during: range(int8) }, ["child", "during"])
-export const learner = unit("Learner", { child: Child })
+export const learner = unit("Learner", { child: Child }, "keyed")
 export const Kept = schema("Kept", [Sitting, Sign, Mark], [learner, counted(on(Mark, "child"), fin(Sitting, "n")), mutable(Sitting), mutable(Sign), mutable(Mark), empty("SignsKept", exited(Sign)), empty("MarksKept", exited(Mark))])
 export const Open = schema("Open", [Sitting, Sign, Mark], [learner, counted(on(Mark, "child"), fin(Sitting, "n")), mutable(Sitting), mutable(Sign), mutable(Mark)])
 `

@@ -13,6 +13,7 @@ import {
 	everyFact,
 	type ExprDesc,
 	type FieldDesc,
+	type SelectionDesc,
 	type SideDesc,
 	type SlotsDesc,
 	sideOver,
@@ -21,8 +22,14 @@ import {
 	termText,
 	type TransitionDesc,
 	type UnitBorrows,
+	type TransitionKind,
+	type TransitionLawDesc,
+	transitionFields,
+	type TransitionSideDesc,
+	type TransitionTargetDesc,
 	type UnitFieldDesc
 } from "#compiler/ir/desc.ts"
+import type { RosterHandles } from "#compiler/ir/scalar.ts"
 import { isNaturalDesc } from "#compiler/scalar/natural.ts"
 import { declaredCapabilities } from "#compiler/scalar/registry.ts"
 import {
@@ -42,6 +49,7 @@ import {
 } from "#compiler/schema/protocol.ts"
 
 import { type CanonicalStatement, canonicalStatementOf } from "#compiler/schema/own.ts"
+import { transitionHeading } from "#compiler/schema/record.ts"
 import {
 	type DeclaredMeaning,
 	declaredMeaningOf,
@@ -214,8 +222,17 @@ const sideOf = (value: unknown, label: string): SideDesc => {
 	throw malformed(label, "a law side built by on(...)")
 }
 
-/** A key statement's side, a SideDesc built by on(...). */
+/** A key statement's side: a SideDesc built by on(...), or a transition's side, a key over its rows. */
 const admitKey = (side: unknown): StatementDesc => {
+	const transition = ownedEntry(side, "transitionSide")
+	if (transition !== undefined) {
+		const t = transition.desc
+		return transitionLaw({ kind: "key", side: t }, `key ${transitionSideLabel(t)}`, [
+			t.source.relation,
+			"key",
+			...t.terms.map(termText)
+		])
+	}
 	const desc = sideOf(side, "key side")
 	const label = `key ${sideLabel(desc)}`
 	return admitted({
@@ -287,40 +304,72 @@ export const mutableBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): M
 }
 
 /**
- * exited(R): the rows of R a call removes at keys it leaves holding none, a source only a law reads (Empty), owned with
- * its Description. Whether R is open and keyed by scalars is ownership's to judge (schema/own.ts closedTransition,
- * rangeTransition), where every statement beside it is read.
+ * entered(R), step(R) or exited(R): a transition of R, a source only a law reads, owned with its Description, its name
+ * its spelling and its heading R's as its kind shows it (ir/desc.ts transitionFields). Whether R is open and keyed by scalars,
+ * and whether step(R) has a field to change and names none twice, is ownership's to judge (schema/own.ts
+ * closedTransition, rangeTransition, stepOfKey), where every statement beside it is read.
  */
-export const exitedBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Transition<R> => {
-	refuseExtra("exited", "exited(R)", extra)
-	const rel = namedRelation(relation, "exited relation")
-	const desc: TransitionDesc = Object.freeze({ kind: "exited", relation: rel.name })
+export const transitionBuilder = <R, K extends TransitionKind>(
+	kind: K,
+	relation: R,
+	extra: ReadonlyArray<unknown>
+): Transition<R, K> => {
+	refuseExtra(kind, `${kind}(R)`, extra)
+	const rel = namedRelation(relation, `${kind} relation`)
+	const heading = hasProperties(relation) ? relation["heading"] : undefined
+	if (rel.kind !== "relation" || !hasProperties(heading)) {
+		throw malformed(`${kind} ${rel.name}`, "an ordinary relation, whose rows a call changes")
+	}
+	const desc: TransitionDesc = Object.freeze({ kind, relation: rel.name })
+	const primaryKey = rel.primaryKey
 	return ownValue({
 		kind: "transition",
-		value: { kind: "transition", transition: "exited", relation },
+		value: {
+			kind: "transition",
+			transition: kind,
+			relation,
+			name: `${kind}(${rel.name})`,
+			heading: transitionHeading<R, K>(kind, primaryKey, heading)
+		},
 		desc
 	})
 }
+
+/** A transition a law reads, owned with its Description: a value entered(R), step(R) or exited(R) made. */
+const transitionOf = (
+	value: unknown,
+	label: string
+): { readonly value: AnyTransition; readonly desc: TransitionDesc } => {
+	const owned = ownedEntry(value, "transition")
+	if (owned === undefined) {
+		throw malformed(label, "a transition, entered(R), step(R) or exited(R)")
+	}
+	return owned
+}
+
+/** A law over a transition, its statement's Description, labelled `label` over the path `path`. */
+const transitionLaw = (
+	law: TransitionLawDesc,
+	label: string,
+	path: ReadonlyArray<string>
+): StatementDesc => admitted({ kind: "transition", law, loc: builderLoc(label, path) })
 
 /** The law that a transition holds no row, under its name, the law's identity. */
 const admitEmpty = (name: unknown, source: unknown): StatementDesc => {
 	const label = `empty ${typeof name === "string" ? name : "?"}`
 	const emptyName = requireName(name, label, "an empty law's name, the law's identity")
-	const transition = ownedDesc(source, "transition")
-	if (transition === undefined) {
-		throw malformed(`${label} source`, "a transition, exited(R)")
-	}
-	return admitted({
-		kind: "empty",
-		name: emptyName,
-		source: transition,
-		loc: builderLoc(label, [transition.relation, "empty", emptyName])
-	})
+	const transition = transitionOf(source, `${label} source`).desc
+	return transitionLaw({ kind: "empty", name: emptyName, source: transition }, label, [
+		transition.relation,
+		"empty",
+		emptyName
+	])
 }
 
 /**
  * empty(name, source): the source holds no row. Over exited(R), no write of the schema removes a row of R at a key it
- * leaves holding none, which the write's compilation proves (write/frontend/compile.ts), so it emits no SQL.
+ * leaves holding none, which the write's compilation proves (write/frontend/compile.ts), so it emits no SQL; over
+ * entered(R) or step(R) the rule judge holds it at COMMIT.
  */
 export const emptyBuilder = <const Name extends string, S extends AnyTransition>(
 	name: Name,
@@ -455,26 +504,69 @@ export const seriesBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Se
 }
 
 /**
- * The predicate a row callback returns over the row of `relation`, `rel` its name and kind: a check's and a selection's
- * one reading of a row predicate. A stored relation's row is its fields, typed by their descriptors; a derived
- * relation's is its definition's heading, as the builder typed it (terms.ts derivedRowScalars).
+ * The row a check's or a selection's callback reads, each field a term over `{ kind: "field" }`: a stored relation's
+ * fields, typed by their descriptors; a derived relation's definition's heading, as the builder typed it (terms.ts
+ * derivedRowScalars); a transition's heading (ir/desc.ts transitionFields), each field typed as its relation's field is.
  */
-const rowPredicate = (
-	relation: unknown,
-	rel: NamedRelation,
-	predicate: unknown,
-	label: string,
-	what: string
-): ExprDesc => {
+type RowOf =
+	| { readonly kind: "relation"; readonly relation: unknown; readonly rel: NamedRelation }
+	| { readonly kind: "transition"; readonly heading: TransitionHeading }
+
+/**
+ * A transition's heading as its laws read it (ir/desc.ts transitionFields): each field's descriptor, its declaration's value and
+ * its roster, its relation's field's.
+ */
+interface TransitionHeading {
+	readonly name: string
+	readonly fields: Readonly<Record<string, FieldDesc>>
+	readonly descriptors: Readonly<Record<string, unknown>>
+	readonly rosters: Readonly<Record<string, RosterHandles | undefined>>
+}
+
+/** The heading of the transition `t` (TransitionHeading), its relation an ordinary relation (transitionBuilder). */
+const transitionHeadingOf = (
+	t: { readonly value: AnyTransition; readonly desc: TransitionDesc },
+	label: string
+): TransitionHeading => {
+	const rel = namedRelation(t.value.relation, label)
+	if (rel.kind !== "relation") {
+		throw malformed(label, "a transition of an ordinary relation")
+	}
+	const over = <T>(record: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
+		transitionFields(t.desc.kind, rel.primaryKey, record)
+	return {
+		name: `${t.desc.kind}(${rel.name})`,
+		fields: over(rel.fields),
+		descriptors: over(rel.descriptors),
+		rosters: over(
+			Object.fromEntries(Object.keys(rel.fields).map((f) => [f, fieldRoster(rel, f)] as const))
+		)
+	}
+}
+
+/** The predicate a row callback returns over a row (RowOf): a check's and a selection's one reading of one. */
+const rowPredicate = (row: RowOf, predicate: unknown, label: string, what: string): ExprDesc => {
 	if (typeof predicate !== "function") {
 		throw malformed(label, `a predicate callback (row) => predicate, ${what}`)
 	}
-	const row =
-		rel.kind === "derived"
-			? derivedRowScalars(derivedHeading(relation, label))
-			: rowScalars(rel.fields, rel.descriptors, (field) => fieldRoster(rel, field))
-	const built: unknown = Reflect.apply(predicate, undefined, [row])
+	const built: unknown = Reflect.apply(predicate, undefined, [rowScalarsOf(row, label)])
 	return checkPredicate(built, label)
+}
+
+/** The scalars of a row (RowOf) a callback receives. */
+const rowScalarsOf = (row: RowOf, label: string): Readonly<Record<string, unknown>> => {
+	switch (row.kind) {
+		case "relation": {
+			const rel = row.rel
+			return rel.kind === "derived"
+				? derivedRowScalars(derivedHeading(row.relation, label))
+				: rowScalars(rel.fields, rel.descriptors, (field) => fieldRoster(rel, field))
+		}
+		case "transition": {
+			const h = row.heading
+			return rowScalars(h.fields, h.descriptors, (field) => h.rosters[field])
+		}
+	}
 }
 
 /** The heading of a derived relation's definition as the builder typed it: a value derived(name, query) made. */
@@ -489,8 +581,28 @@ const derivedHeading = (relation: unknown, label: string): ReadonlyMap<string, H
 const admitCheck = (name: unknown, relation: unknown, predicate: unknown): StatementDesc => {
 	const label = `check ${typeof name === "string" ? name : "?"}`
 	const checkName = requireName(name, label, "a check name, the law's identity")
+	const transition = ownedEntry(relation, "transition")
+	if (transition !== undefined) {
+		const heading = transitionHeadingOf(transition, `${label} transition`)
+		const expr = rowPredicate(
+			{ kind: "transition", heading },
+			predicate,
+			label,
+			"the law every row of the transition keeps"
+		)
+		return transitionLaw(
+			{ kind: "check", name: checkName, source: transition.desc, predicate: expr },
+			label,
+			[transition.desc.relation, "check", checkName]
+		)
+	}
 	const rel = namedRelation(relation, `${label} relation`)
-	const expr = rowPredicate(relation, rel, predicate, label, "the law every fact keeps")
+	const expr = rowPredicate(
+		{ kind: "relation", relation, rel },
+		predicate,
+		label,
+		"the law every fact keeps"
+	)
 	return admitted({
 		kind: "check",
 		name: checkName,
@@ -500,7 +612,10 @@ const admitCheck = (name: unknown, relation: unknown, predicate: unknown): State
 	})
 }
 
-/** A row check under its name, the law's identity; the predicate callback is admission's to call and read. */
+/**
+ * A row check under its name, the law's identity, over a relation's facts or a transition's rows; the predicate
+ * callback is admission's to call and read.
+ */
 export const checkBuilder = <const Name extends string, R>(
 	name: Name,
 	relation: R,
@@ -518,13 +633,15 @@ export interface SelectedDesc {
 	readonly predicate: ExprDesc
 }
 
-/** The selection value of `relation`'s facts `predicate` holds of, owned with its Description. */
-const selectionOf = <R>(relation: R, desc: SelectedDesc): Selection<R> =>
-	ownValue({ kind: "selection", value: { relation }, desc: desc })
+/** What a selection of a transition is owned with: the transition and the row predicate that selects its rows. */
+export interface TransitionSelectedDesc {
+	readonly source: TransitionDesc
+	readonly predicate: ExprDesc
+}
 
 /**
- * select(R, (row) => predicate): the facts of R the predicate holds of, in the row-check language a check is written
- * in. Its callback runs once, here, over R's row, and records the predicate.
+ * select(R, (row) => predicate): the facts of R, or the rows of a transition, the predicate holds of, in the row-check
+ * language a check is written in. Its callback runs once, here, over the row, and records the predicate.
  */
 export const selectBuilder = <R>(
 	relation: R,
@@ -532,10 +649,35 @@ export const selectBuilder = <R>(
 	extra: ReadonlyArray<unknown>
 ): Selection<R> => {
 	refuseExtra("select", "select(R, predicate)", extra)
+	const transition = ownedEntry(relation, "transition")
+	if (transition !== undefined) {
+		const heading = transitionHeadingOf(transition, "select transition")
+		const label = `select ${heading.name}`
+		const expr = rowPredicate(
+			{ kind: "transition", heading },
+			predicate,
+			label,
+			"the rows the side reads"
+		)
+		return ownValue({
+			kind: "transitionSelection",
+			value: { relation },
+			desc: { source: transition.desc, predicate: expr }
+		})
+	}
 	const rel = namedRelation(relation, "select relation")
 	const label = `select ${rel.name}`
-	const expr = rowPredicate(relation, rel, predicate, label, "the facts the side reads")
-	return selectionOf(relation, { relation: rel.name, predicate: expr })
+	const expr = rowPredicate(
+		{ kind: "relation", relation, rel },
+		predicate,
+		label,
+		"the facts the side reads"
+	)
+	return ownValue({
+		kind: "selection",
+		value: { relation },
+		desc: { relation: rel.name, predicate: expr }
+	})
 }
 
 /** pred(field): a law side's term over a natural field, its value less one, defined only above zero. */
@@ -572,24 +714,51 @@ const requireTerms = (value: unknown, label: string): NonEmptyReadonlyArray<Term
 	return terms
 }
 
-/** Every term's field is in the heading, where it is known, and every pred term's field is natural. */
-const requireTermsOf = (
-	rel: NamedRelation,
+/**
+ * Every term's field is one of `fields`, the heading of `name`, and every pred term's field is natural: a stored
+ * relation's or a transition's heading, which the builder knows; a derived relation's terms are ownership's to judge.
+ */
+const requireTermsIn = (
+	name: string,
+	fields: Readonly<Record<string, FieldDesc>>,
 	terms: NonEmptyReadonlyArray<TermDesc>,
 	label: string
 ): void => {
-	if (rel.kind === "derived") {
-		return
-	}
 	for (const t of terms) {
-		const desc = fieldOf(rel, t.field, label)
+		const desc = Object.hasOwn(fields, t.field) ? fields[t.field] : undefined
+		if (desc === undefined) {
+			throw malformed(
+				label,
+				`fields of ${name}; ${JSON.stringify(t.field)} is not one of its fields`
+			)
+		}
 		if (t.kind === "pred" && !isNaturalDesc(desc)) {
 			throw malformed(
 				label,
-				`pred of a natural field; ${rel.name}.${t.field} is not natural, and pred reads only a count`
+				`pred of a natural field; ${name}.${t.field} is not natural, and pred reads only a count`
 			)
 		}
 	}
+}
+
+/** The selection a selection value states: its predicate's conjuncts, every fact where it is no selection. */
+const selectionStated = (predicate: ExprDesc | undefined): SelectionDesc =>
+	predicate === undefined
+		? everyFact
+		: Object.freeze({ conjuncts: Object.freeze(conjunctsOf(predicate)) })
+
+/** A law side over a transition or a selection of one, projected onto terms, in order (TransitionSideDesc). */
+const admitTransitionOn = (
+	transition: { readonly value: AnyTransition; readonly desc: TransitionDesc },
+	predicate: ExprDesc | undefined,
+	terms: unknown
+): TransitionSideDesc => {
+	const heading = transitionHeadingOf(transition, "on transition")
+	const label = `on ${heading.name}`
+	const list = requireTerms(terms, label)
+	requireTermsIn(heading.name, heading.fields, list, label)
+	const side = orThrow(sideOver(transition.desc.relation, list, selectionStated(predicate)))
+	return Object.freeze({ source: transition.desc, terms: side.terms, selection: side.selection })
 }
 
 /** A law side: a relation, closed relation or selection projected onto terms, in order. */
@@ -598,23 +767,42 @@ const admitOn = (source: unknown, terms: unknown): SideDesc => {
 	const rel = namedRelation(selected === undefined ? source : selected.value.relation, "on side")
 	const label = `on ${rel.name}`
 	const list = requireTerms(terms, label)
-	requireTermsOf(rel, list, label)
-	const selection =
-		selected === undefined
-			? everyFact
-			: Object.freeze({ conjuncts: Object.freeze(conjunctsOf(selected.desc.predicate)) })
-	return orThrow(sideOver(rel.name, list, selection))
+	if (rel.kind !== "derived") {
+		requireTermsIn(rel.name, rel.fields, list, label)
+	}
+	return orThrow(sideOver(rel.name, list, selectionStated(selected?.desc.predicate)))
 }
 
 /**
- * A side reads at least one term of its source, each once (ir/desc.ts SideDesc); the value holds a frozen copy of
- * them, `readonly [...T]`.
+ * A side reads at least one term of its source, each once (ir/desc.ts SideDesc, TransitionSideDesc); the value holds a
+ * frozen copy of them, `readonly [...T]`. A side over a transition, or a selection of one, is a transition side, which
+ * only a law over a transition reads.
  */
 export const onBuilder = <R, const T extends ReadonlyArray<AnyTerm>>(
 	source: R,
 	terms: T
 ): Side<R, readonly [...T]> => {
 	const value = { source, terms: frozenTuple<T>(terms) }
+	const transition = ownedEntry(source, "transition")
+	if (transition !== undefined) {
+		return ownValue({
+			kind: "transitionSide",
+			value,
+			desc: admitTransitionOn(transition, undefined, terms)
+		})
+	}
+	const selected = ownedEntry(source, "transitionSelection")
+	if (selected !== undefined) {
+		return ownValue({
+			kind: "transitionSide",
+			value,
+			desc: admitTransitionOn(
+				transitionOf(selected.value.relation, "on selection"),
+				selected.desc.predicate,
+				terms
+			)
+		})
+	}
 	return ownValue({ kind: "side", value, desc: admitOn(source, terms) })
 }
 
@@ -635,10 +823,42 @@ const containedDesc = (
 	path: ReadonlyArray<string>
 ): ContainedDesc => builtNode({ kind: "contained", left, right, loc: builderLoc(label, path) })
 
-const admitContained = (left: unknown, right: unknown): ContainedDesc => {
-	const [l, r] = sidePair(left, right, "contained")
-	return containedDesc(l, r, `contained ${sideLabel(l)} in ${sideLabel(r)}`, [
-		l.relation,
+/** A transition side as a label spells it: its transition, its terms, and whether it selects. */
+const transitionSideLabel = (side: TransitionSideDesc): string =>
+	`${side.source.kind}(${side.source.relation})(${side.terms.map(termText).join(", ")})${side.selection.conjuncts.length === 0 ? "" : " selected"}`
+
+/**
+ * A containment: of a relation's side in another's (ContainedDesc), or of a transition's side in a relation's or
+ * another transition's (TransitionLawDesc `contained`). A relation's side in a transition's is refused: a transition
+ * is read only positively.
+ */
+const admitContained = (left: unknown, right: unknown): StatementDesc => {
+	const from = ownedEntry(left, "transitionSide")
+	const toTransition = ownedEntry(right, "transitionSide")
+	if (from === undefined) {
+		if (toTransition !== undefined) {
+			throw builderRefusal(
+				"contained",
+				"a containment into a transition reads a transition on its source too: a transition is read only positively, and a state's tuples are no one call's change"
+			)
+		}
+		const [l, r] = sidePair(left, right, "contained")
+		return containedDesc(l, r, `contained ${sideLabel(l)} in ${sideLabel(r)}`, [
+			l.relation,
+			"contained"
+		])
+	}
+	const l = from.desc
+	const target: TransitionTargetDesc =
+		toTransition === undefined
+			? { kind: "relation", side: sideOf(right, "contained right") }
+			: { kind: "transition", side: toTransition.desc }
+	if (l.terms.length !== target.side.terms.length) {
+		throw builderRefusal("contained", "the sides' field types differ")
+	}
+	const label = `contained ${transitionSideLabel(l)} in ${target.kind === "relation" ? sideLabel(target.side) : transitionSideLabel(target.side)}`
+	return transitionLaw({ kind: "contained", left: l, right: target }, label, [
+		l.source.relation,
 		"contained"
 	])
 }
@@ -661,6 +881,15 @@ export const expansionDescOf = (value: unknown): ExpansionDesc | undefined =>
 	ownedDesc(value, "expansion")
 
 const admitMirrors = (left: unknown, right: unknown): ExpansionDesc => {
+	if (
+		ownedEntry(left, "transitionSide") !== undefined ||
+		ownedEntry(right, "transitionSide") !== undefined
+	) {
+		throw builderRefusal(
+			"mirrors",
+			"mirrors over a transition: a transition is read only positively, so state each containment from it apart"
+		)
+	}
 	const [l, r] = sidePair(left, right, "mirrors")
 	const label = `mirrors ${sideLabel(l)} and ${sideLabel(r)}`
 	const path = [l.relation, "mirrors"]

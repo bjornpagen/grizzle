@@ -266,6 +266,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								case "fold":
 								case "variant":
 								case "sealed":
+								case "transition":
 									break
 							}
 						}

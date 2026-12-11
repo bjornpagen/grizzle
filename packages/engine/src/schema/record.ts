@@ -17,6 +17,7 @@ import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, unstatedMark } from "#compiler/core/phantom.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
+import { type TransitionKind, transitionFields } from "#compiler/ir/desc.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
@@ -43,7 +44,7 @@ import type {
 	DeclaredOver,
 	FragmentsIn
 } from "#compiler/types/schema/schema.ts"
-import type { Statement } from "#compiler/types/schema/statements.ts"
+import type { Statement, TransitionHeading } from "#compiler/types/schema/statements.ts"
 import type {
 	AnyWorld,
 	EntryValue,
@@ -222,6 +223,18 @@ export const mint = <Origins, F extends Carriers>(
 export const calledFields = <A, Fields>(
 	sources: ReadonlyArray<readonly [string, unknown]>
 ): CallFields<A, Fields> => assembled<CallFields<A, Fields>>(sources)
+
+/**
+ * The heading of a transition of kind K of the relation R, its fields each of `heading`, R's, under its own name or, a
+ * step's field outside R's primary key, as old_<f> and new_<f> (ir/desc.ts transitionFields), at the type its builder
+ * states (types/schema/statements.ts TransitionHeading; see the header).
+ */
+export const transitionHeading = <R, K extends TransitionKind>(
+	kind: K,
+	primaryKey: ReadonlyArray<string>,
+	heading: Readonly<Record<string, unknown>>
+): TransitionHeading<R, K> =>
+	assembled<TransitionHeading<R, K>>(Object.entries(transitionFields(kind, primaryKey, heading)))
 
 /** Whether a head entry is a JavaScript value: a string, a number, a bigint, a boolean, a Numeric or a Money. */
 const isHeadValue = (entry: unknown) =>

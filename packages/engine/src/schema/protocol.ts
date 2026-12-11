@@ -54,7 +54,8 @@ import {
 	type SchemaDesc,
 	type SideDesc,
 	type StatementDesc,
-	type TransitionDesc
+	type TransitionDesc,
+	type TransitionSideDesc
 } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { Roster as TypedRoster, ScalarType } from "#compiler/ir/scalar.ts"
@@ -73,7 +74,11 @@ import type {
 	RecordsContent,
 	RecordsDesc
 } from "#compiler/schema/schema.ts"
-import type { ExpansionDesc, SelectedDesc } from "#compiler/schema/statements.ts"
+import type {
+	ExpansionDesc,
+	SelectedDesc,
+	TransitionSelectedDesc
+} from "#compiler/schema/statements.ts"
 import type { BuiltRoleLevel, WorldDraft } from "#compiler/schema/world.ts"
 import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
@@ -260,6 +265,13 @@ interface OwnedKinds {
 	}
 	readonly side: { readonly value: AnySide; readonly desc: SideDesc }
 	readonly transition: { readonly value: AnyTransition; readonly desc: TransitionDesc }
+	/** A law side over a transition, on(T, t…) or on(select(T, φ), t…): only a law over a transition reads one. */
+	readonly transitionSide: { readonly value: AnySide; readonly desc: TransitionSideDesc }
+	/** select(T, φ) over a transition: its rows φ holds of, which only a side over it reads. */
+	readonly transitionSelection: {
+		readonly value: Selection<unknown>
+		readonly desc: TransitionSelectedDesc
+	}
 	readonly selection: {
 		readonly value: Selection<unknown>
 		readonly desc: SelectedDesc

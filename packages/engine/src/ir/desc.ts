@@ -1695,10 +1695,9 @@ export type StatementDesc<L = Located> = L &
 		| { readonly kind: "mutable"; readonly relation: string }
 		| { readonly kind: "race"; readonly relation: string }
 		| {
-				/** empty(name, source): the source holds no row; its law named `name`. */
-				readonly kind: "empty"
-				readonly name: string
-				readonly source: TransitionDesc
+				/** A law over a transition of an open relation (TransitionLawDesc). */
+				readonly kind: "transition"
+				readonly law: TransitionLawDesc<L>
 		  }
 		| {
 				readonly kind: "check"
@@ -1747,13 +1746,19 @@ export type StatementDesc<L = Located> = L &
 		  }
 	)
 
+/** The kinds of a transition of an open relation (TransitionDesc). */
+const transitionKinds = ["entered", "step", "exited"] as const
+export type TransitionKind = (typeof transitionKinds)[number]
+
 /**
- * A transition of an open relation, a source only a law reads: exited(R), the rows of R at keys a call's state before
- * held and its state after holds none at. A law over it is discharged where the schema and its writes compile: no write
- * whose statements can remove a row of R at a key it leaves empty compiles (write/frontend/compile.ts).
+ * A transition of an open relation R, a source only a law reads, over a call's state before (R0) and after (R1), its
+ * rows the primary key partition of the call's net change: entered(R), the rows of R1 at keys R0 holds none at;
+ * step(R), the pairs of rows R0 and R1 hold at one key that differ at some field, its heading R's key fields once and
+ * every other field f as old_<f> and new_<f> (`transitionFields`); exited(R), the rows of R0 at keys
+ * R1 holds none at.
  */
 export interface TransitionDesc {
-	readonly kind: "exited"
+	readonly kind: TransitionKind
 	readonly relation: string
 }
 
@@ -1767,6 +1772,107 @@ const unitBorrows = ["keyed", "bulk"] as const
 
 /** How a unit's calls borrow it (`unitBorrows`). */
 export type UnitBorrows = (typeof unitBorrows)[number]
+
+/**
+ * The fields a transition of a relation R shows, each a field of R by its value (types/schema/statements.ts
+ * TransitionHeading): entered(R)'s and exited(R)'s R's own; step(R)'s R's primary key fields once and every other field
+ * f as old_<f> and new_<f>, each of f's descriptor, its value and its declaration's.
+ */
+export const transitionFields = <T>(
+	kind: TransitionKind,
+	primaryKey: ReadonlyArray<string>,
+	fields: Readonly<Record<string, T>>
+): Readonly<Record<string, T>> => {
+	switch (kind) {
+		case "entered":
+		case "exited":
+			return fields
+		case "step":
+			return Object.freeze(
+				Object.fromEntries(
+					Object.entries(fields).flatMap(([f, desc]): ReadonlyArray<readonly [string, T]> =>
+						primaryKey.includes(f)
+							? [[f, desc]]
+							: [
+									[stepField("old", f), desc],
+									[stepField("new", f), desc]
+								]
+					)
+				)
+			)
+	}
+}
+
+/** The field of step(R)'s heading holding field f's value before the call (`old`) or after it (`new`). */
+export const stepField = (when: "old" | "new", field: string): string => `${when}_${field}`
+
+/**
+ * A law side over a transition: for each row of it its selection admits, the tuple of its terms over its heading, as a
+ * SideDesc is over a relation's. Only a law over a transition reads one (TransitionLawDesc).
+ */
+export interface TransitionSideDesc {
+	readonly source: TransitionDesc
+	readonly terms: NonEmptyReadonlyArray<TermDesc>
+	readonly selection: SelectionDesc
+}
+
+/**
+ * What a containment from a transition is in: a relation's side, as the call leaves it (`relation`), or another
+ * transition's side (`transition`). A transition is read only positively, so no containment of a relation's side is
+ * in a transition: no law arm states one.
+ */
+export type TransitionTargetDesc =
+	| { readonly kind: "relation"; readonly side: SideDesc }
+	| { readonly kind: "transition"; readonly side: TransitionSideDesc }
+
+/**
+ * A law over a transition, each the law a relation states over its facts, stated over the transition's rows:
+ * empty(name, T), no row; check(name, T, predicate), every row keeps the predicate; key(on(T, t…)), no two rows share
+ * the terms; contained(on(T, t…), target), every tuple of the side is one of the target's. Over exited(R), empty is
+ * discharged where the schema's writes compile (write/frontend/compile.ts); every other law is judged over the call's
+ * net change at COMMIT (analysis/theory/query.ts TransitionRule).
+ */
+export type TransitionLawDesc<L = Located> =
+	| { readonly kind: "empty"; readonly name: string; readonly source: TransitionDesc }
+	| {
+			readonly kind: "check"
+			readonly name: string
+			readonly source: TransitionDesc
+			readonly predicate: ExprDesc<L>
+	  }
+	| { readonly kind: "key"; readonly side: TransitionSideDesc }
+	| {
+			readonly kind: "contained"
+			readonly left: TransitionSideDesc
+			readonly right: TransitionTargetDesc
+	  }
+
+/** The relation side a law over transitions reads, a containment's target where it is a relation's; none otherwise. */
+const relationTargetOf = (law: TransitionLawDesc<unknown>): ReadonlyArray<SideDesc> =>
+	law.kind === "contained" && law.right.kind === "relation" ? [law.right.side] : []
+
+/** Every relation a law over transitions names: each transition's relation, and a relation target's. */
+export const transitionLawRelations = (law: TransitionLawDesc<unknown>): ReadonlyArray<string> => [
+	...transitionsOf(law).map((t) => t.relation),
+	...relationTargetOf(law).map((side) => side.relation)
+]
+
+/** Each transition a law over transitions reads: its subject's, then a containment's target's where it is one. */
+export const transitionsOf = (
+	law: TransitionLawDesc<unknown>
+): NonEmptyReadonlyArray<TransitionDesc> => {
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return [law.source]
+		case "key":
+			return [law.side.source]
+		case "contained":
+			return law.right.kind === "transition"
+				? [law.left.source, law.right.side.source]
+				: [law.left.source]
+	}
+}
 
 /** A field of a unit's key: its name and its type, which a member's field of that name is of. */
 export interface UnitFieldDesc {
@@ -4196,6 +4302,31 @@ const sideLinkShape = S.located(S.structWith({ left: sideDescShape, right: sideD
 
 const slotsDescShape: S.Shape<SlotsDesc> = S.struct({ owner: name, count: name })
 
+const transitionDescShape: S.Shape<TransitionDesc> = S.struct({
+	kind: S.literalsShape(transitionKinds),
+	relation: name
+})
+
+/** A transition side's terms are distinct, as a relation side's are. */
+const transitionSideShape: S.Shape<TransitionSideDesc> = S.struct({
+	source: transitionDescShape,
+	terms: S.nonEmptyUniqueArray(termDescShape, termKey, "side terms"),
+	selection: selectionDescShape
+})
+
+const transitionLawShape: S.Shape<TransitionLawDesc> = S.tagged<TransitionLawDesc>()("kind", {
+	empty: S.struct({ name, source: transitionDescShape }),
+	check: S.struct({ name, source: transitionDescShape, predicate: exprDescShape }),
+	key: S.struct({ side: transitionSideShape }),
+	contained: S.struct({
+		left: transitionSideShape,
+		right: S.tagged<TransitionTargetDesc>()("kind", {
+			relation: S.struct({ side: sideDescShape }),
+			transition: S.struct({ side: transitionSideShape })
+		})
+	})
+})
+
 /**
  * A side over every fact of its relation, which no selection narrows: a family's or a tree's member, whose slots are
  * counted over every fact.
@@ -4210,12 +4341,7 @@ const statementDescShape: S.Shape<StatementDesc> = S.tagged<StatementDesc>()("ki
 	key: S.located(S.structWith({ side: sideDescShape }, loc)),
 	mutable: S.located(S.structWith({ relation: name }, loc)),
 	race: S.located(S.structWith({ relation: name }, loc)),
-	empty: S.located(
-		S.structWith(
-			{ name, source: S.struct({ kind: S.literalsShape(["exited"]), relation: name }) },
-			loc
-		)
-	),
+	transition: S.located(S.structWith({ law: transitionLawShape }, loc)),
 	check: S.located(S.structWith({ name, relation: name, predicate: exprDescShape }, loc)),
 	contained: sideLinkShape,
 	family: S.located(

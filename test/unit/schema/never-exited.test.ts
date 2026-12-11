@@ -24,7 +24,7 @@ import { Array as Arr, Effect } from "effect"
 import { keptDeleteRefusal } from "#compiler/core/refusals.ts"
 import { mutable, schema } from "#compiler/public/schema.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
-import { emptyBuilder, exitedBuilder } from "#compiler/schema/statements.ts"
+import { emptyBuilder, transitionBuilder } from "#compiler/schema/statements.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
@@ -101,13 +101,17 @@ export const aTransitionIsAnOpenScalarKeyedRelationsAndAnyOtherIsRefusedAtTheSch
 						? schemaBuilder(
 								"Closed",
 								[Note],
-								[learner, emptyBuilder("NotesKept", exitedBuilder(Note, []), [])],
+								[learner, emptyBuilder("NotesKept", transitionBuilder("exited", Note, []), [])],
 								[]
 							)
 						: schema(
 								"Ranged",
 								[Lease],
-								[learner, mutable(Lease), emptyBuilder("LeasesKept", exitedBuilder(Lease, []), [])]
+								[
+									learner,
+									mutable(Lease),
+									emptyBuilder("LeasesKept", transitionBuilder("exited", Lease, []), [])
+								]
 							)
 				const fault = refused(
 					checkedIn(stated),
@@ -120,7 +124,10 @@ export const aTransitionIsAnOpenScalarKeyedRelationsAndAnyOtherIsRefusedAtTheSch
 						kind: "schema",
 						fault: {
 							kind: which === "closed" ? "closedTransition" : "rangeTransition",
-							statement: which === "closed" ? "empty NotesKept" : "empty LeasesKept",
+							statement:
+								which === "closed"
+									? "empty NotesKept over exited(Note)"
+									: "empty LeasesKept over exited(Lease)",
 							relation: which === "closed" ? "Note" : "Lease"
 						}
 					},
@@ -134,8 +141,8 @@ export const aTransitionIsAnOpenScalarKeyedRelationsAndAnyOtherIsRefusedAtTheSch
 		kills: [
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: '\t\t\tif (d.kind === "empty" && !this.#mutable.has(d.source.relation)) {\n',
-				replacement: '\t\t\tif (d.kind === "empty" && this.#mutable.has("")) {\n',
+				original: "\t\t\t\tif (!this.#mutable.has(t.relation)) {\n",
+				replacement: '\t\t\t\tif (this.#mutable.has("")) {\n',
 				why: "A closed relation's transition is admitted, a law over rows no write changes."
 			}
 		]

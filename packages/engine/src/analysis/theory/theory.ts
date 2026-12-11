@@ -47,7 +47,8 @@ import {
 	liveReading,
 	noClocks,
 	type Proofs,
-	proofsOf
+	proofsOf,
+	type QueryRule
 } from "#compiler/analysis/theory/query.ts"
 import {
 	familyStatement,
@@ -58,9 +59,10 @@ import {
 	type Spelling,
 	spelledSlots
 } from "#compiler/analysis/theory/spelling.ts"
-import { checkRelation } from "#compiler/check/index.ts"
+import type { CheckCommon } from "#compiler/check/checker.ts"
+import { type AdmittedQuery, checkQuery, checkRelation } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { canonicalTextOf, catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
 	malformedBy,
@@ -72,7 +74,8 @@ import {
 	type Identity,
 	identifierOf,
 	identity,
-	type LawStatement
+	type LawStatement,
+	type Part
 } from "#compiler/core/identity.ts"
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -97,7 +100,11 @@ import {
 	type FieldDesc,
 	fieldTermsOf,
 	type InferredQuery,
-	type QueryDesc
+	type QueryDesc,
+	type SelectionDesc,
+	type TermDesc,
+	termText,
+	type TransitionDesc
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -129,6 +136,7 @@ import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { domainInfoOf, type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { derivedStatement, mergedEntry } from "#compiler/schema/declared-entries.ts"
+import type { OwnedTransitionLaw } from "#compiler/schema/own.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import type { StatedEntry } from "#compiler/types/changeset/changeset.ts"
 
@@ -286,6 +294,9 @@ export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement =>
 		case "tree":
 			return familyStatement(familyStated(d.family), spell)
 		case "rule": {
+			if (d.rule.kind === "transition") {
+				return transitionStatement(law.shape, d.rule.law, spell)
+			}
 			const rule = lawOfRule(d.rule)
 			switch (rule.kind) {
 				case "contained":
@@ -337,6 +348,66 @@ const containedStatement = (
 	stem: [...from.stem, "in", to.relation],
 	display: `${from.display} ${shape === "coverage" ? "covered by" : "in"} ${to.display}`
 })
+
+/**
+ * A law over a transition as the naming door states it (schema/own.ts OwnedTransitionLaw): by its kind, its transitions,
+ * by their kinds and relations, its name, and its sides' terms and conjuncts, each conjunct by its canonical text over
+ * the transition's heading; its stem the subject's relation, its transition's kind, then the law's.
+ */
+const transitionStatement = (
+	shape: LawIdentity["shape"],
+	law: OwnedTransitionLaw,
+	spell: Spelling
+): LawStatement => {
+	const named = (t: TransitionDesc): string => `${t.kind}(${spell.relation(t.relation)})`
+	const stemOf = (t: TransitionDesc): ReadonlyArray<string> => [spell.relation(t.relation), t.kind]
+	const conjuncts = (selection: SelectionDesc): ReadonlyArray<string> =>
+		selection.conjuncts.map((c) => canonicalTextOf(c))
+	const sidePart = (
+		source: string,
+		terms: ReadonlyArray<TermDesc>,
+		selection: SelectionDesc
+	): Part => [source, terms.map((t) => [t.kind, t.field]), conjuncts(selection)]
+	const sideDisplay = (source: string, terms: ReadonlyArray<TermDesc>): string =>
+		`${source}(${terms.map(termText).join(", ")})`
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return {
+				parts: [shape, law.kind, named(law.source), law.name],
+				stem: [...stemOf(law.source), law.kind, law.name],
+				display: `${law.kind} ${law.name} of ${named(law.source)}`
+			}
+		case "key": {
+			const source = named(law.side.source)
+			return {
+				parts: [shape, sidePart(source, law.side.terms, law.side.selection)],
+				stem: [...stemOf(law.side.source), "key", ...law.side.terms.map(termText)],
+				display: `key ${sideDisplay(source, law.side.terms)}`
+			}
+		}
+		case "contained": {
+			const left = law.pairs.map((p) => p.left)
+			const right = law.pairs.map((p) => p.right)
+			const from = named(law.left.source)
+			const target = law.right
+			const to =
+				target.kind === "relation"
+					? spell.relation(target.scope.relation)
+					: named(target.scope.source)
+			return {
+				parts: [
+					shape,
+					sidePart(from, left, law.left.selection),
+					sidePart(to, right, target.scope.selection),
+					"contained"
+				],
+				stem: [...stemOf(law.left.source), "in", to],
+				display: `${sideDisplay(from, left)} in ${sideDisplay(to, right)}`
+			}
+		}
+	}
+}
 
 /** A row check, over a stored relation or a query's facts, as the naming door states it: by its relation and name. */
 const checkStatement = (
@@ -878,10 +949,11 @@ export const buildTheory = (checked: CheckedSchema): Result.Result<Theory, Compi
 export const ruleViolation = (
 	checked: CheckedSchema,
 	law: Pick<TheoryLaw, "named" | "loc">,
+	rule: QueryRule,
 	violation: InferredQuery
 ): Result.Result<{ readonly dag: ValidDag; readonly root: RelNode }, CompileError> =>
 	Result.flatMap(
-		checkRelation(checked, violation, {
+		ruleChecked(checked, rule, violation, {
 			label: `rule ${law.named.display}`,
 			clock: noClock,
 			session: new CheckSession(checked.patterns)
@@ -903,6 +975,20 @@ export const ruleViolation = (
 			return Result.ok({ dag: served.dag, root: served.dag.root })
 		}
 	)
+
+/**
+ * A rule's violation checked as the judge reads it: a transition rule's over the call's netted deltas, a region read
+ * (check/checker.ts Delta), any other's as a relation of the state a COMMIT leaves (checkRelation).
+ */
+const ruleChecked = (
+	checked: CheckedSchema,
+	rule: QueryRule,
+	violation: InferredQuery,
+	options: CheckCommon
+): Result.Result<AdmittedQuery, CompileError> =>
+	rule.kind === "transition"
+		? checkQuery(checked, violation, { ...options, read: "region" })
+		: checkRelation(checked, violation, options)
 
 /**
  * Whether `dag` reads a stable value: an expression that is (ir/expr.ts exprEffects, which makes a stable argument's
@@ -1023,6 +1109,9 @@ export const theoryEvidence = (
 				keys.push(storedKeyEvidence(d, law.id))
 				break
 			case "rule": {
+				if (d.rule.kind === "transition") {
+					break
+				}
 				const stated = lawOfRule(d.rule)
 				const contained = stated.kind === "contained" ? viewContainment(stated) : undefined
 				if (contained !== undefined) {

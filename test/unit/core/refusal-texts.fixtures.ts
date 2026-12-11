@@ -511,6 +511,9 @@ const schemaKinds: { readonly [K in SchemaFault["kind"]]: K } = {
 	familyInsertion: "familyInsertion",
 	closedTransition: "closedTransition",
 	rangeTransition: "rangeTransition",
+	stepOfKey: "stepOfKey",
+	stepNames: "stepNames",
+	stepUnkept: "stepUnkept",
 	rangeKey: "rangeKey",
 	drawnKey: "drawnKey",
 	catalogEntry: "catalogEntry",
@@ -5174,6 +5177,39 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"empty Kept over a relation keyed by scalars; R's primary key holds a range, where a put displaces the rows its range overlaps at other keys, so no row keeps its key across a change"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "stepOfKey", statement: "empty Still over step(R)", relation: "R" }
+			}
+		},
+		sentence:
+			"empty Still over step(R) over a relation with a field outside its primary key; every field of R is its key, so a row of it never changes at a key and it has no step"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "stepNames", statement: "empty Still over step(R)", relation: "R" }
+			}
+		},
+		sentence:
+			"empty Still over step(R) over a relation no key field of which is named old_<f> or new_<f> of another of its fields; R's is, and step(R) names each other field f's two values so"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "stepUnkept", statement: "check Grows over step(R)", relation: "R" }
+			}
+		},
+		sentence:
+			"check Grows over step(R) over a relation whose rows are kept; R is not: state empty(name, exited(R)) beside it, or a key deleted and inserted again escapes every step law"
 	},
 	{
 		reason: {

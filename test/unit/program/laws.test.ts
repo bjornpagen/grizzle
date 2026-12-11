@@ -532,6 +532,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 						case "contained":
 						case "coverage":
 						case "mutable":
+						case "entered":
 							break
 					}
 				}

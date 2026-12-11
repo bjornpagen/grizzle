@@ -1038,7 +1038,7 @@ export const coverage = (installed: Installed) => {
 		)
 	}
 	const mixed = ruleNamed(installation, "Mixed_within")
-	if (mixed.rule.kind === "whole") {
+	if (mixed.rule.kind === "whole" || mixed.rule.kind === "transition") {
 		return assert.fail("Mixed_within is probed: it reads two units' rows")
 	}
 	assert.equal(

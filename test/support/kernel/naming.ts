@@ -17,6 +17,7 @@ import {
 	type SchemaName
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { isPlainRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { claimsReaderRef } from "#compiler/physical/ddl/session.ts"
 import {
@@ -634,18 +635,37 @@ type Holding = (desc: unknown) => {
 
 /** A schema's levels with no statement, each relation kept at its level. */
 /**
- * `level` and every level below it holding its unit statements alone: a mutable statement is owned only over a relation
- * under a unit (schema/own.ts ownUnits), which every other statement owns beside as it owns nothing else.
+ * `level` and every level below it holding its context statements alone (`isContextStatement`): a mutable statement is
+ * owned only over a relation under a unit (schema/own.ts ownUnits), a law over a transition only over a relation its
+ * mutable opens, and a step law only over one its empty(name, exited(R)) keeps (own.ts #checkTransitions), which every
+ * other statement owns beside as it owns nothing else.
  */
 const unitsAlone = (level: SrcSchemaDesc): SrcSchemaDesc => ({
 	...level,
-	statements: Arr.filter(level.statements, isUnitStatement),
+	statements: Arr.filter(level.statements, isContextStatement),
 	bases: level.bases[0] === undefined ? [] : [unitsAlone(level.bases[0])]
 })
 
-/** Whether a statement description is a unit's, which ownership owns as it was stated. */
-const isUnitStatement = (desc: unknown): boolean =>
-	typeof desc === "object" && desc !== null && "kind" in desc && desc.kind === "unit"
+/**
+ * Whether a statement description is one another statement is owned beside: a unit's, a mutable's, or an empty over an
+ * exited(R), which keeps R; ownership owns each as it was stated.
+ */
+const isContextStatement = (desc: unknown): boolean => {
+	if (!isPlainRecord(desc)) {
+		return false
+	}
+	const law = desc["law"]
+	const source = isPlainRecord(law) ? law["source"] : undefined
+	return (
+		desc["kind"] === "unit" ||
+		desc["kind"] === "mutable" ||
+		(desc["kind"] === "transition" &&
+			isPlainRecord(law) &&
+			law["kind"] === "empty" &&
+			isPlainRecord(source) &&
+			source["kind"] === "exited")
+	)
+}
 
 /**
  * `desc` owned at the lowest level of `bare`, a description holding its units alone, that admits it beside them, every
@@ -686,9 +706,9 @@ export const ownedStatementText = (
 	desc: unknown
 ): Result.Result<string, CompileError> =>
 	Result.map(ownedAtItsLevel(unitsAlone(base), desc), (owned) => {
-		const statements = isUnitStatement(desc)
+		const statements = isContextStatement(desc)
 			? Arr.filter(owned.statements, (s) => identityText(s.statement) === identityText(desc))
-			: Arr.filter(owned.statements, (s) => s.statement.kind !== "unit")
+			: Arr.filter(owned.statements, (s) => !isContextStatement(s.statement))
 		const [statement, ...more] = statements
 		if (statement === undefined || more.length > 0) {
 			throw new Error(

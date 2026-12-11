@@ -29,6 +29,9 @@ import {
 	type SideDesc,
 	type StatementDesc,
 	type TermDesc,
+	type TransitionDesc,
+	type TransitionLawDesc,
+	type TransitionSideDesc,
 	declaredNaming,
 	writtenNames
 } from "#compiler/ir/desc.ts"
@@ -5866,8 +5869,30 @@ const statementType = (desc: StatementDesc, base: Base, ids: Ids): string => {
 			)}, ${desc.sealed ? "true" : "false"}>`
 		case "series":
 			return `St.Series<typeof ${ids(desc.relation)}>`
+		case "transition":
+			return transitionLawType(desc.law, ids)
+	}
+}
+
+/** A transition as its type: St.Transition over its relation's value, of its kind. */
+const transitionType = (t: TransitionDesc, ids: Ids): string =>
+	`St.Transition<typeof ${ids(t.relation)}, ${jsonText(t.kind)}>`
+
+/** A side over a transition as its type: its source, the transition or a selection of it, and its terms in order. */
+const transitionSideType = (side: TransitionSideDesc, ids: Ids): string =>
+	`St.Side<${side.selection.conjuncts.length === 0 ? transitionType(side.source, ids) : `St.Selection<${transitionType(side.source, ids)}>`}, readonly [${Arr.join(Arr.map(side.terms, termType), ", ")}]>`
+
+/** A law over a transition as its statement's type (`statementType`): an empty, a check, a key or a containment. */
+const transitionLawType = (law: TransitionLawDesc, ids: Ids): string => {
+	switch (law.kind) {
 		case "empty":
-			return `St.Empty<${jsonText(desc.name)}, St.Transition<typeof ${ids(desc.source.relation)}>>`
+			return `St.Empty<${jsonText(law.name)}, ${transitionType(law.source, ids)}>`
+		case "check":
+			return `St.Check<${jsonText(law.name)}, ${transitionType(law.source, ids)}>`
+		case "key":
+			return `St.Key<${transitionSideType(law.side, ids)}>`
+		case "contained":
+			return `St.Containment<${transitionSideType(law.left, ids)}, ${law.right.kind === "relation" ? sideType(law.right.side, ids) : transitionSideType(law.right.side, ids)}>`
 	}
 }
 
@@ -5932,7 +5957,7 @@ const containmentTypes = (
 				case "tree":
 				case "fold":
 				case "unit":
-				case "empty":
+				case "transition":
 					return []
 			}
 		})

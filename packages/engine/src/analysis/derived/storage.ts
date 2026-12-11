@@ -97,7 +97,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import type { FrozenUnit, StoredHolding } from "#compiler/ir/unit.ts"
-import type { Owned, OwnedStatement } from "#compiler/schema/own.ts"
+import { type Owned, type OwnedStatement, ownedTargetRelations } from "#compiler/schema/own.ts"
 
 /**
  * Where a derived relation's rows live (see the header): `stored`, in its table, with its analysis, the heading and keys
@@ -128,7 +128,8 @@ export type DerivedReaders = "laws" | "readers"
  * Each relation the laws of `owned` read as sides (DerivedReaders `laws`), and each a family, a tree or a fold reads,
  * which reads its rows as a table: a check's relation, a key's and a containment's sides', a family's and a tree's
  * member's, a fold's step's and end's; a unit, a series, a mutable or a race statement declares a relation and reads
- * none, and an empty statement reads a transition of a stored relation, never a derived one.
+ * none, and a law over a transition reads a transition of a stored relation, never a derived one, and a containment's
+ * target where it is a relation's side.
  */
 const statementSides = (
 	s: OwnedStatement
@@ -145,11 +146,12 @@ const statementSides = (
 			return { laws: [], tables: [s.member.relation] }
 		case "fold":
 			return { laws: [], tables: [s.step.relation, s.end.relation] }
+		case "transition":
+			return { laws: ownedTargetRelations(s.law), tables: [] }
 		case "unit":
 		case "series":
 		case "mutable":
 		case "race":
-		case "empty":
 			return { laws: [], tables: [] }
 	}
 }

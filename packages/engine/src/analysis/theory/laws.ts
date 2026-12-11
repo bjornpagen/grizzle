@@ -2,6 +2,7 @@ import { sameMembers } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
+	flatMapNonEmpty,
 	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
@@ -57,9 +58,16 @@ import {
 	type QueryRule,
 	refuseAggregatesAcrossUnits,
 	type RuleLaw,
+	type RegionSide,
 	type RuleSide,
 	ruleReads,
+	type SideSource,
 	storedSideArm,
+	type TransitionRelation,
+	type TransitionRule,
+	transitionRows,
+	type ViolationSide,
+	violationOver,
 	violationQuery
 } from "#compiler/analysis/theory/query.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
@@ -98,7 +106,10 @@ import {
 	type SelectionDesc,
 	seriesPair,
 	type TermDesc,
-	termText
+	termText,
+	type TransitionDesc,
+	type TransitionKind,
+	transitionFields
 } from "#compiler/ir/desc.ts"
 import {
 	type ExprSpec,
@@ -143,13 +154,17 @@ import {
 import { noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
-import type {
-	OwnedDeclaredDomain,
-	OwnedKey,
-	OwnedStatement,
-	StatedStatement,
-	SidePair,
-	SideScope
+import {
+	keptBy,
+	type OwnedDeclaredDomain,
+	type OwnedKey,
+	type OwnedStatement,
+	type OwnedTransitionLaw,
+	ownedTargetRelations,
+	ownedTransitionRelations,
+	type StatedStatement,
+	type SidePair,
+	type SideScope
 } from "#compiler/schema/own.ts"
 import {
 	btreeEntry,
@@ -1427,12 +1442,157 @@ export class Normalizer {
 				)
 				return
 			}
+			case "transition":
+				this.#transition(s.law, index, sources, loc)
+				return
 			case "mutable":
 			case "race":
 			case "unit":
-			case "empty":
 				return
 		}
+	}
+
+	/**
+	 * A law over a transition (schema/own.ts OwnedTransitionLaw): none for empty(name, exited(R)), which no write that
+	 * could remove a row of R compiles (write/frontend/compile.ts), so it emits nothing; any other a rule the judge holds
+	 * at COMMIT (query.ts TransitionRule), its violation the law's over each transition it reads as the primary key
+	 * partition of its relation's netted deltas (query.ts transitionRows), empty(name, T) a check no row keeps, and a
+	 * relation target read as the call leaves it, live where it is a derived relation's. Its identity is its statement's.
+	 */
+	#transition(
+		law: OwnedTransitionLaw,
+		index: number,
+		sources: ReadonlyArray<StatementSource>,
+		loc: SourceLoc
+	): void {
+		if (keptBy(law).length > 0) {
+			return
+		}
+		const relationOf = (t: TransitionDesc): TransitionRelation => {
+			const r = this.#sides.relation(t.relation, loc)
+			if (r.kind !== "relation") {
+				defect(`${t.relation}, a transition's relation, which ownership admits ordinary`)
+			}
+			const key = mapNonEmpty(r.primary.fields, (f) => f.name)
+			return {
+				name: r.name,
+				key,
+				others: r.heading.flatMap((f) => (key.includes(f.name) ? [] : [f.name]))
+			}
+		}
+		/** A side over the transition `t` reading `terms` under `selection`, its rows the transition's (transitionRows). */
+		const transitionSide = (
+			t: TransitionDesc,
+			terms: (heading: NonEmptyReadonlyArray<string>) => NonEmptyReadonlyArray<TermDesc>,
+			selection: SelectionDesc
+		): TransitionLawSide => {
+			const r = relationOf(t)
+			const heading = transitionHeadingOf(t.kind, r)
+			return {
+				terms: terms(heading),
+				selection,
+				heading,
+				source: { kind: "query", query: transitionRows(t.kind, r, loc), bind: {} },
+				origin: undefined
+			}
+		}
+		/** Every row of the transition `t`, each field of its heading a term: a check's and an empty's side. */
+		const wholeSide = (t: TransitionDesc): TransitionLawSide =>
+			transitionSide(
+				t,
+				(heading) => mapNonEmpty(heading, (field): TermDesc => ({ kind: "field", field })),
+				everyFact
+			)
+		const stated = ((): RuleLaw<TransitionLawSide> => {
+			switch (law.kind) {
+				case "empty":
+					return {
+						kind: "check",
+						name: law.name,
+						predicate: connectiveExpr("or", []),
+						side: wholeSide(law.source)
+					}
+				case "check":
+					return {
+						kind: "check",
+						name: law.name,
+						predicate: law.predicate,
+						side: wholeSide(law.source)
+					}
+				case "key":
+					return {
+						kind: "key",
+						side: transitionSide(law.side.source, () => law.side.terms, law.side.selection)
+					}
+				case "contained": {
+					const from = transitionSide(
+						law.left.source,
+						() => mapNonEmpty(law.pairs, (p) => p.left),
+						law.left.selection
+					)
+					const terms = mapNonEmpty(law.pairs, (p) => p.right)
+					const target = law.right
+					switch (target.kind) {
+						case "transition":
+							return {
+								kind: "contained",
+								from,
+								to: transitionSide(target.scope.source, () => terms, target.scope.selection)
+							}
+						case "relation": {
+							const declared = this.#lawSide({ scope: target.scope, terms, prefix: "side." }, loc)
+							return {
+								kind: "contained",
+								from,
+								to: {
+									...declared,
+									source: this.env.live.relation(declared.relation),
+									origin: declared.relation
+								}
+							}
+						}
+					}
+				}
+			}
+		})()
+		const relations = ownedTransitionRelations(law)
+		const rule: TransitionRule = {
+			kind: "transition",
+			law,
+			relations,
+			reads: [
+				headNonEmpty(relations),
+				...[...relations.slice(1), ...ownedTargetRelations(law)].filter(
+					(name) => name !== headNonEmpty(relations)
+				)
+			],
+			sides: flatMapNonEmpty(relations, (name): NonEmptyReadonlyArray<RegionSide> => {
+				const r = relationOf({ kind: "entered", relation: name })
+				const columns: NonEmptyReadonlyArray<string> = [...r.key, ...r.others]
+				return [
+					{ relation: name, side: "added", columns },
+					{ relation: name, side: "removed", columns }
+				]
+			}),
+			judged: violationOver(stated, (side) => side, loc)
+		}
+		this.#kept(
+			{
+				identity: {
+					shape: transitionShapes[law.kind],
+					source: { statement: index, kind: transitionShapes[law.kind] },
+					reads: new Set(rule.reads),
+					detail: { kind: "rule", rule }
+				},
+				sources,
+				write: {
+					kind: "query",
+					violation: rule.judged,
+					detail: { kind: "rule", rule, lowering: byTriggers }
+				}
+			},
+			loc
+		)
 	}
 
 	/**
@@ -2292,6 +2452,32 @@ const ridingPins = (f: FamilyShape, ride: Ride): ReadonlyArray<Pin> => {
 
 /** A rule over a query its triggers discharge (`RuleLowering`). */
 const byTriggers: RuleLowering = { kind: "triggers" }
+
+/**
+ * The shape of a law over a transition, its statement's kind's: an empty's a check's, a law no row of its transition
+ * keeps, raised under a check's condition.
+ */
+const transitionShapes = {
+	empty: "check",
+	check: "check",
+	key: "key",
+	contained: "contained"
+} as const satisfies Record<OwnedTransitionLaw["kind"], LawShape & LawSource["kind"]>
+
+/** A side of a law over a transition (`#transition`): what its violation reads (query.ts ViolationSide) and where. */
+type TransitionLawSide = ViolationSide & SideSource
+
+/** The fields of the heading of the transition `kind` of `r` (ir/desc.ts transitionFields), in its order. */
+const transitionHeadingOf = (
+	kind: TransitionKind,
+	r: TransitionRelation
+): NonEmptyReadonlyArray<string> => {
+	const fields: NonEmptyReadonlyArray<string> = [...r.key, ...r.others]
+	const [first, ...rest] = Object.keys(
+		transitionFields(kind, r.key, Object.fromEntries(fields.map((f) => [f, f] as const)))
+	)
+	return [defined(first, "a transition's heading holds its key"), ...rest]
+}
 
 /**
  * A literal as a side's selection states it: bare, or at a declared field's descriptor. A literal at a computed numeric,

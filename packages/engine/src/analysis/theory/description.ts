@@ -6,11 +6,23 @@ import {
 	type QueryRule,
 	type RuleLaw
 } from "#compiler/analysis/theory/query.ts"
-import { everyFact, type ExprDesc, type SideDesc, type TermDesc } from "#compiler/ir/desc.ts"
+import {
+	everyFact,
+	type ExprDesc,
+	type SideDesc,
+	type TermDesc,
+	type TransitionSideDesc,
+	type TransitionTargetDesc
+} from "#compiler/ir/desc.ts"
 import { type Family, orderOf } from "#compiler/ir/family.ts"
 import { fieldNames, isPrimaryKey } from "#compiler/ir/law.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
-import type { RecordedLaw, StatedLaw } from "#compiler/types/changeset/changeset.ts"
+import type { OwnedTransitionLaw } from "#compiler/schema/own.ts"
+import type {
+	RecordedLaw,
+	StatedLaw,
+	StatedTransitionLaw
+} from "#compiler/types/changeset/changeset.ts"
 
 /**
  * The description of a law as grizzle's artifacts record it (types/changeset RecordedLaw): what the law states, which an
@@ -100,7 +112,34 @@ const statedLaw = (law: LawIdentity): StatedLaw => {
  * A rule over a query as an outcome names it, as the same rule over stored relations is: a containment by its sides, a
  * key by its side, a check by its relation and name, a side's relation the derived relation it reads.
  */
-const ruleDescription = (rule: QueryRule): StatedLaw => ruleLawDescription(lawOfRule(rule))
+const ruleDescription = (rule: QueryRule): StatedLaw =>
+	rule.kind === "transition"
+		? Object.freeze({ kind: "transition", law: statedTransitionLaw(rule.law) })
+		: ruleLawDescription(lawOfRule(rule))
+
+/** A law over a transition as an outcome names it (StatedTransitionLaw): a containment's sides its pairs' terms. */
+const statedTransitionLaw = (law: OwnedTransitionLaw): StatedTransitionLaw => {
+	switch (law.kind) {
+		case "empty":
+		case "check":
+			return Object.freeze({ kind: law.kind, name: law.name, source: law.source })
+		case "key":
+			return Object.freeze({ kind: "key", side: law.side })
+		case "contained": {
+			const from: TransitionSideDesc = Object.freeze({
+				...law.left,
+				terms: mapNonEmpty(law.pairs, (p) => p.left)
+			})
+			const terms = mapNonEmpty(law.pairs, (p) => p.right)
+			const right = law.right
+			const to: TransitionTargetDesc =
+				right.kind === "relation"
+					? Object.freeze({ kind: "relation", side: Object.freeze({ ...right.scope, terms }) })
+					: Object.freeze({ kind: "transition", side: Object.freeze({ ...right.scope, terms }) })
+			return Object.freeze({ kind: "contained", from, to })
+		}
+	}
+}
 
 /** A rule over a query's law as an outcome names it (`ruleDescription`). */
 const ruleLawDescription = (law: RuleLaw<LawSide>): StatedLaw => {

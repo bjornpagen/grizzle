@@ -4,7 +4,9 @@ import {
 	type SideDesc,
 	type SlotsDesc,
 	type TermDesc,
-	termText
+	termText,
+	type TransitionDesc,
+	type TransitionSideDesc
 } from "#compiler/ir/desc.ts"
 import { predicateSource, spelledPattern } from "#compiler/scalar/compute/predicate-source.ts"
 import type {
@@ -16,7 +18,8 @@ import type {
 	RecordedLaw,
 	RefusedLaw,
 	StatedEntry,
-	StatedLaw
+	StatedLaw,
+	StatedTransitionLaw
 } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -123,6 +126,40 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 			)
 		case "sealed":
 			return derived(`sealed ${law.unit}`, `unit.sealed(${quoted(law.unit)}, …)`)
+		case "transition":
+			return transitionEntry(law.law)
+	}
+}
+
+/** A transition as a statement spells it: entered(R), step(R) or exited(R). */
+const transitionText = (t: TransitionDesc): string => `${t.kind}(${t.relation})`
+
+/** A transition's side as a relation's is spelled (`sideName`, `sideSource`), its source the transition. */
+const transitionSide = (side: TransitionSideDesc): SideDesc => ({
+	relation: transitionText(side.source),
+	terms: side.terms,
+	selection: side.selection
+})
+
+/** A law over a transition's derived entry (`derivedEntry`), each spelled as the same law over a relation is. */
+const transitionEntry = (law: StatedTransitionLaw): LawEntry => {
+	switch (law.kind) {
+		case "empty":
+			return derived(law.name, `empty(${quoted(law.name)}, ${transitionText(law.source)})`)
+		case "check":
+			return derived(law.name, `check(${quoted(law.name)}, ${transitionText(law.source)}, …)`)
+		case "key": {
+			const side = transitionSide(law.side)
+			return derived(`key ${sideName(side)}`, `key(${sideSource(side)})`)
+		}
+		case "contained": {
+			const from = transitionSide(law.from)
+			const to = law.to.kind === "relation" ? law.to.side : transitionSide(law.to.side)
+			return derived(
+				`${sideName(from)} in ${sideName(to)}`,
+				`contained(${sideSource(from)}, ${sideSource(to)})`
+			)
+		}
 	}
 }
 

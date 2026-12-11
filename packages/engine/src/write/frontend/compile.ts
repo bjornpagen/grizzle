@@ -133,6 +133,7 @@ import {
 
 import type { HostChecks, KeyGeneration, StartData } from "#compiler/runtime/write/normalize.ts"
 import type { JudgedSource, WitnessEntry } from "#compiler/runtime/write/witness.ts"
+import { keptBy } from "#compiler/schema/own.ts"
 import type {
 	FamilySource,
 	UnitDelete,
@@ -1601,7 +1602,7 @@ const compile = (
 	/** The relations the schema never exits, each a statement empty(name, exited(R)) states: no write removes their rows. */
 	const kept = new Set(
 		checked.owned.statements.flatMap(({ statement }) =>
-			statement.kind === "empty" ? [statement.source.relation] : []
+			statement.kind === "transition" ? keptBy(statement.law) : []
 		)
 	)
 	/** A put or a delete of `name`, refused where it is closed: a closed relation's facts are inserted, never changed or

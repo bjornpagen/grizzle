@@ -1852,7 +1852,7 @@ const statedOf = (
 		case "key":
 		case "mutable":
 		case "race":
-		case "empty":
+		case "transition":
 		case "check":
 		case "fold":
 		case "unit":

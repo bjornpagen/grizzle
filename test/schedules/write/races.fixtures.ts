@@ -785,7 +785,7 @@ const lawsOf = (o: Opened): ReadonlyArray<LawSpec> => {
 			case "mutable":
 			case "race":
 			case "unit":
-			case "empty":
+			case "transition":
 				return []
 			case "key": {
 				const relation = relNamed(statement.side.relation)

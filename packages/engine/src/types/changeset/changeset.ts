@@ -7,7 +7,13 @@ import type { Built, Delivering, delta, Phantom, phantom } from "#compiler/core/
 import type { closedChangeRefusals, keptDeleteRefusal, Refused } from "#compiler/core/refusals.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
-import type { SideDesc, SlotsDesc } from "#compiler/ir/desc.ts"
+import type {
+	SideDesc,
+	SlotsDesc,
+	TransitionDesc,
+	TransitionSideDesc,
+	TransitionTargetDesc
+} from "#compiler/ir/desc.ts"
 
 /** One side of a law as an outcome names it: its statement's side, as its Description states it (ir/desc.ts). */
 export type { SideDesc as LawSide } from "#compiler/ir/desc.ts"
@@ -666,7 +672,7 @@ type IsKept<S, N> = IsNone<Extract<N, KeptNameOf<S>>> extends true ? false : tru
 /** The names of the relations S's statements keep (IsKept). */
 type KeptNameOf<S> =
 	Extract<StatementsOf<S>[number], Empty<string, AnyTransition>> extends infer E
-		? E extends Empty<string, Transition<infer R>>
+		? E extends Empty<string, Transition<infer R, "exited">>
 			? NameOf<R>
 			: never
 		: never
@@ -2378,7 +2384,9 @@ export type RefusingObject =
  *   whichever domain PostgreSQL reports, the variant's own or the domain's or pattern's domain of an arm's field;
  * - `sealed`: a sealed unit's seal, unit.sealed(name, heading, borrows), by the unit's name: every row of every relation under
  *   it at a key is inserted by the one transaction that founds it there, which each member's seal trigger refuses
- *   otherwise at the statement that inserts the row.
+ *   otherwise at the statement that inserts the row;
+ * - `transition`: a law over a transition of an open relation, entered(R), step(R) or exited(R) (StatedTransitionLaw),
+ *   which the rule judge holds over a call's net change at COMMIT.
  *
  * Two laws of one schema state the same exactly when they are one law.
  */
@@ -2425,6 +2433,20 @@ export type StatedLaw =
 			readonly variant: string
 	  }
 	| { readonly kind: "sealed"; readonly unit: string }
+	| { readonly kind: "transition"; readonly law: StatedTransitionLaw }
+
+/**
+ * A law over a transition (ir/desc.ts TransitionLawDesc) as an outcome names it, as the same law over a relation is: an
+ * empty and a check by their transition and name, a key by its side, a containment by its sides.
+ */
+export type StatedTransitionLaw =
+	| { readonly kind: "empty" | "check"; readonly name: string; readonly source: TransitionDesc }
+	| { readonly kind: "key"; readonly side: TransitionSideDesc }
+	| {
+			readonly kind: "contained"
+			readonly from: TransitionSideDesc
+			readonly to: TransitionTargetDesc
+	  }
 
 /**
  * A law's catalog entry: the name an application calls the law by and the source its statement comes from, a required

@@ -4789,7 +4789,8 @@ const declaredEntryNameText = (n: DeclaredEntryName): string => {
  *   relation's slot or a roster read malformed;
  * - `statementTwice`, `higherLevel`, `derivedStatement`, `ordinary`, `statementField`, `predNatural`, `handleValue`,
  *   `keyedOrdinary`, `ownerLevel`, `countedOwn`, `wholeKey`, `rangeKey`, `drawnKey`, `mutableInsertion`,
- *   `familyInsertion`, `closedTransition`, `rangeTransition`: a statement malformed;
+ *   `familyInsertion`, `closedTransition`, `rangeTransition`, `stepOfKey`, `stepNames`, `stepUnkept`: a statement
+ *   malformed;
  * - `catalogEntry`, `emptyBase`, `distinctFields`, `armTypes`: two catalog entries for one, a base of no relation, a
  *   record's parts or a union's arms.
  */
@@ -4907,6 +4908,9 @@ export type SchemaFault =
 				| "familyInsertion"
 				| "closedTransition"
 				| "rangeTransition"
+				| "stepOfKey"
+				| "stepNames"
+				| "stepUnkept"
 			readonly statement: string
 			readonly relation: string
 	  }
@@ -5009,6 +5013,12 @@ const schemaFaultText = (f: SchemaFault): string => {
 			return `${f.statement} over an open relation; ${f.relation} is closed, its facts inserted and never changed or deleted, so it has no transition: declare it mutable(R) inside a unit`
 		case "rangeTransition":
 			return `${f.statement} over a relation keyed by scalars; ${f.relation}'s primary key holds a range, where a put displaces the rows its range overlaps at other keys, so no row keeps its key across a change`
+		case "stepOfKey":
+			return `${f.statement} over a relation with a field outside its primary key; every field of ${f.relation} is its key, so a row of it never changes at a key and it has no step`
+		case "stepNames":
+			return `${f.statement} over a relation no key field of which is named old_<f> or new_<f> of another of its fields; ${f.relation}'s is, and step(R) names each other field f's two values so`
+		case "stepUnkept":
+			return `${f.statement} over a relation whose rows are kept; ${f.relation} is not: state empty(name, exited(${f.relation})) beside it, or a key deleted and inserted again escapes every step law`
 		case "catalogEntry":
 			return `one catalog entry for ${declaredEntryNameText(f.entry)}: one law has one entry`
 		case "emptyBase":

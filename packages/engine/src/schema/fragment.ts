@@ -16,7 +16,7 @@
 import { CompileError } from "#compiler/core/errors.ts"
 import { leadsWithHeading, type RelationDesc, type StatementDesc } from "#compiler/ir/desc.ts"
 import type { SchemaContent } from "#compiler/schema/levels.ts"
-import { type CanonicalStatement, statementLabel } from "#compiler/schema/own.ts"
+import { type CanonicalStatement, keptBy, statementLabel } from "#compiler/schema/own.ts"
 
 /**
  * The relations of `relations` whose writes a statement decides: none for a statement that only refuses. A unit
@@ -33,8 +33,8 @@ const decidedRelations = (
 		case "race":
 		case "series":
 			return [s.relation]
-		case "empty":
-			return [s.source.relation]
+		case "transition":
+			return keptBy(s.law)
 		case "family":
 		case "tree":
 			return [s.member.relation, s.slots.owner]
