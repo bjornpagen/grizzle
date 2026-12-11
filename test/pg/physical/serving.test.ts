@@ -451,6 +451,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 keyed by Bool, its read's attachment matching Rel0x0 twice at one Bool v24, once at fixed0 0d and once at 1d: the binding merges the two matches of one key into one read, `fixed_0 = 0 AND fixed_0 = 1`, the level of a derived table fenced inside an EXISTS (r20), which PostgreSQL plans apart and proves empty (a class of two unequal constants, equivclass.c generate_base_implied_equalities_const), planning no scan of it, where the binding carried INDEX_ONLY_SCAN and NO_GATHER of REL_0_X_0@r20, failed and scanned 0 times (R3-DB's run, 2026-12-10). A level planned apart whose own conditions prove it empty reads WHERE false and is advised nothing, as the top level is (sql/bind.ts core, `empty`)",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.2.1.2.1.0.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.guu.xpn.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"read 1's matches of Rel0x0 and of Rel1x0 share no variable but r.pointIn(v12, v10), Rel1x0's Bool in Rel0x0's range40: both reads were whole and PostgreSQL's Nested Loop filtered `r3.range_40 @> r4.bool` after joining, a binding no index condition held (Law 2, every pg_class state; main 70bdda16's run, red at 33443a16). The point's read is a probe of its B-tree at the range the containment is, `bool >= lower(range_40) AND bool < upper(range_40)` (sql/bind.ts containedBounds)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [

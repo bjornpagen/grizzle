@@ -249,6 +249,12 @@ GiST class for inet and cidr, serves `<<=`, `<<`, `>>=`, `>>` and `&&` alike, so
 contain or lie within the value and no other row. A rule's judge reads its rows by its equalities' keys and filters
 by the containment.
 
+A range relation joining two reads is read through an index of the later read, as a join key is. `r.pointIn(point,
+range)` with the point a field of the later read reads it by its B-tree at `point >= lower(range) AND point <
+upper(range)`, which is the containment itself, every range being nonempty, bounded and half-open; with the range a
+field of the later read, it, like any `r.allen` relation of that range, reads it by a GiST index on the range at the
+earlier read's value. Neither read is scanned whole for each row of the other.
+
 ### No outer joins
 
 Where SQL would LEFT JOIN and fill the gaps with NULL, a second rule covers the rows that have no match:

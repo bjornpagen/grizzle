@@ -18,8 +18,11 @@
  *   own step a conjunct of the level (`innerHoisted`), an implied one stated there alone, and printed back as one of
  *   its level's conjuncts, where PostgreSQL makes it an index condition of its scan;
  * - a probe (FromSource `probe`): bound by an equality to a column of an earlier item of its level, a keyed read of a
- *   second relation, printed `LATERAL (SELECT … WHERE <bindings> LIMIT 1 | OFFSET 0)`, which PostgreSQL never
- *   flattens, so every bound column is an index condition, never a join filter (CARRY-THE-PLAN finding 5);
+ *   second relation, or past its equalities by the one range of a B-tree column or the one Allen relation of a range
+ *   column an earlier item drives (`rangedOf`, `drivenAllen`), a containment of its scalar column in an earlier item's
+ *   range among the ranges (`containedBounds`), printed `LATERAL (SELECT … WHERE <bindings> LIMIT 1 | OFFSET 0)`,
+ *   which PostgreSQL never flattens, so every bound column is an index condition, never a join filter
+ *   (CARRY-THE-PLAN finding 5);
  * - a whole read (`read`, `whole`): no binding, or one of columns of few values alone, a roster's share of the rows;
  * - a write's target bound by another item of its statement: read at the tuple id a probe of it at that binding found
  *   (`tid`), sound where its relation is insert-only or the transaction holds the unit its rows sit under exclusively
@@ -41,8 +44,10 @@
  * AdviceScope). A statement that reads what it reads whole, once (a stored relation's fill, a data step's re-check),
  * joins its reads by hash, each read whole or at the values it fixes, never by a probe per row.
  *
- * The pass is total and exact: it changes no result, and every binding it moves into a read node is an equality that
- * was in a WHERE or an ON. A conjunct it states nowhere it reads as true, stated beside its placeholders alone
+ * The pass is total and exact: it changes no result, and every binding it moves into a read node is an equality, a
+ * comparison or an Allen relation that was in a WHERE or an ON, or a containment of a scalar column in a range restated
+ * as the range of the column it is (`containedBounds`: `x >= lower(R) AND x < upper(R)`, every range value nonempty,
+ * bounded and half-open). A conjunct it states nowhere it reads as true, stated beside its placeholders alone
  * (`foldedText`): a membership of a held CTE's keys that an equality the read keeps to a row of the same CTE implies
  * (`impliedMembership`), a probe's, a seek's or a driven write target's (`impliedBy`), which excludes no row the
  * equality admits; a `<>` its range excludes (`outsideRange`); a condition its bindings fold true (`asCondition`). A
@@ -2336,6 +2341,98 @@ const matchOf = (
 		}
 	}
 	return undefined
+}
+
+/**
+ * What a probe reaches its rows by past its equalities (Binder `probeEntry`): its bindings alone, a seek of them; the one
+ * range of a B-tree column after them that an earlier item drives (`rangedOf`); or the one Allen relation of a range
+ * column an earlier item drives (`drivenAllen`), through its GiST index.
+ */
+type PastBindings =
+	| { readonly kind: "bindings" }
+	| {
+			readonly kind: "range"
+			readonly range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq">
+	  }
+	| ({ readonly kind: "allen" } & DrivenAllen)
+
+/** A read's Allen relation an earlier item drives (`drivenAllen`): its range column, its conjunct and their rechecks. */
+interface DrivenAllen {
+	readonly column: string
+	readonly conjunct: Expr
+	readonly rechecks: ReadonlyArray<Expr>
+}
+
+/**
+ * The Allen relation of a read of `alias`, read in `table`, that an earlier item of its level drives: a conjunct among
+ * `conjuncts` that reads an earlier item (`drives`) and states a range operator range_ops serves with a range column of
+ * the read (`matchOf`, `servedOperand.allen`) against a term bound before its scan (`before`), the least column's
+ * first; with the read's atoms of that column, the NOT of each, which its GiST descent's candidates are tested by, as a
+ * relation at a fixed value's are (OneAccess `allen` `rechecks`). A probe of its range column through its GiST index
+ * for each row of the item, never a whole read a nested loop filters by the relation after joining (Law 2).
+ */
+const drivenAllen = (
+	table: BindTable,
+	alias: string,
+	conjuncts: ReadonlyArray<Expr>,
+	before: (e: Expr) => boolean,
+	drives: (c: Expr) => boolean
+): DrivenAllen | undefined => {
+	const [first] = conjuncts
+		.flatMap((c) => {
+			const m = matchOf(c, alias, "allen", table, servedOperand.allen)
+			return m !== undefined && drives(c) && before(m.value)
+				? [{ conjunct: c, column: m.column }]
+				: []
+		})
+		.toSorted((x, y) => compareStrings(x.column, y.column))
+	return first === undefined
+		? undefined
+		: {
+				column: first.column,
+				conjunct: first.conjunct,
+				rechecks: conjuncts.filter(
+					(c) =>
+						matchOf(c.kind === "not" ? c.expr : c, alias, "allen", table, isRangeOperator)
+							?.column === first.column
+				)
+			}
+}
+
+/**
+ * A containment of a scalar column of the read of `alias` in a range term that reads no column of the read and is bound
+ * before its scan (`R @> x`, `x <@ R`), as the range of the column it is: `x >= lower(R)` and `x < upper(R)`. Every value
+ * of a range type is nonempty, bounded and half-open (physical/range/storage.ts boundedShape, check/allen.ts), so the
+ * two hold exactly where the containment does; rangedOf takes them as the one range of the column an earlier item
+ * drives, a probe of its B-tree for each driving row, never a whole read a nested loop filters by the containment after
+ * joining (Law 2). None for any other conjunct.
+ */
+const containedBounds = (
+	c: Expr,
+	alias: string,
+	table: BindTable,
+	before: (e: Expr) => boolean
+): readonly [Expr, Expr] | undefined => {
+	if (c.kind !== "binary" || c.schema !== undefined || opaque(c)) {
+		return undefined
+	}
+	const sides =
+		c.op === "@>"
+			? { point: c.right, range: c.left }
+			: c.op === "<@"
+				? { point: c.left, range: c.right }
+				: undefined
+	const ref = sides === undefined ? undefined : relabeled(sides.point, alias, table)?.ref
+	return sides === undefined ||
+		ref === undefined ||
+		table.columns.get(ref.column)?.kind !== "scalar" ||
+		qualifiersOf(sides.range).has(alias) ||
+		!before(sides.range)
+		? undefined
+		: [
+				binary(">=", sides.point, call("lower", [sides.range])),
+				binary("<", sides.point, call("upper", [sides.range]))
+			]
 }
 
 /**
@@ -7451,6 +7548,21 @@ class Binder {
 			}
 		}
 		/**
+		 * Each containment of a scalar column of the read in a range bound before its scan, one its level fixes or an
+		 * earlier item drives, beside the range of the column it is (`containedBounds`), which takes its place in its
+		 * pool, so the range it is binds the read as any range bound there does.
+		 */
+		const contained =
+			table === undefined
+				? []
+				: pools.flat().flatMap((c) => {
+						const bounds = containedBounds(c, written, table, before)
+						return bounds === undefined ? [] : [{ conjunct: c, bounds }]
+					})
+		for (const { conjunct, bounds } of contained) {
+			take(conjunct, bounds[0], bounds[1])
+		}
+		/**
 		 * The one range of the read past its bindings at terms bound before its scan (`rangedOf`, `before`): a probe's past
 		 * its equalities, its index condition after them, so a range an earlier item drives makes the read a probe as a
 		 * driven equality does, each of its terms then a parameter of the probe's scan.
@@ -7479,7 +7591,30 @@ class Binder {
 				source,
 				table,
 				bindings,
-				range,
+				range === undefined ? { kind: "bindings" } : { kind: "range", range },
+				ons,
+				where,
+				here,
+				alias,
+				delivers,
+				take
+			)
+		}
+		/**
+		 * The read's own Allen relation an earlier item drives (`drivenAllen`): a range operator range_ops serves with the
+		 * read's range column against a term that reads an earlier item, so the read is a probe of that item's row through
+		 * its GiST index, as a range an earlier item drives makes it one through its B-tree.
+		 */
+		const allen =
+			table === undefined ? undefined : drivenAllen(table, written, stated.flat(), before, drives)
+		if (table !== undefined && allen !== undefined) {
+			this.#ownRows.set(alias, "sought")
+			return this.probeEntry(
+				entry,
+				source,
+				table,
+				bindings,
+				{ kind: "allen", ...allen },
 				ons,
 				where,
 				here,
@@ -8115,7 +8250,7 @@ class Binder {
 		source: Extract<FromSource, { readonly kind: "table" }>,
 		table: BindTable,
 		bindings: ReadonlyArray<Binding>,
-		range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined,
+		past: PastBindings,
 		ons: Array<Expr>,
 		where: Array<Expr>,
 		here: Env,
@@ -8137,12 +8272,22 @@ class Binder {
 			new Set(columns.flatMap((c) => (c.key.kind === "column" ? [c.key.column] : [])))
 		)
 		const [b0, ...bs] = bindings
+		const seek = (): Served =>
+			b0 === undefined
+				? defect("a probe binding a column at least, ranging one or relating its range")
+				: { kind: "seek", eq: [b0, ...bs], use: lookupUse(bindings, keyed, "join key") }
 		const access: Served =
-			range === undefined || keyed
-				? b0 === undefined
-					? defect("a probe binding a column at least or ranging one")
-					: { kind: "seek", eq: [b0, ...bs], use: lookupUse(bindings, keyed, "join key") }
-				: { kind: "range", eq: bindings, ...range }
+			keyed || past.kind === "bindings"
+				? seek()
+				: past.kind === "range"
+					? { kind: "range", eq: bindings, ...past.range }
+					: {
+							kind: "allen",
+							eq: equalities.filter((b) => !table.computed.has(b.column)),
+							column: past.column,
+							conjunct: past.conjunct,
+							rechecks: past.rechecks
+						}
 		const binds = accessConjuncts(access)
 		for (const c of binds) {
 			take(c)
@@ -8364,7 +8509,10 @@ class Binder {
 			return equal === "few" &&
 				conditions.some((c) => {
 					const m = matchOf(c, alias, "allen", table, servedOperand.allen)
-					return m !== undefined && fixed(m.value)
+					return (
+						(m !== undefined && fixed(m.value)) ||
+						containedBounds(c, alias, table, fixed) !== undefined
+					)
 				})
 				? "many"
 				: equal
