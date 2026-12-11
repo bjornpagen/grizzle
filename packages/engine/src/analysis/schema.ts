@@ -920,6 +920,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * containmentFactsOf), decided once for the schema: what a stored relation's admission reads a read by reference's
 	 * reach by, and what the theory's region facts hold (analysis/theory/theory.ts).
 	 */
+	/** What admission and a whole rule's discharge read of the schema's units (analysis/theory/unit.ts UnitFacts): each
+	 * relation's declared unit, whether a unit is sealed, the containments stated, and the keys of sealed units each
+	 * stored derived relation reaches at its head. A role's is its base's, a level read within its installation's. */
+	readonly units: UnitFacts
 	readonly regionContainments: ContainmentFacts
 	/**
 	 * Each canonical relation of the schema (analysis/derived/canonical.ts) by its form's digest, in admission order,
@@ -1107,6 +1111,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#served = base.#served
 			this.#importForms = base.#importForms
 			this.regionContainments = base.regionContainments
+			this.units = base.units
 			this.#definitionOf = roleDefinitions(this)
 			this.writable = writesOf(
 				base.owned,
@@ -1289,6 +1294,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#served = served
 			this.#importForms = installation.#importForms
 			this.regionContainments = installation.regionContainments
+			this.units = installation.units
 			this.canonical = canonical
 			this.#canonicalNamed = canonicalNamed
 			this.#tables = tables
@@ -1356,6 +1362,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			containments: this.regionContainments,
 			readAs: (query) => live.relationOf(query)
 		}
+		this.units = units
 		const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
 		this.#imports = imports
 		const served = new Map<QueryDesc, CanonicalRelation | "inPlace">()

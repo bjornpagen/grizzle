@@ -72,6 +72,7 @@ const occurrence = (
 const endedLaw: TriggerLaw = {
 	law: wild.lawId("key_in_ended"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [

@@ -75,6 +75,7 @@ const occurrence = (
 const childInParent: TriggerLaw = {
 	law: wild.lawId("child_in_parent"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [

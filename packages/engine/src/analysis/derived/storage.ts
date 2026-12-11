@@ -49,10 +49,11 @@
  *   judged: over a founded or frozen unit, content, whose upkeep runs at the founding write alone, where a law would
  *   derive content again at every served write; a count (UpkeepBound `counted`), whose upkeep moves a group's count by
  *   each row a write adds or removes, where a law would count the group again (qti-pie's CnCount, whose containment
- *   over its aggregate no judge reads inside one unit); and over a relation it reads by reference (ir/unit.ts
- *   StoredUnit `references`), whose writes, a sealed unit's founding, run no upkeep of it, where a law judged on its
- *   definition would be judged there too, joining the reference's rows to rows of units no borrow of that write holds
- *   (qti-pie's StageAtPartEnd, each content node's stage beside a learner's part end). A relation neither reaches is
+ *   over its aggregate no judge reads inside one unit). One that reads a sealed unit by reference is no such class: its
+ *   law is judged on its definition at its own unit's writes, the reference read as founded (analysis/theory/unit.ts
+ *   wholeRule `references`), so a founding write of the sealed unit runs no judge of it and no borrow of it is owed;
+ *   its table would hold a row per pair its definition joins (qti-pie's ClosedSnapshot and PartSnapshot, a row per
+ *   prior snapshot at every attempt and part end, about 2 WAL records each). A relation neither reaches is
  *   live with no other reason sought, and an installation that serves no program stores only what its laws need so
  *   (analysis/schema.ts CheckedSchema decides who reaches it before any condition above, `unservedHolding`).
  *
@@ -377,16 +378,14 @@ const lawsNeed = (
 				? "founded"
 				: bound === "counted"
 					? "counted"
-					: held.stored.references.length > 0
-						? "reference"
-						: undefined
+					: undefined
 	}
 }
 
 /**
  * Why a relation admitted at its unit (`held`) under the upkeep bound `bound` is stored (StoredFor), none where it is
  * not: a served read reaches it; or its laws alone reach it and need its table (LawsNeed, see the header): its rows
- * frozen at the installation, its unit founded, a count, or a read by reference, in that order; none where a law judged
+ * frozen at the installation, its unit founded, or a count, in that order; none where a law judged
  * on its definition costs what its upkeep would.
  */
 const storedFor = (

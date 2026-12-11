@@ -1570,7 +1570,8 @@ const relationFactsForm = (
 			present: w.present.map(occurrenceForm),
 			absent: w.absent.map(occurrenceForm)
 		})),
-		held: t.held.kind === "unit" ? { kind: t.held.kind, unit: t.held.unit } : { kind: t.held.kind }
+		held: t.held.kind === "unit" ? { kind: t.held.kind, unit: t.held.unit } : { kind: t.held.kind },
+		readByReference: t.readByReference
 	})),
 	keys: r.keys,
 	primary: r.primary,

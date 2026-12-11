@@ -56,6 +56,7 @@ const occurrence = (
 const pinLaw = (c: Case): TriggerLaw => ({
 	law: wild.lawId("pin_owed"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [

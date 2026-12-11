@@ -674,12 +674,9 @@ export type LiveReason =
  *   derive the unit's content again at every served write;
  * - `counted`: it counts one relation's rows at its unit (analysis/theory/upkeep.ts countedOf), so its upkeep moves a
  *   group's count by each row a write adds or removes, where a law on its definition would count the group again, and
- *   a containment over its aggregate is judged by no probe inside one unit (UnsupportedLawFamily, qti-pie's CnCount);
- * - `reference`: it reads a sealed unit's relation by reference (ir/unit.ts StoredUnit `references`), so the
- *   reference's founding runs no upkeep of it, where a law on its definition would be judged there too, joining rows of
- *   units no borrow of that write holds (BorrowRefused, qti-pie's StageAtPartEnd).
+ *   a containment over its aggregate is judged by no probe inside one unit (UnsupportedLawFamily, qti-pie's CnCount).
  */
-export type LawsNeed = "frozen" | "founded" | "counted" | "reference"
+export type LawsNeed = "frozen" | "founded" | "counted"
 
 /**
  * Why the installation stores a derived relation (analysis/derived/storage.ts): `served`, a program it serves reaches

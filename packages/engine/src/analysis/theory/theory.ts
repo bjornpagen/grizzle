@@ -574,7 +574,8 @@ class Builder {
 				...[...this.sides.relations].flatMap(([name, r]) =>
 					r.kind === "stored" && r.unit.kind === "unit" ? [[name, r.unit.declared] as const] : []
 				)
-			])
+			]),
+			checked.units
 		)
 		this.upkeeps = this.#upkeeps()
 	}

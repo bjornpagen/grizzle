@@ -1692,6 +1692,9 @@ export interface RegionFacts extends ContainmentFacts {
 	 * unit a transaction writes are the transaction's own until it commits (`membershipOf`).
 	 */
 	readonly members: ReadonlyMap<string, DeclaredMember>
+	/** The schema's units as admission reads them (UnitFacts): which are sealed, and so which reads a whole rule reads by
+	 * reference (`wholeRule`, `sealedReferences`). */
+	readonly units: UnitFacts
 }
 
 /**
@@ -1712,20 +1715,26 @@ const containmentFacts = (
 	roots: parts.roots
 })
 
-/** Region facts of `parts`: its containments indexed (`containmentFacts`), beside its keys and its members. */
+/** Region facts of `parts`: its containments indexed (`containmentFacts`), beside its keys, its members and its units. */
 export const regionFacts = (
-	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members">
-): RegionFacts => ({ ...containmentFacts(parts), keys: parts.keys, members: parts.members })
+	parts: Pick<RegionFacts, "containments" | "keys" | "roots" | "members" | "units">
+): RegionFacts => ({
+	...containmentFacts(parts),
+	keys: parts.keys,
+	members: parts.members,
+	units: parts.units
+})
 
 /**
  * The region facts of a schema whose containments are `contained` (`containmentFactsOf`), over `relations`, the theory's,
- * and `members`: each relation with its keys (RegionFacts `keys`), whatever its kind, its primary key, then each other
- * key not already held as a set of its fields.
+ * `members` and `units`: each relation with its keys (RegionFacts `keys`), whatever its kind, its primary key, then each
+ * other key not already held as a set of its fields.
  */
 export const regionFactsOf = (
 	contained: ContainmentFacts,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	members: ReadonlyMap<string, DeclaredMember>
+	members: ReadonlyMap<string, DeclaredMember>,
+	units: UnitFacts
 ): RegionFacts => ({
 	...contained,
 	keys: new Map(
@@ -1742,7 +1751,8 @@ export const regionFactsOf = (
 			return [r.name, held] as const
 		})
 	),
-	members
+	members,
+	units
 })
 
 /**
@@ -2624,7 +2634,11 @@ const unitAt = (
  * at a unit its transaction wrote are that transaction's alone until it commits, and an update of a column the rule
  * reads is captured as any write of its side is (query.ts wholeTouches), the unit written; at the widest unit key its
  * joins allow, its violation restricted to the units a transaction wrote (`restrictToUnits`); none where it is not
- * unit-local, which its probes judge.
+ * unit-local, which its probes judge. Its reads of a sealed unit's relations beside another unit's are by reference, as a
+ * stored relation's definition's are (`storedUnit`: `sealedReferences`, `unreachedReference`): each is read as a closed
+ * relation, no holder of the rule's unit and no side its judge reads, so a founding write of the sealed unit runs no
+ * judge of it, its rows at every key a row of the rule's unit names standing as founded at every state that row stands
+ * in; a read of one at a key no such row reaches leaves the rule to its probes.
  */
 export const wholeRule = (
 	law: RuleLaw<LawSide>,
@@ -2634,8 +2648,12 @@ export const wholeRule = (
 	loc: SourceLoc
 ): WholeRule | undefined => {
 	const stored = storedReads(violation, relations, new Set())
-	const [first, ...rest] = stored
+	const references = sealedReferences(stored, facts.units)
+	const [first, ...rest] = stored.filter((r) => !references.has(r.name))
 	if (first === undefined) {
+		return undefined
+	}
+	if (unreachedReference(violation, references, facts.units, relations) !== undefined) {
 		return undefined
 	}
 	const all: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
@@ -2660,6 +2678,7 @@ export const wholeRule = (
 				membership.kind === "member"
 					? ({ kind: "unit", unit: membership.member.unit } as const)
 					: ({ kind: "none" } as const),
+			references: [...references].toSorted(compareStrings),
 			judged,
 			sides,
 			definitionOf,

@@ -3652,7 +3652,10 @@ const lawFaults = (
 			const made = new Set(madeBy(w.op))
 			return (at.relations.get(w.relation)?.triggerLaws ?? []).flatMap((law) =>
 				law.witnesses
-					.filter((witness) => breaksAt(made, witness, w.relation))
+					.filter(
+						(witness) =>
+							!law.readByReference.includes(w.relation) && breaksAt(made, witness, w.relation)
+					)
 					.flatMap((witness) => {
 						const occurrences = needsOf(witness)
 						const unheld = new Map<string, Map<string, JoinedField>>()
@@ -3678,6 +3681,7 @@ const lawFaults = (
 							const held = (i: number): boolean => {
 								const n = defined(occurrences[i], "an occurrence of the witness")
 								return (
+									law.readByReference.includes(n.occurrence.relation) ||
 									own.has(i) ||
 									view.held(i) ||
 									[...own].some((j) =>

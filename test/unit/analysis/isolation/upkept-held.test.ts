@@ -145,6 +145,7 @@ const lawOf = (need: Need, reads: Reads): TriggerLaw => {
 	return {
 		law: wild.lawId("mode_total"),
 		held: { kind: "probed" },
+		readByReference: [],
 		witnesses: [
 			{
 				rows: [

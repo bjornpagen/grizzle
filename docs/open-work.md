@@ -208,14 +208,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   their column grants withhold (Neon, research/agent-raw/f-keyed-update). Proof: test/pg/physical/keyed-writes.test.ts
   (every upkeep routine of two counts in every pg_class state, 2^19 rows a table: the old shape breaks Law 2 counted
   empty), held with the change.
-- **LAWS-NEED-REFERENCE.** A derived relation no served read reaches that reads a sealed unit by reference stays stored
-  for its laws (core/causes.ts LawsNeed `reference`, analysis/derived/storage.ts storedFor): a law judged on its
-  definition at the sealed unit's founding write joins rows of units no borrow of that write holds, refused
-  BorrowRefused (qti-pie's StageAtPartEnd, WithdrawnAtPartEnd, ClosingAtEventEnd, LevelDue). Fix: the judge discharges
-  that write per arm by the sealed-reference theorem storedUnit already proves (a founding write to S adds no row of
-  P contained in S, so the arm's delta is empty), one shared function for both (Neon
-  research/F-UPKEEP-2/p5-design/b-law-only-classes); the class then goes live and test/types/examples/laws-stored's
-  list shrinks. Lane F-JUDGE.
 - **LAWS-NEED-COUNTED.** A count no served read reaches stays stored for its laws (LawsNeed `counted`): a containment
   over its aggregate is judged by no probe inside one unit (qti-pie's `contained CnCount(type, parts) in CnParts(type,
   parts)`, UnsupportedLawFamily when CnCount is live), and a law judged on its definition counts the group again where

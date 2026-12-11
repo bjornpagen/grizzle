@@ -91,7 +91,8 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 										absent: []
 									}
 								],
-								held: { kind: "probed" }
+								held: { kind: "probed" },
+								readByReference: []
 							}
 						]
 					: [],

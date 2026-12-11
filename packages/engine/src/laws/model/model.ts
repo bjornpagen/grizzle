@@ -1697,7 +1697,8 @@ class Specializer {
 		const trigger: TriggerLaw = {
 			law: law.id,
 			witnesses: witnesses(rule),
-			held: lawHolding(rule)
+			held: lawHolding(rule),
+			readByReference: rule.kind === "whole" ? rule.references : []
 		}
 		return { law, implied, trigger, rule, holder, part, named, tables: [first, ...rest], covered }
 	}

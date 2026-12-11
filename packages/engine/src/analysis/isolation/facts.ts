@@ -140,6 +140,9 @@ export interface TriggerLaw {
 	readonly law: LawId
 	readonly witnesses: NonEmptyReadonlyArray<Witness>
 	readonly held: LawHolding
+	/** The relations of sealed units its rule reads by reference (analysis/theory/query.ts WholeRule `references`): no
+	 * write of one breaks a witness of it, and no call makes an occurrence of one true unseen. */
+	readonly readByReference: ReadonlyArray<string>
 }
 
 /**

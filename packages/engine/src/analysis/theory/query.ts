@@ -376,6 +376,13 @@ export interface WholeRule {
 	 * reads sits in no declared unit, two sit in two, or the declared unit is wider than its own.
 	 */
 	readonly declared: { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
+	/**
+	 * The relations of sealed units it reads by reference (unit.ts wholeRule, `sealedReferences`), in name order, each
+	 * at a key some row of another relation it reads reaches by a stated containment (`unreachedReference`): the one
+	 * transaction that founded the key wrote every row there before that row stood, and no later write changes them, so
+	 * no write of one is a side its judge reads, and no call makes an occurrence of one true unseen.
+	 */
+	readonly references: ReadonlyArray<string>
 	/** The violation query restricted to the units a transaction wrote (unit.ts restrictToUnits): what the judge runs. */
 	readonly judged: InferredQuery
 	/**

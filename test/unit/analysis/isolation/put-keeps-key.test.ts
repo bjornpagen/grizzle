@@ -59,6 +59,7 @@ const caseGen: Gen<Case> = (s) => ({
 const lawOf = (c: Case): TriggerLaw => ({
 	law: wild.lawId("recording_in_object"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [

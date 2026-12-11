@@ -184,7 +184,8 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 					witnesses: [
 						{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }
 					],
-					held: { kind: "probed" }
+					held: { kind: "probed" },
+					readByReference: []
 				})
 			)
 			recorded.laws.set(relation, laws)

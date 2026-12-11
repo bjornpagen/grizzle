@@ -113,6 +113,7 @@ const occurrenceOf = (r: Rel): WitnessOccurrence => ({
 const within = (from: Rel, to: Rel): TriggerLaw => ({
 	law: wild.lawId(`${from}_in_${to}`),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [{ rows: [occurrenceOf(from)], present: [], absent: [occurrenceOf(to)] }]
 })
 

@@ -519,6 +519,7 @@ export interface RecordedTriggerLaw {
 	readonly law: LawId
 	readonly witnesses: NonEmptyReadonlyArray<RecordedWitness>
 	readonly held: LawHolding
+	readonly readByReference: ReadonlyArray<string>
 }
 
 /** A shape of a law's violation (analysis/theory/query.ts Witness), each occurrence as plain data. */
@@ -599,7 +600,8 @@ export const borrowFacts = (artifacts: {
 							present: w.present.map(recordedOccurrence),
 							absent: w.absent.map(recordedOccurrence)
 						})),
-						held: t.held
+						held: t.held,
+						readByReference: t.readByReference
 					}))
 				}
 			})),
@@ -660,7 +662,8 @@ export const installedBorrows = (
 							present: w.present.map(occurrenceOf),
 							absent: w.absent.map(occurrenceOf)
 						})),
-						held: t.held
+						held: t.held,
+						readByReference: t.readByReference
 					}))
 				}
 			])

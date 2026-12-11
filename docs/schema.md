@@ -1627,8 +1627,9 @@ definition is unit-local, as a rule judged whole is ([Rules over queries](#rules
   written, no fact it lost checked and no row captured; an installation with no login stores none so. Where its laws
   alone reach it, it stays stored only where a law judged on its definition would cost more than its upkeep or could
   not be judged: its rows frozen at the installation or its unit sealed, whose upkeep runs at the founding write alone
-  (`founded`, `frozen`); a count, whose upkeep moves a group's count by each row a write adds or removes (`counted`);
-  and where it reads a sealed unit by reference, whose founding runs no upkeep of it (`reference`). snapshot.json
+  (`founded`, `frozen`); and a count, whose upkeep moves a group's count by each row a write adds or removes
+  (`counted`). A law over a relation that reads a sealed unit by reference is judged at its own unit's writes, the
+  reference read as founded, so a founding write judges none of it and owes no borrow. snapshot.json
   records every relation the installation stores and for whom (`derived.storedForms`), which a login's compile from
   the snapshot reads, so it stores exactly what generate stored whatever its own workload reaches.
 

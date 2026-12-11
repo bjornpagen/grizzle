@@ -182,7 +182,8 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 					{
 						law: wild.lawId("l_in_m"),
 						witnesses: [witnessOf(d.law)],
-						held: d.law.held === "unit" ? { kind: "unit", unit: "Learner" } : { kind: "probed" }
+						held: d.law.held === "unit" ? { kind: "unit", unit: "Learner" } : { kind: "probed" },
+						readByReference: []
 					}
 				],
 	keys: [rel === "F" ? ["k"] : ["k", "n"]],

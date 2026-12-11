@@ -94,6 +94,7 @@ const occurrence = (
 const liveKey: TriggerLaw = {
 	law: wild.lawId("live_key"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [
@@ -138,6 +139,7 @@ const liveKey: TriggerLaw = {
 const seatedKey: TriggerLaw = {
 	law: wild.lawId("seated_key"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [
@@ -164,6 +166,7 @@ const seatedKey: TriggerLaw = {
 const holdsClaim: TriggerLaw = {
 	law: wild.lawId("hold_claim"),
 	held: { kind: "probed" },
+	readByReference: [],
 	witnesses: [
 		{
 			rows: [
