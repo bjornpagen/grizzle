@@ -229,7 +229,10 @@ const formsOf = (s: ArtifactStatement): ReadonlyArray<readonly [string, SentForm
 								)
 							}
 						: s.ast
-				const sent = assembled(units)
+				const sent = assembled(
+					Arr.isReadonlyArrayNonEmpty(units) ? units : assert.fail("a sent statement holds a unit"),
+					"bound"
+				)
 				return [
 					[sent.text, { statement: { ast, slots: s.spec.paramSlots }, slots: sent.params }] as const
 				]

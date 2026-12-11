@@ -184,7 +184,7 @@ import type {
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
 import { WebSocketStream } from "#adapter/wire/websocket.ts"
-import type { Stage } from "#compiler/plan/change.ts"
+import type { StageTexts } from "#compiler/plan/change.ts"
 import type {
 	EmittedText,
 	EncodingFailure,
@@ -1443,7 +1443,7 @@ const sync = bodiless(0x53)
  * empties a stage a flight that did not commit filled, or the text that makes a stage.
  */
 type SessionStep =
-	| { readonly _tag: "empty"; readonly stage: Stage }
+	| { readonly _tag: "empty"; readonly stage: StageTexts }
 	| { readonly _tag: "make"; readonly create: EmittedText }
 
 /** The intake of a query whose outcome holds its rows: every query's but a served statement's that takes them. */
@@ -1525,7 +1525,7 @@ const makeSession = (
 	 * The stages the session copied into since its last COMMIT that committed, by their texts: a COMMIT empties each
 	 * (ON COMMIT DELETE ROWS), any other end leaves their rows, which the session's next flight empties first.
 	 */
-	const filled = new Map<EmittedText, Stage>()
+	const filled = new Map<EmittedText, StageTexts>()
 	/** The COPY whose data is being written, if any: retiring the session stops it (copyQueryClass). */
 	let pumping: { readonly stopCopy: () => void } | undefined
 	/**

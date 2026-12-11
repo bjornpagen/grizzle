@@ -1,6 +1,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	type ArraysSource,
+	boundArraysOf,
+	type ColumnArrays,
 	bodyPositionNames,
 	type ColumnDef,
 	type Cte,
@@ -260,14 +262,20 @@ const arraysColumns = (source: ArraysSource, alias: string): Columns => {
 	switch (source.kind) {
 		case "count":
 			return new Set([alias])
-		case "columns": {
-			const names = source.columns.map((c) => c.definition.name)
-			return new Set(source.ordinal === undefined ? names : [...names, source.ordinal])
-		}
+		case "columns":
+			return columnArraysNames(source)
+		case "input":
+			return columnArraysNames(boundArraysOf(source.arrays))
 		case "carried":
 		case "setting":
 			return new Set(source.columns.map((c) => c.definition.name))
 	}
+}
+
+/** The columns of an input's arrays: each array's under its definition's name, and its ordinal. */
+const columnArraysNames = (source: ColumnArrays): Columns => {
+	const names = source.columns.map((c) => c.definition.name)
+	return new Set(source.ordinal === undefined ? names : [...names, source.ordinal])
 }
 
 /** A path into the statement, as the kernel audit spells one: `with[0].query.body.from[1].alias`. */

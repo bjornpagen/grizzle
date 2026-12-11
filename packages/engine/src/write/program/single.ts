@@ -12,9 +12,16 @@ import {
 import { always, type Needs } from "#compiler/ir/needs.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { type PartRows, shiftedPart, taggedParts } from "#compiler/lower/parts.ts"
-import type { CutText, Parted, PartedUnit } from "#compiler/runtime/write/parted.ts"
+import type {
+	CutText,
+	CutTextHole,
+	Parted,
+	PartedUnit,
+	PlaceholderTextHole
+} from "#compiler/runtime/write/parted.ts"
 import type {
 	Cte,
+	Dml,
 	OperandBody,
 	Select,
 	SetArm,
@@ -41,7 +48,12 @@ import {
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
 import { inPlaceSites, printedOnce } from "#compiler/sql/print-once.ts"
-import { type CutPrint, printCut } from "#compiler/sql/print.ts"
+import {
+	type CutPrint,
+	type PlaceholderHole,
+	printCut,
+	printStatementCut
+} from "#compiler/sql/print.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
 import type {
@@ -513,6 +525,25 @@ export const partedOf = <Slot>(
 }
 
 /**
+ * A whole statement's text as the one part of a statement sent whole (runtime/write/parted.ts Parted), sent where
+ * `needs`, its step's (runtime/write/steps.ts sentWhere), hold, so its form is sent where its step is and nowhere else:
+ * no CTE of its own, its arm `bound` printed once, cut at its placeholders and its input holes, `params` all of them,
+ * so the part assembles into the statement's text byte for byte.
+ */
+export const wholeOf = <Slot>(
+	bound: Dml,
+	params: ReadonlyArray<Slot>,
+	needs: Needs
+): Parted<Slot> => {
+	const cut = cutTexts([printStatementCut(bound)], 0)
+	const [arm] = cut.texts
+	if (cut.count !== params.length || arm === undefined || cut.texts.length !== 1) {
+		return defect("a whole statement's one text reads its every placeholder")
+	}
+	return { units: [{ kind: "part", needs, ctes: { head: "", holes: [] }, arm, params }] }
+}
+
+/**
  * The texts of a unit, its CTEs' and its arms', cut at their placeholders (sql/print.ts CutPrint), which follow the
  * statement's first `from`, as holes (CutText): each its placeholder's index among the unit's, and how many the unit
  * holds, its placeholders, read by any of its texts, being the next block of the statement's.
@@ -522,16 +553,31 @@ const cutTexts = (
 	from: number
 ): { readonly texts: ReadonlyArray<CutText>; readonly count: number } => {
 	const numbers = new Set<number>()
-	const cut = texts.map((text): CutText => ({
+	const placeholderHole = (hole: PlaceholderHole): PlaceholderTextHole => {
+		if (hole.number <= from) {
+			defect(`a placeholder $${hole.number} of a single statement's unit after $${from}`)
+		}
+		numbers.add(hole.number)
+		return { kind: "placeholder", hole: hole.number - from - 1, type: hole.type, after: hole.after }
+	}
+	const cutText = (text: CutPrint): CutText => ({
 		head: text.head,
-		holes: text.placeholders.map(({ number, type, after }) => {
-			if (number <= from) {
-				defect(`a placeholder $${number} of a single statement's unit after $${from}`)
+		holes: text.holes.map((hole): CutTextHole => {
+			switch (hole.kind) {
+				case "placeholder":
+					return placeholderHole(hole)
+				case "input":
+					return {
+						kind: "input",
+						stage: hole.stage,
+						staged: hole.staged,
+						bound: { head: hole.bound.head, holes: hole.bound.holes.map(placeholderHole) },
+						after: hole.after
+					}
 			}
-			numbers.add(number)
-			return { hole: number - from - 1, type, after }
 		})
-	}))
+	})
+	const cut = texts.map(cutText)
 	const count = maxOf([...numbers], from) - from
 	if (numbers.size !== count) {
 		defect(`the placeholders of a single statement's unit after $${from} are a block`)

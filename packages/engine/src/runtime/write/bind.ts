@@ -21,7 +21,7 @@ import { FactTally, type TextsId, TextsMap, textsId } from "#compiler/core/text.
 import type { BoundParam } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { familyKey, type FamilyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import { holds, type NeededInput } from "#compiler/ir/needs.ts"
+import type { NeededInput } from "#compiler/ir/needs.ts"
 import {
 	type DeclaredSlot,
 	type FactsBound,
@@ -113,7 +113,7 @@ import {
 } from "#compiler/runtime/write/normalize.ts"
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
-import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
+import type { OwnStep } from "#compiler/runtime/write/steps.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import {
 	drawnBy,
@@ -289,23 +289,6 @@ type RowsResult = BoundRows | Rejected
 
 /** What binding one application gives (`bindWrite`): its bound write, or its refusal. */
 export type BindResult = BoundWrite | Rejected
-
-/**
- * The form a call sends of `statement`, whose inputs `holdsFact` says hold a fact or none: a whole statement's form,
- * where its step sends it (steps.ts sentWhere), and a single statement's assembled of the units its inputs give rows;
- * none where it sends nothing.
- */
-const sentFormOf = (
-	statement: FlightStatement,
-	holdsFact: (input: NeededInput) => boolean
-): FlightForm | undefined => {
-	switch (statement.kind) {
-		case "whole":
-			return holds(sentWhere(statement.step), holdsFact) ? statement.form : undefined
-		case "parted":
-			return statement.form.sentFor(holdsFact)
-	}
-}
 
 /** A counted family's fresh layout at a stratum, which `binding` decided for every family a stratum reaches. */
 const freshLayoutAt = (binding: Binding, stratum: StratumAt, family: FamilyKey): LaidLayout =>
@@ -1039,13 +1022,13 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 	): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure | LiteralBound> =>
 		Result.each(form.paramSlots, (slot) => encodeSlot(slot, sentRows))
 	/**
-	 * The statements the call sends (`BoundStatement`), each with the form it sends (`sentFormOf`): a whole statement's,
-	 * where its rows' needs hold (ir/needs.ts); a single statement's assembled of the units the call's inputs give rows
+	 * The statements the call sends (`BoundStatement`), each with the form it sends: its parts' whose needs the call's
+	 * inputs hold (ir/needs.ts), a whole statement's one part where its step sends it (steps.ts sentWhere), assembled
 	 * (runtime/write/parted.ts); its one execution, each placeholder of nested rows sending its source as the write built
 	 * it (`sourceOf`).
 	 */
 	const sentStatements = flight.statements.flatMap((statement): ReadonlyArray<BoundStatement> => {
-		const form = sentFormOf(statement, holdsFact)
+		const form = statement.form.sentFor(holdsFact, "bound")
 		return form === undefined
 			? []
 			: [

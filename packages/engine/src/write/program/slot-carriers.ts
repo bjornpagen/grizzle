@@ -40,7 +40,7 @@ import type {
 	RelationColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
-import type { ArrayCheck, ArrayColumn, FromSource } from "#compiler/sql/ast.ts"
+import type { ArrayCheck, ArrayColumn, ColumnArrays, FromSource } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	col,
@@ -261,6 +261,18 @@ const renumbering = (count: number, moved: ReadonlySet<number>): ((number: numbe
 		defined(numbered.get(number), `placeholder $${number}, which a replaced FROM item carries`)
 }
 
+/** An input's column arrays with each array's placeholder numbered by `renumbered`. */
+const renumberedArrays = (
+	read: ColumnArrays,
+	renumbered: (number: number) => number
+): ColumnArrays => ({
+	...read,
+	columns: mapNonEmpty(read.columns, (c) => ({
+		...c,
+		array: positionalValue(renumbered(c.array.number))
+	}))
+})
+
 /**
  * The rewrite of a statement's AST (artifact.ts AstRewrite) that replaces each FROM item `replace` replaces, and numbers
  * every placeholder of the rest, a value's and an arrays FROM item's count's and columns', by `renumbered`
@@ -287,14 +299,19 @@ export const renumberedForm = (
 						source: { ...read, count: positionalValue(renumbered(read.count.number)) }
 					}
 				case "columns":
+					return { ...source, source: renumberedArrays(read, renumbered) }
+				case "input":
 					return {
 						...source,
 						source: {
 							...read,
-							columns: mapNonEmpty(read.columns, (c) => ({
-								...c,
-								array: positionalValue(renumbered(c.array.number))
-							}))
+							arrays: {
+								...read.arrays,
+								columns: mapNonEmpty(read.arrays.columns, (c) => ({
+									...c,
+									array: { ...c.array, array: positionalValue(renumbered(c.array.array.number)) }
+								}))
+							}
 						}
 					}
 				case "carried":

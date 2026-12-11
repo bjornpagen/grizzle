@@ -30,31 +30,28 @@ import {
 } from "#compiler/runtime/write/outcome.ts"
 import {
 	assembled,
+	type InputTransport,
 	type Parted,
 	sentUnits,
 	type WriteText
 } from "#compiler/runtime/write/parted.ts"
 import type { SingleStep, WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { EmittedText, StageTexts } from "#compiler/sql/ast.ts"
 
-/** A form of a write statement as an execution sends it: its text with its name (core/prepared.ts), and what fills
- * each placeholder, $n by `params[n - 1]`. */
-export interface ServedWriteForm {
-	readonly text: Prepared<EmittedText>
-	readonly params: ReadonlyArray<ServedSlot<WriteParamSlot>>
-}
-
-/** A single statement's form as data: its text by its units, each placeholder's slot as data (parted.ts). */
+/**
+ * A statement's form as data: its text by its units, each placeholder's slot as data (parted.ts): a single statement's
+ * units, or a whole statement's one unit (write/program/single.ts wholeOf).
+ */
 export type ServedPartedForm = Parted<ServedSlot<WriteParamSlot>>
 
 /**
  * One statement of a write's flight: its step, which says what its rows are and when an application skips it, and its
- * form: `whole`, one text, of any step but a single statement's (steps.ts WholeStep), or `parted`, a single
- * statement's by its units, which reads no nested rows (parted.ts).
+ * form by its units: `whole`, one unit, of any step but a single statement's (steps.ts WholeStep), or `parted`, a single
+ * statement's, which reads no nested rows (parted.ts).
  */
 export type ServedStatement =
-	| { readonly kind: "whole"; readonly step: WholeStep; readonly form: ServedWriteForm }
+	| { readonly kind: "whole"; readonly step: WholeStep; readonly form: ServedPartedForm }
 	| { readonly kind: "parted"; readonly step: SingleStep; readonly form: ServedPartedForm }
 
 /**
@@ -70,20 +67,10 @@ export type WriteImmediate =
 	| { readonly kind: "none" }
 	| { readonly kind: "set"; readonly text: Prepared<EmittedText> }
 
-/**
- * A session's COPY stage of a write's relation input, as compiled: `create`, the text that makes it, run by a session as
- * one simple Query outside any transaction, as its login, once per session (the shell's wire/session.ts keys the stages
- * a session made by this text); and `copy`, its `COPY ... FROM STDIN (FORMAT binary)`, run as the unnamed statement,
- * which a flight sends to fill it and a session sends with no row to empty it after a flight that did not commit.
- */
-export interface Stage {
-	readonly create: EmittedText
-	readonly copy: EmittedText
-}
-
-/** One COPY of a flight: its stage, and the rows it streams into it (codec/binary.ts copyRows). */
+/** One COPY of a flight: its stage's texts (sql/ast.ts StageTexts), and the rows it streams into it (codec/binary.ts
+ * copyRows). */
 export interface StageStep {
-	readonly stage: Stage
+	readonly stage: StageTexts
 	readonly rows: CopyRows
 }
 
@@ -177,43 +164,59 @@ export interface ServedWrite {
 	readonly advice: Advice
 }
 
-/** A form of a statement as an application sends it: its named text and the encoder of each placeholder. */
+/**
+ * A form of a statement as an application sends it: its named text, the encoder of each placeholder, and the stages
+ * it reads, each with the encoders of its input's arrays, whose rows the call copies into the stage before it
+ * (parted.ts assembled).
+ */
 export interface FlightForm {
 	readonly text: Prepared<WriteText>
 	readonly paramSlots: ReadonlyArray<WriteSlot>
+	readonly stages: ReadonlyArray<{
+		readonly stage: string
+		readonly slots: ReadonlyArray<WriteSlot>
+	}>
 }
 
 /**
- * A single statement's form loaded: the form a call sends where `holdsFact` says which of its inputs hold a fact, of
- * the units it sends (parted.ts sentUnits), none where it sends none.
+ * A statement's form loaded: the form a call sends under its transport where `holdsFact` says which of its inputs hold
+ * a fact, of the units it sends (parted.ts sentUnits), none where it sends none.
  */
 interface PartedFlight {
-	readonly sentFor: (holdsFact: (input: NeededInput) => boolean) => FlightForm | undefined
+	readonly sentFor: (
+		holdsFact: (input: NeededInput) => boolean,
+		transport: InputTransport
+	) => FlightForm | undefined
 }
 
 /**
  * The loaded form of `parted`, its units each placeholder with its encoder: each set of units a call sends assembles
- * into its form (parted.ts assembled), named as every served text is (core/prepared.ts), once, the first time a call
- * sends it, and kept for every later call that sends the same units.
+ * under each transport into its form (parted.ts assembled), named as every served text is (core/prepared.ts), once,
+ * the first time a call sends it, and kept for every later call that sends the same units under the same transport.
  */
 const partedFlight = (parted: Parted<WriteSlot>): PartedFlight => {
 	const forms = new Map<string, FlightForm>()
 	return Object.freeze({
-		sentFor: (holdsFact: (input: NeededInput) => boolean): FlightForm | undefined => {
+		sentFor: (
+			holdsFact: (input: NeededInput) => boolean,
+			transport: InputTransport
+		): FlightForm | undefined => {
 			const sent = sentUnits(parted, holdsFact)
 			if (sent === undefined) {
 				return undefined
 			}
-			const known = forms.get(sent.key)
+			const key = `${transport}:${sent.key}`
+			const known = forms.get(key)
 			if (known !== undefined) {
 				return known
 			}
-			const sentText = assembled(sent.units)
+			const sentText = assembled(sent.units, transport)
 			const form: FlightForm = Object.freeze({
 				text: prepared(sentText),
-				paramSlots: sentText.params
+				paramSlots: sentText.params,
+				stages: sentText.stages
 			})
-			forms.set(sent.key, form)
+			forms.set(key, form)
 			return form
 		}
 	})
@@ -225,7 +228,7 @@ export type FlightStatement =
 			readonly kind: "whole"
 			readonly index: number
 			readonly step: WholeStep
-			readonly form: FlightForm
+			readonly form: PartedFlight
 	  }
 	| {
 			readonly kind: "parted"
@@ -283,8 +286,6 @@ export const loadWrite = (
 	patterns: PatternReads
 ): FlightWrite => {
 	const slotOf = writeSlotOf(codes, served.ranks, served.reserve)
-	const loaded = (form: ServedWriteForm): FlightForm =>
-		Object.freeze({ text: form.text, paramSlots: Object.freeze(form.params.map(slotOf)) })
 	const loadedParted = (form: ServedPartedForm): PartedFlight =>
 		partedFlight(
 			Object.freeze({
@@ -301,7 +302,7 @@ export const loadWrite = (
 					kind: "whole",
 					index,
 					step: s.step,
-					form: loaded(s.form)
+					form: loadedParted(s.form)
 				})
 			case "parted":
 				return Object.freeze({

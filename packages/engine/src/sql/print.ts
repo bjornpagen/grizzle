@@ -35,6 +35,7 @@ import {
 	type AlterTableAction,
 	type ArrayColumn,
 	type ArraysSource,
+	type ColumnArrays,
 	type CarriedColumn,
 	catalogSpelling,
 	type CatalogTypeName,
@@ -111,6 +112,10 @@ import {
 	selectColumns,
 	type SelectCore,
 	type SqlStatement,
+	type StageColumn,
+	type StagedArray,
+	type InputArrays,
+	boundArraysOf,
 	type StartupSetting,
 	type StoredGeneration,
 	type StubConstant,
@@ -252,16 +257,35 @@ class SpelledTypes {
 
 /** `text` with each placeholder's mark spelled `$n::type`, as PostgreSQL reads a placeholder (`cutAt`), each mark's
  * type recorded in `types`. */
-const spelledText = (text: string, spelled: SpelledTypes): string => {
-	if (!text.includes("\u0000")) {
-		return text
-	}
-	const cut = cutAt(text)
-	return cut.placeholders.reduce((out, p) => {
-		spelled.spelled(p.number, p.type)
-		return `${out}$${p.number}::${p.type}${p.after}`
+const spelledText = (text: string, spelled: SpelledTypes): string =>
+	text.includes("\u0000")
+		? boundSpelling(cutAt(text), (number, type) => {
+				spelled.spelled(number, type)
+				return `$${number}::${type}`
+			})
+		: text
+
+/** `cut` as its Bind form spells it: each placeholder as `spell` spells its number and type, and each input hole its
+ * Bind fill (CutHole `input`). */
+export const boundSpelling = (
+	cut: CutPrint,
+	spell: (number: number, type: string) => string
+): string =>
+	cut.holes.reduce((out, hole) => {
+		switch (hole.kind) {
+			case "placeholder":
+				return `${out}${spell(hole.number, hole.type)}${hole.after}`
+			case "input":
+				return `${out}${placeholderSpelling(hole.bound, spell)}${hole.after}`
+		}
 	}, cut.head)
-}
+
+/** A Bind fill (PlaceholderCut) with each placeholder as `spell` spells it. */
+const placeholderSpelling = (
+	cut: PlaceholderCut,
+	spell: (number: number, type: string) => string
+): string =>
+	cut.holes.reduce((out, hole) => `${out}${spell(hole.number, hole.type)}${hole.after}`, cut.head)
 
 /**
  * Lines into `out`, each with its placeholders spelled (`spelledText`), their types recorded in `types`. A view of
@@ -291,34 +315,112 @@ const spelledLines = (out: Lines): Lines =>
 	out instanceof SpelledLines ? out : new SpelledLines(out, new SpelledTypes())
 
 /**
- * A printed text cut at its placeholders: `head`, then for each placeholder in the order it is printed its number, the
- * type it is cast to there and the text after the cast, up to the next.
+ * A relation input's FROM item as the printer writes it (sql/ast.ts ArraysSource `input`), before any text leaves it: its
+ * two fills, the staged one, which holds no placeholder, and the Bind one, with its placeholders marked, between marks
+ * of the placeholder's shape no other printed text holds (`placeholder`): an opening mark whose number is `<` and the
+ * stage's name and whose type is the staged fill, then the Bind fill, then a closing mark whose number is `>`. A text spelled whole spells the
+ * Bind fill (`spelledText`); a cut keeps both (`cutAt`).
+ */
+const inputHole = (stage: string, staged: string, bound: string): string =>
+	`\u0000${inputOpens}${stage}\u0000${staged}\u0000${bound}\u0000${inputCloses}\u0000\u0000`
+
+const inputOpens = "<"
+const inputCloses = ">"
+
+/**
+ * A printed text cut at its holes: `head`, then each hole in the order it is printed with the text after it, up to the
+ * next: a placeholder, its number and the type it is cast to there; or a relation input's FROM item (`inputHole`), its
+ * stage's name, its staged fill and its Bind fill, cut at its placeholders (PlaceholderCut), which holds no input hole.
  */
 export interface CutPrint {
 	readonly head: string
-	readonly placeholders: ReadonlyArray<{
-		readonly number: number
-		readonly type: string
-		readonly after: string
-	}>
+	readonly holes: ReadonlyArray<CutHole>
 }
 
-/** `text`, its placeholders marked (`placeholder`), cut at each. */
+/** A placeholder of a printed text: its number, the type its use casts it to, and the text after it. */
+export interface PlaceholderHole {
+	readonly kind: "placeholder"
+	readonly number: number
+	readonly type: string
+	readonly after: string
+}
+
+/** A printed text holding placeholders and no input hole, cut at them: an input's Bind fill. */
+export interface PlaceholderCut {
+	readonly head: string
+	readonly holes: ReadonlyArray<PlaceholderHole>
+}
+
+/** One hole of a cut text (CutPrint). */
+export type CutHole =
+	| PlaceholderHole
+	| {
+			readonly kind: "input"
+			readonly stage: string
+			readonly staged: string
+			readonly bound: PlaceholderCut
+			readonly after: string
+	  }
+
+/**
+ * `text`, its placeholders and input holes marked (`placeholder`, `inputHole`), cut at each: its marks are triples of
+ * number, type and the text after, whole, and an input hole opens only in the text itself and closes before the next
+ * opens, so its Bind fill holds placeholders alone.
+ */
 const cutAt = (text: string): CutPrint => {
-	const [head = "", ...rest] = text.split("\u0000")
-	const placeholders: Array<{
-		readonly number: number
-		readonly type: string
-		readonly after: string
-	}> = []
-	for (let i = 0; i + 2 < rest.length; i += 3) {
-		placeholders.push({
-			number: Number(rest[i]),
-			type: defined(rest[i + 1], "a placeholder's type"),
-			after: rest[i + 2] ?? ""
-		})
+	const [head, ...rest] = text.split("\u0000")
+	if (head === undefined || rest.length % 3 !== 0) {
+		return defect("a printed text's marks are whole")
 	}
-	return { head, placeholders }
+	const holes: Array<CutHole> = []
+	/** The input hole being read: its stage, its staged fill, the head of its Bind fill and its placeholders so far. */
+	let open:
+		| {
+				readonly stage: string
+				readonly staged: string
+				readonly head: string
+				readonly holes: Array<PlaceholderHole>
+		  }
+		| undefined
+	for (let i = 0; i < rest.length; i += 3) {
+		const mark = defined(rest[i], "a mark's number")
+		const field = defined(rest[i + 1], "a mark's type")
+		const after = defined(rest[i + 2], "the text after a mark")
+		if (mark.startsWith(inputOpens)) {
+			if (open !== undefined) {
+				return defect("an input hole opens inside another's Bind fill")
+			}
+			open = { stage: mark.slice(inputOpens.length), staged: field, head: after, holes: [] }
+		} else if (mark === inputCloses) {
+			if (open === undefined) {
+				return defect("an input hole closes where none is open")
+			}
+			holes.push({
+				kind: "input",
+				stage: open.stage,
+				staged: open.staged,
+				bound: { head: open.head, holes: open.holes },
+				after
+			})
+			open = undefined
+		} else {
+			const hole: PlaceholderHole = {
+				kind: "placeholder",
+				number: Number(mark),
+				type: field,
+				after
+			}
+			if (open === undefined) {
+				holes.push(hole)
+			} else {
+				open.holes.push(hole)
+			}
+		}
+	}
+	if (open !== undefined) {
+		return defect("an input hole of a printed text is closed")
+	}
+	return { head, holes }
 }
 
 /** Where a statement's text is refused: as ResourceBound, for a bound PostgreSQL or V8 sets on it. */
@@ -1422,22 +1524,87 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 	switch (source.kind) {
 		case "count":
 			return `${inCatalog("generate_series")}(1${castTo("bigint")}, ${placeholder(source.count.number, printCatalogType("bigint"))}) AS ${quoteIdent(alias)}`
-		case "columns": {
-			const columns = source.columns.map(printArrayColumn)
-			const [first] = source.columns
-			const ordinal =
-				source.ordinal === undefined
-					? []
-					: [
-							`${inCatalog("generate_subscripts")}(${placeholder(first.array.number, arrayOf(first.definition.type))}, 1) AS ${quoteIdent(source.ordinal)}`
-						]
-			return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
-		}
+		case "columns":
+			return printBoundArrays(source, alias)
+		case "input":
+			return inputHole(
+				source.stage,
+				printStaged(source.arrays, source.stage, alias),
+				printBoundArrays(boundArraysOf(source.arrays), alias)
+			)
 		case "carried":
 			return `(SELECT ${source.columns.map(printCarriedColumn).join(", ")}) AS ${quoteIdent(alias)}`
 		case "setting":
 			return printSettingRows(source.columns, alias)
 	}
+}
+
+/** A relation input's arrays as its Bind delivers them: each column's unnest and its ordinal's subscripts, in one select list. */
+const printBoundArrays = (source: ColumnArrays, alias: string): string => {
+	const columns = source.columns.map(printArrayColumn)
+	const [first] = source.columns
+	const ordinal =
+		source.ordinal === undefined
+			? []
+			: [
+					`${inCatalog("generate_subscripts")}(${placeholder(first.array.number, arrayOf(first.definition.type))}, 1) AS ${quoteIdent(source.ordinal)}`
+				]
+	return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
+}
+
+/** The column of a stage that holds its rows' ordinals (sql/ast.ts Stage). */
+const stageOrdinal = "o"
+
+/** The column of a stage that holds the input's array at `index`, from 0 (sql/ast.ts Stage). */
+export const stageColumn = (index: number): string => `c${index + 1}`
+
+/**
+ * A stage's columns as its CREATE TABLE lists them (sql/ast.ts StageColumn): its ordinal `o`, int4 as
+ * generate_subscripts delivers a Bind input's, then `c1` to `ck`, each typed and collated as the column states. The
+ * text is the stage's heading, by which its name is drawn (write/program/stages.ts).
+ */
+export const printStageColumns = (columns: ReadonlyArray<StageColumn>): string =>
+	[
+		`${quoteIdent(stageOrdinal)} ${printCatalogType("integer")}`,
+		...columns.map(
+			(c, i) =>
+				`${quoteIdent(stageColumn(i))} ${printType(c.type)}${c.collation === "default" ? "" : ` COLLATE ${printObjectName(c.collation)}`}`
+		)
+	].join(", ")
+
+/**
+ * A relation input's rows as its stage holds them (sql/ast.ts Stage), planned apart under the alias its Bind form
+ * reads (`printBoundArrays`), each column delivered as that form delivers it: a column the stage holds as its
+ * refinement's domain (sql/ast.ts StagedArray `domain`) cast to the array's element type, as the Bind form casts its domain array,
+ * collated as the column is; any other as the stage holds it, its type, typmod and collation the column's. The ordinal is the stage's `o`, int4 as
+ * generate_subscripts delivers it. No placeholder: the call copies the input's rows into the stage before the
+ * statement runs.
+ *
+ *   (SELECT "s"."c1", "s"."c2"::text COLLATE pg_catalog.pg_c_utf8, "s"."o" FROM pg_temp."grizzle_s_..." AS "s"
+ *     OFFSET 0) AS "r1"("c1", "c2", "ord")
+ */
+const printStaged = (source: InputArrays<StagedArray>, stage: string, alias: string): string => {
+	const scan = quoteIdent("s")
+	const targets = source.columns.map(({ array: { definition }, stageColumn: name, domain }) => {
+		const column = `${scan}.${quoteIdent(name)}`
+		if (!domain) {
+			return column
+		}
+		const cast = `${column}::${printType(definition.type)}`
+		return definition.collation === "default"
+			? cast
+			: `${cast} COLLATE ${printObjectName(definition.collation)}`
+	})
+	const names = source.columns.map(({ array }) => array.definition.name)
+	const [ordinalTargets, ordinalNames] =
+		source.ordinal === undefined
+			? [[], []]
+			: [[`${scan}.${quoteIdent(stageOrdinal)}`], [source.ordinal]]
+	return plannedApart(
+		`SELECT ${[...targets, ...ordinalTargets].join(", ")} FROM ${quoteIdent("pg_temp")}.${quoteIdent(stage)} AS ${scan}`,
+		alias,
+		[...names, ...ordinalNames]
+	)
 }
 
 /**

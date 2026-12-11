@@ -854,6 +854,66 @@ export interface CarriedColumn {
 }
 
 /**
+ * A relation input's columns as arrays, read in lockstep, one element per fact, each column a `C`: the arrays, and the
+ * column each row's position among the facts is delivered as, 1 for the first, by the first column's array's subscripts
+ * read in lockstep with the arrays, none where no reader needs the order.
+ */
+export interface InputArrays<C> {
+	readonly columns: NonEmptyReadonlyArray<C>
+	readonly ordinal: string | undefined
+}
+
+/** A relation input's columns as arrays, each a value placeholder its caller binds (ArraysSource `columns`). */
+export interface ColumnArrays extends InputArrays<ArrayColumn> {
+	readonly kind: "columns"
+}
+
+/**
+ * One array of a write's relation input (ArraysSource `input`) and the column of the input's stage that holds it
+ * (write/program/stages.ts): its name, and whether the stage holds it as its refinement's domain (StageColumn), which
+ * the staged read casts to the array's element type, as a Bind array checked by the domain is cast.
+ */
+export interface StagedArray {
+	readonly array: ArrayColumn
+	readonly stageColumn: string
+	readonly domain: boolean
+}
+
+/** A write's relation input as its Bind arrays deliver it: its arrays, each without its stage column. */
+export const boundArraysOf = (input: InputArrays<StagedArray>): ColumnArrays => ({
+	kind: "columns",
+	columns: mapNonEmpty(input.columns, (c) => c.array),
+	ordinal: input.ordinal
+})
+
+/**
+ * A session's COPY stage of a write's relation input, as served: `create`, the text that makes it, run by a session as
+ * one simple Query outside any transaction, as its login, once per session (the shell's wire/session.ts keys the stages
+ * a session made by this text); and `copy`, its `COPY ... FROM STDIN (FORMAT binary)`, run as the unnamed statement,
+ * which a flight sends to fill it and a session sends with no row to empty it after a flight that did not commit.
+ */
+export interface StageTexts {
+	readonly create: EmittedText
+	readonly copy: EmittedText
+}
+
+/** A stage of a write's input (write/program/stages.ts): its name, and its columns past its ordinal (StageColumn). */
+export interface Stage {
+	readonly name: string
+	readonly columns: ReadonlyArray<StageColumn>
+}
+
+/**
+ * One column of a stage (Stage) past its ordinal, typed as its Bind array's element is received: a refinement's
+ * domain, collated as the domain is, where the array is checked by one (ArrayCheck), so a copy checks each value as a
+ * Bind checks each element; else the column's type, its typmod and collation included.
+ */
+export interface StageColumn {
+	readonly type: TypeRef
+	readonly collation: Collation | "default"
+}
+
+/**
  * Rows as arrays, one array per column, all of one length, read in lockstep, one row per index: a relation input's,
  * each array a value placeholder its caller binds (`columns`), or, for an input of no column, which PostgreSQL holds as
  * rows of no column, the count of its facts; or the rows a row of the statement carries (`carried`), each array a
@@ -865,12 +925,16 @@ export interface CarriedColumn {
  * apart under its alias (sql/print.ts printSettingRows).
  */
 export type ArraysSource =
+	| ColumnArrays
 	| {
-			readonly kind: "columns"
-			readonly columns: NonEmptyReadonlyArray<ArrayColumn>
-			/** The column each row's position among the facts is delivered as, 1 for the first, by the first column's
-			 * array's subscripts read in lockstep with the arrays; none where no reader needs the order. */
-			readonly ordinal: string | undefined
+			/**
+			 * A write's relation input, each array with the column of the input's stage that holds it, `stage` the stage's
+			 * name in pg_temp (write/program/stages.ts): a call delivers it by its Bind arrays or by its stage (sql/print.ts
+			 * inputHole).
+			 */
+			readonly kind: "input"
+			readonly stage: string
+			readonly arrays: InputArrays<StagedArray>
 	  }
 	| { readonly kind: "count"; readonly count: ValuePlaceholder }
 	| { readonly kind: "carried"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
@@ -3690,6 +3754,14 @@ export interface Comment {
 }
 
 export type Dml = Select | Insert | Update | Delete | Merge
+
+/** Whether `statement` is a query or a write of rows (Dml), every statement a write's flight runs. */
+export const isDml = (statement: SqlStatement): statement is Dml =>
+	statement.kind === "select" ||
+	statement.kind === "insert" ||
+	statement.kind === "update" ||
+	statement.kind === "delete" ||
+	statement.kind === "merge"
 
 /**
  * Every statement that creates, changes or drops a schema object grizzle installs. Grizzle writes names into the type,

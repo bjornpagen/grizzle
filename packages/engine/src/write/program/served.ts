@@ -10,7 +10,6 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { type PlaceholderTypes, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ValueParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
 import type { ClosedTable } from "#compiler/ir/rel.ts"
@@ -32,16 +31,15 @@ import {
 	type ServedPartedForm,
 	type ServedStatement,
 	type ServedWrite,
-	type ServedWriteForm,
 	type WriteCounts,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
-import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
+import { borrowedSettings, sentWhere, type WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import { type Dml, isDml } from "#compiler/sql/ast.ts"
 import { call, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { costChosen, emit } from "#compiler/sql/emit.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
@@ -57,7 +55,7 @@ import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/a
 import type { CompiledWrite, HeldCounts, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { type FlightBody, flightBody } from "#compiler/write/program/flight-function.ts"
-import { partedOf } from "#compiler/write/program/single.ts"
+import { partedOf, wholeOf } from "#compiler/write/program/single.ts"
 
 /** A relation input's column as its encoder reads it: its name and type. */
 const slotColumn = (column: RelationColumn): SlotColumn =>
@@ -105,23 +103,25 @@ const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 	}
 }
 
-/** A form's data: its text, named here (core/prepared.ts), and its placeholders. */
-const servedWriteForm = (form: {
-	readonly sql: EmittedText
-	readonly types: PlaceholderTypes
-	readonly params: ReadonlyArray<WriteParamSlot>
-}): ServedWriteForm =>
-	Object.freeze({
-		text: prepared({ text: form.sql, types: form.types }),
-		params: Object.freeze(form.params.map(servedWriteSlot))
-	})
-
 /** A single statement's form as data: its text by its units (write/program/single.ts partedOf), each placeholder's slot
  * as data. */
 const servedPartedForm = (
 	s: Extract<ArtifactStatement, { readonly kind: "parted" }>
 ): ServedPartedForm => {
 	const parted = partedOf(s.ast, s.bound, s.spec.paramSlots.map(servedWriteSlot), s.units)
+	return Object.freeze({ units: mapNonEmpty(parted.units, (unit) => Object.freeze(unit)) })
+}
+
+/** A whole statement's form as data: its text as one part, sent where its step is (write/program/single.ts wholeOf),
+ * each placeholder's slot as data. */
+const wholeForm = (
+	s: Extract<ArtifactStatement, { readonly kind: "whole" }>,
+	step: WholeStep
+): ServedPartedForm => {
+	const bound: Dml = isDml(s.bound)
+		? s.bound
+		: defect(`a write statement is a query or a write of rows, never a ${s.bound.kind}`)
+	const parted = wholeOf(bound, s.spec.paramSlots.map(servedWriteSlot), sentWhere(step))
 	return Object.freeze({ units: mapNonEmpty(parted.units, (unit) => Object.freeze(unit)) })
 }
 
@@ -136,11 +136,7 @@ const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> 
 						Object.freeze({
 							kind: "whole",
 							step: s.step,
-							form: servedWriteForm({
-								sql: s.spec.sql,
-								types: s.spec.types,
-								params: s.spec.paramSlots
-							})
+							form: wholeForm(s, s.step)
 						})
 					]
 		case "parted":

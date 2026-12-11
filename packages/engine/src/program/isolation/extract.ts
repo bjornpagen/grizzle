@@ -77,7 +77,8 @@ import {
 	type WindowSpec,
 	type With,
 	countsOf,
-	ctesOfWith
+	ctesOfWith,
+	boundArraysOf
 } from "#compiler/sql/ast.ts"
 import { amongRows, col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
@@ -1369,8 +1370,12 @@ const ownColumns = (
 	if (source.kind === "arrays") {
 		switch (source.source.kind) {
 			case "columns":
+			case "input":
 				return new Map(
-					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
+					(source.source.kind === "input"
+						? boundArraysOf(source.source.arrays)
+						: source.source
+					).columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
 						const fill = statement.slotOf(c.array.number)
 						return fill.kind === "input" ? [[c.definition.name, fill]] : []
 					})

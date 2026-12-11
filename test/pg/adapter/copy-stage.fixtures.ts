@@ -11,10 +11,10 @@ import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { baseOf, type ScalarType, wildcardText } from "#compiler/ir/scalar.ts"
 import { servedSession } from "#compiler/plan/common.ts"
-import type { Stage } from "#compiler/runtime/write/flight.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
+import type { StageTexts } from "#compiler/sql/ast.ts"
 import { printType } from "#compiler/sql/print.ts"
 import {
 	baseDomains,
@@ -114,7 +114,7 @@ const columnTypeSql = (type: ScalarType, schemas: StageSchemas): string =>
 	printType(baseTypeOf(type, schemas))
 
 /** A stage `name` of `types`' columns c1..ck after its int4 ordinal `o`, as the engine prints one. */
-export const stageOf = (name: string, types: ReadonlyArray<string>): Stage => {
+export const stageOf = (name: string, types: ReadonlyArray<string>): StageTexts => {
 	const table = `pg_temp.${quoteIdent(name)}`
 	const columns = Arr.join(
 		Arr.map(types, (t, i) => `c${i + 1} ${t}`),
@@ -134,7 +134,7 @@ export const stageOf = (name: string, types: ReadonlyArray<string>): Stage => {
 }
 
 /** The drawn stage's Stage on `schemas`. */
-export const drawnStage = (name: string, stage: DrawnStage, schemas: StageSchemas): Stage =>
+export const drawnStage = (name: string, stage: DrawnStage, schemas: StageSchemas): StageTexts =>
 	stageOf(
 		name,
 		Arr.map(stage.columns, (c) => columnTypeSql(c.type, schemas))
@@ -212,7 +212,8 @@ export const begin: WireQuery = {
 export const commit: WireQuery = { _tag: "control", control: { kind: "end", end: "COMMIT" } }
 
 /** The COPY of `rows` into `stage`. */
-export const copied = (stage: Stage, rows: CopyRows): WireQuery => copyStatement({ stage, rows })
+export const copied = (stage: StageTexts, rows: CopyRows): WireQuery =>
+	copyStatement({ stage, rows })
 
 /** Writes `pipeline` on `session` (Session `send`) and answers every query's answer, in order, once it has drained. */
 export const flown = (

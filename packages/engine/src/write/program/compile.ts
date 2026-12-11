@@ -229,6 +229,7 @@ import {
 	type WritePart
 } from "#compiler/write/program/single.ts"
 import { withStagedSlots } from "#compiler/write/program/slot-carriers.ts"
+import { stagedFlight } from "#compiler/write/program/stages.ts"
 import { choosePutTargets, type ChosenTargets, type PutChoice } from "#compiler/write/put/choose.ts"
 import {
 	buildReplace,
@@ -1184,12 +1185,10 @@ export const finish = (
 	cx: LowerContext,
 	params: ReadonlyArray<ValueParamDecl>,
 	binding: Emitting
-): WriteArtifact =>
-	settledArtifact(
-		countedFlight(admittedFlight(b.statements, cx, params)),
-		Object.freeze([...carriers]),
-		binding
-	)
+): WriteArtifact => {
+	const staged = stagedFlight(countedFlight(admittedFlight(b.statements, cx, params)))
+	return settledArtifact(staged.flight, Object.freeze([...carriers]), binding, staged.stages)
+}
 
 /** How the optimized artifact's described members lower: its shape state, whose log holds the CTEs of the statement
  * being lowered, the sharing of sub-queries across its statements, and the context its statements are built in. */
@@ -1241,8 +1240,10 @@ const optimizedArtifact = (
 		}
 	}
 	/** The artifact of a flight, each statement bound once (artifact.ts settledArtifact). */
-	const settled = (f: ReturnType<typeof flight>): WriteArtifact =>
-		settledArtifact(countedFlight(f.statements), f.carriers, lowering.w.binding)
+	const settled = (f: ReturnType<typeof flight>): WriteArtifact => {
+		const staged = stagedFlight(countedFlight(f.statements))
+		return settledArtifact(staged.flight, f.carriers, lowering.w.binding, staged.stages)
+	}
 	/** The flight with no borrow, whose facts the borrows are proved from: its statements are bound only where it is the
 	 * artifact, so a flight that borrows binds each statement once, in the flight its borrows lead. */
 	const candidate = flight(placed.builder.statements)

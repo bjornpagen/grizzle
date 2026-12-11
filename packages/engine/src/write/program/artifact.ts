@@ -21,7 +21,7 @@ import type {
 	WriteStep
 } from "#compiler/runtime/write/steps.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Dml, Select, SqlStatement } from "#compiler/sql/ast.ts"
+import type { Dml, Select, SqlStatement, Stage } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
@@ -142,6 +142,8 @@ export interface WriteArtifact {
 	readonly statements: ReadonlyArray<ArtifactStatement>
 	readonly readBacks: ReadonlyArray<ReadBackDelivery>
 	readonly carriers: ReadonlyArray<WriteCarrier>
+	/** The stage of each of its relation inputs its statements read (write/program/stages.ts). */
+	readonly stages: ReadonlyArray<Stage>
 }
 
 /**
@@ -308,7 +310,8 @@ export const sentFlightOf = (flight: ReadonlyArray<PlacedStatement>): SentFlight
 export const settledArtifact = (
 	flight: ReadonlyArray<PlacedStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
-	binding: Emitting
+	binding: Emitting,
+	stages: ReadonlyArray<Stage>
 ): WriteArtifact => {
 	const settled = flight.map((p, index) => ({
 		placed: p,
@@ -356,7 +359,8 @@ export const settledArtifact = (
 	return Object.freeze({
 		statements: Object.freeze(statements),
 		readBacks: Object.freeze(readBacks),
-		carriers
+		carriers,
+		stages
 	})
 }
 

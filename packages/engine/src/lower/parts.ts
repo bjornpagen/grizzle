@@ -9,6 +9,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { PlainQuery } from "#compiler/lower/delivery.ts"
 import type {
 	ArraysSource,
+	ColumnArrays,
 	Expr,
 	Select,
 	SelectBody,
@@ -163,6 +164,13 @@ const renumberedSlot = <P extends ValuePlaceholder>(slot: P, number: Renumbering
 	number: number(slot.number)
 })
 
+/** An input's column arrays with each array's placeholder renumbered by `number`. */
+const renumberedColumns = (source: ColumnArrays, number: Renumbering): ColumnArrays => ({
+	kind: "columns",
+	columns: mapNonEmpty(source.columns, (c) => ({ ...c, array: renumberedSlot(c.array, number) })),
+	ordinal: source.ordinal
+})
+
 /**
  * A relation input's arrays with each placeholder renumbered by `number`; a row's carried arrays hold none, each an
  * expression the transform's own expression hook renumbers.
@@ -172,13 +180,17 @@ const renumberedArrays = (source: ArraysSource, number: Renumbering): ArraysSour
 		case "count":
 			return { kind: "count", count: renumberedSlot(source.count, number) }
 		case "columns":
+			return renumberedColumns(source, number)
+		case "input":
 			return {
-				kind: "columns",
-				columns: mapNonEmpty(source.columns, (c) => ({
-					...c,
-					array: renumberedSlot(c.array, number)
-				})),
-				ordinal: source.ordinal
+				...source,
+				arrays: {
+					...source.arrays,
+					columns: mapNonEmpty(source.arrays.columns, (c) => ({
+						...c,
+						array: { ...c.array, array: renumberedSlot(c.array.array, number) }
+					}))
+				}
 			}
 		case "carried":
 		case "setting":

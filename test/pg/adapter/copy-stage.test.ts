@@ -34,7 +34,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import pgDriver from "pg"
-import type { Stage } from "#compiler/runtime/write/flight.ts"
+import type { StageTexts } from "#compiler/sql/ast.ts"
 import { copyInterruptions, copyOutcomes } from "#test/pg/adapter/copy-stage.dictionary.ts"
 import {
 	begin,
@@ -173,7 +173,7 @@ type Outcome = (typeof outcomes)[number]
  * The stage a flight's failing COPY copies into: one whose make makes nothing, so it does not exist; one whose column
  * (int2) leaves bytes of the int4 rows streamed into it unread, which COPY refuses (22P03); or a bytea stage.
  */
-const failingStage = (outcome: Outcome): Stage => {
+const failingStage = (outcome: Outcome): StageTexts => {
 	switch (outcome) {
 		case "a missing stage":
 			return {

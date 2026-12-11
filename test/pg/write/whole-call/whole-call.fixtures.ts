@@ -38,6 +38,7 @@ import type { Generated } from "#test/support/install-migrate.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
+import { wholeForm } from "#test/support/whole-forms.ts"
 
 const Text = str.bytes(512)
 
@@ -298,10 +299,11 @@ export const runAdmitted = (
 				return assert.fail("Wide's insert is a statement of its own")
 			}
 			/** Wide's insert's form, by its text's name, with the positions of its admission's placeholders. */
+			const form = wholeForm(insert)
 			const forms = new Map([
 				[
-					insert.form.text.name,
-					Arr.flatMap(insert.form.paramSlots, (slot, at) => (slot.kind === "admission" ? [at] : []))
+					form.text.name,
+					Arr.flatMap(form.paramSlots, (slot, at) => (slot.kind === "admission" ? [at] : []))
 				] as const
 			])
 			const flights: Array<Flight> = []

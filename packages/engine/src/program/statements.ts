@@ -110,16 +110,11 @@ const writeStep = (statement: ServedStatement): SentStep => {
 	}
 }
 
-/** A write statement as a call sends it, a single statement by its every unit (see SentStatement). */
+/** A write statement as a call that binds its inputs sends it, a single statement by its every unit (see
+ * SentStatement). */
 const writeStatement = (statement: ServedStatement): SentStatement => {
-	switch (statement.kind) {
-		case "whole":
-			return sent(statement.form.text, writeStep(statement))
-		case "parted": {
-			const named = prepared(assembled(statement.form.units))
-			return { name: named.name, sql: named.sql, step: writeStep(statement) }
-		}
-	}
+	const named = prepared(assembled(statement.form.units, "bound"))
+	return { name: named.name, sql: named.sql, step: writeStep(statement) }
 }
 
 /**

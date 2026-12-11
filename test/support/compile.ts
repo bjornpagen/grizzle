@@ -866,9 +866,9 @@ export const nestedRowsColumn = (
 	relation: string,
 	part: number
 ): ReadonlyArray<string> => {
-	for (const { statement, execution } of sent) {
+	for (const { statement, form, execution } of sent) {
 		const at = Arr.findFirstIndex(
-			statement.kind === "whole" ? statement.form.paramSlots : [],
+			statement.kind === "whole" ? form.paramSlots : [],
 			(s) => s.kind === "nestedRows" && s.relation === relation && s.part === part
 		)
 		if (Option.isSome(at)) {

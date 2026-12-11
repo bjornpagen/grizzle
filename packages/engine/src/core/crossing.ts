@@ -1818,6 +1818,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane BYTES-UTF8 gave bytea its refinements, bytea.within(n) and bytea.utf8(n), a field descriptor of its own (ir/desc.ts FieldDesc refinedBytea) beside bytea's, and Bytes.utf8Text, a compute function the record's Descriptions widened by: members no committed record holds, since no schema before it could declare one, and a plain bytea's Description is { kind: \"bytea\" } as before, so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "d740921078fe9ee18e5ca1716de742c5c7a6ce2f",
+		from: "14:de31a2e642bbaf63f336e93803712c00f8ab169d45d6f3c0faf4fb905fb973fa",
+		to: "14:c2c4d3aaee35b4626cba45d0ed9a57cc6480747bc650afb30f4d2d7c61a1887c",
+		change:
+			"lane COPY-ENGINE gave a write's relation input its stage (sql/ast.ts ArraysSource `input`, InputArrays, StagedArray, Stage): a FROM item only a write program's statements hold, which no installed object records, so the record's type widened and every recorded statement holds as it stands",
+		step: unchanged
 	}
 ]
 

@@ -34,6 +34,7 @@ import { bounded } from "#test/support/deadline.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { wholeForm } from "#test/support/whole-forms.ts"
 
 /**
  * A guarded flight's explain plans its guard, on a session where no guarded flight has run and on one where one has.
@@ -69,7 +70,7 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 												s.kind === "whole" &&
 												s.step.kind === "borrow" &&
 												s.step.statement === "guard"
-													? [s.form.text.name]
+													? [wholeForm(s).text.name]
 													: []
 											)
 											if (guardName === undefined) {

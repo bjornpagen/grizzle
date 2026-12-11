@@ -161,12 +161,10 @@ const cutTexts = (cut: CutText): ReadonlyArray<string> => [
 
 /** The texts a statement sends: its whole text, or each unit's CTEs' and arms'. */
 export const statementTexts = (statement: ServedStatement): ReadonlyArray<string> =>
-	statement.kind === "whole"
-		? [statement.form.text.sql]
-		: Arr.flatMap(statement.form.units, (unit) => [
-				...cutTexts(unit.ctes),
-				...Arr.flatMap(unit.kind === "always" ? unit.arms : [unit.arm], cutTexts)
-			])
+	Arr.flatMap(statement.form.units, (unit) => [
+		...cutTexts(unit.ctes),
+		...Arr.flatMap(unit.kind === "always" ? unit.arms : [unit.arm], cutTexts)
+	])
 
 /**
  * The relations a served role's writes refuse a moved lookup at (core/errors.ts TransientReason `LookupMoved`): each

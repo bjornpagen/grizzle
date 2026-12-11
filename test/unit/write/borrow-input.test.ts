@@ -17,9 +17,15 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import type { ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { variantChanges } from "#compiler/plan/runtime.ts"
+import type { ServedPartedForm } from "#compiler/runtime/write/flight.ts"
 import { compiledServed } from "#test/support/compiled-served.ts"
 import { server } from "#test/unit/write/borrow-input.fixtures.ts"
+
+/** Every placeholder of a statement's form, its units' in order. */
+const formParams = (form: ServedPartedForm): ReadonlyArray<ServedSlot<WriteParamSlot>> =>
+	Arr.flatMap(form.units, (unit) => unit.params)
 
 /** The column names of each array placeholder of every borrow statement of the served write. */
 const borrowArrays = (): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> =>
@@ -30,7 +36,7 @@ const borrowArrays = (): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> =>
 						Arr.flatMap(change.program.statements, (statement) =>
 							statement.step.kind === "borrow" && statement.kind === "whole"
 								? [
-										Arr.flatMap(statement.form.params, (slot) =>
+										Arr.flatMap(formParams(statement.form), (slot) =>
 											slot.kind === "member" ||
 											slot.kind === "nestedRows" ||
 											slot.kind === "relation"

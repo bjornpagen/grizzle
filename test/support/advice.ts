@@ -1535,14 +1535,8 @@ export const servedWrite = (
 		const write = servableEntry(entry).compiled
 		const texts = [
 			...Arr.map(write.statements, (s): { readonly sql: string; readonly params: number } => {
-				switch (s.kind) {
-					case "whole":
-						return { sql: s.form.text.sql, params: s.form.params.length }
-					case "parted": {
-						const whole = assembled(s.form.units)
-						return { sql: whole.text, params: whole.params.length }
-					}
-				}
+				const whole = assembled(s.form.units, "bound")
+				return { sql: whole.text, params: whole.params.length }
 			}),
 			...Arr.flatMap(write.readBacks, (r) =>
 				r.carried.kind === "sent"

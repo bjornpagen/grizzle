@@ -37,23 +37,23 @@ import { either, always, type NeededInput, type Needs } from "#compiler/ir/needs
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import type { NothingRecorded } from "#compiler/runtime/write/flight.ts"
 import { sentWhere } from "#compiler/runtime/write/steps.ts"
-import type {
-	Dml,
-	OperandBody,
-	OperandSelect,
-	Select,
-	SelectBody,
-	SelectCore,
-	SetArm,
-	SetCore,
-	SetOperand,
-	SetOperation,
-	SetSetOperation,
-	SqlStatement,
-	Target
+import {
+	type Dml,
+	isDml,
+	type OperandBody,
+	type OperandSelect,
+	type Select,
+	type SelectBody,
+	type SelectCore,
+	type SetArm,
+	type SetCore,
+	type SetOperand,
+	type SetOperation,
+	type SetSetOperation,
+	type Target
 } from "#compiler/sql/ast.ts"
 import { composite, lit, target, types } from "#compiler/sql/build.ts"
-import { type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
+import { boundSpelling, type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
@@ -117,7 +117,7 @@ const inputRead = (input: FlightInput, type: string): string =>
 
 /** `cut` with each placeholder spelled `$n::type`, as the statement is sent alone. */
 const spelledAgain = (cut: CutPrint): string =>
-	cut.placeholders.reduce((out, p) => `${out}$${String(p.number)}::${p.type}${p.after}`, cut.head)
+	boundSpelling(cut, (number, type) => `$${String(number)}::${type}`)
 
 /** `cut` with each placeholder spelled as a read of its input, the statement's slots `slots` ($n is slots[n - 1]). */
 const spelledAsInputs = (
@@ -125,12 +125,12 @@ const spelledAsInputs = (
 	slots: ReadonlyArray<WriteParamSlot>,
 	inputs: Inputs
 ): string =>
-	cut.placeholders.reduce((out, p) => {
+	boundSpelling(cut, (number, type) => {
 		const slot =
-			slots[p.number - 1] ??
-			defect(`placeholder $${String(p.number)} of a flight statement holds a slot`)
-		return `${out}${inputRead(inputs.of(slot, p.type), p.type)}${p.after}`
-	}, cut.head)
+			slots[number - 1] ??
+			defect(`placeholder $${String(number)} of a flight statement holds a slot`)
+		return inputRead(inputs.of(slot, type), type)
+	})
 
 /** The rows of a statement as its function returns them: its index, then its targets' cells as one record text. */
 const recordTargets = (
@@ -272,14 +272,6 @@ const recordRows = (statement: Dml, index: number): Dml | undefined => {
 				: { ...statement, returning: recordTargets(statement.returning, index) }
 	}
 }
-
-/** Whether `statement` is a query or a write of rows, every statement a flight runs. */
-const isDml = (statement: SqlStatement): statement is Dml =>
-	statement.kind === "select" ||
-	statement.kind === "insert" ||
-	statement.kind === "update" ||
-	statement.kind === "delete" ||
-	statement.kind === "merge"
 
 /** Where a statement of the flight runs: where its rows' needs hold, a single statement's any part's (see the header). */
 const statementNeeds = (statement: ArtifactStatement): Needs => {

@@ -114,7 +114,9 @@ const byRank: Order.Order<{ readonly rank: bigint }> = Order.mapInput(Order.BigI
 const runtimeLocks = (variants: ServedVariants): ReadonlyArray<ReadonlyArray<BorrowLock>> =>
 	Arr.map(variantChanges(variants), ({ program: write }) => {
 		const slots = Arr.flatMap(write.statements, (s) =>
-			s.kind === "whole" && s.step.kind === "borrow" ? s.form.params : []
+			s.kind === "whole" && s.step.kind === "borrow"
+				? Arr.flatMap(s.form.units, (unit) => unit.params)
+				: []
 		)
 		const named = Arr.flatMap(slots, (slot) =>
 			slot.kind === "lock" && slot.fact === "rank" ? [slot.lock] : []
