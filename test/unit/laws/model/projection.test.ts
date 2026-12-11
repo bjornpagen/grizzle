@@ -107,6 +107,21 @@ export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGenerat
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original:
+					"\treturn { conjuncts: side.selection.conjuncts.filter((c) => !guarded.has(c.text)) }\n",
+				replacement: "\treturn side.selection\n",
+				why: "A selection of at above zero beside pred(at) guarded on the side's earliest term too (laws/model/plan.ts statedSelection), though pred(at)'s column is NULL exactly where it fails: the key over the owner and pred(at) installs a second law column; the key's law columns fail."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original:
+					"\treturn { conjuncts: side.selection.conjuncts.filter((c) => !guarded.has(c.text)) }\n",
+				replacement:
+					"\treturn { conjuncts: side.selection.conjuncts.some((c) => guarded.has(c.text)) ? [] : side.selection.conjuncts }\n",
+				why: "A selection one conjunct of which pred(at) states dropped whole (laws/model/plan.ts statedSelection): live and at above zero beside pred(at) leaves the owner unguarded, so the key holds apart the facts that are not live; the key's law columns fail."
+			},
+			{
 				file: "packages/engine/src/laws/model/model.ts",
 				original:
 					"\t\t\t\tonCycle(fk.relation.name, fk.target.name) ||\n\t\t\t\tfk.target.fields.some((c) => !fk.targetFields.includes(c))",
@@ -116,8 +131,8 @@ export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGenerat
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					"\treturn (term) => termColumn(relation, term, term === guarded ? side.selection : everyRow)\n",
-				replacement: "\treturn (term) => termColumn(relation, term, side.selection)\n",
+					"\t\tterm.kind === guarded.kind && term.column === guarded.column ? stated : everyRow\n",
+				replacement: "\t\tstated\n",
 				why: "Every term of a selected side is a law column under its selection (laws/model/plan.ts sideColumns), so a write computes the selection once per term of every side, as qti's interaction_attribute computed its 12 selections over 72 columns, a row-function call each."
 			}
 		]

@@ -35,7 +35,13 @@ import {
 } from "#compiler/analysis/theory/query.ts"
 import { type RefillDeferral, refillDeferral } from "#compiler/analysis/theory/refill.ts"
 import { type RegionFacts, wholeRule } from "#compiler/analysis/theory/unit.ts"
-import { type KeyLedger, refuse, refuseWith } from "#compiler/core/canonical.ts"
+import {
+	type KeyLedger,
+	ownedText,
+	refuse,
+	refuseWith,
+	withoutSourceLocs
+} from "#compiler/core/canonical.ts"
 import type { FamilyName, FoldFault, LawIndexFault } from "#compiler/core/causes.ts"
 import {
 	type KeyRefusal,
@@ -744,8 +750,41 @@ const pairColumns = (
 /** The column each term of `side` lowers to (`sideColumns`), its guard chosen once. */
 const sideColumnOf = (side: ResolvedSide): TermColumnOf => {
 	const relation = tableOf(side.rel)
+	const selected = selectionOf(relation, side)
+	return (term) => termColumn(relation, term, selected(term))
+}
+
+/**
+ * The selection each term of the side `side` of `relation` lowers under (`sideColumnOf`, `keyColumn`): its guarded
+ * term's, the one `guardTerm` picks, its stated selection (`statedSelection`), and every other term's every row.
+ */
+const selectionOf = (
+	relation: RelationInfo,
+	side: TargetKey
+): ((term: Pick<ResolvedTerm, "kind" | "column">) => ResolvedSelection) => {
 	const guarded = guardTerm(relation, side.terms)
-	return (term) => termColumn(relation, term, term === guarded ? side.selection : everyRow)
+	const stated = statedSelection(side)
+	return (term) =>
+		term.kind === guarded.kind && term.column === guarded.column ? stated : everyRow
+}
+
+/**
+ * The conjuncts of a side's selection its guarded term states (`sideColumnOf`, `keyColumn`): every conjunct but one a
+ * pred term of the side states as its own guard, x above zero (scalar/natural.ts predTerm). That term's column is NULL
+ * exactly where its guard fails, so a row outside the conjunct holds NULL among the side's columns already, and every
+ * native over them passes it (MATCH SIMPLE, UNIQUE NULLS DISTINCT): the rows the side's columns hold whole are the
+ * rest of its selection's and the pred terms' guards', its own. A selection no conjunct of which is left guards no term,
+ * so it needs no law column of its own.
+ */
+const statedSelection = (side: TargetKey): ResolvedSelection => {
+	const guarded = new Set<string>(
+		side.terms.flatMap((t) =>
+			t.kind === "pred"
+				? guardedTerm(t, t.column.type).guard.map((g) => ownedText(g, withoutSourceLocs))
+				: []
+		)
+	)
+	return { conjuncts: side.selection.conjuncts.filter((c) => !guarded.has(c.text)) }
 }
 
 /**
@@ -768,14 +807,10 @@ const guardTerm = (
 }
 
 /** The column the side `key` of `relation` lowers its term over `field` to (`sideColumns`): its guarded term's under
- * its selection, any other field's its own. */
+ * its stated selection, any other field's its own (`selectionOf`). */
 const keyColumn = (relation: RelationInfo, key: TargetKey, field: LawField): SideColumn => {
-	const guarded = guardTerm(relation, key.terms)
-	return termColumn(
-		relation,
-		{ kind: "field", field: field.name, column: field },
-		guarded.kind === "field" && guarded.column === field ? key.selection : everyRow
-	)
+	const term = { kind: "field", field: field.name, column: field } as const
+	return termColumn(relation, term, selectionOf(relation, key)(term))
 }
 
 /** One term of a side over `relation` under `selection` as a column (`sideColumns`). */

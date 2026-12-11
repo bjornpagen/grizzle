@@ -78,6 +78,8 @@ type ItemSelection =
 	| Readonly<{ kind: "a boolean field"; live: boolean }>
 	| Readonly<{ kind: "a comparison"; code: Comparison }>
 	| Readonly<{ kind: "a conjunction"; live: boolean; code: Comparison }>
+	| Readonly<{ kind: "an index above zero" }>
+	| Readonly<{ kind: "a live index above zero"; live: boolean }>
 
 type ItemPhi = Exclude<ItemSelection, Readonly<{ kind: "every" }>>
 
@@ -89,7 +91,9 @@ const itemSelectionGen: Gen<ItemSelection> = oneOf<ItemSelection>([
 		kind: "a conjunction",
 		live: source.draw(boolean),
 		code: source.draw(comparisonGen)
-	})
+	}),
+	constant<ItemSelection>({ kind: "an index above zero" }),
+	map(boolean, (live): ItemSelection => ({ kind: "a live index above zero", live }))
 ])
 
 /** An Owner selection that fixes no field: rank compared, or a range of rank `width` wide above `low`. */
@@ -306,6 +310,12 @@ const itemsWhere = (phi: ItemPhi): Selection<typeof Item> => {
 			return select(Item, (i) =>
 				Logic.and([live ? i.live : Logic.not(i.live), codeCompared(i, code)])
 			)
+		}
+		case "an index above zero":
+			return select(Item, (i) => Logic.gt(i.at, 0n))
+		case "a live index above zero": {
+			const { live } = phi
+			return select(Item, (i) => Logic.and([live ? i.live : Logic.not(i.live), Logic.gt(i.at, 0n)]))
 		}
 	}
 }
@@ -639,6 +649,8 @@ export type Feature =
 	| "a key over a selected side"
 	| "a key over a pred term"
 	| "a key over a selected pred term"
+	| "a key over a pred term whose guard is its selection"
+	| "a key over a pred term whose guard is a conjunct of its selection"
 	| "a containment"
 	| "a containment into a superkey"
 	| "a containment from a selected side"
@@ -663,6 +675,10 @@ const itemFields = (phi: ItemPhi): ReadonlyArray<string> => {
 			return ["code"]
 		case "a conjunction":
 			return ["live", "code"]
+		case "an index above zero":
+			return ["at"]
+		case "a live index above zero":
+			return ["live", "at"]
 	}
 }
 
@@ -684,23 +700,44 @@ const itemColumn = (
 		? at.column("Item", field)
 		: at.partial("Item", { kind: "field", field }, itemFields(selection), type)
 
+/** The selection a key's guarded term, its owner, lowers under (laws/model/plan.ts statedSelection): its selection but
+ * at above zero where its second term is pred(at), whose own guard states that conjunct. */
+const statedOf = (law: Extract<Law, { readonly kind: "key" }>): ItemSelection => {
+	if (law.second !== "pred") {
+		return law.selection
+	}
+	switch (law.selection.kind) {
+		case "an index above zero":
+			return { kind: "every" }
+		case "a live index above zero":
+			return { kind: "a boolean field", live: law.selection.live }
+		case "every":
+		case "a boolean field":
+		case "a comparison":
+		case "a conjunction":
+			return law.selection
+	}
+}
+
 /** A key over Item's owner and its code or pred(at): a law column for a selected side's owner and for pred(at), under
- * one UNIQUE. */
+ * one UNIQUE; but a selection of at above zero beside pred(at) is pred's own guard, which pred(at)'s column states,
+ * NULL where at is 0, so the owner is its own column (laws/model/plan.ts statedSelection). */
 export const checkKey = (
 	law: Extract<Law, { readonly kind: "key" }>,
 	at: Reading,
 	c: Case<Feature>
 ): void => {
+	const stated = statedOf(law)
 	const { selection } = law
-	const owners = itemColumn(at, selection, ["owner", types.uuid], true)
+	const owners = itemColumn(at, stated, ["owner", types.uuid], true)
 	const second =
 		law.second === "code"
 			? itemColumn(at, selection, ["code", types.integer], false)
 			: at.partial("Item", { kind: "pred", field: "at" }, [], types.bigint)
 	assert.equal(
 		at.lawColumns("Item").length,
-		(selection.kind === "every" ? 0 : 1) + (law.second === "code" ? 0 : 1),
-		"a law column for a selected side's guarded term and for a pred term, and no other"
+		(stated.kind === "every" ? 0 : 1) + (law.second === "code" ? 0 : 1),
+		"a law column for a selected side's guarded term, unless pred states its selection, and for a pred term, and no other"
 	)
 	at.keys("Item", [owners, second], 1)
 	if (selection.kind !== "every") {
@@ -713,7 +750,11 @@ export const checkKey = (
 				: "a key over a selected side"
 			: selection.kind === "every"
 				? "a key over a pred term"
-				: "a key over a selected pred term"
+				: stated.kind === "every"
+					? "a key over a pred term whose guard is its selection"
+					: stated !== selection
+						? "a key over a pred term whose guard is a conjunct of its selection"
+						: "a key over a selected pred term"
 	)
 }
 
@@ -870,6 +911,8 @@ export const situations: Arr.NonEmptyReadonlyArray<Feature | readonly [Feature, 
 	"a key over a selected side",
 	"a key over a pred term",
 	"a key over a selected pred term",
+	"a key over a pred term whose guard is its selection",
+	"a key over a pred term whose guard is a conjunct of its selection",
 	"a containment",
 	"a containment into a superkey",
 	"a containment from a selected side",
@@ -885,6 +928,8 @@ export const situations: Arr.NonEmptyReadonlyArray<Feature | readonly [Feature, 
 	"selection: a boolean field",
 	"selection: a comparison",
 	"selection: a conjunction",
+	"selection: an index above zero",
+	"selection: a live index above zero",
 	"target selection: a comparison",
 	"target selection: a range",
 	["a containment into a superkey", "a containment into a selected side"],
@@ -905,6 +950,10 @@ const itemSelectionOf = (kind: ItemPhi["kind"]): ItemSelection => {
 			return { kind, code: { op: "gt", value: 0 } }
 		case "a conjunction":
 			return { kind, live: true, code: { op: "gt", value: 0 } }
+		case "an index above zero":
+			return { kind }
+		case "a live index above zero":
+			return { kind, live: true }
 	}
 }
 
@@ -916,7 +965,9 @@ const ownerPhiOf = (kind: OwnerPhi["kind"]): OwnerPhi =>
 const selectionKindOf = {
 	"selection: a boolean field": "a boolean field",
 	"selection: a comparison": "a comparison",
-	"selection: a conjunction": "a conjunction"
+	"selection: a conjunction": "a conjunction",
+	"selection: an index above zero": "an index above zero",
+	"selection: a live index above zero": "a live index above zero"
 } as const satisfies { readonly [K in ItemPhi["kind"] as `selection: ${K}`]: K }
 
 /** A containment of Item's owner into Owner's id, every fact of each side unless given. */
@@ -954,6 +1005,18 @@ const aimOf = (feature: Feature): Gen<Law> => {
 			return constant<Law>({ kind: "key", selection: { kind: "every" }, second: "pred" })
 		case "a key over a selected pred term":
 			return constant<Law>({ kind: "key", selection: liveItems, second: "pred" })
+		case "a key over a pred term whose guard is its selection":
+			return constant<Law>({
+				kind: "key",
+				selection: { kind: "an index above zero" },
+				second: "pred"
+			})
+		case "a key over a pred term whose guard is a conjunct of its selection":
+			return constant<Law>({
+				kind: "key",
+				selection: { kind: "a live index above zero", live: true },
+				second: "pred"
+			})
 		case "a containment":
 			return containment({})
 		case "a containment into a superkey":
@@ -983,6 +1046,8 @@ const aimOf = (feature: Feature): Gen<Law> => {
 		case "selection: a boolean field":
 		case "selection: a comparison":
 		case "selection: a conjunction":
+		case "selection: an index above zero":
+		case "selection: a live index above zero":
 			return constant<Law>({
 				kind: "key",
 				selection: itemSelectionOf(selectionKindOf[feature]),
