@@ -1272,7 +1272,11 @@ and no count for a write to read.
 - **Its group's own.** A stamp's place is one past the greatest place its group holds, read once its group's head is
   locked, by one descent of the relation's primary key, the group a prefix of it. The head holds no value: its row is
   the lock alone, so a call writes it once, its lock, and a stamp no row took, whoever made it and at whatever group,
-  leaves no gap; no role holds any privilege on a head's table.
+  leaves no gap; no role holds any privilege on a head's table. Holding no state, a head's table is unlogged: it writes
+  no WAL, and PostgreSQL empties it at crash recovery and on a replica promoted at a failover, which receives none of
+  its rows; the next stamp of each group inserts the row it locks and reads its place from the group's stored rows, so
+  nothing is lost and no place is taken twice. A hot standby cannot read an unlogged table, and needs none: it serves
+  reads, and only a write stamps.
 - **Its order is the migration's.** A place's declaration says nothing a write reads beyond the place itself; it states
   only how a migration that adds the place to a table holding rows numbers them. `place` states no order: a relation
   created with it numbers nothing, and a migration that adds it to stored rows gives every one place 0, which keeps them

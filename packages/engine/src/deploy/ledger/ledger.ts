@@ -341,6 +341,7 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  * MODE needs, which the fence (see `snapshotGuardDdl`) takes as the login, before any role is entered. */
 export const ledgerTable = (schema: string): CreateTable => ({
 	kind: "createTable",
+	persistence: "logged",
 	table: ledgerName(schema),
 	columns: columnDefs(schema, ledgerFolderColumns),
 	primaryKey: {
@@ -384,6 +385,7 @@ export const ledgerTable = (schema: string): CreateTable => ({
  */
 const filesTable = (schema: string): CreateTable => ({
 	kind: "createTable",
+	persistence: "logged",
 	table: filesName(schema),
 	columns: columnDefs(schema, ledgerFileColumns),
 	primaryKey: {
@@ -496,6 +498,7 @@ export const fileNameDomainRevoke = (schema: string): Revoke =>
  */
 const proofsTable = (schema: string): CreateTable => ({
 	kind: "createTable",
+	persistence: "logged",
 	table: proofsName(schema),
 	columns: columnDefs(schema, proofColumns),
 	primaryKey: {
@@ -541,6 +544,7 @@ const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef =>
  */
 export const headTable = (schema: string): CreateTable => ({
 	kind: "createTable",
+	persistence: "logged",
 	table: headName(schema),
 	columns: mapNonEmpty(ledgerHeadColumns, (c) => headColumn(schema, c)),
 	primaryKey: {

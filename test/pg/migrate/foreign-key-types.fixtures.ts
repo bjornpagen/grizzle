@@ -160,6 +160,7 @@ export const statementsOf = (
 	const tables = (keyType: ColumnType, referenceType: ColumnType): ReadonlyArray<SqlStatement> => [
 		{
 			kind: "createTable",
+			persistence: "logged",
 			table: referenced,
 			columns: [column(keyColumn, keyType.type(schema))],
 			primaryKey: key,
@@ -167,6 +168,7 @@ export const statementsOf = (
 		},
 		{
 			kind: "createTable",
+			persistence: "logged",
 			table: referencing,
 			columns: [
 				column(ownKeyColumn, types.integer),

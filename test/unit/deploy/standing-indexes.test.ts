@@ -33,6 +33,7 @@ const u: ObjectName = { schema, name: "u" }
 /** A table of one integer column, its primary key `key`. */
 const keyed = (table: ObjectName, key: string): WholeStatement => ({
 	kind: "createTable",
+	persistence: "logged",
 	table,
 	columns: [
 		{

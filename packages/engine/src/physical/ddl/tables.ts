@@ -424,6 +424,7 @@ export const addTables = (b: InstallBuilder): PlacedNatives => {
 		const ddl: ReadonlyArray<ManifestStatement> = [
 			{
 				kind: "createTable",
+				persistence: "logged",
 				table: b.names.relation(t.relation),
 				columns: t.columns,
 				primaryKey: t.primaryKey,

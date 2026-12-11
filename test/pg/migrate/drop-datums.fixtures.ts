@@ -100,6 +100,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 	const n = namesIn(schema)
 	const t: WholeStatement = {
 		kind: "createTable",
+		persistence: "logged",
 		table: n.table,
 		columns: [textColumn("c")],
 		primaryKey: {

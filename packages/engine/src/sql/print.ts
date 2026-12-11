@@ -115,6 +115,7 @@ import {
 	type StubConstant,
 	type TableConstraint,
 	tableConstraints,
+	type TablePersistence,
 	type Target,
 	type TransactionSnapshot,
 	type TriggerEvent,
@@ -2041,6 +2042,12 @@ export const printCut = (
 	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
 })
 
+/** The word CREATE TABLE prints a table's persistence by (sql/ast.ts TablePersistence), none for a logged table. */
+const persistenceWords: { readonly [P in TablePersistence]: string } = {
+	logged: "",
+	unlogged: "UNLOGGED "
+}
+
 /**
  * A statement's text cut at its placeholders (CutPrint), in the order it prints them: what a flight function's body
  * spells each placeholder of as a reference to its own input (write/program/flight-function.ts), where a text sent alone
@@ -3271,7 +3278,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "createSchema":
 			return out.line(`CREATE SCHEMA ${quoteIdent(statement.name)}`)
 		case "createTable":
-			out.line(`CREATE TABLE ${printObjectName(statement.table)} (`)
+			out.line(
+				`CREATE ${persistenceWords[statement.persistence]}TABLE ${printObjectName(statement.table)} (`
+			)
 			listed(out.nested(), [
 				...statement.columns.map(printColumnDef),
 				...tableConstraints(statement).map(printConstraint)

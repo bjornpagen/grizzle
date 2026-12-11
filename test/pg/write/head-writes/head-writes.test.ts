@@ -7,6 +7,13 @@
  *
  * The budget, per call after the first, from the WAL it wrote of the head's table (pg_walinspect): one heap LOCK and one
  * UPDATE of the key's head; the first call inserts it. Oracle: specification, PostgreSQL's own WAL records.
+ *
+ * A place's head holds no state (physical/ddl/stamps.ts): its table is unlogged, so a call stamping one or two groups
+ * writes no WAL of it; and emptied before a call, as PostgreSQL leaves an unlogged table after crash recovery and on a
+ * replica promoted at a failover (PlanetScale's HA among them), which replicates none of its rows, the next stamp reads
+ * its place from the group's stored rows again and never takes one a row holds: each group's places still run gapless
+ * from 0; and a stamp reads its group's greatest place by one descent of the relation's primary key,
+ * whatever the group holds (pg_stat_statements, pageinspect).
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -54,19 +61,25 @@ export const aCallStampingSeveralRelationsOfOneScopeKeyLocksAndSetsTheKeysHeadOn
 				original: '\t\t\t\t\t\t\t\t\t\t\tbinary("=", col(own, headStamper), thisTransaction)\n',
 				replacement: "\t\t\t\t\t\t\t\t\t\t\tlit.bool(false)\n",
 				why: "Every clock guard locks its keys' heads again, one its own transaction stamped already among them: a call stamping two or three relations of one learner writes a heap LOCK of the head for each guard after the first."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: "\t\t\t\twhere: [lit.bool(false)],\n",
+				replacement: "\t\t\t\twhere: [],\n",
+				why: "Each stamp's lock updates the head it meets, so every call after the first writes an UPDATE of the scope's head beside its lock and its guard's."
 			}
 		]
 	})
 
 /** A call stamping a place's groups writes each group's head once, its lock, and never sets it. */
-export const aCallStampingAPlacesGroupsLocksEachGroupsHeadOnceAndSetsNone = property.exhaust(
-	finite(placeGen),
-	{
-		box: "one or two learners' groups of a place stamped a call, over two or three calls",
+export const aCallStampingAPlacesGroupsWritesNoWalOfItsHeadAndStampsGaplessThroughAnEmptiedHead =
+	property.exhaust(finite(placeGen), {
+		box: "one or two learners' groups of a place stamped a call, over two or three calls, the head kept or emptied before the last",
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"a call stamping 1 groups of a place",
-			"a call stamping 2 groups of a place"
+			"a call stamping 2 groups of a place",
+			"a place's head emptied before a call, as a crash or a failover to a promoted replica leaves it"
 		] satisfies ReadonlyArray<Reached<PlaceFeature>>,
 		check:
 			({ substrate }, c: Case<PlaceFeature>) =>
@@ -78,19 +91,18 @@ export const aCallStampingAPlacesGroupsLocksEachGroupsHeadOnceAndSetsNone = prop
 				),
 		oracle: {
 			kind: "specification",
-			name: "one heap LOCK of each group's head a call after the first, which inserts it, and no UPDATE, read from PostgreSQL's WAL"
+			name: "no WAL record of an unlogged head, read from PostgreSQL's WAL, and each group's places gapless from 0"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\twhere: [lit.bool(false)],\n",
-				replacement: "\t\t\t\twhere: [],\n",
-				why: "Each stamp's lock updates the head it meets, so every call after the first writes an UPDATE of its group's head beside its lock."
+				original: '\tplace: "unlogged"\n',
+				replacement: '\tplace: "logged"\n',
+				why: "A place's head is logged: every call's lock of it writes a heap LOCK record, and its group's first an INSERT."
 			}
 		]
-	}
-)
+	})
 
 /** A stamp reads its group's greatest place by one descent of its relation's primary key, whatever the group holds. */
 export const aStampReadsItsGroupsGreatestPlaceByOneDescentOfTheKey = property.exhaust(

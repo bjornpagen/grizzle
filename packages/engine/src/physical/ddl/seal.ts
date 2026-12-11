@@ -249,6 +249,7 @@ const foundingTable = (
 	]
 	return {
 		kind: "createTable",
+		persistence: "logged",
 		table: name,
 		columns,
 		primaryKey: {

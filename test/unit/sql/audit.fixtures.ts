@@ -593,6 +593,7 @@ export const guardedStatementAt = (site: GuardedSite): SqlStatement => {
 		case "a table's column":
 			return {
 				kind: "createTable",
+				persistence: "logged",
 				table,
 				columns: [guardedColumn("a", { kind: "plain" }), guardedColumn("g", partialGeneration)],
 				primaryKey: {

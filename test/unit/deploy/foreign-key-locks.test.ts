@@ -60,6 +60,7 @@ const keyedTable = (
 	columns: readonly [string, ...Array<string>]
 ): WholeStatement => ({
 	kind: "createTable",
+	persistence: "logged",
 	table,
 	columns: Arr.map(columns, integer),
 	primaryKey: {

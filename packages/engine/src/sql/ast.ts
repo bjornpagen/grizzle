@@ -2087,12 +2087,22 @@ export type InlineConstraint = Extract<
 >
 
 /**
- * An installed table, schema-qualified: its columns, its primary key, and its secondary constraints, the inline ones
- * beside the primary key. It prints its primary key first, after its columns. A reader of every constraint the table
- * declares reads tableConstraints, never `secondary` alone.
+ * Whether a table's writes are written to the WAL: `logged`, every table that holds a fact; or `unlogged`, CREATE
+ * UNLOGGED TABLE, one that holds no state past its transactions, a place's head (physical/ddl/stamps.ts), whose rows are
+ * only locks: PostgreSQL writes no WAL and no full-page image of it, empties it at crash recovery and on a promoted
+ * standby, and replicates none of it (PostgreSQL 19 documentation, CREATE TABLE, UNLOGGED), which a table holding no
+ * state never misses.
+ */
+export type TablePersistence = "logged" | "unlogged"
+
+/**
+ * An installed table, schema-qualified: its persistence, its columns, its primary key, and its secondary constraints,
+ * the inline ones beside the primary key. It prints its primary key first, after its columns. A reader of every
+ * constraint the table declares reads tableConstraints, never `secondary` alone.
  */
 export interface CreateTable {
 	readonly kind: "createTable"
+	readonly persistence: TablePersistence
 	readonly table: ObjectName
 	readonly columns: NonEmptyReadonlyArray<ColumnDef>
 	readonly primaryKey: PrimaryKey

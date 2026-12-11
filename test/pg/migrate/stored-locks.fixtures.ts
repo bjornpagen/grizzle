@@ -141,6 +141,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 		{
 			made: {
 				kind: "createTable",
+				persistence: "logged",
 				table: n.table,
 				columns: [
 					{
@@ -204,6 +205,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 		{
 			made: {
 				kind: "createTable",
+				persistence: "logged",
 				table: n.typed,
 				columns: [
 					{
@@ -239,6 +241,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 		{
 			made: {
 				kind: "createTable",
+				persistence: "logged",
 				table: n.written,
 				columns: [
 					{

@@ -141,7 +141,8 @@ import type {
 	OperandSelect,
 	PlFunction,
 	PlStatement,
-	Revoke
+	Revoke,
+	TablePersistence
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -245,6 +246,17 @@ export const headTables = (
 	names: Pick<InstallNames, "head">
 ): ReadonlyArray<HeadTable> => headsOf(instants).map((head) => headTableOf(names, head))
 
+/**
+ * Whether a head's table is written to the WAL (sql/ast.ts TablePersistence): a clock's holds the last instant stamped
+ * at each key, a fact every later stamp stands above, so it is logged; a place's holds no state, its rows only the
+ * locks its stamps take, so it is unlogged, and a crash, a failover or a TRUNCATE that empties it loses nothing: each
+ * stamp inserts the head row it meets missing, and reads its place from its group's rows.
+ */
+const headPersistence: { readonly [K in Head["kind"]]: TablePersistence } = {
+	clock: "logged",
+	place: "unlogged"
+}
+
 /** A head's table (HeadTable): its key's columns, a clock's value's and stamper's, keyed by its key. */
 const headTable = (b: InstallBuilder, head: HeadTable, key: string): CreateTable => {
 	const column = (columnName: string, type: ScalarType): ColumnDef => {
@@ -259,6 +271,7 @@ const headTable = (b: InstallBuilder, head: HeadTable, key: string): CreateTable
 	}
 	return {
 		kind: "createTable",
+		persistence: headPersistence[head.kind],
 		table: head.table,
 		columns: extendNonEmpty(
 			mapNonEmpty(head.fields, ([c, f]) => column(c, f.type)),

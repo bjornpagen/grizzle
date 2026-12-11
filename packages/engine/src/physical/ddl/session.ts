@@ -178,6 +178,7 @@ export const sessionsDdl = (schema: string): readonly [CreateTable, Revoke] => {
 	return [
 		{
 			kind: "createTable",
+			persistence: "logged",
 			table: name,
 			columns: [
 				builtinColumn(pidColumn, types.integer),

@@ -99,6 +99,15 @@ const rolesAttributed = everyNode((node) => {
 	}
 })
 
+/** Each recorded CREATE TABLE states its persistence (sql/ast.ts TablePersistence): logged, every table a format before it
+ * created, a place's head among them, whose table the migration generate drafts from the crossed record makes again,
+ * unlogged, its head's DDL changed (deploy/diff/diff.ts head). A node of this format, which states it, as it stands. */
+const tablesLogged = everyNode((node) =>
+	node["kind"] !== "createTable" || Object.hasOwn(node, "persistence")
+		? node
+		: { ...node, persistence: "logged" }
+)
+
 /** Each recorded call of array_agg names it by its own reference (sql/ast.ts ArrayAggregateRef), where its `fn` was the
  * builtin of that name, which the builtin roster no longer holds; every other node, a type's among them, as it stands. */
 const arrayAggregates = everyNode((node) => {
@@ -1548,6 +1557,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-LOCKCUT (VIEW-INLINE) made a policy state what it admits (sql/ast.ts PolicyAdmits): a writable entry's FOR ALL policy `{ kind: writes, filter }`, or a whole read's FOR SELECT policy `{ kind: reads }` (physical/ddl/roles.ts Reader); each recorded CREATE POLICY, a writable entry's, admits writes under the filter it held, and the migration generate drafts from the crossed record creates each reader's policy, grants each role holding a relation whole SELECT on its declared columns and drops each anonymous canonical relation's whole view",
 		step: policyAdmits
+	},
+	{
+		pin: "78ed34da9a5a0300c422f396eb3a9ef199046eb0",
+		from: "14:4b91e4f7212b98f7150d00a11ed4dabcb048306931c42993b766910bf729e059",
+		to: "14:07fd8fb4f4f563385931dfa4f645412ff7fa129cd6b6566e14c6834728288922",
+		change:
+			"lane F-FRAME gave CREATE TABLE its persistence (sql/ast.ts TablePersistence), a place's head unlogged, since it holds no state (physical/ddl/stamps.ts headPersistence); the step states every recorded table logged, as each was created, and the draft from it makes each place's head again, unlogged",
+		step: tablesLogged
 	}
 ]
 

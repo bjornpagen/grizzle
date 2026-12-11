@@ -251,6 +251,7 @@ export const membersTableSql = (
 	return [
 		printStatement({
 			kind: "createTable",
+			persistence: "logged",
 			table,
 			columns,
 			primaryKey: {

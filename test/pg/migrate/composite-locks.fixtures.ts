@@ -119,6 +119,7 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 		},
 		{
 			kind: "createTable",
+			persistence: "logged",
 			table: n.t,
 			columns: [
 				{
@@ -152,6 +153,7 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 		},
 		{
 			kind: "createTable",
+			persistence: "logged",
 			table: n.p,
 			columns: [
 				{
@@ -179,6 +181,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 		case "table":
 			return {
 				kind: "createTable",
+				persistence: "logged",
 				table: n.h,
 				columns: [
 					{
