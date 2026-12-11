@@ -1347,15 +1347,43 @@ export interface Ordered<
 }
 
 /**
- * v(source, name): fresh variables in the scope `name`, one per carrier of the source's heading, each carrying the
- * relation and field it came from and its scope where the source is a relation. The name is one literal of the
- * declared-name rule (ScopeName), so two scopes of one relation are two types; a rule holds one scope of each name,
- * which the builder refuses twice (no type tells two calls of one name apart).
+ * v(source, name): fresh variables in the scope `name`, one per carrier of a field every arm of the source's heading
+ * delivers, each carrying the relation and field it came from and its scope where the source is a relation. A query
+ * or a stage over one, whose phantom states its arms, mints a variable for the columns its records all hold, the keys
+ * of its records' type (QueryPhantom `heading`, of a union the keys every arm's records share, DeliveredKeys), and never
+ * for a field only some arm delivers, as the builder mints none (query/build/query.ts v, Heading delivered); any other
+ * source, a relation of one heading, for every carrier of its heading. The name is one literal of the declared-name
+ * rule (ScopeName), so two scopes of one relation are two types; a rule holds one scope of each name, which the builder
+ * refuses twice (no type tells two calls of one name apart).
  */
-export type VConstructor = <R extends VSource, const N extends string, F extends Carriers, RN>(
+export interface VConstructor extends VOfHeading {
+	<R extends VSource, const N extends string, F extends Carriers, RN, Head>(
+		source: R & HeadedBy<F> & SourceNamed<RN> & Phantom<ArmedFacts<Head>>,
+		name: ScopeName<N>
+	): ShownVars<HeadingIn<R>, DeliveredCarriers<F, Head>, RN, ShownOrigins<R, N, RN, F>>
+}
+
+/**
+ * v over a source of one heading, a relation's: a variable for every carrier of its heading. The builder implements v
+ * by this signature (query/build/query.ts v), whose variables are a superset of those of any query's armed signature
+ * (VConstructor), so the one implementation serves both.
+ */
+export type VOfHeading = <R extends VSource, const N extends string, F extends Carriers, RN>(
 	source: R & HeadedBy<F> & SourceNamed<RN>,
 	name: ScopeName<N>
 ) => ShownVars<HeadingIn<R>, F, RN, ShownOrigins<R, N, RN, F>>
+
+/** The phantom of a source that states its arms, a query's or a stage's over one: its records' type, Head. */
+interface ArmedFacts<out Head> {
+	readonly heading: Head
+	readonly arms: UnionArms
+}
+
+/** The carriers F of the columns a query of records Head delivers: the keys its records all hold (DeliveredKeys). */
+type DeliveredCarriers<F, Head> = { readonly [K in keyof F & KeyOfEvery<Head>]: F[K] }
+
+/** The keys every member of a union of records holds: keyof of the union itself. */
+type KeyOfEvery<Head> = keyof Head
 
 /**
  * The query of every fact of the relation R, its whole heading, over S (rowsOf): the rule `r.match(R, row).find(row)`

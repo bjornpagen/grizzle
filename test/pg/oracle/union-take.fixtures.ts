@@ -70,7 +70,8 @@ export const idsOf = (k: number) =>
 export const memosOf = (k: number) =>
 	query(Unions).rule((r) => {
 		const first = firstOf(k)
-		const { id, text } = v(first, "first")
+		const { id } = v(first, "first")
+		const { text } = v(Memo, "memo")
 		return r.match(first, { id, kind: "Done", text }).find({ id, text })
 	})
 

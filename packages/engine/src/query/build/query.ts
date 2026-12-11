@@ -104,7 +104,8 @@ import type {
 	RowsOfConstructor,
 	SelfSource,
 	UnionArms,
-	VConstructor
+	VConstructor,
+	VOfHeading
 } from "#compiler/types/query/query.ts"
 import type { Rule } from "#compiler/types/query/rule.ts"
 
@@ -1043,7 +1044,7 @@ export const varsOver = (
  * heading delivers in the scope `name` (schema/record.ts mint), each a term of its carrier's host and SQL type with its
  * origin (VarsOf).
  */
-export const v: VConstructor = publicBuilder<VConstructor>(
+export const v: VConstructor = publicBuilder<VOfHeading>(
 	"v",
 	[2, 2],
 	(source, name, ...extra: ReadonlyArray<unknown>) => {
