@@ -7,7 +7,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { param as queryParam, query, type Rule, v } from "#compiler/public/query.ts"
-import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import { key, login, mutable, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
@@ -23,10 +23,12 @@ const Account = relation("Account", { subject: Name, access: int4 }, ["subject"]
 /** A person, insert-only, in unit Person. */
 const Person = relation("Person", { person: int4 }, ["person"])
 
-/** A person's mail, open in unit Person: a put's relation. */
+/** A person's mail, open in unit Person, unique across every person's (its candidate key, key(on(Mail, "mail"))): a put's
+ * relation, which a mail may move between persons, so its put is split (write/put/choose.ts uniqueSplit), three
+ * statements. */
 const Mail = relation("Mail", { person: int4, mail: Name }, ["person"])
 
-/** A person's other mail, open in unit Person, of Mail's heading: the other put's relation. */
+/** A person's other mail, open in unit Person, of Mail's heading and its candidate key: the other put's relation. */
 const Post = relation("Post", { person: int4, mail: Name }, ["person"])
 
 /** The schema of the case named `name`, of its own, as a role sits in one login, and its writer. */
@@ -34,7 +36,13 @@ const writerOf = (name: string) => {
 	const base = schema(
 		name,
 		[Account, Person, Mail, Post],
-		[unit("Person", { person: int4 }), mutable(Mail), mutable(Post)]
+		[
+			unit("Person", { person: int4 }),
+			mutable(Mail),
+			mutable(Post),
+			key(on(Mail, "mail")),
+			key(on(Post, "mail"))
+		]
 	)
 	const writer = role(
 		base,
@@ -56,7 +64,7 @@ type Writer = ReturnType<typeof writerOf>["writer"]
 
 /**
  * A case's one stratum, each action drawn through the admitting account, as metis's admitStudent draws each of its
- * writes: a put of Mail (three statements, so its member is carried), a put of Post beside it or none, its member the
+ * writes: a put of Mail (three statements, its split, so its member is carried), a put of Post beside it or none, its member the
  * very query of Mail's (`same`), so the two are copies of one share, or one of a parameter of its own (`other`), and
  * an insert of the Person or none.
  */
