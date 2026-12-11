@@ -1,4 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
 import type { ReadonlyTupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { Gen } from "@bjornpagen/testing/gen"
@@ -10,6 +11,8 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
+import { holdingKey } from "#compiler/logical/key-order.ts"
+import { fewestThenLeastNames } from "#compiler/logical/order.ts"
 import type { MemberParamSlot } from "#compiler/lower/conservative/types.ts"
 import { compileParsed, parsedChange } from "#compiler/plan/change.ts"
 import { parseRole, SourceLoc } from "#compiler/plan/common.ts"
@@ -318,42 +321,35 @@ const printSet = (facts: Iterable<Fact>): string =>
 /** Two fact identities are one: their texts, column by column. */
 const identityEquivalence = Arr.makeEquivalence<string>((a, b) => a === b)
 
+/** The engine's one result-key policy (logical/order.ts fewestThenLeastNames), as an Order of the fields keys add. */
+const resultKeyPolicy = Order.make((x: ReadonlyArray<string>, y: ReadonlyArray<string>) =>
+	Order.Number(fewestThenLeastNames(x, y), 0)
+)
+
 /**
  * The fields a read-back of `r` is ordered by, its result key (docs/reads-and-writes.md): its rows are facts of `r`, so
- * every declared key of `r`, its primary key and its candidate keys, keys them, and `fixed`, the fields its filter
- * binds to a parameter, tie no two rows. A key holding only fixed fields leaves at most one row, ordered by nothing.
- * Otherwise the result key is the declared key that adds the fewest fields beyond the fixed ones, then the one whose
- * added fields, sorted, are the least names, compared in order; its added fields are ordered as the first declared key
- * that holds them all, the primary key and then the candidates as declared, lists them. A key over the whole heading
- * adds every field another key adds, so it is chosen only where it adds the same fields as the narrowest.
+ * every declared key of `r`, its primary key and its candidate keys, keys them, each a key the engine holds in a
+ * transaction (a declared key is never deferred) over fields of kinds that break ties; and `fixed`, the fields its
+ * filter binds to a parameter by equality, break no tie. A key holding only fixed fields leaves at most one row,
+ * ordered by nothing. Otherwise the result key is the declared key the engine's one policy chooses by the fields each
+ * adds beyond the fixed ones (resultKeyPolicy), its added fields ordered as the declared key that holds them all
+ * (logical/key-order.ts holdingKey). A key over the whole heading adds every field another key adds, so it is chosen
+ * only where it adds the same fields as the narrowest.
  */
 const resultKeyOf = (r: WRelation, fixed: ReadonlySet<string>): ReadonlyArray<string> => {
-	const declared = [r.primaryKey, ...r.keys]
-	const byAdded = Order.combine(
-		Order.mapInput(Order.Number, (added: ReadonlyArray<string>) => added.length),
-		Order.mapInput(Arr.makeOrder(Order.String), (added: ReadonlyArray<string>) =>
-			Arr.sort(added, Order.String)
+	const declared: Arr.NonEmptyReadonlyArray<ReadonlyArray<string>> = [r.primaryKey, ...r.keys]
+	const added = Arr.headNonEmpty(
+		Arr.sort(
+			Arr.map(declared, (key) => Arr.filter(key, (field) => !fixed.has(field))),
+			resultKeyPolicy
 		)
 	)
-	const [chosen] = Arr.sort(
-		Arr.map(declared, (key) => ({ key, added: Arr.filter(key, (field) => !fixed.has(field)) })),
-		Order.mapInput(
-			byAdded,
-			(candidate: { readonly added: ReadonlyArray<string> }) => candidate.added
-		)
-	)
-	if (chosen === undefined) {
-		return []
-	}
-	const holder = Option.getOrElse(
-		Arr.findFirst(declared, (key) => Arr.every(chosen.added, (field) => key.includes(field))),
-		() => chosen.key
-	)
-	return Arr.filter(holder, (field) => chosen.added.includes(field))
+	const holder = defined(holdingKey(declared, added), "a chosen key holds its own added fields")
+	return Arr.filter(holder, (field) => added.includes(field))
 }
 
 /**
- * Facts of `relation` in its result key's order (resultKeyOf), each key field by its kind's (domain.ts TypeInfo order),
+ * Facts of `read.relation` in its result key's order (resultKeyOf), each key field by its kind's (domain.ts TypeInfo order),
  * as a read-back delivers them: a read-back orders as any query does, by its result key ascending.
  */
 const inKeyOrder = (

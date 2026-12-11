@@ -130,6 +130,13 @@ export const completingAnOrderIsThePolicysCompletionTheUsersFieldsTheLeastNarrow
 				why: "A fixed column appended to the order (logical/order.ts completeOrder); the completion property fails."
 			},
 			{
+				file: "packages/engine/src/logical/order.ts",
+				original:
+					"\tmapInput(compareNumbers, (added: ReadonlyArray<string>) => added.length),\n\tbyNames\n",
+				replacement: "\tbyNames,\n\tbyNames\n",
+				why: "The result key chosen by the least names alone, not the fewest added fields first (logical/order.ts fewestThenLeastNames), so a key adding b and c is chosen over one adding d alone; the completion property fails. The write oracle reads the same policy, so only this property's own statement of it catches the change."
+			},
+			{
 				file: "packages/engine/src/scalar/registry.ts",
 				original: '\t"bits",\n\t"bytes",\n\t"tsvector",\n\t"variant"\n])',
 				replacement: '\t"bits",\n\t"variant"\n])',

@@ -189,6 +189,14 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"two inserts of G1R1(a numeric(5, 2), b, c int4, d bool), keyed by a in its unit and by key(on(select(G1R1, d), b, c)), each projected from G1R1 at a parameter (`find { a: a, b: $p1, c: c, d: d }` and `find { a: a, b: b, c: c, d: $p3 }`), in one stratum: one INSERT over the UNION ALL of their rows, whose check of the selected key reads G1R1 at the UNION's columns, which keyValue held at no one value, so the change was refused BorrowRefused (unit a_numeric(5,2), a missing, binds nothing), where each insert alone compiles; the read is now keyed at each choice of the UNION's arms (analysis/isolation/borrows.ts armBindings). Found by lane RESULT-ORDER at seed 0x2feb7012, case 419, unshrunk (lane PHYS-NAMES)",
 			since: "2026-12-11"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.0.0.0.0.pa8.0.0.pa8.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.cn4.0.0.0.cn4.0.0.0.1.2.0.0.1.pa8.2.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"a read-back `state G0R1 where a = $p0` of G0R1 (a, b, c, d int4), primary key [a, d] and candidate key (a, c), over { a: 0, b: 0, c: 0, d: 1 } and { a: 0, b: 0, c: 1, d: 0 }, p0 0: with a fixed, each key adds one field, so the result key is (a, c), c the lesser name, and the database delivers c 0 before c 1 where d orders them the other way; the oracle ordered every read-back by its relation's primary key, d (lane ORACLE-ORDER, seed 0xcff96cfb, case 204 shrunk, red at 92492635, before cdb81edc)",
+			since: "2026-12-11"
 		}
 	],
 	kills: [

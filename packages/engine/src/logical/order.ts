@@ -5,15 +5,16 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import { compareStrings } from "#compiler/core/order.ts"
+import {
+	type Comparator,
+	compareNumbers,
+	compareStrings,
+	listOrder,
+	mapInput,
+	thenBy
+} from "#compiler/core/order.ts"
 import { heldKey, type KeyClasses, type KeyFactors } from "#compiler/ir/keys.ts"
-import type {
-	CompletedOrder,
-	GroupOrders,
-	Heading,
-	HeadingColumn,
-	OrderKey
-} from "#compiler/ir/rel.ts"
+import type { CompletedOrder, GroupOrders, Heading, OrderKey } from "#compiler/ir/rel.ts"
 import { typeLabel } from "#compiler/ir/scalar.ts"
 import { breaksTies, hasCapability } from "#compiler/scalar/registry.ts"
 
@@ -39,8 +40,6 @@ export interface OrderSubject {
 	/** Where the order was stated, the prefix of every diagnostic. */
 	readonly loc: SourceLoc
 }
-
-const identity = (c: HeadingColumn): FieldName => c.name
 
 /**
  * What a delivered relation's order is completed over (completeGroups): the subject of its rows, where they are of one
@@ -186,6 +185,29 @@ export const completeGroups = (
 	}
 }
 
+/** Added fields by their sorted names, compared in order. */
+const byNames: Comparator<ReadonlyArray<string>> = mapInput(
+	listOrder(compareStrings),
+	(added: ReadonlyArray<string>) => added.toSorted(compareStrings)
+)
+
+/** Added fields, the fewer first, then by their sorted names. */
+const byAdded: Comparator<ReadonlyArray<string>> = thenBy(
+	mapInput(compareNumbers, (added: ReadonlyArray<string>) => added.length),
+	byNames
+)
+
+/**
+ * The policy that chooses the key a completion appends (completeFrom step 2), the result key: of the keys that may
+ * complete an order, each given as the set of fields it adds beyond those ordered or fixed, in any order, the one
+ * adding the fewest first, then the one whose added names, sorted, are the least, compared in order. The one choice: a
+ * reader that predicts a result's order (the write oracle's read-backs) compares candidate keys by it.
+ */
+export const fewestThenLeastNames = <F extends string>(
+	a: ReadonlyArray<F>,
+	b: ReadonlyArray<NoInfer<F>>
+): number => byAdded(a, b)
+
 /**
  * The completed total order of `subject`, rows of one heading group, that begins with the keys `stated`, columns of its
  * heading, each once, kept whole: a reader of its rows alone cuts them first (keyedPrefix); or why there is none.
@@ -241,7 +263,7 @@ const completeFrom = (
 	}
 	/**
 	 * The columns a minimal key of a factor adds: each class not yet ordered or fixed, by its orderable column of least
-	 * name, sorted by name; undefined when such a class has no orderable column.
+	 * name; undefined when such a class has no orderable column.
 	 */
 	const adding = (classes: KeyClasses): ReadonlyArray<FieldName> | undefined => {
 		const chosen: Array<FieldName> = []
@@ -255,27 +277,14 @@ const completeFrom = (
 			}
 			chosen.push(least)
 		}
-		return chosen.toSorted(compareStrings)
-	}
-	/** Fewer names first, then the sorted names compared in order. */
-	const fewer = (a: ReadonlyArray<FieldName>, b: ReadonlyArray<FieldName>): number => {
-		if (a.length !== b.length) {
-			return a.length - b.length
-		}
-		for (const [i, x] of a.entries()) {
-			const d = compareStrings(x, defined(b[i], "two candidates of one width"))
-			if (d !== 0) {
-				return d
-			}
-		}
-		return 0
+		return chosen
 	}
 	/**
 	 * A proved candidate key narrower than the whole heading: fewest additional fields, then the column names.
 	 *
 	 * A key's factors are independent and their columns disjoint, so each factor's minimal key of fewest additional
 	 * columns, then least names, together are the key of fewest additional columns, then least names: two choices first
-	 * differ where one factor's do. As many identities as additional fields, and the counts are equal here.
+	 * differ where one factor's do.
 	 */
 	const candidates = subject.keys
 		.flatMap((factors) => {
@@ -287,7 +296,7 @@ const completeFrom = (
 						const adds = adding(alternative)
 						return adds === undefined ? [] : [{ adds, classes: alternative.length }]
 					})
-					.toSorted((a, b) => fewer(a.adds, b.adds))
+					.toSorted((a, b) => fewestThenLeastNames(a.adds, b.adds))
 				if (best === undefined) {
 					return []
 				}
@@ -299,30 +308,10 @@ const completeFrom = (
 			}
 			const set = new Set(chosen)
 			/** The chosen columns, in heading order. */
-			const additional = subject.heading.filter((c) => set.has(c.name))
-			return [
-				{
-					additional: additional.map((c) => c.name),
-					identities: additional.map(identity).toSorted(compareStrings)
-				}
-			]
+			const additional = subject.heading.filter((c) => set.has(c.name)).map((c) => c.name)
+			return [{ additional }]
 		})
-		.toSorted((a, b) => {
-			if (a.additional.length !== b.additional.length) {
-				return a.additional.length - b.additional.length
-			}
-			for (const [i, x] of a.identities.entries()) {
-				const y = b.identities[i]
-				if (y === undefined) {
-					break
-				}
-				const d = compareStrings(x, y)
-				if (d !== 0) {
-					return d
-				}
-			}
-			return 0
-		})
+		.toSorted((a, b) => fewestThenLeastNames(a.additional, b.additional))
 	const chosen = candidates[0]
 	if (chosen !== undefined) {
 		for (const c of subject.keyOrder(chosen.additional)) {

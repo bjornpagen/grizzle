@@ -12,6 +12,17 @@ import {
 } from "#compiler/ir/rel.ts"
 
 /**
+ * The declared key whose column order a result's key fields take: the first of `declared`, a relation's primary key
+ * and then its other keys as declared, that holds every one of `fields`, if one does. The one choice: declaredKeyOrder
+ * orders each occurrence's columns by it, and a reader that predicts a result's order (the write oracle's read-backs)
+ * orders a chosen key's added fields by it.
+ */
+export const holdingKey = <K extends ReadonlyArray<string>>(
+	declared: ReadonlyArray<K>,
+	fields: ReadonlyArray<K[number]>
+): K | undefined => declared.find((key) => fields.every((field) => key.includes(field)))
+
+/**
  * A key's columns in the order of the declared key they copy: the order a completion appends a chosen key in
  * (logical/order.ts completeOrder step 2), so a result ordered by its key is ordered as that key's own unique index
  * delivers it, lexicographically in its declared column order, and an index read of the key serves the order with no
@@ -52,8 +63,9 @@ export const declaredKeyOrder =
 		const keyOf = new Map<OccurrenceId, DeclaredKey>()
 		for (const [occurrence, origins] of byOccurrence) {
 			const base = defined(origins[0], "an occurrence's first origin").base
-			const key = [base.primaryKey, ...base.keys].find((k) =>
-				origins.every((o) => k.includes(o.field))
+			const key = holdingKey(
+				[base.primaryKey, ...base.keys],
+				origins.map((o) => o.field)
 			)
 			if (key !== undefined) {
 				keyOf.set(occurrence, key)
