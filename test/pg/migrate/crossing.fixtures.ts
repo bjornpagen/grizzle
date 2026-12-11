@@ -11,8 +11,7 @@ import { jsonText } from "#compiler/core/trusted.ts"
 
 /**
  * The schema module's text under the declared name `name` as grizzle 95f9bdfb spells it (its `rem`, its rounding of
- * no scale, a row's comparison method, the rule's equality and parameter, a role's writes alone and a login of no
- * connection limit): it exports `installations`, the schema and its login, as writeTreeConfig's configuration reads it.
+ * no scale, a role's writes alone and a login of no connection limit): it exports `installations`, the schema and its login, as writeTreeConfig's configuration reads it.
  */
 export const cutoverText = (name: string): string => `import * as g from "@bjornpagen/grizzle"
 const ItemId = g.str.regex("^it_[a-z0-9]{1,32}$")
@@ -32,7 +31,7 @@ const weights = g.query(base).rule((r) => {
 })
 export const Weights = g.derived("Weights", weights)
 export const s = g.schema.extend([base], ${jsonText(`${name}_1`)}, [Weights], [
-	g.check("Bounded", Weights, (w) => w.ge(g.Num.round(w.weight), g.Num.trunc(w.step)))
+	g.check("Bounded", Weights, (w) => g.Logic.ge(g.Num.round(w.weight), g.Num.trunc(w.step)))
 ])
 const reader = g.role(s, "reader", g.wholeEntriesOf(s))
 const writer = g.role(s, "writer", g.wholeEntriesOf(s), { ...g.wholeWritesOf(s) })
@@ -41,8 +40,8 @@ const scaled = g.query(s).rule((r) => {
 	return r
 		.match(Item, { id, weight, step })
 		.where(
-			r.eq(g.Num.round(weight), r.param("rounded", g.numeric)),
-			r.eq(g.Num.trunc(step), r.param("cut", g.numeric))
+			g.Logic.eq(g.Num.round(weight), g.param("rounded", g.numeric)),
+			g.Logic.eq(g.Num.trunc(step), g.param("cut", g.numeric))
 		)
 		.find({ id, bucket: g.Logic.when(g.Num.nonzero(step), (k) => g.Num.rem(weight, k), weight) })
 })
