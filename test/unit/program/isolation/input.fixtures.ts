@@ -81,10 +81,10 @@ const holdingOf = (spec: FillSpec, owner: number): ReadonlyArray<ReadonlyArray<s
 
 /**
  * The keys of each relation PostgreSQL enforces, by the specification's names, a law column as `law` (see the header):
- * its primary key; an ordered family's member slot, its group then `i<f>`, and its predecessor's, its group then the
- * predecessor of `i<f>`; a counted family's two, its group then its drawn index, and then that index's predecessor;
- * a tree's two, its root, the parent's start under its members' selection, then `i<f>` or the predecessor of `i<f>`;
- * the successors the predecessor and last axes reference, the slot's columns then the successor, a tree's `end` after
+ * its primary key; an ordered family's member slot, its group then `i<f>`; a counted family's, its group then its drawn
+ * index; a tree's, its root, the parent's start under its members' selection, then `i<f>`, a slot's key holding each
+ * member the predecessor of at most one, so no key over the predecessor stands beside it (laws/model/plan.ts
+ * #familyPlan); the successors the predecessor and last axes reference, the slot's columns then the successor, a tree's `end` after
  * it, then a fold's accumulator where it folds; and each immutable owner's holding reference's target, its key with
  * its first field where the count is above 0, a tree's own among them (`holdingOf`).
  */
@@ -102,19 +102,16 @@ const keysOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<ReadonlyA
 		switch (family.kind) {
 			case "ordered":
 				add(family.member, [...group, `i${f}`])
-				add(family.member, [...group, law])
 				add(family.member, [...group, `i${f}`, law, ...after])
 				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 			case "counted":
-				add(family.member, [...group, law])
 				add(family.member, [...group, law])
 				add(family.member, [...group, law, law, ...after])
 				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 			case "tree":
 				add(family.member, [...treeRootOf(f), law, `i${f}`])
-				add(family.member, [...treeRootOf(f), law, law])
 				add(family.member, [...treeRootOf(f), law, `i${f}`, law, "end", ...after])
 				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
