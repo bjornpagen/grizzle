@@ -97,8 +97,8 @@ export const aFlightReachesALawsTransitionByEachWriteThatMayMakeARowOfItAndIsVac
 			},
 			{
 				file: "packages/engine/src/write/transition/reach.ts",
-				original: '\t\t\treturn { entered: "storedKeys", step: "reaches", exited: "keysKept" }\n',
-				replacement: '\t\t\treturn { entered: "reaches", step: "reaches", exited: "keysKept" }\n',
+				original: '\t\t\t\tentered: "storedKeys",\n',
+				replacement: '\t\t\t\tentered: "reaches",\n',
 				why: "A put of a relation's own facts, an UPDATE ... FROM at stored keys, counted as entering a key: every law over entered(R) is due on a write that can add none, a capture and a judge for nothing."
 			},
 			{
@@ -134,14 +134,14 @@ export const aFlightReachesALawsTransitionByEachWriteThatMayMakeARowOfItAndIsVac
 			},
 			{
 				file: "packages/engine/src/write/transition/reach.ts",
-				original: "...(rewrites([...node.owners, ...riders], relation) ? [inPlace] : [])",
-				replacement: "...(rewrites(riders, relation) ? [inPlace] : [])",
+				original: "...rewrites([...node.owners, ...riders], relation)]",
+				replacement: "...rewrites(riders, relation)]",
 				why: "A family's additions leave their owner's rows as they were: an insert of Mark, which recounts Sitting, is vacuous for step(Sitting), so a law over its count's steps is never judged."
 			},
 			{
 				file: "packages/engine/src/write/transition/reach.ts",
-				original: 'step: choice.payload.kind === "none" ? "setsNothing" : "reaches",',
-				replacement: 'step: "reaches",',
+				original: '\t\t\treturn "setsNothing"\n',
+				replacement: "\t\t\treturn everyField\n",
 				why: "An owner's put that sets nothing over a stored row counted as changing one: every law over step(Sitting) is due on a put of Sitting's key alone."
 			}
 		]

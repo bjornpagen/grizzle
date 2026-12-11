@@ -1,15 +1,18 @@
 import {
+	concatNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TransitionDesc, TransitionKind } from "#compiler/ir/desc.ts"
+import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { unitRelations } from "#compiler/write/delete/unit.ts"
 import type { FamilyAt, FamilyNode, RowChanges } from "#compiler/write/frontend/schedule.ts"
 import type {
 	ChosenAction,
 	ChosenStratum,
 	ChosenTargets,
+	OwnerPayload,
 	PutChoice
 } from "#compiler/write/put/choose.ts"
 
@@ -47,8 +50,63 @@ export type Unreached =
 	| "keysKept"
 	| "inPlace"
 
-/** What one write does to each transition of one relation it writes rows of: reaches it, or why not. */
-type Effect = { readonly [T in TransitionKind]: "reaches" | Unreached }
+/**
+ * The fields a write's change of a row at its key may change (`Stepped`), each field a generated one reads among them:
+ * `fields`, those named, every other field keeping its value; or `every`, any of them, a row its statement deletes and
+ * inserts again at its key, or a family statement redraws.
+ */
+export type Stepped =
+	| { readonly kind: "fields"; readonly fields: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "every" }
+
+/**
+ * What one write does to each transition of one relation it writes rows of: enters or exits a key or not, and changes a
+ * row at its key, at the fields it may change (`Stepped`), or not, each with why not (`Unreached`). The three partition
+ * the call's net change of the relation, so what a write can change of it is what it reaches of them
+ * (write/schedule/due.ts).
+ */
+export interface Effect {
+	readonly entered: "reaches" | Unreached
+	readonly step: Stepped | Unreached
+	readonly exited: "reaches" | Unreached
+}
+
+/** Any field of a row: a step whose fields no statement bounds. */
+const everyField: Stepped = { kind: "every" }
+
+/** Whether an effect reaches transition `t`: an entry or an exit, or a step at any field. */
+const reaches = (effect: Effect, t: TransitionKind): boolean => {
+	const touch = effect[t]
+	return typeof touch !== "string" || touch === "reaches"
+}
+
+/** Why an effect does not reach transition `t`, none where it does. */
+const unreached = (effect: Effect, t: TransitionKind): ReadonlyArray<Unreached> => {
+	const touch = effect[t]
+	return typeof touch !== "string" || touch === "reaches" ? [] : [touch]
+}
+
+/**
+ * The fields of `relation` a statement setting `set` over a stored row changes: those, and every generated field whose
+ * generation reads one of them (ir/law.ts GenerationWriting `reads`), which PostgreSQL computes again. A generation reads
+ * no generated field, so one pass finds them.
+ */
+const setting = (relation: RelationInfo, set: NonEmptyReadonlyArray<LawField>): Stepped => {
+	const names = new Set(set.map((f) => f.name))
+	return {
+		kind: "fields",
+		fields: [
+			...mapNonEmpty(set, (f) => f.name),
+			...relation.heading.flatMap((f) =>
+				f.writing.kind === "generated" &&
+				!names.has(f.name) &&
+				f.writing.reads.some((r) => names.has(r.name))
+					? [f.name]
+					: []
+			)
+		]
+	}
+}
 
 /** A write of R's rows that makes no row of the law's transition, and why, once per way it writes them. */
 export interface Untouched {
@@ -65,28 +123,56 @@ export type Reach =
 	| { readonly kind: "vacuous"; readonly writes: ReadonlyArray<Untouched> }
 	| { readonly kind: "reachable"; readonly by: NonEmptyReadonlyArray<FlightWrite> }
 
-/** A put's effect on its relation, by the statement chosen for it (write/put/choose.ts PutChoice). */
-const putEffect = (choice: PutChoice): Effect => {
+/**
+ * A put's effect on its relation `relation`, by the statement chosen for it (write/put/choose.ts PutChoice): its steps at
+ * the fields it sets over a stored row, a displacing deletion's at those it compares the occupant at, and an owner's
+ * whose payload its family additions write (`recount`) at any.
+ */
+const putEffect = (choice: PutChoice, relation: RelationInfo): Effect => {
 	switch (choice.target) {
 		case "onConflictDoUpdate":
-			return { entered: "reaches", step: "reaches", exited: "keysKept" }
+			return {
+				entered: "reaches",
+				step: setting(relation, choice.inPlace.payload),
+				exited: "keysKept"
+			}
 		case "updateFrom":
-			return { entered: "storedKeys", step: "reaches", exited: "keysKept" }
+			return {
+				entered: "storedKeys",
+				step: setting(relation, choice.inPlace.payload),
+				exited: "keysKept"
+			}
 		case "insertHalf":
 			return { entered: "reaches", step: "setsNothing", exited: "keysKept" }
 		case "deleteThenInsert":
+			return {
+				entered: "reaches",
+				step: setting(relation, choice.differing),
+				exited: choice.reason === "rangeKey" ? "reaches" : "keysKept"
+			}
 		case "uniqueSplit":
 			return {
 				entered: "reaches",
-				step: "reaches",
+				step: setting(relation, concatNonEmpty(choice.inPlace.payload, choice.moved)),
 				exited: choice.reason === "rangeKey" ? "reaches" : "keysKept"
 			}
 		case "ownerPut":
-			return {
-				entered: "reaches",
-				step: choice.payload.kind === "none" ? "setsNothing" : "reaches",
-				exited: "keysKept"
-			}
+			return { entered: "reaches", step: ownerStep(relation, choice.payload), exited: "keysKept" }
+	}
+}
+
+/** An owner put's step (write/put/choose.ts OwnerPayload): none where it sets nothing, the fields its payload sets, and
+ * any where its family additions write the payload with its counts. */
+const ownerStep = (relation: RelationInfo, payload: OwnerPayload): Effect["step"] => {
+	switch (payload.kind) {
+		case "none":
+			return "setsNothing"
+		case "inPlace":
+			return setting(relation, payload.inPlace.payload)
+		case "replaced":
+			return setting(relation, concatNonEmpty(payload.inPlace.payload, payload.moved))
+		case "recount":
+			return everyField
 	}
 }
 
@@ -113,18 +199,21 @@ const actionEffect = (
 		case "delete":
 			return { entered: "deletesOnly", step: "deletesOnly", exited: "reaches" }
 		case "put": {
-			const effect = putEffect(action.choice)
+			const effect = putEffect(action.choice, action.info.relation)
 			return { ...effect, entered: enteredBy(effect.entered, held) }
 		}
 	}
 }
 
-/** The effect of a statement that rewrites rows of a relation in place at some column. */
-const inPlace: Effect = { entered: "inPlace", step: "reaches", exited: "inPlace" }
+/** The effect of a statement that rewrites rows of a relation in place, at `step`. */
+const inPlace = (step: Stepped): Effect => ({ entered: "inPlace", step, exited: "inPlace" })
 
-/** Whether a family statement's change of rows `changes` rewrites a row of `relation`. */
-const rewrites = (changes: ReadonlyArray<RowChanges>, relation: string): boolean =>
-	changes.some((c) => c.relation === relation && isNonEmpty(c.changes))
+/** The effect of a family statement's changes of rows `changes` on `relation`'s rows, at the columns it changes of
+ * them, generated ones among them (write/frontend/schedule.ts RowChanges): none where it changes none. */
+const rewrites = (changes: ReadonlyArray<RowChanges>, relation: string): ReadonlyArray<Effect> => {
+	const columns = [...new Set(changes.flatMap((c) => (c.relation === relation ? c.changes : [])))]
+	return isNonEmpty(columns) ? [inPlace({ kind: "fields", fields: columns })] : []
+}
 
 /**
  * Each effect of a family statement on `relation`, one per way it writes its rows:
@@ -153,13 +242,13 @@ const familyEffects = (
 					? [
 							{
 								entered: enteredBy("reaches", held),
-								step: puts ? "reaches" : "insertsOnly",
+								step: puts ? everyField : "insertsOnly",
 								exited: "insertsOnly"
 							}
 						]
 					: []
 			const riders = node.appends === "rows" ? node.riders : []
-			return [...appended, ...(rewrites([...node.owners, ...riders], relation) ? [inPlace] : [])]
+			return [...appended, ...rewrites([...node.owners, ...riders], relation)]
 		}
 		case "removals": {
 			const own: ReadonlyArray<Effect> =
@@ -167,25 +256,23 @@ const familyEffects = (
 					? [
 							{
 								entered: enteredBy(node.edits.includes("put") ? "reaches" : "inPlace", held),
-								step: "reaches",
+								step: everyField,
 								exited: node.edits.includes("delete") ? "reaches" : "keysKept"
 							}
 						]
 					: []
 			return [
 				...own,
-				...(rewrites([...node.owners, ...node.riders], relation) ||
-				node.refilledFrom.includes(relation)
-					? [inPlace]
-					: [])
+				...rewrites([...node.owners, ...node.riders], relation),
+				...(node.refilledFrom.includes(relation) ? [inPlace(everyField)] : [])
 			]
 		}
 	}
 }
 
 /** Every write of a flight, in plan order: each stratum's actions, each family statement before the action its `at`
- * counts up to, the rest after the last. */
-const flightWrites = (chosen: ChosenTargets): ReadonlyArray<FlightWrite> =>
+ * counts up to, the rest after the last; each one object, which every reader of the flight's writes names it by. */
+export const flightWrites = (chosen: ChosenTargets): ReadonlyArray<FlightWrite> =>
 	chosen.strata.flatMap((s, stratum) => {
 		const familiesAt = (i: number): ReadonlyArray<FlightWrite> =>
 			s.family.filter((f) => f.at === i).map((family) => ({ kind: "family", stratum, family }))
@@ -229,6 +316,24 @@ const effectsOf = (
 	)
 }
 
+/** A write of a flight's rows of one relation, with each effect it has on them, one per way it writes them. */
+export interface RelationWrite {
+	readonly write: FlightWrite
+	readonly effects: NonEmptyReadonlyArray<Effect>
+}
+
+/** Every write of `writes`, the flight of `chosen`'s (`flightWrites`), that writes rows of `relation`, in plan order,
+ * with its effects on them. */
+export const relationWrites = (
+	chosen: ChosenTargets,
+	writes: ReadonlyArray<FlightWrite>,
+	relation: string
+): ReadonlyArray<RelationWrite> =>
+	writes.flatMap((write) => {
+		const effects = effectsOf(chosen, write, relation)
+		return isNonEmpty(effects) ? [{ write, effects }] : []
+	})
+
 /**
  * Whether the flight of a write whose put targets are `chosen` (write/put/choose.ts ChosenTargets, the restated ones
  * where the optimized artifact lowers it, write/schedule/plan.ts RestatedTargets) can make a row of `law`'s transition:
@@ -236,22 +341,23 @@ const effectsOf = (
  * relation's rows can (`Unreached`), else reachable by each write that may. A transition reads the netted change of
  * the whole call, so a write that may make a row of it makes the law due, whatever another write leaves.
  */
-export const transitionReach = (chosen: ChosenTargets, law: TransitionDesc): Reach => {
-	const written = flightWrites(chosen).flatMap((write) => {
-		const effects = effectsOf(chosen, write, law.relation)
-		return isNonEmpty(effects) ? [{ write, effects }] : []
-	})
+export const transitionReach = (chosen: ChosenTargets, law: TransitionDesc): Reach =>
+	reachOver(relationWrites(chosen, flightWrites(chosen), law.relation), law.kind)
+
+/** Whether `written`, a flight's writes of a relation's rows (`relationWrites`), can make a row of its transition
+ * `kind` (`transitionReach`). */
+export const reachOver = (written: ReadonlyArray<RelationWrite>, kind: TransitionKind): Reach => {
 	const reaching = (t: TransitionKind) =>
-		written.filter(({ effects }) => effects.some((e) => e[t] === "reaches"))
+		written.filter(({ effects }) => effects.some((e) => reaches(e, t)))
 	const entering = reaching("entered")
 	const exiting = reaching("exited")
 	/** A step's pair is a row the call removes and one it adds at the same key: a write that changes a row, or a write
 	 * that removes one and another that adds one, whose keys may meet. */
 	const paired = isNonEmpty(entering) && isNonEmpty(exiting) ? [...entering, ...exiting] : []
 	const by =
-		law.kind === "step"
-			? written.filter((w) => w.effects.some((e) => e.step === "reaches") || paired.includes(w))
-			: law.kind === "entered"
+		kind === "step"
+			? written.filter((w) => w.effects.some((e) => reaches(e, "step")) || paired.includes(w))
+			: kind === "entered"
 				? entering
 				: exiting
 	if (isNonEmpty(by)) {
@@ -260,10 +366,7 @@ export const transitionReach = (chosen: ChosenTargets, law: TransitionDesc): Rea
 	return {
 		kind: "vacuous",
 		writes: written.flatMap(({ write, effects }): ReadonlyArray<Untouched> => {
-			const why = effects.flatMap((e): ReadonlyArray<Unreached> => {
-				const touch = e[law.kind]
-				return touch === "reaches" ? [] : [touch]
-			})
+			const why = effects.flatMap((e) => unreached(e, kind))
 			return isNonEmpty(why) ? [{ write, why }] : []
 		})
 	}

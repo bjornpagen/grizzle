@@ -308,6 +308,9 @@ export const restatedWrite = (
 }
 
 export interface WritePlan {
+	/** The put targets it plans, the restated ones (`restatedWrite`), whose actions and family statements its steps
+	 * realize. */
+	readonly chosen: RestatedTargets
 	readonly steps: ReadonlyArray<PlanStep>
 	/** The carrier of each carried bound input (step `bound`), by its parameter, which every reader of it reads. */
 	readonly bound: ReadonlyMap<ParamId, WriteCarrier>
@@ -1952,6 +1955,7 @@ export const planWrite = (
 		steps.push({ kind: "readBack", read })
 	}
 	return Object.freeze({
+		chosen,
 		steps: Object.freeze(steps),
 		bound: new Map(bound.map(({ input, carrier }) => [input.param, carrier] as const)),
 		carriers: Object.freeze(supply.all()),

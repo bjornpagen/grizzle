@@ -255,6 +255,7 @@ import {
 	lowerRidingReadBack,
 	type ReadBackProgram
 } from "#compiler/write/readback/lower.ts"
+import { type DueSet, dueSet, judgedAtCommit } from "#compiler/write/schedule/due.ts"
 import {
 	type ActionCheck,
 	boundCarriers,
@@ -358,6 +359,9 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	readonly frontend: WriteFrontend
 	readonly choices: ReadonlyArray<PutChoice>
 	readonly plan: WritePlan
+	/** What its flight does with each rule part (write/schedule/due.ts DueSet): none, decided by one of its statements,
+	 * or judged at COMMIT. */
+	readonly due: DueSet
 	/** The optimized artifact, the one an application runs. */
 	readonly artifact: WriteArtifact
 	/** Where each family statement is placed in its stratum's schedule, which every realization places it by. */
@@ -2440,6 +2444,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		frontend,
 		choices: chosen.choices,
 		plan,
+		due: dueSet(options.laws, plan, judgedAtCommit),
 		artifact: optimized,
 		placements: families,
 		params: callerParams(frontend.params),

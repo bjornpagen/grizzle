@@ -255,12 +255,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **TRANSITION-ROW-LOCAL.** Every law over entered(R) or step(R) is judged at COMMIT: the rule judge captures R's rows
   whole on both sides at every write of R and judges the law over the call's netted delta (analysis/theory/query.ts
   TransitionRule), though a law a put's own statement decides could be refused there, over the statement's RETURNING
-  old/new (write/put/statement.ts, an outer verdict over the data-modifying CTE, never a guard in its WHERE). That arm
-  saves work only once the flight's judge stops capturing R and judging a law the statement decides, so it waits on
-  F-A1's per-flight due set (write/schedule due(F), fed by write/transition/reach.ts transitionReach): built before it,
-  the arm is a second check of the same law. Under F-PUT-2's plain INSERT (write/insert/statement.ts Arbitration
-  `plain`) a unit relation's insert returns no OLD, so the arm is the ON CONFLICT DO UPDATE's and the UPDATE ... FROM's
-  alone. Owner: F-TRANSITION, after F-A1's due set lands.
+  old/new (write/put/statement.ts, an outer verdict over the data-modifying CTE, never a guard in its WHERE). Unblocked:
+  F-A1's per-flight due set has landed (write/schedule/due.ts dueSet, held on each CompiledWrite as `due`), its
+  `decided` disposition asked of a `Decide` only where the write that makes the part due is the flight's one write of
+  every relation the part reads, by its own statements, so the statement's rows are the call's net change of them; every
+  compile passes `judgedAtCommit` today. The arm supplies the Decide that names the statement (an ON CONFLICT DO UPDATE
+  or UPDATE ... FROM returning old/new; under F-PUT-2's plain INSERT, write/insert/statement.ts Arbitration `plain`, a
+  unit relation's insert returns no OLD), and the judge stops capturing R and judging a part the due set says a
+  statement decided (F-A1 step 4). Owner: F-TRANSITION.
 - **XID-BUDGET.** No test holds a write call's transaction ids: today every student write call takes exactly one and a
   read none (measured on qti-pie's result composition, research/agent-raw/f-xid VERDICTS.md), but a call that changes
   nothing still takes one, through the rule judge's bookkeeping (F-A1 step 4, F-JUDGE). Once that bookkeeping is gone: a
