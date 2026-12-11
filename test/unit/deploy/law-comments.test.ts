@@ -15,7 +15,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { aimed, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { type CompareOp, compareOps } from "#compiler/ir/desc.ts"
@@ -209,7 +209,9 @@ const overV = (shape: Shape) => {
  * The names of the constraints `statements` give a table beside its primary key and its foreign keys, created with it,
  * added after or renamed to (a rename's draft renames each law's object to the name its new field gives it): its
  * candidate keys, exclusions and CHECKs (sql/ast.ts InlineConstraint), each a law's, the key's and the containment's
- * here, and each name a renamed constraint takes.
+ * here, each unique index a key installs where no foreign key references it (a key over a selected side, its rows
+ * where its guarded column holds a value, physical/ddl/tables.ts nullSkippingUnique), commented ON INDEX, and each
+ * name a renamed constraint or index takes.
  */
 const lawConstraints = (statements: ReadonlyArray<SqlStatement>): ReadonlySet<string> =>
 	new Set(
@@ -218,6 +220,12 @@ const lawConstraints = (statements: ReadonlyArray<SqlStatement>): ReadonlySet<st
 				return Arr.map(s.secondary, (c) => c.name)
 			}
 			if (s.kind === "renameConstraint") {
+				return [s.to]
+			}
+			if (s.kind === "createIndex") {
+				return s.unique ? [s.name] : []
+			}
+			if (s.kind === "rename" && s.object === "INDEX") {
 				return [s.to]
 			}
 			if (s.kind !== "alterTable") {
@@ -236,14 +244,18 @@ const lawConstraints = (statements: ReadonlyArray<SqlStatement>): ReadonlySet<st
 		})
 	)
 
-/** The comments among `statements` on a constraint of `laws` (lawConstraints): those reading a law, by what they comment. */
+/** The comments among `statements` on a constraint or unique index of `laws` (lawConstraints): those reading a law, by
+ * what they comment. */
 const lawComments = (
 	statements: ReadonlyArray<SqlStatement>,
 	laws: ReadonlySet<string>
 ): ReadonlyArray<Comment> =>
 	Arr.filter(
 		statements,
-		(s): s is Comment => s.kind === "comment" && s.on.kind === "CONSTRAINT" && laws.has(s.on.name)
+		(s): s is Comment =>
+			s.kind === "comment" &&
+			((s.on.kind === "CONSTRAINT" && laws.has(s.on.name)) ||
+				(s.on.kind === "INDEX" && laws.has(s.on.name.name)))
 	)
 
 /** The texts the two laws' comments may read, as sets of one text each, over the integer field named `n`. */
@@ -359,7 +371,16 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 			kind: "second-implementation",
 			name: "the shape's own printer of the builder calls it made"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/law-comments.test.ts#aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt@small-stack:7f.0:0.0"
+				),
+				reason:
+					"a key over a selected side no foreign key references, installed as a unique index of the rows where its guarded column holds a value and commented ON INDEX: the oracle read constraint comments alone, so the key's `key T(code where …)` went unfound (red at f26a5568, its parent 5eb0c5d2 green)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",
