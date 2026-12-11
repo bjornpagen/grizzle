@@ -22,10 +22,11 @@ import { str } from "#compiler/public/text.ts"
 import { bindWrite, type InsertedStratum } from "#compiler/runtime/write/bind.ts"
 import { prepareBinding } from "#compiler/runtime/write/binding.ts"
 import {
-	nestedRows,
+	heldRoots,
 	type NestedSet,
 	nestedSet,
-	statementFills
+	statementFills,
+	walkedRoots
 } from "#compiler/runtime/write/nesting.ts"
 import type { InputData } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
@@ -35,6 +36,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { type CompiledWrite, compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -188,18 +190,21 @@ export const keyedAt = (
 		program.frontend.schema.closedTable(),
 		new CompilePatterns()
 	)
-	succeeded(
-		nestedRows(
-			nesting,
-			statementFills(nesting),
-			{ fill: prepared.fill, codes: program.frontend.codes, columns: prepared.columns },
-			member,
-			factsOf(facts, length),
-			set,
-			new DigestBook(),
-			inForce(bindFrame),
-			new FactTally()
-		)
+	heldRoots(
+		nesting,
+		succeeded(
+			walkedRoots(
+				nesting,
+				statementFills(nesting),
+				{ fill: prepared.fill, codes: program.frontend.codes, columns: prepared.columns },
+				member,
+				factsOf(facts, length),
+				new DigestBook(),
+				inForce(bindFrame),
+				new FactTally()
+			)
+		),
+		set
 	)
 	return keyedTexts(set)
 }
@@ -330,7 +335,7 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 					kind: "bound",
 					statements: Arr.map(flight.statements, (statement) =>
 						Arr.findFirst(write.sent, (s) => s.statement.index === statement.index).pipe(
-							Option.map((s) => s.execution()),
+							Option.map((s) => sentExecution(s.execution())),
 							Option.getOrUndefined
 						)
 					),

@@ -100,12 +100,30 @@ export class DigestBook {
 
 	/** Whether `value` is the one value of its digest the book holds, which it holds from now on when it held none. */
 	holds(value: AdmittedBytes): boolean {
-		const held = this.#held.get(value.digest)
+		return this.#holds(value.digest, value.bytes)
+	}
+
+	/** Whether `bytes` are the one value of `digest` the book holds, which it holds from now on when it held none. */
+	#holds(digest: string, bytes: Uint8Array): boolean {
+		const held = this.#held.get(digest)
 		if (held === undefined) {
-			this.#held.set(value.digest, value.bytes)
+			this.#held.set(digest, bytes)
 			return true
 		}
-		return held === value.bytes || sameBytes(held, value.bytes)
+		return held === bytes || sameBytes(held, bytes)
+	}
+
+	/**
+	 * Whether every value `other` holds is the one value of its digest this book holds, each held from now on where it
+	 * held none (`holds`): the books of calls admitted apart, joined into the book of the one call they make.
+	 */
+	absorbs(other: DigestBook): boolean {
+		for (const [digest, bytes] of other.#held) {
+			if (!this.#holds(digest, bytes)) {
+				return false
+			}
+		}
+		return true
 	}
 }
 

@@ -1,6 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { Array as Arr, String as Str } from "effect"
+import { writtenParam } from "#compiler/codec/binary.ts"
 import {
 	type AdmittedRelation,
 	normalArray,
@@ -9,9 +10,10 @@ import {
 } from "#compiler/codec/recordset.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { FactTally } from "#compiler/core/text.ts"
-import type { Param } from "#compiler/core/wire.ts"
+import type { BoundParam, Param } from "#compiler/core/wire.ts"
 import { dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
 import type { FactsBound, LiteralBound } from "#compiler/ir/products.ts"
+import type { Execution } from "#compiler/runtime/write/executions.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { convertCidr, convertInet } from "#compiler/scalar/values/net.ts"
 import { nullAttribute, recordAttribute, recordText } from "#compiler/scalar/values/record.ts"
@@ -39,7 +41,7 @@ export const arraysEncoder = (
 		Result.flatMap(normalize(facts, new FactTally()), (normalized: AdmittedRelation) =>
 			Result.map(
 				Result.each(parts, (part) => write(normalized, part)),
-				(arrays) => ({ arrays, count: normalized.count })
+				(arrays) => ({ arrays: Arr.map(arrays, sentParam), count: normalized.count })
 			)
 		)
 }
@@ -280,14 +282,40 @@ const fail = (why: string): never => {
 }
 
 /**
+ * A placeholder's value as its flight sends it: a sent one as it is, a bound one's measured array written
+ * (codec/binary.ts writtenParam). A test's array refuses no value it writes, so a refusal is the test's own error, and
+ * throws.
+ */
+export const sentParam = (param: Param | BoundParam): Param => {
+	if (param instanceof Uint8Array) {
+		return param
+	}
+	const written = writtenParam(param)
+	if (!written.ok) {
+		throw new Error(`a test's array refused as it is written: ${written.error.message}`)
+	}
+	return written.value
+}
+
+/**
+ * An execution's result with its placeholders' values as its flight sends them (`sentParam`), which a test compares by
+ * value: a measured array's writer is a function, its bytes the value.
+ */
+export const sentExecution = <E>(
+	executed: Result.Result<Execution, E>
+): Result.Result<Omit<Execution, "params"> & { readonly params: ReadonlyArray<Param> }, E> =>
+	Result.map(executed, (e) => ({ ...e, params: Arr.map(e.params, sentParam) }))
+
+/**
  * The elements of the binary array a placeholder carries, each its value's text (elementText), as its statement binds
  * it: a relation input's column. A text parameter carries no array, so reading one is the test's own error, and throws.
  */
-export const paramArrayTexts = (param: Param): ReadonlyArray<string> => {
-	if (typeof param === "string") {
+export const paramArrayTexts = (param: Param | BoundParam): ReadonlyArray<string> => {
+	const sent = sentParam(param)
+	if (typeof sent === "string") {
 		throw new Error("a text parameter where the test reads a column's binary array")
 	}
-	const array = readArrayBinary(param)
+	const array = readArrayBinary(sent)
 	return Arr.map(array.elements, (element) =>
 		element === null ? fail("a NULL element") : elementText(array.elementType, element)
 	)

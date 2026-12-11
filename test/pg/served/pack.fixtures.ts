@@ -21,7 +21,7 @@ export const itemsInstall = { label: "items", programs: {} } as const
 export const itemsTemplate = fixtureTemplate(import.meta, Items, itemsInstall)
 
 /** An item as a unit states it. */
-type ItemFact = Readonly<{ id: number; score: number }>
+export type ItemFact = Readonly<{ id: number; score: number }>
 
 /** A unit: the member's facts record, its Items. */
 export interface ItemUnit {

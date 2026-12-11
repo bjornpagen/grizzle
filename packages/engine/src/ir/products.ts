@@ -19,7 +19,7 @@ import { formatLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { hostMapMaxEntries, type TextsId, textsId } from "#compiler/core/text.ts"
-import type { Param, ParamBinary, ParamText } from "#compiler/core/wire.ts"
+import type { BoundParam, MeasuredArray, ParamText } from "#compiler/core/wire.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { Int8Type } from "#compiler/ir/clock.ts"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
@@ -146,11 +146,12 @@ declare const keyNormalizedBrand: unique symbol
 export type KeyNormalized = KeyedFacts & { readonly [keyNormalizedBrand]: true }
 
 /**
- * A member slot's normal facts with the binary array of each of its bytes columns, by field, each written once for the
- * whole write from its facts' values (codec/binary.ts binaryArray) and carried by every placeholder of that column
- * (codec/recordset.ts memberArray), so a value is copied once however many statements read its member.
+ * A member slot's normal facts with the binary array of each of its bytes columns, by field, each measured once for the
+ * whole write from its facts' values (codec/binary.ts measuredArray), carried by every placeholder of that column
+ * (codec/recordset.ts memberArray) and written once for all of them, so a value is copied once however many statements
+ * read its member.
  */
-export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, ParamBinary> }
+export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, MeasuredArray> }
 
 /**
  * An array encoder over normal facts of kind `F`: of the facts written as a statement's arrays over the columns its
@@ -160,7 +161,7 @@ export type KeyedFacts = NormalFacts & { readonly binary: ReadonlyMap<string, Pa
 type ArrayEncoder<F extends NormalFacts> = (
 	facts: F,
 	part: number
-) => Result.Result<Param, LiteralBound | EncodingFailure>
+) => Result.Result<BoundParam, LiteralBound>
 
 /** MemberEncoder: a member slot's key-normalized facts to one of its arrays. */
 export type MemberEncoder = ArrayEncoder<KeyNormalized>

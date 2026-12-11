@@ -1,7 +1,6 @@
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
@@ -12,14 +11,19 @@ import {
 	UnitRefused,
 	UnitsConflict
 } from "#adapter/apply/fitted.ts"
-import { type FitRun, type PackFailure, packedCalls } from "#adapter/apply/pack.ts"
+import { type PackFailure, type Packer, packedCalls } from "#adapter/apply/pack.ts"
 import {
+	admittedFacts,
+	callParams,
 	type HostCall,
 	type FittedWrite,
+	fittedMeasured,
 	fitWrite,
 	type HostRejection,
 	hostRejection,
 	inputApplyError,
+	measuredWrite,
+	restOfFlight,
 	runWrite
 } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
@@ -64,7 +68,12 @@ import type {
 	ExecutedStatement,
 	StatementPlan
 } from "#adapter/types/db.ts"
-import { type FrameClock, takenRows, transactionFrameClock } from "#adapter/wire/batch.ts"
+import {
+	type Frame,
+	type FrameClock,
+	takenRows,
+	transactionFrameClock
+} from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import {
 	type AnswerFailure,
@@ -86,8 +95,6 @@ import {
 	calledInput,
 	clockInstantName,
 	defect,
-	isList,
-	isRecord,
 	encodeFailure,
 	type RouteKey,
 	slotPlace,
@@ -659,18 +666,85 @@ const fitChange = (
 	change: LoadedChange,
 	host: HostCall
 ): Effect.Effect<FittedWrite<unknown> | HostRejection, ApplyError> =>
-	fitWrite(
-		dbChangeFrame(
-			ctx,
-			change.entry.program.immediate,
-			change.entry.program.advice,
-			frameClockOf(ctx.dbClock, host.params)
-		),
-		change.entry,
-		host,
-		change.reads,
-		ctx.wire
+	fitWrite(changeFrame(ctx, change, host), change.entry, host, change.reads, ctx.wire)
+
+/** The frame a change's call of `host` runs in: its Db's, with the instant its parameters state (frameClockOf). */
+const changeFrame = (ctx: ServedDbContext, change: LoadedChange, host: HostCall): Frame =>
+	dbChangeFrame(
+		ctx,
+		change.entry.program.immediate,
+		change.entry.program.advice,
+		frameClockOf(ctx.dbClock, host.params)
 	)
+
+/**
+ * How a change member's pack binds (apply/pack.ts Packer), every unit's facts under `params`: a unit read as a call of its
+ * facts (changeInput), its parameters read, its facts admitted once and its write settled alone and measured, with the
+ * rest of its flight; a run of one unit fitted of its measured write; a run of several settled as one call of their
+ * admissions and fitted.
+ */
+const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknown): Packer => ({
+	unit: (unit) =>
+		Effect.gen(function* () {
+			const host = yield* Effect.mapError(
+				changeInput(ctx.dbClock, change, { params, facts: unit }),
+				inputApplyError
+			)
+			const read = yield* Effect.mapError(callParams(change.entry, host), inputApplyError)
+			const admitted = yield* admittedFacts(change.entry, host.members).pipe(
+				Effect.fromResult,
+				Effect.mapError(inputApplyError)
+			)
+			const alone = yield* measuredWrite(change.entry, read, [admitted]).pipe(
+				Effect.fromResult,
+				Effect.mapError(inputApplyError)
+			)
+			if (alone.kind === "rejected") {
+				return alone
+			}
+			const frame = changeFrame(ctx, change, host)
+			const rest = yield* restOfFlight(frame, change.reads, read, ctx.wire)
+			return {
+				kind: "unit",
+				frame,
+				members: host.members,
+				params: read,
+				admitted,
+				alone,
+				rest
+			} as const
+		}),
+	alone: (unit) =>
+		fittedMeasured(
+			unit.frame,
+			change.entry,
+			unit.params,
+			unit.alone,
+			[unit.members],
+			change.reads,
+			ctx.wire
+		),
+	several: (units) =>
+		Effect.gen(function* () {
+			const [first] = units
+			const measured = yield* measuredWrite(
+				change.entry,
+				first.params,
+				Arr.map(units, (unit) => unit.admitted)
+			).pipe(Effect.fromResult, Effect.mapError(inputApplyError))
+			return measured.kind === "rejected"
+				? measured
+				: yield* fittedMeasured(
+						first.frame,
+						change.entry,
+						first.params,
+						measured,
+						Arr.map(units, (unit) => unit.members),
+						change.reads,
+						ctx.wire
+					)
+		})
+})
 
 /**
  * A fitted call's one transaction on a session of the Db's pool (run.ts runWrite), whose acquisition's refusal is a
@@ -781,14 +855,6 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 					: Effect.succeed(fittedCall(write))
 			)
 		)
-	/** The fit of `units`, a run of a loader's units, their facts concatenated member by member, under `params`. */
-	const fitRun =
-		(params: unknown): FitRun =>
-		(units) =>
-			changeInput(ctx.dbClock, change, { params, facts: concatenated(units) }).pipe(
-				Effect.mapError(inputApplyError),
-				Effect.flatMap((host) => fitChange(ctx, change, host))
-			)
 	return {
 		fit: (input) =>
 			changeInput(ctx.dbClock, change, input).pipe(
@@ -807,7 +873,7 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 				: Effect.sync(() => defect("a FittedCall is run by the member of the Db that fitted it"))
 		},
 		pack: (given) =>
-			packedCalls(given.units, fitRun(given.params), ctx.wire.limits).pipe(
+			packedCalls(given.units, changePacker(ctx, change, given.params), ctx.wire.limits).pipe(
 				Stream.map((packed) => ({
 					first: packed.first,
 					last: packed.last,
@@ -842,32 +908,6 @@ const packError = (failure: PackFailure): AnswerFailure<"change"> | UnitRefused 
 				error: rejectionError(failure.rejection)
 			})
 	}
-}
-
-/**
- * A run of units' facts as one call's: records merged key by key, and each array member's facts, an array, concatenated
- * in the units' order; a value of no other shape is its first unit's, which its fit alone admitted.
- */
-const concatenated = (units: ReadonlyArray<unknown>): unknown => {
-	if (Arr.every(units, isList)) {
-		const facts: Array<unknown> = []
-		for (const unit of units) {
-			for (const fact of unit) {
-				facts.push(fact)
-			}
-		}
-		return facts
-	}
-	if (Arr.every(units, isRecord)) {
-		const keys = new Set(Arr.flatMap(units, Rec.keys))
-		return Rec.fromEntries(
-			Arr.map([...keys], (key) => [
-				key,
-				concatenated(Arr.flatMap(units, (unit) => (Rec.has(unit, key) ? [unit[key]] : [])))
-			])
-		)
-	}
-	return units[0]
 }
 
 /** The change a Db runs: the one compiled for the fill contexts its claims hold a fact of. */

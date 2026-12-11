@@ -103,7 +103,7 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { FrontendOptions } from "#compiler/write/frontend/compile.ts"
 import type { CompileWriteOptions, LockPlan } from "#compiler/write/program/compile.ts"
-import { paramArrayTexts } from "#test/support/arrays.ts"
+import { paramArrayTexts, sentParam } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type OracleTemplate, withConservative } from "#test/support/conservative.ts"
 import { checkedLowering, templateLowering } from "#test/support/oracle/verify/index.ts"
@@ -696,7 +696,7 @@ export const paramValues = (
 				if (!encoded.ok) {
 					throw new Error(`encode ${slot.param}: ${encoded.error._tag}`)
 				}
-				return encoded.value
+				return sentParam(encoded.value)
 			}
 			case "member":
 			case "nestedRows":

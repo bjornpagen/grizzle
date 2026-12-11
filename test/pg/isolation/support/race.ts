@@ -14,6 +14,7 @@ import { interpretRows } from "#compiler/runtime/write/outcome.ts"
 import { servedFile } from "#compiler/served/json.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { sentParam } from "#test/support/arrays.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
 import {
 	appliedGenerated,
@@ -245,7 +246,7 @@ export const raceCall = (
 				return yield* Effect.fail(valuesFailure(executed.error))
 			}
 			sent.push({
-				sql: inlined(executed.value.text.sql, executed.value.params),
+				sql: inlined(executed.value.text.sql, Arr.map(executed.value.params, sentParam)),
 				index: statement.index
 			})
 		}

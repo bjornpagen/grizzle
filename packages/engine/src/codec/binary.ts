@@ -34,13 +34,17 @@ import { wellFormed } from "#compiler/core/text.ts"
 import {
 	maxArrayElements,
 	maxArrayHeldBytes,
+	type ArrayMeasure,
+	type BoundParam,
+	type MeasuredArray,
 	messageMaxBytes,
+	type Param,
 	type ParamBinary
 } from "#compiler/core/wire.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codeOf, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
-import type { LiteralBound } from "#compiler/ir/products.ts"
+import type { ArrayExcess, LiteralBound } from "#compiler/ir/products.ts"
 import {
 	baseOf,
 	type Carrier,
@@ -967,75 +971,117 @@ interface ArmSend {
 }
 
 /**
- * One column's array of `values`, measured: each element's bytes on the wire (`lengths`), the array's own, its header's
- * and every element's with its length (`bytes`), and the bytes of the array array_recv builds of it, its header and each
- * element as `heldElementBytes` holds it (`held`); or, before a byte of it is allocated, its bound of `column` of
- * `input`, the first it passes of PostgreSQL's three (see the header): its elements' count, before any is measured; its
- * bytes; and its held bytes.
+ * One column's array of `values`, measured and not yet written (core/wire.ts MeasuredArray): its elements' count, their
+ * bytes each with its length, and their bytes as array_recv holds them (`heldElementBytes`); or, before a byte of it is
+ * allocated, its bound of `column` of `input`, the first it passes of PostgreSQL's three (see the header,
+ * `arrayExcess`): its elements' count, before any is measured; its bytes; and its held bytes. Its `write` writes it once
+ * (`writeOnce`).
  */
 export const measuredArray = <V>(
 	send: ElementSend<V>,
 	input: string,
 	column: string,
 	values: ReadonlyArray<V>
-): Result.Result<
-	{ readonly lengths: ReadonlyArray<number>; readonly bytes: number; readonly held: number },
-	LiteralBound
-> => {
-	if (values.length > maxArrayElements) {
-		return Result.err({
-			_tag: "LiteralBound",
-			input,
-			column,
-			excess: { kind: "elements", count: values.length, limit: maxArrayElements }
-		})
+): Result.Result<MeasuredArray, LiteralBound> => {
+	const counted = countExcess(values.length)
+	if (counted !== undefined) {
+		return Result.err(literalBound(input, column, counted))
 	}
 	const lengths: Array<number> = []
-	let bytes = arrayHeaderBytes(values.length)
-	let held = arrayOverheadBytes
+	let elementBytes = 0
+	let elementHeld = 0
 	for (const value of values) {
 		const n = send.bytes(value)
 		lengths.push(n)
-		bytes += arrayElementBytes(n)
-		held += heldElementBytes(send.held, value, n)
+		elementBytes += arrayElementBytes(n)
+		elementHeld += heldElementBytes(send.held, value, n)
 	}
-	if (bytes > messageMaxBytes) {
-		return Result.err({
-			_tag: "LiteralBound",
-			input,
-			column,
-			excess: { kind: "message", limit: messageMaxBytes }
-		})
+	const measure: ArrayMeasure = { count: values.length, elementBytes, elementHeld }
+	const excess = arrayExcess(measure)
+	return excess === undefined
+		? Result.ok({
+				measure,
+				write: writeOnce(() => writtenArray(send, input, values, lengths, arrayBytes(measure)))
+			})
+		: Result.err(literalBound(input, column, excess))
+}
+
+/** The LiteralBound of column `column` of `input`, its array past PostgreSQL's bound `excess`. */
+const literalBound = (input: string, column: string, excess: ArrayExcess): LiteralBound => ({
+	_tag: "LiteralBound",
+	input,
+	column,
+	excess
+})
+
+/** The excess of an array of `count` elements past the most array_recv reads, none within it. */
+const countExcess = (count: number): ArrayExcess | undefined =>
+	count > maxArrayElements ? { kind: "elements", count, limit: maxArrayElements } : undefined
+
+/** An array's bytes in a Bind message, its header's and every element's with its length. */
+export const arrayBytes = (measure: ArrayMeasure): number =>
+	arrayHeaderBytes(measure.count) + measure.elementBytes
+
+/** An array's bytes as array_recv builds it, its own and every element's as its receive function holds it, aligned. */
+export const arrayHeld = (measure: ArrayMeasure): number => arrayOverheadBytes + measure.elementHeld
+
+/** The measure of an array of the elements of two arrays, `a`'s then `b`'s: each part summed. */
+export const addedMeasures = (a: ArrayMeasure, b: ArrayMeasure): ArrayMeasure => ({
+	count: a.count + b.count,
+	elementBytes: a.elementBytes + b.elementBytes,
+	elementHeld: a.elementHeld + b.elementHeld
+})
+
+/**
+ * The first of PostgreSQL's three bounds an array of `measure` passes (see the header): its elements' count, past the
+ * most array_recv reads; its bytes, past the longest message PostgreSQL reads, which no placeholder carries; its held
+ * bytes, past the largest allocation. None where it passes none, so PostgreSQL receives it.
+ */
+export const arrayExcess = (measure: ArrayMeasure): ArrayExcess | undefined => {
+	const counted = countExcess(measure.count)
+	if (counted !== undefined) {
+		return counted
 	}
-	if (held > maxArrayHeldBytes) {
-		return Result.err({
-			_tag: "LiteralBound",
-			input,
-			column,
-			excess: { kind: "memory", bytes: held, limit: maxArrayHeldBytes }
-		})
+	if (arrayBytes(measure) > messageMaxBytes) {
+		return { kind: "message", limit: messageMaxBytes }
 	}
-	return Result.ok({ lengths, bytes, held })
+	const held = arrayHeld(measure)
+	return held > maxArrayHeldBytes
+		? { kind: "memory", bytes: held, limit: maxArrayHeldBytes }
+		: undefined
 }
 
 /**
- * One column's array of `values` in the array binary format, each element `send`'s (see the header): one dimension of
- * `values.length` elements from 1, no NULL, element type `send.oid`, then each element's length and bytes in order; an
- * empty input is the array of no dimension. It is measured before it is allocated (`measuredArray`), so an array past a
- * bound PostgreSQL receives arrays under is refused as `column`'s bound of `input`, and a bytes value its caller changed
- * since admission as byteaChanged at `input`.
+ * A writer that writes once (MeasuredArray `write`): its first call's answer, which every later call gives again, the
+ * writer dropped once it ran, so a written array holds its bytes and nothing of the values it was written from.
  */
-export const binaryArray = <V>(
+const writeOnce = (
+	write: () => Result.Result<ParamBinary, EncodingFailure>
+): (() => Result.Result<ParamBinary, EncodingFailure>) => {
+	let pending: (() => Result.Result<ParamBinary, EncodingFailure>) | undefined = write
+	let answer: Result.Result<ParamBinary, EncodingFailure> | undefined
+	return () => {
+		if (pending !== undefined) {
+			answer = pending()
+			pending = undefined
+		}
+		return defined(answer, "a written array's answer")
+	}
+}
+
+/**
+ * One column's array of `values` in the array binary format, each element `send`'s, its elements' `lengths` and its
+ * `length` as `measuredArray` measured them (see the header): one dimension of `values.length` elements from 1, no
+ * NULL, element type `send.oid`, then each element's length and bytes in order; an empty input is the array of no
+ * dimension. A bytes value its caller changed since admission is refused as byteaChanged at `input`.
+ */
+const writtenArray = <V>(
 	send: ElementSend<V>,
 	input: string,
-	column: string,
-	values: ReadonlyArray<V>
-): Result.Result<ParamBinary, LiteralBound | EncodingFailure> => {
-	const measured = measuredArray(send, input, column, values)
-	if (!measured.ok) {
-		return measured
-	}
-	const { lengths, bytes: length } = measured.value
+	values: ReadonlyArray<V>,
+	lengths: ReadonlyArray<number>,
+	length: number
+): Result.Result<ParamBinary, EncodingFailure> => {
 	const out = new BinaryOut(length)
 	out.int32(values.length === 0 ? 0 : 1)
 	out.int32(0)
@@ -1053,3 +1099,22 @@ export const binaryArray = <V>(
 	}
 	return Result.ok(binary(out.bytes))
 }
+
+/**
+ * One column's array of `values` in the array binary format, measured (`measuredArray`) and written at once: an array
+ * past a bound PostgreSQL receives arrays under is refused as `column`'s bound of `input`, and a bytes value its caller
+ * changed since admission as byteaChanged at `input`.
+ */
+export const binaryArray = <V>(
+	send: ElementSend<V>,
+	input: string,
+	column: string,
+	values: ReadonlyArray<V>
+): Result.Result<ParamBinary, LiteralBound | EncodingFailure> => {
+	const measured = measuredArray(send, input, column, values)
+	return measured.ok ? measured.value.write() : measured
+}
+
+/** A bound placeholder's value as its flight sends it: a text as it is, a measured array written (MeasuredArray `write`). */
+export const writtenParam = (param: BoundParam): Result.Result<Param, EncodingFailure> =>
+	typeof param === "string" ? Result.ok(param) : param.write()

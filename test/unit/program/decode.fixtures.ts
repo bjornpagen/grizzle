@@ -54,6 +54,7 @@ import type { FactsRefused } from "#compiler/types/changeset/decode.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { sentExecution } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
@@ -678,7 +679,7 @@ export const outcomeOf = (flight: FlightWrite, rows: ArrayRows) =>
 						kind: "bound",
 						statements: Arr.map(flight.statements, (statement) =>
 							Arr.findFirst(write.sent, (s) => s.statement.index === statement.index).pipe(
-								Option.map((s) => s.execution()),
+								Option.map((s) => sentExecution(s.execution())),
 								Option.getOrUndefined
 							)
 						)

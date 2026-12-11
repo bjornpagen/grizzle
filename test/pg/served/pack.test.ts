@@ -17,8 +17,9 @@
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Formatter, Option, Stream } from "effect"
+import { Array as Arr, Effect, Exit, Formatter, Option, Stream, String as Str } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ChangeFits, memberCalls, memberFits } from "#adapter/db/handles.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -27,6 +28,7 @@ import { plainRows } from "#test/pg/served/facts.fixtures.ts"
 import {
 	type PackFeature,
 	Entry,
+	type ItemFact,
 	type ItemUnit,
 	Items,
 	itemsInstall,
@@ -204,8 +206,8 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/pack.ts",
-				original: "\t\t\tfit([units[start], units[second]]),",
-				replacement: "\t\t\tfit(units),",
+				original: "\t\t\tpacker.several([at(start), at(second)]),",
+				replacement: "\t\t\tpacker.several(units),",
 				why: "The conflict names the first two units by position but carries the whole run's rejection, whose witness is a later pair's smaller key."
 			},
 			{
@@ -216,16 +218,154 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/pack.ts",
-				original: "\treturn { statements, rest: Math.max(a.rest, b.rest) }",
-				replacement: "\treturn { statements, rest: 0 }",
+				original:
+					"\treturn { statements, facts: a.facts + b.facts, rest: Math.max(a.rest, b.rest) }",
+				replacement: "\treturn { statements, facts: a.facts + b.facts, rest: 0 }",
 				why: "A run's frame and read-backs are left out of its size, so a run past its bound is fitted whole and cut in halves, not the longest run."
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/pack.ts",
-				original:
-					'\t\t? { kind: "array", count: a.count + b.count, elements: a.elements + b.elements }',
-				replacement: '\t\t? { kind: "array", count: a.count + b.count, elements: a.elements }',
+				original: '\t\t? { kind: "array", measure: addedMeasures(a.measure, b.measure) }',
+				replacement: '\t\t? { kind: "array", measure: a.measure }',
 				why: "A run's arrays are sized with their first unit's elements alone, so a run past its bound is fitted whole and cut in halves, not the longest run."
 			}
 		]
 	})
+
+/**
+ * A case of the read budget: `count` disjoint units of two items each, packed into one call or into several, the
+ * several each of half the units, the last a run of one where `count` is odd or two.
+ */
+interface ReadCase {
+	readonly count: number
+	readonly calls: "one call" | "several calls"
+}
+
+/** Every case of the read budget: two, three, five and twelve units, into one call and into several. */
+const readCases: Gen<ReadCase> = (source) => ({
+	count: source.draw(element([2, 3, 5, 12] as const)),
+	calls: source.draw(element(["one call", "several calls"] as const))
+})
+
+/** `count` disjoint units of two items each, ids counted up from 1. */
+const pairedUnits = (count: number): ReadonlyArray<ItemUnit> =>
+	Array.from({ length: count }, (_, u) => ({
+		insert: {
+			Entry: [
+				{ id: 2 * u + 1, score: u },
+				{ id: 2 * u + 2, score: -u }
+			]
+		}
+	}))
+
+/**
+ * `units` with every item a proxy counting every read of it into `reads`, by the item's id, the trap and the key it
+ * reads (a field's value or descriptor, its keys, its shape): what binding reads of each fact, read by read.
+ */
+const counted = (
+	units: ReadonlyArray<ItemUnit>,
+	reads: Map<string, number>
+): ReadonlyArray<ItemUnit> => {
+	const trap = <A>(item: ItemFact, read: string, of: () => A): A => {
+		const at = `${item.id} ${read}`
+		reads.set(at, (reads.get(at) ?? 0) + 1)
+		return of()
+	}
+	return Arr.map(units, (unit) => ({
+		insert: {
+			Entry: Arr.map(
+				unit.insert.Entry,
+				(item) =>
+					new Proxy(item, {
+						get: (t, k, r): unknown =>
+							trap(item, `get ${String(k)}`, (): unknown => Reflect.get(t, k, r)),
+						getOwnPropertyDescriptor: (t, k) =>
+							trap(item, `descriptor ${String(k)}`, () => Reflect.getOwnPropertyDescriptor(t, k)),
+						ownKeys: (t) => trap(item, "keys", () => Reflect.ownKeys(t)),
+						has: (t, k) => trap(item, `has ${String(k)}`, () => Reflect.has(t, k)),
+						getPrototypeOf: (t) => trap(item, "prototype", () => Reflect.getPrototypeOf(t))
+					})
+			)
+		}
+	}))
+}
+
+/**
+ * A disjoint pack binds each unit once: every fact of every unit, whatever call holds it, is read exactly as one fit of
+ * its unit alone reads it, read by read (each field's value and descriptor, its keys, its shape), packed and its calls
+ * run, so a call of several units reads none of its facts again to bind them together (apply/pack.ts: each unit
+ * admitted once, a run settled from its units' admissions), and running a call reads none.
+ */
+export const aDisjointPackReadsEachUnitsFactsAsOftenAsOneFitOfItsUnitAlone = property.exhaust(
+	finite(readCases),
+	{
+		box: "two, five and twelve disjoint units of two items each, into one call or several",
+		needs: { items: Substrate.fresh(itemsTemplate) },
+		situations: [],
+		check:
+			({ items }) =>
+			(c) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const taken = yield* items
+						const opened = yield* openedIn(Items, { Entry: [] }, itemsInstall, taken)
+						const add = ChangeSet.empty(opened.schema).insert(Entry, [])
+						yield* withServedDb(opened.installed, opened.server.roles.app, {}, ({ ctx, load }) =>
+							Effect.gen(function* () {
+								const loaded = yield* load({ add })
+								const unbounded = memberFits(ctx, member(loaded, "add"))
+								const units = pairedUnits(c.count)
+								const once = new Map<string, number>()
+								for (const unit of counted(units, once)) {
+									yield* unbounded.fit(inputOf([unit]))
+								}
+								const bound =
+									c.calls === "one call"
+										? ctx.wire.limits.flightMaxBytes
+										: yield* flightOf(unbounded, Arr.take(units, Math.ceil(c.count / 2)))
+								const fits = memberFits(boundedBy(ctx, bound), member(loaded, "add"))
+								const reads = new Map<string, number>()
+								const calls = yield* Stream.runCollect(
+									fits.pack({ params: {}, units: counted(units, reads) })
+								)
+								for (const call of calls) {
+									yield* fits.run(call.call)
+								}
+								const read = [...once.keys()]
+								assert.ok(
+									Arr.every(units, (unit) =>
+										Arr.every(unit.insert.Entry, (item) =>
+											Arr.some(read, Str.startsWith(`${item.id} `))
+										)
+									),
+									"one fit of each unit alone reads every fact"
+								)
+								assert.ok(
+									c.calls === "one call" ? calls.length === 1 : calls.length > 1,
+									`${c.count} units into ${c.calls}: ${calls.length} calls`
+								)
+								assert.deepEqual<ReadonlyMap<string, number>>(
+									reads,
+									once,
+									"each fact is read as often as one fit of its unit alone reads it"
+								)
+							})
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "the reads one fit of each unit alone makes of its facts"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/handles.ts",
+				original: "\t\t\t\tArr.map(units, (unit) => unit.admitted)\n",
+				replacement:
+					"\t\t\t\tArr.map(units, (unit) =>\n\t\t\t\t\tResult.getOrThrow(admittedFacts(change.entry, unit.members))\n\t\t\t\t)\n",
+				why: "A run of several units admits its units' facts again from their callers' arrays, so each fact of a call of several units is read twice."
+			}
+		]
+	}
+)

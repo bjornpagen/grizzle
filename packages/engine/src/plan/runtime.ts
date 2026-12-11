@@ -8,7 +8,13 @@ export { wellFormed } from "#compiler/core/text.ts"
 export { clockInstantName } from "#compiler/ir/clock.ts"
 export { statedInstant } from "#compiler/core/clock.ts"
 export { encodeFailure, factPlace, fieldPlace, slotPlace } from "#compiler/codec/fault.ts"
-export { arrayHeaderBytes } from "#compiler/codec/binary.ts"
+export {
+	addedMeasures,
+	arrayBytes,
+	arrayExcess,
+	arrayHeaderBytes,
+	writtenParam
+} from "#compiler/codec/binary.ts"
 export {
 	normalArray,
 	parameterNormalizer,
@@ -153,7 +159,7 @@ export { Sha256 } from "#compiler/scalar/values/sha256.ts"
 export { Uuid } from "#compiler/scalar/values/uuid.ts"
 export { artifactFormat } from "#compiler/core/format.ts"
 export { Vector } from "#compiler/scalar/values/vector.ts"
-export { bindWrite } from "#compiler/runtime/write/bind.ts"
+export { admittedCall, bindSettled, bindWrite } from "#compiler/runtime/write/bind.ts"
 export { loadWrite } from "#compiler/runtime/write/flight.ts"
 export { memberFactsOf } from "#compiler/runtime/write/members.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"

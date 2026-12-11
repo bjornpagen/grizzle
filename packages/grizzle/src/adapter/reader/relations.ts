@@ -23,6 +23,7 @@ import {
 	defect,
 	encodeFailure,
 	normalArray,
+	writtenParam,
 	paramEncoder,
 	parameterNormalizer,
 	positionalColumns,
@@ -147,12 +148,13 @@ const prepareInput = (
 		columns: ReadonlyArray<RelationColumn>,
 		part: number
 	): Result.Result<Param, InputTooLarge> => {
-		const written = normalArray(specOver(decl, columns, codec.codes))(normal, part)
-		if (written.ok) {
-			return Result.succeed(written.value)
+		const measured = normalArray(specOver(decl, columns, codec.codes))(normal, part)
+		if (!measured.ok) {
+			return Result.fail(literalBound(measured.error))
 		}
-		return written.error._tag === "LiteralBound"
-			? Result.fail(literalBound(written.error))
+		const written = writtenParam(measured.value)
+		return written.ok
+			? Result.succeed(written.value)
 			: defect("a relation parameter's array refuses no value: no parameter is of bytes")
 	}
 	return Result.succeed({ decl, normalized: normal, array })

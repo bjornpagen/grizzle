@@ -68,7 +68,7 @@ export const aWritesDigestBookHoldsAValueExactlyWhenItsDigestNamesNoOtherBytesBe
 		kills: [
 			{
 				file: "packages/engine/src/scalar/values/bytes.ts",
-				original: "\t\treturn held === value.bytes || sameBytes(held, value.bytes)",
+				original: "\t\treturn held === bytes || sameBytes(held, bytes)",
 				replacement: "\t\treturn true",
 				why: "The book holds a value whenever its digest was seen, whatever its bytes, so a collision is taken as the value before it; the book's property fails."
 			}

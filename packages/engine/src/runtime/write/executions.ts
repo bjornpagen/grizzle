@@ -4,11 +4,10 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import { binaryArray, type ElementSend } from "#compiler/codec/binary.ts"
-import type { EncodingFailure } from "#compiler/core/errors.ts"
+import { type ElementSend, measuredArray } from "#compiler/codec/binary.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { Prepared } from "#compiler/core/prepared.ts"
-import type { Param } from "#compiler/core/wire.ts"
+import type { BoundParam } from "#compiler/core/wire.ts"
 import type { LiteralBound } from "#compiler/ir/products.ts"
 import type { Cells } from "#compiler/runtime/write/cells.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
@@ -19,10 +18,13 @@ import type { WriteText } from "#compiler/runtime/write/parted.ts"
  */
 export type ExecutionPart = "statement" | "fill"
 
-/** One execution of an artifact statement: its prepared text, its placeholders' values and what it is. */
+/**
+ * One execution of an artifact statement: its prepared text, its placeholders' values, each array measured and written
+ * before its flight (core/wire.ts BoundParam), and what it is.
+ */
 export interface Execution {
 	readonly text: Prepared<WriteText>
-	readonly params: ReadonlyArray<Param>
+	readonly params: ReadonlyArray<BoundParam>
 	readonly part: ExecutionPart
 }
 
@@ -39,14 +41,14 @@ export interface NestedCells {
 
 /**
  * The array of column `part` of `rows` as a nested rows placeholder carries it: one array in the array binary format
- * of the column's cells, each its column's element (codec/binary.ts binaryArray).
+ * of the column's cells, each its column's element, measured (codec/binary.ts measuredArray).
  */
 const nestedColumn = (
 	cells: NestedCells,
 	send: ElementSend<unknown>,
 	part: number
-): Result.Result<Param, LiteralBound | EncodingFailure> =>
-	binaryArray(
+): Result.Result<BoundParam, LiteralBound> =>
+	measuredArray(
 		send,
 		cells.relation,
 		`column ${part + 1}`,
@@ -60,7 +62,7 @@ const nestedColumn = (
  */
 export interface NestedSource {
 	readonly cells: NestedCells
-	readonly columns: ReadonlyArray<Result.Result<Param, LiteralBound | EncodingFailure>>
+	readonly columns: ReadonlyArray<Result.Result<BoundParam, LiteralBound>>
 }
 
 /** The source of `cells` (`NestedSource`): each column of their sent layout written over every row. */

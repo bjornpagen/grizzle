@@ -7,16 +7,16 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	arrayElementBytes,
 	arrayHeaderBytes,
-	binaryArray,
 	columnSend,
-	type ElementSend
+	type ElementSend,
+	measuredArray
 } from "#compiler/codec/binary.ts"
 import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import { countParam, type ScalarCodec, scalarCodec, textParam } from "#compiler/codec/scalar.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { CodecFault, EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
 import { inIdentityOrder, type FactTally, TextsMap, textsId } from "#compiler/core/text.ts"
-import type { Param, ParamText } from "#compiler/core/wire.ts"
+import type { BoundParam, ParamText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import {
 	type FactRecord,
@@ -182,26 +182,27 @@ type ColumnArray = (
 	input: string,
 	column: string,
 	facts: ReadonlyArray<FactRecord>
-) => Result.Result<Param, LiteralBound | EncodingFailure>
+) => Result.Result<BoundParam, LiteralBound>
 
 /**
- * How a member's column travels: as the array its placeholder writes from its facts (`written`, columnArray); or, a
- * bytes column, as the binary array its member wrote once for the whole write (ir/products.ts KeyedFacts), which its
- * placeholder carries.
+ * How a member's column travels: as the array its placeholder measures from its facts (`written`, columnArray); or, a
+ * bytes column, as the binary array its member measured once for the whole write (ir/products.ts KeyedFacts), which its
+ * placeholder carries, written once for every placeholder that carries it.
  */
 type MemberForm =
 	| { readonly kind: "written"; readonly array: ColumnArray }
 	| { readonly kind: "binary" }
 
 /**
- * The array a placeholder writes of a column's facts: one array in the array binary format of their values, each its
+ * The array a placeholder carries of a column's facts: one array in the array binary format of their values, each its
  * column's element (codec/binary.ts), whatever the column's type, which the statement reads as its domain's or its
- * column's array. Built once per column, when its placeholder is built, so no fact meets a choice.
+ * column's array, measured here and written before its flight (core/wire.ts MeasuredArray). Built once per column, when
+ * its placeholder is built, so no fact meets a choice.
  */
 const columnArray =
 	(column: BuiltColumn): ColumnArray =>
 	(input, field, facts) =>
-		binaryArray(
+		measuredArray(
 			column.send,
 			input,
 			field,
@@ -504,10 +505,7 @@ const placeholderOf = <F>(spec: RelationSpec, formOf: (column: BuiltColumn) => F
  */
 export const normalArray = (
 	spec: RelationSpec
-): ((
-	normal: NormalFacts,
-	part: number
-) => Result.Result<Param, LiteralBound | EncodingFailure>) => {
+): ((normal: NormalFacts, part: number) => Result.Result<BoundParam, LiteralBound>) => {
 	const placeholder = placeholderOf(spec, columnArray)
 	return (normal, part) => {
 		const column = placeholder(part)
@@ -524,7 +522,7 @@ export const normalArray = (
  */
 export const memberArray = (
 	spec: RelationSpec
-): ((normal: KeyedFacts, part: number) => Result.Result<Param, LiteralBound | EncodingFailure>) => {
+): ((normal: KeyedFacts, part: number) => Result.Result<BoundParam, LiteralBound>) => {
 	const placeholder = placeholderOf(spec, memberForm)
 	return (normal, part) => {
 		const column = placeholder(part)

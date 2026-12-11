@@ -17,7 +17,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { bytesSend, columnSend, measuredArray } from "#compiler/codec/binary.ts"
+import { arrayHeld, bytesSend, columnSend, measuredArray } from "#compiler/codec/binary.ts"
 import { maxArrayElements, maxArrayHeldBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
@@ -86,8 +86,8 @@ export const aColumnsArrayIsRefusedPastMaxArraySizeElementsAndPastMaxAllocSizeHe
 						case "byteas at the held bound": {
 							const measured = measuredArray(bytesSend, "Case", "v", byteas(byteasAtBound))
 							assert.ok(measured.ok, "admitted")
-							assert.equal(measured.value.held, 1_073_740_884)
-							assert.ok(measured.value.held <= maxArrayHeldBytes)
+							assert.equal(arrayHeld(measured.value.measure), 1_073_740_884)
+							assert.ok(arrayHeld(measured.value.measure) <= maxArrayHeldBytes)
 							return
 						}
 						case "byteas one past the held bound": {
@@ -114,14 +114,16 @@ export const aColumnsArrayIsRefusedPastMaxArraySizeElementsAndPastMaxAllocSizeHe
 			kills: [
 				{
 					file: "packages/engine/src/codec/binary.ts",
-					original: "\tif (values.length > maxArrayElements) {",
-					replacement: "\tif (values.length > maxArrayElements + 1) {",
+					original:
+						'\tcount > maxArrayElements ? { kind: "elements", count, limit: maxArrayElements } : undefined',
+					replacement:
+						'\tcount > maxArrayElements + 1 ? { kind: "elements", count, limit: maxArrayElements } : undefined',
 					why: "An array of one element past MaxArraySize, which array_recv refuses with 54000 mid-flight, is sent."
 				},
 				{
 					file: "packages/engine/src/codec/binary.ts",
-					original: "\tif (held > maxArrayHeldBytes) {",
-					replacement: "\tif (held > maxArrayHeldBytes + 1028) {",
+					original: "\treturn held > maxArrayHeldBytes\n",
+					replacement: "\treturn held > maxArrayHeldBytes + 1028\n",
 					why: "An array whose held bytes pass MaxAllocSize, which ReadArrayBinary or palloc0 refuses mid-flight, is sent."
 				},
 				{

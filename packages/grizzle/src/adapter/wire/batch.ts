@@ -1636,7 +1636,7 @@ export const bindLength = (statement: BatchStatement): number => {
 }
 
 /** A parameter's bytes in a Bind message: a text's UTF-8 bytes, a binary value's own. */
-export const paramBytes = (param: Param): number =>
+const paramBytes = (param: Param): number =>
 	typeof param === "string" ? utf8Length(param) : param.byteLength
 
 /**
@@ -1649,12 +1649,9 @@ export interface StatementSize {
 	readonly params: ReadonlyArray<number>
 }
 
-/** The size of a served statement (StatementSize). */
-export const statementSize = (statement: PreparedStatement): StatementSize => ({
-	name: statement.text.name,
-	parse: parseLength(statement),
-	params: statement.params.map(paramBytes)
-})
+/** The length of the Parse of a served statement of `text` (parseLength), whatever its parameters. */
+export const statementParse = (text: Prepared<WriteText>): number =>
+	parseLength(preparedStatement(text, []))
 
 /** The length of a sized statement's Bind message, as bindLength counts a statement's. */
 export const sizedBind = (size: StatementSize): number => {

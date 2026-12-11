@@ -229,29 +229,40 @@ export interface NestedSet {
 export const nestedSet = (): NestedSet => ({ tops: new Map(), rows: new Map() })
 
 /**
- * The facts of a nested member `member` added into `into`, the stratum's nested set, by the nesting's levels'
- * normalizers for that member, each walked leaving `left`, the nesting's statement fills (`statementFills`), to its
- * family statement; their own rows, each insert's own relation's when it is no tree's, for its slot's own
- * normalization. Every fact is read, split along its sequences and its levels read (`nestedReader`), or, where `facts`
- * is an array decode admitted, its levels read under equal headings, taken as decode read it at these levels re-keyed by
- * decode's families (runtime/write/decoded.ts keptReadings), then its levels measured and admitted, before any is
- * filled, then each is
- * filled and cut into whole rows, the first fact a fill refuses refusing the write (fill.ts filledEach). A fact `into`
- * holds already, at its key with every row it nests, adds nothing.
- * A level's row whose binary arrays no Bind message of `transport` carries alone, with the row's placeholders, is
- * refused as its MessageBound before any of its bytes is read, since the statement that sends the row carries it whole.
+ * One fact of a nested member as its walk left it (`walkedRoots`), before its stratum's nested set holds it
+ * (`heldRoots`): its own row's fact, the texts of its key keyed, the texts that begin its signature (its own row's, where
+ * the insert's own statement writes it; none for a tree's), and each relation it nests rows of with those rows, in the
+ * order the walk cut them.
  */
-export const nestedRows = (
+export interface WalkedRoot {
+	readonly fact: Fact
+	readonly key: TextsId
+	readonly top: ReadonlyArray<string>
+	readonly reached: ReadonlyArray<readonly [StoredRelationName, ReadonlyArray<NestedRow>]>
+}
+
+/**
+ * The facts of a nested member `member` walked, by the nesting's levels' normalizers for that member, each walked
+ * leaving `left`, the nesting's statement fills (`statementFills`), to its family statement (WalkedRoot), each counted
+ * with every row it nests among the facts the call states (`stated`). Every fact is read, split along its sequences and
+ * its levels read (`nestedReader`), or, where `facts` is an array decode admitted, its levels read under equal headings,
+ * taken as decode read it at these levels re-keyed by decode's families (runtime/write/decoded.ts keptReadings), then
+ * its levels measured and admitted, before any is filled, then each is filled and cut into whole rows, the first fact a
+ * fill refuses refusing the write (fill.ts filledEach). A level's row whose binary arrays no Bind message of
+ * `transport` carries alone, with the row's placeholders, is refused as its MessageBound before any of its bytes is
+ * read, since the statement that sends the row carries it whole. A walk reads no set: what it gives is a function of
+ * the member's facts alone, so a call's walks are the walks of its parts', one after another.
+ */
+export const walkedRoots = (
 	nesting: NestingData,
 	left: StatementFills,
 	walk: NestedWalk,
 	member: string,
 	facts: Iterable<unknown>,
-	into: NestedSet,
 	book: DigestBook,
 	transport: Transport,
 	stated: FactTally
-): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound | FactsBound> => {
+): Result.Result<ReadonlyArray<WalkedRoot>, EncodingFailure | MessageBound | FactsBound> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -290,12 +301,7 @@ export const nestedRows = (
 		shapes.set(reached, made)
 		return made
 	}
-	const tops: Array<Fact> = []
 	const relation = nesting.relation
-	const byKey = into.tops.getOrInsertComputed(
-		relation,
-		() => new TextsMap<AtKey<ReadonlyArray<Signed>, Fact>>()
-	)
 	const own = walk.columns(relation)
 	/** A field of the insert's own row as its facts are read: its name, its position among its relation's columns and its
 	 * carrier's spec. */
@@ -346,6 +352,7 @@ export const nestedRows = (
 	if (!filled.ok) {
 		return filled
 	}
+	const roots: Array<WalkedRoot> = []
 	for (const root of filled.value) {
 		if (!stated.add(1)) {
 			return Result.err(factsBoundAt(stated.count))
@@ -355,12 +362,42 @@ export const nestedRows = (
 		)
 		const textOf = (c: { readonly at: number; readonly spec: CarrierSpec }): string =>
 			textAt(root.values, root.texts, c.at, c.spec)
-		const key = textsId(keyColumns.map((c) => paramOfText(c.spec, textOf(c))))
-		const signature: Array<Signed> = nesting.root.kind === "plain" ? top.map(textOf) : []
-		for (const [reached, list] of rowsOf(nesting, shapeOf, root)) {
+		const reached = [...rowsOf(nesting, shapeOf, root)]
+		for (const [, list] of reached) {
 			if (!stated.add(list.length)) {
 				return Result.err(factsBoundAt(stated.count))
 			}
+		}
+		roots.push({
+			fact,
+			key: textsId(keyColumns.map((c) => paramOfText(c.spec, textOf(c)))),
+			top: nesting.root.kind === "plain" ? top.map(textOf) : [],
+			reached
+		})
+	}
+	return Result.ok(roots)
+}
+
+/**
+ * The walked facts `roots` of a nesting added into `into`, its stratum's nested set, in their order: each reached
+ * relation's rows each the set's one at its key where its identity agrees, and the fact at its key with its signature.
+ * The facts the set holds anew, each insert's own relation's when it is no tree's, for its slot's own normalization: a
+ * fact `into` holds already, at its key with every row it nests, adds nothing. Adding a call's walks one after another
+ * holds what adding them all at once holds, in the same order.
+ */
+export const heldRoots = (
+	nesting: NestingData,
+	roots: ReadonlyArray<WalkedRoot>,
+	into: NestedSet
+): ReadonlyArray<Fact> => {
+	const tops: Array<Fact> = []
+	const byKey = into.tops.getOrInsertComputed(
+		nesting.relation,
+		() => new TextsMap<AtKey<ReadonlyArray<Signed>, Fact>>()
+	)
+	for (const root of roots) {
+		const signature: Array<Signed> = [...root.top]
+		for (const [reached, list] of root.reached) {
 			const known =
 				into.rows.get(reached) ?? new TextsMap<AtKey<ReadonlyArray<string>, NestedRow>>()
 			into.rows.set(reached, known)
@@ -374,17 +411,17 @@ export const nestedRows = (
 				signature.push(held)
 			}
 		}
-		const at = byKey.get(key)
+		const at = byKey.get(root.key)
 		if (at === undefined) {
-			byKey.set(key, new AtKey<ReadonlyArray<Signed>, Fact>(signature, fact))
-		} else if (at.held(signature, fact, sameSignature) !== fact) {
+			byKey.set(root.key, new AtKey<ReadonlyArray<Signed>, Fact>(signature, root.fact))
+		} else if (at.held(signature, root.fact, sameSignature) !== root.fact) {
 			continue
 		}
 		if (nesting.root.kind === "plain") {
-			tops.push(fact)
+			tops.push(root.fact)
 		}
 	}
-	return Result.ok(tops)
+	return tops
 }
 
 /**

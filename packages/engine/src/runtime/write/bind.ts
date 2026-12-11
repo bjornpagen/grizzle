@@ -18,7 +18,7 @@ import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { isIterable } from "#compiler/core/record.ts"
 import { FactTally, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
-import type { Param } from "#compiler/core/wire.ts"
+import type { BoundParam } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import { familyKey, type FamilyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
@@ -75,17 +75,20 @@ import {
 	type LaidLayout,
 	type NestedLayoutData,
 	type NestedRow,
+	type NestedWalk,
 	cellsReader,
 	sentLayout
 } from "#compiler/runtime/write/nesting.ts"
 import {
 	type GroupData,
 	type InputData,
+	type AdmittedFacts,
+	admittedFacts,
 	type MemberFacts,
-	normalizeChangeSet,
 	type Normalization,
 	type NormalizedSlot,
 	refilledSlot,
+	settledFacts,
 	type SlotData
 } from "#compiler/runtime/write/normalize.ts"
 import { drawnWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
@@ -113,9 +116,21 @@ import {
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 
-interface BindInputs {
+interface BindInputs extends CallInputs {
 	/** The facts each member slot of the ChangeSet value supplies (`collectInputs`). */
 	readonly members: MemberFacts
+}
+
+/**
+ * One application's inputs with its facts admitted (normalize.ts AdmittedFacts): one call's, or a bulk loader's run of
+ * calls', each admitted once, settled as one call of their facts concatenated (`bindSettled`).
+ */
+export interface SettledInputs extends CallInputs {
+	readonly calls: NonEmptyReadonlyArray<AdmittedFacts>
+}
+
+/** What an application binds besides its facts: its declared parameters and what one statement carries. */
+interface CallInputs {
 	/** The declared parameters' values, by name: the caller's, and the values ChangeSet.bind closed under the private
 	 * names the Description lists. */
 	readonly params: Readonly<Record<string, unknown>>
@@ -394,7 +409,7 @@ const computedValues = (
  */
 const hostRows = (
 	host: HostBinding,
-	inputs: BindInputs
+	inputs: SettledInputs
 ): Result.Result<
 	HostRows | Rejected,
 	EncodingFailure | MessageBound | LiteralBound | FactsBound
@@ -449,13 +464,7 @@ const hostRows = (
 		return computedFields
 	}
 	const computed = computedFields.value
-	const normalization = normalizeChangeSet(
-		prepared.groups,
-		{ fill: prepared.fill, codes, columns: prepared.columns },
-		prepared.evaluate,
-		inputs.members,
-		inputs.transport
-	)
+	const normalization = settledFacts(prepared.groups, walkOf(host), inputs.transport, inputs.calls)
 	if (!normalization.ok) {
 		return Result.err(normalization.error)
 	}
@@ -829,17 +838,38 @@ const hostRows = (
  * refusal its binding meets before any SQL, reading the write's host half alone, so a reader of the rows, an insertion
  * preview (program/preview.ts), binds a write it compiled no statement of.
  */
-export const bindRows: (
+export const bindRows = (
 	host: HostBinding,
 	inputs: BindInputs
-) => Result.Result<RowsResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =
-	hostRows
+): Result.Result<RowsResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
+	Result.flatMap(admittedCall(host, inputs.members, inputs.transport), (admission) =>
+		hostRows(host, { calls: [admission], params: inputs.params, transport: inputs.transport })
+	)
+
+/** A write's nested walk (nesting.ts NestedWalk), over its host half's fill, codes and columns. */
+const walkOf = (host: HostBinding): NestedWalk => ({
+	fill: host.prepared.fill,
+	codes: host.codes,
+	columns: host.prepared.columns
+})
+
+/**
+ * One call's facts admitted (normalize.ts admittedFacts, step 1 of `bindWrite`), each read once, none judged against
+ * another yet: what a bulk loader's unit is bound by once, then settled alone to size it and with its call's units
+ * (`bindSettled`).
+ */
+export const admittedCall = (
+	host: HostBinding,
+	members: MemberFacts,
+	transport: Transport
+): Result.Result<AdmittedFacts, EncodingFailure | MessageBound | FactsBound> =>
+	admittedFacts(host.prepared.groups, walkOf(host), host.prepared.evaluate, members, transport)
 
 /**
  * The statements' half of one application's binding (see `bindWrite`, step 3), over `host`, its rows bound on the host
  * (`hostRows`): the form each statement sends, its placeholder values and its executions.
  */
-const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows): BoundWrite => {
+const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows): BoundWrite => {
 	const { binding, prepared, codes } = flight
 	const { relationInputs, factsOf, sentRows, freshMembersOf } = host
 	/** Whether an input a statement's rows need holds a fact: a relation parameter by its normalized input's count, a
@@ -861,7 +891,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	 * relation parameter's normalized input, which its own encoder writes. */
 	const encodeDeclared = (
 		slot: DeclaredSlot
-	): Result.Result<Param, EncodingFailure | LiteralBound> => {
+	): Result.Result<BoundParam, EncodingFailure | LiteralBound> => {
 		switch (slot.kind) {
 			case "scalar":
 				return slot.encode(inputs.params[slot.param])
@@ -884,7 +914,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	const encodeSlot = (
 		slot: WriteSlot,
 		rows: WriteRows
-	): Result.Result<Param, EncodingFailure | LiteralBound> => {
+	): Result.Result<BoundParam, EncodingFailure | LiteralBound> => {
 		switch (slot.kind) {
 			case "scalar":
 			case "relation":
@@ -965,7 +995,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	 * strata's nested rows as the write sends them (`sentRows`). */
 	const valuesOf = (
 		form: FlightForm
-	): Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound> =>
+	): Result.Result<ReadonlyArray<BoundParam>, EncodingFailure | LiteralBound> =>
 		Result.each(form.paramSlots, (slot) => encodeSlot(slot, sentRows))
 	/**
 	 * The statements the call sends (`BoundStatement`), each with the form it sends (`sentFormOf`): a whole statement's,
@@ -1016,6 +1046,19 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 export const bindWrite = (
 	flight: FlightWrite,
 	inputs: BindInputs
+): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
+	Result.flatMap(admittedCall(flight, inputs.members, inputs.transport), (admission) =>
+		bindSettled(flight, { calls: [admission], params: inputs.params, transport: inputs.transport })
+	)
+
+/**
+ * Steps 2 and 3 of `bindWrite` over calls each admitted once (`admittedCall`), settled as one call of their facts
+ * concatenated (normalize.ts settledFacts): one call's binding, or a bulk loader's run of units', whose every fact is
+ * admitted once whatever runs it is settled in.
+ */
+export const bindSettled = (
+	flight: FlightWrite,
+	inputs: SettledInputs
 ): Result.Result<BindResult, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
 	Result.map(hostRows(flight, inputs), (rows) =>
 		rows.kind === "bound" ? boundStatements(flight, inputs, rows) : rows

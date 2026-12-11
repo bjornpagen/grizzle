@@ -59,9 +59,8 @@ export const aCallReadiedForItsFlightHoldsItsParametersEncodingOnceAndNoneOfItsB
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: "\t\tconst bind = binder(entry, call.members, host)\n",
-				replacement:
-					"\t\tconst kept = binder(entry, call.members, host)()\n\t\tconst bind = () => kept\n",
+				original: "\t\tagain: () => boundAgain(entry, params, members),\n",
+				replacement: "\t\tagain: ((kept) => () => kept)(boundAgain(entry, params, members)),\n",
 				why: "The inputs keep a bound write of the call, its normalized facts and filled rows, through the flight, as the call's bound write was kept until its transaction ended."
 			}
 		]

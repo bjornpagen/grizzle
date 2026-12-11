@@ -10,6 +10,7 @@ import { inForce } from "#compiler/runtime/write/transport.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { CompiledWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
+import { sentParam } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -49,7 +50,9 @@ export const bound = (name: string) =>
 		if (b.kind !== "bound") {
 			return assert.fail(`${name}: ${b.kind}`)
 		}
-		return Arr.map(b.sent, (statement) => succeeded(statement.execution()).params)
+		return Arr.map(b.sent, (statement) =>
+			Arr.map(succeeded(statement.execution()).params, sentParam)
+		)
 	})
 
 /** What the search built once before its cases (items), now once per worker: every case on it reads them. */

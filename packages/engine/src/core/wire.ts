@@ -1,4 +1,5 @@
-import { maxAllocSize } from "#compiler/core/errors.ts"
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import { type EncodingFailure, maxAllocSize } from "#compiler/core/errors.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 
 /**
@@ -225,6 +226,33 @@ export type ParamBinary = Uint8Array<ArrayBuffer> & { readonly [paramBinaryBrand
 
 /** What one placeholder carries: a scalar's or a count's text, or a column's binary array. */
 export type Param = ParamText | ParamBinary
+
+/**
+ * What a column's array in the array binary format takes, element by element (codec/binary.ts measuredArray): its
+ * elements' `count`, their bytes in a Bind message past the array's header, each with its length (`elementBytes`), and
+ * their bytes as array_recv holds them past the array's own (`elementHeld`). Each sums over the elements, so the measure
+ * of an array of several arrays' elements is their measures added (codec/binary.ts addedMeasures), which a bulk
+ * loader's packer sizes a call of several units by.
+ */
+export interface ArrayMeasure {
+	readonly count: number
+	readonly elementBytes: number
+	readonly elementHeld: number
+}
+
+/**
+ * A column's array measured against PostgreSQL's three bounds (`measure`, codec/binary.ts measuredArray) and not yet
+ * written: `write` writes it once, every later call answering the same bytes, so the placeholders that share one array
+ * share one copy of it. A call is measured as it is bound and written once, before its flight, so a bulk loader's packer
+ * sizes a unit by its measures and writes no unit it does not send.
+ */
+export interface MeasuredArray {
+	readonly measure: ArrayMeasure
+	readonly write: () => Result.Result<ParamBinary, EncodingFailure>
+}
+
+/** What one placeholder carries as its call is bound, before its flight is written: a text, or a measured array. */
+export type BoundParam = ParamText | MeasuredArray
 
 /** A result cell's text, as PostgreSQL's output function writes it. */
 export type OutputText = string & { readonly [outputTextBrand]: true }

@@ -102,7 +102,16 @@ export type { WriteNames } from "#compiler/write/insert/statement.ts"
 export { type GroupData, type MemberFacts, memberSlots } from "#compiler/runtime/write/normalize.ts"
 export type { CarrierScope, OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 export type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
-export { bindWrite, type BoundStatement, type BoundWrite } from "#compiler/runtime/write/bind.ts"
+export {
+	admittedCall,
+	bindSettled,
+	bindWrite,
+	type BoundStatement,
+	type BoundWrite
+} from "#compiler/runtime/write/bind.ts"
+export type { AdmittedFacts } from "#compiler/runtime/write/normalize.ts"
+export type { Execution } from "#compiler/runtime/write/executions.ts"
+export type { ArrayMeasure, BoundParam, MeasuredArray } from "#compiler/core/wire.ts"
 export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
 export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"

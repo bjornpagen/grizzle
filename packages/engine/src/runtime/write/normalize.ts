@@ -1,8 +1,8 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { binaryArray, bytesSend } from "#compiler/codec/binary.ts"
-import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
+import { bytesSend, measuredArray } from "#compiler/codec/binary.ts"
+import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import {
 	normalFacts,
 	positionalColumns,
@@ -22,19 +22,20 @@ import {
 	TextsMap,
 	textsId
 } from "#compiler/core/text.ts"
-import type { ParamBinary } from "#compiler/core/wire.ts"
+import type { MeasuredArray } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { fieldColumnKey, type RangeType } from "#compiler/ir/law.ts"
-import type {
-	FactsBound,
-	IdentifiedFact,
-	KeyedFacts,
-	KeyNormalized,
-	LiteralBound,
-	MessageBound,
-	NormalFacts
+import {
+	type FactsBound,
+	factsBoundAt,
+	type IdentifiedFact,
+	type KeyedFacts,
+	type KeyNormalized,
+	type LiteralBound,
+	type MessageBound,
+	type NormalFacts
 } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { type ScalarType, type RangeCarrier, rangeOf } from "#compiler/ir/scalar.ts"
@@ -53,15 +54,17 @@ import {
 	type StatementFills
 } from "#compiler/runtime/write/fill.ts"
 import {
+	heldRoots,
 	nestedConflict,
 	type NestedRow,
-	nestedRows,
 	nestedRowsOf,
 	type NestedSet,
 	nestedSet,
 	type NestedWalk,
 	type NestingData,
-	statementFills
+	statementFills,
+	type WalkedRoot,
+	walkedRoots
 } from "#compiler/runtime/write/nesting.ts"
 import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
@@ -89,22 +92,23 @@ export type NormalizedSlot = KeyNormalized & {
 const keyNormalized = nominal<KeyedFacts, KeyNormalized>()
 
 /**
- * A slot's normal facts with the binary array of each of its bytes columns (ir/products.ts KeyedFacts), each written
- * once from its facts' values, in their canonical order (codec/binary.ts binaryArray, bytesSend): the one copy the write makes of
- * a member's bytes, which every placeholder of the column carries. An array no message carries is its LiteralBound,
- * and a value its caller changed since admission its EncodingFailure, before any SQL is sent.
+ * A slot's normal facts with the binary array of each of its bytes columns (ir/products.ts KeyedFacts), each measured
+ * once from its facts' values, in their canonical order (codec/binary.ts measuredArray, bytesSend), and written once
+ * before its flight: the one copy the write makes of a member's bytes, which every placeholder of the column carries. An
+ * array no message carries is its LiteralBound before any SQL is sent, and a value its caller changed since admission
+ * its EncodingFailure as the array is written.
  */
 const keyedFacts = (
 	slot: SlotData,
 	relation: RoleRelationName,
 	normal: NormalFacts
-): Result.Result<KeyedFacts, EncodingFailure | LiteralBound> => {
-	const binary = new Map<string, ParamBinary>()
+): Result.Result<KeyedFacts, LiteralBound> => {
+	const binary = new Map<string, MeasuredArray>()
 	for (const field of slot.heading) {
 		if (field.type.carrier !== "bytes") {
 			continue
 		}
-		const array = binaryArray(
+		const array = measuredArray(
 			bytesSend,
 			relation,
 			field.name,
@@ -889,30 +893,192 @@ export const normalizeChangeSet = (
 	evaluate: HostEvaluator,
 	inputs: MemberFacts,
 	transport: Transport
+): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound | FactsBound> =>
+	Result.flatMap(admittedFacts(groups, walk, evaluate, inputs, transport), (admission) =>
+		settledFacts(groups, walk, transport, [admission])
+	)
+
+/**
+ * One input's facts as its call's admission leaves them (`admittedFacts`, step 1 of `normalizeChangeSet`), member by
+ * member, each a function of that member's facts alone: a single input's admitted, their key generations filled and
+ * their starts held; a nested input's walked (nesting.ts WalkedRoot), which its stratum's set holds as the facts are
+ * settled (`settledFacts`).
+ */
+type AdmittedInput =
+	| {
+			readonly kind: "single"
+			readonly members: ReadonlyArray<ReadonlyArray<IdentifiedFact>>
+	  }
+	| {
+			readonly kind: "nested"
+			readonly members: ReadonlyArray<ReadonlyArray<WalkedRoot>>
+	  }
+
+/**
+ * A call's facts admitted (step 1 of `normalizeChangeSet`), none judged against another yet: each group's inputs'
+ * (AdmittedInput), in the groups' and inputs' order; how many facts the call states (FactTally); and the bytes values
+ * it holds, each the one value of its digest (scalar/values/bytes.ts DigestBook). A bulk loader's unit is admitted
+ * once, then settled alone to size it and with the units of its call (`settledFacts`), so no fact of it is read twice.
+ */
+export interface AdmittedFacts {
+	readonly inputs: ReadonlyArray<ReadonlyArray<AdmittedInput>>
+	readonly stated: number
+	readonly book: DigestBook
+}
+
+/**
+ * Step 1 of `normalizeChangeSet` over `inputs`: every member of every input admitted (AdmittedFacts), each fact read
+ * once, a single input's with its key generations filled before any key of it is compared (`filledFacts`) and its
+ * starts held, a nested input's walked (nesting.ts walkedRoots); the first input a fill refuses refusing the write
+ * (fill.ts filledEach).
+ */
+export const admittedFacts = (
+	groups: ReadonlyArray<BindGroup>,
+	walk: NestedWalk,
+	evaluate: HostEvaluator,
+	inputs: MemberFacts,
+	transport: Transport
+): Result.Result<AdmittedFacts, EncodingFailure | MessageBound | FactsBound> => {
+	/** The write's bytes values, each the one value of its digest (scalar/values/bytes.ts DigestBook). */
+	const book = new DigestBook()
+	/**
+	 * The facts the call states, every input's read counted against what the host holds of one call: a nested input's
+	 * rows as its walk reads them (nesting.ts walkedRoots), so the admission of its tops after counts them apart.
+	 */
+	const stated = new FactTally()
+	/** The facts of an input's member, or their refusal: a member the ChangeSet gives no facts is no fact's shape. */
+	const givenOf = (member: string): Result.Result<Iterable<unknown>, EncodingFailure> => {
+		const given = inputs.get(member)
+		return given === undefined
+			? Result.err(encodeFailure("factShape", slotPlace(member)))
+			: Result.ok(given)
+	}
+	const admission = filledEach(groups, (group) =>
+		filledEach(
+			group.inputs,
+			(input): Result.Result<AdmittedInput, EncodingFailure | MessageBound | FactsBound> => {
+				switch (input.kind) {
+					case "nested":
+						return Result.map(
+							filledEach(input.members, (member) =>
+								Result.flatMap(givenOf(member.name), (given) =>
+									walkedRoots(
+										input.nesting,
+										input.fills,
+										walk,
+										member.name,
+										given,
+										book,
+										transport,
+										stated
+									)
+								)
+							),
+							(members) => ({ kind: "nested", members }) as const
+						)
+					case "single":
+						return Result.map(
+							filledEach(input.members, (member) =>
+								Result.flatMap(givenOf(member.name), (given) =>
+									Result.flatMap(
+										admit(member.normalize, member.name, given, book, transport, stated),
+										(read) =>
+											Result.map(filledFacts(input.fill, evaluate, member.name, read), (filled) =>
+												startedFacts(input.starts, filled)
+											)
+									)
+								)
+							),
+							(members) => ({ kind: "single", members }) as const
+						)
+				}
+			}
+		)
+	)
+	return Result.map(admission, (inputsOf) => ({ inputs: inputsOf, stated: stated.count, book }))
+}
+
+/**
+ * A single input's filled facts holding each field its slot carries beyond them at its start (frontend/compile.ts
+ * EnumeratedInput "single"), each identity its fact's.
+ */
+const startedFacts = (
+	starts: ReadonlyArray<{ readonly name: string; readonly value: unknown }>,
+	filled: ReadonlyArray<IdentifiedFact>
+): ReadonlyArray<IdentifiedFact> =>
+	starts.length === 0
+		? filled
+		: filled.map((e): IdentifiedFact => ({
+				identity: e.identity,
+				fact: Object.freeze(
+					Object.fromEntries([
+						...Object.entries(e.fact),
+						...starts.map((st) => [st.name, st.value] as const)
+					])
+				)
+			}))
+
+/** The admission of input `input` of group `group` of `facts`, which a binding's groups name alike in every call. */
+const admittedInput = (facts: AdmittedFacts, group: number, input: number): AdmittedInput =>
+	defined(
+		defined(facts.inputs[group], `group ${group}'s admitted inputs`)[input],
+		`input ${input} of group ${group}, admitted`
+	)
+
+/** The admitted facts of member `member` of a single input, `of` its admission in one call. */
+const singleMember = (of: AdmittedInput, member: number): ReadonlyArray<IdentifiedFact> =>
+	of.kind === "single"
+		? defined(of.members[member], `member ${member}'s admitted facts`)
+		: defect("a single input's admission is a single input's")
+
+/** The walked facts of member `member` of a nested input, `of` its admission in one call. */
+const nestedMember = (of: AdmittedInput, member: number): ReadonlyArray<WalkedRoot> =>
+	of.kind === "nested"
+		? defined(of.members[member], `member ${member}'s walked facts`)
+		: defect("a nested input's admission is a nested input's")
+
+/**
+ * Steps 2 to 4 of `normalizeChangeSet` over the facts of `calls`, each admitted once (`admittedFacts`), as one call's:
+ * its facts counted and its bytes values held across every call, then each group's facts collected input by input,
+ * member by member, call by call, which is the order one call of every call's facts concatenated admits them in, so the
+ * sets, the nested sets with the order of their rows, and every refusal are the ones that call meets. A bulk loader's
+ * run of units settles their admissions so, once each, and a unit alone settles its own. A member admitted by several
+ * calls is not measured against the message again: the statement that carries its arrays is (its Bind, wire/batch.ts
+ * framedFit), as `admit` assumes of every member it measures.
+ */
+export const settledFacts = (
+	groups: ReadonlyArray<BindGroup>,
+	walk: NestedWalk,
+	transport: Transport,
+	calls: NonEmptyReadonlyArray<AdmittedFacts>
 ): Result.Result<Normalization, EncodingFailure | MessageBound | LiteralBound | FactsBound> => {
 	const out = new Map<ParamId, NormalizedSlot>()
 	/**
 	 * Each slot's normal facts, distinct by identity over its heading and in identity order, which its encoders take as
-	 * they are: their binary arrays are written once every input is measured and judged, so a write refused anywhere
-	 * copies no value (`keyedFacts`).
+	 * they are: their binary arrays are measured once every input is judged (`keyedFacts`).
 	 */
 	const normals: Array<{
 		readonly slot: SlotData
 		readonly relation: RoleRelationName
 		readonly normal: NormalFacts
 	}> = []
-	/** The write's bytes values, each the one value of its digest (scalar/values/bytes.ts DigestBook). */
+	/** The write's bytes values, every call's, each the one value of its digest (scalar/values/bytes.ts DigestBook). */
 	const book = new DigestBook()
-	/**
-	 * The facts the call states, every input's read counted against what the host holds of one call: a nested input's
-	 * rows as its walk reads them (nesting.ts nestedRows), so the admission of its tops after counts them apart.
-	 */
+	/** The facts every call states, counted against what the host holds of one call. */
 	const stated = new FactTally()
+	for (const call of calls) {
+		if (!stated.add(call.stated)) {
+			return Result.err(factsBoundAt(stated.count))
+		}
+		if (!book.absorbs(call.book)) {
+			return Result.err(encodeFailure("byteaCollision", factPlace))
+		}
+	}
 	/** Each stratum's nested writes, one set across its every nested input, and the relations their rows are of. */
 	const nested = new Map<StratumAt, NestedSet>()
 	const reached = new Map<StratumAt, Map<StoredRelationName, CheckedFacts>>()
 	const admittedGroups: Array<AdmittedGroup> = []
-	for (const { stratum, facts, inputs: enumerated } of groups) {
+	for (const [g, { stratum, facts, inputs: enumerated }] of groups.entries()) {
 		const sets: GroupSets = {
 			insert: new TextsMap(),
 			put: new TextsMap(),
@@ -920,16 +1086,7 @@ export const normalizeChangeSet = (
 			units: new TextsMap()
 		}
 		const slotOf = new Map<keyof GroupSets, SlotData>()
-		/** The facts of an input's member, or their refusal: a member the ChangeSet gives no facts is no fact's shape. */
-		const givenOf = (member: string): Result.Result<Iterable<unknown>, EncodingFailure> => {
-			const given = inputs.get(member)
-			return given === undefined
-				? Result.err(encodeFailure("factShape", slotPlace(member)))
-				: Result.ok(given)
-		}
-		/** Each input's facts admitted into the group's sets, a single input's with its key generations filled before any
-		 * key of it is compared (`filledFacts`), the first input a fill refuses refusing the write (fill.ts filledEach). */
-		const admittedInputs = filledEach(enumerated, (input) => {
+		for (const [i, input] of enumerated.entries()) {
 			switch (input.kind) {
 				case "nested": {
 					slotOf.set("insert", input.slot)
@@ -942,68 +1099,29 @@ export const normalizeChangeSet = (
 					for (const [name, reachedFacts] of input.reached) {
 						relations.set(name, reachedFacts)
 					}
-					return filledEach(input.members, (member) =>
-						Result.flatMap(givenOf(member.name), (given) =>
-							Result.flatMap(
-								nestedRows(
-									input.nesting,
-									input.fills,
-									walk,
-									member.name,
-									given,
-									set,
-									book,
-									transport,
-									stated
-								),
-								(rows) =>
-									Result.map(
-										admit(member.normalize, member.name, rows, book, transport, new FactTally()),
-										(own) => {
-											collect(sets.insert, own)
-										}
-									)
-							)
+					for (const [m, member] of input.members.entries()) {
+						const tops = calls.flatMap((call) =>
+							heldRoots(input.nesting, nestedMember(admittedInput(call, g, i), m), set)
 						)
-					)
+						const own = admit(member.normalize, member.name, tops, book, transport, new FactTally())
+						if (!own.ok) {
+							return own
+						}
+						collect(sets.insert, own.value)
+					}
+					break
 				}
 				case "single": {
 					const category = setOf(input.act)
 					slotOf.set(category, input.slot)
-					return filledEach(input.members, (member) =>
-						Result.flatMap(givenOf(member.name), (given) =>
-							Result.flatMap(
-								admit(member.normalize, member.name, given, book, transport, stated),
-								(admittedFacts) =>
-									Result.map(
-										filledFacts(input.fill, evaluate, member.name, admittedFacts),
-										(filled) => {
-											/** A slot that carries fields beyond its facts' holds each at its start
-											 * (frontend/compile.ts EnumeratedInput "single"), its identity its facts'. */
-											const started = filled.map((e): IdentifiedFact =>
-												input.starts.length === 0
-													? e
-													: {
-															identity: e.identity,
-															fact: Object.freeze(
-																Object.fromEntries([
-																	...Object.entries(e.fact),
-																	...input.starts.map((st) => [st.name, st.value] as const)
-																])
-															)
-														}
-											)
-											collect(sets[category], started)
-										}
-									)
-							)
-						)
-					)
+					for (const m of input.members.keys()) {
+						for (const call of calls) {
+							collect(sets[category], singleMember(admittedInput(call, g, i), m))
+						}
+					}
+					break
 				}
 			}
-		})
-		if (!admittedInputs.ok) {
-			return Result.err(admittedInputs.error)
 		}
 		admittedGroups.push({ stratum, facts, sets, slotOf })
 	}
