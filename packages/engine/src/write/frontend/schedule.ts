@@ -2,9 +2,11 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
+import type { Stamped } from "#compiler/ir/instant.ts"
 import type { ColumnKey, FamilyKey, LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitBelow, unitRelations } from "#compiler/write/delete/unit.ts"
+import type { FamilySource } from "#compiler/write/insert/input.ts"
 
 /**
  * One of a stratum's family statements, as the schedule orders it among the stratum's actions: its deletes of whole
@@ -59,7 +61,8 @@ export interface OwnerCopy {
 
 /**
  * A source of the rows of an owner its stratum inserts that a family statement reads its `held` copies from: one of its
- * slots' facts, by the slot's name, or the stratum's nested rows of it (write/family/additions.ts OwnerRows). A stamp is
+ * slots' facts, by the slot's name, the stratum's nested rows of it, or one of the queries' rows of it the statement
+ * inserts, by its place among the statement's of the owner (FamilyAdditions `described`) (write/family/additions.ts OwnerRows). A stamp is
  * taken once in its stratum, by the statement that writes the rows carrying it (ir/instant.ts stampText), so the
  * sources of an owner the statement appends are those it appends it from, read with the stamps it takes of them, and an
  * owner another statement appends is read as the host sends it, without them (frontend/compile.ts ownerReadingOf).
@@ -67,6 +70,7 @@ export interface OwnerCopy {
 export type HeldSource =
 	| { readonly kind: "slot"; readonly slot: ParamId }
 	| { readonly kind: "nestedRows" }
+	| { readonly kind: "described"; readonly at: number }
 
 /** An owner a family statement's `held` copies read, and every source of its rows they read (`HeldSource`). */
 export interface HeldOwner {
@@ -123,6 +127,8 @@ export type FamilyAdditions =
 			readonly owners: ReadonlyArray<RowChanges>
 			/** The puts of its owners whose payload it writes (`FoldedPut`). */
 			readonly puts: ReadonlyArray<FoldedPut>
+			/** The inserts of its members it writes from queries (`DescribedEdit`), each relation's in its stratum's order. */
+			readonly described: ReadonlyArray<DescribedEdit>
 			/** The member relations whose rows an edit of a member refills from the rows this statement appends of it, a
 			 * stored one a put moves among them, as its removals refill them from the rows they redraw (FamilyRemovals
 			 * `riders`): a re-placed row's dependants follow it, at the columns their families draw. */
@@ -136,6 +142,19 @@ export type FamilyAdditions =
 			/** The puts of its owners whose payload it writes (`FoldedPut`). */
 			readonly puts: ReadonlyArray<FoldedPut>
 	  }
+
+/**
+ * An insert of a relation a family statement writes from queries (write/family/additions.ts DescribedRows): a counted
+ * family's member, or an owner whose counted families the statement draws (frontend/compile.ts strataScanned). Its
+ * source, the union of the described members written at one heading; the fields its facts state, in its relation's
+ * order; and the fields they leave out that the statement stamps.
+ */
+export interface DescribedEdit {
+	readonly relation: StoredRelationName
+	readonly source: FamilySource
+	readonly stated: NonEmptyReadonlyArray<LawField>
+	readonly stamps: ReadonlyArray<Stamped>
+}
 
 /**
  * What a removals statement does to its member's rows besides redrawing their indexes: deletes and re-places those its

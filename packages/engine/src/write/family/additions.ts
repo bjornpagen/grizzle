@@ -153,6 +153,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { writtenSublink } from "#compiler/sql/written.ts"
+import { fieldColumns } from "#compiler/write/defined.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
 import {
@@ -210,6 +211,7 @@ import {
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import type { CopySource, OwnerCopy } from "#compiler/write/frontend/schedule.ts"
+import { type FamilySource, familyInput, readInput } from "#compiler/write/insert/input.ts"
 import {
 	type CallValues,
 	callColumn,
@@ -279,17 +281,40 @@ export type RowSource =
 			/** The fields its rows leave out that this statement stamps (write/family/nesting.ts Nesting `stamps`). */
 			readonly stamps: ReadonlyArray<Stamped>
 	  }
+	| DescribedRows
+
+/**
+ * A query's rows of a relation the stratum inserts (RowSource `described`): the described source of its insert, every
+ * member of that insert's operation unioned (frontend/compile.ts StratumEdit `described`), read inline by this
+ * statement or from the carrier its plan fills where a statement before this one changes what the query reads
+ * (write/schedule/plan.ts familyStepsOf); the fields its facts state, in its relation's order; and the fields they leave
+ * out that this statement stamps (write/frontend/instants.ts stampsOf). The database computes them, so no host fill
+ * draws a group they join: every family draws them by its scan, and every owner they name that the stratum inserts is
+ * inserted by this statement, its counts and ends its scans' (`candidatesOf`).
+ */
+export interface DescribedRows {
+	readonly kind: "described"
+	readonly source: Exclude<FamilySource, { readonly kind: "slot" }>
+	readonly stated: NonEmptyReadonlyArray<LawField>
+	readonly stamps: ReadonlyArray<Stamped>
+}
 
 /** Whether the rows of `source` state the column `key`, at which an appended row repeats a stored one: a slot's stated
  * fields (insert/input.ts RelationInput), and a nested row's every column the walk fills, and the fields the call
  * computes for either; never a column a counted family draws, which its stored group holds. */
-const statesColumn = (source: RowSource, key: ColumnKey): boolean =>
-	source.kind === "slots"
-		? source.slots.some(
+const statesColumn = (source: RowSource, key: ColumnKey): boolean => {
+	switch (source.kind) {
+		case "slots":
+			return source.slots.some(
 				({ slot, stamps }) =>
 					slot.input.stated.some((c) => fieldColumnKey(c) === key) || computes(stamps, key)
 			)
-		: source.walked.has(key) || computes(source.stamps, key)
+		case "nestedRows":
+			return source.walked.has(key) || computes(source.stamps, key)
+		case "described":
+			return source.stated.some((f) => fieldColumnKey(f) === key) || computes(source.stamps, key)
+	}
+}
 
 /** Whether `stamps` fill the column `key` with the call's value, a computed field, which the call states as its host
  * rows state their fields, one value for all of them (ir/instant.ts Stamp `call`). */
@@ -297,10 +322,12 @@ const computes = (stamps: ReadonlyArray<Stamped>, key: ColumnKey): boolean =>
 	stamps.some((st) => st.stamp.kind === "call" && fieldColumnKey(st.field) === key)
 
 /** A source of the rows of an owner relation the stratum inserts that an additions statement reads an owner copy from
- * (schedule.ts CopySource `held`): one of its slots' stated facts, or the stratum's nested rows of it. */
+ * (schedule.ts CopySource `held`): one of its slots' stated facts, the stratum's nested rows of it, or a query's rows of
+ * it this statement inserts (`DescribedRows`). */
 export type OwnerRows =
 	| { readonly kind: "slot"; readonly slot: MemberSlot }
 	| Extract<RowSource, { readonly kind: "nestedRows" }>
+	| DescribedRows
 
 /**
  * How a family's fresh groups reach its additions statement. A group is fresh where the stratum inserts its owner and
@@ -451,9 +478,10 @@ const ownedColumns = (member: AppendedMember): ReadonlyMap<ColumnKey, OwnedColum
 	return owned
 }
 
-/** Whether `family` draws the appended rows of `source`: every family draws its slots', a counted one its nested rows'. */
+/** Whether `family` draws the appended rows of `source`: every family draws its slots' and a query's, a counted one its
+ * nested rows'. */
 const draws = (family: Family, source: RowSource): boolean =>
-	source.kind === "slots" || !isSequence(family)
+	source.kind !== "nestedRows" || !isSequence(family)
 
 /** An owner relation the stratum puts, whose groups of `families`, each a family of a member the stratum edits, its
  * additions recount after the put, as the removals leave them (write/family/removals.ts); and where its payload is
@@ -537,7 +565,7 @@ export const additionsSql = (
 	}
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
-	const { slots, nested, stamped } = stampedSources(w, ctes, members, stated, sent)
+	const { slots, nested, described, stamped } = stampedSources(w, ctes, members, stated, sent)
 	/** Each of a member's families that draws the appended rows of one of its sources (`draws`). */
 	const drawing = (member: AppendedMember) =>
 		member.families.filter((f) => member.sources.some((source) => draws(f.family, source)))
@@ -581,11 +609,16 @@ export const additionsSql = (
 	 * CopySource `held`), each source as this statement reads it (schedule.ts HeldSource): a slot's facts or the
 	 * stratum's nested rows, with the stamps it takes of them where it appends the owner (`stampedSources`). */
 	const ownerShapes = (owner: string): ReadonlyArray<Shaped> =>
-		defined(ownerRows.get(owner), `the rows of ${owner} a held copy reads`).map((rows) =>
-			rows.kind === "slot"
-				? slots(owner, rows.slot)
-				: nested(defined(relations.get(owner), `the owner relation ${owner}`), rows)
-		)
+		defined(ownerRows.get(owner), `the rows of ${owner} a held copy reads`).map((rows) => {
+			switch (rows.kind) {
+				case "slot":
+					return slots(owner, rows.slot)
+				case "nestedRows":
+					return nested(defined(relations.get(owner), `the owner relation ${owner}`), rows)
+				case "described":
+					return described(defined(relations.get(owner), `the owner relation ${owner}`), rows)
+			}
+		})
 	/** Each member's scans, one per family, of the union of the sources the family draws. */
 	const scanned: Array<{ readonly family: Family; readonly scan: Scanned }> = []
 	/** The updates in place of the stored members of the groups a family's appends draw whole (ir/fill.ts GroupStart). */
@@ -597,7 +630,7 @@ export const additionsSql = (
 	const drawn = members.flatMap((member): ReadonlyArray<Drawn> => {
 		const sources = member.sources.map((source) => ({
 			source,
-			appended: appendedOf(w, ctes, member, source, slots, nested),
+			appended: appendedOf(w, ctes, member, source, { slots, nested, described }),
 			scans: new Array<{ readonly family: Family; readonly scan: Scanned }>()
 		}))
 		/** Each source's rows with every column the families scanned so far drew. */
@@ -705,11 +738,7 @@ export const additionsSql = (
 				w,
 				ctes,
 				d,
-				d.source.kind === "nestedRows"
-					? scanned.filter(
-							(x) => x.family.owner.name === member.relation.name && !isSequence(x.family)
-						)
-					: []
+				scanned.filter((x) => x.family.owner.name === member.relation.name && !isSequence(x.family))
 			)
 		}))
 		const gates = probeGates(
@@ -872,9 +901,9 @@ const appendedOf = (
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	source: RowSource,
-	slots: SlotReader,
-	nested: NestedReader
+	readers: Pick<StampedReaders, "slots" | "nested" | "described">
 ): Shaped => {
+	const { slots, nested } = readers
 	const name = member.relation.name
 	/** The arm of `facts`' rows no stored row repeats at `compared`, each of the appended CTE's columns, `value` read as
 	 * `a`, read by the probe of the member at those columns (probe.ts storedAt). */
@@ -1003,6 +1032,34 @@ const appendedOf = (
 			ctes.push(cte(appended.name, select(unionAll("disjoint", arms))))
 			return appended
 		}
+		case "described": {
+			const owned = ownedColumns(member)
+			const facts = readers.described(member.relation, source)
+			const appended = shapedCte(w, "appended query row", [
+				...new Set([...facts.columns.keys(), ...owned.keys()])
+			])
+			const [first, ...rest] = [
+				...source.stated.map(fieldOf),
+				...source.stamps.flatMap((st) => (st.stamp.kind === "call" ? [fieldOf(st.field)] : []))
+			]
+			if (first === undefined) {
+				defect(`the fields of ${name}'s query rows, which hold its key`)
+			}
+			ctes.push(
+				cte(
+					appended.name,
+					select(
+						unstored(facts, [first, ...rest], appended, (a, k) => {
+							const c = owned.get(k)
+							return c === undefined
+								? col(a, columnAt(facts, k))
+								: defined(startOf(w.names, c.field), `the start of ${name}'s ${c.field.name}`)
+						})
+					)
+				)
+			)
+			return appended
+		}
 		case "nestedRows": {
 			const columns = layoutColumns(source.layout)
 			const sent = nested(member.relation, source)
@@ -1073,11 +1130,46 @@ interface StampingSource extends Stamping {
 }
 
 /** The readers of an additions statement's rows as it holds them (`stampedSources`): its slots' facts, the stratum's
- * nested rows, and any rows it stamps besides, a counted family's fresh members the host drew (`hostDrawnOf`). */
+ * nested rows, the queries' rows it inserts, and any rows it stamps besides, a counted family's fresh members the host
+ * drew (`hostDrawnOf`). */
 interface StampedReaders {
 	readonly slots: SlotReader
 	readonly nested: NestedReader
+	readonly described: DescribedReader
 	readonly stamped: (x: Stamping) => Shaped
+}
+
+/** A reader of the queries' rows a family statement inserts (`DescribedRows`), each source's CTE pushed once
+ * (`describedRowsCte`). */
+type DescribedReader = (relation: RelationInfo, source: DescribedRows) => Shaped
+
+/**
+ * A query's rows of `relation` (`DescribedRows`) as a CTE: each field its facts state, read as a set of facts (insert/
+ * input.ts readInput), so a fact the query yields twice is one fact (rule 0), cast into its column's type as a write
+ * stores it, by key.
+ */
+const describedRowsCte = (
+	w: WriteContext,
+	ctes: Array<Cte>,
+	relation: RelationInfo,
+	source: DescribedRows
+): Shaped => {
+	const alias = w.cx.supply.relation(internal("described fact"))
+	const keys = fieldColumns(source.stated, () =>
+		w.cx.supply.column(internal("described fact column"))
+	)
+	const read = readInput(
+		w,
+		familyInput(source.source),
+		{ kind: "input", fields: source.stated, alias, keys, into: { as: "write" } },
+		`a family write of ${relation.name}`
+	)
+	const facts: Shaped = {
+		name: w.cx.supply.relation(internal("described facts")),
+		columns: new Map(keys.pairs.map((p) => [fieldColumnKey(p.field), p.column] as const))
+	}
+	ctes.push(cte(facts.name, namedBody(read.select, keys.columns)))
+	return facts
 }
 
 /**
@@ -1100,9 +1192,27 @@ const stampedSources = (
 ): StampedReaders => {
 	const bySlot = new Map<MemberSlot["slot"], Shaped>()
 	const byRelation = new Map<string, Shaped>()
+	/** Each query's rows as the statement reads them, read once, and their stamped view where it stamps them. */
+	const describedRead = new Map<DescribedRows, Shaped>()
+	const describedView = new Map<DescribedRows, Shaped>()
+	const queried: DescribedReader = (relation, source) =>
+		describedRead.getOrInsertComputed(source, () => describedRowsCte(w, ctes, relation, source))
 	const stamping: Array<StampingSource> = []
 	for (const member of members) {
 		for (const source of member.sources) {
+			if (source.kind === "described") {
+				const [first, ...rest] = source.stamps
+				if (first !== undefined) {
+					stamping.push({
+						rows: queried(member.relation, source),
+						stamps: [first, ...rest],
+						view: (view) => {
+							describedView.set(source, view)
+						}
+					})
+				}
+				continue
+			}
 			if (source.kind === "nestedRows") {
 				const [first, ...rest] = source.stamps
 				if (first !== undefined) {
@@ -1304,6 +1414,7 @@ const stampedSources = (
 	return {
 		slots: (relation, slot) => bySlot.get(slot.slot) ?? stated(relation, slot),
 		nested: (relation, source) => byRelation.get(relation.name) ?? sent(relation, source),
+		described: (relation, source) => describedView.get(source) ?? queried(relation, source),
 		stamped: viewOf
 	}
 }
@@ -2596,9 +2707,7 @@ const candidatesOf = (
 			)
 		)
 	}))
-	const from: FromItem = isNonEmpty(steps)
-		? { kind: "joins", first: cteRefAs(d.appended.name, a), steps }
-		: cteRefAs(d.appended.name, a)
+
 	/** The families' drawn columns, each from the scan of the family that draws it. */
 	const drawnBy = new Map<ColumnKey, Expr>()
 	for (const s of scans) {
@@ -2610,42 +2719,68 @@ const candidatesOf = (
 			drawnBy.set(columnKey(c.column), col(s.alias, columnAt(s.scan, columnKey(c.column))))
 		}
 	}
-	/** Each count and end of a counted family `owned` scans, which the row's appended members draw: the group's new count
-	 * and its last member's column, where the scan appends to the row's group, else the row's own. */
+	/**
+	 * Each count and end of a counted family `owned` scans, which the row's appended members draw: the group's new count
+	 * and its last member's column, where the scan appends to the row's group, else the row's own. Each family's last
+	 * appended member of each group is one row of its scan (`slot = count - 1`), joined to the rows at the row's key of
+	 * the group by one LEFT JOIN, so the rows are read once, whatever the number of groups; a drawn value is never NULL,
+	 * so a row whose group the scan appends nothing to keeps its own.
+	 */
 	const recounted = new Map<ColumnKey, Expr>()
+	const ownedSteps: Array<JoinStep> = []
 	for (const { family, scan } of owned) {
-		/** The scan's last appended member of the row's group, read as `s`. */
-		const at = (s: string): Expr =>
-			and([
-				...mapNonEmpty(family.group, (g, i) =>
-					typedEq(
-						g.owner.type,
-						col(s, defined(scanGroup(family, scan)[i], "a scan group column")),
-						col(a, columnAt(d.appended, fieldColumnKey(g.owner))),
-						w.names
-					)
-				),
-				eq(col(s, scan.slot), binary("-", col(s, scan.count), lit.int(1, types.bigint)))
-			])
-		/** The scan's value where it appends to the row's group, else the row's own: a drawn value is never NULL. */
-		const fromLast = (key: ColumnKey, value: (s: string) => Expr): Expr => {
-			const s = w.cx.supply.relation(internal("owned scan"))
-			return firstNonNull([
-				subquery(writtenSublink, () =>
-					simpleSelect([target(value(s))], [cteRefAs(scan.name, s)], [at(s)])
-				),
-				col(a, columnAt(d.appended, key))
-			])
-		}
-		recounted.set(
-			fieldColumnKey(family.count),
-			fromLast(fieldColumnKey(family.count), (s) => col(s, scan.count))
-		)
-		for (const e of familyEnds(family)) {
-			recounted.set(
-				e.key,
-				fromLast(e.key, (s) => scannedValue(w, family.member, readAt(s, scan), e.to))
+		const ends = familyEnds(family)
+		const last: PerGroup & { readonly count: string } = {
+			name: w.cx.supply.relation(internal("owned last member")),
+			group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("owned last group key"))),
+			count: w.cx.supply.column(internal("owned last count")),
+			columns: new Map(
+				ends.map((e) => [e.key, w.cx.supply.column(internal("owned last column"))] as const)
 			)
+		}
+		const sc = w.cx.supply.relation(internal("owned scan"))
+		ctes.push(
+			cte(
+				last.name,
+				select(
+					provedCore(
+						"keyed",
+						[
+							...mapNonEmpty(last.group, (c, i) =>
+								targetAs(col(sc, defined(scanGroup(family, scan)[i], "a scan group column")), c)
+							),
+							targetAs(col(sc, scan.count), last.count),
+							...ends.map((e) =>
+								targetAs(
+									scannedValue(w, family.member, readAt(sc, scan), e.to),
+									columnAt(last, e.key)
+								)
+							)
+						],
+						[cteRefAs(scan.name, sc)],
+						[eq(col(sc, scan.slot), binary("-", col(sc, scan.count), lit.int(1, types.bigint)))]
+					)
+				)
+			)
+		)
+		const l = w.cx.supply.relation(internal("owned last"))
+		ownedSteps.push({
+			kind: "left",
+			source: cteRefAs(last.name, l),
+			on: sameGroupExprs(
+				w.names,
+				family,
+				family.group.map((g) => col(a, columnAt(d.appended, fieldColumnKey(g.owner)))),
+				l,
+				last.group
+			)
+		})
+		/** The scan's value where it appends to the row's group, else the row's own. */
+		const fromLast = (key: ColumnKey, column: string): Expr =>
+			firstNonNull([col(l, column), col(a, columnAt(d.appended, key))])
+		recounted.set(fieldColumnKey(family.count), fromLast(fieldColumnKey(family.count), last.count))
+		for (const e of ends) {
+			recounted.set(e.key, fromLast(e.key, columnAt(last, e.key)))
 		}
 	}
 	const valueOf = ({ key, column }: RowColumn): Expr => {
@@ -2663,6 +2798,10 @@ const candidatesOf = (
 		}
 		return start
 	}
+	const joined = [...steps, ...ownedSteps]
+	const from: FromItem = isNonEmpty(joined)
+		? { kind: "joins", first: cteRefAs(d.appended.name, a), steps: joined }
+		: cteRefAs(d.appended.name, a)
 	const columns = layoutColumns(d.member.layout)
 	const candidates = w.cx.supply.relation(internal("candidate member"))
 	const out = mapNonEmpty(columns, () => w.cx.supply.column(internal("candidate member column")))

@@ -220,11 +220,10 @@ const familyOnly = (spec: SwarmSpec, m: Member): boolean =>
 	)
 
 /**
- * What the served compile may name refusing `m`, a member of the stratum `stratum`, from a query (QueriedOwnerAppend,
- * write/frontend/compile.ts refuseQueriedOwnerAppend): an insert or a put of a counted family's owner whose stratum adds
- * rows of the family's member (`addedBy`), its own write of the member or one nested under another relation's insert,
- * each such family; an inserted owner holds its final count and ends in its own row, which grizzle fills only from the
- * facts the ChangeSet states. None for any other member.
+ * The writes of `m`, a member of the stratum `stratum`, that its array member joins: an insert or a put of a counted
+ * family's owner whose stratum adds rows of the family's member (`addedBy`), its own write of the member or one nested
+ * under another relation's insert, each such family. A put of it from a query the served compile refuses
+ * (QueriedOwnerAppend, write/frontend/compile.ts refuseQueriedOwnerAppend). None for any other member.
  */
 const ownerAppends = (
 	spec: SwarmSpec,
@@ -542,10 +541,11 @@ export const changeSetOf = (
 	const joined = (m: Member, stratum: ReadonlyArray<Member>): boolean =>
 		familyOnly(spec, m) || Arr.isReadonlyArrayNonEmpty(ownerAppends(spec, m, stratum))
 	const served = servedOf(spec, value, strata, joined)
-	const writes = Arr.dedupeWith(
-		served.appends,
-		(a, b) => a.op === b.op && a.family.owner === b.family.owner
-	)
+	/** The owners' puts whose write from a query the compile refuses (QueriedOwnerAppend): an owner's insert from a query
+	 * beside its family's appends is its family statement's (write/frontend/compile.ts strataScanned), which compiles,
+	 * test/pg/write/counted-query writing it on the cluster. */
+	const puts: ReadonlyArray<OwnerAppend> = Arr.filter(served.appends, (a) => a.op === "put")
+	const writes = Arr.dedupeWith(puts, (a, b) => a.op === b.op && a.family.owner === b.family.owner)
 	return {
 		changes: served.changes,
 		facts: served.facts,

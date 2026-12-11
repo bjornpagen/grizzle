@@ -1,13 +1,14 @@
 /**
- * An owner of counted families read from a query may be inserted at its starts, its count 0 and its ends at their
- * starts, which a row check reading an end against a written field refuses; so a ChangeSet that inserts or puts owners
- * read from a query that may insert one, and in the same stratum inserts or puts a member of its family, is refused
- * when it compiles (QueriedOwnerAppend), naming the write, the owner, the family and the member, at the owner's write.
- * Every other write of owners from a query compiles: one whose facts carry a stored owner's key alone, which inserts no
- * owner; one beside no member write, or beside a member's removal; one sequenced before the append; and a deletion of
- * owners a query reads, which inserts none. An owner stated
- * by facts is inserted at its final count and end with its members, which the families swarm
- * (test/pg/write/swarm/families.test.ts) runs.
+ * An owner of counted families read from a query and put beside an insert or put of its members in its stratum is
+ * refused when it compiles (QueriedOwnerAppend), naming the write, the owner, the family and the member, at the owner's
+ * write: a put writes its owner by a statement of its own, at its starts, before its members exist, which a row check
+ * reading an end against a written field refuses. An insert of such owners compiles: its family statement inserts each
+ * beside its members, its count and its fold's end drawn from them in that statement (write/frontend/compile.ts
+ * strataScanned). Every other write of owners from a query compiles: one whose facts carry a stored owner's key alone,
+ * which inserts no owner; one beside no member write, or beside a member's removal; one sequenced before the append;
+ * and a deletion of owners a query reads, which inserts none. An owner stated by facts is inserted at its final count
+ * and end with its members, which the families swarm (test/pg/write/swarm/families.test.ts) runs, and one inserted by
+ * a query beside its members inserted by queries, which test/pg/write/counted-query runs.
  *
  * A deletion of ledgers, from a query or stated, removes each ledger with its entries whole (docs/schema.md "Families", a group
  * is deleted whole through its owner), so a stratum that also puts an entry is refused when it compiles, at the
@@ -39,19 +40,19 @@ import {
 } from "#test/unit/write/owner.fixtures.ts"
 
 /**
- * An owner of counted families read from a query is refused beside an insert or put of its members in its stratum
- * exactly when the query may insert it.
+ * An owner of counted families read from a query and put is refused beside an insert or put of its members in its
+ * stratum exactly when the query may insert it; inserted, it compiles.
  *
  * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
  * (test/unit/write/owner.test.ts:245 at 8cad5bce, its runs and its coverage's cases).
  */
-export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutOfItsMembersInItsStratumExactlyWhenTheQueryMayInsertIt =
+export const anOwnerOfCountedFamiliesReadFromAQueryAndPutIsRefusedBesideAnInsertOrPutOfItsMembersInItsStratumExactlyWhenTheQueryMayInsertIt =
 	property.explore(strataGen, {
 		needs: {},
 		budget: { floor: 75, steered: 300 },
 		situations: [
-			"insert of given ledgers beside insert of an entry: refused",
-			"insert of given ledgers beside put of an entry: refused",
+			"insert of given ledgers beside insert of an entry: compiled",
+			"insert of given ledgers beside put of an entry: compiled",
 			"put of given ledgers beside insert of an entry: refused",
 			"put of given ledgers beside put of an entry: refused",
 			"given ledgers beside an entry's removal: compiled",
@@ -104,7 +105,7 @@ export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutO
 				const reason = refused(
 					compile(value),
 					"QueriedOwnerAppend",
-					"an owner a query states may be inserted at its starts, which the check refuses"
+					"an owner a query states may be put at its starts, which the check refuses"
 				).reason
 				const write = Arr.findFirst(
 					defined(descOf(value).strata[at], "the refused stratum").members,
@@ -128,15 +129,15 @@ export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutO
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the queried owner's append rule and the whole delete's put rule"
+			name: "the queried owner's put rule and the whole delete's put rule"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\tif (op === "delete") {',
-				replacement: '\t\tif (op === "delete" || op === "put") {',
-				why: "A put of owners read from a query beside an append to their family compiles, QueriedOwnerAppend refusing only their insert."
+				original: '\t\tif (member.op !== "put") {',
+				replacement: '\t\tif (member.op !== "insert") {',
+				why: "A put of owners read from a query beside an append to their family compiles, QueriedOwnerAppend refusing nothing."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",

@@ -139,13 +139,14 @@ export const compile = (value: unknown) =>
 		locks: writeLocks(artifacts)
 	})
 
-/** The first stratum whose owners a query may insert beside an insert or put of their members: the refusal's place,
- * the owners' write and the members'. */
+/** The first stratum that puts owners a query may insert beside an insert or put of their members: the refusal's
+ * place, the owners' write and the members'. An insert of them is its family statement's (write/frontend/compile.ts
+ * strataScanned), which compiles. */
 export const refusalOf = (strata: ReadonlyArray<Stratum>) =>
 	Arr.findFirst(strata, (s, at) =>
 		Option.isSome(s.owner) &&
 		s.owner.value.source === "given" &&
-		s.owner.value.op !== "delete" &&
+		s.owner.value.op === "put" &&
 		Option.isSome(s.member) &&
 		s.member.value !== "delete"
 			? Option.some({ at, op: s.owner.value.op, member: s.member.value })
@@ -164,7 +165,8 @@ export const wholeRefusalOf = (strata: ReadonlyArray<Stratum>) =>
 	)
 
 export type OwnerFeature =
-	| `${"insert" | "put"} of given ledgers beside ${"insert" | "put"} of an entry: refused`
+	| `put of given ledgers beside ${"insert" | "put"} of an entry: refused`
+	| `insert of given ledgers beside ${"insert" | "put"} of an entry: compiled`
 	| "a deletion of ledgers beside a put of an entry: refused"
 	| "a deletion of ledgers beside an entry's removal: compiled"
 	| "given ledgers beside an entry's removal: compiled"
@@ -198,9 +200,16 @@ export const compiledFeatures = (strata: ReadonlyArray<Stratum>): ReadonlyArray<
 		switch (s.owner.value.source) {
 			case "given":
 				return [
-					...(Option.isSome(s.member)
-						? (["given ledgers beside an entry's removal: compiled"] as const)
-						: (["given ledgers beside no entry: compiled"] as const)),
+					...(Option.isSome(s.member) &&
+					s.member.value !== "delete" &&
+					s.owner.value.op === "insert"
+						? ([`insert of given ledgers beside ${s.member.value} of an entry: compiled`] as const)
+						: []),
+					...(Option.isNone(s.member)
+						? (["given ledgers beside no entry: compiled"] as const)
+						: s.member.value === "delete"
+							? (["given ledgers beside an entry's removal: compiled"] as const)
+							: []),
 					...(later ? (["given ledgers sequenced before an append: compiled"] as const) : [])
 				]
 			case "restated":

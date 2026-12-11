@@ -353,8 +353,8 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\t: source.walked.has(key) || computes(source.stamps, key)",
-				replacement: "\t\t: true",
+				original: "\t\t\treturn source.walked.has(key) || computes(source.stamps, key)",
+				replacement: "\t\t\treturn true",
 				why: "A nested row states every column, the counts and ends of the counted families it owns among them, which a nested write never states and its stored group holds: the kept case's node 2, inserted again without its stored counted member, meets its stored row at its count and is refused on R0's key where the insert is no change (1ad6e4df9, the defect KEYSTRESS's G4, this property, found)."
 			},
 			{

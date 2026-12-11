@@ -35,7 +35,6 @@ import {
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
 import { type DeleteAnchor, deleteAnchor } from "#compiler/write/delete/anchor.ts"
-import { type FamilySource, familyInput } from "#compiler/write/delete/unit.ts"
 import type { RowLayout } from "#compiler/write/family/statements.ts"
 import {
 	type ClaimsCheck,
@@ -52,6 +51,8 @@ import {
 	familyNodeRelations
 } from "#compiler/write/frontend/schedule.ts"
 import {
+	type FamilySource,
+	familyInput,
 	heldColumns,
 	type InputProof,
 	inputFamily,
@@ -826,6 +827,11 @@ const familyStepsOf = (
 			return checksOver(familyInput(source))
 		}
 		const node = source.node
+		/** A query's rows its family statement reads from a carrier already filled (`queriedFills`), checked there. */
+		const queried = source.kind === "described" ? sources.get(node) : undefined
+		if (queried !== undefined) {
+			return checksOver(familyInput(queried))
+		}
 		const fields = keyFirst(c.relation).filter((f) => node.heading.some((h) => h.name === f.name))
 		const op = source.kind === "filled" ? "insert" : "delete"
 		const carrier = supply.next(
@@ -856,6 +862,59 @@ const familyStepsOf = (
 		return [...due.flatMap(checkSteps), { kind: "family", stratum, node: f.node, riding: unridden }]
 	}
 }
+
+/**
+ * The fills of the queries' rows a stratum's family statements insert (FamilyAdditions `described`), each recorded in
+ * `sources` by its node with the carrier it fills, which its family statement and every precheck of its facts read in
+ * its place (`familyStepsOf`): a query read where a statement of the stratum before its family statement changes what it
+ * reads, directly or through a role's view (`storedReads`), is carried from the stratum's start, where its rows are
+ * the stratum's starting state, as every member's are (`sequentialSteps`); every other is read inline by its family
+ * statement, whose own writes it never sees, a statement's CTEs reading its snapshot. The statements before a family
+ * statement are, realized one after another, its turn's earlier actions and family statements, and realized in one
+ * statement, every action, which runs before every family statement (`planWrite`).
+ */
+const queriedFills = (
+	frontend: RestatedFrontend,
+	drafted: ReadonlyArray<ActionDraft>,
+	family: ReadonlyArray<FamilyAt>,
+	realization: Realization,
+	supply: CarrierSupply,
+	sources: Map<RelNode, CarriedSource>
+): ReadonlyArray<MemberFill> =>
+	family.flatMap((f, i): ReadonlyArray<MemberFill> => {
+		const node = f.node
+		if (node.kind !== "additions" || node.appends !== "rows") {
+			return []
+		}
+		const before = copiedInto(frontend.laws.copies, [
+			...family.slice(0, i).flatMap((e) => familyNodeRelations(e.node)),
+			...drafted
+				.filter(
+					(d) => (realization.kind === "single" || d.at.index < f.at) && d.steps.some(isWriteStep)
+				)
+				.map((d) => d.action.info.relation.name)
+		])
+		return node.described.flatMap((e): ReadonlyArray<MemberFill> => {
+			const source = e.source
+			if (
+				source.kind !== "described" ||
+				!directReads(source.node, new Set()).some((r) =>
+					[r, ...storedReads(frontend.schema.world, r)].some((x) => before.has(x))
+				)
+			) {
+				return []
+			}
+			const carrier = supply.next(
+				readHeading("insert", factHeading(e.stated)),
+				nodeRows([source.node], `a query's rows of ${e.relation}`)
+			)
+			sources.set(source.node, {
+				kind: "carrier",
+				input: { kind: "carrier", carrier, family: [], proof: unproved }
+			})
+			return [{ kind: "member", carrier, node: source.node, relation: e.relation }]
+		})
+	})
 
 /** Whether `root` reaches a node of `carried`, a shared sub-query's copy whose carrier a statement of its stratum
  * fills. */
@@ -1840,6 +1899,10 @@ export const planWrite = (
 						outside: (copy) => reached.some((nodes, t) => t !== s && nodes.has(copy))
 					}
 		const shares = members.length < 2 ? [] : evidence.shares(members, realizing)
+		const queried = queriedFills(frontend, drafted, family, realization, supply, sources)
+		if (isNonEmpty(queried)) {
+			strata.push({ kind: "fill", stratum: s, fills: queried })
+		}
 		const familyStep = familyStepsOf(s, checks, supply, sources, filled)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(

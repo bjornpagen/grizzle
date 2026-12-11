@@ -152,9 +152,11 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 		const nestedRelations = new Set(
 			frontend.nested.flatMap((n) => (n.stratum === stratum ? [...n.nesting.layouts.keys()] : []))
 		)
+		const fill = defined(frontend.fresh.get(stratum), `the fresh fill of stratum ${stratum}`)
 		const reached = families.filter(
 			(f) =>
 				!isSequence(f) &&
+				!fill.scanned.has(familyKey(f.id)) &&
 				(appended.some((a) => a.relation === f.member.name) || nestedRelations.has(f.member.name))
 		)
 		const owners = new Map<StoredRelationName, FreshOwner>()
@@ -169,7 +171,7 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 				nested: nestedOwner(frontend, stratum, owner.name)
 			})
 		}
-		const left = defined(frontend.fresh.get(stratum), `the fresh fill of stratum ${stratum}`).left
+		const left = fill.left
 		return [
 			{
 				stratum,

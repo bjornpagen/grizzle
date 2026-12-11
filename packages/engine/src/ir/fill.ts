@@ -322,6 +322,19 @@ const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
 	if (!family.owner.mutable) {
 		return { kind: "kept" }
 	}
+	const settled = settledCopies(layouts, family)
+	return isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }
+}
+
+/**
+ * The owner columns `family`'s settled copies read, by key, of its member's layout among `layouts`: each column a copy
+ * along the family's own owner axis carries that every edit of one of its groups writes (`groupWritten`), its count, a
+ * last copy or a generated field over one, which a member draws at its group's new count (GroupStart `whole`).
+ */
+export const settledCopies = (
+	layouts: FillOrder["layouts"],
+	family: Family
+): ReadonlyArray<ColumnKey> => {
 	const own = drawsFor(family)
 	const written = groupWritten({ layouts }, family)
 	const relation = family.member.name
@@ -329,7 +342,7 @@ const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
 		layouts.get(layoutKey(relation, { kind: "member", family })),
 		`the fill layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`
 	).columns
-	const settled = [
+	return [
 		...new Set(
 			columns.flatMap((c) =>
 				c.rule.kind === "ownerCopy" && own(c.rule) && written.has(columnKey(c.rule.to))
@@ -338,7 +351,6 @@ const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
 			)
 		)
 	]
-	return isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }
 }
 
 /** Where `family`'s edits draw its groups, as the fill order decided it (`FillOrder.starts`). */

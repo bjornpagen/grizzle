@@ -184,6 +184,23 @@ export type WriteInput =
  * one statement's that reads it, so a member two statements read is carried. */
 export type RereadInput = Exclude<WriteInput, { readonly kind: "described" }>
 
+/** Where a family statement's rows come from, a unit delete's and a claims precheck's of them alike
+ * (write/frontend/compile.ts MemberCheck): an enumerated slot's facts; a described source of the write DAG, read inline;
+ * or, where the plan places one, the carrier a described source fills, which a precheck reads too, so both read one
+ * evaluation of it (write/schedule/plan.ts familyStepsOf), as an action's described member several statements read is
+ * carried. */
+export type FamilySource =
+	| { readonly kind: "slot"; readonly input: RelationInput }
+	| { readonly kind: "described"; readonly node: RelNode }
+	| { readonly kind: "carrier"; readonly input: Extract<WriteInput, { readonly kind: "carrier" }> }
+
+/** A family statement's source as its statement reads it: its slot's relation parameter, its described source inline,
+ * proving nothing of its rows, or its carrier. */
+export const familyInput = (source: FamilySource): WriteInput =>
+	source.kind === "described"
+		? { kind: "described", node: source.node, proof: unproved }
+		: source.input
+
 /** A relation parameter: the slot's facts, its columns in two parts, each in key-first order, a query entry's in its
  * facts' order (`entryInput`), which every statement reading it declares whole (`readInput`). */
 export interface RelationInput {

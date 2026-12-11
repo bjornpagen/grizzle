@@ -1,3 +1,4 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -152,6 +153,7 @@ import {
 	type AppendedMember,
 	additionsSql,
 	memberKeyOf,
+	type DescribedRows,
 	type OwnerRows,
 	type PutOwner,
 	type RowSource
@@ -715,7 +717,20 @@ const familyProgram = (
 				)
 				/** The member relations the statement appends, or, appending none, the one whose owners it recounts. */
 				const members = node.appends === "rows" ? node.members : [node.member]
-				/** Each appended relation's row sources: its slots, then its nested rows. */
+				/** Each query's rows the statement inserts, by relation, in the statement's order (FamilyAdditions
+				 * `described`), each read from the carrier its plan fills where it fills one (WritePlan `sources`). */
+				const queried = new Map<string, Array<DescribedRows>>()
+				for (const e of node.appends === "rows" ? node.described : []) {
+					const carried = e.source.kind === "described" ? sources.get(e.source.node) : undefined
+					const source = carried ?? e.source
+					if (source.kind === "slot") {
+						defect(`a query's rows of ${e.relation} read from a slot`)
+					}
+					queried
+						.getOrInsertComputed(e.relation, () => [])
+						.push(Object.freeze({ kind: "described", source, stated: e.stated, stamps: e.stamps }))
+				}
+				/** Each appended relation's row sources: its slots, its queries' rows, then its nested rows. */
 				const sourced = new Map<string, [RowSource, ...Array<RowSource>]>()
 				for (const edit of stratumEdits) {
 					const slots = edit.slots.flatMap((e) => {
@@ -732,6 +747,18 @@ const familyProgram = (
 					})
 					if (isNonEmpty(slots)) {
 						sourced.set(edit.relation.name, [{ kind: "slots", slots }])
+					}
+				}
+				for (const [name, rows] of queried) {
+					const known = sourced.get(name)
+					const [first, ...rest] = rows
+					if (first === undefined) {
+						continue
+					}
+					if (known === undefined) {
+						sourced.set(name, [first, ...rest])
+					} else {
+						appendAll(known, rows)
 					}
 				}
 				for (const [name, source] of nestedRows) {
@@ -760,18 +787,22 @@ const familyProgram = (
 									family: f.family,
 									drawn: f.drawn,
 									start: f.start,
-									fresh: isSequence(f.family)
-										? ({ kind: "none" } as const)
-										: ({
-												kind: "drawn",
-												stratum: s,
-												layout: freshLayoutOf(frontend, f.family, s),
-												stamps:
-													defined(
-														frontend.fresh.get(s),
-														`the fresh fill of stratum ${s}`
-													).stamps.get(relation.name) ?? []
-											} as const)
+									fresh:
+										isSequence(f.family) ||
+										defined(frontend.fresh.get(s), `the fresh fill of stratum ${s}`).scanned.has(
+											familyKey(f.family.id)
+										)
+											? ({ kind: "none" } as const)
+											: ({
+													kind: "drawn",
+													stratum: s,
+													layout: freshLayoutOf(frontend, f.family, s),
+													stamps:
+														defined(
+															frontend.fresh.get(s),
+															`the fresh fill of stratum ${s}`
+														).stamps.get(relation.name) ?? []
+												} as const)
 								})),
 								owns: all.filter((f) => f.owner.name === name && !isSequence(f)),
 								key: memberKeyOf(
@@ -836,14 +867,22 @@ const familyProgram = (
 						({ owner, rows }) =>
 							[
 								owner,
-								mapNonEmpty(rows, (r): OwnerRows =>
-									r.kind === "slot"
-										? { kind: "slot", slot: memberSlotOf(frontend, r.slot) }
-										: defined(
+								mapNonEmpty(rows, (r): OwnerRows => {
+									switch (r.kind) {
+										case "slot":
+											return { kind: "slot", slot: memberSlotOf(frontend, r.slot) }
+										case "nestedRows":
+											return defined(
 												nestedRows.get(owner),
 												`the nested rows of ${owner} a held copy reads`
 											)
-								)
+										case "described":
+											return defined(
+												queried.get(owner)?.[r.at],
+												`the query's rows of ${owner} a held copy reads`
+											)
+									}
+								})
 							] as const
 					)
 				)

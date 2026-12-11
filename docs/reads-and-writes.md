@@ -781,13 +781,21 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   that reads another table or compares otherwise is a query's. Its keys are required, and their order means nothing.
   `ChangeSet.empty(S).deleteWhere({ Node: { package }, Entry: { package } }).insertAll(rows)` replaces a package.
 - **A row holds the fields its caller writes**, `Written<R>` ([How a field is written](schema.md#how-a-field-is-written)). A
-  family's member is a row of its own, nested under its owner only in a sequence ([Families](schema.md#families)), and written
-  from an array, never from a query, since grizzle draws its family's values from its rows on the host. Its owner may be
-  written through a query entry, and so may a counted family's member be inserted
+  family's member is a row of its own, nested under its owner only in a sequence ([Families](schema.md#families)). A
+  sequence's member is written from an array, nested in order under its owner. A counted family's member may be inserted
+  by a query too, a rule over stored rows and the call's parameters: its family statement draws the family's values from
+  the query's rows in the statement that inserts them, and an owner of that family the stratum inserts, from an array
+  or a query, is inserted by the same statement, its count and ends drawn from the members it appends there. So a
+  write that numbers its change from the stored one inserts the change, its owner of a counted family and the
+  family's members by queries over that numbering, `Change` from the stored one, `Tags` and each `Tag` from `Change`'s
+  query bound to the key, joined to a relation parameter of tags, in one call, and never reads the number back to the
+  host.
+  Its owner may be written through a query entry, and so may a counted family's member be inserted from an array
   ([Writing through a role](access.md#writing-through-a-role)): its family statement writes each member as the
   entry's fill gives it, each field the entry fixes at its literal or the session's claim, after the entry's precheck
   and under its row policy, so metis's `MyVersionFramework`, fixing `by` to the session's subject, inserts a version's
-  frameworks beside it. A put or a delete of a member is its family's edit of stored rows, and is written whole.
+  frameworks beside it. A put or a delete of a member is its family's edit of stored rows, and is written whole from an
+  array.
 
 ### A table a put updates keeps room for its rows' new versions
 
