@@ -23,6 +23,7 @@ import {
 	fenceQuery,
 	type ColdPlans,
 	coldPlans,
+	type CompiledLocks,
 	type LockedRelations,
 	lockedRelations,
 	type PlannedCall,
@@ -178,23 +179,30 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
  * (LockedRelations). */
 export type LockedLogin = ReadonlyMap<string, ReadonlyMap<string, LockedRelations>>
 
+/** What grizzle compiles of a call's locks (CompiledLocks), counted or partial alike. */
+const compiledOf = (l: LockedRelations): CompiledLocks => {
+	switch (l.kind) {
+		case "counted":
+			return l
+		case "partial":
+			return l.compiled
+	}
+}
+
 /**
- * The more of two calls' locked relations: a declared function's on either side, every such function of both, counts
- * none; else the one of the greater total, the first of two alike, whose every relation one call of it locks.
+ * The more of two calls' locked relations: the compiled locks of the greater total, the first of two alike, partial
+ * where either is, past every declared function of both.
  */
 const moreLocked = (a: LockedRelations, b: LockedRelations): LockedRelations => {
-	if (a.kind === "declared") {
-		return b.kind === "declared"
-			? {
-					kind: "declared",
-					functions: sortNonEmpty(
-						dedupeNonEmpty(extendNonEmpty(a.functions, b.functions)),
-						Order.String
-					)
-				}
-			: a
-	}
-	return b.kind === "declared" || b.total > a.total ? b : a
+	const compiled = compiledOf(b).total > compiledOf(a).total ? compiledOf(b) : compiledOf(a)
+	const functions = [
+		...(a.kind === "partial" ? a.functions : []),
+		...(b.kind === "partial" ? b.functions : [])
+	]
+	const [first, ...rest] = Arr.sort(Arr.dedupe(functions), Order.String)
+	return first === undefined
+		? { kind: "counted", ...compiled }
+		: { kind: "partial", compiled, functions: [first, ...rest] }
 }
 
 /**

@@ -575,8 +575,10 @@ backend's fast-path slots: groups of 16, 8 at the default `max_locks_per_transac
 one group by its OID, so a lock goes to the shared lock table, under the lock manager's partition lock, where its
 group already holds 16 relations, whatever the other groups hold. A write's count is held under half the slots, 64 at
 the default: 8 a group where OIDs spread evenly, which bounds the load and leaves a full group unlikely, never
-impossible. A member whose call reaches a declared function, whose body grizzle never reads, has none
-(`{ kind: "declared", functions }`).
+impossible. A member whose call reaches a declared function counts what grizzle compiles alone:
+`{ kind: "partial", compiled, functions }`, `compiled` the relations and total as above and `functions` each declared
+function the call reaches, whose body grizzle never reads; it runs as a role of no privilege on any table, so it locks
+none of the installation's relations, but it may read a system catalog, which no count sees.
 
 ### A call's first plans are counted
 

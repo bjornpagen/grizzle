@@ -294,8 +294,9 @@ export const plannedQueriesOf = (
  * key's check behind them as the snapshot records the installation's planned queries, with every index of each and the
  * TOAST relations of each table it writes, and their count (engine program/planned.ts lockedRelations): the most a call's transaction holds, as a session that plans each statement
  * locks them, against PostgreSQL's fast-path slots, past which each further lock takes the lock manager's partition
- * lock. A member whose call reaches an application's declared function, whose body grizzle never reads, has none
- * (`declared`). It compiles the login under the snapshot as compileServed does, and is refused where compileServed is.
+ * lock. A member whose call reaches an application's declared function, whose body grizzle never reads, counts what
+ * grizzle compiles alone, `partial`, naming each such function, which may lock a system catalog besides. It compiles
+ * the login under the snapshot as compileServed does, and is refused where compileServed is.
  */
 export const lockedRelationsOf = (
 	login: AnyLogin,

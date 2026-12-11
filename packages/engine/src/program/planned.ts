@@ -570,16 +570,16 @@ type Walked =
  * The walk of `call` as the session's call `of` makes it (see the header) under the installation's planned queries
  * `graph`, whose Db's own statements are `session`, its own writes having written rows as `wrote` says: the seal's
  * queries, walked from its statement as the login, which sends it, on a session's first call alone; the prologue's
- * and the call's on every call, the seal and the claims' entry each a definer's, the owner's; or the declared
- * functions it reaches (PlannedQueries `declared`).
+ * and the call's on every call, the seal and the claims' entry each a definer's, the owner's; each declared function
+ * it reaches among them (Walk `declared`), whose body the walk never enters.
  */
-const walkOf = (
+const walkedOf = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	call: PlannedCall,
 	of: CallOf,
 	wrote: Wrote
-): Walked => {
+): Walk => {
 	/** The walk of the call under the sides `holding` may hold rows (Walk `may`). */
 	const walkUnder = (
 		holding: ReadonlySet<string> | "every side",
@@ -620,6 +620,21 @@ const walkOf = (
 		}
 		walk = next
 	}
+	return walk
+}
+
+/**
+ * The walk of `call` (`walkedOf`), or the declared functions it reaches (PlannedQueries `declared`), whose bodies'
+ * queries grizzle cannot count.
+ */
+const walkOf = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall,
+	of: CallOf,
+	wrote: Wrote
+): Walked => {
+	const walk = walkedOf(graph, session, call, of, wrote)
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
 	return first === undefined
 		? { kind: "walked", walk }
@@ -747,18 +762,28 @@ export interface LockedRelation {
 }
 
 /**
- * The relations one call's transaction locks and keeps to its end (`lockedRelations`): each relation it reaches, by its
- * printed name in code point order, with its indexes and the TOAST relations its write takes, and their count, tables,
- * views, indexes and TOAST relations alike (`total`); or
- * the declared functions it reaches (PlannedQueries `declared`), whose bodies' relations grizzle cannot count.
+ * The relations a call's own statements and every body grizzle compiles behind them lock and keep to the transaction's
+ * end (`lockedRelations`): each relation, by its printed name in code point order, with its indexes and the TOAST
+ * relations its write takes, and their count, tables, views, indexes and TOAST relations alike (`total`).
+ */
+export interface CompiledLocks {
+	readonly relations: ReadonlyArray<LockedRelation>
+	readonly total: number
+}
+
+/**
+ * The relations one call's transaction locks and keeps to its end (`lockedRelations`): `counted`, every one, a closed
+ * bound (CompiledLocks); or `partial`, where the call reaches the application's declared functions, `functions`, by
+ * their printed names, whose bodies grizzle never reads: what grizzle compiles locks `compiled`, and each such body may
+ * lock more, a system catalog PUBLIC reads among them (docs/schema.md "Declared functions"), which no count sees.
  */
 export type LockedRelations =
+	| ({ readonly kind: "counted" } & CompiledLocks)
 	| {
-			readonly kind: "counted"
-			readonly relations: ReadonlyArray<LockedRelation>
-			readonly total: number
+			readonly kind: "partial"
+			readonly compiled: CompiledLocks
+			readonly functions: NonEmptyReadonlyArray<string>
 	  }
-	| Extract<PlannedQueries, { readonly kind: "declared" }>
 
 /**
  * The relations a call of `call` locks under the installation's planned queries `graph`, whose Db's own statements
@@ -774,6 +799,10 @@ export type LockedRelations =
  * table the fence locks, alone (lockcmds.c LockTableCommand opens no index). Each relation a statement names is locked
  * to the transaction's end (AcquireRewriteLocks, AcquireExecutorLocks), each once however many statements lock it.
  *
+ * A declared function the call reaches is counted past, never into: it runs as the installation's function owner, a
+ * role of no privilege on any table, so its body locks none of the installation's relations, but it may read a system
+ * catalog PUBLIC reads, which no count sees, so the call's count is `partial`, naming each such function.
+ *
  * It is the most a call locks, the count of a transaction that plans each statement it runs, as a session's first run
  * of each does and every run after an invalidation, and writes a value out of line wherever a row may hold one: a
  * later run of a statement's cached plan locks the indexes its plan scans alone, and an INSERT with no ON CONFLICT none
@@ -787,11 +816,8 @@ export const lockedRelations = (
 	session: PlannedSession,
 	call: PlannedCall
 ): LockedRelations => {
-	const walked = walkOf(graph, session, call, "warm", "every")
-	if (walked.kind === "declared") {
-		return walked
-	}
-	const reached = walked.walk.relations
+	const walk = walkedOf(graph, session, call, "warm", "every")
+	const reached = walk.relations
 	const relations = [
 		...[...reached].map(([relation, access]): LockedRelation => {
 			const planned = defined(
@@ -809,11 +835,14 @@ export const lockedRelations = (
 			.filter((relation) => !reached.has(relation))
 			.map((relation): LockedRelation => ({ relation, indexes: 0, toast: 0 }))
 	].toSorted((a, b) => compareStrings(a.relation, b.relation))
-	return {
-		kind: "counted",
+	const compiled: CompiledLocks = {
 		relations,
 		total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0)
 	}
+	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
+	return first === undefined
+		? { kind: "counted", ...compiled }
+		: { kind: "partial", compiled, functions: [first, ...rest] }
 }
 
 /**

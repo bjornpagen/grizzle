@@ -190,6 +190,7 @@ export {
 	type CallOf,
 	type ColdPlans,
 	coldPlans,
+	type CompiledLocks,
 	type LockedRelation,
 	type LockedRelations,
 	lockedRelations,

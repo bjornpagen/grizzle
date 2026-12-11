@@ -74,9 +74,9 @@ export const noMemberLocksMoreRelationsThanItsBound = property.exhaust(budgetMem
 		({ member, locked }: BudgetMember) =>
 			Effect.sync(() => {
 				switch (locked.kind) {
-					case "declared":
+					case "partial":
 						return assert.fail(
-							`${member} reaches the declared functions ${Arr.join(locked.functions, ", ")}, whose relations no count reads`
+							`${member} reaches the declared functions ${Arr.join(locked.functions, ", ")}, whose bodies no count reads: its count is partial`
 						)
 					case "counted": {
 						const relations = Arr.join(
