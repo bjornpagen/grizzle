@@ -16,10 +16,11 @@
 # own in grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec
 # and MemoryMax=24G, the consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and
 # the end of its log. A consumer's copy is deleted once every config passed and kept for reading when one fails.
-# A consumer's configs are restated to the grizzle commit's required settings where the consumer's commit predates them
-# (restateConfig, below): each restate rewrites the copy alone and names its value per consumer, never a default, and a
-# config a restate cannot rewrite fails its consumer loudly, as a config grizzle refuses does: no consumer's leg passes
-# or compares without every config generated. Each config's generated folders are kept beside its log
+# A consumer's copy is restated to the grizzle commit's public API where the consumer's commit predates a change of it,
+# by the one restater scripts/consumer-dump.sh uses (consumer-dump/restate.sh): qti-pie's sources whole, every other
+# consumer's configs' planAdvice, its value named per consumer, never a default. A restate that fails fails its consumer
+# loudly, its first error printed, as a config grizzle refuses does: no consumer's leg passes without every config
+# generated. Each config's generated folders are kept beside its log
 # (out-<consumer>-<config>/), so two legs' outputs diff (`diff -r`).
 # Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. Copies and grizzle trees:
 # ${XDG_CACHE_HOME:-~/.cache}/grizzle-consumer-leg, a cache made again when missing. It exits 1 when any config fails.
@@ -54,6 +55,26 @@ if [ ! -d "$tree" ]; then
 	mv -T "$making" "$tree" 2> /dev/null || rm -r -- "$making"
 fi
 
+# The commit a consumer's trunk names: its hub's HEAD, but metis's, its repin at grizzle 82af85bb (PIN5-1211's metis
+# tree), until metis repins past its hub's HEAD, whose older grizzle API no restater states.
+METIS_REPIN=cacfe84d220494ff526826d1d8bbc9d54e624e7a
+trunkOf() {
+	case $1 in
+	metis) echo "$METIS_REPIN" ;;
+	*) echo HEAD ;;
+	esac
+}
+
+# The planAdvice a consumer's own configs state where its commit predates the setting (consumer-dump/restate.sh
+# restateAdvice), each consumer's production host's: metis "absent"; qti-pie's is its restater's (QTI_PIE_PLAN_ADVICE).
+# None for any other consumer, which fails its leg where it needs one.
+adviceOf() {
+	case $1 in
+	metis) echo absent ;;
+	*) echo "" ;;
+	esac
+}
+
 # leg <consumer> <commit, trunk or checkout>: the consumer's copy made, the tree laid over it, installed, and each config
 # generated, as the consumer's unit; its verdicts printed; its status returned.
 leg() {
@@ -66,7 +87,7 @@ leg() {
 		fi
 	else
 		from="$hubs/$consumer.git"
-		if [ "$rev" = trunk ]; then rev=HEAD; fi
+		if [ "$rev" = trunk ]; then rev=$(trunkOf "$consumer"); fi
 		sha=$(git --git-dir="$from" rev-parse --verify --quiet "$rev^{commit}") || {
 			echo "FAIL $consumer: $rev names no commit of its hub ($from)"
 			return 1
@@ -83,7 +104,15 @@ leg() {
 		-p StandardOutput="append:$logs/$consumer.log" -p StandardError="append:$logs/$consumer.log" -- \
 		/bin/bash -c '
 			set -u
-			copy=$1 from=$2 sha=$3 work=$4 tree=$5 logs=$6 consumer=$7 commit=$8
+			copy=$1 from=$2 sha=$3 work=$4 tree=$5 logs=$6 consumer=$7 commit=$8 here=$9 commitStore=${10} advice=${11}
+			# advise <config>: the config states the consumer'"'"'s planAdvice where the grizzle commit requires it and the
+			# config states none (consumer-dump/restate.sh restateAdvice); a consumer of no stated value fails there.
+			advise() {
+				planAdviceSetting "$commit" || return 0
+				grep -q "planAdvice:" "$1" && return 0
+				[ -n "$advice" ] || { echo "RESTATE-FAILED $consumer $1: no planAdvice is stated for $consumer"; return 1; }
+				restateAdvice "$1" "$advice"
+			}
 			"$copy" "$from" "$sha" "$work" || exit 3
 			cd "$work" || exit 3
 			# Every vendored grizzle, the outermost first: the one whose command line generates.
@@ -93,29 +122,6 @@ leg() {
 				rsync -a --delete --exclude=/.consumer-gitlinks "$tree/" "$vendored/" || exit 3
 			done
 			echo "consumer $consumer $sha, grizzle $commit laid over: $grizzles" > .consumer-provenance
-			# restateConfig <config>: the config in the settings the grizzle commit requires (cli/errors.ts names each
-			# required setting) that the consumer'"'"'s commit predates. planAdvice (grizzle 5b036a3f): whether the database
-			# loads pg_plan_advice, stated per consumer, each one'"'"'s production host: qti-pie on PlanetScale and metis,
-			# which vendors qti-pie'"'"'s and den'"'"'s configs, "absent". A consumer of no stated value, or a config with no
-			# rolePrefixBytes line to state it after, fails.
-			restateConfig() {
-				local config=$1 advice
-				grep -q "^	\"planAdvice\",\$" "$tree/packages/grizzle/src/cli/errors.ts" || return 0
-				grep -q "planAdvice:" "$config" && return 0
-				case $consumer in
-				qti-pie | metis) advice=absent ;;
-				*)
-					echo "RESTATE-FAILED $consumer $config: no planAdvice is stated for $consumer"
-					return 1
-					;;
-				esac
-				perl -pi -e "s/^(\\s*)(rolePrefixBytes: .*,)\$/\$1\$2\n\$1planAdvice: \"$advice\",/" "$config" || return 1
-				grep -q "planAdvice: \"$advice\"," "$config" || {
-					echo "RESTATE-FAILED $consumer $config: no rolePrefixBytes line to state planAdvice after"
-					return 1
-				}
-				echo "restated $consumer $config: planAdvice \"$advice\""
-			}
 			# Every config the tree holds, outside node_modules and its vendored grizzles (their own test configs).
 			prune=()
 			for vendored in $grizzles; do prune+=(-path "./$vendored" -prune -o); done
@@ -123,11 +129,25 @@ leg() {
 			find . -name node_modules -prune -o "${prune[@]}" -type f "(" "${configs[@]}" ")" -print | cut -c3- | sort > "$logs/$consumer.configs"
 			[ -s "$logs/$consumer.configs" ] || { echo "$consumer holds no grizzle config"; exit 3; }
 			pnpm install --frozen-lockfile --silent || exit 4
+			# The copy restated to the grizzle commit'"'"'s public API, where the consumer'"'"'s commit predates a change of it
+			# (consumer-dump/restate.sh): qti-pie'"'"'s sources by its restater, after the install, whose TypeScript its
+			# rewriters read; every other consumer'"'"'s configs state its planAdvice (advice). A restate that fails fails
+			# the consumer, its first error printed.
+			. "$here/consumer-dump/restate.sh"
+			G=$commitStore
+			case $consumer in
+			qti-pie)
+				restate "$work" "$commit" "$sha" > "$logs/restate-$consumer.log" 2>&1 || {
+					echo "RESTATE-FAILED $consumer: $(grep -m 1 RESTATE-FAILED "$logs/restate-$consumer.log")"
+					exit 5
+				}
+				;;
+			esac
 			failed=0
 			while read -r config; do
 				dir=$(dirname "$config")
 				label=$(echo "$config" | tr / _)
-				if ! restateConfig "$config" > "$logs/gen-$consumer-$label.log" 2>&1; then
+				if ! advise "$config" > "$logs/gen-$consumer-$label.log" 2>&1; then
 					echo "$config: restate failed" >> "$logs/$consumer.verdicts"
 					failed=1
 					continue
@@ -149,7 +169,8 @@ leg() {
 				[ "$status" -eq 0 ] || failed=1
 			done < "$logs/$consumer.configs"
 			exit "$failed"
-		' leg "$here/consumer-copy.sh" "$from" "$sha" "$work" "$tree" "$logs" "$consumer" "$commit" < /dev/null
+		' leg "$here/consumer-copy.sh" "$from" "$sha" "$work" "$tree" "$logs" "$consumer" "$commit" "$here" "$store" \
+		"$(adviceOf "$consumer")" < /dev/null
 	local status=$?
 	local config label
 	while read -r config; do
