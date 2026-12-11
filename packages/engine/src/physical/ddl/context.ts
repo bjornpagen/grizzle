@@ -1,4 +1,3 @@
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	headNonEmpty,
@@ -27,6 +26,7 @@ import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { evaluatedConstants } from "#compiler/physical/ddl/evaluated.ts"
 import { digestDomainDdl, snapshotGuardDdl } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
 import {
@@ -74,12 +74,6 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import type { Reach } from "#compiler/sql/reach.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { type StoredColumns, storedColumns } from "#compiler/sql/stored.ts"
-import {
-	type AstHooks,
-	identityHooks,
-	transformExpr,
-	transformStatement
-} from "#compiler/sql/transform.ts"
 import { borrowFunctionDdl, escalatingBorrowFunctionDdl } from "#compiler/write/borrow/function.ts"
 import { refusalFunctionDdl } from "#compiler/write/refusal.ts"
 
@@ -217,10 +211,6 @@ const noLawColumns: ReadonlyMap<string, TargetField> = new Map()
  * An object of the installation that evaluating a statement can run: a constant, a function of no argument whose body
  * runs where it is called, or a domain, whose base type and CHECKs run wherever a value is written or cast into it.
  */
-type Evaluated =
-	| { readonly kind: "constant"; readonly identifier: string }
-	| { readonly kind: "domain"; readonly identifier: NameKey }
-
 /**
  * What a role's statements evaluate of the installation, before any reachability: the statements of the objects they
  * run (the tables it writes, its views), the predicates its policies hold, the domains and constants its relations,
@@ -823,7 +813,7 @@ export class InstallBuilder {
 
 	/**
 	 * Every constant of the installation that evaluating `roots` runs, ordered by the identities they were named by, each
-	 * with its object: one reachability over the installation's constants and domains alike (`Evaluated`). A statement
+	 * with its object: one reachability over the installation's constants and domains alike (physical/ddl/evaluated.ts). A statement
 	 * or a predicate runs each constant it calls and each domain it names, as a column's type or a cast's, a typed
 	 * literal's or a parameter's target, since writing or coercing a value into a domain runs its CHECKs; a constant
 	 * runs what its body does, and a domain what its base type, a domain's base chain among them, and its CHECKs do.
@@ -834,64 +824,34 @@ export class InstallBuilder {
 	evaluated(
 		roots: EvaluationRoots
 	): ReadonlyArray<{ readonly name: FunctionName; readonly node: Node<"setup"> }> {
-		const constants = new Set<string>()
-		const domains = new Set<string>()
-		const pending: Array<SqlStatement> = [...roots.statements]
-		const reach = (object: Evaluated): void => {
-			const seen = object.kind === "constant" ? constants : domains
-			if (seen.has(object.identifier)) {
-				return
-			}
-			const node =
-				object.kind === "constant"
-					? this.#constants.get(object.identifier)?.node
-					: this.#types.get(object.identifier)
-			if (node === undefined) {
-				return
-			}
-			seen.add(object.identifier)
-			appendAll(pending, node.ddl)
-		}
-		const hooks: AstHooks = {
-			...identityHooks,
-			functionRef: (fn) => {
-				if (fn.schema === this.schema) {
-					reach({ kind: "constant", identifier: fn.name })
-				}
-				return fn
+		const constantNamed = (name: ObjectName): string | undefined =>
+			name.schema === this.schema && this.#constants.has(name.name) ? name.name : undefined
+		const reached = evaluatedConstants(
+			{
+				constant: (name) => {
+					const identifier = constantNamed(name)
+					return identifier === undefined ? undefined : this.#constants.get(identifier)?.node.ddl
+				},
+				domain: (name) => this.#types.get(nameKey(name))?.ddl
 			},
-			typeRef: (type) => {
-				if (type.kind === "named") {
-					reach({ kind: "domain", identifier: nameKey(type) })
-				}
-				return type
+			{
+				statements: roots.statements,
+				predicates: roots.predicates,
+				constants: [
+					...roots.constants.map((name) => ({ schema: this.schema, name })),
+					...[...this.#constants.keys()].flatMap((name) =>
+						roots.reached.calls.has(printObjectName({ schema: this.schema, name }))
+							? [{ schema: this.schema, name }]
+							: []
+					)
+				],
+				domains: [...roots.domains, ...this.domainsNamed(roots.reached.types)]
 			}
-		}
-		for (const identifier of roots.constants) {
-			reach({ kind: "constant", identifier })
-		}
-		for (const domain of roots.domains) {
-			reach({ kind: "domain", identifier: nameKey(domain) })
-		}
-		for (const identifier of this.#constants.keys()) {
-			if (roots.reached.calls.has(printObjectName({ schema: this.schema, name: identifier }))) {
-				reach({ kind: "constant", identifier })
-			}
-		}
-		for (const domain of this.domainsNamed(roots.reached.types)) {
-			reach({ kind: "domain", identifier: nameKey(domain) })
-		}
-		for (const predicate of roots.predicates) {
-			transformExpr(predicate, hooks)
-		}
-		for (let statement = pending.pop(); statement !== undefined; statement = pending.pop()) {
-			transformStatement(statement, hooks)
-		}
-		return [...constants]
-			.flatMap((identifier) => {
-				const known = this.#constants.get(identifier)
-				return known === undefined ? [] : [known]
-			})
+		)
+		return [...this.#constants]
+			.flatMap(([identifier, known]) =>
+				reached.has(nameKey({ schema: this.schema, name: identifier })) ? [known] : []
+			)
 			.toSorted((a, b) => compareIdentities(a.named, b.named))
 			.map((known) => ({
 				name: { schema: this.schema, name: known.named.identifier, args: known.args },

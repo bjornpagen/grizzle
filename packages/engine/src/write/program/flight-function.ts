@@ -30,8 +30,9 @@
  * starts at to its index: the line PostgreSQL's CONTEXT names when the statement fails ("PL/pgSQL function ... line N
  * at ..."), the body passed to PostgreSQL as it is, its first line `BEGIN`.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { either, always, type NeededInput, type Needs } from "#compiler/ir/needs.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
@@ -39,6 +40,7 @@ import type { NothingRecorded } from "#compiler/runtime/write/flight.ts"
 import { sentWhere } from "#compiler/runtime/write/steps.ts"
 import type {
 	Dml,
+	Expr,
 	OperandBody,
 	OperandSelect,
 	Select,
@@ -54,6 +56,8 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { composite, lit, target, types } from "#compiler/sql/build.ts"
 import { type CutPrint, printStatementCut } from "#compiler/sql/print.ts"
+import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
+import { inertVisitor, visitDml, visitSelect } from "#compiler/sql/transform.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
 
@@ -65,6 +69,18 @@ export interface FlightInput {
 	readonly attribute: string
 	readonly type: string
 	readonly slot: WriteParamSlot
+}
+
+/**
+ * What a flight function reaches as PostgreSQL runs it (sql/reach.ts Reach), each side by the role it runs as: its
+ * statements (`statements`), the statements the body runs, every one whose needs ever hold, which run as the writer and
+ * which the writer's grants are folded over (physical/ddl/writer.ts); and its input (`input`), the type of each
+ * attribute of its argument, which a call casts its values into as the caller, before the function runs, so the caller
+ * holds EXECUTE on each such domain's CHECKs (physical/ddl/roles.ts).
+ */
+export interface FlightReach {
+	readonly statements: Reach
+	readonly input: Pick<Reach, "types">
 }
 
 /** A line of a flight function's body a statement starts at, and the statement's index among the flight's statements. */
@@ -82,6 +98,7 @@ export interface FlightBody {
 	readonly text: string
 	readonly lines: ReadonlyArray<FlightLine>
 	readonly returning: ReadonlyArray<number>
+	readonly reach: FlightReach
 }
 
 /**
@@ -92,9 +109,11 @@ export interface FlightBody {
  */
 class Inputs {
 	readonly #bySlot = new Map<string, FlightInput>()
+	/** The type of every attribute, as a reach names it: what a call casts its values into. */
+	readonly #types = new ReachOf()
 
-	/** The attribute of `slot`, a new one of `type` where no statement read it before. */
-	of(slot: WriteParamSlot, type: string): FlightInput {
+	/** The attribute of `slot`, a new one of `type`, `ref` as the AST holds it, where no statement read it before. */
+	of(slot: WriteParamSlot, type: string, ref: TypeRef): FlightInput {
 		const key = canonicalTextOf(slot)
 		const known = this.#bySlot.get(key)
 		if (known !== undefined) {
@@ -102,7 +121,13 @@ class Inputs {
 		}
 		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, type, slot })
 		this.#bySlot.set(key, input)
+		this.#types.type(ref)
 		return input
+	}
+
+	/** The types of its attributes (FlightReach `input`). */
+	get types(): Pick<Reach, "types"> {
+		return { types: this.#types.reach().types }
 	}
 
 	get all(): ReadonlyArray<FlightInput> {
@@ -119,17 +144,36 @@ const inputRead = (input: FlightInput, type: string): string =>
 const spelledAgain = (cut: CutPrint): string =>
 	cut.placeholders.reduce((out, p) => `${out}$${String(p.number)}::${p.type}${p.after}`, cut.head)
 
-/** `cut` with each placeholder spelled as a read of its input, the statement's slots `slots` ($n is slots[n - 1]). */
+/** The type of each placeholder of `statement`, by its number, as the AST holds it. */
+const placeholderTypes = (statement: Dml): ReadonlyMap<number, TypeRef> => {
+	const out = new Map<number, TypeRef>()
+	const expr = (e: Expr): void => {
+		if (e.kind === "param") {
+			out.set(e.slot.number, e.type)
+		}
+	}
+	if (statement.kind === "select") {
+		visitSelect(statement, { ...inertVisitor, expr })
+	} else {
+		visitDml(statement, { ...inertVisitor, expr })
+	}
+	return out
+}
+
+/** `cut` with each placeholder spelled as a read of its input, the statement's slots `slots` ($n is slots[n - 1]) and
+ * its placeholders' types `refs`. */
 const spelledAsInputs = (
 	cut: CutPrint,
 	slots: ReadonlyArray<WriteParamSlot>,
+	refs: ReadonlyMap<number, TypeRef>,
 	inputs: Inputs
 ): string =>
 	cut.placeholders.reduce((out, p) => {
 		const slot =
 			slots[p.number - 1] ??
 			defect(`placeholder $${String(p.number)} of a flight statement holds a slot`)
-		return `${out}${inputRead(inputs.of(slot, p.type), p.type)}${p.after}`
+		const ref = defined(refs.get(p.number), `the type of placeholder $${String(p.number)}`)
+		return `${out}${inputRead(inputs.of(slot, p.type, ref), p.type)}${p.after}`
 	}, cut.head)
 
 /** The rows of a statement as its function returns them: its index, then its targets' cells as one record text. */
@@ -378,12 +422,13 @@ const performed = (select: string): string =>
 		? `PERFORM ${select.slice("SELECT ".length)};`
 		: defect("the settings' statement over nothing is one SELECT")
 
-/** A statement of the flight ready to place in the body: its index, its text and where it runs. */
+/** A statement of the flight ready to place in the body: its index, its text, where it runs and its AST. */
 interface Placed {
 	readonly index: number
 	readonly text: string
 	readonly rows: boolean
 	readonly needs: Needs
+	readonly bound: Dml
 }
 
 /**
@@ -414,10 +459,12 @@ export const flightBody = (
 			text: spelledAsInputs(
 				recorded === undefined ? sent : printStatementCut(recorded),
 				statement.spec.paramSlots,
+				placeholderTypes(bound),
 				inputs
 			),
 			rows: recorded !== undefined,
-			needs: statementNeeds(statement)
+			needs: statementNeeds(statement),
+			bound
 		})
 	}
 	const all = inputs.all
@@ -427,10 +474,12 @@ export const flightBody = (
 		out.push(performed(settings.text))
 	}
 	const lines: Array<FlightLine> = []
+	const reach = new ReachOf()
 	for (const p of placed) {
 		if (p.needs.length === 0) {
 			continue
 		}
+		reach.dml(p.bound)
 		const condition = needsCondition(p.needs, all)
 		if (condition !== undefined) {
 			out.push(`IF ${condition} THEN`)
@@ -447,6 +496,7 @@ export const flightBody = (
 		inputs: Object.freeze(inputs.all),
 		text: out.text,
 		lines: Object.freeze(lines),
-		returning: Object.freeze(placed.filter((p) => p.rows).map((p) => p.index))
+		returning: Object.freeze(placed.filter((p) => p.rows).map((p) => p.index)),
+		reach: Object.freeze({ statements: reach.reach(), input: inputs.types })
 	})
 }
