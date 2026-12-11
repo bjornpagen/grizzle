@@ -501,17 +501,51 @@ const plainCall = (fn: FunctionRef, args: ReadonlyArray<Expr>): Call => ({
 	over: undefined
 })
 
-export const call = (name: BuiltinFunctionName, args: ReadonlyArray<Expr>): Call =>
+/**
+ * A builtin function that `call` spells plainly: every one but array_agg, whose answer over no row is NULL, so an array
+ * an ungrouped query aggregates is `rowsArray`'s, with its empty answer stated, and a group's is `groupArray`'s.
+ */
+export type PlainFunctionName = Exclude<BuiltinFunctionName, "array_agg">
+
+export const call = (name: PlainFunctionName, args: ReadonlyArray<Expr>): Call =>
 	plainCall({ kind: "builtin", name }, args)
 
+/** The order an aggregated array holds its rows in: none anyone reads, or `by`'s. */
+export type RowsOrder =
+	| { readonly kind: "unordered" }
+	| { readonly kind: "ordered"; readonly by: NonEmptyReadonlyArray<OrderItem> }
+
+/** `array_agg(value [ORDER BY order])`, bare: the one spelling of the aggregate, for `rowsArray` and `groupArray`. */
+const arrayAggregate = (value: Expr, order: RowsOrder): Call => ({
+	...plainCall({ kind: "builtin", name: "array_agg" }, [value]),
+	orderBy: orderItemsOf(order)
+})
+
+/** The ORDER BY items `order` states: `by`'s, or none. */
+const orderItemsOf = (order: RowsOrder): ReadonlyArray<OrderItem> => {
+	switch (order.kind) {
+		case "unordered":
+			return []
+		case "ordered":
+			return order.by
+	}
+}
+
 /**
- * The array of `value` over the rows of an ungrouped query, of the array type `array`, its empty answer stated:
- * `COALESCE(array_agg(value), '{}'::array)`, the empty array where the query reads no row, never NULL. Every array an
- * ungrouped query aggregates is this one constructor's, so none prints a bare array_agg, whose answer over no row is
- * NULL.
+ * The array of `value` over the rows of an ungrouped query, in `order`, of the array type `array`, its empty answer
+ * stated: `COALESCE(array_agg(value [ORDER BY order]), '{}'::array)`, the empty array where the query reads no row,
+ * never NULL. Every array an ungrouped query aggregates is this one constructor's, so none prints a bare array_agg,
+ * whose answer over no row is NULL; the printer refuses one that does (sql/print.ts coreClauses).
  */
-export const rowsArray = (value: Expr, array: TypeRef): Expr =>
-	firstNonNull([call("array_agg", [value]), lit.text("{}", array)])
+export const rowsArray = (value: Expr, array: TypeRef, order: RowsOrder): Expr =>
+	firstNonNull([arrayAggregate(value, order), lit.text("{}", array)])
+
+/**
+ * The array of `value` over a group's rows, in `order`: `array_agg(value [ORDER BY order])`, bare, which stands only in
+ * a grouped core's targets or HAVING, where every group holds a row, so it is never NULL there; the printer refuses it
+ * in an ungrouped core (sql/print.ts coreClauses).
+ */
+export const groupArray = (value: Expr, order: RowsOrder): Call => arrayAggregate(value, order)
 
 /** The comparison each octet extent holds a value's octet_length to its bytes by (sql/ast.ts OctetExtent). */
 const octetComparison: {

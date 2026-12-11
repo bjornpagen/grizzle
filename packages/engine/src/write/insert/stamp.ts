@@ -13,7 +13,7 @@
  *   "<input>"("<x1>", …) AS (<the input's read of the fields it carries>),
  *   "<stamps>"("<c1>", …, "<at>") AS MATERIALIZED (
  *     SELECT "<s>"."<key 1>", …, "<s>"."<at>"
- *     FROM (SELECT (array_agg("<d>"."<c1>" ORDER BY "<d>"."<c1>", …))::<type 1>[], …
+ *     FROM (SELECT (COALESCE(array_agg("<d>"."<c1>" ORDER BY "<d>"."<c1>", …), '{}'::<type 1>[]))::<type 1>[], …
  *           FROM (SELECT DISTINCT "<input>"."<x1>", … FROM "<input>") AS "<d>"("<c1>", …)) AS "<a>"("<a1>", …),
  *          LATERAL "<schema>"."<stamp>"("<a>"."<a1>", …) AS "<s>"),
  *   "<r1>"(…) AS (SELECT "<input>"."<x1>", …, "<stamps>"."<at>" FROM "<input>" JOIN "<stamps>" ON
@@ -68,7 +68,6 @@ import {
 	and,
 	arrayOf,
 	asc,
-	call,
 	cast,
 	col,
 	core,
@@ -81,7 +80,9 @@ import {
 	qualifiedCall,
 	select,
 	target,
-	targetAs
+	targetAs,
+	rowsArray,
+	type RowsOrder
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
@@ -147,16 +148,16 @@ export const headStampsCte = (
 	const stamped = w.cx.supply.relation(internal("stamped heads"))
 	const columnType = (f: LawField): TypeRef => fieldColumnType(w.names, f.type).type
 	const params = stampParams(head, columnType)
-	const order = names.child.map((c) => asc(col(distinct, c)))
+	const order: RowsOrder = {
+		kind: "ordered",
+		by: mapNonEmpty(names.child, (c) => asc(col(distinct, c)))
+	}
 	const aggregated = mapNonEmpty(headKey(head), (_, i) => {
 		const array = defined(params[i], "a stamped child's array parameter").type
 		return {
 			column: w.cx.supply.column(internal("stamped child's array")),
 			value: cast(
-				{
-					...call("array_agg", [col(distinct, defined(names.child[i], "a stamped child column"))]),
-					orderBy: order
-				},
+				rowsArray(col(distinct, defined(names.child[i], "a stamped child column")), array, order),
 				array
 			)
 		}

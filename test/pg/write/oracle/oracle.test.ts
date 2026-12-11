@@ -154,8 +154,8 @@ export const writeOracle = property.explore(perturbedRunGen, {
 	kills: [
 		{
 			file: "packages/engine/src/sql/build.ts",
-			original: '\tfirstNonNull([call("array_agg", [value]), lit.text("{}", array)])',
-			replacement: '\tcall("array_agg", [value])',
+			original: '\tfirstNonNull([arrayAggregate(value, order), lit.text("{}", array)])',
+			replacement: "\tarrayAggregate(value, order)",
 			why: "An ungrouped query's array of its rows states no empty answer (sql/build.ts rowsArray), so a carried side's fill, the held array after its statement's rows (write/carriers/carriers.ts carrierStash), prints a bare array_agg, NULL over no row: the structural audit refuses the optimized write statement of the kept read-back of G0R1's removed facts."
 		},
 		{

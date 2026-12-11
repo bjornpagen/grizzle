@@ -59,7 +59,8 @@ import {
 	simpleSelect,
 	table,
 	target,
-	types
+	types,
+	groupArray
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
@@ -678,9 +679,9 @@ interface MergedReplaced {
  */
 export const firstOfTags = (value: Expr, tag: Expr, tags: NonEmptyReadonlyArray<number>): Expr => ({
 	kind: "subscript",
-	array: {
-		...call("array_agg", [value]),
-		orderBy: [
+	array: groupArray(value, {
+		kind: "ordered",
+		by: [
 			asc({
 				kind: "case",
 				whens: mapNonEmpty(tags, (t, j) => ({
@@ -690,7 +691,7 @@ export const firstOfTags = (value: Expr, tag: Expr, tags: NonEmptyReadonlyArray<
 				else: lit.int(tags.length, types.integer)
 			})
 		]
-	},
+	}),
 	index: lit.int(1, types.integer)
 })
 

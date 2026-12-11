@@ -91,7 +91,6 @@ import {
 	cte,
 	cteRef,
 	derived,
-	firstNonNull,
 	grouped,
 	lit,
 	operandSelect,
@@ -103,7 +102,10 @@ import {
 	simpleSelect,
 	target,
 	targetAs,
-	types
+	types,
+	groupArray,
+	rowsArray,
+	type RowsOrder
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
@@ -196,7 +198,8 @@ const lockNames = (names: BorrowNames) => {
  * The locks of `arms`, each id once with whether any arm takes it exclusive and its kind's rank, as the derived table
  * `locks` holds them, the id, the mode and the rank under `id`, `exclusive` and `rank` and, where `grouping` carries
  * one, a constant column the locks are one group by (`LocksGrouping`); and the id's and the mode's arrays over them ordered by rank, then id, the arrays
- * the borrow function walks. An id is of one kind, its class field (write/borrow/lock.ts classPrefix), so it has one
+ * the borrow function walks: the group's where `grouping` carries its column (sql/build.ts groupArray), else the rows',
+ * the empty array where no arm finds a key (sql/build.ts rowsArray). An id is of one kind, its class field (write/borrow/lock.ts classPrefix), so it has one
  * rank, and its group by id and rank is its group by id.
  */
 const takenLocks = (
@@ -251,10 +254,15 @@ const takenLocks = (
 		),
 		[col(each, id), col(each, rank)]
 	)
-	const ordered = (column: string): Expr => ({
-		...call("array_agg", [col(locks, column)]),
-		orderBy: [asc(col(locks, rank)), asc(col(locks, id))]
-	})
+	const order: RowsOrder = { kind: "ordered", by: [asc(col(locks, rank)), asc(col(locks, id))] }
+	const ordered = (column: string, element: TypeRef): Expr => {
+		switch (grouping.kind) {
+			case "carried":
+				return groupArray(col(locks, column), order)
+			case "ungrouped":
+				return rowsArray(col(locks, column), arrayType(element), order)
+		}
+	}
 	return {
 		locks,
 		from: derived(
@@ -267,8 +275,8 @@ const takenLocks = (
 			locks,
 			false
 		),
-		ids: ordered(id),
-		exclusive: ordered(exclusive)
+		ids: ordered(id, types.bigint),
+		exclusive: ordered(exclusive, types.boolean)
 	}
 }
 
@@ -334,11 +342,9 @@ const recordedBorrowQuery = (
 	terms: LockTerms,
 	names: BorrowNames
 ): Select => {
-	const taken = takenLocks(arms, terms, lockNames(names), { kind: "ungrouped" })
-	const [ids, exclusive] = [
-		firstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),
-		firstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])
-	]
+	const { ids, exclusive, from } = takenLocks(arms, terms, lockNames(names), {
+		kind: "ungrouped"
+	})
 	const recorded = (setting: string, array: Expr, label: string) =>
 		targetAs(
 			call("set_config", [lit.text(setting, types.text), cast(array, types.text), lit.bool(true)]),
@@ -351,7 +357,7 @@ const recordedBorrowQuery = (
 			recorded(borrowedSettings.ids, ids, "the borrowed ids"),
 			recorded(borrowedSettings.exclusive, exclusive, "the borrowed modes")
 		],
-		[taken.from],
+		[from],
 		[]
 	)
 }

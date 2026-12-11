@@ -33,7 +33,7 @@ import {
 	cteRefAs,
 	derived,
 	eq,
-	firstNonNull,
+	rowsArray,
 	lit,
 	objectName,
 	operandSelect,
@@ -92,10 +92,7 @@ const filling = (d: Drawn): Cte => ({
 					call("set_config", [
 						lit.text(carrierSetting(CARRIER, "c1"), types.text),
 						cast(
-							firstNonNull([
-								call("array_agg", [cast(col("s", "c"), types.bigint)]),
-								cast(lit.text("{}", types.text), types.codes)
-							]),
+							rowsArray(cast(col("s", "c"), types.bigint), types.codes, { kind: "unordered" }),
 							types.text
 						),
 						lit.bool(true)

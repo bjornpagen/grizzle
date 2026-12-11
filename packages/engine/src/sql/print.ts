@@ -27,6 +27,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { PlaceholderTypes } from "#compiler/core/prepared.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
+import { forEachAggregateCall } from "#compiler/sql/aggregates.ts"
 import {
 	type AlterDomainAction,
 	type AlterRoleAction,
@@ -1672,6 +1673,11 @@ const coreClauses = (
 	const core = byPlace(reader)
 		? mapTargets(read, (t): Target => ({ expr: t.expr, name: { kind: "derived" } }))
 		: read
+	if (core.groupBy.length === 0) {
+		for (const e of [...core.targets.map((t) => t.expr), ...core.having]) {
+			forEachAggregateCall(e, refuseBareRowsArray)
+		}
+	}
 	const head =
 		core.distinct === false
 			? keyword
@@ -1687,6 +1693,18 @@ const coreClauses = (
 		out.line(`GROUP BY ${core.groupBy.map((e) => clauseItem(e).text).join(", ")}`)
 	}
 	filterLine(out, "HAVING", core.having)
+}
+
+/**
+ * Refuses an array_agg an ungrouped core reaches bare, its answer over no row NULL: every array such a core aggregates is
+ * sql/build.ts rowsArray's, its empty answer stated, and a bare one, groupArray's, stands only in a grouped core.
+ */
+const refuseBareRowsArray = (call: FunctionCall): void => {
+	if (call.fn.kind === "builtin" && call.fn.name === "array_agg") {
+		defect(
+			"an ungrouped query core aggregates array_agg with no empty answer: build its array by rowsArray"
+		)
+	}
 }
 
 /** The clauses that follow a query body, which a SELECT and a PERFORM both carry, and the body they order. */

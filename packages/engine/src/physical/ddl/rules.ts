@@ -186,7 +186,8 @@ import {
 	targetAs,
 	types,
 	whenExists,
-	whenFound
+	whenFound,
+	groupArray
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
@@ -751,7 +752,7 @@ const removing = (
 						...select(
 							provedCore(
 								"oneRow",
-								[targetAs(rowsArray(col(r.alias, "c1"), r.into.type), "c1")],
+								[targetAs(rowsArray(col(r.alias, "c1"), r.into.type, { kind: "unordered" }), "c1")],
 								[cteRefAs(r.cte, r.alias)],
 								[]
 							)
@@ -3844,7 +3845,10 @@ export const addRules = (
 		query: select(
 			grouped(
 				core(
-					[targetAs(col("r1", "c2"), "c1"), targetAs(call("array_agg", [col("r1", "c1")]), "c2")],
+					[
+						targetAs(col("r1", "c2"), "c1"),
+						targetAs(groupArray(col("r1", "c1"), { kind: "unordered" }), "c2")
+					],
 					[
 						{
 							kind: "arrays",
@@ -4352,15 +4356,15 @@ const walked = (
 			"oneRow",
 			[
 				{
-					expr: rowsArray(col("r5", "c1"), tidArray),
+					expr: rowsArray(col("r5", "c1"), tidArray, { kind: "unordered" }),
 					name: { kind: "derived" }
 				},
 				{
-					expr: rowsArray(col("r5", "c4"), tidArray),
+					expr: rowsArray(col("r5", "c4"), tidArray, { kind: "unordered" }),
 					name: { kind: "derived" }
 				},
 				{
-					expr: rowsArray(col("r5", "c2"), arrayOf(log.tag)),
+					expr: rowsArray(col("r5", "c2"), arrayOf(log.tag), { kind: "unordered" }),
 					name: { kind: "derived" }
 				}
 			],
@@ -4632,7 +4636,7 @@ const logged = (
 								"oneRow",
 								[
 									{
-										expr: rowsArray(col("r2", "c1"), lockIds),
+										expr: rowsArray(col("r2", "c1"), lockIds, { kind: "unordered" }),
 										name: { kind: "derived" }
 									}
 								],

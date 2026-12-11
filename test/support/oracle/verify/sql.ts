@@ -13,6 +13,7 @@ import {
 	numericMaxScale,
 	numericMinScale
 } from "#compiler/scalar/values/fault.ts"
+import { forEachAggregateCall, nullOnEmptyAggregates } from "#compiler/sql/aggregates.ts"
 import {
 	type Among,
 	bodyPositionNames,
@@ -57,13 +58,7 @@ import {
 	clauseFree
 } from "#compiler/sql/ast.ts"
 import { presentItems } from "#compiler/sql/ast.ts"
-import {
-	amongArray,
-	amongCondition,
-	amongRows,
-	domainPredicate,
-	types
-} from "#compiler/sql/build.ts"
+import { amongCondition, amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
@@ -2825,146 +2820,6 @@ const isBuiltinText = (type: TypeRef): boolean => type.kind === "builtin" && typ
  */
 const isCUtf8 = (collation: { readonly schema: string; readonly name: string }): boolean =>
 	collation.schema === "pg_catalog" && collation.name === "pg_c_utf8"
-
-/** The builtin aggregates that yield NULL over no input row; count is zero there. */
-const nullOnEmptyAggregates: ReadonlySet<string> = new Set([
-	"sum",
-	"avg",
-	"min",
-	"max",
-	"bool_and",
-	"bool_or",
-	"range_agg",
-	"array_agg",
-	"jsonb_agg",
-	"percentile_disc",
-	"percentile_cont",
-	"mode"
-])
-
-/**
- * Calls f on every function call of an expression that is not windowed, which in a query core is an aggregate when
- * it names one, and whose NULL can reach the expression's value: none before a COALESCE's last argument where that is a
- * literal, which no NULL is, so an aggregate's NULL over empty input falls through to it (lower/shapes/share/keyed.ts
- * carries a copy of no row at a driver row as the empty arrays, `coalesce(array_agg(x), '{}')`). Nested queries are not
- * entered: each is a core of its own.
- */
-const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void => {
-	const all = (list: ReadonlyArray<Expr>): void => {
-		for (const item of list) {
-			forEachAggregateCall(item, f)
-		}
-	}
-	const ordered = (items: ReadonlyArray<OrderItem>): void => {
-		all(Arr.map(items, (item) => item.expr))
-	}
-	const whens = (branches: ReadonlyArray<{ readonly when: Expr; readonly result: Expr }>): void => {
-		for (const branch of branches) {
-			all([branch.when, branch.result])
-		}
-	}
-	switch (e.kind) {
-		case "column":
-		case "excluded":
-		case "returning":
-		case "param":
-		case "clock":
-		case "literal":
-		case "exists":
-		case "subquery":
-		case "array":
-		case "domainValue":
-		case "plVar":
-		case "plSpecial":
-		case "field":
-		case "user":
-		case "regclass":
-			return
-		case "cast":
-		case "access":
-		case "collate":
-		case "negate":
-		case "not":
-		case "isTrue":
-		case "complement":
-		case "lowerAscii":
-			forEachAggregateCall(e.expr, f)
-			return
-		case "attribute":
-			forEachAggregateCall(e.record, f)
-			return
-		case "nullif":
-			all([e.expr, e.absent])
-			return
-		case "subscript":
-			all([e.array, e.index])
-			return
-		case "binary":
-			all([e.left, e.right])
-			return
-		case "and":
-		case "or":
-		case "greatest":
-		case "least":
-			all(e.args)
-			return
-		case "coalesce":
-			all(Arr.lastNonEmpty(e.args).kind === "literal" ? [] : e.args)
-			return
-		case "between":
-			all([e.expr, e.low, e.high])
-			return
-		case "equalsAny":
-			all([e.expr, e.array])
-			return
-		case "among":
-			all([e.among.columns[0].expr, amongArray(e.among)])
-			return
-		case "inList":
-			all([e.expr, ...e.list])
-			return
-		case "rowCompare":
-		case "imageDiffers":
-			all(e.pairs.flat())
-			return
-		case "composite":
-			all(presentItems(e.items))
-			return
-		case "rowJson":
-			all(e.items)
-			return
-		case "case":
-			whens(e.whens)
-			forEachAggregateCall(e.else, f)
-			return
-		case "simpleCase":
-			forEachAggregateCall(e.operand, f)
-			whens(e.whens)
-			forEachAggregateCall(e.else, f)
-			return
-		case "exhaustiveCase":
-			forEachAggregateCall(e.operand, f)
-			whens(e.whens)
-			return
-		case "call":
-			if (e.over === undefined) {
-				f(e)
-			}
-			all(e.args)
-			if (e.star && e.filter !== undefined) {
-				forEachAggregateCall(e.filter, f)
-			}
-			if (!e.star) {
-				ordered(e.orderBy)
-				ordered(e.withinGroup)
-			}
-			if (e.over !== undefined) {
-				all(e.over.partitionBy)
-				ordered(e.over.orderBy)
-			}
-			return
-	}
-}
 
 /**
  * The first query below a chain of parenthesized bodies without clauses that carries a WITH or a tail clause:

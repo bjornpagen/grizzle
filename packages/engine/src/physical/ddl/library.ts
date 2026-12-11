@@ -75,7 +75,8 @@ import {
 	targetAs,
 	types,
 	windowOf,
-	rowCount
+	rowCount,
+	groupArray
 } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
@@ -1411,10 +1412,10 @@ const xsdPatternDefinition = (): LibraryBody => {
 				...core(
 					[
 						targetAs(
-							{
-								...call("array_agg", [call("ascii", [splitNames.read("c")])]),
-								orderBy: [asc(splitNames.read("k"))]
-							},
+							groupArray(call("ascii", [splitNames.read("c")]), {
+								kind: "ordered",
+								by: [asc(splitNames.read("k"))]
+							}),
 							charactersNames.column("cs")
 						),
 						targetAs(counted.read("n"), charactersNames.column("n"))

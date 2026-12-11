@@ -77,7 +77,8 @@ import {
 	targetAs,
 	types,
 	windowOf,
-	rowCount
+	rowCount,
+	groupArray
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printExpr } from "#compiler/sql/print.ts"
@@ -1687,9 +1688,11 @@ const aggregateParts = (
 			return plain(firstNonNull([countStar(), lit.int(0, types.bigint)]))
 		case "call":
 			return plain(
-				a.name === "string_agg"
-					? call(a.name, [column, lit.text(",", types.text)])
-					: call(a.name, [column])
+				a.name === "array_agg"
+					? groupArray(column, { kind: "unordered" })
+					: a.name === "string_agg"
+						? call(a.name, [column, lit.text(",", types.text)])
+						: call(a.name, [column])
 			)
 		case "orderedSet":
 			return plain({

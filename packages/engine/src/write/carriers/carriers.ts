@@ -294,7 +294,8 @@ export const carrierStash = (
 	const valueOf = (c: ColumnDef, i: number): Expr =>
 		rowsArray(
 			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c)),
-			travellingArray(c)
+			travellingArray(c),
+			{ kind: "unordered" }
 		)
 	const targets = isNonEmpty(columns)
 		? columns.map((c, i) => stated(carrierSetting(carrier.name, c.name), valueOf(c, i)))

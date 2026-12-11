@@ -401,7 +401,7 @@
 			{
 				"name": "sql-printer",
 				"patterns": [
-					"packages/engine/src/sql/{ast,build,catalog,escape,generation,identity,lexer,narrow,print,print-once,pull-up,scope,transform}.ts"
+					"packages/engine/src/sql/{aggregates,ast,build,catalog,escape,generation,identity,lexer,narrow,print,print-once,pull-up,scope,transform}.ts"
 				]
 			},
 			{

@@ -114,8 +114,9 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 			},
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
-				original: "\t\torderBy: [asc(col(locks, rank)), asc(col(locks, id))]\n",
-				replacement: "\t\torderBy: [asc(col(locks, id))]\n",
+				original:
+					'\tconst order: RowsOrder = { kind: "ordered", by: [asc(col(locks, rank)), asc(col(locks, id))] }\n',
+				replacement: '\tconst order: RowsOrder = { kind: "ordered", by: [asc(col(locks, id))] }\n',
 				why: "The borrow statement hands the function its locks in id order alone: where two kinds' classes and ranks disagree, a call takes a kind of a higher rank first, against the order every call shares."
 			},
 			{
@@ -139,9 +140,10 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 			},
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
-				original: "\t\torderBy: [asc(col(locks, rank)), asc(col(locks, id))]\n",
+				original:
+					'\tconst order: RowsOrder = { kind: "ordered", by: [asc(col(locks, rank)), asc(col(locks, id))] }\n',
 				replacement:
-					'\t\torderBy: [asc(col(locks, rank)), { ...asc(col(locks, id)), direction: "DESC" }]\n',
+					'\tconst order: RowsOrder = {\n\t\tkind: "ordered",\n\t\tby: [asc(col(locks, rank)), { ...asc(col(locks, id)), direction: "DESC" }]\n\t}\n',
 				why: "The borrow statement hands the function a kind's locks in descending id order: a waiter holds locks after the one it waits for, the order every call shares is lost, and two calls may wait on each other."
 			},
 			{

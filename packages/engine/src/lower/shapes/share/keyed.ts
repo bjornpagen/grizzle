@@ -586,7 +586,8 @@ export class KeyedLowering {
 					defined(
 						arrayOf(cx.baseTypeRef(c.type)),
 						"a base type's array: a set's is its roster's domain's"
-					)
+					),
+					{ kind: "unordered" }
 				)
 			)
 		)

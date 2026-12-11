@@ -27,7 +27,7 @@ import {
 	core,
 	derived,
 	eq,
-	firstNonNull,
+	rowsArray,
 	lit,
 	operandSelect,
 	param,
@@ -57,10 +57,7 @@ const filling = (column: boolean) =>
 						call("set_config", [
 							lit.text(carrierSetting(CARRIER, "c"), types.text),
 							cast(
-								firstNonNull([
-									call("array_agg", [cast(col("s", "c"), types.bigint)]),
-									cast(lit.text("{}", types.text), BIGINT_ARRAY)
-								]),
+								rowsArray(cast(col("s", "c"), types.bigint), BIGINT_ARRAY, { kind: "unordered" }),
 								types.text
 							),
 							lit.bool(true)

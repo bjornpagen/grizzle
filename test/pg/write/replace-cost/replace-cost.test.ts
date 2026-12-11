@@ -176,10 +176,9 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 			},
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
-				original:
-					'\tconst [ids, exclusive] = [\n\t\tfirstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),\n\t\tfirstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])\n\t]\n',
-				replacement: "\tconst [ids, exclusive] = [taken.ids, taken.exclusive]\n",
-				why: "The recorded borrow statement hands the borrow function and its guard's settings each aggregate as it is, NULL where its arms find no key: an aggregate in an ungrouped query, which the structural audit refuses."
+				original: "\t\t\t\treturn rowsArray(col(locks, column), arrayType(element), order)\n",
+				replacement: "\t\t\t\treturn groupArray(col(locks, column), order)\n",
+				why: "The recorded borrow statement hands the borrow function and its guard's settings each array bare, NULL where its arms find no key: an array_agg in an ungrouped query, which the printer refuses."
 			}
 		]
 	}

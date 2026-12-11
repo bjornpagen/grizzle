@@ -14,12 +14,7 @@ import {
 	nativeOp,
 	type OperandReading
 } from "#compiler/scalar/compute/registry.ts"
-import {
-	type BinaryOperator,
-	type BuiltinFunctionName,
-	builtinFunctions,
-	type Expr
-} from "#compiler/sql/ast.ts"
+import { type BinaryOperator, builtinFunctions, type Expr } from "#compiler/sql/ast.ts"
 import {
 	and,
 	between,
@@ -32,7 +27,8 @@ import {
 	not,
 	or,
 	qualifiedCall,
-	types
+	types,
+	type PlainFunctionName
 } from "#compiler/sql/build.ts"
 import { holdsVolatile } from "#compiler/sql/transform.ts"
 
@@ -284,9 +280,11 @@ const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined =
 	}
 }
 
-const builtins: ReadonlySet<string> = new Set(Object.keys(builtinFunctions))
-/** A real check: the set holds exactly the builtin function names. */
-const isBuiltin = (name: string): name is BuiltinFunctionName => builtins.has(name)
+const plainFunctions: ReadonlySet<string> = new Set(
+	Object.keys(builtinFunctions).filter((name) => name !== "array_agg")
+)
+/** A real check: the set holds exactly the builtin function names `call` spells (sql/build.ts PlainFunctionName). */
+const isPlainFunction = (name: string): name is PlainFunctionName => plainFunctions.has(name)
 
 /**
  * An entry of the scalar catalogue's overload registry (scalar/compute/registry.ts), whose OpIds
@@ -316,7 +314,7 @@ const registryForm = (
 			)
 		case "function":
 			return sql.owner === "catalog" &&
-				isBuiltin(sql.name) &&
+				isPlainFunction(sql.name) &&
 				admitsArity(native.operands, args.length)
 				? call(sql.name, args)
 				: undefined

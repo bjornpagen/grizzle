@@ -37,7 +37,8 @@ import {
 	select,
 	tableCol,
 	targetAs,
-	types
+	types,
+	groupArray
 } from "#compiler/sql/build.ts"
 
 import { whereIndex } from "#test/support/oracle/pick.ts"
@@ -712,9 +713,11 @@ const aggregateCall = (spec: AggregateSpec): FunctionCall => {
 			return { ...countStar(), filter: binary(">", value, lit.int(spec.above, types.integer)) }
 		case "array_agg":
 			return {
-				...call("array_agg", [value]),
-				distinct: spec.distinct,
-				orderBy: [spec.direction === "ASC" ? asc(value) : desc(value)]
+				...groupArray(value, {
+					kind: "ordered",
+					by: [spec.direction === "ASC" ? asc(value) : desc(value)]
+				}),
+				distinct: spec.distinct
 			}
 		case "count":
 		case "sum":

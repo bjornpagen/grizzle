@@ -67,7 +67,8 @@ import {
 	simpleSelect,
 	targetAs,
 	types,
-	windowOf
+	windowOf,
+	groupArray
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -219,7 +220,7 @@ const deltaRowOf = (schema: string, delta: RuleDelta, values: NonEmptyReadonlyAr
  * where its cardinality is past 0 (`holdsRows`).
  */
 const aggregated = (schema: string, delta: RuleDelta, rows: Expr): Expr =>
-	rowsArray(rows, deltaArrayType(schema, delta))
+	rowsArray(rows, deltaArrayType(schema, delta), { kind: "unordered" })
 
 /** That the array `array` holds a row: its cardinality is past 0, every array of the judge an array, never NULL. */
 export const holdsRows = (array: Expr): Expr =>
@@ -850,7 +851,9 @@ export const selectionsMade = (
 						[
 							{ expr: col("r1", column), name: { kind: "as", alias: "c1" } },
 							{
-								expr: call("array_agg", [deltaRowOf(schema, delta, attributesAt(delta, "r1"))]),
+								expr: groupArray(deltaRowOf(schema, delta, attributesAt(delta, "r1")), {
+									kind: "unordered"
+								}),
 								name: { kind: "as", alias: "c2" }
 							}
 						],

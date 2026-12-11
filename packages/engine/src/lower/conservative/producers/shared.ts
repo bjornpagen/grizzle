@@ -19,14 +19,14 @@ import {
 	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
-import type {
-	BuiltinFunctionName,
-	Expr,
-	FromItem,
-	OperandSelect,
-	Target
-} from "#compiler/sql/ast.ts"
-import { provedCore, select, simpleSelect, target } from "#compiler/sql/build.ts"
+import type { Expr, FromItem, OperandSelect, Target } from "#compiler/sql/ast.ts"
+import {
+	type PlainFunctionName,
+	provedCore,
+	select,
+	simpleSelect,
+	target
+} from "#compiler/sql/build.ts"
 
 /**
  * How a producer's produced heading's rows are a set, the one form a producer's lowering takes: a set of facts by their
@@ -127,7 +127,7 @@ export const endpointArguments = (
 	at: string
 ): {
 	readonly args: readonly [Expr, Expr]
-	readonly constructor: BuiltinFunctionName
+	readonly constructor: PlainFunctionName
 } => {
 	const [a, b] = node.args
 	const carrier = baseOf(a.type).carrier
