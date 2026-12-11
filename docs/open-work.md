@@ -1131,6 +1131,41 @@ that grizzle v1 and qti-pie have since removed. The redo, in order:
    Empty each, run `grizzle generate` for one fresh init, and for each deployed installation (staging, then production)
    run `grizzle uninstall` and `grizzle migrate`. edullm `main` is production and moves only by `pnpm release ship`.
 
+### Typed stored tables: two consumer measures
+
+Typed stored tables (6f012b62) leave two measures that only a consumer's data or commit can give.
+
+- **qti-pie's committed manifest bytes, before and after typed stored tables.** grizzle's figures were dumped from
+  qti-pie 5fa6c9af; qti-pie measured 1,265,703 B and 10,415,872 B at grizzle 78ed34da on a commit grizzle's mirror
+  does not hold. Given that qti-pie sha `<Q>`, grizzle dumps both sides from it (pantry's
+  `packages/pantry/migrations/qti/manifest.json`, ledger's `packages/ledger/work/result-migrations/qti/manifest.json`):
+
+  ```
+  scripts/consumer-dump.sh side base c3076532 <workdir> <Q>
+  scripts/consumer-dump.sh clone base new 6f012b62 <workdir>
+  scripts/consumer-dump.sh generate base <workdir>
+  scripts/consumer-dump.sh generate new <workdir>
+  scripts/consumer-dump.sh diff <workdir>
+  ```
+
+- **The storedByColumns crossing's refill window on loaded data (QTI-service, timeback_trial).** The crossing drops,
+  recreates typed and refills every stored table, each by its own fill, so its window is about a fresh migrate's
+  `structure.stored` phase on the same data. A read-safe timing of exactly those fills: generate the timeback config
+  afresh at grizzle 6f012b62 (its migrations folder emptied) in a scratch copy, `FOLDER` its new first folder, then
+
+  ```
+  awk 'BEGIN{RS="";n=0}
+  /^CREATE TABLE "[^"]+"\."__stored_[a-z0-9]+" \(/{match($0,/"[^"]+"\."__stored_[a-z0-9]+"/);t=substr($0,RSTART,RLENGTH);n++;tmp[t]="fill_" n;sub(/^CREATE TABLE "[^"]+"\."__stored_[a-z0-9]+"/,"CREATE TEMP TABLE \"" tmp[t] "\"");print $0 "\n";next}
+  /^INSERT INTO "[^"]+"\."__stored_[a-z0-9]+" \(/{match($0,/"[^"]+"\."__stored_[a-z0-9]+"/);t=substr($0,RSTART,RLENGTH);if(t in tmp){sub(/^INSERT INTO "[^"]+"\."__stored_[a-z0-9]+"/,"INSERT INTO pg_temp.\"" tmp[t] "\"");print "\\echo " t;print $0 "\n"}}' "$FOLDER/02-structure.sql" > fills.sql
+  { printf 'BEGIN;\n\\timing on\n'; cat fills.sql; printf 'ROLLBACK;\n'; } | psql "$TIMEBACK_TRIAL_URL" -v ON_ERROR_STOP=1 > refill-timing.txt 2>&1
+  ```
+
+  It fills session temp tables of the declared types from the live sources under ACCESS SHARE, in one transaction
+  ending in ROLLBACK; `refill-timing.txt` holds each stored table's `INSERT 0 <rows>` and `Time: <ms>`, whose sum is
+  the window. A failed CREATE TEMP TABLE means the installed schema is not the one generated: regenerate at the
+  installed version. A 23514 on an INSERT is a derived value outside its declared domain, which the crossing would hit
+  too: a grizzle bug, to be reported with the table's name.
+
 ## 5. Upstream patches
 
 Each folder under upstream/ holds a patch or a report for another project, with its evidence and notes. The owner
