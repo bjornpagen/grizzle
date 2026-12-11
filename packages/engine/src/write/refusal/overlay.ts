@@ -40,6 +40,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { renumberingHooks } from "#compiler/lower/parts.ts"
 import {
+	ctesBefore,
 	type Cte,
 	type CteBody,
 	type Delete,
@@ -106,15 +107,22 @@ export interface PassStatement {
 	readonly slots: ReadonlyArray<WriteParamSlot>
 }
 
-/** A written table's state after the last statement: the CTE that holds it, its columns its table's. */
+/**
+ * A written table after the last statement, each CTE of its columns, its table's: its state (`cte`), its stored rows at
+ * no primary key a removed row holds UNION ALL its added rows; the rows the write added and no later statement removed
+ * at their key (`added`); and every row a statement removed (`removed`), each none where the write added or removed
+ * none.
+ */
 export interface PassState {
 	readonly table: PassTable
 	readonly cte: string
+	readonly added: string | undefined
+	readonly removed: string | undefined
 }
 
 /** The overlay of a flight (see the header): its CTEs, in order, and the state each table it writes is left in. */
 export interface OverlayPass {
-	readonly ctes: NonEmptyReadonlyArray<Cte>
+	readonly ctes: ReadonlyArray<Cte>
 	readonly states: ReadonlyMap<NameKey, PassState>
 	/** The slot each placeholder $n of the pass holds, `slots[n - 1]` (see the header). */
 	readonly slots: ReadonlyArray<WriteParamSlot>
@@ -125,6 +133,15 @@ interface Part {
 	readonly key: NameKey
 	readonly side: "added" | "removed"
 	readonly query: OperandSelect
+}
+
+/**
+ * A table's change so far (Overlay #advance): the CTE of the rows the statements so far added that no later one removed
+ * at their primary key, and the CTE of every row they removed, each none where no statement added or removed one.
+ */
+interface Change {
+	readonly added: string | undefined
+	readonly removed: string | undefined
 }
 
 /** What a data-modifying CTE becomes: the query of its RETURNING rows, and its parts' rows. */
@@ -241,6 +258,8 @@ class Overlay {
 	readonly #ctes: Array<Cte> = []
 	/** Each written table's current state, its CTE; a table no statement wrote yet is its stored rows. */
 	readonly #state = new Map<NameKey, string>()
+	/** Each written table's change so far (`#advance`). */
+	readonly #changes = new Map<NameKey, Change>()
 	/** Each carrier setting a statement filled, as a later statement reads its value. */
 	readonly #carriers = new Map<string, Expr>()
 	#fresh = 0
@@ -486,51 +505,76 @@ class Overlay {
 		this.#advance(parts)
 	}
 
-	/** Each table `parts` change, its state after them: the rows they remove taken away and the rows they add put in. */
+	/**
+	 * Each table `parts` change, its change so far and its state after them. Its rows removed so far are every row any
+	 * statement removed (`removed`, the earlier ones UNION ALL these), and its rows added so far those an earlier
+	 * statement added that these leave at their primary key, UNION ALL the rows these add (`added`); its state is its
+	 * stored rows at no key a removed row holds, UNION ALL its added rows. So a table's state after the k-th statement
+	 * is the iterated one, T_k = (T_{k-1} anti-join D_k at the primary key) UNION ALL A_k: a stored row is in both
+	 * exactly where no statement removed a row at its key, and a row the j-th statement added exactly where no statement
+	 * after it did.
+	 */
 	#advance(parts: ReadonlyArray<Part>): void {
 		const keys = [...new Set(parts.map((p) => p.key))]
 		for (const key of keys) {
 			const t = this.#table(key)
-			const side = (s: Part["side"]): string | undefined => {
-				const arms = parts.filter((p) => p.key === key && p.side === s).map((p) => p.query)
+			const before = this.#changes.get(key)
+			const rowsOf = (name: string, alias: string, where: ReadonlyArray<Expr>): OperandSelect =>
+				simpleSelect(columnsOf(t, alias), [cteRefAs(name, alias)], where)
+			/** The union of `arms` as a CTE of its own, none for no arm. */
+			const cteOf = (what: string, arms: ReadonlyArray<OperandSelect>): string | undefined => {
 				if (!isNonEmpty(arms)) {
 					return undefined
 				}
-				const name = this.#name(s)
-				this.#ctes.push({
-					name,
-					materialized: "MATERIALIZED",
-					query: unionOf(arms)
-				})
+				const name = this.#name(what)
+				this.#ctes.push({ name, materialized: "MATERIALIZED", query: unionOf(arms) })
 				return name
 			}
-			const added = side("added")
-			const removed = side("removed")
-			const before = "__before"
-			const kept = simpleSelect(
-				columnsOf(t, before),
-				[this.stateAs(key, before)],
-				removed === undefined
+			const own = (s: Part["side"]): ReadonlyArray<OperandSelect> =>
+				parts.filter((p) => p.key === key && p.side === s).map((p) => p.query)
+			/** The rows read under `alias` at no primary key a row of the CTE `removing` holds. */
+			const unremoved = (removing: string | undefined, alias: string): ReadonlyArray<Expr> =>
+				removing === undefined
 					? []
 					: [
 							notExists(writtenSublink, () =>
 								simpleSelect(
 									[targetAs(lit.int(1, types.integer), "one")],
-									[cteRefAs(removed, "__removed")],
-									equalAt("__removed", t.primary, (c) => col(before, c))
+									[cteRefAs(removing, "__removing")],
+									equalAt("__removing", t.primary, (c) => col(alias, c))
 								)
 							)
 						]
+			const removedNow = cteOf("removed", own("removed"))
+			const removed =
+				before?.removed === undefined || removedNow === undefined
+					? (removedNow ?? before?.removed)
+					: cteOf("removedAll", [
+							rowsOf(before.removed, "__removed", []),
+							rowsOf(removedNow, "__removed", [])
+						])
+			const addedNow = own("added")
+			const added =
+				before?.added === undefined
+					? cteOf("added", addedNow)
+					: removedNow === undefined && !isNonEmpty(addedNow)
+						? before.added
+						: cteOf("addedAll", [
+								rowsOf(before.added, "__added", unremoved(removedNow, "__added")),
+								...addedNow
+							])
+			this.#changes.set(key, { added, removed })
+			const stored = "__stored"
+			const kept = simpleSelect(
+				columnsOf(t, stored),
+				[{ kind: "table", table: t.name, alias: stored }],
+				unremoved(removed, stored)
 			)
-			const arms: NonEmptyReadonlyArray<OperandSelect> =
-				added === undefined
-					? [kept]
-					: [kept, simpleSelect(columnsOf(t, "__added"), [cteRefAs(added, "__added")], [])]
 			const state = this.#name("state")
 			this.#ctes.push({
 				name: state,
 				materialized: "NOT MATERIALIZED",
-				query: unionOf(arms)
+				query: unionOf([kept, ...(added === undefined ? [] : [rowsOf(added, "__added", [])])])
 			})
 			this.#state.set(key, state)
 		}
@@ -967,10 +1011,12 @@ class Overlay {
 		}
 	}
 
+	/** The overlay of the flight's statements so far; a flight of queries alone writes nothing, so its overlay holds no
+	 * state and reads no slot. */
 	pass(): OverlayPass {
 		const [first, ...rest] = this.#ctes
 		if (first === undefined) {
-			return defect("a refused write's flight holds a statement")
+			return { ctes: [], slots: [], states: new Map() }
 		}
 		/** The pass as one query of its CTEs: each placeholder it reads, in the order it reads them, numbered $1 on. */
 		const whole: Select = {
@@ -992,9 +1038,13 @@ class Overlay {
 				)
 			),
 			states: new Map(
-				[...this.#state].map(
-					([key, name]) => [key, { table: this.#table(key), cte: name }] as const
-				)
+				[...this.#state].map(([key, name]) => {
+					const change = defined(this.#changes.get(key), "a written table's change")
+					return [
+						key,
+						{ table: this.#table(key), cte: name, added: change.added, removed: change.removed }
+					] as const
+				})
 			)
 		}
 	}
@@ -1045,23 +1095,42 @@ export const overlayPass = (
 }
 
 /**
+ * `query` read over the state `pass` leaves: each read of a table the write writes a read of its state (PassState
+ * `cte`), and the pass's CTEs before the query's own, so one statement of the pass's placeholders.
+ */
+export const overPass = (pass: OverlayPass, query: Select): Select => {
+	const read = new Transform({
+		...identityHooks,
+		replaceSource: (source) => {
+			if (source.kind !== "table" && source.kind !== "read") {
+				return undefined
+			}
+			const state = pass.states.get(nameKey(source.table))
+			return state === undefined ? undefined : cteRefAs(state.cte, source.alias)
+		}
+	})
+	const over = read.setQuery(query)
+	return { ...over, with: ctesBefore(structuredClone(pass.ctes), over.with) }
+}
+
+/**
  * The rows `pass` leaves the table `key` holding, every column at its base type, each distinct row once with the number
  * of its copies, `__copies`: one query, whose rows are a set however many copies of a row the pass leaves.
  */
 export const passState = (pass: OverlayPass, key: NameKey): Select => {
 	const state = defined(pass.states.get(key), "the pass's state of a table the write writes")
 	const columns = state.table.columns.map((c) => col("__state", c.name))
-	return {
-		...select(
+	return overPass(
+		pass,
+		select(
 			grouped(
 				core(
 					[...columnsOf(state.table, "__state"), targetAs(countStar(), "__copies")],
-					[cteRefAs(state.cte, "__state")],
+					[{ kind: "table", table: state.table.name, alias: "__state" }],
 					[]
 				),
 				columns
 			)
-		),
-		with: withOf(pass.ctes)
-	}
+		)
+	)
 }

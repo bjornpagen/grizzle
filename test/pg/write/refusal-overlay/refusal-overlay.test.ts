@@ -34,8 +34,8 @@ export const theRefusalPassLeavesEachTableAWriteWritesHoldingTheRowsTheWriteStor
 		kills: [
 			{
 				file: "packages/engine/src/write/refusal/overlay.ts",
-				original: "\t\t\t\tremoved === undefined\n\t\t\t\t\t? []\n",
-				replacement: "\t\t\t\ttrue\n\t\t\t\t\t? []\n",
+				original: "\t\t\t\tunremoved(removed, stored)\n",
+				replacement: "\t\t\t\t[]\n",
 				why: "A table's state keeps the rows its statement removes: a put's or a delete's old rows stay beside its new ones, where the write leaves only the new."
 			},
 			{

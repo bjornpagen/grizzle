@@ -177,7 +177,7 @@ const dmlOf = (statement: SqlStatement): Dml =>
 
 /** A text the flight may send of a statement of the program, the statement as the pass reads that text, and the slot
  * each placeholder of the text holds. */
-interface SentForm {
+export interface SentForm {
 	readonly statement: PassStatement
 	readonly slots: ReadonlyArray<WriteParamSlot>
 }
@@ -194,7 +194,7 @@ const subsets = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<A>> =>
  * as the flight sends the parts whose inputs hold a fact (runtime/write/parted.ts sentUnits), its riding read-backs'
  * none, since the pass reads no read-back.
  */
-const formsOf = (s: ArtifactStatement): ReadonlyArray<readonly [string, SentForm]> => {
+export const formsOf = (s: ArtifactStatement): ReadonlyArray<readonly [string, SentForm]> => {
 	switch (s.kind) {
 		case "whole":
 			return [

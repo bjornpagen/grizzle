@@ -727,8 +727,14 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   research/agent-raw/canon-refusal/design): a refusal names every law the would-be final state breaks, in law identity
   order, the state the write applied as bag overlays at base types with no law enforced. Piece 1 is landed:
   `write/refusal/overlay.ts` overlayPass, the flight's own statements as one SELECT-only query whose final states are
-  the write's (test/pg/write/refusal-overlay). Left:
-  (2) the law compiler over `OverlayPass.states`, one delta-scoped `EXISTS` per law, by law detail
+  the write's (test/pg/write/refusal-overlay), each written table's cumulative added and removed rows beside its state
+  (PassState `added`, `removed`). Piece 2's exact form is landed: `write/refusal/laws.ts` brokenLaws, every law the
+  final state breaks, in identity order, each with the least row of its violation, each law its own violation query
+  (deploy/snapshot/violation.ts definedLawChecks, what migrations check a law by) read over the final states
+  (overlay.ts overPass), asked only of laws a relation the write changes reads (test/pg/write/refusal-laws, the stated
+  laws as its oracle). Its cost is the gap: each violation query reads its relations whole, where the bound is
+  O(k log n) probes per law for a write of k rows. Left:
+  (2) the bound: replace each law's violation query over the final state with one delta-scoped `EXISTS` per law, by law detail
   (analysis/theory/laws.ts LawDetail), each branch its law identity: key, projectedKey and storedKey as A-vs-A
   duplicates plus a probe of A into the stored table minus the removed rows (partial columns filtered NOT NULL first);
   range keys by overlap with `a1 <> a2` on a row number; check and domain (patterns included) over A alone, partial
@@ -738,9 +744,10 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   sources bound to the overlay's A and D (physical/ddl/rules.ts `lowerJudged`/`judgedStatement` take the DeltaRelation;
   F-JUDGE asked for the diff before it lands); stored derived relations' A and D from the judge's upkeep (phase A) over
   the overlays, which no flight statement writes (laws/model/model.ts changedBy); family, tree and fold laws from
-  their families. Each table's net added and removed rows: keep cumulative CTEs in Overlay #advance (added surviving
-  later removals; every removal), the final state `(T anti-join removed) UNION ALL added`, so no law scans T. The
-  witness is per law (main's ruling, 2026-12-11): the least stated row of the call's own facts its violation reaches,
+  their families; each held to test/pg/write/refusal-laws, whose oracle states the laws. The design round on deriving
+  them (research/agent-raw/canon-refusal-2/decide) came back empty four times: split it by law kind, each slice with its
+  PG19 constraint-check source. The witness is per law (main's ruling, 2026-12-11), and the pass gives each law's least
+  violation row; left is its reading as the least stated row of the call's own facts its violation reaches,
   `stated`, or `none` (a cascade, a removal, a stored row); `unreported`/`unreproduced` witnesses and BrokenLaws'
   every/first/some/above go; a pass that finds no law is an outcome of its own (`unreproduced`). Witness: every law
   kind breaks alone and together, host rows and query-backed forms naming the same set. (3) the adapter: on a class-23

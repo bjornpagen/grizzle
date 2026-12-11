@@ -55,9 +55,9 @@ export const aMigrationThatDropsOrRenamesAColumnNoLawReadsChecksNoneOfTheLawsAga
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",
 				original:
-					"const meaningOf = (installation: Installation, violation: RelNode): ConservativeInput =>\n\treadsOf(\n",
+					"const meaningOf = (installation: LawReading, violation: RelNode): ConservativeInput =>\n\treadsOf(\n",
 				replacement:
-					"const meaningOf = (installation: Installation, violation: RelNode): ConservativeInput =>\n\t((_: Installation, v: RelNode) => conservativeInput({ dag: rooted([v]) }))(\n",
+					"const meaningOf = (installation: LawReading, violation: RelNode): ConservativeInput =>\n\t((_: LawReading, v: RelNode) => conservativeInput({ dag: rooted([v]) }))(\n",
 				why: "A law's check reads its relations' whole headings again, so dropping or renaming pay changes every rule's reads and its identity, and the draft checks every rule again; the property fails."
 			}
 		]

@@ -20,7 +20,12 @@ import { type ConservativeInput, conservativeInput } from "#compiler/lower/conse
 import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
 import type { EveryRowCheck } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import type { InstallPlan } from "#compiler/physical/install/plan.ts"
 import { nameKey, type Select, type StoredColumnKey, storedColumnKey } from "#compiler/sql/ast.ts"
+
+/** What a law's violation query is read and lowered over: an installation's checked schema, law model and names, or a
+ * role's artifacts', which hold the same. */
+export type LawReading = Pick<InstallPlan, "checked" | "laws" | "names">
 
 /**
  * The violation query of one law, its Forbid node `violation`, as it reads its relations: its own DAG pruned by the last
@@ -29,7 +34,7 @@ import { nameKey, type Select, type StoredColumnKey, storedColumnKey } from "#co
  * leaves its reads, and so its check's identity, as they were. Each law's is pruned alone: one law's reads never widen
  * another's.
  */
-const readsOf = (installation: Installation, violation: RelNode): ConservativeInput => {
+const readsOf = (installation: LawReading, violation: RelNode): ConservativeInput => {
 	const pruned = unwrap(
 		lastPrune(
 			{ query: { dag: rooted([violation]), params: [] }, held: "none", certificates: [] },
@@ -48,11 +53,7 @@ const readsOf = (installation: Installation, violation: RelNode): ConservativeIn
  * stored values, which already satisfy their refinements, so a text refinement no stored column carries, such as a
  * domain's base pattern, is typed as text (`ConservativeSubject`).
  */
-const violationQuery = (
-	installation: Installation,
-	law: LawId,
-	reads: ConservativeInput
-): Select => {
+const violationQuery = (installation: LawReading, law: LawId, reads: ConservativeInput): Select => {
 	const lowered = unwrap(
 		lowerConservative(reads, {
 			names: installation.names,
@@ -148,7 +149,7 @@ const violationOf = (violations: TheoryViolations, law: LawId): RelNode => {
  * the definition, checks the law again (deploy/diff/diff.ts heldBefore), as it creates the stored relation's table
  * again, which no judge trigger sees.
  */
-const meaningOf = (installation: Installation, violation: RelNode): ConservativeInput =>
+const meaningOf = (installation: LawReading, violation: RelNode): ConservativeInput =>
 	readsOf(
 		installation,
 		servedDag(rooted([violation]), installation.checked.expanded()).of(violation)
@@ -217,7 +218,7 @@ export interface LawChecks {
 }
 
 /** The violation queries of an installation's theory, written for its checks (laws/model/violations.ts). */
-const violationsOf = (installation: Installation): TheoryViolations =>
+const violationsOf = (installation: LawReading): TheoryViolations =>
 	unwrap(theoryViolations(installation.laws.checked, installation.laws.theory))
 
 /**
@@ -278,22 +279,41 @@ export interface DefinedCheck {
 }
 
 /**
- * Each rule over a query's violation query over every row, every derived relation it reads, at any depth, read through
- * its definition (analysis/schema.ts CheckedSchema expanded, ir/derived.ts servedDag), lowered by the oracle baseline:
- * the state the judge judges, which its upkeep makes every stored relation's table hold before any rule reads it
+ * Each of `laws`' violation queries over every row, every derived relation it reads, at any depth, read through its
+ * definition (analysis/schema.ts CheckedSchema expanded, ir/derived.ts servedDag), lowered by the oracle baseline: the
+ * law's meaning over the state its statement reads, whatever holds it.
+ */
+const definedChecks = (
+	installation: LawReading,
+	laws: ReadonlyArray<LawId>
+): ReadonlyArray<DefinedCheck> => {
+	const violations = violationsOf(installation)
+	return laws.map((law): DefinedCheck => ({
+		law,
+		query: violationQuery(installation, law, meaningOf(installation, violationOf(violations, law)))
+	}))
+}
+
+/**
+ * Each rule over a query's violation query over every row as its definitions state it (`definedChecks`): the state the
+ * judge judges, which its upkeep makes every stored relation's table hold before any rule reads it
  * (physical/ddl/rules.ts, phase A), read at any point of a transaction, where baselineRuleChecks reads a stored
  * relation's table as the last COMMIT left it. The judge's suites hold its verdicts to these, and the migration's check
  * over every row (lawChecks), which reads the tables, to baselineRuleChecks; the two agree wherever no stored relation a
  * rule reads has a holder the transaction wrote.
  */
-export const definedRuleChecks = (installation: Installation): ReadonlyArray<DefinedCheck> => {
-	const violations = violationsOf(installation)
-	return installation.laws.rules.map((r): DefinedCheck => ({
-		law: r.law.id,
-		query: violationQuery(
-			installation,
-			r.law.id,
-			meaningOf(installation, violationOf(violations, r.law.id))
-		)
-	}))
-}
+export const definedRuleChecks = (installation: Installation): ReadonlyArray<DefinedCheck> =>
+	definedChecks(
+		installation,
+		installation.laws.rules.map((r) => r.law.id)
+	)
+
+/**
+ * Every law's violation query over every row as its definitions state it (`definedChecks`), in law order: what the
+ * refusal pass's laws are held to (test/pg/write/refusal-laws).
+ */
+export const definedLawChecks = (reading: LawReading): ReadonlyArray<DefinedCheck> =>
+	definedChecks(
+		reading,
+		reading.laws.theory.laws.map((law) => law.id)
+	)
