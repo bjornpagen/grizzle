@@ -750,6 +750,7 @@ const requestProgram = <F extends PageFill, S, P>(
 				direction,
 				order,
 				limit,
+				driverSpelled: driver.columns.flatMap((c) => (c.spelled === "driver" ? [c.heading] : [])),
 				rows: (keys) =>
 					readPerDrivingRow(
 						lowering,

@@ -33,7 +33,9 @@
  * the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an
  * offset's skipped entries, and the operator's account once, beside a few learners
  * and beside many, in every pg_class state, which stands for the optimized window's read alone
- * (test/support/advice.ts apart).
+ * (test/support/advice.ts apart); and a law of a driven window's plan shape, from every start: it sorts nothing above
+ * its LATERAL read of D, the merged driver rows already in the window's order (page-keys.fixtures.ts drivenReads, a
+ * plan read under EXPLAIN, no golden).
  *
  * And a window of one tab of the coach dashboard as metis's coachDashboard (packages/ops/src/coach.ts) in the form its
  * driver reads, over a stored DashboardEntry, in AlphaTest's order: scored, graded and assigned descending, a seek of
@@ -105,7 +107,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			}),
 	oracle: {
 		kind: "second-implementation",
-		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; each seek past an anchor reading its index range alone; and the bound on a driven window's generic plan under its advice: its scans read at most three times the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state"
+		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; each seek past an anchor reading its index range alone; and the bound on a driven window's generic plan under its advice: its scans read at most three times the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state; and no Sort or Incremental Sort above a driven window's nested loop reading D at its merged driver rows"
 	},
 	kept: [
 		{
@@ -295,6 +297,12 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 				'\t\t\t\tconst contained = stated.kind === "contained" ? viewContainment(stated) : undefined\n',
 			replacement: "\t\t\t\tconst contained = undefined\n",
 			why: "A containment into a stored view, held by the rule judge, is no existence evidence: no assignment is proven to hold a status, the joined dashboard's status is no step, and the joined window stands as it is."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/page/rows.ts",
+			original: "\t\t...spec.driverSpelled.map((c) => [c, columnIn(m.map, c)] as const)\n",
+			replacement: "",
+			why: "A driven window reads and orders by D's copies of the driver's columns: PostgreSQL cannot see through the LATERAL's OFFSET that they are m's, and sorts the window's rows above its read of D, rows the merge already delivers in the window's order."
 		},
 		{
 			file: "packages/engine/src/program/served.ts",

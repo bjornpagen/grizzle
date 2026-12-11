@@ -20,8 +20,10 @@ import {
 	type Occurrence,
 	type RelNode,
 	regionVarClasses,
+	storedClassType,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
+import { equalityIsIdentity } from "#compiler/ir/scalar.ts"
 import { conditionColumns, onlyPairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import {
@@ -142,10 +144,18 @@ export interface DriverFacts {
 	) => { readonly columns: KeySet; readonly grounds: Grounds } | undefined
 }
 
-/** A column of the page's rows the window reads of its driver: its name in D's heading, and the driver's column. */
+/**
+ * A column of the page's rows the window reads of its driver: its name in D's heading, the driver's column, and where
+ * the window's rows read its value (`spelled`, rows.ts drivenRows): the driver row's own (`driver`), where every
+ * binding of its class in D's region is a stored column of one type whose equality is identity (ir/rel.ts
+ * storedClassType, ir/scalar.ts equalityIsIdentity), so D's row at the driver row's key holds the driver row's value,
+ * its bytes and its PostgreSQL type, whichever binding D reads; else D's own (`rows`): a float's, whose equal values
+ * differ in their zero's sign, or a class a world's source, a computed column or a correlation gives.
+ */
 export interface DriverColumn {
 	readonly heading: FieldName
 	readonly column: FieldName
+	readonly spelled: "driver" | "rows"
 }
 
 /**
@@ -753,6 +763,15 @@ const driverAt = (
 		return undefined
 	}
 	const prefix = [...pointColumns, ...values.read.map((r) => r.column)]
+	/** The driver's column `column`, bound by `binding`, as D's heading column `heading` (DriverColumn). */
+	const driverColumn = (heading: FieldName, column: FieldName, binding: VarDecl): DriverColumn => {
+		const stored = storedClassType(region, binding)
+		return {
+			heading,
+			column,
+			spelled: stored !== undefined && equalityIsIdentity(stored) ? "driver" : "rows"
+		}
+	}
 	/** D's heading column holding each of the driver's columns, a value's none. */
 	const headingOf = (column: FieldName): FieldName | undefined => {
 		const k = o.bindings.find((b) => b.column === column)
@@ -773,10 +792,11 @@ const driverAt = (
 			return undefined
 		}
 		const column = columnOf.get(at)
-		if (column === undefined) {
+		const binding = o.bindings.find((b) => b.column === column)
+		if (binding === undefined) {
 			return undefined
 		}
-		ordered.push({ heading: key.column, column })
+		ordered.push(driverColumn(key.column, binding.column, binding.var))
 	}
 	const interval = intervalOf(
 		ranges,
@@ -796,7 +816,10 @@ const driverAt = (
 	}
 	const free = key.columns.flatMap((c) => {
 		const heading = pointColumns.has(c) ? undefined : headingOf(c)
-		return heading === undefined ? [] : [{ heading, column: c }]
+		const binding = o.bindings.find((b) => b.column === c)
+		return heading === undefined || binding === undefined
+			? []
+			: [driverColumn(heading, c, binding.var)]
 	})
 	if (free.length + key.columns.filter((c) => pointColumns.has(c)).length !== key.columns.length) {
 		return undefined

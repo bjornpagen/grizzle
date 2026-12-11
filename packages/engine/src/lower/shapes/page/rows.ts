@@ -3,10 +3,12 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldName } from "#compiler/core/field-name.ts"
 import { factFieldEq } from "#compiler/ir/compare.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import {
 	type ColumnMap,
+	columnIn,
 	headingTargets,
 	type InputSource,
 	type LowerContext,
@@ -199,12 +201,18 @@ interface DrivenRowsSpec {
 	readonly limit: () => Expr
 	/** D read at each driver row's key, its key columns read through `keys`, the driver row's (semi-join readPerDrivingRow). */
 	readonly rows: (keys: ColumnMap) => { readonly item: FromItem; readonly map: ColumnMap }
+	/**
+	 * D's heading columns the window reads from the merged driver rows, each the driver row's own value, its bytes and its
+	 * PostgreSQL type (driver.ts DriverColumn `spelled`); every other column is D's own.
+	 */
+	readonly driverSpelled: ReadonlyArray<FieldName>
 }
 
 /**
  * SELECT <D's heading> FROM (SELECT <the driver's columns> FROM <S> AS s, LATERAL (<one part: pagedRows over the
  * driver's rows at s>) AS w ORDER BY <the order> LIMIT <size> [OFFSET <offset>]) AS m, LATERAL (<D at m's key>) AS d
- * ORDER BY <the order over d, reversed when backward>.
+ * ORDER BY <the order, reversed when backward>, each of the driver's columns D holds at the driver row's own value
+ * read from m (DrivenRowsSpec `driverSpelled`), the rest from d.
  *
  * A driven window (lower/shapes/page/driver.ts): for each row of S, the take of its driver alone at that row's prefix,
  * at most the window's size of its rows from the window's start (from the order's first row, o + k of them, past an
@@ -216,6 +224,15 @@ interface DrivenRowsSpec {
  * (driver.ts, the rule and its proof), so the window's rows are D's first `size` from its start: the first k of a
  * disjoint union lie among each part's first k. No row of D beyond the parts' takes is read, whatever the statistics
  * state; where the call's points fix the whole prefix, S is one row and the window one part.
+ *
+ * Every order column is one of the driver's (driver.ts (iii)), and D's row at a driver row's key holds it at the
+ * driver row's value. Where that value is the driver row's own, its bytes and its type (driver.ts DriverColumn
+ * `spelled`), the window reads it from m, which PostgreSQL reads first and delivers in the fetch order, forward or
+ * backward (its ORDER BY and LIMIT), and the nested loop reading D at m's rows keeps that order, so neither the
+ * window's ORDER BY nor any reader's order over its columns (a part's, pulled up through these targets, sql/pull-up.ts)
+ * sorts above it. A copy read from d, behind the LATERAL's OFFSET, PostgreSQL cannot equate with m's, and the binding
+ * writes an equality of the two into d (sql/bind.ts derivedEntry), never beside it, so an order over such a copy is
+ * sorted again.
  */
 export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	const start = spec.start
@@ -255,12 +272,15 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	}
 	const m = cx.wrap(merged, spec.driverHeading, spec.origin)
 	const d = spec.rows(m.map)
-	const declared = spec.order(d.map, spec.heading)
+	const read: ColumnMap = new Map([
+		...d.map,
+		...spec.driverSpelled.map((c) => [c, columnIn(m.map, c)] as const)
+	])
 	return {
 		...select(
-			keyedSet(headingTargets(spec.heading, d.map), [m.item, d.item], [], "a driven window's rows")
+			keyedSet(headingTargets(spec.heading, read), [m.item, d.item], [], "a driven window's rows")
 		),
-		orderBy: fetchOrder(spec.direction, declared)
+		orderBy: fetchOrder(spec.direction, spec.order(read, spec.heading))
 	}
 }
 

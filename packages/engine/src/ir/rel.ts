@@ -1726,13 +1726,14 @@ export const regionVarClasses = (region: {
 }
 
 /**
- * The type `source` stores its column `name` at in an installed table: an ordinary relation's Base, its table created
- * at its field's column type (ir/physical.ts fieldColumnType); undefined for a derived relation's stored table, whose
- * column a statement reads at the type its definition's query delivered, a world's context source, whose column is
- * its claim's cast, and every node a statement computes.
+ * The type `source` stores its column `name` at in an installed table, its field's column type (ir/physical.ts
+ * fieldColumnType): an ordinary relation's Base, its table created at that type, and a derived relation's, its stored
+ * table created with each column at that type too (sql/ast.ts CreateStoredTable StoredTableColumn, built from its
+ * heading by physical/derived/objects.ts, checked installed by test/support/catalog/verify.ts storedColumnProblems);
+ * undefined for a world's context source, whose column is its claim's cast, and every node a statement computes.
  */
 export const storedColumnType = (source: RelNode, name: FieldName): ScalarType | undefined =>
-	source.kind === "Base" && source.relationKind === "relation"
+	source.kind === "Base" && source.relationKind !== "world"
 		? source.heading.find((c) => c.name === name)?.type
 		: undefined
 

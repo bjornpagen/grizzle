@@ -1636,6 +1636,42 @@ const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
 	})
 }
 
+/**
+ * The nested loops of a driven window's plan that read D at each of its merged driver rows (lower/shapes/page/rows.ts
+ * drivenRows): each whose outer side is the merge's Limit, through a subquery's scan where PostgreSQL keeps one; and the
+ * Sort or Incremental Sort nodes above any of them, each a sort of rows the merge already delivers in the window's order.
+ * A node is above another where it reads its rows: through its inputs, never through an InitPlan or a SubPlan hung on it
+ * (the CTE a window's attachments read is one, whose own plan the law reads as its own).
+ */
+const drivenReads = (
+	plan: PlanNode
+): { readonly reads: number; readonly sortsAbove: ReadonlyArray<string> } => {
+	/** A node's inputs, each child that is no InitPlan's or SubPlan's plan, its outer side first. */
+	const inputs = (n: PlanNode): ReadonlyArray<PlanNode> =>
+		Arr.filter(
+			n.children,
+			(child) =>
+				!Option.exists(child.parentRelationship, (r) => r === "InitPlan" || r === "SubPlan")
+		)
+	const outer = (n: PlanNode): ReadonlyArray<PlanNode> => Arr.take(inputs(n), 1)
+	const outerReaches = (n: PlanNode): boolean =>
+		n.nodeType === "Limit" || (n.nodeType === "Subquery Scan" && Arr.some(outer(n), outerReaches))
+	const reads = (n: PlanNode): boolean =>
+		n.nodeType === "Nested Loop" && Arr.some(outer(n), outerReaches)
+	/** Whether `n` or a node whose rows it reads, through its inputs alone, reads D at the merged driver rows. */
+	const readsBelow = (n: PlanNode): boolean => reads(n) || Arr.some(inputs(n), readsBelow)
+	const nodes = [...planNodes(plan)]
+	return {
+		reads: Arr.filter(nodes, reads).length,
+		sortsAbove: Arr.flatMap(nodes, (n) =>
+			(n.nodeType === "Sort" || n.nodeType === "Incremental Sort") &&
+			Arr.some(inputs(n), readsBelow)
+				? [`a ${n.nodeType} above the read of D at the merged driver rows`]
+				: []
+		)
+	}
+}
+
 /** A part's rows, each as one text. */
 const rowTexts = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
 	Arr.map(rows, (row) => Arr.join(row, "\u0000"))
@@ -1744,7 +1780,8 @@ export const stoodApart = (clone: RolledBack<Generated>, state: PgClassState) =>
  * budget (budgetOfPlan: each scan within the pages its plan gives), each seek past an anchor reads its index range
  * alone (seeksPastTheirRanges), a driven window's scans read at most three times the rows its parts deliver and the
  * rows of the ledger's closed relations for it and for each row of its body, and its offset's skipped entries (explain.ts
- * readWork), and the operator's account is read once; each part's rows the baseline's. Then `more` learners are stored
+ * readWork), it sorts nothing above its LATERAL read of D (drivenReads), and the operator's account is read once; each
+ * part's rows the baseline's. Then `more` learners are stored
  * beside them, each newer than the case's own (advice.ts grownBeside), and both are read again, each in its state, the anchor the same row.
  * Where each read loaded the learners afresh in its savepoint, each rolled-back load left its rows as versions no later
  * snapshot sees: floor case 1's skewed window read three heap pages for each of its rows' keys, two of them a rolled-back
@@ -1912,6 +1949,16 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 						)
 					}
 					if (driven) {
+						const ordered = drivenReads(plan)
+						assert.ok(
+							ordered.reads > 0,
+							`${Formatter.format(c)}: the driven window's plan reads D at its merged driver rows by a nested loop\n${read.sql}`
+						)
+						assert.deepEqual(
+							ordered.sortsAbove,
+							[],
+							`${Formatter.format(c)}: a driven window sorts nothing above its LATERAL read of D, the merged driver rows already in its order\n${read.sql}`
+						)
 						const scanned = readWork(plan)
 						const bound = boundOf(expected)
 						assertThat(
