@@ -62,6 +62,7 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { noClock } from "#compiler/ir/clock.ts"
+import { operatorSchemaOf } from "#compiler/ir/compare.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import {
@@ -1627,8 +1628,9 @@ export const addRules = (
 	 * The judge's block of a stored relation's upkeep, phase A of its part (analysis/theory/unit.ts StoredUpkeep), its
 	 * statements its form's (analysis/theory/upkeep.ts), a unit form's in one call and a delta form's removal and gain in
 	 * a call each, in that order (`partCall`, identity.storedUpkeep), each run where a delta its own statements read holds
-	 * a row, under the judge's borrow of those units (`judgeBorrow`). Each inserts by S's primary key (`inserting`): a fact S already holds is a
-	 * conflict on that key, one probe of its index, never an anti join PostgreSQL may plan as a hash of S whole.
+	 * a row, under the judge's borrow of those units (`judgeBorrow`). Each inserts by S's primary key (`inserting`): a fact S already holds is
+	 * withheld by one probe of its key's index, never an anti join PostgreSQL may plan as a hash of S whole, in a plain
+	 * INSERT under that borrow, never a speculative one.
 	 *
 	 * - A unit form's rows at the units the transaction wrote become its definition's rows there, by their set difference:
 	 *   S's rows at the units, each found by a probe of S's unit key at a unit (the binding's), that no row of the
@@ -1638,7 +1640,8 @@ export const addRules = (
 	 *         <S> AS r<k> WHERE r<k>.<u0> = r2.c1 AND … AND NOT EXISTS (SELECT FROM (<its definition there>) AS r<d>
 	 *           WHERE r<k>.<f0> = r<d>.c1 AND …)) AS r<i> (c1)
 	 *       WHERE r1.ctid = r<i>.c1
-	 *     INSERT INTO <S> (<columns>) SELECT r3.* FROM (<its definition there>) AS r3 ON CONFLICT (<S's key>) DO NOTHING
+	 *     INSERT INTO <S> (<columns>) SELECT r3.* FROM (<its definition there>) AS r3
+	 *       WHERE NOT EXISTS (SELECT 1 FROM LATERAL (SELECT r5.<k0> FROM <S> AS r5 WHERE r5.<k0> = r3.c1 AND … LIMIT 1) AS r4)
 	 *
 	 *   So S's rows that stay are never touched: its indexes keep them, and its deltas, where a rule reads it, hold only
 	 *   the rows it truly gains and loses. Two statements, since a data-modifying CTE orders no DELETE before the INSERT
@@ -1657,7 +1660,7 @@ export const addRules = (
 	 *   (analysis/theory/query.ts gainedFacts), each read from the rows it wrote outward, a step of a lookup by the
 	 *   columns the steps before it bound, its requests a probe's, led by no unit:
 	 *
-	 *     INSERT INTO <S> (<columns>) SELECT r.* FROM (<the facts gained>) AS r ON CONFLICT (<S's key>) DO NOTHING
+	 *     INSERT INTO <S> (<columns>) SELECT r.* FROM (<the facts gained>) AS r WHERE NOT EXISTS (<S at r's key>)
 	 *
 	 *   A checked form removes the facts its lost rules find (analysis/theory/query.ts lostFacts), each a candidate the
 	 *   write may withdraw checked at the fact against the definition as it stands, by its whole heading, which S's key
@@ -1701,20 +1704,52 @@ export const addRules = (
 			Array.from({ length: n }, (_, i) => `c${i + 1}`)
 		/**
 		 * The INSERT of `rows`, a query delivering S's fields `heading` in order, each row S's key does not already hold:
-		 * every name `rows` defines its own, its rows r<n+1>.
+		 * every name `rows` defines its own, its rows r<n+1>, the probe of S at each row's key r<n+2> and its row r<n+3>.
+		 * A plain INSERT, no ON CONFLICT: the judge borrows S's unit exclusively at every key the transaction wrote before
+		 * any upkeep runs (`judgeBorrows`), and S's key leads with its unit, so its statement's snapshot holds every row of
+		 * S at the keys it inserts, and a row S holds there is withheld by the probe of S's primary key at the row's key,
+		 * one index probe a row (FromSource `probe` by key, LIMIT 1 in a LATERAL, never an anti join PostgreSQL may plan as a
+		 * hash of S whole). So each row it adds is one heap record, with no speculative token, no pre-check of S's key's
+		 * index and no HEAP_CONFIRM (PostgreSQL 19 nodeModifyTable.c ExecInsert, heapam.c heap_finish_speculative), which
+		 * ON CONFLICT DO NOTHING wrote for every row. The definition's rows are a set whose key it proves, so no two of them
+		 * share a key.
 		 */
 		const inserting = (rows: OperandSelect, heading: NonEmptyReadonlyArray<string>): Insert => {
-			const rowsAlias = `r${lastNumbered(rows) + 1}`
+			const at = lastNumbered(rows)
+			const rowsAlias = `r${at + 1}`
+			const inner = `r${at + 2}`
+			const probed = `r${at + 3}`
+			const rowColumn = (field: string): Expr =>
+				col(
+					rowsAlias,
+					`c${defined(
+						heading.findIndex((h) => h === field) + 1 || undefined,
+						`${u.relation}'s key field ${field} in its definition's heading`
+					)}`
+				)
+			const [first] = kept.primary.fields
+			const held: FromSource = {
+				kind: "probe",
+				table,
+				inner,
+				by: {
+					kind: "key",
+					columns: kept.primary.fields.map((f) => ({
+						key: { kind: "column", column: columnOf(f.name) },
+						value: rowColumn(f.name),
+						schema: operatorSchemaOf(b.names, f.type)
+					}))
+				},
+				filter: [],
+				columns: [{ read: columnOf(first.name), as: "c1" }],
+				alias: probed
+			}
 			return {
 				kind: "insert",
 				with: { kind: "none" },
 				table,
 				alias: { kind: "table" },
-				onConflict: {
-					kind: "columns",
-					columns: mapNonEmpty(kept.primary.fields, (f) => columnOf(f.name)),
-					action: { kind: "doNothing" }
-				},
+				onConflict: { kind: "none" },
 				returning: [],
 				columns: heading.map(columnOf),
 				source: {
@@ -1726,7 +1761,15 @@ export const addRules = (
 							name: { kind: "derived" }
 						})),
 						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
-						[]
+						[
+							notExists(
+								simpleSelect(
+									[{ expr: lit.int(1, types.integer), name: { kind: "derived" } }],
+									[held],
+									[]
+								)
+							)
+						]
 					)
 				}
 			}
@@ -2057,11 +2100,11 @@ export const addRules = (
 		 *       <S> AS r<s> WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
 		 *     WHERE r1.ctid = r<i>.c1
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r1.<g1>, …, r1.<n> FROM unnest(__taken) AS r1
-		 *       WHERE r1.<n> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *       WHERE r1.<n> > 0) AS … WHERE NOT EXISTS (<S at its key>)
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
-		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *     WHERE r<d>.c<k> > 0) AS … WHERE NOT EXISTS (<S at its key>)
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT r.* FROM (<the groups the zero arm gains, at zero>) AS r
-		 *     ON CONFLICT (<S's key>) DO NOTHING
+		 *     WHERE NOT EXISTS (<S at its key>)
 		 *
 		 * The rows taken are a statement's of their own, its INSERT a later one: the sub-statements of one statement run
 		 * together, an INSERT reading a DELETE's RETURNING through its CTE as the DELETE runs, so it could put a row back
