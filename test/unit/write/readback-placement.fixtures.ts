@@ -189,7 +189,7 @@ export const verdictOf = (s: Sketch): Verdict => {
 }
 
 /** What a box's ChangeSets are built and compiled over: a schema, its M and the relations W may be, and its artifacts. */
-const subjectOf = (value: FixtureSchema, m: unknown, a: unknown, z: unknown) => ({
+const subjectOf = (value: FixtureSchema, m: typeof M, a: unknown, z: unknown) => ({
 	schema: value,
 	m,
 	a,
@@ -252,7 +252,7 @@ const changeOf = (s: Sketch, at: Subject): ChangeSetValue => {
 							id: defined(vars["id"], "the id variable"),
 							v: defined(vars["v"], "the payload")
 						}
-						return r.match(r.relation("more", at.m), all).find(all)
+						return r.match(r.relation("more", at.m.fields), all).find(all)
 					})
 				)
 	const second = againOf(changeSetOver.empty(at.schema))

@@ -185,13 +185,13 @@ export const shopConservative = (program: CompiledWrite): CompiledWrite =>
 export const mutableCrewConservative = (program: CompiledWrite): CompiledWrite =>
 	succeeded(mutableCrewWrite.conservative(program))
 
-/** The facts of a relation parameter `name` of a relation's heading, put as they are: a described put that reads no
- * stored relation. */
-export const stockFromParam = (relationValue: unknown, name: string): QueryValue =>
+/** The facts of a relation parameter `name` of Item's or Stock's heading, its fields (`relation.fields`), put as they
+ * are: a described put that reads no stored relation. */
+export const stockFromParam = (relation: typeof Item | typeof Stock, name: string): QueryValue =>
 	query(Shop).rule((r: RuleValue) => {
-		const { id, label: l, qty } = v(relationValue, "relationValue")
+		const { id, label: l, qty } = v(relation, "relation")
 		return r
-			.match(r.relation(name, relationValue), { id, label: l, qty })
+			.match(r.relation(name, relation.fields), { id, label: l, qty })
 			.find({ id, label: l, qty })
 	})
 

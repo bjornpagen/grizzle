@@ -99,6 +99,7 @@ const DICTIONARY_MINTS = [
 	"test/types/query/budget/sources.dictionary.ts",
 	"test/types/query/budget/unions.dictionary.ts",
 	"test/types/query/budget/workloads.dictionary.ts",
+	"test/types/query/relation-heading.dictionary.ts",
 	"test/types/query/roster-generic.dictionary.ts",
 	"test/types/query/roster-in.dictionary.ts",
 	"test/types/query/take.dictionary.ts",

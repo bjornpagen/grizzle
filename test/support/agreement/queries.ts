@@ -27,6 +27,7 @@ import { paramValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
+import type { FieldBase } from "#compiler/types/fields/field.ts"
 import {
 	columnFacts,
 	groupFields,
@@ -604,12 +605,13 @@ const relations: { readonly [R in Rel | "Stray" | "Cell" | "Tones"]: unknown } =
 	Cell,
 	Tones
 }
-const descriptorsOf: { readonly [R in ParamField["rel"]]: Readonly<Record<string, unknown>> } = {
+const descriptorsOf: { readonly [R in ParamField["rel"]]: Readonly<Record<string, FieldBase>> } = {
 	Item: Item.fields,
 	Slot: Slot.fields,
 	Cell: Cell.fields
 }
-const descriptorOf = (f: ParamField): unknown => descriptorsOf[f.rel][f.name]
+const descriptorOf = (f: ParamField): FieldBase =>
+	defined(descriptorsOf[f.rel][f.name], `${f.rel}'s field ${f.name}`)
 
 /**
  * A variable v mints over a source's field, in the scope of the source's `copy`-th match in its rule: a self-join's two
@@ -3370,7 +3372,7 @@ const scopeName = (spelling: Option.Option<Spelling>, scope: string): string =>
 	Option.isSome(spelling) && spelling.value.kind === "literal" ? spelling.value.name : scope
 
 /** A relation parameter field's descriptor: the one its heading states it at. */
-const rowsDescriptor = (f: Field): unknown => {
+const rowsDescriptor = (f: Field): FieldBase => {
 	switch (f.kind) {
 		case "uuid":
 			return Id

@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Option, Predicate, Record as Rec } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
 import { ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
@@ -26,8 +26,9 @@ import type { AnySchema } from "#compiler/public/schema.ts"
 import { isOrderedValue, isQueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
-import { ownedDesc } from "#compiler/schema/protocol.ts"
+import { isFieldDescriptor, ownedDesc } from "#compiler/schema/protocol.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
+import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { changeSetDesc, changeSetOver } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -117,6 +118,7 @@ export const fixtures: ReadonlyArray<Fixture> = [
 const genericChangeSets = (
 	schema: unknown,
 	relation: unknown,
+	heading: Readonly<Record<string, FieldBase>>,
 	name: string,
 	fields: ReadonlyArray<string>
 ): ReadonlyArray<readonly [string, unknown]> => {
@@ -125,7 +127,7 @@ const genericChangeSets = (
 		Rec.fromEntries(Arr.map(fields, (f) => [f, vars[f]]))
 	const fromParam = queryOver(schema).rule((r: RuleValue) => {
 		const b = all(varsOver(relation, "relation"))
-		return r.match(r.relation("facts", relation), b).find(b)
+		return r.match(r.relation("facts", heading), b).find(b)
 	})
 	const stored = queryOver(schema).rule((r: RuleValue) => {
 		const b = all(varsOver(relation, "relation"))
@@ -161,6 +163,27 @@ const relationValue = (schema: AnySchema, name: string): Option.Option<unknown> 
 		return d?.name === name
 	})
 
+/** Whether `value` is a record of named members, as a relation value's fields are. */
+const isMembers = (value: unknown): value is Readonly<Record<string, unknown>> =>
+	Predicate.isObject(value) && !Arr.isArray(value)
+
+/**
+ * A relation value's fields as r.relation takes a heading: its record of field descriptors (isFieldDescriptor), each
+ * member one; a member that is none is the fixture's defect, never dropped.
+ */
+const headingOf = (relation: unknown): Readonly<Record<string, FieldBase>> => {
+	const fields: unknown = Predicate.hasProperty(relation, "fields") ? relation.fields : undefined
+	if (!isMembers(fields)) {
+		throw new Error("a relation value holds its fields")
+	}
+	return Rec.map(fields, (descriptor, name) => {
+		if (!isFieldDescriptor(descriptor)) {
+			throw new Error(`the relation's field ${name} is no field descriptor`)
+		}
+		return descriptor
+	})
+}
+
 /** The generic ChangeSets over every stored relation of the fixture, and the fixture's own, by label. */
 const writeChangeSets = (f: Fixture): ReadonlyArray<readonly [string, unknown]> => {
 	const desc = schemaDescOf(f.schema)
@@ -177,7 +200,10 @@ const writeChangeSets = (f: Fixture): ReadonlyArray<readonly [string, unknown]> 
 			relationValue(f.schema, r.name),
 			() => new Error(`${f.label}: the schema value holds no relation ${r.name}`)
 		)
-		appendAll(sets, genericChangeSets(f.schema, relation, r.name, Rec.keys(r.fields)))
+		appendAll(
+			sets,
+			genericChangeSets(f.schema, relation, headingOf(relation), r.name, Rec.keys(r.fields))
+		)
 	}
 	return sets
 }

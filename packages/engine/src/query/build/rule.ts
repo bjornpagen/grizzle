@@ -17,6 +17,7 @@ import type {
 	VarScope
 } from "#compiler/ir/open.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import type { FieldBase } from "#compiler/types/fields/field.ts"
 
 import {
 	admittedAttachment,
@@ -436,7 +437,11 @@ export interface RuleValue {
 	readonly where: (...predicates: ReadonlyArray<unknown>) => RuleValue
 	readonly find: (head: unknown) => FinishedValue
 	readonly interior: (callback: unknown) => Made
-	readonly relation: (name: unknown, heading: unknown, ...extra: ReadonlyArray<unknown>) => Made
+	readonly relation: (
+		name: unknown,
+		heading: Readonly<Record<string, FieldBase>>,
+		...extra: ReadonlyArray<unknown>
+	) => Made
 	readonly tokens: (text: unknown) => Made
 	readonly split: (text: unknown, separator: unknown) => Made
 	readonly rest: (text: unknown, prefix: unknown) => Made
