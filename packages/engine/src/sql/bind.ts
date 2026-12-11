@@ -233,6 +233,7 @@ import {
 	unhashedType,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
+import { apartBlock, apartStatement } from "#compiler/sql/scope.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
 	callsVolatile,
@@ -9522,7 +9523,7 @@ const routineBound = (
 	catalog: ReadCatalog,
 	reads: BinderReads
 ): { readonly binder: Binder; readonly bound: CreateFunction } => {
-	const uncast = uncastStatement(printedOnce(fn), catalog)
+	const uncast = uncastStatement(apartStatement(printedOnce(fn)), catalog)
 	const once = uncast.statement
 	if (once.kind !== "createFunction") {
 		return defect("a routine printed once a routine still")
@@ -9806,7 +9807,7 @@ export const bindView = (
 	ordinal: number,
 	catalog: ReadCatalog
 ): { readonly prepared: Select; readonly bound: Select; readonly minted: number } => {
-	const uncast = uncastSelect(selectOnce(definition), catalog)
+	const uncast = uncastSelect(apartStatement(selectOnce(definition)), catalog)
 	const once = uncast.query
 	const prepared = isSetQuery(once)
 		? once
@@ -9824,7 +9825,7 @@ export const bindSelect = (
 	scope: AdviceScope,
 	catalog: ReadCatalog
 ): BoundStatement<Select> => {
-	const uncast = uncastSelect(selectOnce(query), catalog)
+	const uncast = uncastSelect(apartStatement(selectOnce(query)), catalog)
 	const once = uncast.query
 	const binder = new Binder(scope, catalog, keyedReads, uncast)
 	const bound = binder.selectOf(once)
@@ -9869,7 +9870,7 @@ export const bindBlock = (
 	catalog: ReadCatalog,
 	reads: BoundReads
 ): { readonly block: PlBlock; readonly plan: ReadPlan<AccessIndexRequest> } => {
-	const printed = printedBlock(block)
+	const printed = apartBlock(printedBlock(block))
 	const uncast = uncastComparisons(catalog, (h) => new Transform(h).plBlock(printed))
 	const binder = new Binder(scope, catalog, reads, uncast)
 	const bound = binder.blockOf(new Transform(uncast.hooks).plBlock(printed))
@@ -9886,7 +9887,7 @@ export const bindStatement = (
 	catalog: ReadCatalog,
 	reads: BoundReads
 ): BoundStatement => {
-	const uncast = uncastStatement(printedOnce(statement), catalog)
+	const uncast = uncastStatement(apartStatement(printedOnce(statement)), catalog)
 	const binder = new Binder(scope, catalog, reads, uncast)
 	const bound = binder.statement(uncast.statement)
 	return nominal<

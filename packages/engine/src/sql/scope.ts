@@ -23,6 +23,7 @@ import {
 	type SeekBinding,
 	type SelectCore,
 	selectNames,
+	sourceAs,
 	sourceQualifier,
 	type SqlStatement,
 	type TableConstraint,
@@ -31,6 +32,7 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import { amongCondition, domainPredicate } from "#compiler/sql/build.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /**
  * Print scope: every name a statement the printer prints reads is bound where it reads it.
@@ -159,6 +161,35 @@ interface Binder {
 	readonly index: number
 	readonly columns: Columns
 	readonly owner: ReadOwner | undefined
+	readonly declared: Declared
+}
+
+/**
+ * What declares a relation's name where the walk binds it: a FROM source, under its alias (`alias`); a probe, its inner
+ * read under its inner alias (`inner`); a write's target, under its alias (`target`); or a policy's table, under the
+ * table's own name (`policy`).
+ */
+type Declared =
+	| { readonly kind: "alias"; readonly source: FromSource }
+	| { readonly kind: "inner"; readonly source: Extract<FromSource, { readonly kind: "probe" }> }
+	| { readonly kind: "target"; readonly write: Insert | Update | Delete | Merge }
+	| { readonly kind: "policy"; readonly policy: object }
+
+/**
+ * What a walk tells of the names it resolves (`resolveNames`): each relation's name as a place declares it, each column
+ * reference with the declaration PostgreSQL resolves its qualifier to, and each CTE's name as a WITH binds it.
+ */
+interface Resolution {
+	readonly declared: (name: string, declared: Declared) => void
+	readonly read: (e: Extract<Expr, { readonly kind: "column" }>, declared: Declared) => void
+	readonly cte: (name: string) => void
+}
+
+/** The resolution of a walk that only checks scope: told nothing. */
+const unresolved: Resolution = {
+	declared: () => undefined,
+	read: () => undefined,
+	cte: () => undefined
 }
 
 /** A CTE bound by a WITH in reach, with the columns it exposes. */
@@ -288,9 +319,11 @@ class ScopeWalk {
 	 * statement's own, each one a statement PL/pgSQL hands the planner.
 	 */
 	#printed = new WeakSet<SelectCore>()
+	readonly #resolution: Resolution
 
-	constructor(sought: ReadonlySet<string>) {
+	constructor(sought: ReadonlySet<string>, resolution: Resolution) {
 		this.#sought = sought
+		this.#resolution = resolution
 	}
 
 	#at<A>(segment: string | number, f: () => A): A {
@@ -323,13 +356,15 @@ class ScopeWalk {
 		name: string,
 		columns: Columns,
 		segment: string,
-		owner: ReadOwner | undefined
+		owner: ReadOwner | undefined,
+		declared: Declared
 	): void {
 		this.#note(name, segment)
+		this.#resolution.declared(name, declared)
 		if (owner !== undefined) {
 			this.reads.getOrInsertComputed(owner, () => new Set<string>())
 		}
-		const binder: Binder = { frame, index: frame.names.length, columns, owner }
+		const binder: Binder = { frame, index: frame.names.length, columns, owner, declared }
 		frame.names.push(name)
 		const stack = this.#relations.get(name)
 		if (stack === undefined) {
@@ -368,6 +403,7 @@ class ScopeWalk {
 
 	#bindCte(cte: Cte, bound: Array<string>): void {
 		this.#note(cte.name, "name")
+		this.#resolution.cte(cte.name)
 		const binder: CteBinder = { cte, columns: cteColumns(cte) }
 		const stack = this.#ctes.get(cte.name)
 		if (stack === undefined) {
@@ -394,11 +430,14 @@ class ScopeWalk {
 	}
 
 	/** A reference `"<alias>"."<column>"` in a query, as a printed source states one past any Expr. */
-	#reference(alias: string, column: string): void {
+	#reference(e: Extract<Expr, { readonly kind: "column" }>, alias: string, column: string): void {
 		const binder = this.#relation(alias)
 		if (binder === undefined) {
 			this.escapes.push({ kind: "relation", alias, column, at: this.#where() })
-		} else if (binder.columns !== undefined && !binder.columns.has(column)) {
+			return
+		}
+		this.#resolution.read(e, binder.declared)
+		if (binder.columns !== undefined && !binder.columns.has(column)) {
 			this.escapes.push({ kind: "column", alias, column, at: this.#where() })
 		} else if (binder.owner !== undefined) {
 			this.reads.getOrInsertComputed(binder.owner, () => new Set<string>()).add(column)
@@ -411,7 +450,7 @@ class ScopeWalk {
 				if (e.table === undefined) {
 					this.escapes.push({ kind: "unqualified", column: e.column, at: this.#where() })
 				} else {
-					this.#reference(e.table, e.column)
+					this.#reference(e, e.table, e.column)
 				}
 				return
 			case "unqualified":
@@ -915,7 +954,7 @@ class ScopeWalk {
 			case "probe": {
 				frame.reachFrom(lo)
 				const inner = new Frame()
-				this.#bind(inner, source.inner, undefined, "inner", undefined)
+				this.#bind(inner, source.inner, undefined, "inner", undefined, { kind: "inner", source })
 				inner.reachFrom(0)
 				this.#at("by", () => {
 					for (const [i, c] of source.by.columns.entries()) {
@@ -932,12 +971,15 @@ class ScopeWalk {
 			}
 			case "cte": {
 				const cte = this.#cte(source.name, "name")
-				this.#bind(frame, sourceQualifier(source), cte?.columns, "alias", cte?.cte)
+				this.#bind(frame, sourceQualifier(source), cte?.columns, "alias", cte?.cte, {
+					kind: "alias",
+					source
+				})
 				return
 			}
 			case "enclosing": {
 				const cte = this.#cte(source.name, "name")
-				this.#bind(frame, source.alias, cte?.columns, "alias", cte?.cte)
+				this.#bind(frame, source.alias, cte?.columns, "alias", cte?.cte, { kind: "alias", source })
 				return
 			}
 			case "derived":
@@ -979,7 +1021,8 @@ class ScopeWalk {
 			source.alias,
 			sourceColumns(source),
 			"alias",
-			source.kind === "derived" || source.kind === "probe" ? source : undefined
+			source.kind === "derived" || source.kind === "probe" ? source : undefined,
+			{ kind: "alias", source }
 		)
 	}
 
@@ -1008,7 +1051,10 @@ class ScopeWalk {
 		})
 		const frame = new Frame()
 		if (insert.alias.kind === "as") {
-			this.#bind(frame, insert.alias.name, undefined, "alias", undefined)
+			this.#bind(frame, insert.alias.name, undefined, "alias", undefined, {
+				kind: "target",
+				write: insert
+			})
 		}
 		frame.reachFrom(0)
 		const conflict = insert.onConflict
@@ -1130,9 +1176,14 @@ class ScopeWalk {
 	}
 
 	/** A write's target, then its FROM or USING, which never reach the target, in one frame. */
-	#writeFrame(alias: string, items: ReadonlyArray<FromItem>, segment: string): Frame {
+	#writeFrame(
+		write: Update | Delete,
+		alias: string,
+		items: ReadonlyArray<FromItem>,
+		segment: string
+	): Frame {
 		const frame = new Frame()
-		this.#bind(frame, alias, undefined, "alias", undefined)
+		this.#bind(frame, alias, undefined, "alias", undefined, { kind: "target", write })
 		this.#at(segment, () => {
 			for (const [i, item] of items.entries()) {
 				this.#at(i, () => {
@@ -1146,7 +1197,7 @@ class ScopeWalk {
 
 	#update(update: Update): void {
 		const ctes = this.#with(update.with)
-		const frame = this.#writeFrame(update.alias, update.from, "from")
+		const frame = this.#writeFrame(update, update.alias, update.from, "from")
 		this.#assignments(update.set, "set")
 		this.#exprs(update.where, query, "where")
 		this.#levelReads(update.from, "from")
@@ -1157,7 +1208,7 @@ class ScopeWalk {
 
 	#delete(del: Delete): void {
 		const ctes = this.#with(del.with)
-		const frame = this.#writeFrame(del.alias, del.using, "using")
+		const frame = this.#writeFrame(del, del.alias, del.using, "using")
 		this.#exprs(del.where, query, "where")
 		this.#levelReads(del.using, "using")
 		this.#targets(del.returning, "returning")
@@ -1173,7 +1224,7 @@ class ScopeWalk {
 	#merge(merge: Merge): void {
 		const ctes = this.#with(merge.with)
 		const frame = new Frame()
-		this.#bind(frame, merge.alias, undefined, "alias", undefined)
+		this.#bind(frame, merge.alias, undefined, "alias", undefined, { kind: "target", write: merge })
 		this.#at("using", () => {
 			this.#fromItem(merge.using, frame, 1)
 		})
@@ -1565,7 +1616,10 @@ class ScopeWalk {
 				return
 			case "createPolicy": {
 				const frame = new Frame()
-				this.#bind(frame, statement.table.name, undefined, "table", undefined)
+				this.#bind(frame, statement.table.name, undefined, "table", undefined, {
+					kind: "policy",
+					policy: statement
+				})
 				frame.reachFrom(0)
 				if (statement.admits.kind === "writes") {
 					const filter = statement.admits.filter
@@ -1667,8 +1721,12 @@ type Walked =
 			readonly block: PlBlock
 	  }
 
-const walked = (subject: Walked, sought: ReadonlySet<string>): ScopeWalk => {
-	const walk = new ScopeWalk(sought)
+const walked = (
+	subject: Walked,
+	sought: ReadonlySet<string>,
+	resolution: Resolution
+): ScopeWalk => {
+	const walk = new ScopeWalk(sought, resolution)
 	switch (subject.kind) {
 		case "statement":
 			walk.statement(subject.statement)
@@ -1682,7 +1740,7 @@ const walked = (subject: Walked, sought: ReadonlySet<string>): ScopeWalk => {
 
 /** Every name `statement` reads where nothing binds it, in walk order (the module header); none where it is in scope. */
 export const scopeEscapes = (statement: SqlStatement): ReadonlyArray<ScopeEscape> =>
-	walked({ kind: "statement", statement }, new Set()).escapes
+	walked({ kind: "statement", statement }, new Set(), unresolved).escapes
 
 /**
  * The relations a query reads of the places around it, its free names: every alias a column of it is qualified by that
@@ -1690,7 +1748,7 @@ export const scopeEscapes = (statement: SqlStatement): ReadonlyArray<ScopeEscape
  * moves or substitutes the query's text carries to its new place (sql/pull-up.ts flattenable).
  */
 export const freeRelations = (q: OperandSelect): ReadonlySet<string> => {
-	const walk = new ScopeWalk(new Set())
+	const walk = new ScopeWalk(new Set(), unresolved)
 	walk.query(q)
 	return new Set(walk.escapes.flatMap((e) => (e.kind === "relation" ? [e.alias] : [])))
 }
@@ -1699,7 +1757,8 @@ export const freeRelations = (q: OperandSelect): ReadonlySet<string> => {
 const blockEscapes = (
 	params: ReadonlyArray<{ readonly name: string }>,
 	block: PlBlock
-): ReadonlyArray<ScopeEscape> => walked({ kind: "block", params, block }, new Set()).escapes
+): ReadonlyArray<ScopeEscape> =>
+	walked({ kind: "block", params, block }, new Set(), unresolved).escapes
 
 /** A statement as an internal compiler error names it: its kind, and the object it creates, writes or defines. */
 const headOf = (subject: Walked): string => {
@@ -1827,7 +1886,7 @@ const refuse = (subject: Walked, escapes: ReadonlyArray<ScopeEscape>): void => {
 		name === undefined
 			? ""
 			: (() => {
-					const places = walked(subject, new Set([name])).bound.get(name)
+					const places = walked(subject, new Set([name]), unresolved).bound.get(name)
 					return places === undefined
 						? `; the statement binds "${name}" nowhere`
 						: `; the statement binds "${name}" at ${places.join(", ")}, out of its reach`
@@ -1862,11 +1921,275 @@ export const assertBlockScoped = (
 export const statementReads = (
 	statement: SqlStatement
 ): ReadonlyMap<ReadOwner, ReadonlySet<string>> =>
-	walked({ kind: "statement", statement }, new Set()).reads
+	walked({ kind: "statement", statement }, new Set(), unresolved).reads
 
 /**
  * statementReads of a PL/pgSQL block, its variables unread: a listed relation's columns are read by references alone,
  * never by a variable's name.
  */
 export const blockReads = (block: PlBlock): ReadonlyMap<ReadOwner, ReadonlySet<string>> =>
-	walked({ kind: "block", params: [], block }, new Set()).reads
+	walked({ kind: "block", params: [], block }, new Set(), unresolved).reads
+
+/** A declaration's node (Declared): the source, the write or the policy that declares it. */
+const declarationNode = (declared: Declared): object => {
+	switch (declared.kind) {
+		case "alias":
+		case "inner":
+			return declared.source
+		case "target":
+			return declared.write
+		case "policy":
+			return declared.policy
+	}
+}
+
+/** What a walk tells of how many places declare each relation's name (`apart`'s first walk). */
+class Places implements Resolution {
+	readonly #places = new Map<string, number>()
+
+	readonly declared = (name: string): void => {
+		this.#places.set(name, (this.#places.get(name) ?? 0) + 1)
+	}
+
+	readonly read = (): void => undefined
+
+	readonly cte = (): void => undefined
+
+	/** Whether some name is declared at two places or more. */
+	shared(): boolean {
+		return [...this.#places.values()].some((n) => n > 1)
+	}
+}
+
+/** A column reference (Expr `column`). */
+type ColumnRef = Extract<Expr, { readonly kind: "column" }>
+
+/** A write whose target an alias declares (Declared `target`). */
+type TargetWrite = Extract<Declared, { readonly kind: "target" }>["write"]
+
+/** A probe, whose inner read an alias declares (Declared `inner`). */
+type ProbeSource = Extract<Declared, { readonly kind: "inner" }>["source"]
+
+/**
+ * What the walk of an unshared statement declares (`apart`), every node at one place: each relation's name with its
+ * declarations in walk order; every name a relation or a CTE is bound by; and each column reference with the one
+ * declaration it resolves to. A node declared twice, or a reference resolved to two declarations, stands at two places,
+ * which Unsharing never leaves: a defect.
+ */
+class Declarations implements Resolution {
+	readonly byName = new Map<string, Array<Declared>>()
+	readonly taken = new Set<string>()
+	readonly reads = new Map<ColumnRef, Declared>()
+	readonly #nodes = new Map<Declared["kind"], Set<object>>()
+
+	readonly declared = (name: string, declared: Declared): void => {
+		const nodes = this.#nodes.getOrInsertComputed(declared.kind, () => new Set())
+		const node = declarationNode(declared)
+		if (nodes.has(node)) {
+			defect(`a declaration of ${name} met at two places of a statement unshared`)
+		}
+		nodes.add(node)
+		this.taken.add(name)
+		this.byName.getOrInsertComputed(name, () => []).push(declared)
+	}
+
+	readonly read = (e: ColumnRef, declared: Declared): void => {
+		const known = this.reads.get(e)
+		if (known !== undefined && known !== declared) {
+			defect(
+				`a column reference ${e.table ?? ""}.${e.column} resolved at two places of a statement unshared`
+			)
+		}
+		this.reads.set(e, declared)
+	}
+
+	readonly cte = (name: string): void => {
+		this.taken.add(name)
+	}
+}
+
+/**
+ * A statement's every FROM source, column reference and write made a node of its own at each place it stands, a node a
+ * builder placed at two places (a CTE's query printed in place at two references, an expression reused in two
+ * sub-links) two nodes: so each place's declarations and references are nodes `apart` renames one by one.
+ */
+class Unsharing extends Transform {
+	constructor() {
+		super({
+			...identityHooks,
+			expr: (x) => (x.kind === "column" ? { ...x } : x),
+			fromSource: (source) => ({ ...source })
+		})
+	}
+
+	override insert(i: Insert): Insert {
+		return { ...super.insert(i) }
+	}
+
+	override update(u: Update): Update {
+		return { ...super.update(u) }
+	}
+
+	override delete(d: Delete): Delete {
+		return { ...super.delete(d) }
+	}
+
+	override merge(m: Merge): Merge {
+		return { ...super.merge(m) }
+	}
+}
+
+/**
+ * The renaming `apart` makes: each FROM source's alias, each probe's inner alias and each write's target alias it
+ * declares under a fresh name, by the node that declares it, and each column reference's qualifier, by the reference.
+ */
+class ApartRenaming extends Transform {
+	readonly #targets: ReadonlyMap<TargetWrite, string>
+
+	constructor(
+		aliases: ReadonlyMap<FromSource, string>,
+		inners: ReadonlyMap<ProbeSource, string>,
+		targets: ReadonlyMap<TargetWrite, string>,
+		qualifiers: ReadonlyMap<ColumnRef, string>
+	) {
+		super({
+			...identityHooks,
+			expr: (x, original) => {
+				if (original.kind !== "column") {
+					return x
+				}
+				const to = qualifiers.get(original)
+				return to === undefined ? x : { ...original, table: to }
+			},
+			fromSource: (source, original) => {
+				const alias = aliases.get(original)
+				const named = alias === undefined ? source : sourceAs(source, alias)
+				if (original.kind !== "probe") {
+					return named
+				}
+				const inner = inners.get(original)
+				return inner === undefined
+					? named
+					: named.kind === "probe"
+						? { ...named, inner }
+						: defect("a probe renamed apart a probe still")
+			}
+		})
+		this.#targets = targets
+	}
+
+	override insert(i: Insert): Insert {
+		const out = super.insert(i)
+		const to = this.#targets.get(i)
+		return to === undefined ? out : { ...out, alias: { kind: "as", name: to } }
+	}
+
+	override update(u: Update): Update {
+		const out = super.update(u)
+		const to = this.#targets.get(u)
+		return to === undefined ? out : { ...out, alias: to }
+	}
+
+	override delete(d: Delete): Delete {
+		const out = super.delete(d)
+		const to = this.#targets.get(d)
+		return to === undefined ? out : { ...out, alias: to }
+	}
+
+	override merge(m: Merge): Merge {
+		const out = super.merge(m)
+		const to = this.#targets.get(m)
+		return to === undefined ? out : { ...out, alias: to }
+	}
+}
+
+/**
+ * The statement `statement` with every relation's name declared at one place: where two places declare one name, at
+ * two levels, in two sub-links, or as two copies of one subtree, the statement is first made a node of its own at each
+ * place (Unsharing), then every declaration of the name but the first (but a policy's table, which names its table)
+ * is declared under a fresh name, `<name>_<n>`, that nothing in the statement names, and each column reference that
+ * resolves to it is qualified by that name. PostgreSQL resolves each reference to the same relation before and after
+ * (parse_relation.c refnameNamespaceItem, scanNameSpaceForRefname: the innermost level whose FROM, in reach of the
+ * reference, binds the name), so the statement means what it meant; and every pass after it that keys what it knows
+ * of a relation by its written name (sql/bind.ts Needs and Env, sql/uncast.ts) knows it of the one relation the name
+ * declares. The fresh names reach no text: the binding mints every alias anew (sql/naming.ts AdviceScope). The
+ * statement itself, unchanged, where every name is declared at one place.
+ */
+const apart = <S>(
+	statement: S,
+	subjectOf: (statement: S) => Walked,
+	rewrite: (transform: Transform, statement: S) => S
+): S => {
+	const places = new Places()
+	walked(subjectOf(statement), new Set(), places)
+	if (!places.shared()) {
+		return statement
+	}
+	const unshared = rewrite(new Unsharing(), statement)
+	const declarations = new Declarations()
+	walked(subjectOf(unshared), new Set(), declarations)
+	const aliases = new Map<FromSource, string>()
+	const inners = new Map<ProbeSource, string>()
+	const targets = new Map<TargetWrite, string>()
+	const renamed = new Map<Declared, string>()
+	const fresh = (name: string): string => {
+		for (let n = 1; ; n += 1) {
+			const candidate = `${name}_${n}`
+			if (!declarations.taken.has(candidate)) {
+				declarations.taken.add(candidate)
+				return candidate
+			}
+		}
+	}
+	for (const [name, list] of declarations.byName) {
+		const [first, ...rest] = list
+		if (first === undefined || rest.length === 0) {
+			continue
+		}
+		const kept = list.find((d) => d.kind === "policy") ?? first
+		for (const d of list) {
+			if (d === kept) {
+				continue
+			}
+			const to = fresh(name)
+			renamed.set(d, to)
+			switch (d.kind) {
+				case "alias":
+					aliases.set(d.source, to)
+					break
+				case "inner":
+					inners.set(d.source, to)
+					break
+				case "target":
+					targets.set(d.write, to)
+					break
+				case "policy":
+					defect(`a statement whose two policies name the table ${name}`)
+			}
+		}
+	}
+	const qualifiers = new Map<ColumnRef, string>()
+	for (const [e, declared] of declarations.reads) {
+		const to = renamed.get(declared)
+		if (to !== undefined) {
+			qualifiers.set(e, to)
+		}
+	}
+	return rewrite(new ApartRenaming(aliases, inners, targets, qualifiers), unshared)
+}
+
+/** The statement `statement` with every relation's name declared once (`apart`): what the binding binds (sql/bind.ts). */
+export const apartStatement = <S extends SqlStatement>(statement: S): S =>
+	apart(
+		statement,
+		(s) => ({ kind: "statement", statement: s }),
+		(t, s) => t.statement(s)
+	)
+
+/** A PL/pgSQL block, a DO block's, with every relation's name declared once (`apart`). */
+export const apartBlock = (block: PlBlock): PlBlock =>
+	apart(
+		block,
+		(b) => ({ kind: "block", params: [], block: b }),
+		(t, b) => t.plBlock(b)
+	)

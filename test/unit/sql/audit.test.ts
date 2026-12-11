@@ -390,7 +390,7 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 				},
 				{
 					file: "packages/engine/src/sql/scope.ts",
-					original: '\twalked({ kind: "statement", statement }, new Set()).escapes\n',
+					original: '\twalked({ kind: "statement", statement }, new Set(), unresolved).escapes\n',
 					replacement: "\t[]\n",
 					why: "The scope check finds no escape: no scope break is refused, at the printer or apart, and the property fails."
 				},
