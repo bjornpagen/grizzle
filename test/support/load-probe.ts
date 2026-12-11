@@ -13,15 +13,22 @@ import { jsonText } from "#compiler/core/trusted.ts"
  */
 const probeLoads = (): void => {
 	const loaded: Array<string> = []
+	let wrote = false
+	const emit = (): void => {
+		if (wrote) {
+			return
+		}
+		wrote = true
+		process.stderr.write(`loadProbe ${jsonText(loaded)}\n`)
+	}
 	registerHooks({
 		load: (url, context, nextLoad) => {
 			loaded.push(url)
 			return nextLoad(url, context)
 		}
 	})
-	process.on("exit", () => {
-		process.stderr.write(`loadProbe ${jsonText(loaded)}\n`)
-	})
+	process.on("beforeExit", emit)
+	process.on("exit", emit)
 }
 
 probeLoads()

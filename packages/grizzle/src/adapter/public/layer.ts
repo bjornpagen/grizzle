@@ -50,6 +50,11 @@ export type DbConfig<L> = DbConfigShape<L>
 
 export type { Token } from "#adapter/db/token.ts"
 export type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
+export {
+	type FetchUpgradedWebSocket,
+	type FetchWebSocketOptions,
+	fetchWebSocket
+} from "#adapter/wire/fetch-websocket.ts"
 export type {
 	ConfiguredLoginOf,
 	ConnectionCredential,
