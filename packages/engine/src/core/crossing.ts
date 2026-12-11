@@ -1718,6 +1718,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane SUBLINK-CONTEXT branded the query a sub-link holds (sql/ast.ts BuiltInside, SublinkQuery: an Expr exists, subquery or array and an Among), a phantom member no value carries at run time, which moved the record's type and no record: a recorded statement's sub-links are the same JSON",
 		step: unchanged
+	},
+	{
+		pin: "2dab223a7d73d696beabee58c7280851e4674830",
+		from: "14:e221a20601cebe83bbc9c90eb856e4f268f7bd16eef8c76515069ef1e0e8d0c4",
+		to: "14:a4a66eb8b38a7d14b2edd8a5713095757c096e3e8d557934c978fec4d0878752",
+		change:
+			"lane CONTAIN-DISTINCT (honest ratchets) recorded, of each trigger of the planned queries, whether each row it checks costs a probe beside what its body plans (physical/planned/graph.ts PlannedTrigger `probes`): a plain foreign key's check of a written referencing row, which plans no query and so made no entry, and which a call's count of its row probes reads (program/planned.ts PlannedQueries `probes`), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

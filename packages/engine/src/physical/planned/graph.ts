@@ -221,6 +221,14 @@ export interface PlannedTrigger {
 	 */
 	readonly locks: ReadonlyArray<string>
 	/**
+	 * Whether each row it checks costs a probe beside what its body plans: a descent of the referenced key's index and a
+	 * FOR KEY SHARE lock of the row it finds, a foreign key's check of a written referencing row, but for a PERIOD key's,
+	 * which plans its query instead (REL_19_0 ri_triggers.c ri_FastPathCheck's index_beginscan, ri_LockPKTuple's
+	 * table_tuple_lock at LockTupleKeyShare). It plans no query, so no pg_stat_statements entry counts it, and runs once
+	 * for each written row: the work a statement's check of the same rows does once for each distinct key it names.
+	 */
+	readonly probes: boolean
+	/**
 	 * The trigger as PostgreSQL compiles or caches its body, by which a session's first firing of it compiles and plans
 	 * it once (PlannedBody): a PL/pgSQL trigger's name on its table, each of whose events it fires for running one
 	 * compile (funccache.c keys a trigger function's compile by the trigger); a foreign key's constraint, whose queries
@@ -1153,6 +1161,7 @@ interface WalkedTrigger {
 	readonly capture: boolean
 	readonly walked: Walked
 	readonly locks: ReadonlyArray<string>
+	readonly probes: boolean
 	readonly unit: string
 	readonly body: PlannedBody
 }
@@ -1419,6 +1428,7 @@ const referenceTriggers = (
 				capture: false,
 				walked: check,
 				locks: [parent],
+				probes: !temporal,
 				unit,
 				body: { kind: "planned", plans: check.identities.length }
 			}
@@ -1432,6 +1442,7 @@ const referenceTriggers = (
 				capture: false,
 				walked: check,
 				locks: [parent],
+				probes: !temporal,
 				unit,
 				body: { kind: "planned", plans: check.identities.length }
 			}
@@ -1445,6 +1456,7 @@ const referenceTriggers = (
 				capture: false,
 				walked: noAction,
 				locks: [child],
+				probes: false,
 				unit,
 				body: { kind: "planned", plans: noAction.identities.length }
 			}
@@ -1458,6 +1470,7 @@ const referenceTriggers = (
 				capture: false,
 				walked: noAction,
 				locks: [child],
+				probes: false,
 				unit,
 				body: { kind: "planned", plans: noAction.identities.length }
 			}
@@ -1562,6 +1575,7 @@ export const plannedGraph = (
 				fires: firesOf(shape.kind),
 				capture: shape.kind === "capture",
 				locks: [],
+				probes: false,
 				walked,
 				unit: `${shape.table} ${quoteIdent(shape.name)}`,
 				body
@@ -1678,6 +1692,7 @@ export const plannedGraph = (
 							capture: t.capture,
 							reach: planned(t.walked),
 							locks: t.locks,
+							probes: t.probes,
 							unit: t.unit,
 							body: t.body
 						})),

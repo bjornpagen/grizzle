@@ -3,10 +3,11 @@
  * form and outcome, its total and each user's and level's count are each the most of the two, so it bounds a call of
  * either variant at every user and level its test reads (test/pg/plan-bounds/planned-queries.test.ts), and no count of
  * it is past both. Two variants' counts cross where one makes more entries in all and the other more at one user and
- * level: a variant writing more statements, the other a table whose triggers its owner runs.
+ * level: a variant writing more statements, the other a table whose triggers its owner runs. Its row probes are the
+ * more of the two (PlannedQueries `probes`).
  *
- * Oracle: specification, each count the most of the two at that count. Kill: the greater taken whole by its total, a
- * variant's every count chosen by its total alone.
+ * Oracle: specification, each count the most of the two at that count. Kills: the greater taken whole by its total, a
+ * variant's every count chosen by its total alone; the first variant's row probes taken for both.
  *
  * Features: two bounds whose counts cross at a user and level; two bounds, either one's every count the most.
  */
@@ -41,11 +42,12 @@ const entriesGen: Gen<PlannedEntries> = (source) => {
 /** A bound of a variant, each form's and outcome's count. */
 type Bounded = Extract<PlannedQueries, { readonly kind: "bounded" }>
 
-/** A bound whose each form's and outcome's count is one `count` makes. */
-const boundOf = (count: () => PlannedEntries): Bounded => ({
+/** A bound whose each form's and outcome's count is one `count` makes, its row probes `probes`. */
+const boundOf = (count: () => PlannedEntries, probes: number): Bounded => ({
 	kind: "bounded",
 	first: { succeeds: count(), refused: count() },
-	warm: { succeeds: count(), refused: count() }
+	warm: { succeeds: count(), refused: count() },
+	probes
 })
 
 /** `entries` with each count lowered by a drawn amount, its total their sum: `entries` is the most at its every count. */
@@ -63,14 +65,15 @@ const belowGen =
 
 /** Two variants' bounds: drawn apart, or the second's every count below the first's at its form and outcome. */
 const boundsGen: Gen<{ readonly a: Bounded; readonly b: Bounded }> = (source) => {
-	const a = boundOf(() => entriesGen(source))
+	const a = boundOf(() => entriesGen(source), source.draw(int(0, 6)))
 	const below = (e: PlannedEntries) => source.draw(belowGen(e))
 	const b: Bounded = source.draw(boolean)
-		? boundOf(() => entriesGen(source))
+		? boundOf(() => entriesGen(source), source.draw(int(0, 6)))
 		: {
 				kind: "bounded",
 				first: { succeeds: below(a.first.succeeds), refused: below(a.first.refused) },
-				warm: { succeeds: below(a.warm.succeeds), refused: below(a.warm.refused) }
+				warm: { succeeds: below(a.warm.succeeds), refused: below(a.warm.refused) },
+				probes: a.probes - source.draw(int(0, a.probes))
 			}
 	return { a, b }
 }
@@ -88,6 +91,7 @@ export const theGreaterOfTwoBoundsIsTheMostOfTheTwoAtItsTotalAndAtEachUserAndLev
 				Effect.sync(() => {
 					const most = greater(a, b)
 					assert.ok(most.kind === "bounded", "two bounds' greater is a bound")
+					assert.equal(most.probes, Math.max(a.probes, b.probes), "the more row probes of either")
 					let crossed = false
 					for (const form of ["first", "warm"] as const) {
 						for (const outcome of ["succeeds", "refused"] as const) {
@@ -128,6 +132,12 @@ export const theGreaterOfTwoBoundsIsTheMostOfTheTwoAtItsTotalAndAtEachUserAndLev
 				replacement:
 					"const most = (a: PlannedEntries, b: PlannedEntries): PlannedEntries => {\n\treturn a.queries >= b.queries ? a : b\n",
 				why: "A variant's bound taken whole by its total, as greater took it: where the other variant makes more entries at one user and level, the greater's count there is below it, no bound of a call of that variant."
+			},
+			{
+				file: "packages/grizzle/src/adapter/served/planned.ts",
+				original: "\t\tprobes: Math.max(a.probes, b.probes)\n",
+				replacement: "\t\tprobes: a.probes\n",
+				why: "The first variant's row probes taken for both: where the other variant's writes fire a foreign key's check the first's do not, the greater counts fewer probes than a call of it makes."
 			}
 		]
 	})

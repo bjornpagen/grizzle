@@ -1707,6 +1707,7 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGra
 					capture: t.capture,
 					reach: t.reach,
 					locks: t.locks,
+					probes: t.probes,
 					unit: t.unit,
 					body: bodyForm(t.body)
 				})),

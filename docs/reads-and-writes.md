@@ -537,7 +537,7 @@ which write no catalog, so the plans a brand-new backend's first call makes serv
 `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot` as `compileServed` does and returns, under each role
 and then each member of its workload, the most `pg_stat_statements` entries one call of the member executes (those
 whose `calls` count it, never an entry its planning alone makes), in two forms:
-`{ kind: "bounded", first, warm }`, `first` the member's first call on a session, which counts the session's reap
+`{ kind: "bounded", first, warm, probes }`, `first` the member's first call on a session, which counts the session's reap
 window's read and its seal, sent at its first lease, and the first run of each prepared utility statement it sends
 (the ledger's fence, a write's SET CONSTRAINTS IMMEDIATE), which `pg_stat_statements` counts at its first run in a
 session alone, and `warm` each later call of the member on the session, which counts none of them, the hot path. Each holds two outcomes, `{ succeeds, refused }`: a call that succeeds runs no RAISE and sends
@@ -558,7 +558,10 @@ a refused call's, one RAISE's options that hold a sub-query, since the first RAI
 is no part of one, a relation read by its alias alone is none of its name. It is an upper bound: it counts every branch
 a call may take, a refusal's and a judge's TRUNCATE of a delta past the pages its emptying keeps; a call sends each
 statement once, one form of a single statement among them. A member whose call reaches a declared function, whose body
-grizzle never reads, has no bound (`{ kind: "declared", functions }`).
+grizzle never reads, has no bound (`{ kind: "declared", functions }`). Beside the entries, `probes` counts the foreign
+keys whose check probes each row the call writes, which plans no query and so makes no entry: for each row written, a
+descent of the referenced key's index and a FOR KEY SHARE lock of the row it finds (PostgreSQL's ri_FastPathCheck), so
+a call writing n rows under them makes n of each, the work a count of entries alone reads as free.
 
 ### A call's locked relations are counted
 

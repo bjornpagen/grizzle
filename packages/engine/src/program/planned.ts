@@ -86,7 +86,17 @@ export interface PlannedOutcomes {
  * declared functions, by their printed names, whose bodies' queries grizzle cannot count.
  */
 export type PlannedQueries =
-	| { readonly kind: "bounded"; readonly first: PlannedOutcomes; readonly warm: PlannedOutcomes }
+	| {
+			readonly kind: "bounded"
+			readonly first: PlannedOutcomes
+			readonly warm: PlannedOutcomes
+			/**
+			 * The foreign keys whose check of each row the call writes probes their referenced key's index beside its
+			 * entries, each a descent and a FOR KEY SHARE lock of the row it finds for every written row, which plans no
+			 * query and so makes no entry (PlannedTrigger `probes`): a call writing n rows under them makes n of each.
+			 */
+			readonly probes: number
+	  }
 	| { readonly kind: "declared"; readonly functions: NonEmptyReadonlyArray<string> }
 
 /**
@@ -305,6 +315,8 @@ class Walk {
 	 * (PlannedHolds `standing`) only where an event leaving rows standing on its side did.
 	 */
 	readonly filled = new Set<string>()
+	/** Each foreign key whose row check the walk's writes fire (PlannedTrigger `probes`), by its constraint (`unit`). */
+	readonly probes = new Set<string>()
 	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
 	firings = 0
 	/**
@@ -529,6 +541,9 @@ class Walk {
 			for (const locked of trigger.locks) {
 				this.met(locked, "read")
 			}
+			if (trigger.probes) {
+				this.probes.add(trigger.unit)
+			}
 			this.bodies.set(`trigger ${trigger.unit}`, trigger.body)
 			this.keyed(trigger.reach, "owner", trigger.fires === "deferred", guards)
 		}
@@ -723,7 +738,8 @@ export const plannedQueries = (
 	return {
 		kind: "bounded",
 		first: outcomes(first.walk, "first"),
-		warm: outcomes(warm.walk, "warm")
+		warm: outcomes(warm.walk, "warm"),
+		probes: warm.walk.probes.size
 	}
 }
 

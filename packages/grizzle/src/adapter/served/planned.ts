@@ -62,8 +62,8 @@ const most = (a: PlannedEntries, b: PlannedEntries): PlannedEntries => {
 	}
 }
 
-/** The greater of two bounds, each form's and outcome's apart (PlannedQueries `first`, `warm`, PlannedOutcomes, `most`):
- * a declared function's on either side, every such function of both, is no bound. */
+/** The greater of two bounds, each form's and outcome's apart (PlannedQueries `first`, `warm`, PlannedOutcomes, `most`),
+ * and the more row probes (`probes`): a declared function's on either side, every such function of both, is no bound. */
 export const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 	if (a.kind === "declared") {
 		return b.kind === "declared"
@@ -88,7 +88,8 @@ export const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries =>
 		warm: {
 			succeeds: most(a.warm.succeeds, b.warm.succeeds),
 			refused: most(a.warm.refused, b.warm.refused)
-		}
+		},
+		probes: Math.max(a.probes, b.probes)
 	}
 }
 
