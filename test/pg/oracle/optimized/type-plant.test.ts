@@ -12,7 +12,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, ReplayToken, property } from "@bjornpagen/testing/property"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { typedPlants } from "#test/pg/oracle/optimized/support.ts"
 import {
@@ -34,37 +34,20 @@ export const typePlant = oracleProperty(
 			kind: "specification",
 			name: "the type oracle (test/support/oracle/verify/types.ts) over each part as lowered"
 		},
-		kept: [
-			{
-				token: ReplayToken(
-					"test/pg/oracle/optimized/type-plant.test.ts#typePlant:-:~p1.0.2.0.1.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.a.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.6.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1/s"
-				),
-				reason:
-					"the ir/decimal.ts kill's witness, shrunk from its steered case 11 (seed 0x610e6f62): a case whose facts hold a numeric of a fraction, which a parse that leaves the point unread refuses as the space draws it, where the kill's witness was a floor or steered case its draw fixed",
-				since: "2026-12-01"
-			}
-		],
+		kept: [],
 		/**
 		 * Its budget:
 		 *
 		 * @limitKind derived
 		 * @owner test/pg/oracle/optimized/type-plant.test.ts typePlant
 		 * @unit cases: the floor stream's, and the steered phase's most
-		 * @scope one search of this property in one run, on any run seed: its kept case, its floor and its steered phase
+		 * @scope one search of this property in one run, on any run seed: its floor and its steered phase
 		 * @derivation floor 1, as it stood, which no claim reads; steered, one case per situation: its one situation is
 		 *   aimed at an attachment's part to plant (type-plant.fixtures.ts typePlantSpace, attachedGen), where it was 150
-		 *   and the situation reached after 96 steered cases. The kill's witness is the kept case, every run's, where it
-		 *   was the floor's case 4
+		 *   and the situation reached after 96 steered cases
 		 */
 		budget: { floor: 1, steered: plantSituations.length },
-		kills: [
-			{
-				file: "packages/engine/src/ir/decimal.ts",
-				original: '\t\tif (text[i] === ".") {\n\t\t\ti++\n\t\t\tfracStart = i',
-				replacement: '\t\tif (text[i] === ".") {\n\t\t\t{}\n\t\t\tfracStart = i',
-				why: "Operator mutant (statement) at packages/engine/src/ir/decimal.ts:80 in <module>: `i++` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		],
+		kills: [],
 		show: Formatter.format,
 		check: (k: Case<PlantFeature>) => (queryCase) =>
 			Effect.gen(function* () {

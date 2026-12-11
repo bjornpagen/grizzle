@@ -380,6 +380,12 @@ export const decimalInTheCanonicalSerializerTakesATextAsAPayloadExactlyWhenTheRe
 				original: '\t\tif (intDigits === 0 || (intDigits > 1 && text[intStart] === "0")) {',
 				replacement: "\t\tif (intDigits === 0) {",
 				why: "The IR's grammar takes a leading zero; the payload property fails."
+			},
+			{
+				file: "packages/engine/src/ir/decimal.ts",
+				original: '\t\tif (text[i] === ".") {\n\t\t\ti++\n\t\t\tfracStart = i',
+				replacement: '\t\tif (text[i] === ".") {\n\t\t\t{}\n\t\t\tfracStart = i',
+				why: "The IR's grammar leaves the point unread and refuses every payload with a fraction, such as 1.5, which the reviver revives; the payload property fails."
 			}
 		]
 	})
