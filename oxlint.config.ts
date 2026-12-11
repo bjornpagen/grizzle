@@ -160,6 +160,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/migrate/sign-in.dictionary.ts",
 	"test/pg/migrate/database-access.dictionary.ts",
 	"test/pg/fields/nfc-cost.dictionary.ts",
+	"test/unit/text/nfc-bound.dictionary.ts",
 	"test/unit/physical/membership.dictionary.ts",
 	"test/unit/program/describe.dictionary.ts",
 	"test/unit/scalar/descriptors.dictionary.ts",

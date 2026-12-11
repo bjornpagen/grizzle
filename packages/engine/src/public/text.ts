@@ -48,7 +48,7 @@ export {
 	messageMaxBytes
 } from "#compiler/core/wire.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
-export { regexTextMaxBytes } from "#compiler/core/errors.ts"
+export { nfcTextMaxBytes, regexTextMaxBytes } from "#compiler/core/errors.ts"
 export { type JoinedHost, type RegexText, str } from "#compiler/text/field.ts"
 
 /** The SQL types a text parses into, those with a lexical form (scalar/lexical.ts): the engine's parses. */

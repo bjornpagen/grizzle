@@ -136,6 +136,28 @@ const pgWcharBytes = 4
  */
 export const regexTextMaxBytes = Math.floor(maxAllocSize / pgWcharBytes) - 1
 
+/**
+ * The longest text, in UTF-8 bytes, PostgreSQL 19 checks for NFC: is_normalized(c, 'NFC') answers every text of at most
+ * this many bytes and fails some longer one with "invalid memory alloc request size". A stored text past it is refused:
+ * by the host before any SQL (core/text.ts validateText, the fault textBytes), and, where PostgreSQL computes it, by its
+ * column's NFC CHECK as one in no NFC (physical/text/storage.ts NfcTest), which reads is_normalized only within it.
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one text is_normalized(c, 'NFC') reads
+ * @derivation unicode_is_normalized (varlena.c) decodes the text into one char32_t per character and one more, at
+ *   most one per byte; a text whose quick check answers Maybe goes on to unicode_normalize (common/unicode_norm.c),
+ *   which allocates its canonical decomposition, D code points and one more, of 4 bytes each, so palloc refuses it past
+ *   MaxAllocSize unless D is at most MaxAllocSize / 4 - 1, regexTextMaxBytes. In PostgreSQL 19.0's tables a code point
+ *   of b UTF-8 bytes decomposes into d with 3b - 2d at least 0 (U+01D5, 2 bytes, into 3), and one whose NFC quick check
+ *   is Maybe, which a text must hold to reach unicode_normalize, with 3b - 2d at least 4 (U+0308, 2 bytes, into 1), so
+ *   a text of B bytes decomposes into at most floor(3B / 2) - 2, within the bound exactly when B is at most
+ *   floor((2 * regexTextMaxBytes + 5) / 3); U+01D5 repeated with one U+0308 and one ASCII letter reaches it
+ * @from {@link regexTextMaxBytes}
+ */
+export const nfcTextMaxBytes = Math.floor((2 * regexTextMaxBytes + 5) / 3)
+
 /** A path inside a value: object keys and array indices. */
 type Path = ReadonlyArray<string | number>
 
@@ -1972,6 +1994,7 @@ export const valueFaultWords = [
 	"textNul",
 	"textSurrogate",
 	"textNotNfc",
+	"textBytes",
 	"byteaType",
 	"byteaLength",
 	"byteaCollision",

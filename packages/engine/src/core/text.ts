@@ -13,9 +13,9 @@ import type { CanonicalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { alphabetOf } from "@bjornpagen/grizzle-text/regex/source"
 import { compareCodePoints, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { jsonEscape } from "@bjornpagen/grizzle-text/utf8"
+import { jsonEscape, utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import type { ValueFault } from "#compiler/core/errors.ts"
+import { nfcTextMaxBytes, type ValueFault } from "#compiler/core/errors.ts"
 import { compareStrings, inOrder, listOrder } from "#compiler/core/order.ts"
 
 /**
@@ -126,7 +126,26 @@ export const isNfc = (text: string): boolean => {
 	return true
 }
 
-/** The storable text a value is (`StorableText`): refused where it is no string, holds NUL or a lone surrogate, or is in no NFC. */
+/**
+ * The most UTF-8 bytes one UTF-16 code unit of a well-formed text spells: 3, a unit below U+10000's, as a surrogate
+ * pair's two units spell 4. So a text of n units is at most 3n bytes, and validateText counts its bytes only past
+ * nfcTextMaxBytes / 3 units.
+ *
+ * @limitKind published
+ * @owner Unicode, RFC 3629
+ * @unit UTF-8 bytes a UTF-16 code unit
+ * @scope a well-formed text's code units
+ * @constraint the encoding forms' own
+ * @source https://www.rfc-editor.org/rfc/rfc3629#section-3
+ * @quote U+0800..U+FFFF 3 bytes; U+10000..U+10FFFF 4 bytes
+ * @verified 2026-12-11
+ */
+const utf8BytesPerUnit = 3
+
+/**
+ * The storable text a value is (`StorableText`): refused where it is no string, holds NUL or a lone surrogate, is past
+ * nfcTextMaxBytes, the longest PostgreSQL 19 checks for NFC, or is in no NFC.
+ */
 export const validateText = (value: unknown): Result.Result<StorableText, ValueFault> => {
 	if (typeof value !== "string") {
 		return Result.err("textType")
@@ -136,6 +155,9 @@ export const validateText = (value: unknown): Result.Result<StorableText, ValueF
 	}
 	if (!isWellFormedText(value)) {
 		return Result.err("textSurrogate")
+	}
+	if (value.length * utf8BytesPerUnit > nfcTextMaxBytes && utf8Length(value) > nfcTextMaxBytes) {
+		return Result.err("textBytes")
 	}
 	if (!isNfc(value)) {
 		return Result.err("textNotNfc")

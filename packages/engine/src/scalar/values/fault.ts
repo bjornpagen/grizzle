@@ -5,6 +5,7 @@ import {
 	type ValueFault,
 	malformedDescription,
 	maxAllocSize,
+	nfcTextMaxBytes,
 	valueFaultWords
 } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -274,8 +275,8 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	textType: "a string",
 	textNul: "text without NUL: PostgreSQL text cannot store U+0000",
 	textSurrogate: "well-formed text: an unpaired UTF-16 surrogate is not a Unicode scalar",
-	textNotNfc:
-		"text in Unicode Normalization Form C (NFC): grizzle refuses text in any other form and never normalizes it",
+	textNotNfc: `text in Unicode Normalization Form C (NFC): grizzle refuses text in any other form and never normalizes it; a stored column's NFC check refuses one past ASCII longer than ${nfcTextMaxBytes} UTF-8 bytes, the longest PostgreSQL 19 checks for NFC`,
+	textBytes: `text of at most ${nfcTextMaxBytes} UTF-8 bytes, the longest PostgreSQL 19 checks for NFC`,
 	byteaType: "bytea: a Uint8Array",
 	byteaLength: `bytes one bytea holds: at most ${byteaMaxLength} bytes`,
 	byteaChanged:

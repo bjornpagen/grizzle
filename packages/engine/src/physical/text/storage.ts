@@ -1,4 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { nfcTextMaxBytes } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { nfcSensitiveClass } from "#compiler/core/text.ts"
@@ -31,7 +32,11 @@ const storesNfc = (type: ScalarType): boolean => {
  * characters alone and calls nothing. The body, `NOT value ~ '[^\x01-\u02ff]' OR is_normalized(value, 'NFC')`, decides
  * any text: one of code points below U+0300 alone, ASCII with Latin-1 letters or U+00A0 among them, by one match of the
  * code points at or past U+0300 (core/text.ts nfcSensitiveClass), any other by PostgreSQL's normalization test; its
- * literals make it the CHECK's row function, called only where the guard fails, so no writing statement plans them.
+ * literals make it the CHECK's row function, called only where the guard fails, so no writing statement plans them. A
+ * text longer than core/errors.ts nfcTextMaxBytes, which is_normalized cannot check, is decided by the guard's ASCII
+ * test alone in the body, a CASE ahead of the match and the normalization test (PostgreSQL defines no order of an
+ * OR's operands), so the body holds wherever the guard does, a variant's arms among them: one past ASCII PostgreSQL
+ * computes is refused as in no NFC, where the host refuses its own before any SQL (core/text.ts validateText).
  * PostgreSQL 19's is_normalized decodes every code point and looks each up in its quick check's tables, about 34 ms a
  * MB of any text on this machine, where the count reads about 1.6 ms a MB and the match about 3.1 ms
  * (test/pg/fields/nfc-cost.test.ts holds each cost).
@@ -44,10 +49,19 @@ interface NfcTest {
 /** A text's own NFC test (`NfcTest`) at `value`. */
 const textTest = (value: Expr): NfcTest => ({
 	guard: asciiTest(value),
-	body: or([
-		not(binary("~", value, lit.text(nfcSensitiveClass, types.text))),
-		call("is_normalized", [value, lit.text("NFC", types.text)])
-	])
+	body: {
+		kind: "case",
+		whens: [
+			{
+				when: binary(">", call("octet_length", [value]), lit.int(nfcTextMaxBytes, types.integer)),
+				result: asciiTest(value)
+			}
+		],
+		else: or([
+			not(binary("~", value, lit.text(nfcSensitiveClass, types.text))),
+			call("is_normalized", [value, lit.text("NFC", types.text)])
+		])
+	}
 })
 
 /** The ASCII test of `value`, its bytes its characters: an NFC test's guard. */
