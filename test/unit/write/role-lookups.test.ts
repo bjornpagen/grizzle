@@ -241,8 +241,7 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original:
-					'\t\t\treturn whole ? { kind: "member" } : { kind: "outside", role: role.name, at: role.loc }\n',
+				original: '\t\t\treturn whole ? { kind: "member" } : outside\n',
 				replacement: '\t\t\treturn { kind: "member" }\n',
 				why: "The refusal dropped: a lookup the role cannot make reads the relation by the member's names, the query entry's view under the named holding and none under the narrowed ones, an internal compiler error, where the deletes and the crew's insert are refused."
 			},

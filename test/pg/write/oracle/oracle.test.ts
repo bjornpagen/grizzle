@@ -173,6 +173,14 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"a read-back `state G1R0 where a = $p0` of mutable G1R0 (a int8, b memo, c int4, d numeric(3, 0)), primary key [a, d] and candidate key (a, c), after a put at a 3 that keeps a fact by its candidate key (deleteThenInsert) and a deletion at a 0, p0 3: with a fixed, each key adds one field, so the result key is (a, c), c the lesser name, and the database delivers c 2 before c 3 where d orders them 10 after 2; the oracle ordered every read-back by its relation's primary key (lane RESULT-ORDER, red at main e1910595)",
 			since: "2026-12-11"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.47q.0.0.l2j.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.guu.0.0.0.0.1.0.pa8.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1"
+			),
+			reason:
+				"an insert of G1R1(a int8, b, c int4, d bool), keyed by a in its unit and by key(on(select(G1R1, d), b, c)), projected from G1R1 at `a = $p0`, `insert G1R1 project G1R1 where a = $p0 find { a: a, b: b, c: c, d: d }`: the insert's check of the selected key reads G1R1 by its law column `CASE WHEN d THEN b END`, which its read binds since 7bfb8630, and the borrow rules key that read by a learned lookup of G1R1 at the key's UNIQUE; the lock plan named the lookup's columns through the role's whole view, fields alone, and generate refused the change with MalformedDescription 'physical: no field G1R1.__b_fb7grmys65' (found by lane RESULT-ORDER at seed 0x2feb7012, case 419, shrunk; lane PHYS-NAMES)",
+			since: "2026-12-11"
 		}
 	],
 	kills: [

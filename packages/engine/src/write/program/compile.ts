@@ -25,7 +25,7 @@ import type {
 import { CompileError } from "#compiler/core/errors.ts"
 import { grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { ParamId } from "#compiler/core/ids.ts"
+import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -1314,6 +1314,16 @@ const filledAt = (frontend: RestatedFrontend, input: FilledInput): FilledAt => {
  * (KeyBindings).
  */
 const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallation): KeyBindings => {
+	/** The law columns the law model adds to each relation's table, by relation and identifier, the text a key over one
+	 * holds it by (ir/law.ts columnKey): every other text a key holds is a field's name. */
+	const lawColumns = new Map<string, Map<string, ColumnIdent>>()
+	for (const { object } of frontend.laws.natives) {
+		if (object.kind === "LawColumn") {
+			lawColumns
+				.getOrInsertComputed(object.relation.name, () => new Map())
+				.set(object.column, object.column)
+		}
+	}
 	const field = (relationName: string, name: string): ScalarType =>
 		defined(
 			defined(
@@ -1386,23 +1396,39 @@ const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallatio
 			}))
 			return isNonEmpty(heading) ? heading : defect(`the context ${context} of no field`)
 		},
+		column: (relation, key) => {
+			const law = lawColumns.get(relation)?.get(key)
+			return law === undefined ? { kind: "field", field: key } : { kind: "law", column: law }
+		},
 		/**
-		 * Reality looks a relation up as its queries read it. A role looks one up by its names where they read every row
-		 * of it, a whole entry's whole view, a stored derived relation's it reads in full or an anonymous canonical
-		 * relation's whole view (physical/ddl/names.ts roleReadNames), and nowhere else: a query entry's view and its
+		 * Reality looks a relation up as its queries read it, its table, which holds every column. A role looks one up
+		 * by its names where they read every row of it, a whole entry's whole view, a stored derived relation's it reads
+		 * in full or an anonymous canonical relation's whole view (physical/ddl/names.ts roleReadNames), and every column
+		 * the lookup reads is a field, which those views hold; where the lookup reads a law column, which no view holds,
+		 * from the table of a relation it writes through a whole entry, whose every row its policy holds and whose every
+		 * column its grant lets it select (physical/ddl/roles.ts entryGrants, entryMembership), as that write's own
+		 * statements read the column there (write/probe.ts atObject); and nowhere else: a query entry's view and its
 		 * column grants hold the rows its filter admits.
 		 */
-		lookup: (relation) => {
+		lookup: (relation, columns) => {
 			const read = frontend.schema.world
 			if (read.kind !== "role") {
 				return { kind: "member" }
 			}
 			const role = read.role
+			const outside = { kind: "outside", role: role.name, at: role.loc } as const
+			if (!columns.every((c) => c.kind === "field")) {
+				return [...role.writes.values()].some(
+					(w) => w.kind === "whole" && w.relation.name === relation
+				)
+					? { kind: "table" }
+					: outside
+			}
 			const whole =
 				(Object.hasOwn(role.relations, relation) && role.relations[relation]?.kind === "whole") ||
 				role.wholeDerived.includes(relation) ||
 				!Object.hasOwn(role.base.relations, relation)
-			return whole ? { kind: "member" } : { kind: "outside", role: role.name, at: role.loc }
+			return whole ? { kind: "member" } : outside
 		}
 	}
 }
