@@ -23,6 +23,7 @@ import {
 import type { PatternReads } from "#compiler/scalar/regex/matcher.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import {
+	type FunctionRef,
 	type Cte,
 	type Expr,
 	type FromItem,
@@ -263,13 +264,7 @@ export class Tracer {
 				return e.table === undefined ? ["unproved"] : this.column(e.table, e.column, scope, claim)
 			case "call": {
 				const [only] = e.args
-				if (
-					e.fn.kind === "builtin" &&
-					(e.fn.name === "min" || e.fn.name === "max" || e.fn.name === "array_agg") &&
-					e.args.length === 1 &&
-					only !== undefined &&
-					!e.star
-				) {
+				if (keepsItsArgument(e.fn) && e.args.length === 1 && only !== undefined && !e.star) {
 					return this.expr(only, scope, claim)
 				}
 				return ["unproved"]
@@ -613,4 +608,19 @@ export const refineConservative = (
 				delivered,
 				outputPosition(statement.role, statement.heading)
 			)
+}
+
+/**
+ * Whether a call of `fn` over one argument answers a value of its argument's refinement: min and max, one of their rows'
+ * values, and array_agg, an array of them.
+ */
+const keepsItsArgument = (fn: FunctionRef): boolean => {
+	switch (fn.kind) {
+		case "arrayAgg":
+			return true
+		case "builtin":
+			return fn.name === "min" || fn.name === "max"
+		case "qualified":
+			return false
+	}
 }

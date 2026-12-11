@@ -965,8 +965,16 @@ const printRows = (
 	printRow(mapNonEmpty(pairs, ([, r]) => r))
 ]
 
-const printFunctionName = (fn: FunctionRef): string =>
-	fn.kind === "builtin" ? inCatalog(fn.name) : printObjectName(fn)
+const printFunctionName = (fn: FunctionRef): string => {
+	switch (fn.kind) {
+		case "builtin":
+			return inCatalog(fn.name)
+		case "arrayAgg":
+			return inCatalog("array_agg")
+		case "qualified":
+			return printObjectName(fn)
+	}
+}
 
 /** A call up to its OVER clause. */
 const callHead = (call: FunctionCall): string => {
@@ -1703,7 +1711,7 @@ const coreClauses = (
  * sql/build.ts rowsArray's, its empty answer stated, and a bare one, groupArray's, stands only in a grouped core.
  */
 const refuseBareRowsArray = (call: FunctionCall): void => {
-	if (call.fn.kind === "builtin" && call.fn.name === "array_agg") {
+	if (call.fn.kind === "arrayAgg") {
 		defect(
 			"an ungrouped query core aggregates array_agg with no empty answer: build its array by rowsArray"
 		)

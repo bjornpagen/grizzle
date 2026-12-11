@@ -207,7 +207,6 @@ export const builtinFunctions = {
 	bool_and: { reach: "rows", volatility: "IMMUTABLE" },
 	bool_or: { reach: "rows", volatility: "IMMUTABLE" },
 	range_agg: { reach: "rows", volatility: "IMMUTABLE" },
-	array_agg: { reach: "rows", volatility: "IMMUTABLE" },
 	jsonb_agg: { reach: "rows", volatility: "STABLE" },
 	row_number: { reach: "rows", volatility: "IMMUTABLE" },
 	rank: { reach: "rows", volatility: "IMMUTABLE" },
@@ -347,17 +346,27 @@ export const overRowsOf = (e: Expr): OverRows | undefined => {
 	if (e.over !== undefined) {
 		return "window"
 	}
-	return e.star || (e.fn.kind === "builtin" && builtinFunctions[e.fn.name].reach === "rows")
+	return e.star ||
+		e.fn.kind === "arrayAgg" ||
+		(e.fn.kind === "builtin" && builtinFunctions[e.fn.name].reach === "rows")
 		? "aggregate"
 		: undefined
 }
 
 /** Whether an expression is a call of a VOLATILE function, each evaluation of which may differ. */
-export const isVolatileCall = (e: Expr): boolean =>
-	e.kind === "call" &&
-	(e.fn.kind === "qualified"
-		? e.fn.volatility === "VOLATILE"
-		: builtinFunctions[e.fn.name].volatility === "VOLATILE")
+export const isVolatileCall = (e: Expr): boolean => {
+	if (e.kind !== "call") {
+		return false
+	}
+	switch (e.fn.kind) {
+		case "qualified":
+			return e.fn.volatility === "VOLATILE"
+		case "builtin":
+			return builtinFunctions[e.fn.name].volatility === "VOLATILE"
+		case "arrayAgg":
+			return false
+	}
+}
 
 /** Whether an expression is a call of a set-returning function, whose rows its one row's values make (`reach` set). */
 export const returnsSet = (e: Expr): boolean =>
@@ -385,6 +394,17 @@ export interface QualifiedFunctionRef {
 export type FunctionRef =
 	| { readonly kind: "builtin"; readonly name: BuiltinFunctionName }
 	| QualifiedFunctionRef
+	| ArrayAggregateRef
+
+/**
+ * array_agg, which no builtin name spells: its answer over no row is NULL, so every call of it is sql/build.ts
+ * rowsArray's, the array of an ungrouped query's rows inside the COALESCE that states its empty answer, or groupArray's,
+ * a group's, which the printer refuses in an ungrouped core (sql/print.ts coreClauses). An aggregate over rows,
+ * IMMUTABLE.
+ */
+export interface ArrayAggregateRef {
+	readonly kind: "arrayAgg"
+}
 
 /**
  * One key of an ORDER BY, in its direction, ASC, PostgreSQL's default order, printing bare: by its expression's value,

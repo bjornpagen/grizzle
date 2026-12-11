@@ -963,6 +963,9 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 			if (e.fn.kind === "qualified") {
 				return e.args.length === 0 ? scope.constant(e.fn.name) : unevaluable(`${e.fn.name}(…)`)
 			}
+			if (e.fn.kind === "arrayAgg") {
+				return unevaluable("array_agg")
+			}
 			if (e.fn.name === "width_bucket" && e.args.length === 2) {
 				const [operand, thresholds] = Arr.map(e.args, (a) => evaluate(a, scope))
 				const at = intOf(operand, "width_bucket's operand")
@@ -1173,7 +1176,7 @@ const aggregateOver = (
 	}
 	const [arg, ...more] = call.args
 	if (arg === undefined || more.length > 0 || call.fn.kind !== "builtin") {
-		return unevaluable(`the aggregate ${call.fn.name} of ${call.args.length} arguments`)
+		return unevaluable(`an aggregate of ${call.args.length} arguments, ${call.fn.kind}`)
 	}
 	const values = Arr.map(rows, (r) => evaluate(arg, scopeOf(r)))
 	return call.fn.name === "count"
@@ -1395,7 +1398,7 @@ const windowColumn = (
 		return unevaluable("a window function's DISTINCT, ORDER BY or WITHIN GROUP")
 	}
 	const name =
-		call.fn.kind === "builtin" ? call.fn.name : unevaluable(`the window function ${call.fn.name}`)
+		call.fn.kind === "builtin" ? call.fn.name : unevaluable(`a ${call.fn.kind} window function`)
 	const at = (e: Expr, row: number): SqlValue => evaluate(e, scopeOf(row))
 	const partitions = new Map<string, Array<number>>()
 	for (const row of upTo(count, (i) => i)) {

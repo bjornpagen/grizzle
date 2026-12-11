@@ -102,7 +102,7 @@ export const theConservativeVocabularyOnPostgreSQL19LowersEveryFunctionByItsRegp
 						return
 					}
 					const name = describeOp(native.id)
-					assert.ok(lowered.kind === "call", name)
+					assert.ok(lowered.kind === "call" && lowered.fn.kind !== "arrayAgg", name)
 					/** A range-polymorphic function's identity is its signature at a range carrier. */
 					const signature = listedSignature(native.id)
 					const rows = yield* admin.queryValues(

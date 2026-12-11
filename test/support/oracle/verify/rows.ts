@@ -39,7 +39,6 @@ const repeatCounting: ReadonlySet<string> = new Set([
 	"count",
 	"sum",
 	"avg",
-	"array_agg",
 	"jsonb_agg",
 	"jsonb_object_agg",
 	"json_agg",
@@ -143,6 +142,7 @@ const anyCall = (e: Expr, test: (call: CallExpr) => boolean): boolean => {
 const isAggregate = (call: CallExpr): boolean =>
 	call.over === undefined &&
 	(call.star ||
+		call.fn.kind === "arrayAgg" ||
 		(call.fn.kind === "builtin" &&
 			(repeatCounting.has(call.fn.name) || repeatBlind.has(call.fn.name))))
 
@@ -150,7 +150,9 @@ const isAggregate = (call: CallExpr): boolean =>
 const countsRepeat = (call: CallExpr): boolean =>
 	call.over !== undefined ||
 	call.star ||
-	(call.fn.kind === "builtin" && !call.distinct && repeatCounting.has(call.fn.name))
+	(!call.distinct &&
+		(call.fn.kind === "arrayAgg" ||
+			(call.fn.kind === "builtin" && repeatCounting.has(call.fn.name))))
 
 const countsRepeats = (e: Expr): boolean => anyCall(e, countsRepeat)
 

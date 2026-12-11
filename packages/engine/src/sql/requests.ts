@@ -10,6 +10,7 @@ import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import {
+	type FunctionRef,
 	type BinaryOperator,
 	type BuiltinFunctionName,
 	builtinFunctions,
@@ -224,12 +225,7 @@ export const rowFunction = (e: Expr, alias: string): boolean => {
 			x.kind === "column"
 				? x.table === alias
 				: x.kind === "call"
-					? !x.star &&
-						x.over === undefined &&
-						(x.fn.kind === "qualified"
-							? x.fn.volatility === "IMMUTABLE"
-							: builtinFunctions[x.fn.name].reach === "row" &&
-								builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
+					? !x.star && x.over === undefined && rowImmutable(x.fn)
 					: rowValued.has(x.kind)
 		)
 	)
@@ -736,3 +732,18 @@ export const holdsKeyOf = <C>(
 	keys: ReadonlyArray<ReadonlyArray<C>>,
 	bound: (column: C) => boolean
 ): boolean => keys.some((k) => k.length > 0 && k.every(bound))
+
+/** Whether a call of `fn` is of its one row and IMMUTABLE: a qualified function so declared, or such a builtin. */
+const rowImmutable = (fn: FunctionRef): boolean => {
+	switch (fn.kind) {
+		case "qualified":
+			return fn.volatility === "IMMUTABLE"
+		case "builtin":
+			return (
+				builtinFunctions[fn.name].reach === "row" &&
+				builtinFunctions[fn.name].volatility === "IMMUTABLE"
+			)
+		case "arrayAgg":
+			return false
+	}
+}

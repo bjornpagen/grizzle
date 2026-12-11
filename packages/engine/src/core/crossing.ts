@@ -99,6 +99,18 @@ const rolesAttributed = everyNode((node) => {
 	}
 })
 
+/** Each recorded call of array_agg names it by its own reference (sql/ast.ts ArrayAggregateRef), where its `fn` was the
+ * builtin of that name, which the builtin roster no longer holds; every other node, a type's among them, as it stands. */
+const arrayAggregates = everyNode((node) => {
+	const fn = node["fn"]
+	return node["kind"] === "call" &&
+		isPlainRecord(fn) &&
+		fn["kind"] === "builtin" &&
+		fn["name"] === "array_agg"
+		? { ...node, fn: { kind: "arrayAgg" } }
+		: node
+})
+
 /**
  * The normal form a recorded language proves (core/text.ts NfcProof), from its patterns, each parsed again as the text
  * analysis parsed it (grizzle-text parse.ts parsePattern): its patterns' alphabet's proof (alphabetNfc), which states
@@ -1265,6 +1277,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-JUDGE held the rule judge's deltas in transaction-local settings: the log (object kind ruleLog, CreateJudgeLog) and each judged table's rows (ruleRows, CreateJudgeRows) are gone, a marker (judgeMarker, CreateJudgeMarker) arms the judge, and one secret statement (CreateSecret, object kind secret) makes the live secret and the judge's; a recorded log becomes a marker of its name, each table's rows and the live secret a secret, and the migration drops the log and the rows by their names and creates the marker, the judge's secret and its prefix anew; a PL/pgSQL function states the settings it runs under (FunctionSettings), each recorded one its search_path alone",
 		step: judgeSettings
+	},
+	{
+		pin: "011032ac2dd925a0bd10df6ce45097b084020968",
+		from: "14:2a0213cabfd8359a6226f93ebe222d18ffa36e7563582f2a50b8a3cd5a85f0af",
+		to: "14:81f20fdec160f2c9d0d5e77b580c8a7258fa3c3411ec4ca289a7df32d32d5997",
+		change:
+			"lane ARRAY-AGG-NULL made array_agg a reference of its own (sql/ast.ts ArrayAggregateRef), out of the builtin roster, so every call of it is rowsArray's or groupArray's (sql/build.ts): a recorded call names it by that reference where it named the builtin array_agg",
+		step: arrayAggregates
 	}
 ]
 

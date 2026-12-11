@@ -13,8 +13,8 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
-import { crossings, metaFormat } from "#compiler/core/crossing.ts"
+import { Array as Arr, Effect } from "effect"
+import { crossed, crossingFrom, crossings, metaFormat } from "#compiler/core/crossing.ts"
 import { formatOf } from "#compiler/core/format.ts"
 
 /** Each crossing by the format it steps from. */
@@ -63,6 +63,97 @@ export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndMetaJso
 					original: '\tmeta: "',
 					replacement: '\tmeta: "0',
 					why: "meta.json's shape moved: every applied folder's meta.json of an installation is refused by its format, and the ledger holds its text's digest, so no command can write it again."
+				}
+			]
+		}
+	)
+
+/** A recorded node and what the crossing from 14:2a0213ca makes of it. */
+interface ArrayAggregateCase {
+	readonly what: string
+	readonly node: Readonly<Record<string, unknown>>
+	readonly crossed: Readonly<Record<string, unknown>>
+}
+
+const countCall = {
+	kind: "call",
+	fn: { kind: "builtin", name: "count" },
+	args: [],
+	star: false
+} as const
+
+const arrayAggregateCases: Arr.NonEmptyReadonlyArray<ArrayAggregateCase> = [
+	{
+		what: "a call of the builtin array_agg",
+		node: {
+			kind: "call",
+			fn: { kind: "builtin", name: "array_agg" },
+			args: [countCall],
+			star: false
+		},
+		crossed: { kind: "call", fn: { kind: "arrayAgg" }, args: [countCall], star: false }
+	},
+	{
+		what: "a call of array_agg inside another's argument",
+		node: {
+			kind: "call",
+			fn: { kind: "builtin", name: "count" },
+			args: [{ kind: "call", fn: { kind: "builtin", name: "array_agg" }, args: [], star: false }],
+			star: false
+		},
+		crossed: {
+			kind: "call",
+			fn: { kind: "builtin", name: "count" },
+			args: [{ kind: "call", fn: { kind: "arrayAgg" }, args: [], star: false }],
+			star: false
+		}
+	},
+	{ what: "a call of another builtin", node: countCall, crossed: countCall },
+	{
+		what: "a builtin of that name outside a call's reference",
+		node: { kind: "cast", type: { kind: "builtin", name: "array_agg", array: false } },
+		crossed: { kind: "cast", type: { kind: "builtin", name: "array_agg", array: false } }
+	}
+]
+
+/** The format the crossing that names array_agg by its own reference steps from. */
+const beforeArrayAggregates = "14:2a0213cabfd8359a6226f93ebe222d18ffa36e7563582f2a50b8a3cd5a85f0af"
+
+/** The crossing from 14:2a0213ca names each recorded call of array_agg by its own reference, and changes nothing else. */
+export const theCrossingToArrayAggregateReferencesRewritesEachRecordedCallOfArrayAggAndNothingElse =
+	property.exhaust(
+		finite((source): ArrayAggregateCase => source.draw(element(arrayAggregateCases))),
+		{
+			needs: {},
+			situations: Arr.map(arrayAggregateCases, (c) => c.what),
+			check: (_, c: Case<string>) => (arrayCase) =>
+				Effect.sync(() => {
+					c.note(arrayCase.what)
+					const from = crossingFrom(beforeArrayAggregates)
+					assert.ok(
+						from.kind === "crossing",
+						"a crossing from the format before array_agg's reference"
+					)
+					const stepped = crossed(from.chain, {
+						snapshot: { node: arrayCase.node },
+						manifest: {},
+						derived: {}
+					})
+					assert.ok(stepped.ok, "the chain crosses the record")
+					assert.deepEqual(stepped.value.snapshot["node"], arrayCase.crossed, arrayCase.what)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "sql/ast.ts ArrayAggregateRef, a call's reference to array_agg, restated per node"
+			},
+			box: "a call of array_agg, one nested in another's argument, another builtin's call, and a builtin type of that name",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/core/crossing.ts",
+					original: "\t\tstep: arrayAggregates\n",
+					replacement: "\t\tstep: unchanged\n",
+					why: "The crossing keeps a recorded call of the builtin array_agg, which no builtin name now spells: the crossed record's call names no function this grizzle prints."
 				}
 			]
 		}

@@ -65,9 +65,9 @@ export type ShapeFeature =
 	| "lateral"
 	| `predicate ${BinaryOperator} ${Role} ${Role}`
 	| "count(*)"
-	| `window ${BuiltinFunctionName | "count(*)" | "qualified"}`
+	| `window ${BuiltinFunctionName | "array_agg" | "count(*)" | "qualified"}`
 	| `aggregate ${Aggregate}`
-	| `call ${BuiltinFunctionName | "qualified"}`
+	| `call ${BuiltinFunctionName | "array_agg" | "qualified"}`
 	| "exists"
 	| "not exists"
 	| "in list"
@@ -243,7 +243,8 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 		case "rowJson":
 			return ["call to_jsonb"]
 		case "call": {
-			const name = e.fn.kind === "builtin" ? e.fn.name : "qualified"
+			const name =
+				e.fn.kind === "builtin" ? e.fn.name : e.fn.kind === "arrayAgg" ? "array_agg" : "qualified"
 			if (e.star) {
 				return [e.over === undefined ? "count(*)" : "window count(*)"]
 			}
@@ -251,9 +252,9 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 				return [`window ${name}`]
 			}
 			const aggregate =
-				e.fn.kind === "builtin"
-					? Option.getOrUndefined(Arr.findFirst(aggregateNames, (a) => a === name))
-					: undefined
+				e.fn.kind === "qualified"
+					? undefined
+					: Option.getOrUndefined(Arr.findFirst(aggregateNames, (a) => a === name))
 			return [aggregate === undefined ? `call ${name}` : `aggregate ${aggregate}`]
 		}
 		case "exists":

@@ -501,13 +501,7 @@ const plainCall = (fn: FunctionRef, args: ReadonlyArray<Expr>): Call => ({
 	over: undefined
 })
 
-/**
- * A builtin function that `call` spells plainly: every one but array_agg, whose answer over no row is NULL, so an array
- * an ungrouped query aggregates is `rowsArray`'s, with its empty answer stated, and a group's is `groupArray`'s.
- */
-export type PlainFunctionName = Exclude<BuiltinFunctionName, "array_agg">
-
-export const call = (name: PlainFunctionName, args: ReadonlyArray<Expr>): Call =>
+export const call = (name: BuiltinFunctionName, args: ReadonlyArray<Expr>): Call =>
 	plainCall({ kind: "builtin", name }, args)
 
 /** The order an aggregated array holds its rows in: none anyone reads, or `by`'s. */
@@ -517,7 +511,7 @@ export type RowsOrder =
 
 /** `array_agg(value [ORDER BY order])`, bare: the one spelling of the aggregate, for `rowsArray` and `groupArray`. */
 const arrayAggregate = (value: Expr, order: RowsOrder): Call => ({
-	...plainCall({ kind: "builtin", name: "array_agg" }, [value]),
+	...plainCall({ kind: "arrayAgg" }, [value]),
 	orderBy: orderItemsOf(order)
 })
 

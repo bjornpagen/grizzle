@@ -14,22 +14,35 @@ import {
 import { amongArray } from "#compiler/sql/build.ts"
 
 /** The builtin aggregates that yield NULL over no input row; count is zero there. */
-export const nullOnEmptyAggregates: ReadonlySet<BuiltinFunctionName> = new Set<BuiltinFunctionName>(
-	[
-		"sum",
-		"avg",
-		"min",
-		"max",
-		"bool_and",
-		"bool_or",
-		"range_agg",
-		"array_agg",
-		"jsonb_agg",
-		"percentile_disc",
-		"percentile_cont",
-		"mode"
-	]
-)
+const nullOnEmptyAggregates: ReadonlySet<BuiltinFunctionName> = new Set<BuiltinFunctionName>([
+	"sum",
+	"avg",
+	"min",
+	"max",
+	"bool_and",
+	"bool_or",
+	"range_agg",
+	"jsonb_agg",
+	"percentile_disc",
+	"percentile_cont",
+	"mode"
+])
+
+/**
+ * Whether a call, where an ungrouped core reaches it, answers NULL over no row: an aggregate of nullOnEmptyAggregates,
+ * or array_agg (sql/ast.ts ArrayAggregateRef), whose stated empty answer, sql/build.ts rowsArray's, the walk below never
+ * reaches, standing as it does before a COALESCE's literal.
+ */
+export const nullOnEmpty = (call: FunctionCall): boolean => {
+	switch (call.fn.kind) {
+		case "arrayAgg":
+			return true
+		case "builtin":
+			return nullOnEmptyAggregates.has(call.fn.name)
+		case "qualified":
+			return false
+	}
+}
 
 /**
  * Calls f on every function call of an expression that is not windowed, which in a query core is an aggregate when

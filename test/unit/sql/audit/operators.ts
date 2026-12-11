@@ -555,7 +555,6 @@ const nullOnEmpty: ReadonlySet<string> = new Set([
 	"bool_and",
 	"bool_or",
 	"range_agg",
-	"array_agg",
 	"jsonb_agg",
 	"percentile_disc",
 	"percentile_cont",
@@ -576,7 +575,8 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 	switch (e.kind) {
 		case "call":
 			return (
-				(e.over === undefined && e.fn.kind === "builtin" && nullOnEmpty.has(e.fn.name)) ||
+				(e.over === undefined &&
+					(e.fn.kind === "arrayAgg" || (e.fn.kind === "builtin" && nullOnEmpty.has(e.fn.name)))) ||
 				any(e.args) ||
 				(e.star
 					? e.filter !== undefined && holdsNullOnEmpty(e.filter)

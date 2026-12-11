@@ -2147,12 +2147,7 @@ const stashedColumn = (value: Expr): Expr | undefined => {
 		return undefined
 	}
 	const aggregate = uncast(rows.args[0])
-	if (
-		aggregate.kind !== "call" ||
-		aggregate.fn.kind !== "builtin" ||
-		aggregate.fn.name !== "array_agg" ||
-		aggregate.star
-	) {
+	if (aggregate.kind !== "call" || aggregate.fn.kind !== "arrayAgg" || aggregate.star) {
 		return undefined
 	}
 	const [only, ...rest] = aggregate.args

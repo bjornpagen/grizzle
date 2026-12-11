@@ -13,7 +13,7 @@ import {
 	numericMaxScale,
 	numericMinScale
 } from "#compiler/scalar/values/fault.ts"
-import { forEachAggregateCall, nullOnEmptyAggregates } from "#compiler/sql/aggregates.ts"
+import { forEachAggregateCall, nullOnEmpty } from "#compiler/sql/aggregates.ts"
 import {
 	type Among,
 	bodyPositionNames,
@@ -993,14 +993,20 @@ class StatementAuditor {
 
 	/** LEAD and LAG default to NULL past the partition's edge; the row's own value is the default. */
 	callArguments(call: Call, ctx: ExprContext): void {
-		if (call.fn.kind === "qualified") {
-			this.ident(call.fn.schema, "function schema")
-			this.ident(call.fn.name, "function name")
-		} else {
-			const name: string = call.fn.name
-			if (!builtinNames.has(name)) {
-				this.report("function", `"${name}" is not a builtin function grizzle emits`, "fn")
+		switch (call.fn.kind) {
+			case "qualified":
+				this.ident(call.fn.schema, "function schema")
+				this.ident(call.fn.name, "function name")
+				break
+			case "builtin": {
+				const name: string = call.fn.name
+				if (!builtinNames.has(name)) {
+					this.report("function", `"${name}" is not a builtin function grizzle emits`, "fn")
+				}
+				break
 			}
+			case "arrayAgg":
+				break
 		}
 		this.exprs(call.args, ctx, "args")
 		this.orderBy(call.orderBy, ctx, "orderBy")
@@ -1285,10 +1291,10 @@ class StatementAuditor {
 	 */
 	ungroupedAggregates(e: Expr, at: string): void {
 		forEachAggregateCall(e, (call) => {
-			if (call.fn.kind === "builtin" && nullOnEmptyAggregates.has(call.fn.name)) {
+			if (nullOnEmpty(call)) {
 				this.report(
 					"null",
-					`${call.fn.name}() in an ungrouped query, which yields NULL over empty input; group by a carried constant column`,
+					`${call.fn.kind === "arrayAgg" ? "array_agg" : call.fn.name}() in an ungrouped query, which yields NULL over empty input; group by a carried constant column`,
 					at
 				)
 			}
