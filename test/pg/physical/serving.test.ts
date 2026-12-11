@@ -459,6 +459,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 1's matches of Rel0x0 and of Rel1x0 share no variable but r.pointIn(v12, v10), Rel1x0's Bool in Rel0x0's range40: both reads were whole and PostgreSQL's Nested Loop filtered `r3.range_40 @> r4.bool` after joining, a binding no index condition held (Law 2, every pg_class state; main 70bdda16's run, red at 33443a16). The point's read is a probe of its B-tree at the range the containment is, `bool >= lower(range_40) AND bool < upper(range_40)` (sql/bind.ts containedBounds)",
 				since: "2026-12-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.1.1.2.1.1.1.1.1.0.1.2.1.0.1.0.1.0.1.2.1.1.1.0.1.1.1.2.1.2.0.1.0.1.0.0.1.0.1.2.0.1.1.1.0.1.1.1.1.1.1.1.1.1.1.0.1.1.1.2.0.0.v.if.obw.1czu.3.17pz.4.i.11ck.13jx.jva.xs2.2kv.13xz.znw.x77.7m2.3he.16iw.q1a.0.xwi.1.165p.w0q.vcd.bdj.0.jau.1.7c6.ogt.12ue.1m4.0.2.1.2m7.eqj.360.1d7n.1m3.ut3.3.89c.8nx.pxv.jiw.120u.cgy.a2b.ftv.zz.py0.hpu.107h.dsv.9mu.php.144p.tpa.yo9.l91.10ad.fvc.xth.mtq.13k2.0.0.1.mgj.0.2.ts5.1ehr.11cq.ktf.0.0.1.v0m.0.1.x.98l.15yl.t5s.f6d.0.1e7f.6.88n.0.16n6.wo2.7m7.xnf.oy8.19v.1.fiy.1dgb.14qm.1.1.1b4d.e88.yhr.1dlq.ebf.rx3.1cd7.t5i.gqg.4kb.1eed.9mr.14tu.z0f.13ss.xa2.10fi.17qj.10tk.lkq.1dz0.qqv.18oo.wya.12l8.hj.wog.4s9.y9e.1deo.p4.0.7qh.1cro.dsz.0.s7e.7vj.jpc.fzj.13.ne6.1.19ue.1eir.pck.fs0.9h6.h1p.lf0.11dl.196a.oij.gw9.7cc.a35.1am7.17on.19kt.1cny.y8y.v56.ht.0.tsn.1ddf.1eja.0.16f4.15kb.16ia.keg.6oa.73n.al4.1apa.4bh.i9n.s27.16q.1.njm.xr6.5du.vu2.1b41.u2h.oip.mei.0.1een.wlw.1bmb.16e3.gpu.xje.iz9.hkt.qpq.m57.5ko.cyt.rqn.1cvv.l.vwm.10cr.eg4.auo.t60.3yt.11ov.0.0.0.0.0.0.0.18f2.12sb.1cr.0.161f.mdf.1awa.vx.uf9.bkf.1.81v.cpf.m51.0.1.ckx.cbw.35h.ix9.aq6.13v2.5ms.87h.u83.sho.g3v.19s6.1egf.10h2.1c8u.hfd.he8.1uo.8sr.177n.jhw.13u2.2wm.3ur.2j1.lar.19u5.19fs.dbx.5.9ow.0.al4.1ek1.19en.0.qgq.4tv.yly.14y8.mkx.cuc.1.1bll.ywg.1eio.7kj.b2y.qw4.132t.lql.m7e.1ek2.okb.ucc.mij.zju.4lz.osu.xt0.1atl.gyv.14cv.0.86l.ss.84.0.12xy.14tt.d8x.83r.hc7.15aj.19ng.g2y.thk.15s1.jh.1dzp.yby.6mm.19pj.dkq.106f.1ehn.6.rmt.3ei.sj3.rmc.1ej2.ad9.fsj.b0.nal.ksq.6.659.do6.9ny.1rd.7.cqo.pp8.4gw.11ta.x2j.5a5.3u.zxo.1bu3.ask.l3i.i3w.74n.18yq.1l.e9h.4v9.1cu3.rue.10nk.1cn0.y4x.em8.18dp.7nv.6k1.s5n.1d9d.cgl.t0w.jxc.gqf.12lc.mxk.0.1.0.0.1.1.0.0.2.3.1.1.2.0.1.0.0.0.0.0.1.0.0.0.0.4.4.1.0.0.4.0.0.0.1.1.0.0.1.0.0"
+				),
+				reason:
+					"RangeGistSame read at `Logic.in(v0, [-9223372036854775808, 9223372036854775807])` beside `Logic.ne(v0, -9223372036854775808)`: the `<>` folds false at the membership's first item, so the binding gave it up and the Index Scan of its primary key read array_gt in its condition and again in its filter (Law 2, every pg_class state, red at main ee0c61ed). The membership reads the items the `<>` keeps alone, `array_gt = 9223372036854775807` (sql/bind.ts dropsItem)",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
@@ -561,7 +569,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tconst gated = points.filter((p) => gates(b, p, alias, elements))\n",
+				original: "\tconst gated = points.filter((p) => gates(narrowed, p, alias, elements))\n",
 				replacement: "\tconst gated = points.filter(() => false)\n",
 				why: "No binding gates a point: Task_2_Note's read at `halfvec_negative_inner_product IN (0, 0)` beside `halfvec_negative_inner_product <> $8` binds the membership in its Index Scan's condition and reads the `<>` in its filter, the bound column read again at each entry the index finds (Law 2, the kept case of its gated membership, every table skewed, never vacuumed, counted empty, analyzed and large)."
 			},

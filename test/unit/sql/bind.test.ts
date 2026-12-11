@@ -1575,14 +1575,14 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\tconst gated = points.filter((p) => gates(b, p, alias, elements))\n",
+					original: "\tconst gated = points.filter((p) => gates(narrowed, p, alias, elements))\n",
 					replacement: "\tconst gated = points.filter(() => false)\n",
 					why: "No binding gates a point: each `<>` stays the read's filter beside the binding its index condition reads, b read again at each row the index finds (Law 2)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
-						"\t\tbinding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,\n",
+						"\t\tbinding: isNonEmpty(gated) ? gatedBinding(narrowed, gated, alias, elements) : narrowed,\n",
 					replacement: "\t\tbinding: b,\n",
 					why: "The `<>`s are taken and the binding read as written: a row at a point is read, which its `<>` excludes."
 				},

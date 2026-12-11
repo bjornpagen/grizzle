@@ -2613,6 +2613,16 @@ const gates = (b: Binding, p: Point, alias: string, elements: string): boolean =
 	itemsOf(b, elements).every((item) => admits(readAs(p.conjunct, alias, b.column, item)))
 
 /**
+ * Whether a point's `<>`, read at an item of a membership list (`readAs`), folds false or NULL (`foldedConstant`): the
+ * item is the point, or NULL, so the list reaches no row the `<>` keeps at it, and the list without it reaches exactly
+ * the rows the two reach together (`gatedBinding`), `x IN ($a, 9) AND x <> 9` read as `x = $a`.
+ */
+const dropsItem = (gate: Expr): boolean => {
+	const f = foldedConstant(gate)
+	return f === false || f === null
+}
+
+/**
  * A binding of the read `alias` restated to reach no row at the points `points` of its column, each one it gates
  * (`gates`), its array's elements read under `elements`: each item it reads the column at (`itemsOf`) read
  * where the `<>` of each point holds of it, the column read as the item (`readAs`), and a NULL of its type where one
@@ -2705,11 +2715,46 @@ const excluding = (
 	alias: string
 ): { readonly binding: Binding; readonly holds: ReadonlyArray<Expr> } => {
 	const elements = `${alias}_elements`
-	const gated = points.filter((p) => gates(b, p, alias, elements))
+	const narrowed = b.op === "in" ? narrowedMembership(b, points, alias) : b
+	const gated = points.filter((p) => gates(narrowed, p, alias, elements))
 	return {
-		binding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,
+		binding: isNonEmpty(gated) ? gatedBinding(narrowed, gated, alias, elements) : narrowed,
 		holds: gated.map((p) => p.conjunct)
 	}
+}
+
+/**
+ * A membership `b` narrowed by the points `points` its level excludes its column at, each in turn: a point at which some
+ * item the membership still reads drops (`dropsItem`: its `<>` read at the item folds false or NULL, the item the point
+ * or NULL) and every other admits (`admits`) narrows it to the items left, whose `IN` reaches exactly the rows the two
+ * reached together; one that would drop the last item left narrows nothing. The membership of the items left, at least
+ * one by construction, an equality where one is left, which each point then gates as any binding (`gates`,
+ * `gatedBinding`): an item a run's value decides still read where its `<>` holds of it.
+ */
+const narrowedMembership = (
+	b: Extract<Binding, { readonly op: "in" }>,
+	points: ReadonlyArray<Point>,
+	alias: string
+): Binding => {
+	let left: NonEmptyReadonlyArray<Expr> = b.list
+	for (const p of points) {
+		const at = (item: Expr) => readAs(p.conjunct, alias, b.column, item)
+		const kept = left.filter((item) => !dropsItem(at(item)))
+		if (isNonEmpty(kept) && kept.every((item) => admits(at(item)))) {
+			left = kept
+		}
+	}
+	const [i0, i1, ...is] = left
+	if (i1 === undefined) {
+		return {
+			...b,
+			op: "=",
+			value: i0,
+			conjunct: { kind: "binary", op: "=", left: b.side, right: i0, schema: b.schema }
+		}
+	}
+	const list = [i0, i1, ...is] as const
+	return { ...b, list, conjunct: { kind: "inList", expr: b.side, list, not: false } }
 }
 
 /**
