@@ -722,6 +722,17 @@ export type Literal = string | number | bigint | boolean
 export type Simplify<T> = { readonly [K in keyof T]: T[K] }
 
 /**
+ * Whether X is none. A test of a part read from S is written as this alias over the part, never as a tuple of it,
+ * `[Part<S, R>] extends [never]`: a tuple whose element is an alias is a type reference the checker defers, holding the
+ * aliases' arguments, S among them, and it instantiates that reference again, permissively and restrictively, at each
+ * test it resolves, walking every relation and statement of S each time. Here the tuple holds X alone. It answers
+ * as the tuple does for every type X is instantiated with, but over a type parameter still free the checker may decide
+ * the tuple's test where it defers this one (world.ts WorkloadsOver, over a login built from its own role in a generic
+ * helper, decides boxed and refuses through this alias), so a test moves here where its cost is measured, one by one.
+ */
+export type IsNone<X> = [X] extends [never] ? true : false
+
+/**
  * Whether a string type is one finite literal: no union of names, and no wider string (string itself, or a template
  * with a string hole), whose record type is an index signature that a record of never-valued keys already satisfies.
  */

@@ -9,8 +9,9 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * The combinator programs, one per combinator a query is written with beyond its first rule (combinators.test.ts), each
  * written over a schema of `relations` relations R0 … of three fields, an id, a package and a kind, keyed by the id,
  * with `queries` queries each built by the combinator over one of the first `sources` relations in turn: a union's
- * further arm, a rule matching a query bound to its relation parameter, an order and its take, a name, an attachment
- * of a query, and an attachment of an arm before it joins a query. Every program declares the same base queries, one
+ * further arm, a rule matching a query bound to its relation parameter, a rule matching a query whose relation
+ * parameter is bound to a query over the schema (QueryRows), an order and its take, a name, an attachment of a query,
+ * and an attachment of an arm before it joins a query. Every program declares the same base queries, one
  * per source, so a query the second program adds costs its combinator alone, never what a base's first use reads once.
  * As edullm's ledger writes its grading statement (packages/ledger/src/grade.ts), union arm after union arm, each arm
  * matching a query bound to the call's relation parameter, over a level of hundreds of relations.
@@ -22,12 +23,13 @@ type CombinatorShape = {
 }
 
 /** A combinator a query is written with beyond its first rule, each a case of the gate. */
-type Combinator = "union" | "bind" | "order" | "name" | "attach" | "arm attach"
+type Combinator = "union" | "bind" | "bind query" | "order" | "name" | "attach" | "arm attach"
 
 /** The cells of combinatorKinds, minted as a dictionary in its door (test/types/query/budget/combinators.dictionary.ts). */
 export const combinatorsItems: readonly [Combinator, ...ReadonlyArray<Combinator>] = [
 	"union",
 	"bind",
+	"bind query",
 	"order",
 	"name",
 	"attach",
@@ -51,8 +53,8 @@ const childOver = (j: number): string => `(p) =>
 		})`
 
 /**
- * The base queries every program declares, one per source: q<j>, one rule over relation j; and, for a bind, b<j>, the
- * facts of relation j at the ids of its relation parameter `ps`.
+ * The base queries every program declares, one per source: q<j>, one rule over relation j; and, for a bind, i<j>, the
+ * ids of relation j, and b<j>, the facts of relation j at the ids of its relation parameter `ps`.
  */
 const baseQueries = (combinator: Combinator): string =>
 	Arr.join(
@@ -60,8 +62,12 @@ const baseQueries = (combinator: Combinator): string =>
 			indices(sources),
 			(j) =>
 				`export const q${j} = query(S).rule(${armOver(j, "x")})\n${
-					combinator === "bind"
-						? `export const b${j} = query(S).rule((r) => {
+					combinator === "bind" || combinator === "bind query"
+						? `export const i${j} = query(S).rule((r) => {
+	const { id } = v(R${j}, "i")
+	return r.match(R${j}, { id }).find({ id })
+})
+export const b${j} = query(S).rule((r) => {
 	const ps = r.relation("ps", { id: Id })
 	const { id } = v(ps, "p")
 	const { kind } = v(R${j}, "x")
@@ -82,6 +88,12 @@ const queryOf = (combinator: Combinator, i: number): string => {
 		case "bind":
 			return `export const u${i} = query(S).rule((r) => {
 	const bound = b${j}.bind({ ps: r.relation("ps", { id: Id }) })
+	const { id, kind } = v(bound, "b")
+	return r.match(bound, { id, kind }).find({ id, kind })
+})\n`
+		case "bind query":
+			return `export const u${i} = query(S).rule((r) => {
+	const bound = b${j}.bind({ ps: i${j} })
 	const { id, kind } = v(bound, "b")
 	return r.match(bound, { id, kind }).find({ id, kind })
 })\n`

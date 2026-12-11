@@ -23,6 +23,7 @@ import type {
 	Headed,
 	InputTerm,
 	Invariant,
+	IsNone,
 	IsOneLiteral,
 	IsRetyped,
 	LanguageOf,
@@ -201,14 +202,6 @@ export type HostRowsOf<F, R> = [InstantFieldsOf<R>] extends [never]
 			? Omit<F, InstantFieldsOf<R>>
 			: never
 		: never
-
-/**
- * Whether X is none. A test of a part read from S is written as this alias over the part, never as a tuple of it,
- * `[Part<S, R>] extends [never]`: a tuple whose element is an alias is a type reference the checker defers, holding the
- * aliases' arguments, S among them, and it instantiates that reference again, permissively and restrictively, at each
- * test it resolves, walking every relation and statement of S each time. Here the tuple holds X alone.
- */
-type IsNone<X> = [X] extends [never] ? true : false
 
 /** A relation's primary key fields; a world relation, keyed by its definition's evidence, states none here. */
 type PrimaryKeyOf<R> = R extends { readonly primaryKey: infer P extends ReadonlyArray<string> }

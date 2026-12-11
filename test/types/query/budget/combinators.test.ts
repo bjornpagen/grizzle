@@ -1,7 +1,8 @@
 /**
  * The type cost of the combinators a query is written with beyond its first rule, against the schema it is over
  * (query/budget/combinators.ts): for each, a union's further arm, a rule matching a query bound to its relation
- * parameter, an order and its take, a name, an attachment of a query and an attachment of an arm, the program of
+ * parameter, a rule matching a query whose relation parameter is bound to a query over the schema, an order and its
+ * take, a name, an attachment of a query and an attachment of an arm, the program of
  * `queries` queries each built by it and the program of twice as many, checked alone over a schema of `small` relations
  * and over one of `large`, as edullm's ledger writes its grading statement, union arm after union arm, each matching a
  * query bound to the call's relation parameter, over a level of hundreds of relations (packages/ledger/src/grade.ts).
@@ -40,6 +41,12 @@ export const cost = costGate(combinatorKinds, {
 			replacement:
 				"\tbind<const B extends BindingsFor<P>>(\n\t\tbindings: B & NoStrayParameters<B, P> & RelationBindings<B, P, S>\n\t): BoundSource<\n\t\tBoundOver<S, B, P>,",
 			why: "A bind (Query.bind) names the interface's schema in its signature, so each rule that matches a bound query walks the schema: 1,457 more instantiations a rule over 120 relations than over 3 (PERF-TYPES micro, a rule matching a query bound to its relation parameter)."
+		},
+		{
+			file: "packages/engine/src/types/query/query.ts",
+			original: "type RaisingSchemas<S, IX> = SchemaOfLevel<UnheldLevels<S, IX>>",
+			replacement: "type RaisingSchemas<S, IX> = SchemaOfLevel<IX>",
+			why: "A bind reads the schema of each query it binds by `infer` (SchemaOfLevel) before testing whether that query's level is one of the program's (UnheldLevels): a schema bound by `infer` is instantiated whole in its branch, every relation of it, once for each bind, as WrittenOver read it (the last 5 binds of a query over the schema cost 9,170 instantiations over 40 relations and 8,570 over 10)."
 		},
 		{
 			file: "packages/engine/src/types/query/query.ts",

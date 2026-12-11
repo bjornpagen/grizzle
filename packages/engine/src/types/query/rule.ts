@@ -141,7 +141,8 @@ import type {
 	IsRelationOf,
 	RelationOf,
 	RelationsOf,
-	UnderName
+	UnderName,
+	UnheldLevels
 } from "#compiler/types/schema/schema.ts"
 import type { AnyContext, AnyWorld } from "#compiler/types/schema/world.ts"
 
@@ -336,18 +337,6 @@ type LevelOfPhantom<S, B> = "schema" extends keyof B
 			? unknown
 			: Refusal<"the query is not over a level of this query's schema">
 		: unknown
-/**
- * Of the levels a call's rows arguments are written over (types/compute/call.ts CallLevels), each its phantom schema,
- * those that are neither a level of S nor the empty level: a call is matched over S where none is, every argument over
- * a level of S, so the highest of them is one, as the builder holds it (query/build/state.ts callSourceValue).
- */
-type UnheldLevels<S, IX> = IX extends unknown
-	? IsLevelOfInvariant<S, IX> extends true
-		? never
-		: [IX] extends [Invariant<EmptyLevel>]
-			? never
-			: IX
-	: never
 
 /**
  * What a rule checks of a source of kind K it matches or negates: an ordinary relation is one of the schema's, held by

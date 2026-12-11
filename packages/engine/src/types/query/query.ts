@@ -65,7 +65,9 @@ import type {
 	EmptyLevel,
 	HigherLevel,
 	HighestLevel,
-	LevelsOf
+	LevelsOf,
+	SchemaOfLevel,
+	UnheldLevels
 } from "#compiler/types/schema/schema.ts"
 import type { AnyRole } from "#compiler/types/schema/world.ts"
 import type { ApproximateNearestSpec } from "#compiler/types/vector/vector.ts"
@@ -486,20 +488,24 @@ type RelationTerm<X, Row, S> =
 export type QueryRows<X, Row, S> = (SameKeys<HeadOfSource<X>, Row> extends true
 	? unknown
 	: Refusal<"a relation parameter binds a query that delivers exactly its heading's fields">) &
-	([HigherLevel<S, WrittenOver<X>>] extends [never]
+	([HigherLevel<S, RaisingSchemas<S, LevelOfSource<X>>>] extends [never]
 		? Refusal<"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of">
 		: unknown)
 
 /**
- * The schema a source is written over, read off its phantom: a query's or a bound import's; never for any other, and
- * never for the empty level, below every level, which raises no program it is bound in (EmptyLevel).
+ * The level a source is written over, its phantom schema read by key as the source carries it (Invariant of it): a
+ * query's or a bound import's; never for any other.
  */
-type WrittenOver<X> =
-	X extends Phantom<{ readonly schema: Invariant<infer SX> }>
-		? [SX] extends [EmptyLevel]
-			? never
-			: SX
-		: never
+type LevelOfSource<X> = typeof phantom extends keyof X ? StatedLevel<PhantomOf<X>> : never
+type StatedLevel<B> = "schema" extends keyof B ? B["schema" & keyof B] : never
+
+/**
+ * The schemas of the levels IX that raise a program over S: those neither a level of S nor the empty level, below every
+ * level, which raises no program it is bound in (EmptyLevel). Each level is tested as its source carries it before its
+ * schema is read (UnheldLevels), so a query bound over a level of S, the common bind, reads no schema: a schema bound by
+ * `infer` is instantiated whole in its branch, every relation of it, once for each bind.
+ */
+type RaisingSchemas<S, IX> = SchemaOfLevel<UnheldLevels<S, IX>>
 
 /** The facts a source holds, read off its phantom. */
 type HeadOfSource<X> = X extends Phantom<{ readonly heading: infer H }> ? H : never
@@ -511,13 +517,16 @@ type HeadOfSource<X> = X extends Phantom<{ readonly heading: infer H }> ? H : ne
  */
 export type BoundOver<S, B, P> = HighestLevel<
 	| S
-	| {
-			[K in keyof B]-?: K extends keyof P
-				? P[K] extends ReadonlyArray<unknown> | Stream.Stream<unknown>
-					? WrittenOver<B[K]>
+	| RaisingSchemas<
+			S,
+			{
+				[K in keyof B]-?: K extends keyof P
+					? P[K] extends ReadonlyArray<unknown> | Stream.Stream<unknown>
+						? LevelOfSource<B[K]>
+						: never
 					: never
-				: never
-	  }[keyof B]
+			}[keyof B]
+	  >
 >
 
 /** A relation parameter: a source over no schema that contributes its one name to the rule that matches it. */

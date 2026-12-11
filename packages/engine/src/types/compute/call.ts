@@ -7,7 +7,6 @@ import type {
 	Carriers,
 	Facts,
 	Headed,
-	Invariant,
 	Meets,
 	OperandOrigin,
 	Refusal,
@@ -21,7 +20,7 @@ import type { Field, FieldBase, LiteralOf } from "#compiler/types/fields/field.t
 import type { ContextsOf, ReadRelationsOf } from "#compiler/types/query/query.ts"
 import type { DeclaredFunction, FunctionType, Row, Rows } from "#compiler/types/schema/function.ts"
 import type { FactOfFields } from "#compiler/types/schema/relation.ts"
-import type { EmptyLevel, HighestLevel } from "#compiler/types/schema/schema.ts"
+import type { AboveEmpty, HighestLevel, SchemaOfLevel } from "#compiler/types/schema/schema.ts"
 
 /**
  * Fn.call(f, args), Fn.rows(f, args) and Fn.row(f, args) (query/build/call.ts): a call of a declared
@@ -178,10 +177,8 @@ type SchemaOfBundle<B> = B extends { readonly schema: infer IX } ? IX : never
  * less the empty level, below every level, which raises no call it is an argument of (schema.ts EmptyLevel).
  */
 type CallSchemas<A> = {
-	[K in keyof A]-?: SchemaOfLevel<StatedSchema<A[K]>>
+	[K in keyof A]-?: SchemaOfLevel<AboveEmpty<StatedSchema<A[K]>>>
 }[keyof A]
-type SchemaOfLevel<IX> =
-	IX extends Invariant<infer S> ? ([S] extends [EmptyLevel] ? never : S) : never
 
 /**
  * A call's arguments refused where its rows arguments are written over levels of which none is the highest, two of them

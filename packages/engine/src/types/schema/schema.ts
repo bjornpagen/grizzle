@@ -3,6 +3,7 @@ import type { Refused } from "#compiler/core/refusals.ts"
 import type { Identical } from "#compiler/types/core/identical.ts"
 import type {
 	Invariant,
+	IsNone,
 	IsOneLiteral,
 	MembersTyped,
 	PhantomOf,
@@ -307,7 +308,7 @@ export type LawNameOf<S extends AnySchema> = StatementLawNames<S> | RelationLawN
 type StatementLawNames<S> =
 	| Stated<PhantomOf<S>, "laws">
 	| Stated<PhantomOf<Stated<PhantomOf<S>, "fragments">>, "laws">
-	| ([Stated<PhantomOf<S>, "extends">] extends [never]
+	| (IsNone<Stated<PhantomOf<S>, "extends">> extends true
 			? never
 			: StatementLawNames<Stated<PhantomOf<S>, "extends">>)
 
@@ -1188,6 +1189,30 @@ export type HigherLevel<A, B> = HighestLevel<A | B>
  */
 type LevelMatch<L, IX> = L extends unknown ? InvariantlyAt<IX, Invariant<L>> : never
 type InvariantlyAt<A, B> = [A] extends [B] ? true : false
+
+/**
+ * Of the levels IX, each a source's phantom schema (Invariant of it), those that are neither a level of S nor the empty
+ * level: each read as the source carries it, never bound by `infer`, whose branch would instantiate the schema whole,
+ * so a source over a level of S, or over the empty level, pays nothing for its schema.
+ */
+export type UnheldLevels<S, IX> = IX extends unknown
+	? IsLevelOfInvariant<S, IX> extends true
+		? never
+		: AboveEmpty<IX>
+	: never
+
+/** Of the levels IX, each a source's phantom schema (Invariant of it), those other than the empty level. */
+export type AboveEmpty<IX> = IX extends unknown
+	? [IX] extends [Invariant<EmptyLevel>]
+		? never
+		: IX
+	: never
+
+/**
+ * The schema of each level IX, a source's phantom schema (Invariant of it), bound by `infer`: read only of levels a
+ * reader has already tested as it carries them (UnheldLevels, AboveEmpty), as the branch instantiates the schema whole.
+ */
+export type SchemaOfLevel<IX> = IX extends Invariant<infer S> ? S : never
 
 /**
  * Schema projections. Each is a property read or a single Extract over the statement tuple's element union; none

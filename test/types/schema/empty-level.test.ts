@@ -43,9 +43,9 @@ export const emptyLevel = boxAgreement(finite(word(emptyLevelBox)), {
 			why: "schema.extend's types take the empty level for a base, which its run time refuses: the level over the empty level is admitted, its directive unused."
 		},
 		{
-			file: "packages/engine/src/types/query/query.ts",
-			original: "\t\t? [SX] extends [EmptyLevel]\n\t\t\t? never\n\t\t\t: SX\n",
-			replacement: "\t\t? SX\n",
+			file: "packages/engine/src/types/schema/schema.ts",
+			original: "\t\t: AboveEmpty<IX>\n",
+			replacement: "\t\t: IX\n",
 			why: "A read over the empty level bound to a relation parameter raises the program it is bound in to the empty level, which is no level of the base nor the base of it, so the bind is refused (K4)."
 		},
 		{
