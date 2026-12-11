@@ -51,7 +51,7 @@ export const outcomeKind = <A>(
 export class Misclassified extends Data.TaggedError("Misclassified")<{ readonly report: string }> {}
 
 /** A badge as the direct writer writes and reads it. */
-export interface BadgeRow {
+interface BadgeRow {
 	readonly id: number
 	readonly author: number
 	readonly code: number
