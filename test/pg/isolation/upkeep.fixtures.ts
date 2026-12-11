@@ -25,7 +25,16 @@ import {
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { domain, natural, int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
-import { derived, login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import {
+	derived,
+	login,
+	mutable,
+	relation,
+	role,
+	schema,
+	unit,
+	wholeEntriesOf
+} from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import {
 	callStatements,
@@ -106,6 +115,23 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 	)
 	const kept = schema.extend([base], `${name}_1`, [Matched, Tally, Unkeyed], [])
 	const stored = { Matched, Tally, Unkeyed }
+	/** A reader of each stored relation's rows, so a table serves each (analysis/derived/storage.ts): no call of the race
+	 * runs it. */
+	const reader = role(kept, "reader", wholeEntriesOf(kept), { writes: {}, contexts: [], scope: {} })
+	const reads = workload(reader, {
+		matched: query(reader).rule((r) => {
+			const { child, s, n } = v(Matched, "m")
+			return r.match(Matched, { child, s, n }).find({ child, s, n })
+		}),
+		tally: query(reader).rule((r) => {
+			const row = v(Tally, "t")
+			return r.match(Tally, row).find(row)
+		}),
+		unkeyed: query(reader).rule((r) => {
+			const row = v(Unkeyed, "u")
+			return r.match(Unkeyed, row).find(row)
+		})
+	})
 	if (cast === "oneLearner") {
 		const learner = role(
 			kept,
@@ -136,10 +162,10 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		return {
 			schema: kept,
 			roles: { learner },
-			login: login(kept, "app", [learner], {
+			login: login(kept, "app", [learner, reader], {
 				connections: 1000,
 				sla: { millis: 600_000 },
-				workload: [workload(learner, { answer, key })]
+				workload: [workload(learner, { answer, key }), reads]
 			}),
 			stored
 		}
@@ -179,10 +205,10 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 	return {
 		schema: kept,
 		roles: { learner, grader },
-		login: login(kept, "app", [learner, grader], {
+		login: login(kept, "app", [learner, grader, reader], {
 			connections: 1000,
 			sla: { millis: 600_000 },
-			workload: [workload(learner, { answer }), workload(grader, { key })]
+			workload: [workload(learner, { answer }), workload(grader, { key }), reads]
 		}),
 		stored
 	}
