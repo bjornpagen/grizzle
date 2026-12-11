@@ -4,7 +4,7 @@ import type { Stream } from "effect"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Built, Delivering, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
-import type { closedChangeRefusals, Refused } from "#compiler/core/refusals.ts"
+import type { closedChangeRefusals, keptDeleteRefusal, Refused } from "#compiler/core/refusals.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
 import type { SideDesc, SlotsDesc } from "#compiler/ir/desc.ts"
@@ -84,14 +84,17 @@ import type {
 } from "#compiler/types/schema/schema.ts"
 import type {
 	AnyTerm,
+	AnyTransition,
 	Counted,
 	DrawnFieldOf,
+	Empty,
 	Fin,
 	Key,
 	KeyHeadsOf,
 	Mutable,
 	OrderedFamily,
 	Side,
+	Transition,
 	Tree,
 	TreeRootIn
 } from "#compiler/types/schema/statements.ts"
@@ -624,21 +627,29 @@ type EditCheck<S, R, Op extends "put" | "delete"> = [R] extends [AnyRelation]
 type EditOf<S, R, Op extends "put" | "delete"> =
 	IsClosed<S, NameOf<R>> extends true
 		? Refusal<(typeof closedChangeRefusals)[Op]>
-		: IsTreeRow<S, R> extends true
-			? Op extends "delete"
-				? IsFamilyMember<S, R> extends true
-					? Refusal<"a tree whose nodes are another family's members is deleted with that family's owner">
-					: ClosedBelow<S, R>
-				: Refusal<"a tree is rewritten whole: insert its root with the whole tree nested">
-			: UnstatedKey<S, R, Op> extends true
-				? Refusal<"a put or a delete names its rows by their key, and no fact states a key field grizzle writes: key the relation by fields its caller writes">
-				: Op extends "delete"
-					? IsFixedMember<S, R> extends true
-						? Refusal<"an immutable owner's family is fixed when its owner is inserted: declare the owner mutable to change it">
-						: MemberOwningSequence<S, R> extends Refusal<Refused>
-							? MemberOwningSequence<S, R>
-							: ClosedBelow<S, R>
-					: MemberOwningSequence<S, R>
+		: Op extends "delete"
+			? IsKept<S, NameOf<R> | UnitWrites<S, R>> extends true
+				? Refusal<typeof keptDeleteRefusal>
+				: OpenEditOf<S, R, Op>
+			: OpenEditOf<S, R, Op>
+
+/** EditOf of a relation S opens, a delete of which removes no row of a relation S keeps (IsKept). */
+type OpenEditOf<S, R, Op extends "put" | "delete"> =
+	IsTreeRow<S, R> extends true
+		? Op extends "delete"
+			? IsFamilyMember<S, R> extends true
+				? Refusal<"a tree whose nodes are another family's members is deleted with that family's owner">
+				: ClosedBelow<S, R>
+			: Refusal<"a tree is rewritten whole: insert its root with the whole tree nested">
+		: UnstatedKey<S, R, Op> extends true
+			? Refusal<"a put or a delete names its rows by their key, and no fact states a key field grizzle writes: key the relation by fields its caller writes">
+			: Op extends "delete"
+				? IsFixedMember<S, R> extends true
+					? Refusal<"an immutable owner's family is fixed when its owner is inserted: declare the owner mutable to change it">
+					: MemberOwningSequence<S, R> extends Refusal<Refused>
+						? MemberOwningSequence<S, R>
+						: ClosedBelow<S, R>
+				: MemberOwningSequence<S, R>
 
 /**
  * Whether S's statements leave the relations named N closed: they hold no Mutable of any, so their facts are inserted,
@@ -652,6 +663,20 @@ type IsClosed<S, N> =
 			: IsNone<Exclude<N, MutableNameOf<S>>> extends true
 				? false
 				: true
+
+/**
+ * Whether S's statements keep a relation of the names N: an empty(name, exited(R)) of one of them states no write
+ * removes its rows, so a delete of it, or of a relation whose rows nest its rows (UnitWrites), is refused.
+ */
+type IsKept<S, N> = [Extract<N, KeptNameOf<S>>] extends [never] ? false : true
+
+/** The names of the relations S's statements keep (IsKept). */
+type KeptNameOf<S> =
+	Extract<StatementsOf<S>[number], Empty<string, AnyTransition>> extends infer E
+		? E extends Empty<string, Transition<infer R>>
+			? NameOf<R>
+			: never
+		: never
 
 /**
  * A delete of R whose rows nest rows of a closed relation through its families (UnitWrites), which removing them whole

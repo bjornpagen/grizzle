@@ -33,6 +33,8 @@ const decidedRelations = (
 		case "race":
 		case "series":
 			return [s.relation]
+		case "empty":
+			return [s.source.relation]
 		case "family":
 		case "tree":
 			return [s.member.relation, s.slots.owner]

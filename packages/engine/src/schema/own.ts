@@ -436,7 +436,7 @@ export type OwnedKeyLaw =
  * position. A family, a tree and a fold are their Descriptions, whose families the theory resolves.
  */
 export type OwnedStatement =
-	| Extract<StatementDesc, { readonly kind: "mutable" | "race" | "unit" | "series" }>
+	| Extract<StatementDesc, { readonly kind: "mutable" | "race" | "unit" | "series" | "empty" }>
 	| (Extract<StatementDesc, { readonly kind: "key" }> & { readonly key: OwnedKeyLaw })
 	| (Omit<Extract<StatementDesc, { readonly kind: "check" }>, "name"> & {
 			readonly name: DeclaredName
@@ -1212,6 +1212,7 @@ const canonicalizer = (): Canonicalizer => {
 			}
 			case "mutable":
 			case "race":
+			case "empty":
 			case "family":
 			case "tree":
 			case "unit":
@@ -1269,6 +1270,8 @@ export const statementLabel = (s: StatementDesc): string => {
 			return `mutable ${s.relation}`
 		case "race":
 			return `race ${s.relation}`
+		case "empty":
+			return `empty ${s.name}`
 		case "check":
 			return `check ${s.name}`
 		case "contained":
@@ -1539,6 +1542,8 @@ class Owner {
 	readonly #mutable = new Set<string>()
 	/** Each raced relation, by the race statement that races it (#checkRaces). */
 	readonly #raced = new Map<string, StatementEntry>()
+	/** The statements over a transition of a relation (StatementDesc empty), each judged open once every mutable is read. */
+	readonly #transitions: Array<StatementEntry> = []
 
 	/**
 	 * Each level's statements, root first, as the level writes them, each in canonical form with its canonical text
@@ -1587,6 +1592,7 @@ class Owner {
 		)
 		const statements = ordered.map((s): StatedStatement => s.stated)
 		this.#checkRaces(statements)
+		this.#checkTransitions()
 		const relations = this.#ownRelations(statements)
 		const { units, unitOf } = ownUnits(statements, this.#places, relations, (level) =>
 			this.#levelName(level)
@@ -2302,6 +2308,8 @@ class Owner {
 			case "race":
 			case "series":
 				return decides([d.relation])
+			case "empty":
+				return decides([d.source.relation])
 			case "unit":
 				return
 			case "check":
@@ -2421,6 +2429,18 @@ class Owner {
 				this.#ordinary(d.relation, s, "mutable")
 				this.#mutable.add(d.relation)
 				return d
+			case "empty": {
+				const entry = this.#ordinary(d.source.relation, s, "transition")
+				if (entry.desc.primaryKey.some((f) => rangedField(entry.desc.fields, f))) {
+					refuseSchema(s.desc.loc, {
+						kind: "rangeTransition",
+						statement: statementLabel(s.desc),
+						relation: d.source.relation
+					})
+				}
+				this.#transitions.push(s)
+				return d
+			}
 			case "race": {
 				const entry = this.#ordinary(d.relation, s, "race")
 				this.#checkRacedKey(entry.desc, s)
@@ -2570,6 +2590,23 @@ class Owner {
 				relation: r.name,
 				fields: drawn
 			})
+		}
+	}
+
+	/**
+	 * Each statement over a transition against the schema's mutables: a transition is an open relation's, its rows changed
+	 * or deleted under its unit, and a closed relation's facts never change.
+	 */
+	#checkTransitions(): void {
+		for (const s of this.#transitions) {
+			const d = s.desc
+			if (d.kind === "empty" && !this.#mutable.has(d.source.relation)) {
+				refuseSchema(d.loc, {
+					kind: "closedTransition",
+					statement: statementLabel(d),
+					relation: d.source.relation
+				})
+			}
 		}
 	}
 

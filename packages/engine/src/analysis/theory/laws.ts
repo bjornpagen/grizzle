@@ -1430,6 +1430,7 @@ export class Normalizer {
 			case "mutable":
 			case "race":
 			case "unit":
+			case "empty":
 				return
 		}
 	}

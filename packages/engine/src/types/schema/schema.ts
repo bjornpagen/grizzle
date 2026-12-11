@@ -23,6 +23,7 @@ import type {
 	Check,
 	Containment,
 	Counted,
+	Empty,
 	Fin,
 	Fold,
 	Key,
@@ -35,6 +36,7 @@ import type {
 	Selection,
 	Side,
 	Statement,
+	Transition,
 	Tree,
 	Unit
 } from "#compiler/types/schema/statements.ts"
@@ -335,24 +337,31 @@ type StatementSpelledAs<St, Kind, Rs, To extends Spelling> = Kind extends "key"
 					? Stated<St, "name"> extends infer N extends string
 						? CheckBuilt<N, Spelled<Stated<St, "relation">, Rs, To>>
 						: St
-					: Kind extends "contained"
-						? ContainmentBuilt<
-								SideSpelled<Stated<St, "left">, Rs, To>,
-								SideSpelled<Stated<St, "right">, Rs, To>
-							>
-						: Kind extends "mirrors"
-							? MirrorsBuilt<
+					: Kind extends "empty"
+						? Stated<St, "name"> extends infer N extends string
+							? EmptyBuilt<
+									N,
+									TransitionBuilt<Spelled<Stated<Stated<St, "source">, "relation">, Rs, To>>
+								>
+							: St
+						: Kind extends "contained"
+							? ContainmentBuilt<
 									SideSpelled<Stated<St, "left">, Rs, To>,
 									SideSpelled<Stated<St, "right">, Rs, To>
 								>
-							: Kind extends "fold"
-								? FoldBuilt<
-										FamilySpelled<Stated<St, "family">, Rs, To>,
-										Stated<St, "monoid">,
-										SideSpelled<Stated<St, "step">, Rs, To>,
-										SideSpelled<Stated<St, "end">, Rs, To>
+							: Kind extends "mirrors"
+								? MirrorsBuilt<
+										SideSpelled<Stated<St, "left">, Rs, To>,
+										SideSpelled<Stated<St, "right">, Rs, To>
 									>
-								: FamilySpelledAs<St, Kind, Rs, To>
+								: Kind extends "fold"
+									? FoldBuilt<
+											FamilySpelled<Stated<St, "family">, Rs, To>,
+											Stated<St, "monoid">,
+											SideSpelled<Stated<St, "step">, Rs, To>,
+											SideSpelled<Stated<St, "end">, Rs, To>
+										>
+									: FamilySpelledAs<St, Kind, Rs, To>
 
 /**
  * T as it is, read as a record's member. The spelled statements' constructors name their interface through it: inside
@@ -373,6 +382,8 @@ type MutableBuilt<R> = Constructed<Mutable<R>>
 type RaceBuilt<R> = Constructed<Race<R>>
 type SeriesBuilt<R> = Constructed<Series<R>>
 type CheckBuilt<N extends string, R> = Constructed<Check<N, R>>
+type EmptyBuilt<N extends string, S> = Constructed<Empty<N, S>>
+type TransitionBuilt<R> = Constructed<Transition<R>>
 type ContainmentBuilt<L, R> = Constructed<Containment<L, R>>
 type MirrorsBuilt<L, R> = Constructed<Mirrors<L, R>>
 type FoldBuilt<Fa, M, S, E> = Constructed<Fold<Fa, M, S, E>>
@@ -690,13 +701,15 @@ type NamedByAs<St, Kind> = Kind extends "key"
 	? SideNames<Stated<St, "side">>
 	: Kind extends "mutable" | "race" | "series" | "check"
 		? Stated<St, "relation">
-		: Kind extends "contained" | "mirrors"
-			? SideNames<Stated<St, "left">> | SideNames<Stated<St, "right">>
-			: Kind extends "ordered" | "counted" | "tree"
-				? SideNames<Stated<St, "family">> | OwnerOf<Stated<St, "slots">>
-				: Kind extends "fold"
-					? SideNames<Stated<St, "step">> | SideNames<Stated<St, "end">>
-					: never
+		: Kind extends "empty"
+			? Stated<Stated<St, "source">, "relation">
+			: Kind extends "contained" | "mirrors"
+				? SideNames<Stated<St, "left">> | SideNames<Stated<St, "right">>
+				: Kind extends "ordered" | "counted" | "tree"
+					? SideNames<Stated<St, "family">> | OwnerOf<Stated<St, "slots">>
+					: Kind extends "fold"
+						? SideNames<Stated<St, "step">> | SideNames<Stated<St, "end">>
+						: never
 
 /**
  * The relation each law side of X reads, by key: its source's, a selection's relation (SourceRelation). A side typed
@@ -828,6 +841,34 @@ type MutablesOutside<Statements extends ReadonlyArray<Statement>, Units> =
 				  >
 				? Refusal<"mutable over a relation under a sealed unit, whose every row is inserted by the transaction that founds its unit: a sealed unit's relations are closed, so keep it closed and record each change as an inserted fact, or declare its unit unsealed">
 				: unknown
+
+/**
+ * The refusal of a statement of Statements over a transition of a relation no statement of All opens (mutable(R)): a
+ * transition is an open relation's, whose rows a call changes or deletes under its unit, and a closed relation's facts
+ * never change (the run time's refusal, schema/own.ts closedTransition). None where every transition's relation is
+ * open, where the statements are generic, holding every Mutable, or where Prior, the checks before it, refuses them
+ * already: two refusals of one list would intersect to never, which names neither.
+ */
+export type TransitionsOpen<
+	Statements extends ReadonlyArray<Statement>,
+	All,
+	Prior
+> = unknown extends Prior ? TransitionsOver<Statements, All> : unknown
+
+/** TransitionsOpen's refusal itself, over statements no earlier check refuses. */
+type TransitionsOver<Statements extends ReadonlyArray<Statement>, All> = [
+	Mutable<unknown>
+] extends [Statements[number]]
+	? unknown
+	: [Exclude<TransitionNames<Statements[number]>, OpenedNames<All>>] extends [never]
+		? unknown
+		: Refusal<"a transition of an open relation: exited(R) reads a relation mutable(R) opens inside its unit, and a closed relation's facts are never changed or deleted">
+
+/** The names of the relations the transitions of the statements S read. */
+type TransitionNames<S> = S extends Empty<string, Transition<infer R>> ? NameOf<R> : never
+
+/** The names of the relations the statements S open (Mutable). */
+type OpenedNames<S> = S extends Mutable<infer R> ? NameOf<R> : never
 
 /**
  * true for each mutable statement among the statements S whose relation's primary key leads with none of Hs; none for a

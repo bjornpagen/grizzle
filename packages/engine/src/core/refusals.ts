@@ -42,6 +42,7 @@ export const refusals = [
 	"a variant holds at least one arm, each named by a handle of its roster",
 	"a variant's value made of its arm's fields, V.make(tag, { …fields }), its one spelling, never a literal",
 	"a delete of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact",
+	"a delete of a relation never exited: empty(name, exited(R)) states no write removes its rows, so a change of one is a put of its new value",
 	"a derived definition attaches no nested query: a stored table holds flat facts",
 	"a derived definition has at least one field",
 	"a derived definition has one heading: a stored table holds one heading group",
@@ -123,6 +124,8 @@ export const refusals = [
 	"a statement names a relation no level of the schema declares",
 	"a stratum puts no row its deletes remove whole: a delete of a tree or of a family's owner removes every row nested under it, so put in another stratum (ChangeSet.sequence), or insert the rows again whole",
 	"a term first: a literal takes its place opposite a term, never first",
+	"a transition of a relation keyed by scalars: a range key's put displaces the rows its range overlaps at other keys, so no row keeps its key across a change",
+	"a transition of an open relation: exited(R) reads a relation mutable(R) opens inside its unit, and a closed relation's facts are never changed or deleted",
 	"a tree is a family of T over itself, tree(T, parent, at, children), keyed by its root fields then start, with drawn parent, at, children, start and end",
 	"a tree is rewritten whole: insert its root with the whole tree nested",
 	"a tree whose nodes are another family's members is deleted with that family's owner",
@@ -229,3 +232,12 @@ export const closedChangeRefusals = {
 	delete:
 		"a delete of a closed relation: its facts are inserted, never changed or deleted; declare it mutable inside a unit, or record the change as an inserted fact"
 } as const satisfies Readonly<Record<"put" | "delete", Refused>>
+
+/**
+ * The refusal of a delete of a relation its schema never exits (empty(name, exited(R))): its rows are kept for good, so
+ * a key's lifetime is one and every step law over it holds across it. The engine's front end refuses a delete member
+ * and a delete that nests its rows by it (write/frontend/compile.ts), and the types a ChangeSet's delete (types/changeset
+ * EditOf, KeptBelow).
+ */
+export const keptDeleteRefusal =
+	"a delete of a relation never exited: empty(name, exited(R)) states no write removes its rows, so a change of one is a put of its new value" as const satisfies Refused

@@ -509,6 +509,8 @@ const schemaKinds: { readonly [K in SchemaFault["kind"]]: K } = {
 	wholeKey: "wholeKey",
 	mutableInsertion: "mutableInsertion",
 	familyInsertion: "familyInsertion",
+	closedTransition: "closedTransition",
+	rangeTransition: "rangeTransition",
 	rangeKey: "rangeKey",
 	drawnKey: "drawnKey",
 	catalogEntry: "catalogEntry",

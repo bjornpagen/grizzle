@@ -4727,7 +4727,15 @@ const analysisGapText = (g: AnalysisGap): string => {
 }
 
 /** Why a statement's relation is no ordinary relation of the schema, as its refusal says it (SchemaFault ordinary). */
-export type OrdinaryWhy = "mutable" | "race" | "series" | "check" | "member" | "tree" | "slots"
+export type OrdinaryWhy =
+	| "mutable"
+	| "race"
+	| "series"
+	| "check"
+	| "member"
+	| "tree"
+	| "slots"
+	| "transition"
 
 /** Each OrdinaryWhy's clause after the relation's name. */
 const ordinaryWhys: { readonly [W in OrdinaryWhy]: string } = {
@@ -4737,7 +4745,8 @@ const ordinaryWhys: { readonly [W in OrdinaryWhy]: string } = {
 	check: "has fixed facts, which no row check constrains",
 	member: "is no family's member",
 	tree: "is no tree's relation",
-	slots: "has no drawn count"
+	slots: "has no drawn count",
+	transition: "has fixed facts, which no write removes"
 }
 
 /** A slot's count, fin(owner, count), as a closed relation's slot names it. */
@@ -4780,7 +4789,7 @@ const declaredEntryNameText = (n: DeclaredEntryName): string => {
  *   relation's slot or a roster read malformed;
  * - `statementTwice`, `higherLevel`, `derivedStatement`, `ordinary`, `statementField`, `predNatural`, `handleValue`,
  *   `keyedOrdinary`, `ownerLevel`, `countedOwn`, `wholeKey`, `rangeKey`, `drawnKey`, `mutableInsertion`,
- *   `familyInsertion`: a statement malformed;
+ *   `familyInsertion`, `closedTransition`, `rangeTransition`: a statement malformed;
  * - `catalogEntry`, `emptyBase`, `distinctFields`, `armTypes`: two catalog entries for one, a base of no relation, a
  *   record's parts or a union's arms.
  */
@@ -4892,7 +4901,12 @@ export type SchemaFault =
 	| { readonly kind: "ownerLevel"; readonly statement: string }
 	| { readonly kind: "countedOwn"; readonly statement: string; readonly owner: string }
 	| {
-			readonly kind: "wholeKey" | "mutableInsertion" | "familyInsertion"
+			readonly kind:
+				| "wholeKey"
+				| "mutableInsertion"
+				| "familyInsertion"
+				| "closedTransition"
+				| "rangeTransition"
 			readonly statement: string
 			readonly relation: string
 	  }
@@ -4991,6 +5005,10 @@ const schemaFaultText = (f: SchemaFault): string => {
 			return `${f.statement} over an immutable relation; ${f.relation} is mutable, so a row an insertion met may change`
 		case "familyInsertion":
 			return `${f.statement} over a relation no family holds; ${f.relation} is a family's member or owner, whose members grizzle writes under the owner an insertion states`
+		case "closedTransition":
+			return `${f.statement} over an open relation; ${f.relation} is closed, its facts inserted and never changed or deleted, so it has no transition: declare it mutable(R) inside a unit`
+		case "rangeTransition":
+			return `${f.statement} over a relation keyed by scalars; ${f.relation}'s primary key holds a range, where a put displaces the rows its range overlaps at other keys, so no row keeps its key across a change`
 		case "catalogEntry":
 			return `one catalog entry for ${declaredEntryNameText(f.entry)}: one law has one entry`
 		case "emptyBase":

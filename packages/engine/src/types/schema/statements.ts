@@ -78,6 +78,30 @@ export interface Mutable<R> {
 }
 
 /**
+ * exited(R): the rows of the open relation R a call removes at keys it leaves holding none, a source only a law reads
+ * (Empty). R is open in its schema (TransitionsOpen) and keyed by scalars (exited's ScalarKeyed).
+ */
+export interface Transition<R> {
+	readonly kind: "transition"
+	readonly transition: "exited"
+	readonly relation: R
+}
+
+/** Any transition: covariant in its relation. */
+export type AnyTransition = Transition<unknown>
+
+/**
+ * empty(name, source): the source holds no row, a law named `name`. Over exited(R) it is discharged where the
+ * schema's writes compile: a ChangeSet that can remove a row of R at a key it leaves holding none is refused, in the
+ * types (changeset NeverExited) and by the engine, so it emits no SQL.
+ */
+export interface Empty<Name extends string, S> {
+	readonly kind: "empty"
+	readonly name: Name
+	readonly source: S
+}
+
+/**
  * race(R): R's primary key is held by its first insertion, and every later insertion at it meets that row, never
  * refused for differing from it.
  */
@@ -674,6 +698,7 @@ export type Statement =
 	| AnyKey
 	| Mutable<unknown>
 	| Race<unknown>
+	| Empty<string, AnyTransition>
 	| Check<string, unknown>
 	| Containment<unknown, unknown>
 	| MirrorsBase

@@ -37,6 +37,8 @@ export {
 	type DerivedNamer,
 	derivedName,
 	derivedRoster,
+	empty,
+	exited,
 	fin,
 	fold,
 	fn,
@@ -111,9 +113,11 @@ export type {
 	AnyFamily,
 	AnyFin,
 	AnyMonoid,
+	AnyTransition,
 	Check,
 	Containment,
 	Counted,
+	Empty,
 	Fin,
 	Fold,
 	Key,
@@ -130,6 +134,7 @@ export type {
 	Side,
 	SlotField,
 	Statement,
+	Transition,
 	Tree,
 	Unit
 } from "#compiler/types/schema/statements.ts"

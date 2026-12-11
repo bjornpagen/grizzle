@@ -30,7 +30,7 @@ import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import * as Order from "#compiler/core/order.ts"
-import { closedChangeRefusals } from "#compiler/core/refusals.ts"
+import { closedChangeRefusals, keptDeleteRefusal } from "#compiler/core/refusals.ts"
 import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -1572,11 +1572,23 @@ const compile = (
 	 */
 	const unitRoot = (name: string): boolean =>
 		families.some((f) => f.owner.name === name) && otherFamilyOf(name) === undefined
+	/** The relations the schema never exits, each a statement empty(name, exited(R)) states: no write removes their rows. */
+	const kept = new Set(
+		checked.owned.statements.flatMap(({ statement }) =>
+			statement.kind === "empty" ? [statement.source.relation] : []
+		)
+	)
 	/** A put or a delete of `name`, refused where it is closed: a closed relation's facts are inserted, never changed or
-	 * deleted, and only a relation mutable inside a unit changes (schema/own.ts ownUnits). */
+	 * deleted, and only a relation mutable inside a unit changes (schema/own.ts ownUnits); and a delete of a relation the
+	 * schema never exits (`kept`), whose rows a put changes in place and no write removes. A put at a scalar key removes
+	 * no key: it replaces its row there, the one row of its key the schema admits (a range key, whose put displaces other
+	 * keys, keeps no transition, schema/own.ts rangeTransition). */
 	const refuseClosedChange = (op: "put" | "delete", name: string, loc: SourceLoc): void => {
 		if (!writtenOf(name, loc).mutable) {
 			throw new Refusal(ruleRefused(loc, closedChangeRefusals[op]))
+		}
+		if (op === "delete" && kept.has(name)) {
+			throw new Refusal(ruleRefused(loc, keptDeleteRefusal))
 		}
 	}
 	/**

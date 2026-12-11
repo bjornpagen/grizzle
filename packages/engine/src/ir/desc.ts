@@ -1695,6 +1695,12 @@ export type StatementDesc<L = Located> = L &
 		| { readonly kind: "mutable"; readonly relation: string }
 		| { readonly kind: "race"; readonly relation: string }
 		| {
+				/** empty(name, source): the source holds no row; its law named `name`. */
+				readonly kind: "empty"
+				readonly name: string
+				readonly source: TransitionDesc
+		  }
+		| {
 				readonly kind: "check"
 				readonly name: string
 				readonly relation: string
@@ -1738,6 +1744,16 @@ export type StatementDesc<L = Located> = L &
 				readonly field: string
 		  }
 	)
+
+/**
+ * A transition of an open relation, a source only a law reads: exited(R), the rows of R at keys a call's state before
+ * held and its state after holds none at. A law over it is discharged where the schema and its writes compile: no write
+ * whose statements can remove a row of R at a key it leaves empty compiles (write/frontend/compile.ts).
+ */
+export interface TransitionDesc {
+	readonly kind: "exited"
+	readonly relation: string
+}
 
 /** A field of a unit's key: its name and its type, which a member's field of that name is of. */
 export interface UnitFieldDesc {
@@ -4179,6 +4195,12 @@ const statementDescShape: S.Shape<StatementDesc> = S.tagged<StatementDesc>()("ki
 	key: S.located(S.structWith({ side: sideDescShape }, loc)),
 	mutable: S.located(S.structWith({ relation: name }, loc)),
 	race: S.located(S.structWith({ relation: name }, loc)),
+	empty: S.located(
+		S.structWith(
+			{ name, source: S.struct({ kind: S.literalsShape(["exited"]), relation: name }) },
+			loc
+		)
+	),
 	check: S.located(S.structWith({ name, relation: name, predicate: exprDescShape }, loc)),
 	contained: sideLinkShape,
 	family: S.located(

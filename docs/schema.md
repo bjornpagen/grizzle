@@ -1486,6 +1486,44 @@ What the consumers' shapes come to:
   run's leases and claims are deleted under the root's exclusive borrow, its root row kept, so its idempotency key never
   starts a fresh run.
 
+### Rows kept for good
+
+A live row a write changes in place, a sitting's last sign or a learner's clock, is often one no write may remove: a row
+removed and inserted again at its key starts a new life there, so whatever its changes promised, a count that only
+grows or a clock that only moves on, holds of no row whose life it cannot see. `empty(name, exited(R))` states that R's
+rows are never removed:
+
+```ts
+import * as g from "@bjornpagen/grizzle"
+
+const childKey = Symbol("Child")
+const Child = g.domain(childKey, "Child", g.int8)
+
+/** A sitting's last sign: changed in place by every sign, never removed. */
+export const LiveSign = g.relation("LiveSign", { child: Child, n: g.natural, last: g.int8 }, ["child"])
+
+export const Signs = g.schema(
+	"Signs",
+	[LiveSign],
+	[
+		g.unit("Learner", { child: Child }),
+		g.mutable(LiveSign),
+		g.empty("SignsNeverWithdrawn", g.exited(LiveSign))
+	]
+)
+```
+
+- **`exited(R)`** is R's transition that a call removes: the rows at keys its state before held and its state after
+  holds none at. R is open in its schema, `mutable(R)` inside a unit, and keyed by scalars: a closed relation's facts
+  never change, and a put at a key holding a range displaces the rows its range overlaps at other keys, so the schema
+  refuses either one, in the types and when it is built, naming the statement and the relation.
+- **`empty(name, source)`** states that the source holds no row, a law named `name`. Over `exited(R)` grizzle proves it
+  where the schema's writes compile and installs nothing for it: a ChangeSet that can remove a row of R is refused, in
+  the types and when it compiles, whether it deletes R, deletes R's rows by `deleteWhere`, or deletes an owner whose
+  family R is, which removes R's rows with it. A put of R replaces its row at its key and removes none, so it compiles,
+  whatever statements it lowers to.
+- A change of a kept row is a put of its new value; what ends is recorded as a fact beside it, never as its absence.
+
 ## Derived tables
 
 `derived(name, query)` names a query as a relation of the schema; declare it in a level over the schema its query reads,

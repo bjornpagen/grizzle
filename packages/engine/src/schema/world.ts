@@ -357,6 +357,8 @@ const statementNames = (desc: StatementDesc): ReadonlyArray<string> => {
 			return [desc.relation]
 		case "unit":
 			return []
+		case "empty":
+			return [desc.source.relation]
 		case "contained":
 			return [desc.left.relation, desc.right.relation]
 		case "family":

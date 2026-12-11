@@ -19,6 +19,7 @@ import {
 	type StatementDesc,
 	type TermDesc,
 	termText,
+	type TransitionDesc,
 	type UnitFieldDesc
 } from "#compiler/ir/desc.ts"
 import { isNaturalDesc } from "#compiler/scalar/natural.ts"
@@ -56,6 +57,8 @@ import type {
 	AnyTerm,
 	Check,
 	ClosedSlots,
+	AnyTransition,
+	Empty,
 	Containment,
 	Counted,
 	Fin,
@@ -72,6 +75,7 @@ import type {
 	Series,
 	Side,
 	Statement,
+	Transition,
 	Tree,
 	Unit
 } from "#compiler/types/schema/statements.ts"
@@ -279,6 +283,52 @@ const admitMutable = (relation: unknown): StatementDesc => {
 export const mutableBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Mutable<R> => {
 	refuseExtra("mutable", "mutable(R)", extra)
 	return ownedStatement({ kind: "mutable", relation }, admitMutable(relation))
+}
+
+/**
+ * exited(R): the rows of R a call removes at keys it leaves holding none, a source only a law reads (Empty), owned with
+ * its Description. Whether R is open and keyed by scalars is ownership's to judge (schema/own.ts closedTransition,
+ * rangeTransition), where every statement beside it is read.
+ */
+export const exitedBuilder = <R>(relation: R, extra: ReadonlyArray<unknown>): Transition<R> => {
+	refuseExtra("exited", "exited(R)", extra)
+	const rel = namedRelation(relation, "exited relation")
+	const desc: TransitionDesc = Object.freeze({ kind: "exited", relation: rel.name })
+	return ownValue({
+		kind: "transition",
+		value: { kind: "transition", transition: "exited", relation },
+		desc
+	})
+}
+
+/** The law that a transition holds no row, under its name, the law's identity. */
+const admitEmpty = (name: unknown, source: unknown): StatementDesc => {
+	const label = `empty ${typeof name === "string" ? name : "?"}`
+	const emptyName = requireName(name, label, "an empty law's name, the law's identity")
+	const transition = ownedDesc(source, "transition")
+	if (transition === undefined) {
+		throw malformed(`${label} source`, "a transition, exited(R)")
+	}
+	return admitted({
+		kind: "empty",
+		name: emptyName,
+		source: transition,
+		loc: builderLoc(label, [transition.relation, "empty", emptyName])
+	})
+}
+
+/**
+ * empty(name, source): the source holds no row. Over exited(R), no write of the schema removes a row of R at a key it
+ * leaves holding none, which the write's compilation proves (write/frontend/compile.ts), so it emits no SQL.
+ */
+export const emptyBuilder = <const Name extends string, S extends AnyTransition>(
+	name: Name,
+	source: S,
+	extra: ReadonlyArray<unknown>
+): Empty<Name, S> => {
+	refuseExtra("empty", "empty(name, source)", extra)
+	const desc = admitEmpty(name, source)
+	return ownedStatement({ kind: "empty", name, source }, desc)
 }
 
 /** The race over a relation's primary key: its first insertion holds each key, which ownership judges (schema/own.ts). */

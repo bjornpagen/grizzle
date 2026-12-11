@@ -128,7 +128,7 @@ export type DerivedReaders = "laws" | "readers"
  * Each relation the laws of `owned` read as sides (DerivedReaders `laws`), and each a family, a tree or a fold reads,
  * which reads its rows as a table: a check's relation, a key's and a containment's sides', a family's and a tree's
  * member's, a fold's step's and end's; a unit, a series, a mutable or a race statement declares a relation and reads
- * none.
+ * none, and an empty statement reads a transition of a stored relation, never a derived one.
  */
 const statementSides = (
 	s: OwnedStatement
@@ -149,6 +149,7 @@ const statementSides = (
 		case "series":
 		case "mutable":
 		case "race":
+		case "empty":
 			return { laws: [], tables: [] }
 	}
 }

@@ -5865,6 +5865,8 @@ const statementType = (desc: StatementDesc, base: Base, ids: Ids): string => {
 			)}, ${desc.sealed ? "true" : "false"}>`
 		case "series":
 			return `St.Series<typeof ${ids(desc.relation)}>`
+		case "empty":
+			return `St.Empty<${jsonText(desc.name)}, St.Transition<typeof ${ids(desc.source.relation)}>>`
 	}
 }
 
@@ -5929,6 +5931,7 @@ const containmentTypes = (
 				case "tree":
 				case "fold":
 				case "unit":
+				case "empty":
 					return []
 			}
 		})

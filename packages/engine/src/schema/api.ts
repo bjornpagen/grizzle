@@ -5,6 +5,7 @@ import type {
 	FunctionVolatility
 } from "#compiler/core/function.ts"
 import type { LawNamed } from "#compiler/core/phantom.ts"
+import type { RangeSql } from "#compiler/scalar/compute/tables.ts"
 import { bodyBuilder, fnBuilder, rowBuilder, rowsBuilder } from "#compiler/schema/function.ts"
 import { lawBuilder } from "#compiler/schema/law-entries.ts"
 import {
@@ -21,6 +22,8 @@ import {
 	checkBuilder,
 	containedBuilder,
 	countedBuilder,
+	emptyBuilder,
+	exitedBuilder,
 	finBuilder,
 	foldBuilder,
 	keyBuilder,
@@ -113,6 +116,7 @@ import type {
 	LeastStated,
 	LevelsOf,
 	MutablesUnder,
+	TransitionsOpen,
 	Schema,
 	StatementsBelow,
 	StatementsByName,
@@ -152,6 +156,8 @@ import type {
 	NaturalFieldOf,
 	Monoid as MonoidOf,
 	Mutable,
+	Empty,
+	Transition,
 	NoSetKey,
 	OrderedFamily,
 	IndexOfCount,
@@ -523,6 +529,16 @@ const rootSchema = builder(
 				Statements,
 				Statements[number],
 				StatementsWithin<Statements, Declared<Relations>>
+			> &
+			TransitionsOpen<
+				Statements,
+				Statements[number],
+				StatementsWithin<Statements, Declared<Relations>> &
+					MutablesUnder<
+						Statements,
+						Statements[number],
+						StatementsWithin<Statements, Declared<Relations>>
+					>
 			>,
 		...extra: readonly []
 	): Schema<
@@ -589,6 +605,16 @@ const extend = builder(
 				Statements,
 				Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
 				StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
+			> &
+			TransitionsOpen<
+				Statements,
+				Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
+				StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>> &
+					MutablesUnder<
+						Statements,
+						Statements[number] | StatementsOf<LeastOf<Base, Least> | More[number]>[number],
+						StatementsWithin<Statements, LeastRecord<Base, More, Least, Relations>>
+					>
 			>,
 		...extra: readonly []
 	): Extended<Base, More, Least, Name, Relations, Statements> =>
@@ -614,12 +640,12 @@ type NoEmptyBase<Bases> = [Extract<Bases, EmptyLevel>] extends [never]
  * runs on every role, which holds the empty level whole whatever it holds: a read of no relation is written over it,
  * and the role serving it holds nothing for it. It installs nothing, and is no base of schema.extend.
  */
-const empty: EmptyLevel = emptySchema
+const emptyLevel: EmptyLevel = emptySchema
 
 export const schema: typeof rootSchema & {
 	readonly extend: typeof extend
 	readonly empty: EmptyLevel
-} = Object.freeze(Object.assign(rootSchema, { extend, empty }))
+} = Object.freeze(Object.assign(rootSchema, { extend, empty: emptyLevel }))
 
 /**
  * rows(fields): the heading of the rows a declared function takes as an argument or returns: its fields, at least one,
@@ -737,6 +763,16 @@ export const fragment = builder(
 				Statements,
 				Statements[number],
 				StatementsWithin<Statements, Declared<Relations>>
+			> &
+			TransitionsOpen<
+				Statements,
+				Statements[number],
+				StatementsWithin<Statements, Declared<Relations>> &
+					MutablesUnder<
+						Statements,
+						Statements[number],
+						StatementsWithin<Statements, Declared<Relations>>
+					>
 			>,
 		...extra: readonly []
 	): Fragment<
@@ -777,6 +813,57 @@ export const mutable = builder(
 	[1, 1],
 	<R extends AnyRelation>(target: R, ...extra: readonly []): Mutable<R> =>
 		mutableBuilder<R>(target, extra)
+)
+
+/** The refusal of a transition of a relation whose primary key holds a range (RangeKeyed). */
+type RangeTransition =
+	Refusal<"a transition of a relation keyed by scalars: a range key's put displaces the rows its range overlaps at other keys, so no row keeps its key across a change">
+
+/**
+ * A transition's relation is keyed by scalars: no field of its primary key is a range, which a put displaces rather
+ * than changes in place; unknown where the key or the fields are not known, which the run time judges.
+ */
+type ScalarKeyed<R> = R extends {
+	readonly primaryKey: infer K extends ReadonlyArray<string>
+	readonly fields: infer F
+}
+	? true extends {
+			readonly [I in keyof K]: K[I] extends keyof F
+				? F[K[I]] extends { readonly sql: RangeSql }
+					? true
+					: false
+				: false
+		}[number]
+		? RangeTransition
+		: unknown
+	: unknown
+
+/**
+ * exited(R): the rows of the open relation R a call removes at keys it leaves holding none, a source only a law reads:
+ * empty(name, exited(R)) states R's rows are never removed. R is mutable in its schema (the schema refuses a closed
+ * relation's transition, TransitionsOpen) and keyed by scalars.
+ */
+export const exited = builder(
+	"exited",
+	[1, 1],
+	<R extends AnyRelation>(target: R & ScalarKeyed<R>, ...extra: readonly []): Transition<R> =>
+		exitedBuilder<R>(target, extra)
+)
+
+/**
+ * empty(name, source): the source holds no row, a law named `name`. empty(name, exited(R)) is discharged where the
+ * schema's writes compile: a ChangeSet that can remove a row of R at a key it leaves holding none (a delete of R, a
+ * delete of an owner whose family R is, a put whose key holds a range) is refused, in the types and when it compiles,
+ * naming the law, so it emits no SQL and no write pays for it.
+ */
+export const empty = builder(
+	"empty",
+	[2, 2],
+	<const Name extends string, S extends Transition<AnyRelation>>(
+		name: Name,
+		source: S,
+		...extra: readonly []
+	): Empty<Name, S> => emptyBuilder<Name, S>(name, source, extra)
 )
 
 /**

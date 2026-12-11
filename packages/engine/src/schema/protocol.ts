@@ -53,7 +53,8 @@ import {
 	type RosterDesc,
 	type SchemaDesc,
 	type SideDesc,
-	type StatementDesc
+	type StatementDesc,
+	type TransitionDesc
 } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { Roster as TypedRoster, ScalarType } from "#compiler/ir/scalar.ts"
@@ -88,6 +89,7 @@ import type { AnyClosedRelation, AnyRelation, AnyRoster } from "#compiler/types/
 import type { AnyFragment, AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
 	AnySide,
+	AnyTransition,
 	MirrorsBase,
 	Selection,
 	Statement
@@ -257,6 +259,7 @@ interface OwnedKinds {
 		}
 	}
 	readonly side: { readonly value: AnySide; readonly desc: SideDesc }
+	readonly transition: { readonly value: AnyTransition; readonly desc: TransitionDesc }
 	readonly selection: {
 		readonly value: Selection<unknown>
 		readonly desc: SelectedDesc
