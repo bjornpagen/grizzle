@@ -80,6 +80,12 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 			replacement:
 				'\t\t\tif (side === "removed" ? closed || withdrawn.has(place) : reading.kind === "rule" && proofs.has(place)) {\n',
 			why: "An upkeep's region reads the units of every occurrence a witness proves: Structure's reads the places of every node the founding write gave Node, Named probed at each, where the names' places alone hold its facts."
+		},
+		{
+			file: "test/pg/lower-shapes/import-upkeep.fixtures.ts",
+			original: '\t\t\tyield* bare.query("ROLLBACK TO SAVEPOINT the_founding", [])\n',
+			replacement: "",
+			why: "Forward's founded upkeep explained after Structure's in one savepoint: the judge statements Structure's explanation ran stand, Forward's INSERT among them, so Forward's is explained a second time over the same deltas, which the judge never runs, and its stored rows stand before it."
 		}
 	]
 })

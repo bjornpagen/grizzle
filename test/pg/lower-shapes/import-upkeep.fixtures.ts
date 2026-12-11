@@ -176,6 +176,11 @@ export const runImportUpkeep = (
 		const run = (statements: ReadonlyArray<string>) =>
 			Effect.forEach(statements, (sql) => connection.query(sql, []), { discard: true })
 		const bound = 4 * own
+		/** The rows Forward's and Structure's tables hold. */
+		const storedCounts = connection.queryValues(
+			`SELECT (SELECT pg_catalog.count(*) FROM ${names.table(Forward)})::text, (SELECT pg_catalog.count(*) FROM ${names.table(Structure)})::text`,
+			[]
+		)
 		/** Each statement of `relation`'s upkeep over the founding write's deltas, explained, the upkeep founded: one. */
 		const founded = (relation: string) =>
 			Effect.gen(function* () {
@@ -214,6 +219,10 @@ export const runImportUpkeep = (
 				state
 			)
 			yield* run([nodesOf(installed, c, 1, 1), namedOf(installed, c, 1, 1)])
+			/** The rows the stored relations hold before any upkeep of the founding write runs, which each founded
+			 * explanation starts from: none of it ran before, as the judge runs each upkeep once a write. */
+			const stored = yield* storedCounts
+			yield* bare.query("SAVEPOINT the_founding", [])
 			for (const plan of yield* founded(Structure.name)) {
 				const read = rowsRead(plan)
 				const descents = planDescents(plan)
@@ -222,6 +231,12 @@ export const runImportUpkeep = (
 					`${Formatter.format(c)}, with every table ${state}: Structure's upkeep reads ${String(read)} rows by ${String(descents)} index descents, past twice the founded package's ${String(named)} names: it reads the places of the ${String(own)} nodes the write gave Node, which open no fact but beside a name`
 				)
 			}
+			yield* bare.query("ROLLBACK TO SAVEPOINT the_founding", [])
+			assert.deepEqual(
+				yield* storedCounts,
+				stored,
+				`${Formatter.format(c)}, with every table ${state}: Forward's founded upkeep is explained where no explanation before it ran, the stored relations as the founding write left them`
+			)
 			const plans = yield* founded(Forward.name)
 			for (const [at, plan] of plans.entries()) {
 				const read = rowsRead(plan)
