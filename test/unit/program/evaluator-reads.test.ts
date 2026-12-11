@@ -164,6 +164,13 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 				why: "A form's naming forms every definition that may share it, so D1's forms D2 and D3, and a schema of more copies forms more."
 			},
 			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original: "\t\t\t\t(peers.get(peersOf(subject.reads, subject.query)) ?? []).every(\n",
+				replacement:
+					"\t\t\t\t(peers.get(peersOf(subject.reads, subject.query)) ?? []).filter((r) => formOfNamed(r).form.digest === digest).every(\n",
+				why: "Who reads D1's form is decided over every peer of its group formed, so D1's admission forms D2 and D3, which no case evaluates, and a schema of more copies forms more."
+			},
+			{
 				file: "packages/engine/src/program/schema.ts",
 				original: "\tstateOf(schema).reached.read(() =>\n",
 				replacement:

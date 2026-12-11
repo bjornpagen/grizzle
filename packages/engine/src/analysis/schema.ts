@@ -1403,17 +1403,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			/** Who reads each derived relation (storage.ts DerivedReaders), decided once over the owned schema, so every
 			 * reading of it holds each relation alike. */
 			const readersOf = derivedReaders(owned)
-			/** Who reads the canonical relation of form `digest` named by `subject`: laws alone where every derived relation
-			 * whose definition is the form is read by laws alone, since one table holds them all; any reader beside them
-			 * where some one is not, or where it is a served program's import no derived relation is. */
-			const readersOfForm = (digest: DagDigest, subject: DerivedSubject): DerivedReaders => {
-				const named = (peers.get(peersOf(subject.reads, subject.query)) ?? []).filter(
-					(r) => formOfNamed(r).form.digest === digest
-				)
-				return isNonEmpty(named) && named.every((r) => readersOf(r.name) === "laws")
-					? "laws"
-					: "readers"
-			}
 			/** How many of each group's relations are formed (`nameOf`), a prefix of it. */
 			const formedPeers = new Map<string, number>()
 			/** The first relation of the formed prefix of its group whose definition each canonical form is. */
@@ -1444,6 +1433,18 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				formedPeers.set(key, formed)
 				return namedForms.get(digest)
 			}
+			/** Who reads the canonical relation of form `digest` named by `subject`: laws alone where every derived relation
+			 * whose definition is the form is read by laws alone, since one table holds them all; any reader beside them
+			 * where some one is not, or where it is a served program's import no derived relation is (`nameOf` none). A peer
+			 * read by laws alone decides nothing, so only a peer some other reader reads is formed to see whether its
+			 * definition is the form, each in group order until one is: a peer no evaluation reaches is never formed. */
+			const readersOfForm = (digest: DagDigest, subject: DerivedSubject): DerivedReaders =>
+				nameOf(digest, subject.reads, subject.query) !== undefined &&
+				(peers.get(peersOf(subject.reads, subject.query)) ?? []).every(
+					(r) => readersOf(r.name) === "laws" || formOfNamed(r).form.digest !== digest
+				)
+					? "laws"
+					: "readers"
 			/** The subject of the canonical relation of form `digest` and definition `query`: the derived relation's whose
 			 * definition it is where one's is (`nameOf`), its canonical name otherwise, placed where `at` reads it. */
 			const subjectOf = (digest: DagDigest, query: QueryDesc, at: Placement): DerivedSubject => {
