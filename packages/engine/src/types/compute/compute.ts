@@ -435,13 +435,16 @@ type Opposite<A> = Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>
 type Compares<A, B, F extends SqlTag> = Every<[TakesFirst<A, F>, Takes<B, Opposite<A>>]>
 /**
  * What stands opposite an equality's first operand A: what stands opposite any comparison's (Opposite), or a term B of
- * A's base carrier of another type, which the engine types at the carrier (types/compute/scalar.ts RefinedTerm).
+ * A's base carrier of another type, which the engine types at the carrier (types/compute/scalar.ts RefinedTerm). A B
+ * that already stands opposite A as any comparison's operand is answered there, so the refined arm, which tests B
+ * against A's base carrier, is read only for a B it could admit.
  */
-type Equated<A, B> =
-	| Opposite<A>
-	| (B extends RefinedTerm<A> ? (unknown extends RefinedEquality<A, B> ? B : never) : never)
-/** Whether an equality takes its operands: a term first, and opposite it what it equates (Equated). */
-type Equates<A, B> = Every<[TakesFirst<A, SqlTag>, Takes<B, Equated<A, B>>]>
+type Equated<A, B> = [B] extends [Opposite<A>]
+	? Opposite<A>
+	: | Opposite<A>
+		| (B extends RefinedTerm<A> ? (unknown extends RefinedEquality<A, B> ? B : never) : never)
+/** Whether an equality takes its operands: a term first, and opposite it what it equates (Equated), each read only past the one before it. */
+type Equates<A, B> = TakesFirst<A, SqlTag> extends true ? Takes<B, Equated<A, B>> : false
 /** Whether IN takes its first operand A, a term, and its list Vs, values of A's language. */
 type Listed<A, Vs> = Every<
 	[TakesFirst<A, SqlTag>, Takes<Vs, ReadonlyArray<LiteralOf<LanguageOf<A>>>>]
@@ -1183,7 +1186,7 @@ export interface LogicApi {
 			DomainAdmits<Equates<A, B>, ColumnFacts<A>, B> &
 			NoBooleanLiteral<B>
 	): Admitted<
-		Every<[Equates<A, B>, Not<RefutedAt<A, B>>]>,
+		Equates<A, B> extends true ? Not<RefutedAt<A, B>> : false,
 		Compared<"eq", A, B> & Stating<EqualityStates<A, B>>
 	>
 	ne<A extends TermBase | FirstValue, const B>(
