@@ -13,11 +13,11 @@ import {
 } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { fullRoleDesc, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { decodedSchema, f, ge, literal, relation, value } from "#test/support/fixtures/ir/desc.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -105,7 +105,7 @@ export const installationOf = (p: Pair): Installation => {
 		)
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

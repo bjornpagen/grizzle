@@ -33,11 +33,11 @@ import { Array as Arr, Effect, Result, String as Str } from "effect"
 import { compileReasonText, isCompileError } from "#compiler/core/errors.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { exactType } from "#compiler/scalar/registry.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { adoptedLiteral, baseParams, lowerWith } from "#test/support/unit/compute/support.ts"
 import {
@@ -78,7 +78,7 @@ const outcomeOf = (build: () => Parameters<typeof ownedInput>[0]): Outcome => {
 	}
 	const owned = ownedInput(built.success)
 	const installed = owned.ok
-		? compileInstallation(owned.value, installOptions(owned.value, "pinned"))
+		? fixtureInstallation(owned.value, installOptions(owned.value, "pinned"))
 		: owned
 	return installed.ok
 		? {

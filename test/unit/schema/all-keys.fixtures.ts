@@ -8,7 +8,6 @@ import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { InstallOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { accumulated, Bit, bit, drawn, natural, bool } from "#compiler/public/fields.ts"
 import {
 	closed,
@@ -32,6 +31,7 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { codebookOfStates, type RosterState } from "#test/support/closed/generate.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -411,7 +411,7 @@ export const installCase = (c: KeysCase) => {
 		),
 		"pinned"
 	)
-	return compileInstallation(
+	return fixtureInstallation(
 		owned,
 		c.later ? { ...options, extensionSchema: "Not Admitted" } : options
 	)

@@ -10,13 +10,13 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, generated, int8, natural } from "#compiler/public/fields.ts"
 import { contained, mutable, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -125,7 +125,7 @@ const nestedLoopItem = regex("NESTED_LOOP_(PLAIN|MATERIALIZE|MEMOIZE)\\((r\\d+)@
 /** Every read of W in a probe's routine `shape`'s installation creates. */
 export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	return Arr.flatMap(installation.statements, (s) => {
 		if (
 			s.kind !== "createFunction" ||

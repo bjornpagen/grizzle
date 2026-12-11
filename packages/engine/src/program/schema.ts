@@ -254,7 +254,7 @@ export const compiledSchema = (schema: BuiltSchema): Result.Result<CompiledSchem
 const reachedSchema = (schema: BuiltSchema): Result.Result<CheckedSchema, CompileError> =>
 	stateOf(schema).reached.read(() =>
 		Result.flatMap(schema.content.owned(), (owned) =>
-			settled(owned.unrepresentable, checkedReality(owned, new Set(), { kind: "reached" }))
+			settled(owned.unrepresentable, checkedReality(owned, { kind: "reached" }))
 		)
 	)
 

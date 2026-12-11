@@ -6,7 +6,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Layer, Result } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
-import { artifactsOver, workloadReach } from "#adapter/served/login.ts"
+import { artifactsOver, loginPrograms } from "#adapter/served/login.ts"
 import { served } from "#adapter/served/served.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
@@ -17,6 +17,7 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installBasis } from "#compiler/physical/install/plan.ts"
 import type { IndexResolver } from "#compiler/plan/read.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
+import { servedReachOf } from "#compiler/schema/reach.ts"
 import { selectMaxEntries } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { jsonOf } from "#test/support/chunked.ts"
@@ -93,10 +94,13 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 					Effect.result
 				)
 				const codes = firstCodebook(rostersOf(compiledSchema.owned))
-				const compiled = yield* Effect.succeed(workloadReach(compiledLogin)).pipe(
+				const base = compiledLogin.owned.base
+				const compiled = yield* Effect.succeed(
+					servedReachOf(base, loginPrograms(compiledLogin))
+				).pipe(
 					Effect.flatMap((reach) =>
 						fromEngine(
-							Engine.flatMap(installBasis(compiledLogin.owned.base, codes, reach.served), (basis) =>
+							Engine.flatMap(installBasis(base, codes, reach), (basis) =>
 								artifactsOver(basis, boxParams)
 							)
 						)

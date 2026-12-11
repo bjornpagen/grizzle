@@ -8,8 +8,8 @@ import type { AxisKind } from "#compiler/ir/family.ts"
 import type { NativeColumn } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type AuthoredStatementDesc,
 	contained,
@@ -425,7 +425,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(
-		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
 	)
 	assertThat(
 		foreignKeyShapes(model),
@@ -572,7 +572,7 @@ export const checkDisjoint = (d: Disjoint): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertColumnsBeforeConstraints(
-		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
 	)
 	const families = model.families
 	assert.equal(families.length, d.length, "one family per counted statement")

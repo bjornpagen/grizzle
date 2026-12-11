@@ -4,7 +4,13 @@ import { Effect } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { compileServed } from "#adapter/public/compile.ts"
 import { atPlace, planRefusal, type ServedRefusal } from "#adapter/served/compile.ts"
-import { artifactsOver, type BuiltLogin, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import {
+	artifactsOver,
+	type BuiltLogin,
+	builtLogin,
+	loginPrograms,
+	ownLoginOver
+} from "#adapter/served/login.ts"
 import type { ServedLogin } from "#adapter/types/layer.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -33,6 +39,7 @@ import {
 } from "#compiler/program/workload/compile.ts"
 import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
+import { servedReachOf } from "#compiler/schema/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -59,9 +66,12 @@ const servedPlan = (
 	ServedRefusal
 > =>
 	Effect.gen(function* () {
-		const basis = succeeded(installBasis(owned, codes, new Set()), "the base's basis")
-		const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
 		const ownedLogin = succeeded(ownLoginOver(login, owned), "the login over its base")
+		const basis = succeeded(
+			installBasis(owned, codes, servedReachOf(owned, loginPrograms({ login, owned: ownedLogin }))),
+			"the base's basis"
+		)
+		const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
 		const options = { artifacts: checking }
 		const readers = new RoleReaders()
 		const { plan: workload, frontends } = yield* Effect.mapError(

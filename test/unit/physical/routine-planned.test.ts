@@ -17,10 +17,10 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { unitCaseGen, unitSchemaOf } from "#test/unit/laws/violation-reads.fixtures.ts"
@@ -57,7 +57,7 @@ export const anInstallationPrintsNoneOfItsRoutinesPlannedQueries = property.exha
 					"pinned"
 				)
 				const [installation, counted] = yield* callCounts(
-					Effect.sync(() => compileInstallation(owned, options)),
+					Effect.sync(() => fixtureInstallation(owned, options)),
 					plannedSites
 				)
 				assert.ok(

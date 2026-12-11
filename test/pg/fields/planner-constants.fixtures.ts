@@ -12,6 +12,7 @@ import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installMigrated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -391,6 +392,7 @@ export const runPlanner = (drawn: PlannerCase, c: Case<PlannerFeature>) =>
 		const evaluate = succeeded(rowEvaluator(S), "the case's schema compiles")
 		const installed = yield* installMigrated(S, {
 			ambient: ordinarySession,
+			compile: fixtureInstallation,
 			label: "planner_constants",
 			extensions: []
 		})

@@ -33,9 +33,9 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { closedIdFieldBytes, identity, maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -63,7 +63,7 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 				const a = spell(p.left, p.spelled[0])
 				const b = spell(p.right, p.spelled[1])
 				const installed = Result.flatMap(own(decodedSchema(pairs(a, b))), (owned) =>
-					compileInstallation(owned, installOptions(owned, "pinned"))
+					fixtureInstallation(owned, installOptions(owned, "pinned"))
 				)
 				if (Arr.makeEquivalence(Str.Equivalence)(p.left, p.right)) {
 					c.note(
@@ -134,7 +134,7 @@ export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelat
 				const name = `t${Str.repeat(bytes - 1)("x")}`
 				const installed = succeeded(
 					Result.flatMap(own(decodedSchema(tintedUnder(name))), (owned) =>
-						compileInstallation(owned, installOptions(owned, "pinned"))
+						fixtureInstallation(owned, installOptions(owned, "pinned"))
 					)
 				)
 				const holding = installed.checked.holding("Tints")

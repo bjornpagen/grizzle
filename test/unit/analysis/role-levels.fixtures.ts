@@ -3,7 +3,12 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { boolean, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
-import { type CheckedSchema, checkedSchema, type RealityWorld } from "#compiler/analysis/schema.ts"
+import {
+	type CheckedSchema,
+	checkedReality,
+	unservedReading,
+	type RealityWorld
+} from "#compiler/analysis/schema.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -69,7 +74,9 @@ export const readingsOf = (c: RoleLevelCase) => {
 	const N = schema.extend([K], "N", added(c), [])
 	const r0 = role(K, "r0", wholeEntriesOf(K), { writes: {}, contexts: [], scope: {} })
 	const owned = (s: unknown): Result.Result<CheckedSchema<RealityWorld>, CompileError> =>
-		Result.flatMap(Result.flatMap(parseSchemaInput(s), ownInput), checkedSchema)
+		Result.flatMap(Result.flatMap(parseSchemaInput(s), ownInput), (owned) =>
+			checkedReality(owned, unservedReading)
+		)
 	const input = succeeded(parseSchemaInput(r0))
 	if (input.kind !== "role") {
 		return Effect.die("role(...) is a role")

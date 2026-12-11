@@ -26,7 +26,6 @@ import type { KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { installationsOf } from "#compiler/schema/own.ts"
@@ -36,6 +35,7 @@ import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { containedBuilder, onBuilder } from "#compiler/schema/statements.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
@@ -104,7 +104,7 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 					)
 				)
 				const compiled = owned.ok
-					? compileInstallation(
+					? fixtureInstallation(
 							owned.value,
 							completeInstallOptions(
 								owned.value,

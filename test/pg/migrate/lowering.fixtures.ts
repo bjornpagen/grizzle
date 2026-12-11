@@ -8,11 +8,11 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type DraftedVersion,
 	draftVersion,
@@ -331,7 +331,7 @@ export const walk = (c: WalkCase, note: (feature: Feature) => void) =>
 					declarations: declaredAt(c, step)
 				},
 				{ installation, previous, step },
-				{ extensions: [], compile: compileInstallation, review: noPlaceholders }
+				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			const plan = draft.plan
 			drafted.push(draft)

@@ -19,7 +19,6 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -27,6 +26,7 @@ import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { statementLawId, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -420,7 +420,7 @@ export const splitTemplate = migratedTemplate({
 	options: {
 		label: "concat_split",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

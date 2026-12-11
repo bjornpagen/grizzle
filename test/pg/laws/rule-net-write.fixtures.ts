@@ -15,13 +15,13 @@ import {
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int2, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type Installed,
 	migratedTemplate,
@@ -141,7 +141,7 @@ export const netWriteTemplate = migratedTemplate({
 	options: {
 		label: "net_write",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -819,7 +819,12 @@ const tieTemplate = (count: number): SubstrateTemplate<Installed> =>
 		declaredIn: import.meta,
 		name: `net write tie ${count}`,
 		schema: NetWrite,
-		options: { ambient: ordinarySession, extensions: [], label: "net_write" },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: "net_write",
+			compile: fixtureInstallation
+		},
 		seed: storedSeed((installed) => storedRows(installed, count))
 	})
 

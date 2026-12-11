@@ -44,11 +44,11 @@ import { planFiles } from "#compiler/deploy/phases/files.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
 import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
@@ -89,7 +89,7 @@ import {
 const installed = (schema: AnySchema) => {
 	const owned = succeeded(own(defined(schemaDescOf(schema), "the case's description")))
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

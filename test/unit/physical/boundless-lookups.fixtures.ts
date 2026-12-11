@@ -3,13 +3,13 @@
 import { Array as Arr } from "effect"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { bytea, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -64,7 +64,7 @@ export const boundlessLookup = (
 /** The installation of the notes with `requests` asked of the index engine. */
 export const installNoted = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(Noted)
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})

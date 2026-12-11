@@ -32,8 +32,8 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { numbered, treeOfParents } from "#test/support/families/tree.ts"
 import {
 	type AuthoredStatementDesc,
@@ -780,7 +780,7 @@ const declarationsOf = (c: RenameCase): Declarations => {
 const compiledAt = (desc: SchemaDesc, name: string, codes: Codebook): Installation => {
 	const owned = owning(desc)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

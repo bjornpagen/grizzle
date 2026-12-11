@@ -3,8 +3,9 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { compileInstallation, conservativeInstallation } from "#compiler/program/install.ts"
+import { conservativeInstallation } from "#compiler/program/install.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	KEYS,
 	caseSpace,
@@ -50,7 +51,7 @@ export const aContainmentIntoAKeyShapedConjunctionOfStoredRelationsLowersToOneDe
 			Effect.sync(() => {
 				const broken = brokenConditions(c)
 				const desc = schemaOf(c)
-				const lowered = succeeded(compiled(desc, compileInstallation))
+				const lowered = succeeded(compiled(desc, fixtureInstallation))
 				const conservative = succeeded(compiled(desc, conservativeInstallation))
 				const law = ruleLaw(lowered)
 				assert.equal(ruleLaw(conservative), law, "both installations name the rule by one law")
@@ -125,7 +126,7 @@ export const aContainmentAcrossLevelsReachesARelationOfTheOtherLevelExactlyThrou
 				) {
 					k.note("a superkey")
 				}
-				const result = compiled(levelSchemaOf(c), compileInstallation)
+				const result = compiled(levelSchemaOf(c), fixtureInstallation)
 				k.note(admitted ? "admitted" : "refused")
 				if (admitted) {
 					succeeded(result)
@@ -161,7 +162,7 @@ export const aForeignKeyAStatedContainmentAndALoweredRulesPartBothPlanIsOneConst
 			Effect.sync(() => {
 				const [deferral, laws] = assertShared(
 					c,
-					succeeded(compiled(sharedSchemaOf(c), compileInstallation))
+					succeeded(compiled(sharedSchemaOf(c), fixtureInstallation))
 				)
 				k.pair(deferral, laws)
 			}),

@@ -4,7 +4,7 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
-import type { UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
+import type { StoredFor, UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
 import type { LockClasses } from "#compiler/core/certificate.ts"
 import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
 import type {
@@ -508,6 +508,22 @@ export interface CompileFacts {
 	 * DbLayer.make reads them here and collects none.
 	 */
 	readonly library: ReadonlyArray<LibraryFn>
+	/**
+	 * The canonical form of every derived relation and closed import the installation stores (analysis/schema.ts
+	 * CheckedSchema `storedForms`, analysis/derived/storage.ts), by its digest, in code point order, with why it is stored
+	 * (`StoredForm`). generate decides
+	 * them over every login's programs together (schema/reach.ts servedReachOf); a compile of one login reads them here
+	 * (ServedReach `recorded`), so it stores exactly what the installation stores, whatever its own workload reaches, a
+	 * relation the installation holds live read through its definition.
+	 */
+	readonly storedForms: ReadonlyArray<StoredForm>
+}
+
+/** A canonical form the installation stores (CompileFacts `storedForms`), by its digest, and why (core/causes.ts
+ * StoredFor): a served read reaches it, or its laws alone need its table, for a class each an open item of the judge. */
+export interface StoredForm {
+	readonly form: DagDigest
+	readonly reason: StoredFor
 }
 
 /**
@@ -701,8 +717,8 @@ export type ProvedCover =
  * condition it lacks and where (core/causes.ts UncheckedDelta); `recursion`, a recursion over a unit no
  * founding write writes whole, which no delta rule keeps, with that unit and its key's fields; `unrepresentable`,
  * why its table could not hold its rows, as the refusal of its table states it; `copy`, the relation whose rows,
- * projected onto a key of it, are its own; or `lawsAlone`, no reader but its schema's laws, each judged on its
- * definition.
+ * projected onto a key of it, are its own; or `unserved`, no program the installation serves reaches it, each law
+ * over it judged on its definition.
  */
 export type LiveDerived =
 	| {
@@ -723,4 +739,4 @@ export type LiveDerived =
 	  }
 	| { readonly kind: "unrepresentable"; readonly detail: string }
 	| { readonly kind: "copy"; readonly relation: string }
-	| { readonly kind: "lawsAlone" }
+	| { readonly kind: "unserved" }

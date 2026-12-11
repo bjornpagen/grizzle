@@ -12,7 +12,6 @@ import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/ty
 import { draftCodebook, noPreviousRosters, noHistory } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v as v_ } from "#compiler/public/query.ts"
 import { derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
@@ -21,6 +20,7 @@ import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Grant, GrantObjects, Grantee, SqlStatement } from "#compiler/sql/ast.ts"
 import { printType } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import type { DeploySubject } from "#test/support/migrate/kit.ts"
@@ -232,7 +232,7 @@ const installationOf = (v: Version): Installation => {
 	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)
 	assert.ok(codes.ok, "the version's rosters draw their codes")
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(owned, installationsOf(owned), logins, [], codes.value, "pinned")
 		)

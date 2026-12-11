@@ -24,7 +24,6 @@ import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -66,6 +65,7 @@ import {
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -261,7 +261,7 @@ export const checkCostTemplate = migratedTemplate({
 	options: {
 		label: "check_cost",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -1061,7 +1061,7 @@ export const namingFillTemplate = migratedTemplate({
 	options: {
 		label: "naming_fill",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

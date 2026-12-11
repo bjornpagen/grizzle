@@ -8,13 +8,13 @@ import { identity } from "#compiler/core/identity.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	compileTemplate,
 	type FixtureSchema,
 	paramTexts,
-	testCompile
+	testCompile,
+	fixtureInstallation
 } from "#test/support/compile.ts"
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -141,7 +141,7 @@ export const oracleRanges: Readonly<Record<RangeVariant, SubstrateTemplate<Scrip
 					rangeSchemaDesc(schemaOf(endpoint, left === "range", right === "range"))
 				)
 				return succeeded(
-					compileInstallation(owned, {
+					fixtureInstallation(owned, {
 						...installOptions(owned, "pinned"),
 						levels: [identity.schema(parsedSchemaName(schema))],
 						extensions: [],

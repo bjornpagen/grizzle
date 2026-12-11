@@ -12,10 +12,10 @@ import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -126,7 +126,7 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 		return assert.fail("a schema with no roster drafts its codes")
 	}
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)

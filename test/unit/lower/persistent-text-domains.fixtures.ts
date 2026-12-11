@@ -8,12 +8,12 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Text, Type, Xml } from "#compiler/public/compute.ts"
 import { generated } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -157,5 +157,5 @@ const schemaOf = (c: PersistentTextCase) => {
 /** The installation of the case's schema, as grizzle generate compiles a fresh one. */
 export const installed = (c: PersistentTextCase): Result.Result<Installation, CompileError> => {
 	const owned = owning(schemaOf(c))
-	return compileInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, "pinned"))
 }

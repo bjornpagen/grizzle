@@ -5,7 +5,6 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -20,6 +19,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The columns D joins T and U by beside their unit, `package`: g, h, or both. */
@@ -140,7 +140,7 @@ const byKeyOfG = (shape: Shape): boolean => shape.keyedByG && shape.join !== "h"
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const joined = ["package", ...joinColumns(shape.join)]
 	const across = joinColumns(shape.join)
 	const reads: ReadonlyArray<{

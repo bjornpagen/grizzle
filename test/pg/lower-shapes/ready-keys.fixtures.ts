@@ -5,7 +5,6 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { type PlanNode, planNodes, readWork, scannedRows } from "#bench/harness/explain.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -31,6 +30,7 @@ import {
 	standIn
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -528,7 +528,7 @@ const lawsOnlyOf = (storage: Storage, name: string, label: string) => {
 		options: {
 			label,
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

@@ -30,9 +30,9 @@ import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { generatedSchema, type Scale } from "#bench/compile/schema.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
@@ -67,7 +67,7 @@ const callsAt = (scale: Scale) =>
 		const [, counts] = yield* everyCallCount(
 			Effect.sync(() =>
 				succeeded(
-					compileInstallation(
+					fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

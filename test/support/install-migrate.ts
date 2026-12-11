@@ -27,7 +27,6 @@ import type { LoginDesc, RoleDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
 import type { AnyLogin, AnyRole } from "#compiler/types/schema/world.ts"
 import { defineConfig } from "#index.ts"
@@ -467,6 +466,10 @@ interface MigratedOptions {
 	readonly label: string
 	readonly extensions: ReadonlyArray<InstallExtension>
 	readonly ambient: AmbientSession
+	/** How the installation is compiled: storing every derived relation that can be stored (compile.ts
+	 * fixtureInstallation), or serving the programs a fixture whose subject is a stored table states
+	 * (test/support/serving.ts servingInstallation). */
+	readonly compile: InstallCompile
 }
 
 /** The schemas an installation creates, its own first, then each role's: the grizzle-first path's schemas. */
@@ -512,7 +515,7 @@ interface ReviewedText {
 
 /**
  * How every version of a history is drafted: with the caller's extensions, by the compile of its installation,
- * compileInstallation, as `grizzle generate` composes it, or another compile of the same schema a suite installs beside
+ * fixtureInstallation, as `grizzle generate` composes it, or another compile of the same schema a suite installs beside
  * it, such as a lowering's trigger oracle (conservativeInstallation), and each folder reviewed as `review` says.
  */
 interface DraftOptions {
@@ -803,8 +806,8 @@ export const templateInstalledOf = (
 	)
 
 /**
- * Installs `schema` through its first migration (installMigratedThrough), planned as `grizzle generate` composes it
- * (compileInstallation), with the extensions of `options` and no login.
+ * Installs `schema` through its first migration (installMigratedThrough), compiled as `options` says, with its
+ * extensions and no login.
  */
 export const installMigrated = (
 	schema: FixtureSchema,
@@ -818,13 +821,13 @@ export const installMigrated = (
 		label: options.label,
 		extensions: options.extensions,
 		ambient: options.ambient,
-		compile: compileInstallation,
+		compile: options.compile,
 		review: noPlaceholders
 	})
 
 /**
  * installMigrated's installation as a template (migratedTemplate): `schema` migrated through its first migration with
- * `options`' extensions, planned as `grizzle generate` composes it (compileInstallation), once per member, and each
+ * `options`' extensions, planned as `grizzle generate` composes it (`options.compile`), once per member, and each
  * case's Installed the schema in its clone. A case over it does none of the install installMigrated does per call.
  * `name` tells it from the other templates its declaring module states; that module's import closure covers the
  * schema, the extensions and the ambient session.
@@ -851,7 +854,7 @@ const installedSpec = (spec: {
 		label: spec.options.label,
 		extensions: spec.options.extensions,
 		ambient: spec.options.ambient,
-		compile: compileInstallation,
+		compile: spec.options.compile,
 		review: noPlaceholders
 	}
 })

@@ -103,10 +103,9 @@ export const aLevelReadWithinItsInstallationReadsEachRelationAsItReadsItAloneThe
 		kills: [
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original:
-					'\tcatchRefusal(() => new CheckedSchema(owned, { kind: "reality", served, reading }))',
+				original: '\tcatchRefusal(() => new CheckedSchema(owned, { kind: "reality", reading }))',
 				replacement:
-					'\tcatchRefusal(() => new CheckedSchema(owned, { kind: "reality", served, reading: { kind: "analyzed" } }))',
+					'\tcatchRefusal(() => new CheckedSchema(owned, { kind: "reality", reading: reading.kind === "within" ? { kind: "analyzed", reach: { kind: "programs", derived: new Set(), imports: reading.imports } } : reading }))',
 				why: "Every level analyzes its whole chain again whatever its reading, as each did before: its analyses are its own objects, none the installation's, and the analyses held grow with the levels, so the property fails."
 			},
 			{

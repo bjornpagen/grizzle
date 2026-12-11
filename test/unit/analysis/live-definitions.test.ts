@@ -22,7 +22,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { inputsOf } from "#compiler/ir/rel.ts"
 import { own } from "#compiler/schema/own.ts"
@@ -51,7 +51,7 @@ export const aCheckedSchemaChecksDigestsAndAnalyzesEachQueryItsDefinitionsReadOn
 				k.note(length === 1 ? "a chain of one definition" : "a chain of several")
 				const owned = succeeded(own(decodedSchema(chainOf(length))), "the chain owns")
 				const [checked, counts] = yield* callCounts(
-					Effect.sync(() => succeeded(checkedSchema(owned), "the chain checks")),
+					Effect.sync(() => succeeded(checkedReality(owned, unservedReading), "the chain checks")),
 					{
 						imports: { file: "packages/engine/src/check/checker.ts", name: "#importChecked" },
 						numbered: { file: "packages/engine/src/ir/dag-digest.ts", name: "edge" },

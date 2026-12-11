@@ -6,8 +6,8 @@ import { Array as Arr, Order } from "effect"
 import { type NativeColumn, type NativeOf, reverseColumns } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type AuthoredStatementDesc,
 	contained,
@@ -127,7 +127,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(schemaOf(s))
 	const statements = succeeded(
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	).statements
 	assertColumnsBeforeConstraints(statements)
 	assertReferencesServed(statements)
@@ -239,7 +239,7 @@ export const checkCloser = (closer: Closer): void => {
 	const model = modelOf(cycleOf(closer))
 	assertWellFormed(model)
 	const owned = owning(cycleOf(closer))
-	succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const natives = nativesOf(model)
 	const [reference, ...more] = Arr.filter(
 		natives,

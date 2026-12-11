@@ -7,7 +7,6 @@ import { Array as Arr } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, natural, slot, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema, slots } from "#compiler/public/schema.ts"
@@ -16,6 +15,7 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { codeSources, setSources } from "#test/unit/physical/membership.dictionary.ts"
 
@@ -205,7 +205,7 @@ export const installedWork = (
 	)
 	const owned = succeeded(own(defined(schemaDescOf(S), "the case's description")))
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

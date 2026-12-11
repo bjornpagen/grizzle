@@ -13,7 +13,7 @@ import {
 import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
-import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
+import { artifactsOver, basisUnder, loginPrograms } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
 import {
 	continuedChain,
@@ -137,7 +137,9 @@ import {
 	historyOf,
 	type InstallBasis,
 	type PlanBasis,
-	readingWithin
+	readingWithin,
+	servedImportsOf,
+	servedReachOf
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -414,13 +416,6 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	)
 	const options = { artifacts: configuredArtifacts }
 	/**
-	 * How every level below reads its relations: within the installation (engine physical/install/plan.ts
-	 * readingWithin), the configured schema's checked schema, the one its plan's artifacts and its served artifacts
-	 * read, its info, holding, canonical relation, definition and analysis of each relation, by reference, where each
-	 * level analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
-	 */
-	const within = readingWithin(configuredArtifacts.checked)
-	/**
 	 * Each distinct level below the configured schema's a login stands on, its basis built once from the first such
 	 * login's owned base, before the plan, and read by every login over the same level (sameLevel, the levels' content,
 	 * never their objects), where each login built its own, its law model and law-violation DAG among them, though logins
@@ -449,16 +444,24 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 		if (Option.isSome(known)) {
 			return Effect.succeed(known.value.planning)
 		}
-		const levelBasis = basisUnder(
-			l.owned.base,
-			codes,
-			derivedFacts(basis.closed, basis.model, unservedFacts.textDomains, unservedFacts.library),
-			within,
+		/** The level read within the installation (engine physical/install/plan.ts readingWithin): the configured
+		 * schema's checked schema, the one its plan's artifacts and its served artifacts read, its info, holding, canonical
+		 * relation, definition and analysis of each relation, by reference, where each level analyzed its whole chain again
+		 * (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's), serving the level's logins'
+		 * closed imports. */
+		const within = readingWithin(
+			configuredArtifacts.checked,
 			new Set(
 				Arr.flatMap(served, (level) =>
 					sameLevel(level.content, l.login.base.content) ? [...level.served] : []
 				)
 			)
+		)
+		const levelBasis = basisUnder(
+			l.owned.base,
+			codes,
+			derivedFacts(basis.closed, basis.model, unservedFacts.textDomains, unservedFacts.library),
+			within
 		)
 		return Effect.mapBoth(
 			fromEngine(
@@ -711,18 +714,26 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	}
 	const codes = drafted.value
 	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
+	/** Each login's programs, with the level its base is. */
+	const programs = Arr.map(logins, (l) => ({
+		content: l.login.base.content,
+		programs: loginPrograms(l)
+	}))
 	/** The closed imports of each login's programs, with the level its base is (engine schema/reach.ts
 	 * servedImportsOf), which the installation stores where admission stores them. */
-	const served = Arr.map(logins, (l): ServedLevel => ({
-		content: l.login.base.content,
-		served: workloadReach(l).served
+	const served = Arr.map(programs, (l): ServedLevel => ({
+		content: l.content,
+		served: servedImportsOf(l.programs)
 	}))
+	/** What every login's programs reach together (engine schema/reach.ts servedReachOf), over the installation's whole
+	 * schema: the derived relations and closed imports it may store, none where it serves no login, which the snapshot
+	 * decides the stored ones over, which the snapshot records (deploy/snapshot/types.ts CompileFacts `storedForms`). */
+	const reach = servedReachOf(
+		owned,
+		Arr.flatMap(programs, (l) => l.programs)
+	)
 	const basis = yield* Effect.mapError(
-		fromEngine(
-			phased(phases, { name: "basis", of: [] }, () =>
-				installBasis(owned, codes, new Set(Arr.flatMap(served, (level) => [...level.served])))
-			)
-		),
+		fromEngine(phased(phases, { name: "basis", of: [] }, () => installBasis(owned, codes, reach))),
 		refusedAt("schema")
 	)
 	/** The unrepresentable keys the schema's compile met so far, which a refusal of its logins' workloads, met after

@@ -14,7 +14,6 @@ import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
 import { sameBytes } from "#compiler/core/digest.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Crypto, Logic } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
 import { check, key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -22,6 +21,7 @@ import { str } from "#compiler/public/text.ts"
 import { btreeMaxItemSize } from "#compiler/schema/representability.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -58,7 +58,7 @@ export const digestTemplate = migratedTemplate({
 	options: {
 		label: "text_digest",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

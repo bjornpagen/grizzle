@@ -134,9 +134,9 @@ export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingF
 			{
 				file: "packages/engine/src/physical/install/plan.ts",
 				original:
-					'\tResult.flatMap(levelLaws(owned, served, { kind: "planned" }, { kind: "analyzed" }), (model) =>\n',
+					'\tResult.flatMap(levelLaws(owned, { kind: "planned" }, { kind: "analyzed", reach }), (model) =>\n',
 				replacement:
-					'\tResult.flatMap(\n\t\tResult.flatMap(levelLaws(owned, served, { kind: "planned" }, { kind: "analyzed" }), () =>\n\t\t\tlevelLaws(owned, served, { kind: "planned" }, { kind: "analyzed" })\n\t\t),\n\t\t(model) =>\n',
+					'\tResult.flatMap(\n\t\tResult.flatMap(levelLaws(owned, { kind: "planned" }, { kind: "analyzed", reach }), () =>\n\t\t\tlevelLaws(owned, { kind: "planned" }, { kind: "analyzed", reach })\n\t\t),\n\t\t(model) =>\n',
 				why: "The installation basis compiles its law model twice."
 			},
 			{

@@ -9,7 +9,6 @@ import { resolveConfig } from "#cli/config.ts"
 import { loadedConfig } from "#cli/installations.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -21,6 +20,7 @@ import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { servedPath } from "#compiler/served/forms.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { type ChildWork, countedInChild } from "#test/support/kernel/child-counts.ts"
@@ -186,7 +186,7 @@ export const orderedAt = (r: number) =>
 			)
 		)
 		const [, counts] = yield* callCounts(
-			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
+			Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
 			orderSites
 		)
 		return counts

@@ -16,7 +16,8 @@ import type {
 	SnapshotJson,
 	SnapshotLevel,
 	SnapshotIndex,
-	SnapshotTables
+	SnapshotTables,
+	StoredForm
 } from "#compiler/deploy/snapshot/types.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
@@ -93,6 +94,7 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 	const references = derived["references"]
 	const textDomains = derived["textDomains"]
 	const library = derived["library"]
+	const storedForms = derived["storedForms"]
 	const tables = derived["tables"]
 	const live = derived["live"]
 	const params = derived["params"]
@@ -114,6 +116,9 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 	}
 	if (!isList(library)) {
 		return Result.err(underived(["derived", "library"]))
+	}
+	if (!isList(storedForms)) {
+		return Result.err(underived(["derived", "storedForms"]))
 	}
 	if (!isRecord(tables)) {
 		return Result.err(underived(["derived", "tables"]))
@@ -142,6 +147,7 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 		references: trusted<ReferenceChoice>(references),
 		textDomains: trusted<TextDomainNames>(new Map(Object.entries(textDomains))),
 		library: trusted<ReadonlyArray<LibraryFn>>(library),
+		storedForms: trusted<ReadonlyArray<StoredForm>>(storedForms),
 		tables: trusted<SnapshotTables>(tables),
 		live: trusted<LiveSource>(live),
 		params: trusted<InstalledParams>(params),

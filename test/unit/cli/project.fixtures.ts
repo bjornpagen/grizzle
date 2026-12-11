@@ -71,7 +71,6 @@ import {
 } from "#compiler/deploy/snapshot/types.ts"
 import { workloadExtension } from "#compiler/physical/access/extension.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import { closed, login, type Relation, role, schema } from "#compiler/public/schema.ts"
 import { installationsOf, ownLogin } from "#compiler/schema/own.ts"
@@ -82,7 +81,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
-import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
+import { compileTestWorkload, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
@@ -1172,7 +1171,7 @@ const oracleDraft = (
 	const logins = [succeeded(ownLogin(defined(loginDescOf(b.server), "a login value")))]
 	const codes = succeeded(draftCodes(b.schema, fromSnapshot(previous), declared))
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

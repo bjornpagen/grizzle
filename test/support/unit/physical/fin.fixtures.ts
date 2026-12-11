@@ -9,7 +9,6 @@ import { Array as Arr, Effect, Number as Num, Option, Record as Rec } from "effe
 import type { CompileError } from "#compiler/core/errors.ts"
 import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, drawn as drawnField, natural, slot } from "#compiler/public/fields.ts"
 import {
 	type AnyClosed,
@@ -47,7 +46,7 @@ import {
 import type { PackConstant, SqlStatement } from "#compiler/sql/ast.ts"
 import type { ConstantFunctions } from "#compiler/sql/constants.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
@@ -235,7 +234,7 @@ export const schemaOf = (d: Declaration) => {
 /** A schema value's installation, its refusal on the way included. */
 export const compiled = (value: FixtureSchema) =>
 	Result.flatMap(ownedInput(value), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 
 /** A pack's elements, an index or a payload code each, read back from its literal over its layout. */

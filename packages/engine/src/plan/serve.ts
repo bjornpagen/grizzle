@@ -76,7 +76,13 @@ export {
 } from "#compiler/physical/install/plan.ts"
 export { installationsOf } from "#compiler/schema/own.ts"
 export { readableOver } from "#compiler/analysis/derived/canonical.ts"
-export { footprintOf, type RoleProgram, servedImportsOf } from "#compiler/schema/reach.ts"
+export {
+	footprintOf,
+	type RoleProgram,
+	type ServedReach,
+	servedImportsOf,
+	servedReachOf
+} from "#compiler/schema/reach.ts"
 export { type RefusedProgram, refusedProgram } from "#compiler/served/unserved.ts"
 export type { SessionsLimit } from "#compiler/core/connections.ts"
 export type { Sla } from "#compiler/core/sla.ts"

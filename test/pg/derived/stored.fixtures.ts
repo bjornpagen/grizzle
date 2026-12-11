@@ -26,6 +26,7 @@ import { withLeading } from "#compiler/lower/conservative/context.ts"
 import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { admittedIdentifier, notificationText } from "#compiler/plan/runtime.ts"
+import { parseSchemaInput } from "#compiler/program/input.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
@@ -53,17 +54,18 @@ import {
 	snapshotOf
 } from "#test/pg/derived/oracle/harness.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
-import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { compileTemplateOver, installedArtifacts, testCompile } from "#test/support/compile.ts"
 import { type Generated, generatedTemplate, type Installed } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { boundQuery, type JudgeFunction, upkeepFunctionsOf } from "#test/support/judge.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { bytesOfHex } from "#test/support/pg/live/source.fixtures.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import {
 	roleSession,
@@ -506,26 +508,35 @@ const sqlOf = (names: PhysicalNames, w: Write): string => {
 	}
 }
 
+/**
+ * The stored relations' schema of `openness` for `label`'s cases installed once per member, serving a read of each
+ * stored relation (`reads`, as its full world's login reads them), so a table holds each where it can be
+ * (test/support/serving.ts).
+ */
+const servedTemplate = (
+	openness: Openness,
+	label: "upkeep" | "calls"
+): SubstrateTemplate<Installed> => {
+	const built = topOf(openness, `stored_${label}`)
+	return derivedTemplate(
+		import.meta,
+		`${label}_${openness}`,
+		built.top,
+		label,
+		servingInstallation(fullWorld(built.top, built.reads, []).server)
+	)
+}
+
 /** Each openness's upkeep schema installed once per member: a case takes its openness's, its clone holding it. */
 export const upkeepTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
-	closed: derivedTemplate(
-		import.meta,
-		"upkeep_closed",
-		topOf("closed", "stored_upkeep").top,
-		"upkeep"
-	),
-	open: derivedTemplate(import.meta, "upkeep_open", topOf("open", "stored_upkeep").top, "upkeep")
+	closed: servedTemplate("closed", "upkeep"),
+	open: servedTemplate("open", "upkeep")
 }
 
 /** Each openness's schema of the calls installed once per member: a case takes its openness's. */
 export const callsTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
-	closed: derivedTemplate(
-		import.meta,
-		"calls_closed",
-		topOf("closed", "stored_calls").top,
-		"calls"
-	),
-	open: derivedTemplate(import.meta, "calls_open", topOf("open", "stored_calls").top, "calls")
+	closed: servedTemplate("closed", "calls"),
+	open: servedTemplate("open", "calls")
 }
 
 /**
@@ -560,12 +571,18 @@ export const upkeepRun = (
 		 * compiled), its one statement's text, which reads the relation's table, never its definition, each row it
 		 * delivers read as record text by the relation's heading, its columns by name in the heading's order, as its
 		 * table's rows at those columns are (`heldSql`): a query delivers its columns by name, in an order of its own. */
+		/** The artifacts the installation's own compile reads, its stored relations as it stores them
+		 * (test/support/compile.ts installedArtifacts). */
+		const artifacts = succeeded(
+			installedArtifacts(
+				succeeded(parseSchemaInput(built.top), "the case's schema"),
+				opened.installed.installation
+			),
+			"the installation's artifacts"
+		)
 		const readSql = new Map(
 			Arr.map(storedNames, (name) => {
-				const compiled = compileTemplate(built.reads[name], undefined, {
-					...testCompile,
-					installation: identity.schema(parsedSchemaName(opened.installed.schema))
-				})
+				const compiled = compileTemplateOver(built.reads[name], undefined, artifacts, testCompile)
 				if (!compiled.ok) {
 					throw new Error(`a query of ${name}: ${compiled.error.message}`)
 				}
@@ -889,7 +906,8 @@ export const watchRun = (
  * the stored rows as the transaction leaves them: every link at a place (a containment into Placed, a rule reading its
  * table in phase B), no two places of a document of one value (a key over Placed that is no key it proves, its UNIQUE,
  * refusing at phase A), and at most two places a document (a check over Counted, its CHECK); and above them Seen, a copy
- * of Placed's rows, a reader besides its laws, so a table serves Placed (Counted, a count, is stored for its form).
+ * of Placed's rows; with Placed, which the lawful templates' installations serve a read of, so a table serves it
+ * (test/support/serving.ts; Counted, a count its laws alone reach, is stored for its form, core/causes.ts LawsNeed).
  */
 const lawfulOf = (openness: Openness, name: string) => {
 	const base = baseOf(openness, name)
@@ -922,8 +940,7 @@ const lawfulOf = (openness: Openness, name: string) => {
 			check("few", Counted, (row) => Logic.le(row.places, 2n))
 		]
 	)
-	/** Placed's rows as they are, a reader of Placed besides its laws, so a table serves it (analysis/derived/storage.ts
-	 * DerivedReaders), live itself as a copy of them. */
+	/** Placed's rows as they are, live as a copy of them (analysis/derived/storage.ts copiedRelation). */
 	const Seen = derived(
 		"Seen",
 		query(lawful).rule((r) => {
@@ -931,7 +948,7 @@ const lawfulOf = (openness: Openness, name: string) => {
 			return r.match(Placed, { shelf, doc, at, v: x }).find({ shelf, doc, at, v: x })
 		})
 	)
-	return schema.extend([lawful], `${name}_2`, [Seen], [])
+	return { top: schema.extend([lawful], `${name}_2`, [Seen], []), Placed }
 }
 
 /** The host's model of the base relations: each place's value by its document and place, and each link. */
@@ -1006,15 +1023,22 @@ export type LawfulFeature =
 	| `refused for ${NonNullable<ReturnType<typeof broken>>}`
 	| "Doc open"
 
+/** The lawful schema of `openness` installed once per member, serving a read of Placed, so a table holds it. */
+const lawfulTemplate = (openness: Openness): SubstrateTemplate<Installed> => {
+	const { top, Placed } = lawfulOf(openness, "stored_lawful")
+	return derivedTemplate(
+		import.meta,
+		`lawful_${openness}`,
+		top,
+		"lawful",
+		servingInstallation(readerLogin(top, [Placed]))
+	)
+}
+
 /** Each openness's lawful schema installed once per member: a case takes its openness's. */
 export const lawfulTemplates: { readonly [O in Openness]: SubstrateTemplate<Installed> } = {
-	closed: derivedTemplate(
-		import.meta,
-		"lawful_closed",
-		lawfulOf("closed", "stored_lawful"),
-		"lawful"
-	),
-	open: derivedTemplate(import.meta, "lawful_open", lawfulOf("open", "stored_lawful"), "lawful")
+	closed: lawfulTemplate("closed"),
+	open: lawfulTemplate("open")
 }
 
 /**
@@ -1024,7 +1048,7 @@ export const lawfulTemplates: { readonly [O in Openness]: SubstrateTemplate<Inst
 export const servedLawTemplate: SubstrateTemplate<Generated> = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "served_law",
-	fixture: lawfulOf("closed", "stored_served_law"),
+	fixture: lawfulOf("closed", "stored_served_law").top,
 	programs: {},
 	contexts: [],
 	label: "stored_served_law",
@@ -1327,7 +1351,7 @@ export const servedLawRun = (
 ) =>
 	Effect.gen(function* () {
 		const done = generated.installed
-		const top = lawfulOf("closed", done.schema)
+		const { top } = lawfulOf("closed", done.schema)
 		const values = servedPlaces[places]
 		const facts = Arr.map(values, (value, at) => ({ shelf, doc: 1, at, v: value }))
 		yield* withServedDb(done, fullWorld(top, {}, []).server.roles.app, {}, ({ serve }) =>

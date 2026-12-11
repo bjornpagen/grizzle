@@ -8,6 +8,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgErrorFields } from "#test/support/pg.ts"
@@ -167,7 +168,12 @@ export const disjointTemplate = seededTemplate({
 	declaredIn: import.meta,
 	name: "disjoint units",
 	schema: Disjoint,
-	options: { ambient: ordinarySession, extensions: [], label: "disjoint_units" },
+	options: {
+		ambient: ordinarySession,
+		extensions: [],
+		label: "disjoint_units",
+		compile: fixtureInstallation
+	},
 	seed: storedSeed(storedRows)
 })
 

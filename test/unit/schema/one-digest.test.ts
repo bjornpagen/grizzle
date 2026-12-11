@@ -17,12 +17,12 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Crypto, Text } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownInput } from "#test/support/policy.ts"
 
 /** A text of any length, which no B-tree entry holds, of code points below U+0300, so its ASCII case fold is proved in
@@ -63,7 +63,7 @@ const install = (c: DigestCase) => {
 				})
 	return Result.flatMap(
 		Result.flatMap(parseSchemaInput(schema("OneDigest", [T], [])), ownInput),
-		(owned) => compileInstallation(owned, installOptions(owned, "pinned"))
+		(owned) => fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

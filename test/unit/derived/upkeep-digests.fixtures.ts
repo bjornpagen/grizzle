@@ -9,7 +9,6 @@ import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { closedId, generated, int4, sha256 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -18,6 +17,7 @@ import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -120,7 +120,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			})
 		)
 		return Result.flatMap(ownedInput(schema.extend([middle], "Top", [copiedOnce], [])), (owned) =>
-			compileInstallation(owned, installOptions(owned, "pinned"))
+			fixtureInstallation(owned, installOptions(owned, "pinned"))
 		)
 	}
 	const copied = queryOver(base).rule((r: RuleValue) => {
@@ -137,7 +137,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Copied", copied, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

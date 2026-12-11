@@ -6,13 +6,12 @@ import { Array as Arr } from "effect"
 import { probe, probeKey, probeRows, lawProofs } from "#compiler/analysis/theory/query.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { testArtifacts, testCompile } from "#test/support/compile.ts"
+import { testArtifacts, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { probedRule } from "#test/support/probed.ts"
@@ -92,7 +91,7 @@ const rowArmsOf = (q: InferredQuery): number => {
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const built = schemaOf(shape)
 	const owned = owning(built)
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const laws = succeeded(testArtifacts(built, testCompile)).laws
 	const proofs = lawProofs(laws.theory)
 	for (const rule of laws.rules) {

@@ -9,7 +9,6 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { WriteMode } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { accumulated, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -35,6 +34,7 @@ import { lit, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import type { EntryValue, RoleWrites } from "#compiler/types/schema/world.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -312,7 +312,7 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 	const logins = isNonEmpty(roles)
 		? [login(s, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })]
 		: []
-	return compileInstallation(
+	return fixtureInstallation(
 		owned,
 		completeInstallOptions(
 			owned,

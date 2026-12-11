@@ -27,10 +27,12 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { type PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis } from "#compiler/physical/install/plan.ts"
-import { compileInstallation, installationOver } from "#compiler/program/install.ts"
+import { installationOver } from "#compiler/program/install.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { noServedReach } from "#compiler/schema/reach.ts"
 import { type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	contained,
 	eq,
@@ -360,7 +362,7 @@ export const schemaOf = (s: Sketch, restating: ReadonlyArray<SideDesc>): SchemaD
 export const installationOf = (desc: SchemaDesc): Installation => {
 	const owned = succeeded(ownedInput(desc), "the drawn schema is owned")
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,
@@ -405,7 +407,7 @@ export const placementsOf = (desc: SchemaDesc): Placements => {
 		"pinned"
 	)
 	const basis = succeeded(
-		installBasis(owned, options.codes, new Set()),
+		installBasis(owned, options.codes, noServedReach),
 		"every target a key holds compiles"
 	)
 	const installed = (b: InstallBasis): Installation =>

@@ -23,7 +23,6 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { installationsOf } from "#compiler/schema/own.ts"
@@ -40,6 +39,7 @@ import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -129,7 +129,7 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 							)
 						)
 						return owned.ok
-							? compileInstallation(
+							? fixtureInstallation(
 									owned.value,
 									completeInstallOptions(
 										owned.value,

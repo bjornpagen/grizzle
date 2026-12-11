@@ -4,7 +4,6 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { lawModel } from "#compiler/program/laws.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { accumulated, domain, drawn, natural, int4, int8 } from "#compiler/public/fields.ts"
@@ -30,6 +29,7 @@ import type { LawEntry, OwnLaw, StatedLaw } from "#compiler/types/changeset/chan
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { caseGen as lawsCaseGen, lawText, levelsOf } from "#test/unit/program/laws.fixtures.ts"
 
@@ -321,7 +321,7 @@ export const expectedEntry = (declared: ReadonlyMap<string, number>, l: OwnLaw):
 export const builtInstallationOf = (subject: AnySchema): Installation => {
 	const owned = succeeded(lawModel(subject, "the law entries' installation")).owned
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

@@ -19,6 +19,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -154,7 +155,12 @@ const templateOf = (judged: Judged, nodes: Size): SubstrateTemplate<Installed> =
 		declaredIn: import.meta,
 		name: `${judged} binding ${nodes}`,
 		schema: bindingSchema(judged),
-		options: { ambient: ordinarySession, extensions: [], label: `${judged}_binding` },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: `${judged}_binding`,
+			compile: fixtureInstallation
+		},
 		seed: storedSeed((installed) => documentRows(installed, 2, stored, nodes))
 	})
 

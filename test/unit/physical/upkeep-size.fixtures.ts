@@ -23,7 +23,6 @@ import { Array as Arr, Option, Order } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { fillStatement } from "#compiler/physical/derived/objects.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Fn, Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { v as typedVars } from "#compiler/public/query.ts"
@@ -55,6 +54,7 @@ import {
 } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { judgeDispatchesOf, judgedStatementsOf, upkeepReadsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
@@ -336,7 +336,7 @@ export const sizesOf = (stack: Stack): Sizes => {
 	const { schema: stacked, desk } = stackSchemaOf(stack)
 	const owned = owning(stacked)
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

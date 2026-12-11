@@ -16,7 +16,6 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ConstraintLaws, lawsOfConstraint } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { guardBracketTexts } from "#compiler/physical/ddl/immutable.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, domain, bool, int4 } from "#compiler/public/fields.ts"
 import {
@@ -34,6 +33,7 @@ import { ownLogin } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import {
 	type ColumnTextDomain,
@@ -167,7 +167,7 @@ const withWorld = (
 		ownLogin(defined(loginDescOf(fullWorld(value, {}, []).server), "a login value"))
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

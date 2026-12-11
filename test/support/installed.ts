@@ -10,7 +10,6 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelOrder } from "#compiler/ir/desc.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import {
 	type AnyClosed,
 	type AnyContext,
@@ -30,7 +29,7 @@ import {
 } from "#compiler/schema/schema.ts"
 import { type AmbientSession, ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
-import { levelNameAt } from "#test/support/compile.ts"
+import { levelNameAt, fixtureInstallation } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import {
 	draftVersion,
@@ -408,7 +407,7 @@ const migratedHistory = (
 								...(yield* draftVersion(
 									{ schema: v.described, declarations: options.declared(step) },
 									at,
-									{ extensions: [], compile: compileInstallation, review: options.apply }
+									{ extensions: [], compile: fixtureInstallation, review: options.apply }
 								)),
 								served: new Map()
 							}

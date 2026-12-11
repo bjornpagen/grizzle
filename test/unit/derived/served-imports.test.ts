@@ -117,7 +117,7 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\tread.served.forEach(admitServed)\n",
+				original: "\t\t\tservedImports(read.reading).forEach(admitServed)\n",
 				replacement: "\t\t\t[].forEach(admitServed)\n",
 				why: "The served imports a slice carries never admitted: the program's derivation stays computed over the content at every call."
 			},

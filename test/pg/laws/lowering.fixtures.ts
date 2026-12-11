@@ -13,7 +13,7 @@ import { isPrimaryKey, type NativeColumn } from "#compiler/ir/law.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation, conservativeInstallation } from "#compiler/program/install.ts"
+import { conservativeInstallation } from "#compiler/program/install.ts"
 import { ChangeSet, type KeyHost, type Witness } from "#compiler/public/changeset.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
@@ -35,6 +35,7 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { bounded } from "#test/support/deadline.ts"
 import {
 	type Installed,
@@ -1008,7 +1009,7 @@ const plannedOf = (shape: Shape): Installation => {
 			installation: identity.schema(parsedSchemaName(plannedName)),
 			extensions: [],
 			codes: succeeded(draftCodes(desc, fromEmpty, noDeclarations)),
-			compile: compileInstallation
+			compile: fixtureInstallation
 		})
 	).installation
 }

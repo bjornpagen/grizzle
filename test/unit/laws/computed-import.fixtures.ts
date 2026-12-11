@@ -4,11 +4,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { opened } from "#test/support/open.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -75,7 +75,7 @@ const schemaOf = (c: Case) => {
 /** One case: the schema compiles to its installation, its judge's statements among it. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = compileInstallation(owned, installOptions(owned, "pinned"))
+	const installation = fixtureInstallation(owned, installOptions(owned, "pinned"))
 	assert.ok(
 		installation.ok,
 		`a containment over a union matched at ${c.term} of another match's variable compiles: ${installation.ok ? "" : installation.error.message}`

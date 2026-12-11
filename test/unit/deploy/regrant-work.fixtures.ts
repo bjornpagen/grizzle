@@ -11,13 +11,13 @@ import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters, noHistory } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { relation } from "#compiler/public/dynamic.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { login, role, schema, unit } from "#compiler/public/schema.ts"
 import { installationsOf, type OwnedLogin, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { owning } from "#test/support/policy.ts"
@@ -56,7 +56,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)
 	assert.ok(codes.ok, "the schema's rosters draw their codes")
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(owned, installationsOf(owned), [desk], [], codes.value, "pinned")
 		)

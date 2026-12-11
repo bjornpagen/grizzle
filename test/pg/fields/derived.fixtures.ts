@@ -42,7 +42,6 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, generated, int4, int8 } from "#compiler/public/fields.ts"
@@ -78,6 +77,7 @@ import {
 	type RosterState,
 	sizeOf
 } from "#test/support/closed/generate.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -786,7 +786,7 @@ export const versionInstallation = (
 		succeeded(ownLogin(defined(loginDescOf(l), `login ${l.name}, built by login(...)`)))
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

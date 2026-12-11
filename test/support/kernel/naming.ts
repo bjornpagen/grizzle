@@ -81,7 +81,6 @@ import { libraryRef } from "#compiler/physical/ddl/library.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import {
 	type AnyRelation,
 	type AnyRole,
@@ -104,7 +103,7 @@ import type { AnyDerived } from "#compiler/types/derived/derived.ts"
 import type { RelationFieldsOf } from "#compiler/types/schema/relation.ts"
 import type { MirrorsBase } from "#compiler/types/schema/statements.ts"
 import { refusalRef } from "#compiler/write/refusal.ts"
-import { allocatedLevels } from "#test/support/compile.ts"
+import { allocatedLevels, fixtureInstallation } from "#test/support/compile.ts"
 import type { AuthoredStatementDesc, SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { Id, idDesc } from "#test/support/ids.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
@@ -925,7 +924,7 @@ export const statementLawId = (schema: AnySchema, law: Statement): LawId =>
 	lawNamesOf(schema).lawOf(law)
 
 /**
- * A subject's whole installation compiled without a database, under the schema `at` names: own and compileInstallation
+ * A subject's whole installation compiled without a database, under the schema `at` names: own and fixtureInstallation
  * over the complete install options (physical/complete.ts), as `grizzle generate` drafts it (cli/generate.ts), its codes
  * a fresh installation's and no login (installationWith takes a history's codes and the logins it installs). A door
  * that named a partial installation would name objects production installs beside it as absent, so an installation
@@ -949,7 +948,7 @@ export const installationWith = (
 	const owned = lawNamesOf(subject).model.owned
 	const under =
 		at.kind === "declared" ? installationsOf(owned) : allocatedLevels(at.installation, owned.levels)
-	const installation = compileInstallation(
+	const installation = fixtureInstallation(
 		owned,
 		completeInstallOptions(owned, under, logins, [], codes, "pinned")
 	)
@@ -1062,7 +1061,7 @@ const namesOver = (installation: Installation, schema: string): Names => {
 			installation.checked.holding(relation.name)?.kind !== "stored"
 		) {
 			throw new Error(
-				`the test names the table of ${relation.name}, which the installation keeps live, no table (analysis/derived/storage.ts): a relation read by laws alone is live, so give it a reader besides its laws to keep it stored`
+				`the test names the table of ${relation.name}, which the installation keeps live, no table (analysis/derived/storage.ts): a relation no served program reaches is live, so install the fixture with a login whose program reads it to keep it stored`
 			)
 		}
 		const q = names.relation(relation.name)

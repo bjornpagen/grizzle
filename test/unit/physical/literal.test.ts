@@ -65,7 +65,6 @@ import {
 	type Parting
 } from "#compiler/physical/ddl/literal.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import type { ObjectName, PackConstant, PackLayout } from "#compiler/sql/ast.ts"
 import { type ConstantFunctions, pack } from "#compiler/sql/constants.ts"
 import { printObjectName, printStatement, readLiteralPack } from "#compiler/sql/print.ts"
@@ -73,6 +72,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { joined } from "#test/support/chunked.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { oracleLiteral, oracleCells, oraclePayloads } from "#test/support/closed/codes.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
@@ -125,7 +125,7 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 		check: (_2, c: Case<DraftFeature>) => (d: Draft) =>
 			Effect.sync(() => {
 				const owned = owning(schemaOf(d))
-				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 				const draft = succeeded(
 					draftMigration(
 						{
@@ -431,7 +431,7 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(installedSchemaOf(d)))
 				const installation: Installation = succeeded(
-					compileInstallation(owned, installOptions(owned, "pinned"))
+					fixtureInstallation(owned, installOptions(owned, "pinned"))
 				)
 				const keysOf = (relation: string): ReadonlyArray<ReadonlyArray<string>> =>
 					relation === "Model"

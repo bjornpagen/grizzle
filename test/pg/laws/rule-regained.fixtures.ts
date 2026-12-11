@@ -8,13 +8,13 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
@@ -130,7 +130,7 @@ export const regainedTemplate = migratedTemplate({
 	options: {
 		label: "regained",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

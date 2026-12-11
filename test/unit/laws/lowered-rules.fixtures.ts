@@ -24,7 +24,6 @@ import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { compileLaws, triggerLawsOver } from "#compiler/laws/model/model.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { own } from "#compiler/schema/own.ts"
 import {
 	type ColumnDef,
@@ -35,6 +34,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type AuthoredRelationDesc,
 	contained,
@@ -523,7 +523,7 @@ export const schemaOf = (c: LoweringCase): SchemaDesc => {
 /** A schema description's installation by `compile`, or the refusal its owner or its compile gives it. */
 export const compiled = (
 	desc: SchemaDesc,
-	compile: typeof compileInstallation
+	compile: typeof fixtureInstallation
 ): Result.Result<Installation, CompileError> =>
 	Result.flatMap(own(decodedSchema(desc)), (owned) =>
 		compile(owned, installOptions(owned, "pinned"))

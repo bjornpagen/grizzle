@@ -20,7 +20,6 @@ import type { WriteMode } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { namedIdent } from "#compiler/physical/obligations/graph.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { accumulated, drawn as drawnField, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -52,6 +51,7 @@ import type {
 	RoleWrites
 } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
@@ -443,7 +443,7 @@ export const compiled = (s: Shops, declared: ReadonlyArray<InsertDeclared>) => {
 	const logins = isNonEmpty(roles)
 		? [login(base, "desk", roles, { connections: 1000, sla: { millis: 600_000 }, workload: [] })]
 		: []
-	return compileInstallation(
+	return fixtureInstallation(
 		owned,
 		completeInstallOptions(
 			owned,

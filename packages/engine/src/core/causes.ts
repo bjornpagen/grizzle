@@ -642,10 +642,10 @@ export const unitLocalityText = (l: UnitLocality): string => {
  * - `copy`: its rows are one relation's own (`relation`), projected onto a key of it, no condition stated, so a table of
  *   them would be a second copy of that relation's, which no reader reads more cheaply than the relation's key index,
  *   and its upkeep would cost every write of the relation for no reader's gain;
- * - `lawsAlone`: no reader but its schema's laws reads it (analysis/derived/storage.ts DerivedReaders), and its upkeep
- *   would run at served writes, so a table of it would serve no read: each law over it is judged on its definition at
- *   the keys a write touched, the keys an upkeep would re-derive it at, with no table written, no lost fact checked and
- *   no capture of the table.
+ * - `unserved`: no program the installation serves reaches it (schema/reach.ts ServedReach), so a table of it would serve
+ *   no read: each law over it is judged on its definition at the keys a write touched, the keys an upkeep would
+ *   re-derive it at, with no table written, no lost fact checked and no capture of the table; an installation serving no
+ *   program holds every derived relation so (analysis/derived/storage.ts).
  */
 export type LiveReason =
 	| { readonly kind: "notUnitLocal"; readonly lacks: UnitLocality }
@@ -662,7 +662,32 @@ export type LiveReason =
 	  }
 	| { readonly kind: "unrepresentable"; readonly refusal: CompileReason }
 	| { readonly kind: "copy"; readonly relation: string }
-	| { readonly kind: "lawsAlone" }
+	| { readonly kind: "unserved" }
+
+/**
+ * Why a table holds a derived relation no served read reaches, its schema's laws alone reaching it
+ * (analysis/derived/storage.ts): a law judged on its definition would cost more than its upkeep, or could not be judged,
+ * each class an open item of the judge that would take it (docs/open-work.md LAWS-NEED-*):
+ * - `frozen`: its rows are frozen at the installation, so it has no upkeep, where a law on its definition would derive
+ *   them again at every served write;
+ * - `founded`: its unit is sealed, so its upkeep runs at the founding write alone, where a law on its definition would
+ *   derive the unit's content again at every served write;
+ * - `counted`: it counts one relation's rows at its unit (analysis/theory/upkeep.ts countedOf), so its upkeep moves a
+ *   group's count by each row a write adds or removes, where a law on its definition would count the group again, and
+ *   a containment over its aggregate is judged by no probe inside one unit (UnsupportedLawFamily, qti-pie's CnCount);
+ * - `reference`: it reads a sealed unit's relation by reference (ir/unit.ts StoredUnit `references`), so the
+ *   reference's founding runs no upkeep of it, where a law on its definition would be judged there too, joining rows of
+ *   units no borrow of that write holds (BorrowRefused, qti-pie's StageAtPartEnd).
+ */
+export type LawsNeed = "frozen" | "founded" | "counted" | "reference"
+
+/**
+ * Why the installation stores a derived relation (analysis/derived/storage.ts): `served`, a program it serves reaches
+ * it; or `laws`, its laws alone reach it and need its table, for `need` (LawsNeed).
+ */
+export type StoredFor =
+	| { readonly kind: "served" }
+	| { readonly kind: "laws"; readonly need: LawsNeed }
 
 /**
  * A declaration a column's type names by its name that the schema holds none of: a domain or a variant, which a field

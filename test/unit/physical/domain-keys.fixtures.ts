@@ -11,7 +11,6 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { qualifiedType } from "#compiler/ir/physical.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { domain, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -22,6 +21,7 @@ import { everyRow } from "#compiler/sql/requests.ts"
 import { Transform } from "#compiler/sql/transform.ts"
 import { digestedHooks } from "#compiler/sql/type-schemas.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id, idName } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
@@ -39,7 +39,7 @@ const Docs = schema("Docs", [Doc], [])
 /** The installation of the docs with `requests` asked of the index engine. */
 export const installDocs = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(Docs)
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})

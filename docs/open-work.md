@@ -189,15 +189,31 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   their column grants withhold (Neon, research/agent-raw/f-keyed-update). Proof: test/pg/physical/keyed-writes.test.ts
   (every upkeep routine of two counts in every pg_class state, 2^19 rows a table: the old shape breaks Law 2 counted
   empty), held with the change.
-- **STORAGE-BY-SERVED-READERS (P5).** Storage is decided from the owned schema alone (analysis/derived/storage.ts
-  DerivedReaders): a derived relation its schema's laws alone read is live, so a relation a served program reads AND a
-  law reads goes live and the program derives it at its keys, and adding a law to a served relation drops its table.
-  Ruled (main, Neon p5-storage (a)): a derived relation is stored iff a non-law served reader at any login reaches it,
-  transitively; zero logins means every derived relation is live; a LogicalSchema phase without holdings that logins
-  bind against, then an InstallationSchema that decides storage once for every login; the installation-wide reader set
-  recorded in the snapshot, since each login's served compile recomputes holdings over its own reads
-  (adapter/served/compile.ts overOf), and every stored/live flip attributed in generate's diff. Measured at step 1
-  (6f78ed2d): no served read regressed (qti-pie submit's SettledSitting read, p50 39.5 -> 37.4 ms). Lane F-UPKEEP.
+- **LAWS-NEED-REFERENCE.** A derived relation no served read reaches that reads a sealed unit by reference stays stored
+  for its laws (core/causes.ts LawsNeed `reference`, analysis/derived/storage.ts storedFor): a law judged on its
+  definition at the sealed unit's founding write joins rows of units no borrow of that write holds, refused
+  BorrowRefused (qti-pie's StageAtPartEnd, WithdrawnAtPartEnd, ClosingAtEventEnd, LevelDue). Fix: the judge discharges
+  that write per arm by the sealed-reference theorem storedUnit already proves (a founding write to S adds no row of
+  P contained in S, so the arm's delta is empty), one shared function for both (Neon
+  research/F-UPKEEP-2/p5-design/b-law-only-classes); the class then goes live and test/types/examples/laws-stored's
+  list shrinks. Lane F-JUDGE.
+- **LAWS-NEED-COUNTED.** A count no served read reaches stays stored for its laws (LawsNeed `counted`): a containment
+  over its aggregate is judged by no probe inside one unit (qti-pie's `contained CnCount(type, parts) in CnParts(type,
+  parts)`, UnsupportedLawFamily when CnCount is live), and a law judged on its definition counts the group again where
+  the upkeep moves the count by one. Fix: the judge takes a rule whose violation sits in one sealed unit whole
+  (F-DELTA's WholeRule; CnCount's containment over pantry's sealed Package unit is one), and reads a count's group by
+  its delta elsewhere (J-1 in research/n-pm/slas.md). Lane F-DELTA.
+- **LAWS-NEED-CONTENT.** A relation over a sealed or frozen unit no served read reaches stays stored for its laws
+  (LawsNeed `founded`, `frozen`): its upkeep runs at the founding write alone, where a law judged on its definition at
+  every served write derives the content again. Fix: the judge proves the law at the founding write alone where no
+  later write changes the content, as the upkeep does; content a learner-unit law reads at a served write stays probed
+  by key. Lane F-DELTA.
+- **SERVED-ENTRY-IMPORTS.** schema/reach.ts servedImportsOf collects the closed imports of a program's own queries, never
+  those inside a role's query entry the program reads or writes through (its view's definition), so such an import is
+  admitted as no served canonical relation and its view reads it in place (Neon research/F-UPKEEP-2/p5-review
+  c3-readback, c3-bound #2); and entryReads resolves a name no entry holds against the caller's base where baseSpelled
+  reads the role's own base (#3). Fix: one walk of a program's reads through its role (readThrough) that yields both the
+  relations and the closed imports a statement reads, the views' among them. Lane F-UPKEEP-2.
 - **UPKEEP-ONE-MERGE.** A checked delta form's upkeep is two calls (its lost facts' union checked against every arm it
   meets, then its gains) and a changed fact is a DELETE beside an INSERT; the bound is one keyed delta per written row.
   Neon (F-UPKEEP-neon/lost-query/split-b): a hidden per-arm provenance column (bit i: arm i derives the fact) so a lost

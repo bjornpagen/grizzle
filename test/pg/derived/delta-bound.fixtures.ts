@@ -10,7 +10,6 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -29,6 +28,7 @@ import {
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
 const childKey = Symbol("Child")
@@ -479,7 +479,8 @@ const SessionSnapshot = derived(
 /** The schema: the content, the learner's rows, and the stored relations of both levels. */
 const DeltaBound = schema.extend([Stored], "DeltaBoundPg_2", [SessionSnapshot, ItemSessionOpen], [])
 
-/** DeltaBound installed through its first migration, with no login. */
+/** DeltaBound installed through its first migration, serving a login that reads every derived relation of it, so each is
+ * stored where it can be (test/support/serving.ts). */
 export const deltaBoundTemplate = migratedTemplate({
 	declaredIn: import.meta,
 	name: "delta bound",
@@ -488,7 +489,17 @@ export const deltaBoundTemplate = migratedTemplate({
 	options: {
 		label: "delta_bound",
 		extensions: [],
-		compile: compileInstallation,
+		compile: servingInstallation(
+			readerLogin(DeltaBound, [
+				TestSnapshot,
+				ItemSessionControl,
+				SettledSitting,
+				UnsettledSitting,
+				EnrolledSnapshot,
+				ItemSessionOpen,
+				SessionSnapshot
+			])
+		),
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

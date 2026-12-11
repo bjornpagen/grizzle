@@ -956,8 +956,8 @@ const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
 			return { kind: "unrepresentable", detail: compileReasonText(why.refusal) }
 		case "copy":
 			return { kind: "copy", relation: why.relation }
-		case "lawsAlone":
-			return { kind: "lawsAlone" }
+		case "unserved":
+			return { kind: "unserved" }
 	}
 }
 
@@ -1006,7 +1006,8 @@ const liveSourceOf = (installation: Installation): LiveSource => {
  * compile under besides its codes, from a
  * snapshot (adapter/served/login.ts artifactsUnder) or, before the snapshot is written, from what the installation's
  * plan records (program/schema.ts plannedArtifacts): the installation's whole set of text domains and library functions
- * (derivedOf), its served programs' among them, so both name every refinement alike.
+ * (derivedOf), its served programs' among them, so both name every refinement alike, and the canonical forms it
+ * stores (CheckedSchema `storedForms`), in code point order, so both store each relation alike.
  */
 export const derivedFacts = (
 	closed: ClosedNames,
@@ -1018,7 +1019,10 @@ export const derivedFacts = (
 	fkCycles: model.fkCycles,
 	references: model.references,
 	textDomains,
-	library
+	library,
+	storedForms: [...model.checked.storedForms]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([form, reason]) => ({ form, reason }))
 })
 
 /** The target snapshot's content, built from the compiled installation of the current schema and workload, with the
@@ -1755,6 +1759,13 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 	references: d.references.map((r) => ({ law: r.law, part: r.part })),
 	textDomains: Object.fromEntries([...d.textDomains].toSorted(([a], [b]) => compareStrings(a, b))),
 	library: d.library,
+	storedForms: d.storedForms.map((f) => ({
+		form: f.form,
+		reason:
+			f.reason.kind === "served"
+				? { kind: f.reason.kind }
+				: { kind: f.reason.kind, need: f.reason.need }
+	})),
 	planned: plannedForm(d.planned, units),
 	indexSet: {
 		indexes: d.indexSet.indexes.map((i) => ({

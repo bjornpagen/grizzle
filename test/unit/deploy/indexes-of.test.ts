@@ -38,10 +38,10 @@ import {
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import {
 	caseGen,
@@ -69,7 +69,7 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 			Effect.sync(() => {
 				const owned = succeeded(own(defined(schemaDescOf(schemaOf(c)), "the case's description")))
 				const installation = succeeded(
-					compileInstallation(
+					fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

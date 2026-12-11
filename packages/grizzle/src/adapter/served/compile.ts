@@ -10,6 +10,7 @@ import {
 	namedLoginOver,
 	plannedLoginRoles,
 	rankedOver,
+	recordedReading,
 	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
@@ -354,7 +355,12 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 			return known.value.over
 		}
 		const over = Engine.map(
-			artifactsUnder(input.owned.base, served.codes, served.derived, { kind: "analyzed" }, imports),
+			artifactsUnder(
+				input.owned.base,
+				served.codes,
+				served.derived,
+				recordedReading(served.derived, imports)
+			),
 			(artifacts) => ({
 				artifacts,
 				named: namedLoginOver(input.owned, artifacts),

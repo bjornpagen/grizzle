@@ -3,7 +3,7 @@
 import { boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { type TypedContext, typedContext } from "#adapter/db/claims.ts"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
@@ -45,7 +45,7 @@ export const memberContexts: ReadonlyArray<TypedContext> = (() => {
 	}
 	const world = artifacts.value.world
 	const contexts = world.kind === "role" ? Rec.values(world.named.owned.contexts) : []
-	const checked = checkedSchema(artifacts.value.owned)
+	const checked = checkedReality(artifacts.value.owned, unservedReading)
 	if (!checked.ok) {
 		throw new Error(`the member role's schema did not check: ${checked.error.message}`)
 	}

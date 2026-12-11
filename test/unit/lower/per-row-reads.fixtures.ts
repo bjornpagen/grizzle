@@ -8,14 +8,13 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { JoinMember, JoinMethod } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import { queryOf, type Shape, shapes } from "#test/support/fixtures/per-row-reads.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
@@ -92,7 +91,7 @@ const judgedSchema = () => {
 export const judgeOf = (written: Written): { readonly text: string; readonly advice: string } => {
 	const owned = owning(judgedSchema())
 	const installation = succeeded(
-		compileInstallation(owned, installOptions(owned, "pinned")),
+		fixtureInstallation(owned, installOptions(owned, "pinned")),
 		"the judges' installation compiles"
 	)
 	const judges = Arr.flatMap(installation.statements, (s) => {

@@ -17,7 +17,6 @@ import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { check, contained, mutable, on, schema, unit } from "#compiler/public/schema.ts"
@@ -26,6 +25,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { capturedDeltaOf, type JudgeStatement } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -164,7 +164,7 @@ const schemaOf = (s: LawShape) => {
 /** The shape's installation, as the fresh-install compiler compiles it. */
 export const installationOf = (s: LawShape): Installation => {
 	const owned = owning(schemaOf(s))
-	return succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	return succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 }
 
 /** A side of a relation's writes the judge holds a delta of: its news, the rows a write adds, or its olds. */

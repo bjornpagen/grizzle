@@ -6,7 +6,6 @@ import { Array as Arr } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
@@ -15,6 +14,7 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 
 /** How one closed read of a chain is keyed: by the code before it alone, or by it and the row's own `b`. */
@@ -158,7 +158,7 @@ export const installedReads = (
 	const S = schema("KeyOnce", [Code, Next, Pair, Admits, T], [checkOf(chain)])
 	const owned = succeeded(own(defined(schemaDescOf(S), "the case's description")))
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

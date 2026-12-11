@@ -21,7 +21,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import { conversionOf, identifierOf } from "#compiler/core/identity.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
@@ -189,7 +189,7 @@ export const aLevelsOwnStatementsAreAPrefixOfTheStatementsOfEverySchemaOverIt = 
 				/** Each law of an owned schema's theory with its source; none where the theory refuses it (Up's drawn count is
 				 * named only by a counted family's statement). */
 				const sources = (owned: typeof lo.value): ReadonlyArray<string> | undefined => {
-					const theory = buildTheory(unwrapped(checkedSchema(owned)))
+					const theory = buildTheory(unwrapped(checkedReality(owned, unservedReading)))
 					return theory.ok
 						? Arr.map(
 								theory.value.laws,

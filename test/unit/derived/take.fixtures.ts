@@ -15,7 +15,6 @@ import { Array as Arr, Record as Rec } from "effect"
 import type { Direction } from "#compiler/core/order.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
@@ -28,6 +27,7 @@ import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import { owning } from "#test/support/policy.ts"
@@ -150,7 +150,7 @@ const installed = (s: Sketch): ReadonlyArray<SqlStatement> => {
 	)
 	const owned = owning(S)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

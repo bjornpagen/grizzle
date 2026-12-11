@@ -6,7 +6,6 @@ import { Array as Arr } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -20,6 +19,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -95,7 +95,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	)
 	const read = schema.extend([top], "Read", [Seen], [])
 	return Result.flatMap(ownedInput(read), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

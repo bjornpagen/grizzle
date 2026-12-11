@@ -105,6 +105,7 @@ import { recordedLaw } from "#compiler/runtime/law-entry.ts"
 import { usesLaws } from "#compiler/runtime/write/laws.ts"
 import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
 import { installationsOf, type Owned } from "#compiler/schema/own.ts"
+import type { ServedReach } from "#compiler/schema/reach.ts"
 import type { AboveLaw, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -137,14 +138,15 @@ export interface InstallBasis extends PlanBasis {
 	readonly planned: ClosedPlan
 }
 
-/** The basis of the installations of `owned` under the installation's codes `codes`, its law model's foreign key cycles
- * planned from every law (laws/model/model.ts CycleSource). */
+/** The basis of the installations of `owned` under the installation's codes `codes`, serving programs that reach `reach`
+ * (schema/reach.ts ServedReach, noServedReach where it serves none), its law model's foreign key cycles planned from
+ * every law (laws/model/model.ts CycleSource). */
 export const installBasis = (
 	owned: Owned,
 	codes: Codebook,
-	served: ReadonlySet<QueryDesc>
+	reach: ServedReach
 ): Result.Result<InstallBasis, CompileError> =>
-	Result.flatMap(levelLaws(owned, served, { kind: "planned" }, { kind: "analyzed" }), (model) =>
+	Result.flatMap(levelLaws(owned, { kind: "planned" }, { kind: "analyzed", reach }), (model) =>
 		basisOf(model, codes)
 	)
 
@@ -330,13 +332,18 @@ export const basisOf = (
 /**
  * How a level of an installation reads its relations within it (analysis/schema.ts RealityReading `within`): from
  * `installation`, the installation's checked schema, which holds the info, holding, canonical relation, definition and
- * analysis of each relation the level reads, by reference. The reading generate plans and serves each level below its
+ * analysis of each relation the level reads, by reference, serving `imports`, the closed imports of the level's logins' programs.
+ * The reading generate plans and serves each level below its
  * configured schema over (planBasis `reading`, cli/generate.ts plannedLogins), named here so the shell, which reads no
  * checked schema itself, holds one without naming the analysis's types.
  */
-export const readingWithin = (installation: CheckedSchema<RealityWorld>): RealityReading => ({
+export const readingWithin = (
+	installation: CheckedSchema<RealityWorld>,
+	imports: ReadonlySet<QueryDesc>
+): RealityReading => ({
 	kind: "within",
-	installation
+	installation,
+	imports
 })
 
 /** The plan's basis of an installation of `owned` under its codes `codes`, its law model under `cycles`, its checked
@@ -351,10 +358,9 @@ export const planBasis = (
 	textDomains: TextDomainNames,
 	library: ReadonlyArray<LibraryFn>,
 	cycles: CycleSource,
-	reading: RealityReading,
-	served: ReadonlySet<QueryDesc>
+	reading: RealityReading
 ): Result.Result<PlanBasis, CompileError> =>
-	Result.flatMap(levelLaws(owned, served, cycles, reading), (model) =>
+	Result.flatMap(levelLaws(owned, cycles, reading), (model) =>
 		settled(model.unrepresentable, Result.ok({ owned, model, codes, closed, textDomains, library }))
 	)
 

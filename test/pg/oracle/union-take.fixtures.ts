@@ -16,13 +16,12 @@ import { partRuns } from "#adapter/reader/execution.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import type { SpecifiedArtifact } from "#compiler/lower/template.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { compileTemplate, testCompile, fixtureInstallation } from "#test/support/compile.ts"
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { Id, type IdValue, toId } from "#test/support/ids.ts"
 import { migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -303,7 +302,7 @@ export const unionsTemplate = migratedTemplate({
 	options: {
 		label: "real",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

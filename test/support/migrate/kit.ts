@@ -42,7 +42,6 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import { manifestFileName, snapshotFileName, historyOf } from "#compiler/plan/serve.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
 import { installationsOf, type OwnedLogin } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
@@ -53,6 +52,7 @@ import {
 	allocatedLevels,
 	type TestCodes,
 	firstCodes,
+	fixtureInstallation,
 	installedCodes
 } from "#test/support/compile.ts"
 import type { SchemaDesc as AuthoredSchemaDesc } from "#test/support/fixtures/ir/desc.ts"
@@ -82,7 +82,8 @@ export const asDrafted: CompileOver = {
 }
 
 /** The complete installation of a schema, or the refusal of it: natives, residual laws and derived relations
- * (completeInstallOptions, the options generate composes), under `over`. */
+ * (completeInstallOptions, the options generate composes), under `over`, storing every derived relation that can be
+ * stored (compile.ts fixtureInstallation), whatever its logins' programs read. */
 export const compilation = (
 	desc: DeploySubject,
 	over: CompileOver
@@ -93,7 +94,7 @@ export const compilation = (
 			? installationsOf(owned)
 			: allocatedLevels(over.schema.installation, owned.levels)
 	const codes = over.codes.kind === "installed" ? over.codes.codes : firstCodebook(rostersOf(owned))
-	return compileInstallation(
+	return fixtureInstallation(
 		owned,
 		completeInstallOptions(owned, installation, over.logins, over.extensions, codes, "pinned")
 	)

@@ -6,7 +6,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import {
@@ -22,6 +21,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { heightsOf, type PgClassState, standIn } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -103,7 +103,7 @@ export const judgedTemplate = migratedTemplate({
 	options: {
 		label: "judged_containment",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -699,7 +699,7 @@ export const referencedTemplate = migratedTemplate({
 	options: {
 		label: "referenced_twenty",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -904,7 +904,7 @@ export const standingTemplate = migratedTemplate({
 	options: {
 		label: "standing_of_news",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

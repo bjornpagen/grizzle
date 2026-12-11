@@ -16,6 +16,7 @@ import {
 	openedOver,
 	snapshotOf
 } from "#test/pg/derived/oracle/harness.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -58,7 +59,8 @@ export const foundingRunsTemplate = derivedTemplate(
 	import.meta,
 	"founding runs",
 	foundingRunsAt("founding_runs"),
-	"founding runs"
+	"founding runs",
+	fixtureInstallation
 )
 
 /** The stored relations the property reads. */

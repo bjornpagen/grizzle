@@ -27,10 +27,10 @@ import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { lawsByStatement } from "#compiler/program/laws.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
 	builds,
@@ -116,7 +116,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				 * (physical/install/compile.ts admittedSettings), never where a level is owned alone. */
 				const installed = Result.flatMap(owned, (o) =>
 					Result.map(
-						compileInstallation(
+						fixtureInstallation(
 							o,
 							completeInstallOptions(
 								o,

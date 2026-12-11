@@ -52,6 +52,7 @@ import {
 	widestOf
 } from "#test/pg/oracle/key-text-bytes.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installMigrated as install } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -103,6 +104,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 					const Keyed = relation("Keyed", fields, key, [])
 					const installed = yield* install(schema("TextBytes", [Kind, Keyed], [], []), {
 						ambient: ordinarySession,
+						compile: fixtureInstallation,
 						label: "textbytes",
 						extensions: []
 					})

@@ -22,7 +22,7 @@ import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type Installed,
 	installedTemplate,
@@ -234,6 +234,7 @@ export const seatOf = (
 	Effect.gen(function* () {
 		const installed = yield* installMigrated(schema, {
 			ambient: ordinarySession,
+			compile: fixtureInstallation,
 			extensions: [],
 			label: schemaLabelOf(label)
 		})
@@ -259,7 +260,12 @@ export const seatTemplate = (
 		declaredIn,
 		name: label,
 		schema,
-		options: { ambient: ordinarySession, extensions: [], label: schemaLabelOf(label) }
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: schemaLabelOf(label),
+			compile: fixtureInstallation
+		}
 	})
 
 /**
@@ -278,7 +284,12 @@ export const seededSeatTemplate = <E>(
 		declaredIn,
 		name: label,
 		schema,
-		options: { ambient: ordinarySession, extensions: [], label: schemaLabelOf(label) },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: schemaLabelOf(label),
+			compile: fixtureInstallation
+		},
 		seed: (installed) => Effect.flatMap(seatOfInstalled(installed, relations, label), seed)
 	})
 

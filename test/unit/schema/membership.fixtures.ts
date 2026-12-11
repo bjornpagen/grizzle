@@ -8,14 +8,13 @@ import { isList, isRecord } from "#compiler/core/record.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { admitLoginRoles, type StatementDesc } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { lawsOf } from "#compiler/program/laws.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, key, on, relation, schema, select } from "#compiler/public/schema.ts"
 import { fullRoleDesc, installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { installationSql } from "#test/support/compile.ts"
+import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
 import { ownValue } from "#test/unit/schema/own.fixtures.ts"
 
 const Kind = closed.ordered("Kind", ["a", "b", "c"])
@@ -141,7 +140,7 @@ export const readingsOf = (c: MembershipCase, written: Written): Readings => {
 		)
 	)
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

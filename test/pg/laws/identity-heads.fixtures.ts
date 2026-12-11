@@ -5,12 +5,12 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { planNodes } from "#bench/harness/explain.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { judgeRun, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -142,7 +142,7 @@ export const identityTemplates = Rec.fromEntries(
 			options: {
 				label: b.schema.name,
 				extensions: [],
-				compile: compileInstallation,
+				compile: fixtureInstallation,
 				ambient: ordinarySession,
 				review: noPlaceholders
 			}

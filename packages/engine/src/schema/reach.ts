@@ -1,3 +1,5 @@
+import type { StoredFor } from "#compiler/core/causes.ts"
+import type { DagDigest } from "#compiler/ir/dag.ts"
 import {
 	boundRowsLoc,
 	boundRowsQuery,
@@ -204,4 +206,114 @@ const definitionsClosed = (base: Owned, names: Iterable<string>): ReadonlySet<st
 		}
 	}
 	return out
+}
+
+/**
+ * What the programs an installation serves read (analysis/derived/storage.ts: a derived relation is stored only where
+ * one of them reaches it), each arm with what it holds:
+ * - `programs`, read off the programs themselves (servedReachOf): `derived`, every derived relation their reads reach,
+ *   through every derived definition they name at any depth, and `imports`, their closed imports (servedImportsOf), each
+ *   a canonical relation the installation admits; an installation that serves no program reaches none of either
+ *   (noServedReach);
+ * - `recorded`, as the installation's snapshot records them (deploy/snapshot/types.ts CompileFacts `storedForms`):
+ *   `stored`, the canonical form of every derived relation and closed import the installation stores, with why
+ *   (core/causes.ts StoredFor), decided when
+ *   generate compiled every login together, which a compile of one login reads so it holds each relation as the
+ *   installation does, whatever its own workload reaches; and `imports`, that login's own closed imports.
+ * A law, an upkeep and a write's own target read no relation for this: a law over a derived relation is judged on its
+ * definition at the keys a write touched, which no table spares.
+ */
+export type ServedReach =
+	| {
+			readonly kind: "programs"
+			readonly derived: ReadonlySet<string>
+			readonly imports: ReadonlySet<QueryDesc>
+	  }
+	| {
+			readonly kind: "recorded"
+			readonly stored: ReadonlyMap<DagDigest, StoredFor>
+			readonly imports: ReadonlySet<QueryDesc>
+	  }
+
+/** The reach of an installation that serves no program: every derived relation of it live. */
+export const noServedReach: Extract<ServedReach, { readonly kind: "programs" }> = Object.freeze({
+	kind: "programs",
+	derived: new Set<string>(),
+	imports: new Set<QueryDesc>()
+})
+
+/** The reach of served programs (ServedReach `programs`), what servedReachOf reads off them. */
+export type ProgramsReach = Extract<ServedReach, { readonly kind: "programs" }>
+
+/**
+ * What `programs` reach (ServedReach `programs`) over `base`, the installation's whole schema, every level's relations
+ * named as they are in it: each relation a served statement reads as a table or a view, through its role
+ * (`readThrough`), from every query of a program (programParts), a read-back's, a query member's and a bound
+ * parameter's rows' among them, and each relation a query entry a member writes through reads to select its rows;
+ * closed under what a derived definition reads, however deep (`definitionsClosed`), whose table's upkeep reads them, the
+ * derived ones kept. A member's own target is written, never read, and laws are no program's.
+ */
+export const servedReachOf = (base: Owned, programs: ReadonlyArray<RoleProgram>): ProgramsReach => {
+	const read = new Set<string>()
+	for (const { role, program } of programs) {
+		const through = readThrough(base, role, read)
+		for (const part of programParts(program)) {
+			switch (part.kind) {
+				case "member": {
+					const write = role.writes.get(part.member.relation)
+					for (const r of write?.kind === "rows" ? write.entry.reads : []) {
+						read.add(r)
+					}
+					break
+				}
+				case "query": {
+					const uses = queryUses(part.query)
+					for (const r of [...uses.relations, ...uses.deltas]) {
+						through(r)
+					}
+					break
+				}
+			}
+		}
+	}
+	return {
+		kind: "programs",
+		derived: new Set(
+			[...definitionsClosed(base, read)].filter((r) => base.relations[r]?.kind === "derived")
+		),
+		imports: servedImportsOf(programs)
+	}
+}
+
+/**
+ * Adds to `read` each relation of `base` a statement on `role` naming `name` reads as a table or a view: an entry's
+ * relation, or the relations a query entry's view reads; a derived relation the role reads whole (OwnedRole
+ * `wholeDerived`), whose table serves it; and, for any other derived relation, which the role reads through its
+ * definition over the role's own entries, each relation that definition names, read so in turn.
+ */
+const readThrough = (base: Owned, role: OwnedRole, read: Set<string>): ((name: string) => void) => {
+	const seen = new Set<string>()
+	const through = (name: string): void => {
+		if (seen.has(name)) {
+			return
+		}
+		seen.add(name)
+		const entry = role.relations[name]
+		if (entry !== undefined) {
+			for (const r of entry.kind === "whole" ? [entry.relation.name] : entry.reads) {
+				read.add(r)
+			}
+			return
+		}
+		const relation = base.relations[name]
+		if (relation?.kind !== "derived") {
+			return
+		}
+		if (role.wholeDerived.includes(name)) {
+			read.add(name)
+			return
+		}
+		relation.reads.forEach(through)
+	}
+	return through
 }

@@ -39,8 +39,8 @@ import { Array as Arr, Effect } from "effect"
 import type { DeployPhase, PhysicalKind } from "#compiler/ir/products.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { phaseOrder } from "#compiler/physical/obligations/graph.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import * as work from "#test/support/fixtures/ir/work.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
@@ -317,7 +317,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 					)
 					const vectorSchema = at("vector schema", n.vectorSchema)
 					const login = loginOver(owned.desc)
-					const result = compileInstallation(owned, {
+					const result = fixtureInstallation(owned, {
 						...installOptions(owned, "pinned"),
 						vectorSchema,
 						extensionSchema,

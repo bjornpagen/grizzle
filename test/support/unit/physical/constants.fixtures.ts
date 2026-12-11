@@ -17,7 +17,6 @@ import {
 } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { fullRoleDesc, type Owned, ownLogin } from "#compiler/schema/own.ts"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
@@ -33,6 +32,7 @@ import {
 	type RosterHistory,
 	type RosterState
 } from "#test/support/closed/generate.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	closed,
 	closedRelation,
@@ -153,7 +153,7 @@ export const installationOf = (owned: Owned, codes: Codebook): Installation => {
 		)
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned")
 		)

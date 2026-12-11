@@ -15,9 +15,9 @@ import {
 	installMigrated as install
 } from "#test/support/install-migrate.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
+import type { InstallCompile } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
-import { checkedIn } from "#test/support/policy.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { Substrate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
@@ -103,12 +103,14 @@ const compileFailed = (e: CompileError): OracleFixtureFailed =>
 	})
 
 /**
- * Installs `declared` (the schema built under any name) with `facts` and no login, and opens it (openedOver).
+ * Installs `declared` (the schema built under any name) with `facts` and no login, compiled by `compile` (serving the
+ * programs it states or none, test/support/serving.ts), and opens it (openedOver).
  */
 export const installDerived = (
 	declared: FixtureSchema,
 	facts: Facts,
-	label: string
+	label: string,
+	compile: InstallCompile
 ): Effect.Effect<
 	Opened,
 	OracleFixtureFailed | CompileError | SqlError | TransactionRolledBack,
@@ -117,7 +119,7 @@ export const installDerived = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const installed = yield* Effect.mapError(
-			install(declared, { ambient: ordinarySession, extensions: [], label }),
+			install(declared, { ambient: ordinarySession, extensions: [], label, compile }),
 			(e) => (e._tag === "CompileError" ? compileFailed(e) : e)
 		)
 		const statements = factStatements(installed.plan, facts)
@@ -129,21 +131,23 @@ export const installDerived = (
 	})
 
 /**
- * installDerived's installation of `declared` with no fact and no login as a template (install-migrate.ts
- * installedTemplate): installed once per member under `label`, each case's clone holding it, opened there by openedOver.
- * `name` tells it from the other templates its declaring module states.
+ * installDerived's installation of `declared` with no fact as a template (install-migrate.ts installedTemplate),
+ * compiled by `compile`, serving the programs it states or none (test/support/serving.ts): installed once per member
+ * under `label`, each case's clone holding it, opened there by openedOver. `name` tells it from the other templates its
+ * declaring module states.
  */
 export const derivedTemplate = (
 	declaredIn: ImportMeta,
 	name: string,
 	declared: FixtureSchema,
-	label: string
+	label: string,
+	compile: InstallCompile
 ): SubstrateTemplate<Installed> =>
 	installedTemplate({
 		declaredIn,
 		name,
 		schema: declared,
-		options: { ambient: ordinarySession, extensions: [], label }
+		options: { ambient: ordinarySession, extensions: [], label, compile }
 	})
 
 /**
@@ -155,11 +159,8 @@ export const openedOver = (
 	installed: Installed
 ): Effect.Effect<Opened, OracleFixtureFailed | CompileError> =>
 	Effect.gen(function* () {
-		const opened = checkedIn(installed.installation.owned)
-		if (!opened.ok) {
-			return yield* compileFailed(opened.error)
-		}
-		const checked = opened.value
+		/** The installation's own checked schema: its derived relations as it holds them, stored where it stores them. */
+		const checked = installed.installation.checked
 		const qualified = (relation: string) => {
 			const name = installed.names.relation(relation)
 			return `${quoteIdent(name.schema)}.${quoteIdent(name.name)}`

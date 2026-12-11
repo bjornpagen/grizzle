@@ -10,7 +10,6 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { dataStepRecheckName } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { bool, int8, numeric, variant } from "#compiler/public/fields.ts"
 import { closed, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -19,6 +18,7 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { type PlanScan, scanIndexes, scannedItems } from "#compiler/sql/plan.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -91,7 +91,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Flagged", flagged, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

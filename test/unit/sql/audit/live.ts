@@ -22,7 +22,6 @@ import { conservativeStatement, type SentStatement } from "#compiler/lower/shape
 import { executableQuery } from "#compiler/lower/template.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { float8, int4 } from "#compiler/public/fields.ts"
 import { check, relation, schema } from "#compiler/public/schema.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
@@ -36,7 +35,8 @@ import {
 	admitGenerated,
 	type FixtureSchema,
 	installedCodes,
-	testArtifacts
+	testArtifacts,
+	fixtureInstallation
 } from "#test/support/compile.ts"
 import * as payroll from "#test/support/fixtures/ir/payroll.ts"
 import * as queue from "#test/support/fixtures/ir/queue.ts"
@@ -250,7 +250,7 @@ const installationOf = (desc: FixtureSchema, codes: Codebook): Installation => {
 	if (!login.ok) {
 		throw failure("the login", login.error)
 	}
-	const installed = compileInstallation(
+	const installed = fixtureInstallation(
 		owned,
 		completeInstallOptions(owned, installationsOf(owned), [login.value], [], codes, "pinned")
 	)

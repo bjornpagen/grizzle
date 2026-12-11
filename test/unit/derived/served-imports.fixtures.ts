@@ -34,6 +34,7 @@ import { servedImportsOf } from "#compiler/schema/reach.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { changeSetOver as ChangeSet, changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
+import { everyDerivedServed } from "#test/support/compile.ts"
 
 /**
  * The served program: a read of the lesson's roots (take, enter, finish); a write whose member inserts the rows of a
@@ -330,10 +331,14 @@ export const servedReads = (c: ServedCase): Result.Result<ReadonlyArray<string>,
 		throw new Error("a built schema's Description")
 	}
 	return Result.flatMap(servedImportsIn(desc, programDescOf(program)), ({ owned, served }) =>
-		Result.flatMap(installBasis(owned, firstCodebook(rostersOf(owned)), served), (basis) =>
-			Result.flatMap(baseArtifacts(basis, unserved), (artifacts) =>
-				c.program === "read" ? readOf(schemaValue, program, artifacts) : writeOf(program, artifacts)
-			)
+		Result.flatMap(
+			installBasis(owned, firstCodebook(rostersOf(owned)), everyDerivedServed(owned, served)),
+			(basis) =>
+				Result.flatMap(baseArtifacts(basis, unserved), (artifacts) =>
+					c.program === "read"
+						? readOf(schemaValue, program, artifacts)
+						: writeOf(program, artifacts)
+				)
 		)
 	)
 }

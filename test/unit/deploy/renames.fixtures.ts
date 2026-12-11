@@ -25,7 +25,6 @@ import {
 } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, reorderRefusal } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -43,7 +42,7 @@ import { relationBuilder } from "#compiler/schema/relation.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { nameKey, type SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import {
 	charLength,
 	closed,
@@ -617,7 +616,7 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 		return Result.fail(reorderRefusal(codes.error))
 	}
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

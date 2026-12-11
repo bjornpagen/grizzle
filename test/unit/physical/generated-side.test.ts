@@ -4,9 +4,9 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import type { ColumnDef } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -49,7 +49,7 @@ export const aLawColumnOverAGeneratedFieldReadsTheRowsWrittenFieldsAloneNeverAGe
 				}
 				const { R, value } = schemaOf(c)
 				const owned = owning(value)
-				const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
+				const compiled = fixtureInstallation(owned, installOptions(owned, "pinned"))
 				const generatedReads = Arr.flatMap([...c.terms, c.selection], (ref) =>
 					ref.kind === "generated" ? [nameOf(ref)] : []
 				)

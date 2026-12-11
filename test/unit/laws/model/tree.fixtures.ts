@@ -6,8 +6,8 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type AuthoredStatementDesc,
 	contained,
@@ -426,7 +426,7 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(
-		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
+		succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements
 	)
 	assertThat(
 		foreignKeyShapes(model),

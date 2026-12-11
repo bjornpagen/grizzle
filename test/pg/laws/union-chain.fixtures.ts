@@ -6,9 +6,9 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { foundQueryOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -58,7 +58,7 @@ const templateOf = (key: ChainKey) => {
 		options: {
 			label: `union_chain_${label}`,
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

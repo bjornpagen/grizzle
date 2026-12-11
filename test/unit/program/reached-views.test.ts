@@ -84,10 +84,7 @@ export const aReachedReadingHoldsEachDerivedRelationAsTheCompileHoldsItWhateverO
 					compiledSchema(succeeded(parseBuiltSchema(schemaOf(c.schema), loc), at)),
 					`${at} compiles`
 				).model
-				const reached = succeeded(
-					checkedReality(model.owned, new Set(), { kind: "reached" }),
-					`${at} is read`
-				)
+				const reached = succeeded(checkedReality(model.owned, { kind: "reached" }), `${at} is read`)
 				for (const name of c.order) {
 					const compiled = heldOf(model.checked, name)
 					k.note(
@@ -104,7 +101,7 @@ export const aReachedReadingHoldsEachDerivedRelationAsTheCompileHoldsItWhateverO
 			kind: "second-implementation",
 			name: "the compiled schema's checked schema, every derived relation admitted level by level where it is built (program/schema.ts compiledSchema)"
 		},
-		box: "copies of one definition beneath another form, a live relation importing a join beside no relation of it, its very query or the join spelled anew, two stored relations, a chain of three each over the one before it, the middle one importing the first's definition spelled anew, and four storage shapes, each schema beneath an empty level, its derived relations read in every order",
+		box: "copies of one definition beneath another form, a live relation importing a join beside no relation of it, its very query or the join spelled anew, two relations, a chain of three each over the one before it, the middle one importing the first's definition spelled anew, four storage shapes, and a selection of a sealed unit a check keeps stored for its laws, each schema beneath an empty level, its derived relations read in every order",
 		kept: [],
 		kills: [
 			{

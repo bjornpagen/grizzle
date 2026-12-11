@@ -34,7 +34,6 @@ import { entersColumn, type ExactValueCarrier, sameScalarType } from "#compiler/
 import { wireScalarOf } from "#compiler/live/member.ts"
 import { parseScalar } from "#compiler/live/wire.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { bareEnv, describeField, scalarTypeOf, exactType } from "#compiler/scalar/registry.ts"
 import { converterOf } from "#compiler/scalar/values/convert.ts"
 import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
@@ -42,6 +41,7 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import { fieldDescOf } from "#compiler/schema/field-desc.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { undeclared } from "#test/support/fixtures/ir/scalar.ts"
 import { checkedIn, ownedInput } from "#test/support/policy.ts"
 import { codecOf } from "#test/support/unit/codec/support.ts"
@@ -207,7 +207,7 @@ const installedText = (value: Parameters<typeof ownedInput>[0]): string => {
 	const owned = succeeded(ownedInput(value))
 	return Arr.join(
 		Arr.map(
-			succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements,
+			succeeded(fixtureInstallation(owned, installOptions(owned, "pinned"))).statements,
 			printStatement
 		),
 		"\n"
@@ -238,7 +238,7 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 							case "in a candidate key": {
 								const error = refused(
 									Result.flatMap(ownedInput(declaredSchema(carrier, placement)), (owned) =>
-										compileInstallation(owned, installOptions(owned, "pinned"))
+										fixtureInstallation(owned, installOptions(owned, "pinned"))
 									),
 									"UnrepresentableKey",
 									shown

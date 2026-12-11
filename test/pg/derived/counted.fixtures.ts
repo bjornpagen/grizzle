@@ -8,7 +8,6 @@ import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, type Scope, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -20,6 +19,7 @@ import {
 	snapshotOf
 } from "#test/pg/derived/oracle/harness.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
 	committedJudged,
@@ -32,6 +32,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -196,8 +197,17 @@ export type EqualFeature =
 	| "a test moved to another kind"
 	| "one test written twice in a transaction"
 
-/** The counts' schema installed once per member: a case takes a clone of it. */
-export const equalTemplate = derivedTemplate(import.meta, "counted_equal", Counted, "counted")
+/** The counts' schema installed once per member, serving a read of each count, so a table holds each (test/support/serving.ts):
+ * a case takes a clone of it. */
+export const equalTemplate = derivedTemplate(
+	import.meta,
+	"counted_equal",
+	Counted,
+	"counted",
+	servingInstallation(
+		readerLogin(Counted, [TestTally, KindTally, KindOneTally, LaterTally, KindZeroTally])
+	)
+)
 
 /** One write as the owner's direct SQL over the installation's names. */
 const sqlOf = (installed: Installed, w: Write): string => {
@@ -400,7 +410,7 @@ export const budgetTemplate = migratedTemplate({
 	options: {
 		label: "counted_budget",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

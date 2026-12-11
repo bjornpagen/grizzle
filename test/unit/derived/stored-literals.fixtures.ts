@@ -5,13 +5,13 @@ import { element, type FiniteSpace, finite } from "@bjornpagen/testing/gen"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { natural, int8 } from "#compiler/public/fields.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -109,6 +109,6 @@ export const installationOf = (
 	const union = queryOver(base).rule(first).rule(second)
 	const top = schema.extend([base], "Top", [derivedBuilder("W", union, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }

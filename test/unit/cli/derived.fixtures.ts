@@ -167,6 +167,7 @@ const derivedMembers: { readonly [K in keyof SnapshotDerived]: K } = {
 	references: "references",
 	textDomains: "textDomains",
 	library: "library",
+	storedForms: "storedForms",
 	tables: "tables",
 	indexSet: "indexSet",
 	borrows: "borrows",

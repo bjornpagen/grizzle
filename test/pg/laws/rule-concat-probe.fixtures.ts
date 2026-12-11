@@ -12,6 +12,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { judgeRun, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -89,7 +90,12 @@ const concatProbeTemplate = (references: References): SubstrateTemplate<Installe
 		declaredIn: import.meta,
 		name: `rule concat probe ${references}`,
 		schema: concatSchema,
-		options: { ambient: ordinarySession, extensions: [], label: "rule_concat" },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: "rule_concat",
+			compile: fixtureInstallation
+		},
 		seed: storedSeed((installed) => [referenceRows(installed, references)])
 	})
 

@@ -70,7 +70,7 @@ import { blockSize, itemIdBytes, pageHeaderBytes } from "#compiler/core/page.ts"
 import type { CellSide } from "#compiler/ir/cells.ts"
 import { type CopyHops, copyHopsOf } from "#compiler/ir/copies.ts"
 import { mergeDags } from "#compiler/ir/dag.ts"
-import { type ExprDesc, mapExprChildren, type QueryDesc } from "#compiler/ir/desc.ts"
+import { type ExprDesc, mapExprChildren } from "#compiler/ir/desc.ts"
 import type { ExistenceConstraint } from "#compiler/ir/evidence.ts"
 import {
 	type ExprSpec,
@@ -165,6 +165,7 @@ import {
 	typePatterns
 } from "#compiler/scalar/regex/patterns.ts"
 import type { Owned, OwnedDeclaredDomain } from "#compiler/schema/own.ts"
+import { noServedReach } from "#compiler/schema/reach.ts"
 import { alignUp, maxAlign } from "#compiler/schema/representability.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
@@ -2406,19 +2407,18 @@ export const compileLaws = (
 	owned: Owned,
 	cycles: CycleSource
 ): Result.Result<LawModel, CompileError> =>
-	levelLaws(owned, new Set(), cycles, { kind: "analyzed" })
+	levelLaws(owned, cycles, { kind: "analyzed", reach: noServedReach })
 
 /**
- * compileLaws's law model of `owned`, its checked schema admitting `served`, the closed imports of the programs it serves,
- * and read as `reading` says (analysis/schema.ts checkedReality, RealityReading): a level's within its installation,
- * the installation's reading of each relation held by reference.
+ * compileLaws's law model of `owned`, its checked schema read as `reading` says (analysis/schema.ts checkedReality,
+ * RealityReading): analyzed under what the programs it serves reach, or a level's within its installation, the
+ * installation's reading of each relation held by reference.
  */
 export const levelLaws = (
 	owned: Owned,
-	served: ReadonlySet<QueryDesc>,
 	cycles: CycleSource,
 	reading: RealityReading
-): Result.Result<LawModel, CompileError> => dischargedLaws(owned, served, cycles, "native", reading)
+): Result.Result<LawModel, CompileError> => dischargedLaws(owned, cycles, "native", reading)
 
 /**
  * The law model of an owned schema as the law oracle's conservative installation holds it (program/install.ts
@@ -2427,20 +2427,21 @@ export const levelLaws = (
  * identities.
  */
 export const conservativeLaws = (owned: Owned): Result.Result<LawModel, CompileError> =>
-	dischargedLaws(owned, new Set(), { kind: "planned" }, "triggers", { kind: "analyzed" })
+	dischargedLaws(owned, { kind: "planned" }, "triggers", {
+		kind: "analyzed",
+		reach: noServedReach
+	})
 
-/** The law model of `owned` under `cycles`, its checked schema admitting the closed imports `served` and read as
- * `reading` says, its rules over queries that lower to foreign keys discharged as `discharge` says. */
+/** The law model of `owned` under `cycles`, its checked schema read as `reading` says, its rules over queries that lower to foreign keys discharged as `discharge` says. */
 const dischargedLaws = (
 	owned: Owned,
-	served: ReadonlySet<QueryDesc>,
 	cycles: CycleSource,
 	discharge: RuleDischarge,
 	reading: RealityReading
 ): Result.Result<LawModel, CompileError> => {
 	const keys = new KeyLedger(owned.unrepresentable)
 	return keys.first(
-		Result.flatMap(checkedReality(owned, served, reading), (checked) =>
+		Result.flatMap(checkedReality(owned, reading), (checked) =>
 			Result.flatMap(buildTheory(checked), (theory) =>
 				specialize(theory, checked, cycles, discharge, keys)
 			)

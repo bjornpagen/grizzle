@@ -1620,12 +1620,17 @@ definition is unit-local, as a rule judged whole is ([Rules over queries](#rules
 - it reads no field grizzle rewrites in place, a fold's running value;
 - its table can hold its rows: every key it provably has fits a B-tree entry, and its fields convert to columns
   apart;
-- and a reader besides its laws reads it: a query, a role, a family, a tree, a fold, or a derived relation so read in
-  turn. A table serves reads. A derived relation that only its schema's checks, keys and containments read is live,
-  each of them judged on its definition at the keys a write touched, the keys an upkeep would re-derive it at, with no
-  table written, no fact it lost checked and no row captured. It stays stored where its upkeep runs at fewer writes than
-  its laws would be judged at: over a sealed unit, whose upkeep runs at the founding write alone, and where it reads a
-  sealed unit by reference, whose founding runs no upkeep of it.
+- and a program the installation serves reaches it: a query or a ChangeSet's query, read-back or bound rows of some
+  login's workload reads it, or a query entry a ChangeSet writes through does, or a derived relation one of them
+  reaches does, at any depth. A table serves reads. A derived relation no served program reaches is live, each law
+  over it judged on its definition at the keys a write touched, the keys an upkeep would re-derive it at, with no table
+  written, no fact it lost checked and no row captured; an installation with no login stores none so. Where its laws
+  alone reach it, it stays stored only where a law judged on its definition would cost more than its upkeep or could
+  not be judged: its rows frozen at the installation or its unit sealed, whose upkeep runs at the founding write alone
+  (`founded`, `frozen`); a count, whose upkeep moves a group's count by each row a write adds or removes (`counted`);
+  and where it reads a sealed unit by reference, whose founding runs no upkeep of it (`reference`). snapshot.json
+  records every relation the installation stores and for whom (`derived.storedForms`), which a login's compile from
+  the snapshot reads, so it stores exactly what generate stored whatever its own workload reaches.
 
 Whether the relations it reads are closed or open decides nothing. A definition over closed relations alone that joins
 two units' rows could lose a fact two writers inserted into the two at once, so it is live; one over a relation open
@@ -1687,7 +1692,7 @@ Every other derived relation is live: it stores nothing, and every query that ma
 its definition. `grizzle generate` records each live one in manifest.json, under `report.liveDerived`, with why:
 `notUnitLocal`, naming the condition it lacks (`unitKey`, `split`, `negation`, `aggregate`, `recursion`,
 `shape`, `hidden`, `noUnit`, `call`, `borrow` or `reference`) and where, `unrepresentable`, naming why no table could
-hold its rows, or `lawsAlone`, no reader but its laws.
+hold its rows, or `unserved`, no served program reaching it and no law needing its table.
 
 A stored relation's table serves a read exactly where its rows are its definition's there:
 - **A query** that matches it reads the table, a range of its key, never its definition.

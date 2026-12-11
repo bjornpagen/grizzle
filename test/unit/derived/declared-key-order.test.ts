@@ -26,8 +26,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	columnOf,
@@ -53,7 +53,7 @@ export const aKeyLawOverAStoredDerivedRelationIsHeldByAnIndexInTheLawsOrder = pr
 			Effect.sync(() => {
 				const owned = owning(schemaOf(order))
 				const installation = succeeded(
-					compileInstallation(owned, installOptions(owned, "pinned")),
+					fixtureInstallation(owned, installOptions(owned, "pinned")),
 					"the installation compiles"
 				)
 				const placed = installation.checked.canonicalOf("Placed")
@@ -101,7 +101,7 @@ export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrep
 			check: (_, c: Case<TextFeature>) => (text) =>
 				Effect.sync(() => {
 					const owned = owning(textSchemaOf(text))
-					const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
+					const compiled = fixtureInstallation(owned, installOptions(owned, "pinned"))
 					c.note(`value ${text}`)
 					if (text === "bounded") {
 						succeeded(compiled, "a key law over a bounded text installs")

@@ -18,7 +18,6 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -36,6 +35,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import {
 	type Installed,
@@ -479,7 +479,7 @@ const judgeTemplate = (judge: Judge, shape: ShapeKey) => {
 		options: {
 			label: `${judge}_judge_${width}_${order}`,
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}
@@ -515,6 +515,7 @@ const storedTemplate = (shape: ShapeKey, documents: number): SubstrateTemplate<I
 		schema: judgeSchema("whole", shape),
 		options: {
 			ambient: ordinarySession,
+			compile: fixtureInstallation,
 			extensions: [],
 			label: `whole_judge_${width}_${order}`
 		},

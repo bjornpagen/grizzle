@@ -24,7 +24,6 @@ import type { LawIndexKey, LawKeyBlock, NativeColumn, TheoryTable } from "#compi
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
@@ -38,6 +37,7 @@ import {
 } from "#compiler/sql/requests.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -446,7 +446,7 @@ export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning(Indexed)
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
@@ -689,7 +689,7 @@ export const installShelf = (shelf: Shelf) => {
 		statements: shelf.flipped ? Arr.reverse(keys) : keys,
 		bases: []
 	})
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting([shelfLookup])]
 	})
@@ -769,7 +769,7 @@ export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
 		statements: [],
 		bases: []
 	})
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})

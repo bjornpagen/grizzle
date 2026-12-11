@@ -4,7 +4,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -32,6 +31,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitExpr, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	arrayReadOf,
 	capturedDeltasOf,
@@ -474,7 +474,7 @@ const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const read = readFields(shape)
 	const advices = advicesIn(installation)
 	for (const { routine, query: statement } of judgedStatementsOf(installation)) {
@@ -686,7 +686,7 @@ const deltasRead = (
  */
 export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 	const owned = owning(guardedSchemaOf(g))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const advices = advicesIn(installation)
 	const routines = new Map(
 		Arr.map(judgeFunctionsOf(installation), (f) => [f.created.name.name, f] as const)

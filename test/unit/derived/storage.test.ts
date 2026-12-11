@@ -427,7 +427,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original: "\tif (served && recursive(held.definition)) {\n",
+				original: "\tif (upkept && recursive(held.definition)) {\n",
 				replacement: "\tif (false && recursive(held.definition)) {\n",
 				why: "A recursion over a unit no founding write writes whole admitted as any other definition: the places a document reaches along its links stored, though no write's delta keeps a recursion's rows, so its upkeep could only re-derive the document at every write (lane DELTAUP's dispatch refuses it)."
 			},

@@ -8,7 +8,6 @@ import { planFiles } from "#compiler/deploy/phases/files.ts"
 import { type LawChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { Bit, closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -26,6 +25,7 @@ import {
 import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 
@@ -250,7 +250,7 @@ export const checksIn = (shape: Shape, name: string): LawChecks => {
 	const levels = Arr.map(owned.levels, (_, i) => identity.schema(parsedSchemaName(`${name}_${i}`)))
 	return lawChecks(
 		succeeded(
-			compileInstallation(
+			fixtureInstallation(
 				owned,
 				completeInstallOptions(owned, levels, [], [], firstCodebook(rostersOf(owned)), "pinned")
 			)

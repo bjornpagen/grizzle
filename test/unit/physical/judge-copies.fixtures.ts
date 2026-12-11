@@ -4,7 +4,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
@@ -12,7 +11,7 @@ import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import type { FromItem, FromSource, OperandSelect } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
@@ -180,7 +179,7 @@ const limitReadsOf = (statement: OperandSelect): number => {
  */
 export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	/** The delta whose judge reads the limits at several sites: the budgets' added rows, or under `names` the assignments'. */
 	const relation = c.kind === "facts" ? "Budget" : "Assignment"
 	const over = defined(

@@ -11,6 +11,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -91,7 +92,12 @@ const unitBoundTemplate = (nodes: (typeof sizes)[number]): SubstrateTemplate<Ins
 		declaredIn: import.meta,
 		name: `unit bound ${nodes}`,
 		schema: UnitBound,
-		options: { ambient: ordinarySession, extensions: [], label: "unit_bound" },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: "unit_bound",
+			compile: fixtureInstallation
+		},
 		seed: storedSeed((installed) =>
 			Arr.flatMap(
 				Array.from({ length: stored }, (_, i) => i + 2),

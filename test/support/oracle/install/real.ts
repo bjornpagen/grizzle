@@ -17,7 +17,6 @@ import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation, InstallOptions } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import {
 	fullRoleDesc,
@@ -30,7 +29,13 @@ import {
 } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
-import { allocatedDesc, draftedSql, type FixtureSchema, filledSql } from "#test/support/compile.ts"
+import {
+	allocatedDesc,
+	draftedSql,
+	type FixtureSchema,
+	filledSql,
+	fixtureInstallation
+} from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { foreignKeyColumns, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
@@ -72,7 +77,7 @@ interface RealPlanOptions {
 	 */
 	readonly codes: Codebook
 	/**
-	 * The installation's compile (program/install.ts): compileInstallation, which `grizzle generate` composes,
+	 * The installation's compile (program/install.ts): fixtureInstallation, which `grizzle generate` composes,
 	 * or conservativeInstallation, the same installation with every rule over a query discharged by triggers, a
 	 * lowering's oracle.
 	 */
@@ -154,7 +159,7 @@ const ownedLogin =
 		return owned.value
 	}
 
-/** The oracle's one login over `desc` (oracleLogin), owned, as compileInstallation takes it. */
+/** The oracle's one login over `desc` (oracleLogin), owned, as fixtureInstallation takes it. */
 export const oracleOwnedLogin = (desc: SchemaDesc): OwnedLogin =>
 	ownedLogin((d) => d)(oracleLogin(desc))
 
@@ -574,7 +579,7 @@ export const installRealSchema = (
 				installation: identity.schema(parsedSchemaName(schema)),
 				extensions: options.extensions,
 				codes: firstCodebook(rostersOf(owned)),
-				compile: compileInstallation
+				compile: fixtureInstallation
 			})
 		)
 		yield* installRealPlan(substrate.admin, substrate.database, plan)

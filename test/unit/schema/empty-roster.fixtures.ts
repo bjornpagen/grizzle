@@ -10,7 +10,6 @@ import { identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closed, relation } from "#compiler/public/dynamic.ts"
 import { bit, closedId } from "#compiler/public/fields.ts"
@@ -23,7 +22,12 @@ import { rostersOf } from "#compiler/schema/own.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { unstated } from "#test/support/change-login.ts"
-import { compileTemplateOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import {
+	compileTemplateOver,
+	testArtifacts,
+	testCompile,
+	fixtureInstallation
+} from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -108,7 +112,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		"the read of none of the roster's handles, `.where(Logic.or([]))`"
 	)
 	succeeded(
-		compileInstallation(owning(value), {
+		fixtureInstallation(owning(value), {
 			...installOptions(owning(value), "pinned"),
 			levels: [identity.schema(parsedSchemaName("registry"))]
 		}),

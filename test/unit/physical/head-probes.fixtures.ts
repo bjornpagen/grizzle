@@ -10,13 +10,13 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import { headStamper } from "#compiler/physical/ddl/stamps.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { type AnyRelation, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import type { FromSource, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
@@ -139,7 +139,7 @@ const storedReadOf = (
 /** Every read of a head's table in a routine `shape`'s installation creates, at any depth of its body. */
 export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 	const owned = owning(schemaOf(shape))
-	const { statements } = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const { statements } = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const heads = headsIn(statements)
 	return Arr.flatMap(statements, (s) => {
 		if (s.kind !== "createFunction" || s.security !== "DEFINER") {

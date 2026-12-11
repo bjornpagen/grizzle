@@ -5,7 +5,6 @@ import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { baselineRuleChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -22,6 +21,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { foundQueryOf, judgedStatementsOf, rowProbeStatementsOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -165,7 +165,7 @@ const templateOf = (shape: Shape) =>
 		options: {
 			label: shape === "one unit" ? "open_unit_one" : "open_unit_two",
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

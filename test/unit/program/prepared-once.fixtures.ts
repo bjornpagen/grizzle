@@ -28,6 +28,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
+import { noServedReach } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 import { Id } from "#test/support/ids.ts"
@@ -150,7 +151,7 @@ export const footprintsLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Pro
 	const built = defined(builtLogin(value), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	const basis = succeeded(
-		installBasis(owned, firstCodebook(rostersOf(owned)), new Set()),
+		installBasis(owned, firstCodebook(rostersOf(owned)), noServedReach),
 		"the base's basis"
 	)
 	return {

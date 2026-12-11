@@ -8,7 +8,6 @@ import { identity } from "#compiler/core/identity.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { generated, float8, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -18,7 +17,7 @@ import { compiledExpr, noParamLeaf, noValueLeaf } from "#compiler/scalar/compute
 import { patternMatchers, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { installationSql } from "#test/support/compile.ts"
+import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
 import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { doubleTextGen } from "#test/support/lexical.ts"
 import {
@@ -158,7 +157,7 @@ const parsed = schema("ParseDouble", [Keys], [])
 export const parseDoubleInstallation = (schemaName: string) =>
 	Effect.gen(function* () {
 		const owned = owning(parsed)
-		const real = compileInstallation(owned, {
+		const real = fixtureInstallation(owned, {
 			...installOptions(owned, "pinned"),
 			levels: [identity.schema(parsedSchemaName(schemaName))]
 		})

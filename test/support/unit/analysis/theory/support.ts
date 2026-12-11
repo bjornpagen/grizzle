@@ -1,7 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Order, Record as Rec, String as Str } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import { buildTheory, type Theory } from "#compiler/analysis/theory/theory.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -61,7 +61,7 @@ export interface TestTheory extends Theory {
 /** The theory of a schema description with its laws' violation queries, or its first refusal. */
 export const theoryResult = (desc: SchemaDesc): Result.Result<TestTheory, CompileError> =>
 	Result.flatMap(
-		Result.flatMap(own(decodedSchema(desc)), (owned) => checkedSchema(owned)),
+		Result.flatMap(own(decodedSchema(desc)), (owned) => checkedReality(owned, unservedReading)),
 		(checked) =>
 			Result.flatMap(buildTheory(checked), (t) =>
 				Result.map(theoryViolations(checked, t), (violations) =>

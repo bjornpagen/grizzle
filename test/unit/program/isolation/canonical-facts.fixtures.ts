@@ -12,7 +12,8 @@ import {
 	relation,
 	role,
 	schema,
-	unit
+	unit,
+	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
@@ -44,7 +45,8 @@ const Link = relation("Link", { doc: int4, at: int4, toDoc: int4, toAt: int4 }, 
  * join of a place with its note, a query of that unit alone, which the live relation Linked imports at each link's
  * target, across documents, so the join is an anonymous stored canonical relation (analysis/derived/canonical.ts),
  * `__canonical_<digest>`, read by reference; and one role writing every base relation by the member `write` names,
- * holding each whole, so a read-back over the schema is its own and reads the join through its whole view.
+ * holding each whole, so a read-back over the schema is its own and reads the join through its whole view; and a reader
+ * of Linked's rows, so a table serves the join.
  */
 export const canonicalLoginOf = (write: Write) => {
 	const base = schema(
@@ -99,10 +101,17 @@ export const canonicalLoginOf = (write: Write) => {
 					)
 		}
 	})()
-	const value = login(top, "app", [writer], {
+	/** A reader of Linked's rows, which reads the join through Linked's definition, so a table serves the join
+	 * (analysis/derived/storage.ts) whatever the writer's member reads. */
+	const reader = role(top, "reader", wholeEntriesOf(top), { writes: {}, contexts: [], scope: {} })
+	const linked = query(reader).rule((r) => {
+		const { doc, at, v: x } = v(Linked, "linked")
+		return r.match(Linked, { doc, at, v: x }).find({ doc, at, v: x })
+	})
+	const value = login(top, "app", [writer, reader], {
 		connections: 1000,
 		sla: { millis: 600_000 },
-		workload: [workload(writer, { member })]
+		workload: [workload(writer, { member }), workload(reader, { linked })]
 	})
 	return changeLogin(value)
 }

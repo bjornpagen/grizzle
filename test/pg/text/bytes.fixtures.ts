@@ -17,6 +17,7 @@ import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installMigrated as install } from "#test/support/install-migrate.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -166,7 +167,7 @@ export const checkBatch = (
 				Rec.values(Rec.fromEntries(Arr.map(relations, (r, i) => [relationName(i), r]))),
 				[]
 			),
-			{ ambient: ordinarySession, label: "bytes", extensions: [] }
+			{ ambient: ordinarySession, label: "bytes", extensions: [], compile: fixtureInstallation }
 		)
 		const substrate = yield* Substrate
 		const session = yield* substrate.session({ ...ownerSession(), label: "bytes writer" })

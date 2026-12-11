@@ -3,7 +3,6 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
@@ -20,6 +19,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -117,7 +117,7 @@ export const printsAt = (shape: Shape) =>
 	Effect.gen(function* () {
 		const owned = owning(schemaOf(shape))
 		const [, counts] = yield* everyCallCount(
-			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
+			Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
 			(file) => file === counted
 		)
 		const callsOf = (name: string): number =>

@@ -22,12 +22,7 @@ import {
 	type InstallOptions,
 	servedPlan
 } from "#compiler/physical/install/compile.ts"
-import {
-	basisOf,
-	conservativeBasis,
-	type InstallBasis,
-	installBasis
-} from "#compiler/physical/install/plan.ts"
+import { basisOf, conservativeBasis, type InstallBasis } from "#compiler/physical/install/plan.ts"
 import { lawModel } from "#compiler/program/laws.ts"
 import { type Owned, type OwnedRelation, wholeViewOf } from "#compiler/schema/own.ts"
 import type { ManifestStatement, ObjectName } from "#compiler/sql/ast.ts"
@@ -35,11 +30,36 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
 /**
  * The installation over a basis (physical/install/plan.ts installBasis) under the settings and extensions of
- * `options`, whose codes are the basis's (compileInstallation): every law of its theory discharged, its settings
+ * `options`, whose codes are the basis's: every law of its theory discharged, its settings
  * admitted (physical/install/compile.ts admittedSettings), its plan (servedPlan: planInstallation with the types its
  * extensions' served programs cast their parameters to), then its objects built from the plan (installationOfPlan),
  * each index it judges refused settled in one key ledger at the end. Its plan, its rules' checks and its index plan
  * are phases reported to `phases` (`installPlan`, `judge`, `indexes`).
+ *
+ * It is the installation of an owned schema, under the policy it was owned under, for the installation that holds the
+ * basis's codes: the obligation graph of every native object, each with its DDL, its reasons and its phase, in a
+ * deterministic install order; the manifest; the planned indexes with their merged provenance; and the install script,
+ * its statements as SQL trees, printed only where they are sent or drafted. It is pure: no database, no clock, no file.
+ *
+ * The steps follow the dependency order: the namespace and the refusal function every write statement that can refuse
+ * raises through; the isolation default and guard; each roster's names constant and domains and each closed
+ * relation's constants (physical/ddl/constants.ts), the structural text domains and the declared domains; the declared
+ * functions, their row types and their owner (physical/ddl/functions.ts); the tables with their identities and their column checks (physical/ddl/column-checks.ts), a range's shape, width
+ * and domain-endpoint checks among them, which every installation carries because a range's storage is never optional;
+ * the tags, keys, CHECKs and references the law model specialized; the validation of every closed payload with a nontrivial refinement
+ * (`refinedConstantsExtension`), which every installation carries because the compiler relies on a closed fact's
+ * membership only once PostgreSQL has validated it; then the caller's extensions; then the law-maintenance and workload
+ * indexes, deduplicated against the key indexes; then, in Publish, the worlds: the logins, their roles with their
+ * schemas, views, grants and policies, the logins' defaults, and the PUBLIC revokes. An extension of btree_gist precedes
+ * any range key or GiST index with a scalar component.
+ *
+ * Every constraint it installs, with the law a violation reports, is its plan's (InstallPlan.constraintLaws), which no
+ * extension adds to. A derived relation that no extension claims is reported in `deferred`: the natives are installed,
+ * and the caller decides whether the installation is complete enough for its purpose.
+ *
+ * The script is one transaction run as the migration identity, the owner; on a fresh schema every table is empty, so
+ * ordinary CREATE INDEX serves. What it stores is its basis's: the law model levelLaws admitted over the reach of the
+ * programs the installation serves (installBasis, schema/reach.ts ServedReach).
  */
 export const installationOver = (
 	basis: InstallBasis,
@@ -62,40 +82,8 @@ export const installationOver = (
 	)
 }
 
-/** The installation of an owned schema, under the policy it was owned under, for the installation that holds
- * `options.codes`: the obligation graph of every native object, each with its DDL, its reasons and its phase, in a
- * deterministic install order; the manifest; the planned indexes with their merged provenance; and the install script,
- * its statements as SQL trees, printed only where they are sent or drafted. It is pure: no database, no clock, no file.
- *
- * The steps follow the dependency order: the namespace and the refusal function every write statement that can refuse
- * raises through; the isolation default and guard; each roster's names constant and domains and each closed
- * relation's constants (physical/ddl/constants.ts), the structural text domains and the declared domains; the declared
- * functions, their row types and their owner (physical/ddl/functions.ts); the tables with their identities and their column checks (physical/ddl/column-checks.ts), a range's shape, width
- * and domain-endpoint checks among them, which every installation carries because a range's storage is never optional;
- * the tags, keys, CHECKs and references the law model specialized; the validation of every closed payload with a nontrivial refinement
- * (`refinedConstantsExtension`), which every installation carries because the compiler relies on a closed fact's
- * membership only once PostgreSQL has validated it; then the caller's extensions; then the law-maintenance and workload
- * indexes, deduplicated against the key indexes; then, in Publish, the worlds: the logins, their roles with their
- * schemas, views, grants and policies, the logins' defaults, and the PUBLIC revokes. An extension of btree_gist precedes
- * any range key or GiST index with a scalar component.
- *
- * Every constraint it installs, with the law a violation reports, is its plan's (InstallPlan.constraintLaws), which no
- * extension adds to. A derived relation that no extension claims is
- * reported in `deferred`: the natives are installed, and the caller decides whether the installation is complete
- * enough for its purpose.
- *
- * The script is one transaction run as the migration identity, the owner; on a fresh schema every table is empty, so
- * ordinary CREATE INDEX serves. */
-export const compileInstallation = (
-	owned: Owned,
-	options: InstallOptions
-): Result.Result<Installation, CompileError> =>
-	Result.flatMap(installBasis(owned, options.codes, new Set()), (basis) =>
-		installationOver(basis, options, silentPhases)
-	)
-
 /**
- * The law oracle's conservative installation of `owned`: compileInstallation's under `options`, over the law model that
+ * The law oracle's conservative installation of `owned` under `options`, over the law model that
  * discharges every rule over a query by its deferred constraint triggers (laws/model/model.ts conservativeLaws), a rule
  * that lowers to foreign keys among them, as the write oracle's conservative realization keeps every boundary the
  * optimized artifact elides. Its laws are the installation's laws under the same identities, so a write each

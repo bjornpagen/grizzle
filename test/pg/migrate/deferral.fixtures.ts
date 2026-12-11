@@ -6,12 +6,12 @@ import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { alterationStatement } from "#compiler/deploy/diff/plan.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { generated, int4 } from "#compiler/public/fields.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { joined } from "#test/support/chunked.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type DraftedVersion,
 	draftVersion,
@@ -120,7 +120,7 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 			const draft = yield* draftVersion(
 				{ schema: schemaOf(name, shape), declarations: noDeclarations },
 				{ installation, previous, step },
-				{ extensions: [], compile: compileInstallation, review: noPlaceholders }
+				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			drafted.push(draft)
 			previous = fromSnapshot(draft.snapshot)

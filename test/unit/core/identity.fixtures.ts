@@ -16,7 +16,6 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Xml } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, domain, natural, int8 } from "#compiler/public/fields.ts"
 import {
@@ -36,7 +35,7 @@ import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { CommentTarget } from "#compiler/sql/ast.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
-import { allocatedLevels } from "#test/support/compile.ts"
+import { allocatedLevels, fixtureInstallation } from "#test/support/compile.ts"
 import type { relation as descRelation } from "#test/support/fixtures/ir/desc.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -141,7 +140,7 @@ const schemaNames = ["gz_naming_one", "gz_naming_two", "gz_naming", "gz_naming_a
 export const installed = (owned: Owned, login: AnyLogin, at: Identity<"schema">): Installation => {
 	const logins = [succeeded(ownLogin(defined(loginDescOf(login), "a login value")))]
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

@@ -22,7 +22,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, uniqueArray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
@@ -94,7 +94,7 @@ export const theCheckedSchemasOverOneClosedRelationAdmitEachPatternItsRowsHoldOn
 					const [, counts] = yield* callCounts(
 						Effect.sync(() => {
 							for (const _ of indices(times)) {
-								succeeded(checkedSchema(owned), "the schema checks")
+								succeeded(checkedReality(owned, unservedReading), "the schema checks")
 							}
 						}),
 						admissionSites

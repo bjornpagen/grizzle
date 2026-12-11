@@ -24,10 +24,10 @@ import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { reverseColumns } from "#compiler/ir/law.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { assertReferencesServed } from "#test/support/laws/referencing.ts"
 import {
 	columnNames,
@@ -55,7 +55,7 @@ export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunTha
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(reverseSchema([c])))
 				const installation = succeeded(
-					compileInstallation(
+					fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

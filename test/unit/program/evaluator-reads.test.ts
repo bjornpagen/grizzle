@@ -165,9 +165,9 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\t\t(peers.get(peersOf(subject.reads, subject.query)) ?? []).every(\n",
+				original: "\t\t\t\t\t\t\t(r) => named(r.name) && formOfNamed(r).form.digest === digest\n",
 				replacement:
-					"\t\t\t\t(peers.get(peersOf(subject.reads, subject.query)) ?? []).filter((r) => formOfNamed(r).form.digest === digest).every(\n",
+					"\t\t\t\t\t\t\t(r) => formOfNamed(r).form.digest === digest && named(r.name)\n",
 				why: "Who reads D1's form is decided over every peer of its group formed, so D1's admission forms D2 and D3, which no case evaluates, and a schema of more copies forms more."
 			},
 			{

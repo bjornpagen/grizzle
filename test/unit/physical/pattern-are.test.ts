@@ -32,7 +32,6 @@ import { isRecord } from "#compiler/core/record.ts"
 import { admitSpelling } from "#compiler/ir/pattern.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
@@ -40,6 +39,7 @@ import { str } from "#compiler/public/text.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { textArrayLiteral } from "#compiler/sql/print.ts"
 import { refusalLoc, refused, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import { admittedPatternOver, families } from "#test/support/unit/text/generators.ts"
@@ -109,7 +109,7 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 				c.note(patterns.length === 1 ? "one pattern" : "several patterns")
 				const s = schemaOf(patterns)
 				const owned = owning(s.value)
-				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 				const ordered = Arr.map(
 					Arr.sort(
 						Arr.map(patterns, (source) => ({
@@ -306,7 +306,7 @@ export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsIt
 			Effect.sync(() => {
 				c.note(decided.grammar.length === 1 ? "one kind" : "several kinds")
 				const owned = owning(decidedSchemaOf(decided))
-				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+				const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 				const ares = new Set(
 					Arr.map(decided.patterns, (source) => matchAre(succeeded(admitSpelling(source)).spelling))
 				)
@@ -394,13 +394,13 @@ export const onlyAClosedRelationsOwnStrPatternFieldHoldsPatternsAndEachOfItsValu
 					}
 					if (kind === "a text payload no pattern reads") {
 						succeeded(
-							compileInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
+							fixtureInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
 							"a text payload no match reads is never admitted as a pattern"
 						)
 						return
 					}
 					const error = refused(
-						compileInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
+						fixtureInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
 						"MalformedDescription",
 						kind
 					)

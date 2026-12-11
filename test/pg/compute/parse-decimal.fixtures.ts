@@ -9,7 +9,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { bool, int4, numeric } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { numericText, str } from "#compiler/public/text.ts"
@@ -22,7 +21,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxFractionDigits } from "#compiler/scalar/values/fault.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { installationSql } from "#test/support/compile.ts"
+import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
 import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { decimalTextGen } from "#test/support/lexical.ts"
 import {
@@ -223,7 +222,7 @@ const parsed = schema("ParseDecimal", [Ranges], [])
 export const parseDecimalInstallation = (schemaName: string) =>
 	Effect.gen(function* () {
 		const owned = owning(parsed)
-		const real = compileInstallation(owned, {
+		const real = fixtureInstallation(owned, {
 			...installOptions(owned, "pinned"),
 			levels: [identity.schema(parsedSchemaName(schemaName))]
 		})

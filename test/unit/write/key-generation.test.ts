@@ -27,12 +27,16 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { keyLookup } from "#compiler/query/build/key.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import {
+	writeOver,
+	testArtifacts,
+	testCompile,
+	fixtureInstallation
+} from "#test/support/compile.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -67,7 +71,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 					const keyed = schemaOf(primary)
 					const owned = owning(keyed.s)
 					const installation = succeeded(
-						compileInstallation(owned, installOptions(owned, "pinned")),
+						fixtureInstallation(owned, installOptions(owned, "pinned")),
 						"R's installation"
 					)
 					const table = defined(

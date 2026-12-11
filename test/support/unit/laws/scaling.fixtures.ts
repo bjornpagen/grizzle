@@ -16,12 +16,12 @@ import { firstCodebook } from "#compiler/ir/codes.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	and,
 	type AuthoredRelationDesc,
@@ -404,7 +404,7 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 				const owned = owning(scaledAt.desc)
 				const login = succeeded(ownLogin(oracleLogin(owned.desc)))
 				return succeeded(
-					compileInstallation(
+					fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,
@@ -433,7 +433,7 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 						firstCodebook(rostersOf(owned)),
 						"pinned"
 					)
-					return succeeded(compileInstallation(owned, options))
+					return succeeded(fixtureInstallation(owned, options))
 				})
 			)
 	}

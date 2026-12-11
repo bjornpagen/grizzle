@@ -3,12 +3,12 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Formatter } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** One case: Rare's rows contained in Item's at the place or not, and Joined's rule matching Item first or Rare. */
@@ -70,5 +70,5 @@ export const sparedCompiles = (c: Spared, note: (r: Reached) => void): void => {
 		c.containment === "rare in item" ? "a containment spares Item's added side" : "no containment"
 	)
 	note(c.first === "Item" ? "Item matched first" : "Rare matched first")
-	succeeded(compileInstallation(owned, installOptions(owned, "pinned")), Formatter.format(c))
+	succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")), Formatter.format(c))
 }

@@ -31,10 +31,10 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	buildExecutesWorld,
 	executesWorldGen,
@@ -60,7 +60,7 @@ export const theEXECUTEGrantsOfARoleAreExactlyTheConstantsItsStatementsEvaluateT
 				const built = buildExecutesWorld(world, "Grants")
 				const owned = owning(built.schema)
 				const own = ownLogin(defined(loginDescOf(built.login), "a login built by login(...)"))
-				const compiled = compileInstallation(
+				const compiled = fixtureInstallation(
 					owned,
 					completeInstallOptions(
 						owned,

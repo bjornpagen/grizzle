@@ -10,8 +10,8 @@
  * and Laws above that stating one law over a derived relation of the ledger: no item shown twice to a child across the
  * sittings of served tests (`key(on(Exposed, "child", "item"))`, Exposed the ledger's presentations joined to their
  * sittings' served tests), or every GATE outcome's step is a STOP's and every STOP's a GATE's (`mirrors` of GateRun and
- * StopRun, two selections of Outcome, a level below Laws, which reads each besides the mirrors through a copy of its
- * rows, so a table serves each where a unit holds it). One login, over the ledger or over Laws, whose one role inserts the law's
+ * StopRun, two selections of Outcome, a level below Laws, each read whole by a login of its own besides the mirrors, so a
+ * table serves each where a unit holds it). One login, over the ledger or over Laws, whose one role inserts the law's
  * relation (Shown or Outcome) by one ChangeSet: listed in the workload generate compiles, compiled from the snapshot
  * alone over an installation generate drafted with the role a direct writer, or compiled from the snapshot alone over
  * an installation generate drafted with the role serving another ChangeSet, one inserting a Note alone, so the
@@ -72,6 +72,7 @@ import { joined, jsonOf } from "#test/support/chunked.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import { writesOf } from "#test/support/role-writes.ts"
+import { readerLogin } from "#test/support/serving.ts"
 import { file } from "#test/support/unit/cli/served-borrowed.fixtures.ts"
 
 const Session = relation("Session", { child: int4, stage: int4, test: int4 }, ["child", "stage"])
@@ -170,32 +171,19 @@ const towerOf = (c: CrossCase) => {
 	const GateRun = derived("GateRun", runsOf(gate))
 	const StopRun = derived("StopRun", runsOf(stop))
 	const Runs = schema.extend([Serving], "runs", [GateRun, StopRun], [])
-	/** GateRun's and StopRun's rows as they are, a reader of each besides the mirrors, so a table serves each
-	 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
-	const GateSeen = derived(
-		"GateSeen",
-		query(Runs).rule((r) => {
-			const { child, stage, at } = v(GateRun, "run")
-			return r.match(GateRun, { child, stage, at }).find({ child, stage, at })
-		})
-	)
-	const StopSeen = derived(
-		"StopSeen",
-		query(Runs).rule((r) => {
-			const { child, stage, at } = v(StopRun, "run")
-			return r.match(StopRun, { child, stage, at }).find({ child, stage, at })
-		})
-	)
 	const Laws =
 		c.law === "key"
 			? schema.extend([Serving], "laws", [Exposed], [key(on(Exposed, "child", "item"))])
 			: schema.extend(
 					[Runs],
 					"laws",
-					[GateSeen, StopSeen],
+					[],
 					[mirrors(on(GateRun, "child", "stage", "at"), on(StopRun, "child", "stage", "at"))]
 				)
-	return { Ledger, Laws }
+	/** The relations a login besides the writer's reads whole, so a table serves each where a unit holds it
+	 * (analysis/derived/storage.ts): GateRun and StopRun under the mirrors, none under the key. */
+	const read = c.law === "key" ? [] : [GateRun, StopRun]
+	return { Ledger, Laws, read }
 }
 
 /** The law's refusal, by the oracle: the key's where no unit holds a child's presentations; the mirrors' never. */
@@ -240,7 +228,7 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: Case<Feature>) => (c) =>
 			Effect.gen(function* () {
-				const { Ledger, Laws } = towerOf(c)
+				const { Ledger, Laws, read } = towerOf(c)
 				const base = c.level === "ledger" ? Ledger : Laws
 				notes.note(c.level === "ledger" ? "a login below the law" : "a login at the law's level")
 				const written = c.law === "key" ? Shown : Outcome
@@ -325,7 +313,11 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Laws], logins: [app] }),
+							installations: () =>
+								Promise.resolve({
+									schemas: [Laws],
+									logins: read.length === 0 ? [app] : [app, readerLogin(Laws, read)]
+								}),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							planAdvice: "pinned",

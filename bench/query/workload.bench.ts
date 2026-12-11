@@ -31,14 +31,13 @@ import { identity } from "#compiler/core/identity.ts"
 import { withWorkload } from "#compiler/physical/access/extension.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
+import { compileTestWorkload, fixtureInstallation, testCompile } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -208,7 +207,7 @@ export default defineGate({
 				if (!planned.ok) {
 					return yield* Effect.die(new GateSetupError({ what: planned.error.message }))
 				}
-				const installed = compileInstallation(
+				const installed = fixtureInstallation(
 					owned,
 					withWorkload(
 						{

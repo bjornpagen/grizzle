@@ -5,7 +5,6 @@ import { defined } from "@bjornpagen/testing/assert"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { bool, closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -26,7 +25,7 @@ import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { RelationName } from "#compiler/types/schema/relation.ts"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { frontendOptions } from "#test/support/compile.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { cs, descOf } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -278,7 +277,7 @@ const installedAs = (desk: {
 	return Result.flatMap(
 		ownLogin(defined(loginDescOf(desk), "a login built by login(...)")),
 		(own) =>
-			compileInstallation(
+			fixtureInstallation(
 				owned,
 				completeInstallOptions(
 					owned,

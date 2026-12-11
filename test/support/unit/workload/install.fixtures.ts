@@ -11,7 +11,6 @@ import { readColumns } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { identText } from "#compiler/physical/obligations/graph.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -19,7 +18,7 @@ import { paramValue } from "#compiler/query/build/rule.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { isChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import { owning } from "#test/support/policy.ts"
@@ -41,7 +40,7 @@ const installWith = (
 	physical: WorkloadPhysical
 ): Result.Result<Installation, CompileError> => {
 	const owned = owning(schema)
-	return compileInstallation(owned, withWorkload(installOptions(owned, "pinned"), physical))
+	return fixtureInstallation(owned, withWorkload(installOptions(owned, "pinned"), physical))
 }
 
 /** The installation of `schema` serving `programs` as generate drafts it (fixtures.ts servedOf), or its refusal. */

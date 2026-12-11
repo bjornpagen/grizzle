@@ -11,6 +11,7 @@ import { param, query, type Rule, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
@@ -153,6 +154,7 @@ const templateOf = (shape: Shape): SubstrateTemplate<Installed> =>
 		schema: schemaOf(shape),
 		options: {
 			ambient: ordinarySession,
+			compile: fixtureInstallation,
 			extensions: [],
 			label: `rule_copies_${String(shape.rules)}_${String(shape.arms)}`
 		},

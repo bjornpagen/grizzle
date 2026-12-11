@@ -11,12 +11,12 @@ import type { LockClasses } from "#compiler/core/certificate.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { noHistory } from "#compiler/ir/codes.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The units a history's judges keep, each holding a table of its own, whose answers a stored tally counts. */
@@ -144,7 +144,7 @@ const installedStep = (step: Step, history: LockClasses): Installation => {
 	const owned = owning(schemaOf(step))
 	const options = installOptions(owned, "pinned")
 	return succeeded(
-		compileInstallation(owned, { ...options, codes: { ...options.codes, locks: history } })
+		fixtureInstallation(owned, { ...options, codes: { ...options.codes, locks: history } })
 	)
 }
 

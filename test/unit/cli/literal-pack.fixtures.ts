@@ -7,12 +7,12 @@ import type { CheckFinding } from "#cli/files-check.ts"
 import { cellsOfLiteral } from "#compiler/ir/cells.ts"
 import type { PackFault } from "#compiler/physical/ddl/literal.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
 import type { PackConstant, PackLayout } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	type Edit,
@@ -65,7 +65,7 @@ const packsOf = (
 	marks: ReadonlyArray<number | undefined>
 ): Readonly<{ packs: Readonly<Record<GridArray, PackConstant>>; cells: ReadonlyArray<bigint> }> => {
 	const owned = owning(gridSchemaOf(marks))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const grid = installation.names.closed("Grid")
 	const packOf = (name: string): PackConstant =>
 		defined(

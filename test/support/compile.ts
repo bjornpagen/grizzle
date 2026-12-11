@@ -20,7 +20,11 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
-import { type SchemaDesc as EngineSchemaDesc, levelOrder } from "#compiler/ir/desc.ts"
+import {
+	type SchemaDesc as EngineSchemaDesc,
+	levelOrder,
+	type QueryDesc
+} from "#compiler/ir/desc.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
@@ -44,7 +48,7 @@ import { sentStatement } from "#compiler/lower/shapes/index.ts"
 import type { SentStatement, StatementParts } from "#compiler/lower/shapes/index.ts"
 import { type ServedTypes, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
 import { namedRole } from "#compiler/physical/ddl/names.ts"
-import type { Installation } from "#compiler/physical/install/compile.ts"
+import type { Installation, InstallOptions } from "#compiler/physical/install/compile.ts"
 import {
 	basisOf,
 	installBasis,
@@ -64,12 +68,13 @@ import {
 } from "#compiler/program/compile.ts"
 import { queryInput, parseSchemaInput, type SchemaInput } from "#compiler/program/input.ts"
 
+import { silentPhases } from "#compiler/core/phase.ts"
+import { installationOver } from "#compiler/program/install.ts"
 import {
 	baseArtifacts,
 	type InstalledArtifacts,
 	roleArtifacts,
-	type SchemaArtifacts,
-	schemaArtifacts
+	type SchemaArtifacts
 } from "#compiler/program/schema.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 
@@ -88,6 +93,7 @@ import {
 } from "#compiler/program/workload/compile.ts"
 import type { BoundStatement } from "#compiler/runtime/write/bind.ts"
 import { type Owned, own, ownRole, rostersOf } from "#compiler/schema/own.ts"
+import type { ServedReach } from "#compiler/schema/reach.ts"
 import {
 	type Cte,
 	cteColumns,
@@ -211,9 +217,39 @@ export const inputArtifacts = (
 ): Result.Result<SchemaArtifacts, CompileError> =>
 	Result.flatMap(codebookFor(input, naming.codes), (codes) =>
 		naming.installation === undefined
-			? schemaArtifacts(input, { codes })
-			: allocatedArtifacts(input, identifierOf(naming.installation), codes, unserved)
+			? servedArtifacts(input, codes)
+			: allocatedArtifacts(input, identifierOf(naming.installation), codes, unserved, fixtureReach)
 	)
+
+/**
+ * The artifacts of a parsed schema input under its declared levels' own names and `codes`, storing every derived
+ * relation that can be stored (fixtureReach), as schemaArtifacts plans them otherwise.
+ */
+const servedArtifacts = (
+	input: SchemaInput,
+	codes: Codebook
+): Result.Result<SchemaArtifacts, CompileError> => {
+	const over = (owned: Owned) =>
+		Result.flatMap(installBasis(owned, codes, fixtureReach(owned)), (basis) =>
+			baseArtifacts(basis, unserved)
+		)
+	switch (input.kind) {
+		case "role":
+			return Result.flatMap(input.level.owned(), (role) =>
+				Result.flatMap(over(role.base), (base) =>
+					Result.flatMap(namedRole(role, base.names.levelSchemas), (named) =>
+						roleArtifacts(named, base)
+					)
+				)
+			)
+		case "built":
+			return Result.flatMap(input.content.owned(), over)
+		case "owned":
+			return over(input.owned)
+		case "desc":
+			return Result.flatMap(own(input.desc), over)
+	}
+}
 
 /**
  * The artifacts of a parsed schema input as the installation `installation` installs it: every level renamed under its
@@ -233,21 +269,26 @@ export const installedArtifacts = (
 		{
 			kind: "recorded",
 			installed: installation.installedParams
-		}
+		},
+		() => ({ kind: "recorded", stored: installation.checked.storedForms, imports: new Set() })
 	)
 
 /**
  * The artifacts of `input` with every level of its schema, a role's base among them, renamed under `allocated`, their
- * programs' parameters cast to the types `params` gives (physical/install/plan.ts ParamSource).
+ * programs' parameters cast to the types `params` gives (physical/install/plan.ts ParamSource), storing what `reach`
+ * gives each owned level (schema/reach.ts ServedReach): an installation's own, recorded, or every derived relation's.
  */
 const allocatedArtifacts = <S extends ParamSource>(
 	input: SchemaInput,
 	allocated: string,
 	codes: Codebook,
-	params: S
+	params: S,
+	reach: (owned: Owned) => ServedReach
 ): Result.Result<SchemaArtifacts<S>, CompileError> => {
 	const over = (owned: Owned) =>
-		Result.flatMap(installBasis(owned, codes, new Set()), (basis) => baseArtifacts(basis, params))
+		Result.flatMap(installBasis(owned, codes, reach(owned)), (basis) =>
+			baseArtifacts(basis, params)
+		)
 	return input.kind === "role"
 		? Result.flatMap(
 				ownRole({ ...input.desc, base: allocatedDesc(input.desc.base, allocated) }),
@@ -260,6 +301,38 @@ const allocatedArtifacts = <S extends ParamSource>(
 			)
 		: Result.flatMap(own(allocatedDesc(input.desc, allocated)), over)
 }
+
+/**
+ * The reach of programs that read every derived relation of `owned` and import `imports` (schema/reach.ts ServedReach
+ * `programs`): what a test whose subject is the engine's admission of stored relations states, so each relation that can
+ * be stored is, where a test of an installation states its logins' programs instead (servedReachOf).
+ */
+export const everyDerivedServed = (owned: Owned, imports: ReadonlySet<QueryDesc>): ServedReach => ({
+	kind: "programs",
+	derived: new Set(
+		Arr.flatMap(Rec.values(owned.relations), (r) => (r.kind === "derived" ? [r.name] : []))
+	),
+	imports
+})
+
+/**
+ * What a fixture that states no login serves: every derived relation of `owned`, importing nothing (everyDerivedServed),
+ * so each relation that can be stored is, as a fixture whose subject is a stored relation reads it. A fixture whose
+ * subject is what its logins' programs keep stored states them instead (test/support/serving.ts).
+ */
+export const fixtureReach = (owned: Owned): ServedReach => everyDerivedServed(owned, new Set())
+
+/**
+ * The installation of `owned` under `options` storing what a fixture that states no login serves (fixtureReach): over
+ * the basis that reach gives (physical/install/plan.ts installBasis), as generate compiles one over its logins' reach.
+ */
+export const fixtureInstallation = (
+	owned: Owned,
+	options: InstallOptions
+): Result.Result<Installation, CompileError> =>
+	Result.flatMap(installBasis(owned, options.codes, fixtureReach(owned)), (basis) =>
+		installationOver(basis, options, silentPhases)
+	)
 
 /**
  * The declared name the level at `depth` of a schema takes under the allocation `allocated`, the substrate's unique name

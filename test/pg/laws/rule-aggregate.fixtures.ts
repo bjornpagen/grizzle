@@ -27,6 +27,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installMigrated, type Installed } from "#test/support/install-migrate.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import {
@@ -2072,6 +2073,7 @@ export const runLocality = (d: LocalityCase, note: Case<LocalityFeature>["note"]
 		const installed = yield* installedWithinUnits(shape, (declared) =>
 			installMigrated(declared.schema, {
 				ambient: ordinarySession,
+				compile: fixtureInstallation,
 				extensions: [],
 				label: "rule_aggregate_locality"
 			})

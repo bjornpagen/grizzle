@@ -8,7 +8,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, String as Str } from "effect"
-import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import { artifactsOver, builtLogin, loginPrograms, ownLoginOver } from "#adapter/served/login.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { BorrowFault } from "#compiler/core/certificate.ts"
@@ -38,6 +38,7 @@ import {
 import { planWorkload, type WorkloadPlanRefused } from "#compiler/program/workload/compile.ts"
 import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
+import { servedReachOf } from "#compiler/schema/reach.ts"
 import { succeeded } from "#test/support/assert.ts"
 
 /**
@@ -50,12 +51,16 @@ export const changeLoginOrRefused = (
 ): Result.Result<ChangeLogin, WorkloadPlanRefused> => {
 	const built = defined(builtLogin(value), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
+	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const basis = succeeded(
-		installBasis(owned, firstCodebook(rostersOf(owned)), new Set()),
+		installBasis(
+			owned,
+			firstCodebook(rostersOf(owned)),
+			servedReachOf(owned, loginPrograms({ login: built, owned: ownedLogin }))
+		),
 		"the base's basis"
 	)
 	const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
-	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	return Result.map(
 		planWorkload(
 			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],

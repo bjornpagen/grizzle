@@ -5,7 +5,6 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -14,7 +13,7 @@ import type { Cte, FromItem, FromSource, OperandSelect } from "#compiler/sql/ast
 import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
@@ -200,7 +199,7 @@ const statementWide = (query: OperandSelect): ReadonlyArray<Cte> => {
  */
 export const judgedOverUnits = (c: Roots, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const whole = new Set<string>(
 		Arr.flatMap(installation.laws.rules, (rule) =>
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []

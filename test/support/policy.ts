@@ -1,5 +1,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CheckedSchema, checkedSchema, type RealityWorld } from "#compiler/analysis/schema.ts"
+import {
+	type CheckedSchema,
+	checkedReality,
+	type RealityReading,
+	type RealityWorld
+} from "#compiler/analysis/schema.ts"
 import {
 	type AdmittedQuery,
 	checkMember,
@@ -14,7 +19,7 @@ import { decodeDesc, type SchemaDesc } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { parseSchemaInput, type SchemaInput } from "#compiler/program/input.ts"
 import { type Owned, own, ownRole } from "#compiler/schema/own.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
+import { type FixtureSchema, fixtureReach } from "#test/support/compile.ts"
 import {
 	decodedMember,
 	decodedReadBack,
@@ -55,12 +60,21 @@ export const schemaDescIn = (schema: FixtureSchema): Result.Result<SchemaDesc, C
 	)
 
 /** The checked schema an input's queries are checked against: a role's, over its base, or reality's. */
+/** What a fixture that states no login reads `owned` by: every derived relation served (compile.ts fixtureReach), so
+ * each that can be stored is. */
+const fixtureReading = (owned: Owned): RealityReading => ({
+	kind: "analyzed",
+	reach: fixtureReach(owned)
+})
+
 const checkedInput = (input: SchemaInput): Result.Result<CheckedSchema, CompileError> =>
 	input.kind === "role"
 		? Result.flatMap(ownRole(input.desc), (role) =>
-				Result.flatMap(checkedSchema(role.base), (base) => base.roleOver(role))
+				Result.flatMap(checkedReality(role.base, fixtureReading(role.base)), (base) =>
+					base.roleOver(role)
+				)
 			)
-		: Result.flatMap(own(input.desc), (owned) => checkedSchema(owned))
+		: Result.flatMap(own(input.desc), (owned) => checkedReality(owned, fixtureReading(owned)))
 
 /** The checked schema of a schema value, or the compiler's refusal of it: its derived relations' analysis among them. */
 export const checkedIn = (schema: FixtureSchema): Result.Result<CheckedSchema, CompileError> =>
@@ -71,7 +85,11 @@ export const checking = (schema: FixtureSchema): CheckedSchema => orThrow(checke
 /** The checked schema of a schema value's base, reality's: a role's base's, or the schema's own, which a role reads
  * over (analysis/schema.ts CheckedSchema roleOver). */
 export const baseChecking = (schema: FixtureSchema): CheckedSchema<RealityWorld> =>
-	orThrow(Result.flatMap(schemaDescIn(schema), (desc) => Result.flatMap(own(desc), checkedSchema)))
+	orThrow(
+		Result.flatMap(schemaDescIn(schema), (desc) =>
+			Result.flatMap(own(desc), (owned) => checkedReality(owned, fixtureReading(owned)))
+		)
+	)
 
 /**
  * An authored query description checked as a compilation checks a caller's Description: decoded at the boundary,

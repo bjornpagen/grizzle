@@ -15,7 +15,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type {
@@ -28,9 +28,9 @@ import type {
 } from "#compiler/ir/desc.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { failed } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	check as checkDesc,
 	contained,
@@ -215,8 +215,8 @@ export const lawOf = (
  * derived relations, and the installation, which compiles the laws. */
 export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, CompileError>> => [
 	ownedInput(desc),
-	Result.flatMap(ownedInput(desc), (owned) => checkedSchema(owned)),
-	Result.flatMap(ownedInput(desc), (o) => compileInstallation(o, installOptions(o, "pinned")))
+	Result.flatMap(ownedInput(desc), (owned) => checkedReality(owned, unservedReading)),
+	Result.flatMap(ownedInput(desc), (o) => fixtureInstallation(o, installOptions(o, "pinned")))
 ]
 
 /** Every entry that reads a schema refuses it alike: the refusal, at each. */

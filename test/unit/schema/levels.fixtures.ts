@@ -8,7 +8,6 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { drawn, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -28,6 +27,7 @@ import {
 } from "#compiler/schema/statements.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 
 const A = relation("A", { id: Id, x: Id, y: Id, n: natural }, ["id"])
@@ -272,7 +272,7 @@ export const statementTexts = (owned: {
 
 /** An owned level installed alone, as a fresh installation of it compiles: its own levels, no login, its own codes. */
 export const installedAlone = (owned: Owned): Result.Result<Installation, CompileError> =>
-	compileInstallation(
+	fixtureInstallation(
 		owned,
 		completeInstallOptions(
 			owned,

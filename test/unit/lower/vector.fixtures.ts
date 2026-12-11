@@ -22,7 +22,6 @@ import {
 import type { OptimizedProgram } from "#compiler/lower/optimize/pipeline.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 
 import { Distance, Logic, Type } from "#compiler/public/compute.ts"
@@ -46,7 +45,7 @@ import {
 	toCents
 } from "#test/support/agreement/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { lowerAligned } from "#test/support/compile.ts"
+import { lowerAligned, fixtureInstallation } from "#test/support/compile.ts"
 import { rebuildQueryDag } from "#test/support/dag.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
 import {
@@ -69,7 +68,7 @@ const kept = (node: RelNode, inputs: NodeOver<ValueRefs<RelNode>>): RelNode =>
 const ownedSearch = owning(Search)
 
 const installation = succeeded(
-	compileInstallation(ownedSearch, {
+	fixtureInstallation(ownedSearch, {
 		...installOptions(ownedSearch, "pinned"),
 		levels: [identity.schema(parsedSchemaName("search"))]
 	})

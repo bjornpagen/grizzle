@@ -26,7 +26,6 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { libraryIdentity } from "#compiler/physical/ddl/library.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { domain, variant } from "#compiler/public/fields.ts"
 import { check, closed, login, relation, schema } from "#compiler/public/schema.ts"
@@ -37,6 +36,7 @@ import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { FunctionName, SqlStatement } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -136,7 +136,7 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 					const desk = built(use)
 					const owned = owning(desk.base)
 					const own = ownLogin(defined(loginDescOf(desk), "a login built by login(...)"))
-					const compiled = compileInstallation(
+					const compiled = fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

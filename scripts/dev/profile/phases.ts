@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Predicate, Record as Rec } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
@@ -16,7 +16,6 @@ import { withWorkload } from "#compiler/physical/access/extension.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { lowerQuery } from "#compiler/program/describe.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaArtifacts } from "#compiler/program/schema.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
@@ -33,7 +32,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { changeSetDesc, changeSetOver } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
-import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
+import { compileTestWorkload, fixtureInstallation, testCompile } from "#test/support/compile.ts"
 import { writeLocks } from "#test/support/compile.ts"
 import * as graphApi from "#test/support/fixtures/api/graph.ts"
 import * as ledgerApi from "#test/support/fixtures/api/ledger.ts"
@@ -259,7 +258,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 				)
 	const options = plan === undefined ? base : withWorkload(base, plan)
 	const installation = timed(`${f.label} installation`, () =>
-		ok(compileInstallation(owned, options), "installation")
+		ok(fixtureInstallation(owned, options), "installation")
 	)
 	const generate = timed(`${f.label} migration`, () =>
 		ok(
@@ -288,7 +287,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 			: []
 	)
 	const sets = writeChangeSets(f)
-	const checked = ok(checkedSchema(owned), "checked")
+	const checked = ok(checkedReality(owned, unservedReading), "checked")
 	/** The keys of every view a write program's members and read-backs read, as the schema's artifacts know them. */
 	const artifacts = ok(schemaArtifacts(input, { codes }), "artifacts")
 	const writes = timed(`${f.label} writes`, () =>

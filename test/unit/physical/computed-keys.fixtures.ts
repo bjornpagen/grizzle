@@ -7,7 +7,6 @@
 import { Array as Arr } from "effect"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4, natural, range } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -17,6 +16,7 @@ import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest, AccessUse, IndexKey } from "#compiler/sql/requests.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 
@@ -133,7 +133,7 @@ export const computedLookup = (read: ComputedRead): AccessIndexRequest => {
 /** The installation of the people with `requests` asked of the index engine. */
 export const installPeople = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(People)
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})

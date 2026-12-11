@@ -27,6 +27,7 @@ import { objectName } from "#compiler/sql/build.ts"
 import { installDerived, OracleFixtureFailed, snapshotOf } from "#test/pg/derived/oracle/harness.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { ExpectationFailed, TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -512,7 +513,11 @@ const schemaOf = (c: DeltaCase, name: string) => {
 		[]
 	)
 	if (c.above === "none") {
-		return { top: level1, names: ["Pairs", "Standing"] }
+		return {
+			top: level1,
+			names: ["Pairs", "Standing"],
+			served: readerLogin(level1, [Pairs, Standing])
+		}
 	}
 	const Later = derivedBuilder(
 		"Later",
@@ -533,9 +538,11 @@ const schemaOf = (c: DeltaCase, name: string) => {
 		}),
 		[]
 	)
+	const top = schema.extend([level1], `${name}_2`, [Later], [], [])
 	return {
-		top: schema.extend([level1], `${name}_2`, [Later], [], []),
-		names: c.above === "imported" ? ["Standing", "Later"] : ["Pairs", "Standing", "Later"]
+		top,
+		names: c.above === "imported" ? ["Standing", "Later"] : ["Pairs", "Standing", "Later"],
+		served: readerLogin(top, c.above === "imported" ? [Standing, Later] : [Pairs, Standing, Later])
 	}
 }
 
@@ -597,7 +604,7 @@ export const deltaRun = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const built = schemaOf(c, "delta_upkeep")
-		const opened = yield* installDerived(built.top, {}, "delta")
+		const opened = yield* installDerived(built.top, {}, "delta", servingInstallation(built.served))
 		const stored = (name: string) => opened.checked.canonicalNamed(name)?.holding.kind === "stored"
 		const upkeeps = opened.installed.installation.laws.theory.upkeeps
 		/** Whether Standing is kept by its checked form, whose lost rule deletes a candidate no other arm derives. */
@@ -853,7 +860,12 @@ export const truncateRun = (
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const built = schemaOf(c, "delta_truncate")
-		const opened = yield* installDerived(built.top, {}, "truncate")
+		const opened = yield* installDerived(
+			built.top,
+			{},
+			"truncate",
+			servingInstallation(built.served)
+		)
 		const installation = opened.installed.installation
 		const names = opened.installed.names
 		const bracket = dataStepBracket(

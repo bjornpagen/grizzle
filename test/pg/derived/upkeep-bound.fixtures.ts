@@ -4,12 +4,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
 	committedJudged,
@@ -147,7 +147,7 @@ export const upkeepBoundTemplate = migratedTemplate({
 	options: {
 		label: "upkeep_bound",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -342,7 +342,7 @@ const rangeBoundTemplate = (order: RangeOrder) =>
 		options: {
 			label: order === "shown first" ? "range_bound_shown" : "range_bound_moment",
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}
@@ -514,7 +514,7 @@ const foldBoundTemplate = (shape: FoldShape) =>
 		options: {
 			label: shape === "latest" ? "latest_bound" : "unmoved_bound",
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

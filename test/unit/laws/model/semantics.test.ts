@@ -19,8 +19,8 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { closed, closedRelation, f } from "#test/support/fixtures/ir/desc.ts"
 import { owning } from "#test/support/policy.ts"
 import { rostersSpace, type SemanticsFeature } from "#test/unit/laws/model/semantics.fixtures.ts"
@@ -89,7 +89,7 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 					)
 					assert.deepEqual([m.constraints, m.migrationLaws], [[], []])
 					const owned = owning(desc)
-					succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+					succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 				})
 			}),
 		oracle: {

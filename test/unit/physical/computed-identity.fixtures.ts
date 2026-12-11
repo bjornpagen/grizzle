@@ -5,7 +5,6 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
@@ -13,6 +12,7 @@ import { str } from "#compiler/public/text.ts"
 import type { CreateIndex } from "#compiler/sql/ast.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -65,7 +65,7 @@ const schemaOf = (map: TextMap, name: string) => {
 const indexesUnder = (map: TextMap, name: string): ReadonlyArray<CreateIndex> => {
 	const owned = owning(schemaOf(map, name))
 	const installation = succeeded(
-		compileInstallation(owned, installOptions(owned, "pinned")),
+		fixtureInstallation(owned, installOptions(owned, "pinned")),
 		`the box installed under ${name}`
 	)
 	return Arr.flatMap(installation.statements, (s) => (s.kind === "createIndex" ? [s] : []))

@@ -1,7 +1,6 @@
 /** What the property of compression.test.ts reads: its schema, the template it installs, and its space. */
 
 import { element, finite } from "@bjornpagen/testing/gen"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import {
 	bool,
@@ -24,6 +23,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -132,7 +132,7 @@ export const judgedTemplate = migratedTemplate({
 	options: {
 		label: "compression_judged",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

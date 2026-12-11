@@ -10,8 +10,8 @@
  *
  * The box, metis's D17 shape 2b' (served-cross-level.test.ts): a ledger of sittings (Session) and each step's outcome
  * (Outcome) under unit Child(child); GateRun and StopRun, two selections of Outcome, each stored under Child, and Laws
- * above them, their mirrors and a copy of each, a reader besides the mirrors, so a table serves each and the judge
- * borrows Child exclusively at the keys of the Outcome rows a call writes. One login,
+ * above them, their mirrors, and the installation's login reading each by a reader besides the mirrors, so a table serves each and
+ * the judge borrows Child exclusively at the keys of the Outcome rows a call writes. One login,
  * over the ledger or over Laws, proved over the installation's facts as generate proves it, its one member inserting
  * Outcome rows the call states or rows of the call's sitting at :child, a read of Child's rows besides.
  *
@@ -83,54 +83,71 @@ const runsOf = (code: number) =>
 const GateRun = derived("GateRun", runsOf(gate))
 const StopRun = derived("StopRun", runsOf(stop))
 const Runs = schema.extend([Ledger], "JudgeUpgradeRuns", [GateRun, StopRun], [])
-/** GateRun's and StopRun's rows as they are, a reader of each besides the mirrors, so a table serves each
- * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
-const GateSeen = derived(
-	"GateSeen",
-	query(Runs).rule((r) => {
-		const { child, stage, at } = v(GateRun, "run")
-		return r.match(GateRun, { child, stage, at }).find({ child, stage, at })
-	})
-)
-const StopSeen = derived(
-	"StopSeen",
-	query(Runs).rule((r) => {
-		const { child, stage, at } = v(StopRun, "run")
-		return r.match(StopRun, { child, stage, at }).find({ child, stage, at })
-	})
-)
 const Laws = schema.extend(
 	[Runs],
 	"JudgeUpgradeLaws",
-	[GateSeen, StopSeen],
+	[],
 	[mirrors(on(GateRun, "child", "stage", "at"), on(StopRun, "child", "stage", "at"))]
 )
 
-/** The case's login over `base`: one role inserting Outcome, rows the call states or of its sitting at :child. */
+/** The writer's one member: an insert of Outcome rows the call states, or of its sitting at :child. */
+const insertedOf = (c: UpgradeCase) =>
+	c.read === "the rows the call states"
+		? []
+		: query(Ledger).rule((r) => {
+				const { child, stage } = v(Session, "sitting")
+				return r
+					.match(Session, { child, stage })
+					.where(Logic.eq(child, param("child", int4)))
+					.find({ child, stage, at: param("at", int4), variable: param("variable", int4) })
+			})
+
+/** The case's login over `base`: one role inserting Outcome by its one member (insertedOf). */
 const loginOf = (c: UpgradeCase, base: typeof Ledger | typeof Laws) => {
 	const writer = role(base, "writer", wholeEntriesOf(base), {
 		writes: { Outcome: "insert" },
 		contexts: [],
 		scope: {}
 	})
-	const member =
-		c.read === "the rows the call states"
-			? ChangeSet.empty(writer).insert(Outcome, [])
-			: ChangeSet.empty(writer).insert(
-					Outcome,
-					query(Ledger).rule((r) => {
-						const { child, stage } = v(Session, "sitting")
-						return r
-							.match(Session, { child, stage })
-							.where(Logic.eq(child, param("child", int4)))
-							.find({ child, stage, at: param("at", int4), variable: param("variable", int4) })
-					})
-				)
 	return changeLogin(
 		login(base, "app", [writer], {
 			connections: 1000,
 			sla: { millis: 600_000 },
-			workload: [workload(writer, { member })]
+			workload: [
+				workload(writer, { member: ChangeSet.empty(writer).insert(Outcome, insertedOf(c)) })
+			]
+		})
+	)
+}
+
+/**
+ * The installation's login, over Laws: the case's writer, and a reader of GateRun's and StopRun's rows as they are
+ * besides the mirrors, so a table serves each (analysis/derived/storage.ts).
+ */
+const installationOf = (c: UpgradeCase) => {
+	const writer = role(Laws, "writer", wholeEntriesOf(Laws), {
+		writes: { Outcome: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const reader = role(Laws, "reader", wholeEntriesOf(Laws), { writes: {}, contexts: [], scope: {} })
+	return changeLogin(
+		login(Laws, "app", [writer, reader], {
+			connections: 1000,
+			sla: { millis: 600_000 },
+			workload: [
+				workload(writer, { member: ChangeSet.empty(writer).insert(Outcome, insertedOf(c)) }),
+				workload(reader, {
+					gates: query(reader).rule((r) => {
+						const { child, stage, at } = v(GateRun, "run")
+						return r.match(GateRun, { child, stage, at }).find({ child, stage, at })
+					}),
+					stops: query(reader).rule((r) => {
+						const { child, stage, at } = v(StopRun, "run")
+						return r.match(StopRun, { child, stage, at }).find({ child, stage, at })
+					})
+				})
+			]
 		})
 	)
 }
@@ -146,7 +163,7 @@ export const aUnitTheJudgeBorrowsExclusivelyIsHeldExclusivelyFromTheCallsFlight 
 			Effect.sync(() => {
 				k.note(c.level)
 				k.note(c.read)
-				const installation = loginOf(c, Laws).artifacts
+				const installation = installationOf(c).artifacts
 				assert.deepEqual(
 					Arr.map(
 						installation.laws.theory.upkeeps,

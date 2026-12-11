@@ -5,13 +5,13 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { natural, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
 	committedJudged,
@@ -142,7 +142,7 @@ export const upkeepFlatTemplate = migratedTemplate({
 	options: {
 		label: "upkeep_flat",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -406,7 +406,7 @@ export const lostFlatTemplate = migratedTemplate({
 	options: {
 		label: "lost_flat",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -672,7 +672,7 @@ export const endFlatTemplate = migratedTemplate({
 	options: {
 		label: "end_flat",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -815,7 +815,7 @@ const clockFlatTemplate = (order: ClockOrder) =>
 		options: {
 			label: order === "clock first" ? "clock_flat_clock" : "clock_flat_stretch",
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

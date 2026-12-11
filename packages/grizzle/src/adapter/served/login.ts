@@ -192,7 +192,8 @@ export const artifactsOver = <S extends ParamSource>(
  * the closed relations' constant names, so no closed relation's cells are packed, the foreign key graph's cycles, and
  * its whole set of text domains and library functions, so the base collects none of its own artifacts' objects again;
  * its checked schema read as `reading` says, within the installation where generate holds the installation's reading
- * (engine analysis/schema.ts RealityReading), so each level holds the installation's analysis by reference. What the
+ * (engine analysis/schema.ts RealityReading), so each level holds the installation's analysis by reference, or under
+ * the reach the installation recorded (recordedReading). What the
  * artifacts of a login's base are read over (artifactsUnder), and generate's, for a level below the configured schema,
  * built once before the workload's plan, which plans the level's logins over it as their served files compile them
  * (cli/generate.ts plannedLogins).
@@ -201,8 +202,7 @@ export const basisUnder = (
 	base: Owned,
 	codes: Codebook,
 	derived: CompileFacts,
-	reading: RealityReading,
-	served: ReadonlySet<QueryDesc>
+	reading: RealityReading
 ): Engine.Result<PlanBasis, CompileError> =>
 	planBasis(
 		base,
@@ -215,9 +215,26 @@ export const basisUnder = (
 			cycles: derived.fkCycles,
 			references: derived.references
 		},
-		reading,
-		served
+		reading
 	)
+
+/**
+ * A login's base read under the reach the installation recorded (engine schema/reach.ts ServedReach `recorded`): the
+ * canonical forms the installation stores (`derived`'s `storedForms`), decided when generate compiled every login
+ * together, and `imports`, the login's own programs' closed imports, so a compile of the login from the snapshot stores
+ * exactly what the installation stores, whatever its own workload reaches.
+ */
+export const recordedReading = (
+	derived: CompileFacts,
+	imports: ReadonlySet<QueryDesc>
+): RealityReading => ({
+	kind: "analyzed",
+	reach: {
+		kind: "recorded",
+		stored: new Map(Arr.map(derived.storedForms, (f) => [f.form, f.reason] as const)),
+		imports
+	}
+})
 
 /**
  * The artifacts of a login's base over its basis under the installation's facts (basisUnder), its programs' parameters
@@ -229,11 +246,10 @@ export const artifactsUnder = (
 	base: Owned,
 	codes: Codebook,
 	derived: CompileFacts & Pick<PlannedFacts, "params">,
-	reading: RealityReading,
-	served: ReadonlySet<QueryDesc>
+	reading: RealityReading
 ): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 	Engine.flatMap(
-		basisUnder(base, codes, derived, reading, served),
+		basisUnder(base, codes, derived, reading),
 		(basis): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 			artifactsOver(basis, { kind: "recorded", installed: derived.params })
 	)
@@ -244,18 +260,8 @@ export const ownLoginOver = (
 	base: Owned
 ): Engine.Result<OwnedLogin, CompileError> => ownBuiltLogin(login.desc, base)
 
-/**
- * What a login's workloads reach, over every program of them on each role of the login it runs on (programsOn): their
- * footprint, the relations they name (schema/reach.ts footprintOf), and their served imports, the closed imports the
- * installation serving them admits as stored canonical relations (schema/reach.ts servedImportsOf).
- */
-export const workloadReach = ({
-	login,
-	owned
-}: ServedInput): {
-	readonly footprint: ReadonlySet<string>
-	readonly served: ReadonlySet<QueryDesc>
-} => {
+/** Every program of a login's workloads, each with the role of the login it runs on (programsOn). */
+export const loginPrograms = ({ login, owned }: ServedInput): ReadonlyArray<RoleProgram> => {
 	const programs: Array<RoleProgram> = []
 	for (const role of login.roles) {
 		const ownedRole = loginRole(role, owned)
@@ -263,7 +269,22 @@ export const workloadReach = ({
 			programs.push({ role: ownedRole, program: program.desc })
 		}
 	}
-	return { footprint: footprintOf(owned.base, programs), served: servedImportsOf(programs) }
+	return programs
+}
+
+/**
+ * What a login's workloads reach, over every program of them on each role of the login it runs on (loginPrograms):
+ * their footprint, the relations they name (schema/reach.ts footprintOf), and their served imports, the closed imports
+ * the installation serving them admits as stored canonical relations (schema/reach.ts servedImportsOf).
+ */
+export const workloadReach = (
+	input: ServedInput
+): {
+	readonly footprint: ReadonlySet<string>
+	readonly served: ReadonlySet<QueryDesc>
+} => {
+	const programs = loginPrograms(input)
+	return { footprint: footprintOf(input.owned.base, programs), served: servedImportsOf(programs) }
 }
 
 /**

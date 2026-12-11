@@ -20,6 +20,7 @@ const { active, lintConfig } = standard(toolchain)
  * program, every dimension a cost gate measures).
  */
 const DICTIONARY_MINTS = [
+	"test/types/examples/planned-statements.dictionary.ts",
 	"test/types/served/ddl.dictionary.ts",
 	"test/types/schema/closed-subset.dictionary.ts",
 	"test/types/schema/signatures.dictionary.ts",

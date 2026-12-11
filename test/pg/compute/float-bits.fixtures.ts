@@ -8,12 +8,12 @@ import { array, boolean, element, type Gen, weighted, steeredAt } from "@bjornpa
 import type { Case } from "@bjornpagen/testing/property"
 import { doubleOrSpecial } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { floatBits, Logic, Num } from "#compiler/public/compute.ts"
 import { generated, float8, int4, int8 } from "#compiler/public/fields.ts"
 import { check, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -58,7 +58,7 @@ export const bagTemplate = migratedTemplate({
 	options: {
 		label: "float_bits",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

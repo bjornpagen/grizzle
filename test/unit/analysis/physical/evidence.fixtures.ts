@@ -1,7 +1,7 @@
 /** What the properties of evidence.test.ts read: its spaces, models and helpers. */
 
 import { Array as Arr } from "effect"
-import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { checkedReality, unservedReading } from "#compiler/analysis/schema.ts"
 import { buildTheory, theoryEvidence } from "#compiler/analysis/theory/theory.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -30,7 +30,7 @@ const Crm: SchemaDesc = {
 
 export const crm = ownedFixture(Crm)
 
-export const theory = succeeded(buildTheory(succeeded(checkedSchema(crm.owned))))
+export const theory = succeeded(buildTheory(succeeded(checkedReality(crm.owned, unservedReading))))
 
 export const evidence = theoryEvidence(theory.laws, new Set())
 

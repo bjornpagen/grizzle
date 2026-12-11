@@ -13,11 +13,11 @@ import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { admittedFillSpecGen, buildFill, type FillSpec } from "#test/support/families/fill.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -63,7 +63,7 @@ const installationOf = (spec: FillSpec, planAdvice: PlanAdvice): Installation =>
 	const built = buildFill(spec)
 	const owned = owning(schema("Advice", Rec.values(built.relations), built.statements))
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

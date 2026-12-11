@@ -7,12 +7,12 @@ import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { type ClosedIdField, closedId, generated, variant, int4 } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 
 /** The roster's handles, in its order. */
@@ -153,7 +153,7 @@ const installedOf = (build: () => unknown): Installed => {
 				throw owned.error
 			}
 			const codes = firstCodebook(rostersOf(owned.value))
-			const installation = compileInstallation(
+			const installation = fixtureInstallation(
 				owned.value,
 				completeInstallOptions(
 					owned.value,

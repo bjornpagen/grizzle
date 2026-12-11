@@ -30,12 +30,12 @@ import { finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -133,7 +133,7 @@ export const nestedGuardedClosedReadsCompileWithSubstitutionsPolynomialInTheirDe
 				c.note(nested.depth === 1 ? "one guarded read" : "nested reads")
 				const owned = owning(schemaOf(nested))
 				const [, counts] = yield* callCounts(
-					Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
+					Effect.sync(() => succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))),
 					work
 				)
 				const bound = nested.depth * nested.depth * nested.values

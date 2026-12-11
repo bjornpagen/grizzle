@@ -15,13 +15,13 @@ import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { type PlanNode, planNodes, rowsRead, scannedRows } from "#bench/harness/explain.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { judgedStatementsOf, judgeRun, scannedTableOf } from "#test/support/judge.ts"
@@ -163,7 +163,7 @@ export const guardTemplate = migratedTemplate({
 	options: {
 		label: "rule_guard",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

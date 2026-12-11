@@ -38,9 +38,11 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 /**
  * metis's three flags, each one head term `r.exists`, in a learner's unit open to every write and over a package's
@@ -176,7 +178,8 @@ const marksUpkeepAt = (name: string) => {
 			return r.match(Stretch, { child, number, extended }).find({ child, number, extended })
 		})
 	)
-	return schema.extend([flagged], `${name}_2`, [Seen], [])
+	const top = schema.extend([flagged], `${name}_2`, [Seen], [])
+	return { top, served: readerLogin(top, [Stretch, Marked, FormReference, ChildStretch]) }
 }
 
 /** The flags, each stored, by name. */
@@ -190,13 +193,18 @@ const markOf: Readonly<Record<Flag, string>> = {
 	FormReference: "sheet"
 }
 
-/** The installation, once per member, each case's clone of it. */
-export const marksUpkeepTemplate = derivedTemplate(
-	import.meta,
-	"marks upkeep",
-	marksUpkeepAt("marks_upkeep"),
-	"marks upkeep"
-)
+/** The installation, once per member, serving a read of each flag, so a table holds each (test/support/serving.ts), each
+ * case's clone of it. */
+export const marksUpkeepTemplate = ((): SubstrateTemplate<Installed> => {
+	const { top, served } = marksUpkeepAt("marks_upkeep")
+	return derivedTemplate(
+		import.meta,
+		"marks upkeep",
+		top,
+		"marks upkeep",
+		servingInstallation(served)
+	)
+})()
 
 /** A sitting's key, of three children and two numbers, so writes meet at one sitting and pass beside one another. */
 interface At {

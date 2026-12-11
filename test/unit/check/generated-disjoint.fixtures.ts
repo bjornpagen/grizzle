@@ -7,11 +7,11 @@ import { element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { generated } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { jsMatcher } from "#test/support/regex.ts"
@@ -78,7 +78,7 @@ export const installedCase = (c: DisjointCase): Result.Result<Installation, Comp
 			[]
 		)
 	)
-	return compileInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, "pinned"))
 }
 
 /** The characters the drawn languages tell apart: a capital, a small letter, a digit and a letter of two bytes. */

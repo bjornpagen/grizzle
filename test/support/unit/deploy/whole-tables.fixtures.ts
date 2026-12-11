@@ -11,7 +11,6 @@ import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import {
@@ -22,6 +21,7 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	admittedFillSpecGen,
 	buildFill,
@@ -77,7 +77,7 @@ export const installationOf = (spec: FillSpec): Installation => {
 	const built = buildFill(spec)
 	const owned = owning(schema("Whole", Rec.values(built.relations), built.statements))
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

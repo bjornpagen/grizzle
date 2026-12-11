@@ -17,7 +17,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { natural, bool, int4 } from "#compiler/public/fields.ts"
 import {
@@ -44,6 +43,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { installationNamesOf, type Names } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -409,7 +409,7 @@ export const containmentsOf = (left: MirrorLeft): ReadonlyArray<Statement> =>
 export const installed = (statements: ReadonlyArray<Statement>): Installation => {
 	const relations = [Owner, Item, Note, Profile, Seat] as const
 	const owned = owning(schema("Projections", relations, statements))
-	const result = compileInstallation(owned, installOptions(owned, "pinned"))
+	const result = fixtureInstallation(owned, installOptions(owned, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}

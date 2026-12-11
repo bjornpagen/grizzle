@@ -18,7 +18,6 @@ import { Array as Arr, Record, String as Str } from "effect"
 import type { SchemaDesc as DecodedSchemaDesc, FieldDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalKind } from "#compiler/ir/products.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { type OwnedLogin, ownLogin } from "#compiler/schema/own.ts"
 import {
 	type Grantee,
@@ -29,6 +28,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { identityHooks, type NameSpace, transformStatement } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -61,7 +61,7 @@ export const loginOver = (desc: DecodedSchemaDesc): OwnedLogin =>
 export const installed = (desc: SchemaDesc): Installation => {
 	const owned = owning(desc)
 	return succeeded(
-		compileInstallation(owned, {
+		fixtureInstallation(owned, {
 			...installOptions(owned, "pinned"),
 			logins: [loginOver(owned.desc)]
 		})

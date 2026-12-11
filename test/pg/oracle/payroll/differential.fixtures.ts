@@ -1,6 +1,5 @@
 import { array, constant, type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
-import { compileInstallation } from "#compiler/program/install.ts"
 import {
 	type PayrollProgram,
 	type PayrollProgramName,
@@ -9,6 +8,7 @@ import {
 } from "#test/pg/oracle/payroll/support.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import * as P from "#test/support/fixtures/api/payroll.ts"
 import {
 	appliedHistory,
@@ -172,7 +172,7 @@ export const caseGen = steeredAt<CaseSketch, DeliveredFeature>(drawnCase, {
 const options: HistoryOptions = {
 	label: "real",
 	extensions: [],
-	compile: compileInstallation,
+	compile: fixtureInstallation,
 	ambient: ordinarySession,
 	review: noPlaceholders
 }

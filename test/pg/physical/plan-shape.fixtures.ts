@@ -20,6 +20,7 @@ import {
 	type StateLoad
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type AuthoredStatementDesc,
 	contained,
@@ -446,7 +447,8 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 		const installed = yield* installMigrated(desc, {
 			label: "plan_shape",
 			extensions: [drawnRequests(specs)],
-			ambient: ordinarySession
+			ambient: ordinarySession,
+			compile: fixtureInstallation
 		})
 		const installation = installed.installation
 		const substrate = yield* Substrate

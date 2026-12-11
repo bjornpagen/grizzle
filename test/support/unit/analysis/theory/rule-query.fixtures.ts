@@ -14,7 +14,6 @@ import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import { Numeric, int4, natural, numeric } from "#compiler/public/fields.ts"
@@ -33,13 +32,18 @@ import { str } from "#compiler/public/text.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/compile.ts"
+import {
+	type FixtureSchema,
+	fixtureInstallation,
+	testArtifacts,
+	testCompile
+} from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
  * A schema's artifacts with its laws' violation queries written, each rule over a query's checked against the checked
  * schema (laws/model/violations.ts theoryViolations), as generate writes them into the snapshot, and its installation
- * compiled as generate drafts it (program/install.ts compileInstallation over the complete install options),
+ * compiled as generate drafts it (test/support/compile.ts fixtureInstallation over the complete install options),
  * every probe of each rule over a query among it (analysis/theory/query.ts probe, each navigated and checked as a
  * query over its region).
  */
@@ -48,7 +52,7 @@ export const compiledOf = (schema: FixtureSchema): Result.Result<SchemaArtifacts
 		Result.flatMap(theoryViolations(artifacts.laws.checked, artifacts.laws.theory), () =>
 			Result.flatMap(ownedInput(schema), (owned) =>
 				Result.map(
-					compileInstallation(
+					fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

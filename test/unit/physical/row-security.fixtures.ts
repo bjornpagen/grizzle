@@ -6,7 +6,6 @@ import { Array as Arr } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { type AnyLogin, login, relation, schema } from "#compiler/public/schema.ts"
@@ -16,6 +15,7 @@ import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 import { writesOf } from "#test/support/role-writes.ts"
@@ -198,7 +198,7 @@ export const installationOf = (p: Point): Installation => {
 		succeeded(ownLogin(defined(loginDescOf(l), "a login built by login(...)")))
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

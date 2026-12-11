@@ -8,7 +8,6 @@ import { Array as Arr, Data, Effect, Formatter, Option, String as Str } from "ef
 import type { LawId } from "#compiler/core/ids.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -16,6 +15,7 @@ import { check, contained, derived, key, on, relation, schema } from "#compiler/
 import { str } from "#compiler/public/text.ts"
 import { readsOf, rerunsOf } from "#test/pg/laws/rule-whole.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type Installed,
 	migratedTemplate,
@@ -88,7 +88,7 @@ export const tokensTemplate = migratedTemplate({
 	options: {
 		label: "rule_tokens",
 		extensions: [],
-		compile: compileInstallation,
+		compile: fixtureInstallation,
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}
@@ -411,7 +411,12 @@ const localityTemplate = (documents: number): SubstrateTemplate<Installed> =>
 		declaredIn: import.meta,
 		name: `rule tokens locality ${documents}`,
 		schema: tokensSchema,
-		options: { ambient: ordinarySession, extensions: [], label: "rule_tokens" },
+		options: {
+			ambient: ordinarySession,
+			extensions: [],
+			label: "rule_tokens",
+			compile: fixtureInstallation
+		},
 		seed: storedSeed((installed) => documentsSql(installed, 10, documents + 9))
 	})
 

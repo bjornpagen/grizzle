@@ -17,7 +17,6 @@ import { Array as Arr, Effect } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { textInfoBounds, textOf } from "#compiler/ir/scalar.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { describeField } from "#compiler/scalar/registry.ts"
@@ -26,6 +25,7 @@ import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { containedBuilder, onBuilder } from "#compiler/schema/statements.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
@@ -68,7 +68,7 @@ export const strBytesMeetsATextAByteBoundRefinesMeetsEveryTextItsPatternMeetsAnd
 				]
 				const installation = succeeded(
 					Result.flatMap(ownedInput(schema("Meets", [A, B], statements, [])), (owned) =>
-						compileInstallation(owned, installOptions(owned, "pinned"))
+						fixtureInstallation(owned, installOptions(owned, "pinned"))
 					),
 					"the containment compiles"
 				)

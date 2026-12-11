@@ -9,14 +9,17 @@
  * definition is the join, or one of the join spelled anew (canonical.fixtures.ts canonicalSchemaOf); Reports, two
  * stored relations (test/support/agreement/access-schema.ts); a chain A, B and C, each over the one before it, B
  * importing A's definition spelled anew (`chainSchema`); and a derived relation of the storage inference's shapes, one
- * stored at its unit, one stored hiding it, one stored over an open relation and one live (storage.fixtures.ts).
+ * stored at its unit, one stored hiding it, one stored over an open relation and one live (storage.fixtures.ts); and
+ * Kept, a selection of a sealed unit's rows a check states, which an installation serving no program stores for its
+ * laws alone (analysis/derived/storage.ts LawsNeed `founded`), every other relation of the box then live.
  */
 
 import { element, finite, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema } from "#compiler/public/schema.ts"
+import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { Reports } from "#test/support/agreement/access-schema.ts"
 import {
 	derivedName,
@@ -74,6 +77,27 @@ const C = derived(
 /** The chain: A over R and S, B over A importing A's definition spelled anew, and C over B, each a level above. */
 const chainSchema = () => schema.extend([ChainTwo], "ChainThree", [C], [])
 
+const Place = relation("Place", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
+const SealedBase = schema("Sealed", [Place], [unit.sealed("Document", { doc: int4 }, "keyed")])
+
+/** Each place of a value not below zero, under the sealed unit of its document. */
+const Kept = derived(
+	"Kept",
+	query(SealedBase).rule((r) => {
+		const { doc, at, v: x } = v(Place, "p")
+		return r.match(Place, { doc, at, v: x }).where(Logic.ge(x, 0)).find({ doc, at, v: x })
+	})
+)
+
+/** Kept, and the check of its rows that keeps it stored for its laws, a level above Place. */
+const sealedSchema = () =>
+	schema.extend(
+		[SealedBase],
+		"SealedTop",
+		[Kept],
+		[check("KeptSmall", Kept, (k) => Logic.le(k.v, 100))]
+	)
+
 /** The storage cases of the box, one of each holding its admission reads. */
 const storageCases = [
 	{ shape: "counted by document", mutability: "closed", declared: "document", keys: "primary" },
@@ -88,6 +112,7 @@ type ViewsSchema =
 	| { readonly kind: "canonical"; readonly naming: Naming }
 	| { readonly kind: "reports" }
 	| { readonly kind: "chain" }
+	| { readonly kind: "sealed" }
 	| { readonly kind: "storage"; readonly storage: (typeof storageCases)[number] }
 
 /** A case: a schema of the box, and the order its derived relations are read in, each once. */
@@ -107,6 +132,8 @@ const derivedOf = (s: ViewsSchema): ReadonlyArray<string> => {
 			return ["AccountNames", "AccountTasks"]
 		case "chain":
 			return ["A", "B", "C"]
+		case "sealed":
+			return ["Kept"]
 		case "storage":
 			return [derivedName]
 	}
@@ -121,6 +148,7 @@ const schemas: readonly [ViewsSchema, ...ReadonlyArray<ViewsSchema>] = [
 	{ kind: "canonical", naming: "alpha" },
 	{ kind: "reports" },
 	{ kind: "chain" },
+	{ kind: "sealed" },
 	...Arr.map(storageCases, (storage): ViewsSchema => ({ kind: "storage", storage }))
 ]
 
@@ -153,6 +181,8 @@ export const schemaOf = (s: ViewsSchema) => {
 				return Reports
 			case "chain":
 				return chainSchema()
+			case "sealed":
+				return sealedSchema()
 			case "storage":
 				return storageSchemaOf(s.storage).top
 		}

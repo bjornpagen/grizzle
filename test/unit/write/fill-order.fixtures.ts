@@ -11,7 +11,6 @@ import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { fieldColumnKey } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -27,7 +26,13 @@ import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt } from "#test/support/cells.ts"
-import { writeLocks, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import {
+	writeLocks,
+	writeOver,
+	testArtifacts,
+	testCompile,
+	fixtureInstallation
+} from "#test/support/compile.ts"
 import {
 	admittedFillSpecGen,
 	type Axis,
@@ -559,7 +564,7 @@ export const property = (
 		const artifacts = testArtifacts(value, testCompile)
 		const installation = artifacts.ok
 			? refusalOf(
-					compileInstallation(owning(value), {
+					fixtureInstallation(owning(value), {
 						...installOptions(owning(value), "pinned"),
 						levels: [identity.schema(parsedSchemaName("fill"))]
 					})

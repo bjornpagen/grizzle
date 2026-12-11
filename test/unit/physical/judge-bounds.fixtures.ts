@@ -5,12 +5,12 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { statedKeys } from "#compiler/physical/indexes/coverage.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The learner key every learner relation leads with, and the field every read of one must be looked up by. */
@@ -252,7 +252,7 @@ export type Feature =
  */
 export const judged = (shape: Shape, note: (f: Feature) => void): void => {
 	const owned = owning(shapes[shape]())
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => r.rule.kind !== "whole"),
 		"every rule over the learner's relations is probed"

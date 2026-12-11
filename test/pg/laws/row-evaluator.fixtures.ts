@@ -23,6 +23,7 @@ import { checkBuilder, selectBuilder } from "#compiler/schema/statements.ts"
 import { type Unevaluated } from "#compiler/types/schema/evaluation.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { installMigrated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import {
@@ -387,6 +388,7 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 		const evaluate = succeeded(rowEvaluator(built.declared), "the case's schema compiles")
 		const installed = yield* installMigrated(built.declared, {
 			ambient: ordinarySession,
+			compile: fixtureInstallation,
 			label: "row_evaluator",
 			extensions: []
 		})

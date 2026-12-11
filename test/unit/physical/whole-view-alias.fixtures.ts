@@ -32,6 +32,7 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { EmittedSql } from "#compiler/sql/ast.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { everyDerivedServed } from "#test/support/compile.ts"
 
 /** The level below the configured schema the login stands on. */
 type Level = "Root" | "First" | "Second"
@@ -148,7 +149,7 @@ export const installedAndRead = (
 	const levelServed: ReadonlySet<QueryDesc> =
 		c.served === "the level's own" ? new Set([imported]) : new Set()
 	const installation = succeeded(
-		Result.flatMap(installBasis(owned, codes, installed), (basis) =>
+		Result.flatMap(installBasis(owned, codes, everyDerivedServed(owned, installed)), (basis) =>
 			installationOver(
 				basis,
 				completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned"),
@@ -158,8 +159,9 @@ export const installedAndRead = (
 		"the installation at Top"
 	)
 	const artifacts = succeeded(
-		Result.flatMap(installBasis(login.base, codes, levelServed), (basis) =>
-			baseArtifacts(basis, unserved)
+		Result.flatMap(
+			installBasis(login.base, codes, everyDerivedServed(login.base, levelServed)),
+			(basis) => baseArtifacts(basis, unserved)
 		),
 		"the level's artifacts"
 	)

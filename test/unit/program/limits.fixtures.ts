@@ -4,7 +4,6 @@ import { characterOf, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { CompileBound, CompileError } from "#compiler/core/errors.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -14,6 +13,7 @@ import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { selectMaxEntries, statementMaxParams, printObjectName } from "#compiler/sql/print.ts"
 import { tableMaxColumns } from "#compiler/write/carriers/carriers.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -57,7 +57,7 @@ const wideSchema = (columns: number) =>
 /** The installation of a schema of one relation of `columns` integer fields (`wideSchema`). */
 const wideInstallation = (columns: number) =>
 	Engine.flatMap(ownedInput(wideSchema(columns)), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 
 /** SELECT of `entries` integer literals. */

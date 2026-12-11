@@ -9,6 +9,7 @@ import { queryInput } from "#compiler/program/input.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { everyDerivedServed } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	type StorageCase,
@@ -90,7 +91,7 @@ export const readingsOf = (
 	const { levels, installation, served } = levelsOf(c)
 	const owned = owning(installation)
 	const installed = succeeded(
-		checkedReality(owned, served, { kind: "analyzed" }),
+		checkedReality(owned, { kind: "analyzed", reach: everyDerivedServed(owned, served) }),
 		"the installation's checked schema"
 	)
 	return {
@@ -99,11 +100,14 @@ export const readingsOf = (
 			const levelOwned = owning(level)
 			return {
 				analyzed: succeeded(
-					checkedReality(levelOwned, served, { kind: "analyzed" }),
+					checkedReality(levelOwned, {
+						kind: "analyzed",
+						reach: everyDerivedServed(owned, served)
+					}),
 					"the level analyzed alone"
 				),
 				within: succeeded(
-					checkedReality(levelOwned, served, { kind: "within", installation: installed }),
+					checkedReality(levelOwned, { kind: "within", installation: installed, imports: served }),
 					"the level read within its installation"
 				)
 			}

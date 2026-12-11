@@ -20,12 +20,12 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { bit, int4, variant } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** Where the schema types a set over Tag. */
@@ -74,7 +74,7 @@ export const aRostersBitsDomainIsCreatedExactlyWhereASetOverItIsTypedBeforeEvery
 				Effect.sync(() => {
 					c.note(place)
 					const owned = owning(built(place))
-					const compiled = compileInstallation(
+					const compiled = fixtureInstallation(
 						owned,
 						completeInstallOptions(
 							owned,

@@ -9,7 +9,6 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order } from "effect"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -20,6 +19,7 @@ import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/
 import { committedJudged, judgeWorkOf, measuredWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { readerLogin, servingInstallation } from "#test/support/serving.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
 const childKey = Symbol("Child")
@@ -231,7 +231,9 @@ export const sealedReferenceTemplate = migratedTemplate({
 	options: {
 		label: "sealed_reference",
 		extensions: [],
-		compile: compileInstallation,
+		compile: servingInstallation(
+			readerLogin(SealedReference, [Graded, Scored, Credit, Open, Counted, Tried, Noted])
+		),
 		ambient: ordinarySession,
 		review: noPlaceholders
 	}

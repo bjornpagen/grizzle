@@ -6,7 +6,6 @@ import { Array as Arr, Option, Order, Result as EffectResult } from "effect"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { instant, natural, place, int4 } from "#compiler/public/fields.ts"
 import { str } from "#compiler/public/text.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -30,6 +29,7 @@ import {
 import type { FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { ownInput } from "#test/support/policy.ts"
 
@@ -347,7 +347,7 @@ const compiled = (build: () => unknown): Result.Result<unknown, CompileError> =>
 		throw thrown
 	}
 	return Result.flatMap(Result.flatMap(parseSchemaInput(built.success), ownInput), (owned) =>
-		compileInstallation(owned, installOptions(owned, "pinned"))
+		fixtureInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

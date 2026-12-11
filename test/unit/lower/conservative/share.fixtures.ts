@@ -27,7 +27,6 @@ import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
@@ -35,6 +34,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { tableCol } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	buildTerm,
 	type Closed,
@@ -457,7 +457,7 @@ const installationOf = (world: World, g: GeneratedOf, h: GeneratedOf): Installat
 		"the case's schema owns"
 	)
 	return succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

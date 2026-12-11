@@ -7,10 +7,10 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { isPrimaryKey } from "#compiler/ir/law.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	type DraftedVersion,
 	draftVersion,
@@ -129,7 +129,7 @@ export const walk = (c: KeyCase, note: (feature: Feature) => void) =>
 			const draft = yield* draftVersion(
 				{ schema: schemaOf(name, key), declarations: noDeclarations },
 				{ installation, previous, step },
-				{ extensions: [], compile: compileInstallation, review: noPlaceholders }
+				{ extensions: [], compile: fixtureInstallation, review: noPlaceholders }
 			)
 			drafted.push(draft)
 			previous = fromSnapshot(draft.snapshot)

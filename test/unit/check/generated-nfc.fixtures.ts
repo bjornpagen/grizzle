@@ -17,7 +17,6 @@ import { array, codePoint, element, type Gen, map, weighted } from "@bjornpagen/
 import { Array as Arr, Option, String as Str } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { generated, variant } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
@@ -25,6 +24,7 @@ import { str } from "#compiler/public/text.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
 import type { Term as TermOf } from "#compiler/types/core/phantom.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -209,7 +209,7 @@ export const installedArmCase = (c: ArmCase): Result.Result<Installation, Compil
 			[]
 		)
 	)
-	return compileInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, "pinned"))
 }
 
 /** The verdict the rule restated gives the join of `c` (shapeOfTerm). */
@@ -237,7 +237,7 @@ export const installedCase = (term: Term): Result.Result<Installation, CompileEr
 			[]
 		)
 	)
-	return compileInstallation(owned, installOptions(owned, "pinned"))
+	return fixtureInstallation(owned, installOptions(owned, "pinned"))
 }
 
 /** A term as its generation states it over the row's fields. */

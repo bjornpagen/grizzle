@@ -10,11 +10,11 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, type Scope, String as Str } from "effect"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { check, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { query, v } from "#compiler/query/build/query.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { draftedHistory, noPlaceholders } from "#test/support/install-migrate.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
@@ -231,7 +231,7 @@ const boundaryUnderName = Effect.gen(function* () {
 	const [drafted] = yield* Effect.orDie(
 		draftedHistory(
 			[{ schema: Boundary, declarations: noDeclarations }],
-			{ extensions: [], compile: compileInstallation, review: noPlaceholders },
+			{ extensions: [], compile: fixtureInstallation, review: noPlaceholders },
 			name
 		)
 	)

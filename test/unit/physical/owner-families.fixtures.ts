@@ -9,7 +9,6 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { accumulated, drawn, int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -29,6 +28,7 @@ import { str } from "#compiler/public/text.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { owning } from "#test/support/policy.ts"
 
 const Name = str.and(str.bytes(64), str.regex("^[a-z_0-9]+$"))
@@ -187,7 +187,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			"a login built by login(...)"
 		)
 	)
-	return compileInstallation(
+	return fixtureInstallation(
 		owned,
 		completeInstallOptions(
 			owned,

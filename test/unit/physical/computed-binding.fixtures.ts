@@ -4,7 +4,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Num, Text, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -13,6 +12,7 @@ import { str } from "#compiler/public/text.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Openable, opened } from "#test/support/open.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -137,7 +137,7 @@ const schemaOf = (c: Case) => {
  */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => (r.rule.kind === "whole") === (c.judged === "whole")),
 		`the containment is judged ${c.judged === "whole" ? "whole" : "by its probes"}`

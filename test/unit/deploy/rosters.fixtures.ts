@@ -51,12 +51,12 @@ import type { FieldDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	closed,
 	closedRelation,
@@ -734,7 +734,7 @@ const drafting = (
 		return Result.fail(reorderRefusal(codes.error))
 	}
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)
@@ -757,7 +757,7 @@ const emptyOf = (): PriorSnapshot => emptySnapshot({ schemaName: "Codes", schema
 const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 	const owned = owning(descOf(d))
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

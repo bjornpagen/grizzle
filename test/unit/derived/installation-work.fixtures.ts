@@ -3,9 +3,9 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import {
 	decodedQuery,
 	decodedSchema,
@@ -81,7 +81,7 @@ export const installed = (relations: number, stored: number) =>
 	Effect.sync(() =>
 		succeeded(
 			Result.flatMap(own(decodedSchema(schemaOf(relations, stored))), (owned) =>
-				compileInstallation(owned, installOptions(owned, "pinned"))
+				fixtureInstallation(owned, installOptions(owned, "pinned"))
 			),
 			"the box's schema installs"
 		)

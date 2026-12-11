@@ -36,10 +36,10 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { btreeMaxItemSize, indexMaxKeys, typlens } from "#compiler/schema/representability.ts"
 import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	bytesOf,
@@ -85,7 +85,7 @@ export const aFamilyAxissKeyFitsABTreeEntryForEveryValueOfTheAccumulatorsItCarri
 			Effect.sync(() => {
 				const desc = docSchema(t)
 				const owned = succeeded(ownedInput(desc))
-				const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
+				const compiled = fixtureInstallation(owned, installOptions(owned, "pinned"))
 				const bytes = bytesOf(t)
 				if (bytes === undefined) {
 					c.note("unbounded")
@@ -178,7 +178,7 @@ export const aCarriedSetsKeyIsSizedByItsRostersCodesHolesIncludedAndRefusedPastT
 		check: (_, c: Case<SetFeature>) => (holes: number) =>
 			Effect.sync(() => {
 				const codes = live + holes
-				const compiled = compileInstallation(
+				const compiled = fixtureInstallation(
 					owned,
 					completeInstallOptions(owned, installationsOf(owned), [], [], codesWith(holes), "pinned")
 				)
@@ -228,7 +228,7 @@ export const aSumFoldOverANumericOfNoPrecisionIsRefusedByItsOwnNameItsSummedFiel
 			Effect.sync(() => {
 				const desc = sumSchema(t)
 				const owned = succeeded(ownedInput(desc))
-				const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
+				const compiled = fixtureInstallation(owned, installOptions(owned, "pinned"))
 				if (t.kind === "precise") {
 					succeeded(compiled, `a sum of numeric(${t.precision}, ${t.scale}) installs`)
 					c.note("installed")
@@ -287,7 +287,7 @@ export const ofTwoFoldsWhoseRunningTextsRideOneAxisKeyTheOneWhoseTextAloneOverfi
 				Effect.sync(() => {
 					c.note(u)
 					const desc = twoFoldsSchema(u)
-					const compiled = compileInstallation(
+					const compiled = fixtureInstallation(
 						succeeded(ownedInput(desc)),
 						installOptions(succeeded(ownedInput(desc)), "pinned")
 					)
@@ -359,7 +359,7 @@ export const aFamilyAxissUniquePastIndexMaxKeysColumnsIsRefusedAsUnrepresentable
 				Effect.sync(() => {
 					const desc = sumsSchema(folds)
 					const owned = succeeded(ownedInput(desc))
-					const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
+					const compiled = fixtureInstallation(owned, installOptions(owned, "pinned"))
 					if (folds + 3 <= indexMaxKeys) {
 						c.note("at the limit")
 						succeeded(compiled, `an axis UNIQUE of ${folds + 3} columns installs`)
@@ -409,7 +409,7 @@ export const aRefusedAxisUniqueNamesItsDrawnSuccessorAsItself = property.exhaust
 				const desc = unboundedFamilySchema
 				const owned = succeeded(ownedInput(desc))
 				const keys = refused(
-					compileInstallation(owned, installOptions(owned, "pinned")),
+					fixtureInstallation(owned, installOptions(owned, "pinned")),
 					"UnrepresentableKey"
 				).reason.keys
 				const axes = Arr.flatMap(keys, (k) =>

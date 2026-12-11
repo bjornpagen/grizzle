@@ -16,7 +16,6 @@ import type { EntryRole } from "#compiler/core/identity.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { keyBuilder, onBuilder } from "#compiler/schema/statements.ts"
@@ -24,6 +23,7 @@ import type { AccessUse } from "#compiler/sql/requests.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { requesting } from "#test/support/unit/physical/fixtures.ts"
 import {
@@ -290,7 +290,7 @@ const lookupRequest = (s: LookupSketch): IndexRequest => ({
  */
 export const installLookup = (s: LookupSketch) => {
 	const owned = succeeded(lookupSchema(s), "the case's schema owned")
-	return compileInstallation(owned, {
+	return fixtureInstallation(owned, {
 		...installOptions(owned, "pinned"),
 		extensions: [requesting([lookupRequest(s), lookupRequest(s)])]
 	})

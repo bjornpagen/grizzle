@@ -10,7 +10,6 @@ import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { wireScalarOf } from "#compiler/live/member.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { closedId, type ClosedIdField, type ClosedSubset, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -22,6 +21,7 @@ import type { Expr } from "#compiler/sql/ast.ts"
 import { isIn, lit, tableCol, types } from "#compiler/sql/build.ts"
 import type { ClosedIdStated } from "#compiler/types/fields/constructors.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 
@@ -177,7 +177,7 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 	const owned = succeeded(own(desc))
 	const codes = firstCodebook(rostersOf(owned))
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

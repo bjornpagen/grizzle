@@ -22,7 +22,6 @@ import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import {
 	admitted,
 	caseGen,
@@ -32,7 +31,7 @@ import {
 	sourceBytes,
 	sourceHolds
 } from "#test/pg/compute/bytes-guard.fixtures.ts"
-import { installationSql } from "#test/support/compile.ts"
+import { installationSql, fixtureInstallation } from "#test/support/compile.ts"
 import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { inInstallation } from "#test/support/pg/compute/support.ts"
 import { probe } from "#test/support/pg/physical/checks.ts"
@@ -72,7 +71,7 @@ export const aGuardOfATextsBytesOnPostgreSQL19AdmitsACastIntoStrBytesExactlyWhen
 							const { Texts, value } = schemaOf(c)
 							const schemaName = yield* schema("bytes")
 							const compiled = Result.flatMap(ownedInput(value), (owned) =>
-								compileInstallation(owned, {
+								fixtureInstallation(owned, {
 									...installOptions(owned, "pinned"),
 									levels: [identity.schema(parsedSchemaName(schemaName))]
 								})

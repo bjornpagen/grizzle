@@ -23,12 +23,12 @@ import {
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { reverseColumns } from "#compiler/ir/law.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { drawn as drawnField, int4, natural } from "#compiler/public/fields.ts"
 import { fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
 import { nodeBatchParams, nodeBatchSql, RELATIONS, Trees } from "#test/pg/fin/tree.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { seededFamilyTemplate } from "#test/support/pg/fin/family.ts"
 import { seededSeatTemplate } from "#test/support/pg/fin/installed.ts"
 import { loadTree, rowsByDepth, type TreeRow } from "#test/support/pg/substrate/tree.ts"
@@ -251,7 +251,7 @@ const closedFamily = schema(
 export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = (() => {
 	const owned = succeeded(ownedInput(closedFamily), "the closed family's schema")
 	const installation = succeeded(
-		compileInstallation(
+		fixtureInstallation(
 			owned,
 			completeInstallOptions(
 				owned,

@@ -10,7 +10,6 @@ import {
 	definedRuleChecks,
 	lawChecks
 } from "#compiler/deploy/snapshot/violation.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -18,6 +17,7 @@ import { contained, derived, on, relation, schema, unit } from "#compiler/public
 import type { Select } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { foundQueryOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -219,7 +219,7 @@ const placedTemplate = (content: Content) => {
 		options: {
 			label: content === "in its unit" ? "placed_keys" : "loose_placed_keys",
 			extensions: [],
-			compile: compileInstallation,
+			compile: fixtureInstallation,
 			ambient: ordinarySession,
 			review: noPlaceholders
 		}

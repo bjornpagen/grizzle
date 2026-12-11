@@ -1519,6 +1519,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane NC-HEAD-GRANT (STAMP-REACH) made a head's stamp function return its keys and its stamp alone, RETURNS TABLE (sql/ast.ts ReturnsTable, write/insert/stamp.ts stampOutput), where it returned its head's rows, the stamper among them, which moved the record's type and no record: a recorded stamp's header returns its head's rows, a shape the format holds still, and the migration that reaches the format drops each stamp and creates it again (deploy/diff/diff.ts headStamp), its definition changed",
 		step: unchanged
+	},
+	{
+		pin: "3916d0aa9952bc73752ab426334bfc134ed5fb10",
+		from: "14:f004276161375b672de0e640eff23e5d3a7537fb9de74ba55f3e6376f44373e0",
+		to: "14:b18e7ae647cec8c833427eb1c4d8022c82d96c2fdd5b18495d0b826c0422bd52",
+		change:
+			"lane F-UPKEEP-2 stored a derived relation only where a program the installation serves reaches it (analysis/derived/storage.ts, schema/reach.ts ServedReach): snapshot.json's derived facts record the canonical forms the installation stores, decided over every login's served reads (deploy/snapshot/types.ts CompileFacts `storedForms`), which a compile of one login reads back, and manifest.json's live derived relations name `unserved` where they named `lawsAlone` (LiveDerived), which moved the record's type and no record: both are the compile's, which generate writes again and no crossing restates",
+		step: unchanged
 	}
 ]
 
