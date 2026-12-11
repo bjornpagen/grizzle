@@ -323,9 +323,10 @@ restate() {
 	{ [ -n "$QG" ] && git -C $G cat-file -e "$QG^{commit}"; } || { echo "RESTATE-FAILED: no qti-pie grizzle pin in $C.qti" >&2; return 1; }
 	# Each source any restate rewrites, copied from the checkout once, first; every restate below then rewrites the copy
 	# in place, so a file two restates touch (delivery.ts: a domain and a role) holds both, and a clone moving either
-	# way across a restate starts from the checkout's own file.
+	# way across a restate starts from the checkout's own file. A source the checkout lacks (a fixed path or a kept diff's
+	# file its layout moved) is no source of this tree: nothing is copied, and a restate of that path keeps it absent.
 	restatedSources | while read -r path; do
-		cp $Q/$path $C/$path || exit 1
+		[ ! -e $Q/$path ] || cp $Q/$path $C/$path || exit 1
 	done || return 1
 	if newer $DOMAIN_KEY $sha; then
 		domainSources | while read -r path; do
@@ -343,7 +344,9 @@ restate() {
 	fi
 	# SetFieldName's identifier, keyed as qti-pie keys every identifier a view keys, at or after SET_FIELD_KEY; before it,
 	# the checkout's own file.
-	if grep -q 'keyedIdentifier(identifier)' $C/$SET_FIELD_SOURCE; then
+	if [ ! -e $C/$SET_FIELD_SOURCE ]; then
+		echo "kept $SET_FIELD_SOURCE: absent from this tree"
+	elif grep -q 'keyedIdentifier(identifier)' $C/$SET_FIELD_SOURCE; then
 		echo "kept $SET_FIELD_SOURCE: qti-pie keys SetFieldName's identifier itself"
 	elif newer $SET_FIELD_KEY $sha; then
 		sed -i -E 's/^( *)\.find\(\{ identifier, package: pkg, path, set, start \}\);$/\1.find({ identifier: keyedIdentifier(identifier), package: pkg, path, set, start });/' $C/$SET_FIELD_SOURCE || return 1
@@ -493,7 +496,9 @@ restate() {
 		done || return 1
 	fi
 	# QtiValue listed in the Ledger level at or after LISTED_VARIANTS; before it, the checkout's own file.
-	if newer $LISTED_VARIANTS $sha; then
+	if [ ! -e $C/$LISTED_VARIANTS_SOURCE ]; then
+		echo "kept $LISTED_VARIANTS_SOURCE: absent from this tree"
+	elif newer $LISTED_VARIANTS $sha; then
 		perl -0pi -e 's/(\n  return g\.schema\.extend\(\n    \[qti\],\n    "Ledger",\n    \[\n)/$1      QtiValue,\n/' $C/$LISTED_VARIANTS_SOURCE || return 1
 		if ! grep -Pzq '"Ledger",\n    \[\n      QtiValue,\n' $C/$LISTED_VARIANTS_SOURCE; then
 			echo "RESTATE-FAILED: $LISTED_VARIANTS_SOURCE: QtiValue not listed in the Ledger level" >&2
