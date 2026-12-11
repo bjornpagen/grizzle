@@ -323,7 +323,8 @@ const tTable: BindTable = {
 	namedFamilies: new Map([
 		[eDomain.name, "int4"],
 		[mMoney.name, "money"]
-	])
+	]),
+	attributes: new Map()
 }
 
 const sTable: BindTable = {
@@ -354,7 +355,8 @@ const sTable: BindTable = {
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 }
 
 /**
@@ -389,7 +391,8 @@ const qTable: BindTable = {
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 }
 
 /**
@@ -438,7 +441,8 @@ const uTable: BindTable = {
 	},
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 }
 
 /**
@@ -468,7 +472,8 @@ const xTable: BindTable = {
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 }
 
 /** The tables of the catalog alone: what a world view's body is bound over. */

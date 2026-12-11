@@ -40,7 +40,8 @@ import {
 	baseTypeRef,
 	fieldColumnType,
 	lawColumnType,
-	type PhysicalNames
+	type PhysicalNames,
+	variantAttributesOf
 } from "#compiler/ir/physical.ts"
 import {
 	type AskedIndexRequest,
@@ -182,6 +183,21 @@ const coveredRelationOf = (
 			fields.flatMap(([text, field]) => {
 				const subtype = rangeSubtype(baseTypeRef(names, field.type))
 				return subtype === undefined ? [] : [[text, pgDatumBound(subtype)] as const]
+			})
+		),
+		attributes: Object.fromEntries(
+			fields.flatMap(([text, field]) => {
+				const sized = variantAttributesOf(names, field.type, field.desc).flatMap((k) =>
+					k.kind === "sized" ? [[k.attribute, k.datum] as const] : []
+				)
+				return sized.length === 0
+					? []
+					: [
+							[
+								text,
+								Object.fromEntries(sized.toSorted(([a], [b]) => compareStrings(a, b)))
+							] as const
+						]
 			})
 		),
 		stored

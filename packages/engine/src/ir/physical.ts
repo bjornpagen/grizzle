@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { flatMapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
@@ -17,6 +17,7 @@ import type { TypeName, TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8Exact } from "#compiler/ir/carriers.ts"
 import { type Codebook, codecOf, variantLayout } from "#compiler/ir/codes.ts"
+import type { FieldDesc, VariantFieldDesc } from "#compiler/ir/desc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { ClosedTheoryRelation } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
@@ -30,6 +31,12 @@ import {
 	type ArmField,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
+import {
+	type DatumBound,
+	datumBound,
+	lookupEntry,
+	pgDatumBound
+} from "#compiler/schema/representability.ts"
 import type {
 	Collation,
 	ColumnCompression,
@@ -39,6 +46,7 @@ import type {
 import { arrayOf, cUtf8Collation, namedType, numericType, types } from "#compiler/sql/build.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
+import type { VariantAttributeKey } from "#compiler/sql/requests.ts"
 import type { StoredColumns } from "#compiler/sql/stored.ts"
 
 /**
@@ -347,6 +355,74 @@ export const variantAttributes = (
 			})
 		})
 	)
+
+/** The variant a field's declaration declares, through its domains (ir/desc.ts FieldDesc `domain`): a field whose type's
+ * base is a variant declares one, so any other declaration is a defect. */
+const variantDescOf = (desc: FieldDesc): VariantFieldDesc =>
+	desc.kind === "variant"
+		? desc
+		: desc.kind === "domain"
+			? variantDescOf(desc.base)
+			: defect(`a variant's declaration, where a ${desc.kind} is declared`)
+
+/**
+ * Each attribute of the composite a field of type `type`, declared `desc`, holds (`variantAttributes`), as an index key
+ * reading it is typed (VariantAttributeKey): its tag, a code; each arm's field, sized as the field declares it, unsized
+ * where its declaration states no byte bound or one B-tree entry cannot hold it alone (schema/representability.ts
+ * lookupEntry), as a column's datum is judged; and the zero sign of a float's, a boolean; none for a field of no
+ * variant. The composite holds each field at its base, whose type states no bound of a digest or a refined text, so the
+ * field's declaration is what sizes the attribute: the variant's domain's CHECK holds each present field to its own type
+ * (physical/ddl/variants.ts), so every value a stored column holds keeps that bound, an absent one NULL. The binder and
+ * coverage read them alike (sql/requests.ts KeyTyping `attribute`), each column's apart, since two variants name their
+ * attributes alike by arm code and field name.
+ */
+export const variantAttributesOf = (
+	names: PhysicalNames,
+	type: ScalarType,
+	desc: FieldDesc
+): ReadonlyArray<VariantAttributeKey> => {
+	const base = baseOf(type)
+	if (base.carrier !== "variant") {
+		return []
+	}
+	const declared = new Map(
+		variantDescOf(desc).arms.map(
+			(arm) => [arm.handle, new Map(arm.fields.map((f) => [f.name, f.desc]))] as const
+		)
+	)
+	const keyOf = (attribute: string, at: TypeRef, datum: DatumBound): VariantAttributeKey =>
+		lookupEntry("btree", [
+			{
+				name: attribute,
+				datum: { kind: "bounded", bound: datum },
+				nullable: true,
+				role: "equality"
+			}
+		]).ok
+			? { attribute, base: at, kind: "sized", datum }
+			: { attribute, base: at, kind: "unsized" }
+	return [
+		keyOf(variantTagAttribute, types.smallint, pgDatumBound("int2")),
+		...variantAttributes(base.variant, names.codes).flatMap((arm) =>
+			arm.fields.flatMap((f): ReadonlyArray<VariantAttributeKey> => {
+				const at = variantAttributeType(names, f.field.type).type
+				const bound = datumBound(
+					defined(
+						declared.get(arm.handle)?.get(f.field.name),
+						`the declaration of the field ${f.field.name} of the arm ${arm.handle}`
+					)
+				)
+				const value: VariantAttributeKey =
+					bound === undefined
+						? { attribute: f.attribute, base: at, kind: "unsized" }
+						: keyOf(f.attribute, at, bound)
+				return f.kind === "float"
+					? [value, keyOf(f.zero, types.boolean, pgDatumBound("bool"))]
+					: [value]
+			})
+		)
+	]
+}
 
 /**
  * The type an attribute of a variant's composite holds a field of type `t` by: its session type (sessionTypeRef), with

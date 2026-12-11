@@ -44,7 +44,8 @@ const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTab
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 })
 
 const rIntegers = integerTable("R", ["id", "k", "x"])

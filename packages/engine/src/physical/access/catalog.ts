@@ -27,6 +27,7 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { generationOf, type LawField, relationKeys } from "#compiler/ir/law.ts"
 import {
@@ -34,7 +35,8 @@ import {
 	fieldColumnType,
 	lawColumnType,
 	type PhysicalNames,
-	sessionTypeRef
+	sessionTypeRef,
+	variantAttributesOf
 } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
@@ -85,7 +87,8 @@ import {
 	holdsEquality,
 	type IndexColumn,
 	keyTermText,
-	unhashedType
+	unhashedType,
+	type VariantAttributeKey
 } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
@@ -262,6 +265,26 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 }
 
 /**
+ * Each attribute of the composite each variant column of `columns` holds, as an index key reading it is typed
+ * (ir/physical.ts variantAttributesOf), by the column's installed name and the attribute's name, as coverage reads them
+ * by the column's text (physical/indexes/engine.ts coveredRelationOf), every column a table's read binds by, its
+ * fields' and its law columns' alike, so the binding sizes and hashes a computed key reading an arm's field,
+ * `(said).<attribute>`, as coverage does (sql/bind.ts keyTyping, withComputedKeys); no entry for a column of no variant.
+ */
+const attributesOf = (
+	names: PhysicalNames,
+	columns: ReadonlyArray<readonly [string, { readonly type: ScalarType; readonly desc: FieldDesc }]>
+): ReadonlyMap<string, ReadonlyMap<string, VariantAttributeKey>> =>
+	new Map(
+		columns.flatMap(([column, field]) => {
+			const keys = variantAttributesOf(names, field.type, field.desc)
+			return keys.length === 0
+				? []
+				: [[column, new Map(keys.map((k) => [k.attribute, k]))] as const]
+		})
+	)
+
+/**
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
  * key, beside `bookkeeping`'s: an ordinary
  * relation's and a stored derived relation's, each column by its installed name, each key of no range by its installed
@@ -422,6 +445,10 @@ const lawCatalogOf = (
 				return type.kind === "named" && !type.array ? [[type.name, datum.family] as const] : []
 			})
 		)
+		const attributes = attributesOf(names, [
+			...r.fields.map((f) => [names.column(relation, f.name), f] as const),
+			...(lawColumns.get(r.name) ?? []).map((c) => [c.column, c.field] as const)
+		])
 		const source = names.relation(relation)
 		const table: BindTable = {
 			relation,
@@ -430,7 +457,8 @@ const lawCatalogOf = (
 			keys,
 			hashRow,
 			owed,
-			namedFamilies
+			namedFamilies,
+			attributes
 		}
 		tables.set(nameKey(source), table)
 	}
@@ -527,7 +555,8 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 				hashRow: { kind: "none" },
 				owed: new Map(),
 				computed: new Map(),
-				namedFamilies: new Map()
+				namedFamilies: new Map(),
+				attributes: new Map()
 			}
 		]
 	])
@@ -564,7 +593,8 @@ const keyedTable = (
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: attributesOf(names, keyed.fields)
 })
 
 /**
@@ -603,7 +633,8 @@ const bookkeepingTable = (table: ObjectName, field: string, own: TypeRef): BindT
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 })
 
 /** The functions a trigger runs its table's rows by: its own, and a rule capture's twin, which a data step's capture

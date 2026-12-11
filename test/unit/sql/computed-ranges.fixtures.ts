@@ -88,7 +88,8 @@ const rTable: BindTable = {
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map([[dDomain.name, "int4"]])
+	namedFamilies: new Map([[dDomain.name, "int4"]]),
+	attributes: new Map()
 }
 
 /** The catalog of R alone, of the schema `app`. */

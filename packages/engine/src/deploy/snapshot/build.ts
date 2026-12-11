@@ -1828,6 +1828,17 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 							{ bytes: x.bytes, align: x.align, family: x.family }
 						])
 					),
+					attributes: Object.fromEntries(
+						Object.entries(t.attributes).map(([column, held]) => [
+							column,
+							Object.fromEntries(
+								Object.entries(held).map(([attribute, x]) => [
+									attribute,
+									{ bytes: x.bytes, align: x.align, family: x.family }
+								])
+							)
+						])
+					),
 					stored: t.stored
 				}
 			])

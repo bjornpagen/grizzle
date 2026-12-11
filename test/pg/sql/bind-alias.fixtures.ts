@@ -55,7 +55,8 @@ const tableOf = (relation: string, value: string): BindTable => ({
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 })
 
 const tables: ReadonlyMap<string, BindTable> = new Map([

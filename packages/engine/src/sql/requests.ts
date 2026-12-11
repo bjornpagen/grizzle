@@ -9,6 +9,7 @@ import type { ColumnIdent } from "#compiler/core/ids.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
+import type { DatumBound } from "#compiler/schema/representability.ts"
 import {
 	type FunctionRef,
 	type BinaryOperator,
@@ -158,39 +159,70 @@ export interface RowExpression {
 }
 
 /**
- * The node kinds a function of a row holds besides its table's columns and its calls (`rowFunction`): each a value of
- * its operands alone, by an IMMUTABLE operator or cast of the types grizzle installs, so the expression is a function
- * of a row's columns that an expression index may hold and a partial index's predicate state (CREATE INDEX refuses a
- * function not IMMUTABLE in either). An `= ANY` among them is one of a literal array (a vector's IN,
- * lower/conservative/vector lowerVectorOp), since an array sublink is no value of its operands.
+ * Whether the node `x` of an expression over `alias` leaves it a function of `alias`'s row (`rowFunction`), one case per
+ * node kind, so a kind the language gains is judged here before any expression holds it: a column, `alias`'s; a call,
+ * a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call); a value of its operands
+ * alone, by an IMMUTABLE operator or cast of the types grizzle installs, a composite's attribute among them
+ * (PostgreSQL's FieldSelect, a variant's tag or an arm's field), so the expression is a function of a row's columns
+ * that an expression index may hold and a partial index's predicate state (CREATE INDEX refuses a function not
+ * IMMUTABLE in either); an `= ANY` of a literal array (a vector's IN, lower/conservative/vector lowerVectorOp), since an
+ * array sublink is no value of its operands. Every other node is none: one that reads what no row holds (a parameter,
+ * a clock, a sublink, an outer value, a PL/pgSQL name, the session's user), an access tag a level's order states, and a
+ * NULL test or a membership, each a condition a read's access or its filters judge as stated, never a key's value.
  */
-const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
-	"literal",
-	"cast",
-	"collate",
-	"binary",
-	"negate",
-	"and",
-	"or",
-	"not",
-	"isTrue",
-	"between",
-	"inList",
-	"equalsAny",
-	"case",
-	"simpleCase",
-	"exhaustiveCase",
-	"greatest",
-	"least",
-	"coalesce",
-	"nullif",
-	"lowerAscii",
-	"complement",
-	"rowCompare",
-	"composite",
-	"imageDiffers",
-	"subscript"
-])
+const rowNode = (x: Expr, alias: string): boolean => {
+	switch (x.kind) {
+		case "column":
+			return x.table === alias
+		case "call":
+			return !x.star && x.over === undefined && rowImmutable(x.fn)
+		case "literal":
+		case "cast":
+		case "collate":
+		case "binary":
+		case "negate":
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+		case "case":
+		case "simpleCase":
+		case "exhaustiveCase":
+		case "greatest":
+		case "least":
+		case "coalesce":
+		case "nullif":
+		case "lowerAscii":
+		case "complement":
+		case "rowCompare":
+		case "composite":
+		case "imageDiffers":
+		case "subscript":
+		case "attribute":
+			return true
+		case "isNotNull":
+		case "among":
+		case "access":
+		case "array":
+		case "clock":
+		case "domainValue":
+		case "excluded":
+		case "exists":
+		case "field":
+		case "param":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "returning":
+		case "rowJson":
+		case "subquery":
+		case "user":
+			return false
+	}
+}
 
 /** Every node of `e`, `e` first. */
 const nodesOf = (e: Expr): ReadonlyArray<Expr> => {
@@ -215,23 +247,14 @@ export const readNames = (e: Expr): ReadonlyArray<string> => [
 
 /**
  * Whether `e` is a function of the columns of `alias` alone, read in no other way: every column it reads `alias`'s,
- * every call a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call), every other
- * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column. The
+ * every call a plain call of an IMMUTABLE function of one row, every other node a value of its operands (`rowNode`), so
+ * no parameter, clock, sublink or outer value; and it reads a column. The
  * one judgement of a function of a row, a computed key's (sql/bind.ts computedSideOf) and a partial index's predicate's
  * (`rowCondition`).
  */
 export const rowFunction = (e: Expr, alias: string): boolean => {
 	const visited = nodesOf(e)
-	return (
-		visited.some((x) => x.kind === "column") &&
-		visited.every((x) =>
-			x.kind === "column"
-				? x.table === alias
-				: x.kind === "call"
-					? !x.star && x.over === undefined && rowImmutable(x.fn)
-					: rowValued.has(x.kind)
-		)
-	)
+	return visited.some((x) => x.kind === "column") && visited.every((x) => rowNode(x, alias))
 }
 
 /**
@@ -397,19 +420,33 @@ const arithmetic: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["+", "-
 const numericFamilies: ReadonlySet<string> = new Set(["int2", "int4", "int8", "float4", "float8"])
 
 /**
+ * An attribute of a variant's composite as an index key reading it, `(said).<attribute>`, is typed (ir/physical.ts variantAttributesOf):
+ * its name, the base type the composite holds it at (ir/physical.ts variantAttributeType), by which a hash class serves it or none
+ * (`unhashedValue`), and whether a bound sizes it, `sized` its datum where one B-tree entry holds it alone.
+ */
+export type VariantAttributeKey = {
+	readonly attribute: string
+	readonly base: TypeRef
+} & ({ readonly kind: "sized"; readonly datum: DatumBound } | { readonly kind: "unsized" })
+
+/**
  * How a reader of computed keys reads a fixed-width type (`computedKeyType`), as `T`: a builtin one's, by its
  * PostgreSQL name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value;
- * the endpoints' of the range column of a name, by its subtype (`rangeSubtype`), none for a column of no range; and the
- * family of either, by which an arithmetic's operands are of one type. Coverage reads each as its datum
- * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`, an endpoint's by its `endpoints`),
- * the binder as its family (sql/bind.ts withComputedKeys, by BindTable `namedFamilies` and BindColumn `types`), each
- * named type of fixed-width base and each range the table's fields are declared by alike, so the two judge every
- * computed key alike.
+ * the endpoints' of the range column of a name, by its subtype (`rangeSubtype`), none for a column of no range; an
+ * attribute's of the variant column of a name, by the attribute's name, as the field it holds is declared
+ * (ir/physical.ts variantAttributesOf), none for one no B-tree entry holds alone (`VariantAttributeKey` `unsized`), each column's apart, since two
+ * variants name their attributes alike by arm code and field name; and the family of either, by which an
+ * arithmetic's operands are of one type. Coverage reads each as its datum (physical/indexes/coverage.ts keyDatum, a
+ * named type's by IndexedTable `types`, an endpoint's by its `endpoints`, an attribute's by its `attributes`), the
+ * binder as its family (sql/bind.ts withComputedKeys, by BindTable `namedFamilies` and `attributes` and
+ * BindColumn `types`), each named type of fixed-width base, each range and each variant the table's fields are
+ * declared by alike, so the two judge every computed key alike.
  */
 export interface KeyTyping<T> {
 	readonly builtin: (type: ComputedKeyType) => T
 	readonly named: (name: string) => T | undefined
 	readonly endpoint: (column: string) => T | undefined
+	readonly attribute: (column: string, attribute: string) => T | undefined
 	readonly family: (type: T) => string
 }
 
@@ -465,6 +502,8 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		}
 		case "negate":
 			return computedKeyType(e.expr, typing)
+		case "attribute":
+			return e.record.kind === "column" ? typing.attribute(e.record.column, e.attribute) : undefined
 		case "call": {
 			const result = e.fn.kind === "builtin" ? callResults[e.fn.name] : undefined
 			const [range] = e.args
@@ -476,7 +515,6 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		}
 		case "access":
 		case "array":
-		case "attribute":
 		case "case":
 		case "simpleCase":
 		case "exhaustiveCase":
@@ -618,8 +656,9 @@ const leftOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["<<", 
 /**
  * Whether no hash class serves the value of `e`, a computed key's expression over its table's columns, unqualified
  * (ComputedKey `expr`), by the type each node's value takes (`unhashedType`): a literal's, a cast's, a parameter's and
- * a clock's type; a column's base, by `columnBase` (sql/bind.ts ColumnPgTypes), none for a column of no types; a
- * collation's, a negation's, a complement's, a NULLIF's and an access tag's operand's; a subscript's array's, an array
+ * a clock's type; a column's base, by `bases` (sql/bind.ts ColumnPgTypes), none for a column of no types; a variant
+ * column's attribute's, by the base its composite holds it at (`VariantAttributeKey`), none for an
+ * attribute of no column; a collation's, a negation's, a complement's, a NULLIF's and an access tag's operand's; a subscript's array's, an array
  * judged by its element; a bit string's and money's arithmetic's (`eitherOperand`, `leftOperand`, a quotient of money by
  * a number), money divided by money a double; a CASE's, a COALESCE's, a GREATEST's and a LEAST's of any of its values;
  * substring's and set_bit's of the string they read. Every other value is judged hashed: a predicate's boolean, a
@@ -627,10 +666,13 @@ const leftOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["<<", 
  */
 export const unhashedValue = (
 	e: Expr,
-	columnBase: (column: string) => TypeRef | undefined,
+	bases: {
+		readonly column: (column: string) => TypeRef | undefined
+		readonly attribute: (column: string, attribute: string) => TypeRef | undefined
+	},
 	namedBase: (type: TypeName) => TypeRef | undefined
 ): boolean => {
-	const of = (x: Expr): boolean => unhashedValue(x, columnBase, namedBase)
+	const of = (x: Expr): boolean => unhashedValue(x, bases, namedBase)
 	switch (e.kind) {
 		case "literal":
 		case "cast":
@@ -639,7 +681,12 @@ export const unhashedValue = (
 		case "clock":
 			return unhashedType(e.type, namedBase)
 		case "column": {
-			const base = columnBase(e.column)
+			const base = bases.column(e.column)
+			return base !== undefined && unhashedType(base, namedBase)
+		}
+		case "attribute": {
+			const base =
+				e.record.kind === "column" ? bases.attribute(e.record.column, e.attribute) : undefined
 			return base !== undefined && unhashedType(base, namedBase)
 		}
 		case "collate":
@@ -689,7 +736,6 @@ export const unhashedValue = (
 		case "rowCompare":
 		case "imageDiffers":
 		case "rowJson":
-		case "attribute":
 		case "lowerAscii":
 		case "domainValue":
 		case "excluded":

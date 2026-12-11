@@ -24,7 +24,8 @@ const bound: BindTable = {
 	hashRow: { kind: "none" },
 	owed: new Map(),
 	computed: new Map(),
-	namedFamilies: new Map()
+	namedFamilies: new Map(),
+	attributes: new Map()
 }
 
 /** The catalog a served statement is bound over: T a table, V a view PostgreSQL plans apart (ReadCatalog). */

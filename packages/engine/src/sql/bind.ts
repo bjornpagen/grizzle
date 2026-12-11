@@ -243,7 +243,8 @@ import {
 	rowFunction,
 	undigestedTexts,
 	unhashedType,
-	unhashedValue
+	unhashedValue,
+	type VariantAttributeKey
 } from "#compiler/sql/requests.ts"
 import { type Identical, type Keyed, sameRowFolded } from "#compiler/sql/same-row.ts"
 import { apartBlock, apartStatement } from "#compiler/sql/scope.ts"
@@ -411,6 +412,7 @@ export interface BindTable {
 	readonly hashRow: HashRow
 	readonly owed: ReadonlyMap<string, OwedColumn>
 	readonly namedFamilies: ReadonlyMap<string, string>
+	readonly attributes: ReadonlyMap<string, ReadonlyMap<string, VariantAttributeKey>>
 }
 
 /**
@@ -976,6 +978,10 @@ const computedName = (side: ComputedSide): string => `(${side.text})`
 const keyTyping = (table: BindTable): KeyTyping<string> => ({
 	builtin: (type) => type,
 	named: (name) => table.namedFamilies.get(name),
+	attribute: (column, attribute) => {
+		const key = table.attributes.get(column)?.get(attribute)
+		return key?.kind === "sized" ? key.datum.family : undefined
+	},
 	endpoint: (column) => rangeSubtype(columnTypes(table, column)?.base),
 	family: (type) => type
 })
@@ -1061,7 +1067,10 @@ const withComputedKeys = (
 				entry,
 				hashed: !unhashedValue(
 					side.expr,
-					(column) => columnTypes(table, column)?.base,
+					{
+						column: (column) => columnTypes(table, column)?.base,
+						attribute: (column, attribute) => table.attributes.get(column)?.get(attribute)?.base
+					},
 					catalog.namedBase
 				)
 			})

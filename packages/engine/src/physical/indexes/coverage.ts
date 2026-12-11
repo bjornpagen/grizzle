@@ -120,7 +120,7 @@ const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undef
  * the domain, a CoerceToDomain no index of the column serves (sql/bind.ts relabeled) and which a union's arm reads its
  * relation's column as, is the domain's base; and an endpoint's of a column of the key's by its range's (IndexedTable
  * `endpoints`), the column its expression reads by that name the key's read at the name's place (sql/requests.ts
- * readNames, RowExpression `reads`).
+ * readNames, RowExpression `reads`); and a variant column's attribute's by `attributes`, its column read alike.
  */
 const datumTyping = (relation: IndexedTable, key: ComputedKey): KeyTyping<DatumBound> => {
 	const names = readNames(key.expr)
@@ -130,6 +130,11 @@ const datumTyping = (relation: IndexedTable, key: ComputedKey): KeyTyping<DatumB
 		endpoint: (column) => {
 			const read = key.reads[names.indexOf(column)]
 			return read === undefined ? undefined : entryOf(relation.endpoints, keyTermText(read))
+		},
+		attribute: (column, attribute) => {
+			const read = key.reads[names.indexOf(column)]
+			const held = read === undefined ? undefined : entryOf(relation.attributes, keyTermText(read))
+			return held === undefined ? undefined : entryOf(held, attribute)
 		},
 		family: (datum) => datum.family
 	}
@@ -268,15 +273,18 @@ export const sameRows = (a: IndexRows<string>, b: IndexRows<string>): boolean =>
  * named by its definition's digest, a closed id's roster domain, by its roster), by the type's name, which names it in
  * every installation, whatever schema holds it: a value of one is its base's, whatever the type's CHECK admits, as a
  * computed key's cast to the type is (`datumTyping`); the datum of each range column's endpoints, its range's subtype's
- * (sql/requests.ts rangeSubtype), by the column's text, which a computed key's `lower` or `upper` of it is; and whether
- * it is a stored derived relation's table, a lookup of which by equalities of columns no B-tree entry holds reads a hash
- * index.
+ * (sql/requests.ts rangeSubtype), by the column's text, which a computed key's `lower` or `upper` of it is; the datum
+ * of each attribute of the composite each variant column holds, of a bounded datum, as the field it holds is declared
+ * (ir/physical.ts variantAttributesOf), by the column's text and the attribute's name, which a computed key reading
+ * an arm's field, `(said).<attribute>`, states; and whether it is a stored derived relation's table, a lookup of which by equalities of
+ * columns no B-tree entry holds reads a hash index.
  */
 export interface IndexedTable {
 	readonly holds: Readonly<Record<string, Holds>>
 	readonly datums: Readonly<Record<string, DatumBound>>
 	readonly types: Readonly<Record<string, DatumBound>>
 	readonly endpoints: Readonly<Record<string, DatumBound>>
+	readonly attributes: Readonly<Record<string, Readonly<Record<string, DatumBound>>>>
 	readonly stored: boolean
 }
 

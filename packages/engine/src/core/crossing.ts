@@ -1871,6 +1871,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane TRGM-INDEX gave a CREATE EXTENSION its version (sql/ast.ts ExtensionVersion, pg_trgm's pinned at 1.6), a GIN match's access its columns, an OR of a call pattern's matches over several (LevelAccess `search` `columns`), and a workload's access the use pattern match: each recorded CREATE EXTENSION its control file's default, as it was created, and each recorded search its one column, by extensionsVersioned; no committed record holds a pattern match",
 		step: extensionsVersioned
+	},
+	{
+		pin: "a535d5b79251bb3ea0cb8999d1eec3712868daac",
+		from: "14:ee8aa84e323df65c47b2aace3fe2133728f43204043340217b0d6cdfb7828f23",
+		to: "14:d4c6b14d095d1e3b4f30375d61efc2ee439d21c01f95469cfd157be881c6f9c0",
+		change:
+			"lane ARM-INDEX recorded, of each relation coverage reads (physical/indexes/coverage.ts IndexedTable `attributes`), by each variant column's text, the datum of each attribute of its composite, as the arm's field is declared (ir/physical.ts variantAttributesOf), which sizes a computed key reading an arm's field, so a probe of a variant's arm's field seeks its index: a member the record's type gained, of the index set, a derived fact of the snapshot (SnapshotDerived `indexSet`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 
