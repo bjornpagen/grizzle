@@ -46,7 +46,7 @@ export const aMemberReachingADeclaredFunctionCountsItsLockedRelationsPartiallyNa
 									`${role} ${member} reaches a declared function: partial`
 								)
 								assert.deepEqual(
-									count.kind === "partial" ? [...count.functions] : [],
+									[...count.functions],
 									[...bound.functions],
 									`${role} ${member} names each declared function it reaches`
 								)
