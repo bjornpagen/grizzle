@@ -187,6 +187,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	kept: [
 		{
 			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.1.0.0.1.2.0.1.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"step 2 changes a text column's type, so its publish drops the text domain of the type it had and the row function of that type its NFC CHECK called, which a function of the domain's values PostgreSQL refuses to outlive: the drop order put every constant after the domains, so DROP DOMAIN met the row function (2BP01); domains, row types and constants now drop at one rank in reverse install order, the row function first (deploy/diff/diff.ts dropOrder; main 6d18cbb5 after 5dd7840e, rotating seed 0xef647e94, case 106)",
+			since: "2026-12-11"
+		},
+		{
+			token: ReplayToken(
 				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
@@ -339,6 +347,12 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/diff/diff.ts",
+			original: "\tconstant: 15,\n",
+			replacement: "\tconstant: 16,\n",
+			why: "Every constant drops after the domains, a row function among them, so the kept case's step 2 drops the text domain its NFC CHECK's row function takes and PostgreSQL refuses it (2BP01)."
+		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original: "\t\tthis.add(tables.map(relation))\n",

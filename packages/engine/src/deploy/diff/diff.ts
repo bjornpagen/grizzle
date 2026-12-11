@@ -331,13 +331,15 @@ type Dropped =
 /** The one order in which a migration drops what it drops, by kind, each step that drops several sorting them by it
  * (dropWorlds, dropReplaced, publish.removed): the roles' policies before their views and the world functions they
  * call; the foreign keys before the keys they reference; the keys and CHECKs before the indexes, a row security
- * switched off beside them; then the roles and their schemas, the stored tables before
- * what they read, the functions, the law
- * columns and columns, the tables over the domains they use, the domains and the declared functions' row types over the
- * constants their CHECKs read, the constants, which RESTRICT refuses to drop while anything still reads one, the
- * function owner after them, which DROP ROLE refuses while it owns a function, and a level's schema after everything
- * in it. Within a kind, each step keeps its own order: publish.removed the reverse install order, so a stored table
- * goes before the lower one it reads, a table before one it references and a constant before the one its body reads. */
+ * switched off beside them; then the roles and their schemas, the stored tables before what they read, the functions,
+ * the law columns and columns, the tables over the domains they use; then the domains, the declared functions' row
+ * types and the constants at one rank, which RESTRICT refuses to drop while anything still reads one; the function
+ * owner after them, which DROP ROLE refuses while it owns a function, and a level's schema after everything in it.
+ * Within a rank, each step keeps its own order: publish.removed the reverse install order, so a stored table goes
+ * before the lower one it reads, a table before one it references, and, the domains, row types and constants sharing
+ * a rank, each before what it reads whichever way that points: a row function (physical/ddl/row-functions.ts),
+ * whose parameters are its table's column types, before the domains and row types it takes; a domain before the
+ * constant its CHECK reads; a constant before the one its body reads. */
 const dropOrder: { readonly [K in Dropped]: number } = {
 	policy: 0,
 	view: 1,
@@ -378,9 +380,9 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	judgeMarker: 14,
 	domain: 15,
 	rowType: 15,
-	constant: 16,
-	functionOwner: 17,
-	schema: 18
+	constant: 15,
+	functionOwner: 16,
+	schema: 17
 }
 
 /** SET CONSTRAINTS ALL IMMEDIATE, before Structure's first data step (holdsDataSteps): an UPDATE of rows the
