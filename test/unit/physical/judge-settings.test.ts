@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Order } from "effect"
 import type { Expr, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { settingFunctionsOf } from "#test/support/judge.ts"
@@ -100,6 +100,124 @@ const foldable = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> 
 				return readsPrefix((t) => t.plStatement(s)) ? [s] : []
 		}
 	})
+
+/**
+ * The suffix of the judge's setting `name` names (physical/ddl/rules.ts settingName): `<prefix> || '<suffix>'`, the
+ * prefix variable concatenated with a text literal. Every name the judge's functions give set_config or current_setting
+ * is one, so any other expression fails the property loudly rather than going uncounted.
+ */
+const suffixOf = (name: Expr | undefined): string => {
+	assert.ok(
+		name?.kind === "binary" &&
+			name.op === "||" &&
+			name.left.kind === "plVar" &&
+			name.left.name === prefixVariable &&
+			name.right.kind === "literal" &&
+			name.right.value.kind === "text",
+		"a judge's setting is named `<prefix> || '<suffix>'`"
+	)
+	return name.right.value.value
+}
+
+/** The suffix each set_config (`fn` "set_config") or current_setting (`fn` "current_setting") of `e` names, at any depth. */
+const namedIn = (e: Expr, fn: "set_config" | "current_setting"): ReadonlyArray<string> => {
+	const named: Array<string> = []
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "call" && x.fn.kind === "builtin" && x.fn.name === fn) {
+				named.push(suffixOf(x.args[0]))
+			}
+			return x
+		}
+	}).expr(e)
+	return named
+}
+
+/**
+ * The suffixes of the judge's settings the functions of `functions` set (set_config, a clearing to the empty text among
+ * them), and those one of them reads (current_setting), each read counted but where it reads the very setting the
+ * set_config around it sets, as an append does (rules.ts appendedTo, which reads its own setting to extend it): that
+ * read serves the write alone.
+ */
+const settingsUsed = (
+	functions: ReturnType<typeof settingFunctionsOf>
+): { readonly set: ReadonlySet<string>; readonly read: ReadonlySet<string> } => {
+	const set = new Set<string>()
+	const reads = new Map<string, number>()
+	const walk = new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
+				const target = suffixOf(e.args[0])
+				set.add(target)
+				const own = Arr.filter(
+					Arr.flatMap(e.args.slice(1), (arg) => namedIn(arg, "current_setting")),
+					(suffix) => suffix === target
+				).length
+				reads.set(target, (reads.get(target) ?? 0) - own)
+			}
+			if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "current_setting") {
+				const suffix = suffixOf(e.args[0])
+				reads.set(suffix, (reads.get(suffix) ?? 0) + 1)
+			}
+			return e
+		}
+	})
+	for (const f of functions) {
+		walk.plStatements(f.created.body.body)
+	}
+	return {
+		set,
+		read: new Set(Arr.flatMap([...reads], ([suffix, n]) => (n > 0 ? [suffix] : [])))
+	}
+}
+
+/**
+ * Every setting a function of the judge's sets, one of them reads, beyond the read an append makes of its own setting: a setting no function reads is a
+ * statement every run plans and evaluates for nothing (warm-memory.test.ts holds the plans a session keeps).
+ */
+export const everySettingTheJudgeSetsOneOfItsFunctionsReads = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [
+		"two readers",
+		"three readers",
+		"a netting of olds",
+		"a capture alone"
+	] satisfies ReadonlyArray<ReachedOf<Reached>>,
+	check: (_, c: Case<Reached>) => (shape) =>
+		Effect.sync(() => {
+			c.note(shape.read === 2 ? "two readers" : "three readers")
+			c.note(shape.netted ? "a netting of olds" : "a capture alone")
+			const used = settingsUsed(settingFunctionsOf(installedShape(shape)))
+			assert.ok(used.set.size > 0, "the judge's functions set its settings")
+			assert.deepEqual(
+				Arr.filter(Arr.sort([...used.set], Order.String), (suffix) => !used.read.has(suffix)),
+				[],
+				"every setting the judge's functions set, one of them reads"
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the suffixes of the settings the judge's functions set, each among those one of them reads beyond an append's read of its own"
+	},
+	box: "T, mutable, its removed side read by two or three readers' containments, its added side by checks of those or by no rule: no sealed unit, so no part reads a judge run's mark",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: "\tconst runMark = ordered.some((part) => sealedKeys(part).size > 0)\n",
+			replacement: "\tconst runMark = ordered.length >= 0\n",
+			why: "The judge draws its run's mark where no part reads it: the property fails on `_run`."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original: "\t\t\tvalue: settingArray(tags, arrayOf(tagType))\n",
+			replacement: '\t\t\tvalue: lit.text("{}", arrayOf(tagType))\n',
+			why: "The judge's walk no longer reads the tags its captures append: only their own appends read `_tags`, which the property refuses to count."
+		}
+	]
+})
 
 /** No function of the judge's names a setting in a statement PL/pgSQL may plan with the prefix's value. */
 export const noPlanOfTheJudgesHoldsANameOfItsSettings = property.exhaust(finite(shapeGen), {

@@ -1338,14 +1338,14 @@ const producerBlock = (
 		...created.body.declare
 	]
 	/**
-	 * The judge's statements before its walk that a part reads the effect of: its read of its prefix and its draw of
-	 * its run's mark into its run's setting (physical/ddl/rules.ts runDrawn), which a part reads into its run variable
-	 * where it keeps a sealed unit's founded forms (partFoundings).
+	 * The judge's statements before its walk that a part reads the effect of, where it judges (`judgingOf`): its read of
+	 * its prefix and its draw of its run's mark into its run's setting (physical/ddl/rules.ts runDrawn), which a part
+	 * reads into its run variable where it keeps a sealed unit's founded forms (partFoundings).
 	 */
 	const drawn =
 		producer.kind === "part"
 			? Arr.filter(
-					judge.created.body.body,
+					judgingOf(judge),
 					(s) =>
 						(s.kind === "into" && Arr.contains(s.into, "__prefix")) ||
 						(s.kind === "assign" && callsBuiltin(s, "gen_random_uuid"))

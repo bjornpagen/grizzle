@@ -153,6 +153,12 @@ export const aLearnersAnswerKeepsStoredRelationsOverSealedContentByItsOwnRowsAnd
 				why: "A write's target its condition states at a tuple id read whole: Tried's unit form deletes each stale row by a Seq Scan of its table, every learner's group read for each, where a TID scan fetches the one row."
 			},
 			{
+				file: "test/support/judge.ts",
+				original: "\t\t\t\t\tjudgingOf(judge),\n",
+				replacement: "\t\t\t\t\tjudge.created.body.body,\n",
+				why: "The measured part's block takes the judge's draw of its run's mark from the judge's top level, where only its nested-firing IF stands: the part reads the empty text a run before it set back, and its cast to uuid fails (22P02)."
+			},
+			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original: '\t\t? unitStep(restrictedBody(r, "bound", cx), r.unit, cx.region)\n',
 				replacement: '\t\t? restrictedBody(r, "bound", cx)\n',

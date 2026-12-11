@@ -1110,16 +1110,7 @@ const partBody = (
 	].toSorted((x, y) => compareStrings(x.order, y.order))
 	const own = made.filter((selection) => isNonEmpty(selection.conditions))
 	const making = selectionsMade(schema, own)
-	const keyedOf = new Map<string, Map<string, NonEmptyReadonlyArray<string>>>()
-	for (const c of calls) {
-		if (c.runs.kind !== "any") {
-			const keyed = keyedOf.getOrInsertComputed(c.runs.sealed.unit, () => new Map())
-			for (const [holder, fields] of c.runs.sealed.keyed) {
-				keyed.set(holder, fields)
-			}
-		}
-	}
-	const sealed = [...keyedOf]
+	const sealed = [...sealedKeys(part)]
 		.toSorted(([x], [y]) => compareStrings(x, y))
 		.map(([unit, keyed], i) => ({
 			unit,
@@ -1174,6 +1165,27 @@ const partBody = (
 			)
 		)
 	}
+}
+
+/**
+ * The sealed units whose founded forms a part's calls keep (CallRuns `fresh` and `settled`, their `sealed`), each with
+ * the fields of each holder its calls key it by: none where every call of the part runs at any key (CallRuns `any`), and
+ * then the part reads no judge run's mark (`partBody`, PartFoundings `run`) and the judge draws none for it (`addRules`,
+ * `runMark`).
+ */
+const sealedKeys = (
+	part: JudgePart
+): ReadonlyMap<string, ReadonlyMap<string, NonEmptyReadonlyArray<string>>> => {
+	const keyedOf = new Map<string, Map<string, NonEmptyReadonlyArray<string>>>()
+	for (const c of part.blocks.flatMap((j) => j.calls)) {
+		if (c.runs.kind !== "any") {
+			const keyed = keyedOf.getOrInsertComputed(c.runs.sealed.unit, () => new Map())
+			for (const [holder, fields] of c.runs.sealed.keyed) {
+				keyed.set(holder, fields)
+			}
+		}
+	}
+	return keyedOf
 }
 
 /**
@@ -4059,19 +4071,31 @@ export const addRules = (
 		)
 	})
 	const armedCleared = clearedSetting(settingName(settings, judgeSuffixes.armed))
-	const runCleared = clearedSetting(settingName(settings, judgeSuffixes.run))
+	/**
+	 * The judge run's mark (`runDrawn`), drawn at its run's start and set back to the empty text at its end, where a part
+	 * keeps a sealed unit's founded forms and reads it (`sealedKeys`, `partFoundings`); where none does, the judge names
+	 * no mark: nothing it would draw is read.
+	 */
+	const runMark = ordered.some((part) => sealedKeys(part).size > 0)
+		? {
+				drawn: [runDrawn(settings)],
+				cleared: [clearedSetting(settingName(settings, judgeSuffixes.run))]
+			}
+		: { drawn: [], cleared: [] }
 	const settingsCleared: ReadonlyArray<PlStatement> = [
 		...(isNonEmpty(clearedAtTag) ? [eachTag(variable(judgeNames.tags), clearedAtTag)] : []),
-		...settingsSet(
-			isNonEmpty(judgeBorrows)
-				? [armedCleared, runCleared, clearedSetting(settingName(settings, judgeSuffixes.locks))]
-				: [armedCleared, runCleared]
-		)
+		...settingsSet([
+			armedCleared,
+			...runMark.cleared,
+			...(isNonEmpty(judgeBorrows)
+				? [clearedSetting(settingName(settings, judgeSuffixes.locks))]
+				: [])
+		])
 	]
 	const judging: NonEmptyReadonlyArray<PlStatement> = [
 		prefixRead(settings),
 		armedHeld(settings),
-		runDrawn(settings),
+		...runMark.drawn,
 		{ kind: "assign", target: judgeNames.due, value: lit.text("{}", arrayOf(partType)) },
 		{ kind: "assign", target: judgeNames.tags, value: lit.text("{}", arrayOf(tagType)) },
 		...walked(settings, markedDue),

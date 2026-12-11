@@ -15,7 +15,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	measured,
@@ -68,8 +68,23 @@ export const aFirstCallPlansNoMoreThanItsMembersFirstPlans = property.exhaust(fi
 		name: "pg_stat_statements, track all and track_planning on, the plans of every entry of the case's database one call on a brand-new backend made after its reset"
 	},
 	show: Formatter.format,
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/plan-bounds/first-plans.test.ts#aFirstCallPlansNoMoreThanItsMembersFirstPlans:-:0.0.0"
+			),
+			reason:
+				"insertAll planned 14 where its member's first plans counted 12: the plain borrow's integer FOR evaluates its two bounds as expressions PL/pgSQL plans (pl_exec.c exec_stmt_fori), which the planned graph's outline did not count (355c6540)",
+			since: "2026-12-11"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/physical/planned/graph.ts",
+			original: "\t\t\t\t\t\tplans(bound)\n",
+			replacement: "",
+			why: "An integer FOR's bounds go uncounted, each of which PL/pgSQL plans as it enters the loop: a write that borrows plans past its first plans."
+		},
 		{
 			file: "packages/engine/src/physical/planned/graph.ts",
 			original: '\t\t\t\tbody: { kind: "plpgsql", expressions: walked.sites.length }\n',

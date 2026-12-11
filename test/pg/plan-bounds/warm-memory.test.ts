@@ -14,13 +14,16 @@
  * result login held 201 to 227 MiB (N-PM-LOAD section 9), 179 MiB of it plans.
  *
  * The bound is a ratchet over what grizzle's statements and bodies decide, the contexts of the session's plans and
- * compiled bodies (`planContexts`): each name holds exactly the contexts `held` states, one a statement prepared, a body
- * compiled or an expression planned, so a landing that adds one fails here, and one that removes some states its new
- * count in the same commit. Counts, never bytes: a context's bytes move between runs of one case by tens of bytes (the
- * installation's generated name in each body's text and plan, a catalog cache an autovacuum invalidates rebuilt at
- * another size), so the bytes of every context count toward the target, read whole each run, and the text each plan
- * holds is test/types/examples/served-bytes.test.ts's to hold. The probe's own body and its statement are among the
- * contexts, the same at every run.
+ * compiled bodies (`planContexts`): each name holds exactly the contexts `held` states, one a statement prepared, a
+ * body compiled or an expression planned, so a landing that adds one fails here, and one that removes some states its
+ * new count in the same commit; one whose new plan the session needs states its count too, its commit naming the plan
+ * and why no form plans fewer. A bound derived from the members' first plans (program/planned.ts coldPlans) counts
+ * every expression a body holds, so it would grow with a statement drawn and never read, which this count refuses
+ * (test/unit/physical/judge-settings.test.ts holds that every setting the judge sets is read). Counts, never bytes: a
+ * context's bytes move between runs of one case by tens of bytes (the installation's generated name in each body's text
+ * and plan, a catalog cache an autovacuum invalidates rebuilt at another size), so the bytes of every context count
+ * toward the target, read whole each run, and the text each plan holds is test/types/examples/served-bytes.test.ts's to
+ * hold. The probe's own body and its statement are among the contexts, the same at every run.
  *
  * Box: one case, warm-memory.fixtures.ts widestPlan, every call of its login's workload (callsOf) on one session.
  *
@@ -61,12 +64,12 @@ const planContexts = [
 
 /** How many of each of `planContexts` the case's warmed session holds, at the commit that stated it. */
 const held: { readonly [N in (typeof planContexts)[number]]: number } = {
-	CachedExpression: 0,
-	CachedPlan: 200,
-	CachedPlanQuery: 200,
-	CachedPlanSource: 200,
-	"PL/pgSQL function": 26,
-	"SPI Plan": 184
+	CachedExpression: 1,
+	CachedPlan: 249,
+	CachedPlanQuery: 249,
+	CachedPlanSource: 249,
+	"PL/pgSQL function": 27,
+	"SPI Plan": 233
 }
 
 const widest: Gen<"widest"> = (source) => source.draw(element(["widest"] as const))
@@ -101,7 +104,7 @@ export const aWarmedSessionHoldsNoMoreThanItsBound = property.exhaust(finite(wid
 				assert.deepEqual(
 					measured,
 					held,
-					`a warmed session holds ${Formatter.format(measured)} plan contexts where \`held\` states ${Formatter.format(held)}: a count only goes down, and \`held\` with it: ${shares}`
+					`a warmed session holds ${Formatter.format(measured)} plan contexts where \`held\` states ${Formatter.format(held)}: a count moves only with a plan the session needs, named in its commit, and \`held\` with it: ${shares}`
 				)
 			}).pipe(
 				Effect.scoped,

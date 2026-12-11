@@ -133,9 +133,23 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				reason:
 					"a read's first call that succeeds made 12 entries where its count as it ran was 13: the walk counted the snapshot guard's verdict query, which the entry runs only to refuse (deploy/ledger/ledger.ts plannedEntry; main 52a502be through d75e0a0d)",
 				since: "2026-12-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/planned-queries.test.ts#aCallMakesNoMoreStatementEntriesThanItsPlannedBound:-:0.0.1.1"
+				),
+				reason:
+					"insertAll's first call that succeeds made 30 entries where its count as it ran was 32, 6 as the owner at the top level where 8 were counted: the walk took the rule judge's nested-firing branch (`IF pg_trigger_depth() > 1`, its marker's INSERT and DELETE, 383dcc40), which a judge a call's COMMIT fires never runs",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: '\t\trunner.fires === "deferred" &&\n',
+				replacement: '\t\trunner.fires === "immediate" &&\n',
+				why: "A deferred trigger's test of its own depth goes undecided: the walk counts the rule judge's nested-firing branch, two entries no COMMIT makes (the kept case 0.0.1.1)."
+			},
 			{
 				file: "packages/engine/src/program/planned.ts",
 				original:
@@ -165,9 +179,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					'\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table, fires })\n',
 				replacement:
-					'\t\t\twalked:\n\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t? { ...walkOutline(outline, { kind: "trigger", event, table: shape.table }), identities: [], raises: [] }\n\t\t\t\t\t: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
+					'\t\t\twalked:\n\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t? { ...walkOutline(outline, { kind: "trigger", event, table: shape.table, fires }), identities: [], raises: [] }\n\t\t\t\t\t: walkOutline(outline, { kind: "trigger", event, table: shape.table, fires })\n',
 				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
 			},
 			{

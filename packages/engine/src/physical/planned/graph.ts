@@ -454,30 +454,53 @@ const tgOp: { readonly [K in PlannedEventKind]: string } = {
 }
 
 /**
- * How a body runs (see the header): as a trigger fired by `event` on `table`, or as a call, where no event decides its
- * tests of TG_OP and no row of a relation is the trigger's.
+ * How a body runs (see the header): as a trigger fired by `event` on `table` when it `fires`, or as a call, where no
+ * event decides its tests of TG_OP, no firing its tests of pg_trigger_depth(), and no row of a relation is the
+ * trigger's.
  */
 type Runner =
-	| { readonly kind: "trigger"; readonly event: PlannedEventKind; readonly table: string }
+	| {
+			readonly kind: "trigger"
+			readonly event: PlannedEventKind
+			readonly table: string
+			readonly fires: PlannedTrigger["fires"]
+	  }
 	| { readonly kind: "call" }
 
 /**
  * Whether an IF condition holds of a body run by `runner`: true or false where a trigger runs it and it compares TG_OP
- * with a text literal, none where the event does not decide it or a call runs it.
+ * with a text literal; false where a trigger deferred to COMMIT runs it and it tests `pg_trigger_depth() > 1`, as a
+ * deferred trigger a call's COMMIT fires runs at depth 1 (trigger.c AfterTriggerFireDeferred, outside every statement:
+ * a served call sets no deferred trigger IMMEDIATE but a named deferrable foreign key, so the rule judge's arm fires
+ * at COMMIT; physical/ddl/rules.ts judgeRun's nested branch runs only under a standing SET CONSTRAINTS ALL IMMEDIATE,
+ * which no call the graph counts sends); none where neither decides it or a call runs it.
  */
 const decided = (condition: Expr, runner: Runner): boolean | undefined => {
-	if (
-		runner.kind === "call" ||
-		condition.kind !== "binary" ||
-		condition.op !== "=" ||
-		condition.left.kind !== "plSpecial" ||
-		condition.left.name !== "TG_OP" ||
-		condition.right.kind !== "literal" ||
-		condition.right.value.kind !== "text"
-	) {
+	if (runner.kind === "call" || condition.kind !== "binary") {
 		return undefined
 	}
-	return condition.right.value.value === tgOp[runner.event]
+	if (
+		condition.op === "=" &&
+		condition.left.kind === "plSpecial" &&
+		condition.left.name === "TG_OP" &&
+		condition.right.kind === "literal" &&
+		condition.right.value.kind === "text"
+	) {
+		return condition.right.value.value === tgOp[runner.event]
+	}
+	if (
+		runner.fires === "deferred" &&
+		condition.op === ">" &&
+		condition.left.kind === "call" &&
+		condition.left.fn.kind === "builtin" &&
+		condition.left.fn.name === "pg_trigger_depth" &&
+		condition.right.kind === "literal" &&
+		condition.right.value.kind === "int" &&
+		condition.right.value.value === 1n
+	) {
+		return false
+	}
+	return undefined
 }
 
 /** A body's or a constant's walk: the identities of the queries it plans and what they reach, and what it reaches
@@ -924,6 +947,7 @@ const outlineOf = (
 						if (executed(bound)) {
 							query("expr", (t) => t.expr(bound))
 						}
+						plans(bound)
 						reach.expr(bound)
 					}
 					return statements(s.body)
@@ -1558,10 +1582,11 @@ export const plannedGraph = (
 		if (outline === undefined) {
 			return
 		}
+		const fires = firesOf(shape.kind)
 		const walks = shape.events.map(({ event, columns }) => ({
 			event,
 			columns,
-			walked: walkOutline(outline, { kind: "trigger", event, table: shape.table })
+			walked: walkOutline(outline, { kind: "trigger", event, table: shape.table, fires })
 		}))
 		/** One compile of the function for the trigger, whatever event fires it: every expression any event's walk plans. */
 		const body: PlannedBody = {
@@ -1572,7 +1597,7 @@ export const plannedGraph = (
 			attach(shape.table, {
 				event,
 				columns: assignedThrough(indexed.columnsOf(shape.table), columns),
-				fires: firesOf(shape.kind),
+				fires,
 				capture: shape.kind === "capture",
 				locks: [],
 				probes: false,
