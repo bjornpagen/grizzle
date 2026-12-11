@@ -1314,18 +1314,30 @@ const fieldValues = (fields: FormFields, name: string): readonly FormValue[] =>
 	)
 
 /**
- * A part that travels whole beside the form's fields: its `Content-Type`, the one type its
- * Encoding `contentType` lists or the operator's choice among several (design 6.3, ENC-10), its
- * values, and its declared headers (ENC-03, HDR-01), each a header parameter, sent together or not
- * at all. A choice is present for a sent part: `Input.partOptions` refused a sent part without it.
- * Every value of the part carries the same header lines; a header whose expansion is `undefined`
- * is not written.
+ * A part that travels whole beside the form's fields (design 6.3, ENC-10, ENC-03): `Unsent`, the
+ * operator gave it no value, or `Sent`, its `Content-Type` (the one type its Encoding `contentType`
+ * lists or the operator's choice among several), its values, at least one, and its declared
+ * headers (HDR-01), each a header parameter, in order. Every value of the part carries the same
+ * header lines; a header whose expansion sends nothing is not written.
  */
-export interface ChosenPart<T extends string = string> {
-	readonly contentType: Option.Option<T> | T
-	readonly headers?: readonly HeaderParameter[]
-	readonly values: readonly FormValue[]
-}
+export type ChosenPart<T extends string = string> =
+	| { readonly _tag: "Unsent" }
+	| {
+			readonly _tag: "Sent"
+			readonly contentType: T
+			readonly headers: readonly HeaderParameter[]
+			readonly values: Arr.NonEmptyReadonlyArray<FormValue>
+	  }
+
+/** A part the operator gave no value. */
+export const unsentPart: ChosenPart<never> = { _tag: "Unsent" }
+
+/** A part sent as `contentType`, each of its `values` with the lines of `headers`. */
+export const sentPart = <T extends string>(
+	contentType: T,
+	values: Arr.NonEmptyReadonlyArray<FormValue>,
+	headers: readonly HeaderParameter[]
+): ChosenPart<T> => ({ _tag: "Sent", contentType, headers, values })
 
 /**
  * The one nested level of a part by name (design 6.3, HT:B16, ENC-07): the nested body's kind,
@@ -1365,8 +1377,8 @@ export interface PositionalForm {
 
 /**
  * One declared part by its name (design 6.3). `Declared`: the one type its Encoding `contentType` lists, the part's
- * values the fields under its name. `Keyed`: a `ChosenPart` that brings its own type, values and headers, `undefined`
- * a keyed part not sent; the fields do not hold its name. Each sends its values under its transfer encoding (design
+ * values the fields under its name. `Keyed`: a `ChosenPart` that brings its own type, values and headers, or is
+ * unsent; the fields do not hold its name. Each sends its values under its transfer encoding (design
  * 6.3 Multipart transfer encoding): base64 makes the writer encode the part's bytes and write the one
  * `Content-Transfer-Encoding` header. `Nested`: one nested part from the `FormNested` values under its name.
  * `Positional`: one nested part from the files under its name.
@@ -1382,7 +1394,7 @@ export type FormPartEntry =
 			readonly _tag: "Keyed"
 			readonly contentEncoding: Multipart.ContentEncoding
 			readonly name: string
-			readonly part: ChosenPart | undefined
+			readonly part: ChosenPart
 	  }
 	| { readonly _tag: "Nested"; readonly name: string; readonly nesting: NestedForm }
 	| { readonly _tag: "Positional"; readonly name: string; readonly nesting: PositionalForm }
@@ -1397,7 +1409,7 @@ export const declaredEntry = (
 /** A keyed part's entry: the chosen part the form holds under its key, sent under `contentEncoding`. */
 export const keyedEntry = (
 	name: string,
-	part: ChosenPart | undefined,
+	part: ChosenPart,
 	contentEncoding: Multipart.ContentEncoding
 ): FormPartEntry => ({ _tag: "Keyed", contentEncoding, name, part })
 
@@ -1460,25 +1472,29 @@ const formText = (value: Exclude<LeafValue, FormFile>) => {
 }
 
 /**
- * What one leaf entry sends: a declared type with the fields' values under the part's name, a
- * chosen part as given, or nothing for a chosen part not sent.
+ * What one leaf entry sends: a declared type with the fields' values under the part's name, unsent
+ * when they hold none, or a chosen part as given.
  */
-const sentPart = (
+const entryPart = (
 	fields: FormFields,
 	entry: Extract<FormPartEntry, { readonly _tag: "Declared" | "Keyed" }>
-): ChosenPart | undefined =>
-	entry._tag === "Declared"
-		? { contentType: entry.contentType, values: fieldValues(fields, entry.name) }
-		: entry.part
+): ChosenPart => {
+	if (entry._tag === "Keyed") {
+		return entry.part
+	}
+
+	const values = fieldValues(fields, entry.name)
+	return Arr.isReadonlyArrayNonEmpty(values) ? sentPart(entry.contentType, values, []) : unsentPart
+}
 
 /**
  * The header lines of a sent part: each header parameter's expansion, in order, left out when it
  * sends nothing.
  */
-const headerLines = (headers: readonly HeaderParameter[] | undefined) =>
+const headerLines = (headers: readonly HeaderParameter[]) =>
 	Effect.gen(function* lines() {
 		const written: [name: string, value: string][] = []
-		for (const parameter of headers ?? []) {
+		for (const parameter of headers) {
 			const expansion = yield* parameter.expand
 			if (expansion._tag === "Sent") {
 				written.push([parameter.name, expansion.text])
@@ -1624,16 +1640,9 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 				return yield* Effect.die(new Error("formData: a chosen part is also a field"))
 			}
 
-			const part = sentPart(fields, entry)
-			if (part === undefined || part.values.length === 0) {
+			const part = entryPart(fields, entry)
+			if (part._tag === "Unsent") {
 				continue
-			}
-
-			const contentType = Predicate.isString(part.contentType)
-				? Option.some(part.contentType)
-				: part.contentType
-			if (Option.isNone(contentType)) {
-				return yield* Effect.die(new Error("formData: a sent part has no content type"))
 			}
 
 			const headers = yield* headerLines(part.headers)
@@ -1644,7 +1653,7 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 
 				const leaf = yield* formPart(
 					name,
-					{ contentEncoding: entry.contentEncoding, contentType: contentType.value, headers },
+					{ contentEncoding: entry.contentEncoding, contentType: part.contentType, headers },
 					value
 				)
 				sent.push(leaf)
@@ -1669,14 +1678,17 @@ export interface FormPartFlags {
 
 /**
  * What `assertFormData` reads beside the part values: the parts' flags, each by-name nested part's
- * own part flags (design 6.3, HT:B16), whose entry in `flags` is its first nested flag, whether the
- * body is required, and the reader of its schema, which the domain module writes and which refuses
- * each member a closed object does not declare.
+ * own part flags (design 6.3, HT:B16), whose entry in `flags` is its first nested flag, none where
+ * the body nests no part by name, whether the body is required, and the reader of its schema, which
+ * the domain module writes and which refuses each member a closed object does not declare.
  */
 export interface FormSchemaOptions extends FormPartFlags {
-	readonly nested?: Readonly<Record<string, FormPartFlags>>
-	/** Each part nested by position with no item rule, by part name: its flag and the files its positions take. */
-	readonly positional?: Readonly<Record<string, PositionalBound>>
+	readonly nested: Readonly<Record<string, FormPartFlags>>
+	/**
+	 * Each part nested by position with no item rule, by part name: its flag and the files its positions take; none
+	 * where the body has no such part.
+	 */
+	readonly positional: Readonly<Record<string, PositionalBound>>
 	readonly required: boolean
 	readonly schema: Reader<unknown>
 }
@@ -1750,6 +1762,10 @@ const assertedValue = (value: LeafValue): Schema.Json => {
  */
 const partPath = (names: readonly string[]): string => Formatter.formatJson(names)
 
+/** The part flags of the part `name` nests by name: none for a part that nests nothing. */
+const nestedFlags = (nested: FormSchemaOptions["nested"], name: string): FormPartFlags =>
+	Rec.get(nested, name).pipe(Option.getOrElse((): FormPartFlags => ({ flags: {}, repeated: [] })))
+
 interface Asserted {
 	readonly files: Set<string>
 	readonly sent: Set<string>
@@ -1757,12 +1773,14 @@ interface Asserted {
 
 /**
  * The values of one form level as the body schema reads them: each part's first value, every
- * value of a repeated part, and a by-name nested part's values as its object. The paths of the
+ * value of a repeated part, and a by-name nested part's values as its object, its own part flags
+ * under its name in `nested`, which a nested level, nesting nothing, gives none. The paths of the
  * parts given and of the file parts are gathered into `seen`.
  */
 const assertedObject = (
 	fields: FormFields,
-	options: FormPartFlags & { readonly nested?: FormSchemaOptions["nested"] },
+	options: FormPartFlags,
+	nested: FormSchemaOptions["nested"],
 	seen: Asserted,
 	at: readonly string[]
 ): { readonly [name: string]: Schema.Json } => {
@@ -1777,8 +1795,8 @@ const assertedObject = (
 		const slot = partPath([...at, name])
 		seen.sent.add(slot)
 		if (isFormNested(first)) {
-			const members = options.nested?.[name] ?? { flags: {}, repeated: [] }
-			entries.push([name, assertedObject(first.nested, members, seen, [...at, name])])
+			const members = nestedFlags(nested, name)
+			entries.push([name, assertedObject(first.nested, members, {}, seen, [...at, name])])
 			continue
 		}
 
@@ -1795,30 +1813,33 @@ const assertedObject = (
 
 /**
  * The path of the part an issue is under: its first segment, if that is a part name, and for a
- * by-name nested part the nested name after it.
+ * by-name nested part the nested name after it; none for an issue under no part.
  */
-const issuePath = (issue: ReadIssue, nested: ReadonlySet<string>): string | undefined => {
+const issuePath = (issue: ReadIssue, nested: ReadonlySet<string>): Option.Option<string> => {
 	const [name, member] = issue.path
 	if (!Predicate.isString(name)) {
-		return undefined
+		return Option.none()
 	}
 
-	return nested.has(name) && Predicate.isString(member)
-		? partPath([name, member])
-		: partPath([name])
+	return Option.some(
+		nested.has(name) && Predicate.isString(member) ? partPath([name, member]) : partPath([name])
+	)
 }
 
 /**
  * The first failing part's flag and path in declared order, a nested part's nested flags before
  * its own.
  */
-const failingFlag = (options: FormSchemaOptions, failing: ReadonlySet<string | undefined>) =>
+const failingFlag = (options: FormSchemaOptions, failing: ReadonlySet<string>) =>
 	Arr.findFirst(
 		Arr.flatMap(Rec.toEntries(options.flags), ([name, flag]) => [
-			...Arr.map(Rec.toEntries(options.nested?.[name]?.flags ?? {}), ([member, memberFlag]) => ({
-				flag: memberFlag,
-				slot: partPath([name, member])
-			})),
+			...Arr.map(
+				Rec.toEntries(nestedFlags(options.nested, name).flags),
+				([member, memberFlag]) => ({
+					flag: memberFlag,
+					slot: partPath([name, member])
+				})
+			),
 			{ flag, slot: partPath([name]) }
 		]),
 		({ slot }) => failing.has(slot)
@@ -1838,13 +1859,13 @@ export const assertFormData =
 	(options: FormSchemaOptions) =>
 	(fields: FormFields): Effect.Effect<FormFields, UsageError> =>
 		Effect.gen(function* assertion() {
-			const overflow = positionalOverflow(fields, options.positional ?? {})
+			const overflow = positionalOverflow(fields, options.positional)
 			if (Option.isSome(overflow)) {
 				return yield* overflow.value
 			}
 
 			const seen: Asserted = { files: new Set(), sent: new Set() }
-			const value = assertedObject(fields, options, seen, [])
+			const value = assertedObject(fields, options, options.nested, seen, [])
 			if (seen.sent.size === 0 && !options.required) {
 				return fields
 			}
@@ -1854,14 +1875,10 @@ export const assertFormData =
 				return fields
 			}
 
-			const nested = new Set(Rec.keys(options.nested ?? {}))
-			const failing = new Set(
-				Arr.filter(
-					Arr.map(checked.failure, (issue) => issuePath(issue, nested)),
-					(slot) => slot === undefined || !seen.files.has(slot)
-				)
-			)
-			if (failing.size === 0) {
+			const nested = new Set(Rec.keys(options.nested))
+			const paths = Arr.map(checked.failure, (issue) => issuePath(issue, nested))
+			const failing = new Set(Arr.filter(Arr.getSomes(paths), (slot) => !seen.files.has(slot)))
+			if (failing.size === 0 && Arr.every(paths, Option.isSome)) {
 				return fields
 			}
 
@@ -1881,68 +1898,89 @@ export const assertFormData =
 		})
 
 /**
- * The keyed parts of a form, by their key in the `api/` builder's form (ENC-10, ENC-03): each
- * part's name, its `Content-Type` (the operator's choice, if any, or the one type it lists) and its
- * header parameters.
+ * One keyed part's choice (ENC-10, ENC-03): `Typed`, its part's name, its `Content-Type` (the one
+ * type it lists, or the operator's choice among several) and its header parameters; or `Untyped`,
+ * its part's name where the part lists several types and the operator chose none, so the part is
+ * not sent (`Input.partOptions` refused a sent part with no type).
  */
-export type PartChoices = Readonly<
-	Record<
-		string,
-		readonly [
-			part: string,
-			contentType: Option.Option<string> | string,
-			headers?: readonly HeaderParameter[]
-		]
-	>
->
+export type PartChoice<T extends string = string> =
+	| {
+			readonly _tag: "Typed"
+			readonly contentType: T
+			readonly headers: readonly HeaderParameter[]
+			readonly part: string
+	  }
+	| { readonly _tag: "Untyped"; readonly part: string }
 
-/**
- * One keyed part as `chooseParts` moves it: its values and header parameters, and its type exactly
- * as its entry in the choices gave it.
- */
-export interface KeyedPart<X> {
-	readonly contentType: X extends PartChoices[string] ? X[1] : never
-	readonly headers?: readonly HeaderParameter[]
-	readonly values: readonly FormValue[]
+/** The choice of the part `part`, sent as `contentType` with `headers`. */
+export const typedChoice = <const T extends string>(
+	part: string,
+	contentType: T,
+	headers: readonly HeaderParameter[]
+): PartChoice<T> => ({ _tag: "Typed", contentType, headers, part })
+
+/** The choice of the part `part`, which lists several types, where the operator chose none. */
+export const untypedChoice = (part: string): PartChoice<never> => ({ _tag: "Untyped", part })
+
+/** The keyed parts of a form, by their key in the `api/` builder's form. */
+export type PartChoices = Readonly<Record<string, PartChoice>>
+
+/** The type a choice sends its part as: none for an untyped choice. */
+type ChoiceType<X> = X extends {
+	readonly _tag: "Typed"
+	readonly contentType: infer T extends string
 }
+	? T
+	: never
 
 /**
  * A form as the `api/` builder takes it: the declared parts' values under `fields`, and each keyed
- * part under its key, absent when it is not sent.
+ * part under its key, sent or unsent.
  */
 export type ChosenForm<C extends PartChoices> = { readonly fields: FormFields } & {
-	readonly [K in keyof C]?: KeyedPart<C[K]> | undefined
+	readonly [K in keyof C]: ChosenPart<ChoiceType<C[K]>>
 }
 
 /**
- * The keyed part of one choice entry, none when the part has no value: the type of `chooseParts`'s
- * per-entry step, so each key keeps its entry's type.
+ * The keyed part of one choice entry, unsent when the part has no value: the type of
+ * `chooseParts`'s per-entry step, so each key keeps its entry's type.
  */
 interface KeyedOf extends Struct.Lambda {
-	(choice: PartChoices[string]): KeyedPart<PartChoices[string]> | undefined
-	readonly "~lambda.out": KeyedPart<this["~lambda.in"]> | undefined
+	(choice: PartChoice): ChosenPart
+	readonly "~lambda.out": ChosenPart<ChoiceType<this["~lambda.in"]>>
 }
 
 /**
  * Splits asserted part values for the `api/` builder (ENC-10, ENC-03): each keyed part's values
- * leave the fields and travel with its type and header parameters, and a part with no value is left
- * out with its headers. `Input.partOptions` has already refused a sent part with no type and a
- * header flag without its part.
+ * leave the fields and travel with its type and header parameters, and a part with no value is
+ * unsent, its headers left out. `Input.partOptions` has already refused a sent part with no type
+ * and a header flag without its part, so an untyped choice whose part holds values is a defect.
  */
 export const chooseParts =
 	<const C extends PartChoices>(choices: C) =>
 	(fields: FormFields): Effect.Effect<ChosenForm<C>> => {
-		const keyedOf = Struct.lambda<KeyedOf>(([part, contentType, headers]) => {
-			const values = fieldValues(fields, part)
-			if (values.length === 0) {
-				return undefined
-			}
+		const untypedSent = Arr.some(
+			Rec.values(choices),
+			(choice) => choice._tag === "Untyped" && fieldValues(fields, choice.part).length > 0
+		)
+		if (untypedSent) {
+			return Effect.die(new Error("chooseParts: a sent part has no content type"))
+		}
 
-			return headers === undefined || headers.length === 0
-				? { contentType, values }
-				: { contentType, headers, values }
+		const keyedOf = Struct.lambda<KeyedOf>((choice) => {
+			switch (choice._tag) {
+				case "Typed": {
+					const values = fieldValues(fields, choice.part)
+					return Arr.isReadonlyArrayNonEmpty(values)
+						? sentPart(choice.contentType, values, choice.headers)
+						: unsentPart
+				}
+				case "Untyped": {
+					return unsentPart
+				}
+			}
 		})
-		const named = new Set(Arr.map(Rec.values(choices), ([part]) => part))
+		const named = new Set(Arr.map(Rec.values(choices), ({ part }) => part))
 
 		return Effect.succeed({
 			...Struct.map(choices, keyedOf),

@@ -37,8 +37,8 @@ export const positionalPart = property.exhaust(positionalSpace, {
 			assert.deepEqual(generated.api, twin.api, "the flag's spelling changes no api module")
 			const module = Option.getOrElse(commandModule(generated), () => "")
 			assert.equal(
-				Str.includes("positional")(module),
-				!c.item,
+				Str.includes("positional: {}")(module),
+				c.item,
 				"only a part with no item rule is bounded by the form assertion"
 			)
 			assert.ok(Str.includes(`"${flagOf(c)}"`)(module), "the cli module spells the part's flag")
@@ -51,9 +51,8 @@ export const positionalPart = property.exhaust(positionalSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
-			original:
-				'\t\t\t...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),\n',
-			replacement: "",
+			original: '\t\t\t["positional", obj(positional)],\n',
+			replacement: '\t\t\t["positional", obj([])],\n',
 			why: "The form assertion holds no positional bounds, so a file past a part's positions is not refused with its flag; the property fails (neon-r2 cg-emit#1)."
 		}
 	]

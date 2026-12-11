@@ -1827,13 +1827,11 @@ const encoderOf = (
 
 					keyed.push({
 						key,
-						optional: true,
-						type: optionalOf(
-							typeApply(
-								fixedIdentifier("Serialize"),
-								[fixedMemberName("ChosenPart")],
-								[typeArgument]
-							)
+						optional: false,
+						type: typeApply(
+							fixedIdentifier("Serialize"),
+							[fixedMemberName("ChosenPart")],
+							[typeArgument]
 						)
 					})
 
@@ -1861,7 +1859,7 @@ const encoderOf = (
 
 		const { form: name } = names
 		const doc = yield* docText(
-			"The multipart parts: fields holds each part with one listed content type and no declared header; each other part carries its content type and header values, or is absent when not sent."
+			"The multipart parts: fields holds each part with one listed content type and no declared header; each other part is sent with its content type and header values, or unsent."
 		)
 
 		return Option.some<Encoder>({

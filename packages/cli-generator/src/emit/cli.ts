@@ -1090,8 +1090,8 @@ const formAssertion = (
 		)
 		const options = obj([
 			["flags", obj(Arr.map(parts, (part) => [part.name, str(namingFlag(part).name)] as const))],
-			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
-			...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),
+			["nested", obj(nested)],
+			["positional", obj(positional)],
 			["repeated", repeatedNames(leaves)],
 			["required", bool(requestBody._tag === "RequiredBody")],
 			["schema", domainReader(schemaName)]
@@ -1182,26 +1182,30 @@ const keyedPart = (part: FormPart): Option.Option<KeyedPart> =>
  */
 const keyedChoice = (flag: PlannedFlag, name: string, keying: PartKeying): KeyedPart => {
 	const { contentType, headers: declared, key } = keying
-	const options: Expr[] = []
-	let type: Expr
-	if (contentType._tag === "Declared") {
-		type = str(contentType.mediaType)
-	} else {
-		type = flagValue(contentType.flag.identifier)
-		options.push(arr([str(contentType.flag.name), fn("Option.isSome", type), bool(true)]))
-	}
-
-	const headers: Expr[] = []
-	for (const entry of declared) {
-		options.push(arr([str(entry.flag.name), gaveFlag(entry.flag), bool(entry.header.required)]))
-		headers.push(headerValue(entry))
-	}
-
-	const choice = arr([str(name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
-
-	return {
-		check: fn("Input.partOptions", str(flag.name), gaveFlag(flag), arr(options)),
-		choice: [key, choice]
+	const headerOptions = Arr.map(declared, (entry) =>
+		arr([str(entry.flag.name), gaveFlag(entry.flag), bool(entry.header.required)])
+	)
+	const typed = (type: Expr) =>
+		fn("Serialize.typedChoice", str(name), type, arr(Arr.map(declared, headerValue)))
+	const check = (options: readonly Expr[]) =>
+		fn("Input.partOptions", str(flag.name), gaveFlag(flag), arr(options))
+	switch (contentType._tag) {
+		case "Declared": {
+			return { check: check(headerOptions), choice: [key, typed(str(contentType.mediaType))] }
+		}
+		case "Chosen": {
+			const chosen = flagValue(contentType.flag.identifier)
+			const typeOption = arr([str(contentType.flag.name), fn("Option.isSome", chosen), bool(true)])
+			const choice = fn(
+				"Option.match",
+				chosen,
+				obj([
+					["onNone", arrow([], fn("Serialize.untypedChoice", str(name)))],
+					["onSome", arrow([param(fixedIdentifier("contentType"))], typed(path("contentType")))]
+				])
+			)
+			return { check: check([typeOption, ...headerOptions]), choice: [key, choice] }
+		}
 	}
 }
 

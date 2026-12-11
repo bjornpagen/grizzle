@@ -10,7 +10,16 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Cause, Effect, Option, Record as Rec, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Effect,
+	Exit,
+	Option,
+	Record as Rec,
+	Stream,
+	String as Str
+} from "effect"
 import { Headers, type HttpClientRequest } from "effect/http"
 import * as Multipart from "#runtime-src/runtime/multipart.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
@@ -177,12 +186,6 @@ export const formDataBody = property.explore(formDataSpace, {
 			why: "A form whose every field has its declared part dies, and one with an undeclared field is written; the property fails (CATCH's evidence, mutant 7c4de027d5)."
 		},
 		{
-			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "\t\t\tif (part === undefined || part.values.length === 0) {",
-			replacement: "\t\t\tif (part === undefined || part.values.length !== 0) {",
-			why: "A part with values is skipped and one with none writes nothing yet is taken as sent; the property fails (CATCH's evidence, mutant 853ffbdba5)."
-		},
-		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",
 			original:
 				'\tpart.contentEncoding._tag === "Base64"\n\t\t? base64Stream(bodyStream(part.body))',
@@ -320,40 +323,55 @@ export const formAssertion = property.explore(assertSpace, {
 				false,
 				"a refusal repeats a value"
 			)
-			const keyed = Arr.map(
-				form.choices,
-				(choice) =>
-					[
-						choice,
-						Arr.map(choice.headers, (header) => Serialize.header(header.name, header.value, header))
-					] as const
-			)
-			const chosen = yield* Serialize.chooseParts(
-				Rec.fromEntries(
-					Arr.map(
-						keyed,
-						([choice, carried]) =>
-							[choice.key, [choice.part, choice.contentType, carried] as const] as const
-					)
+			const keyed = Arr.map(form.choices, (choice) => {
+				const carried = Arr.map(choice.headers, (header) =>
+					Serialize.header(header.name, header.value, header)
 				)
+				const values = Option.getOrElse(
+					Rec.get(fields, choice.part),
+					(): ReadonlyArray<Serialize.FormValue> => []
+				)
+				return {
+					choice,
+					carried,
+					entry: Option.match(choice.contentType, {
+						onNone: () => Serialize.untypedChoice(choice.part),
+						onSome: (contentType) => Serialize.typedChoice(choice.part, contentType, carried)
+					}),
+					values
+				}
+			})
+			const choose = Serialize.chooseParts(
+				Rec.fromEntries(Arr.map(keyed, ({ choice, entry }) => [choice.key, entry] as const))
 			)(fields)
+			const untypedSent = Arr.some(
+				keyed,
+				({ choice, values }) => Option.isNone(choice.contentType) && values.length > 0
+			)
+			if (untypedSent) {
+				const exit = yield* Effect.exit(choose)
+				assert.ok(
+					Exit.isFailure(exit) && Cause.hasDies(exit.cause),
+					"a part sent with no type, which Input.partOptions refuses first, is a defect"
+				)
+				return
+			}
+
+			const chosen = yield* choose
 			const moved = new Set(Arr.map(form.choices, (choice) => choice.part))
 			const wanted = {
 				...Rec.fromEntries(
-					Arr.map(keyed, ([choice, carried]) => {
-						const values = Option.getOrElse(
-							Rec.get(fields, choice.part),
-							(): ReadonlyArray<Serialize.FormValue> => []
-						)
-						return [
-							choice.key,
-							values.length === 0
-								? undefined
-								: carried.length === 0
-									? { contentType: choice.contentType, values }
-									: { contentType: choice.contentType, headers: carried, values }
-						] as const
-					})
+					Arr.map(keyed, ({ choice, carried, values }) => [
+						choice.key,
+						Option.match(choice.contentType, {
+							onNone: (): Serialize.ChosenPart => Serialize.unsentPart,
+							onSome: (contentType) =>
+								Arr.match(values, {
+									onEmpty: (): Serialize.ChosenPart => Serialize.unsentPart,
+									onNonEmpty: (sent) => Serialize.sentPart(contentType, sent, carried)
+								})
+						})
+					])
 				),
 				fields: Rec.filter(fields, (_, name) => !moved.has(name))
 			}
@@ -383,7 +401,7 @@ export const formAssertion = property.explore(assertSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				"[\n\t\t\t...Arr.map(Rec.toEntries(options.nested?.[name]?.flags ?? {}), ([member, memberFlag]) => ({\n\t\t\t\tflag: memberFlag,\n\t\t\t\tslot: partPath([name, member])\n\t\t\t})),\n\t\t\t{ flag, slot: partPath([name]) }\n\t\t]",
+				"[\n\t\t\t...Arr.map(\n\t\t\t\tRec.toEntries(nestedFlags(options.nested, name).flags),\n\t\t\t\t([member, memberFlag]) => ({\n\t\t\t\t\tflag: memberFlag,\n\t\t\t\t\tslot: partPath([name, member])\n\t\t\t\t})\n\t\t\t),\n\t\t\t{ flag, slot: partPath([name]) }\n\t\t]",
 			replacement: "[{ flag, slot: partPath([name]) }]",
 			why: "A nested part's members are never named, so a failing member is reported under no flag; the property fails (CATCH's evidence, mutant 01c59b272d)."
 		},
@@ -395,21 +413,15 @@ export const formAssertion = property.explore(assertSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "slot === undefined || !seen.files.has(slot)",
-			replacement: "slot === undefined",
+			original: "(slot) => !seen.files.has(slot)",
+			replacement: "() => true",
 			why: "A file part's stand-in fails its schema, so a file asserted for presence only is refused; the property fails (CATCH's evidence, mutant 6d183c2a05)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "\t\t\tif (failing.size === 0) {",
-			replacement: "\t\t\tif (failing.size === (-1)) {",
+			original: "\t\t\tif (failing.size === 0 && Arr.every(paths, Option.isSome)) {",
+			replacement: "\t\t\tif (failing.size === (-1) && Arr.every(paths, Option.isSome)) {",
 			why: "A form whose only failures are under file parts is refused with no flag instead of passing; the property fails (CATCH's evidence, mutant 07df1a6298)."
-		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "if (values.length === 0) {\n\t\t\t\treturn undefined\n\t\t\t}",
-			replacement: "{}",
-			why: "A keyed part with no value is carried with an empty value list instead of left out; the property fails (CATCH's evidence, mutant 2ec1a8e856)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

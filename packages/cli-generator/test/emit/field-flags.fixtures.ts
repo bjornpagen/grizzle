@@ -329,6 +329,8 @@ export const numberPartSent = (text: string) =>
 	Effect.gen(function* () {
 		const fields = yield* Serialize.assertFormData({
 			flags: { ratio: "ratio" },
+			nested: {},
+			positional: {},
 			repeated: [],
 			required: true,
 			schema: Read.object((object) => ({ ratio: Read.member(object, "ratio", Read.number) }), false)

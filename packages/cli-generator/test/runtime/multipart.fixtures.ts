@@ -97,7 +97,7 @@ type Rule =
 	  }>
 	| Readonly<{
 			kind: "chosen"
-			contentType: Option.Option<string>
+			contentType: string
 			headers: ReadonlyArray<HeaderCase>
 			values: ReadonlyArray<LeafValue>
 	  }>
@@ -116,8 +116,8 @@ type Rule =
 			files: ReadonlyArray<FileValue>
 	  }>
 
-/** A form a generated handler hands its writer by mistake: a value under no part, a chosen part also a field, a sent part with no type. */
-type Fault = "none" | "undeclared field" | "chosen part also a field" | "chosen part with no type"
+/** A form a generated handler hands its writer by mistake: a value under no part, or a chosen part also a field. */
+type Fault = "none" | "undeclared field" | "chosen part also a field"
 
 /** A multipart/form-data body as drawn: its parts in wire order, whether it is required, and a fault now and then. */
 type FormDataCase = Readonly<{
@@ -216,7 +216,7 @@ const ruleSpace: Gen<Rule> = weighted<Rule>([
 		2,
 		(source) => ({
 			kind: "chosen",
-			contentType: map(element(PART_TYPES), Option.some)(source),
+			contentType: element(PART_TYPES)(source),
 			headers: array(partHeader, { min: 0, max: 2 })(source),
 			values: array(leafValue, { min: 0, max: 2 })(source)
 		})
@@ -257,10 +257,7 @@ const formDataDrawn: Gen<FormDataCase> = (source) => {
 		required: boolean(source),
 		fault: weighted<Fault>([
 			[9, constant("none")],
-			[
-				1,
-				element<Fault>(["undeclared field", "chosen part also a field", "chosen part with no type"])
-			]
+			[1, element<Fault>(["undeclared field", "chosen part also a field"])]
 		])(source)
 	}
 }
@@ -443,9 +440,6 @@ const partSections = (name: string, rule: Rule, fault: Fault): PartRead => {
 			if (rule.values.length === 0) {
 				return Result.succeed([])
 			}
-			if (fault === "chosen part with no type") {
-				return Result.fail({ kind: "defect" })
-			}
 			const headers = Result.all(
 				Arr.map(rule.headers, (header) =>
 					Result.map(
@@ -461,7 +455,7 @@ const partSections = (name: string, rule: Rule, fault: Fault): PartRead => {
 							leafSection(
 								"form-data",
 								name,
-								Option.getOrElse(rule.contentType, () => ""),
+								rule.contentType,
 								Arr.getSomes(headers.success),
 								false,
 								value
@@ -579,7 +573,12 @@ export const formDataInput = (
 			switch (rule.kind) {
 				case "absent":
 					return [
-						{ _tag: "Keyed", contentEncoding: Multipart.identity, name, part: undefined },
+						{
+							_tag: "Keyed",
+							contentEncoding: Multipart.identity,
+							name,
+							part: Serialize.unsentPart
+						},
 						Option.none()
 					]
 				case "declared":
@@ -598,18 +597,21 @@ export const formDataInput = (
 							_tag: "Keyed",
 							contentEncoding: Multipart.identity,
 							name,
-							part: {
-								contentType:
-									form.fault === "chosen part with no type" ? Option.none() : rule.contentType,
-								headers: Arr.map(rule.headers, (header) =>
-									descriptorOf(
-										header,
-										(value) => Serialize.header(header.name, value, header),
-										Serialize.headerLeftOut(header.name, "simple")
+							part: Arr.match(Arr.map(rule.values, formValueOf), {
+								onEmpty: () => Serialize.unsentPart,
+								onNonEmpty: (values) =>
+									Serialize.sentPart(
+										rule.contentType,
+										values,
+										Arr.map(rule.headers, (header) =>
+											descriptorOf(
+												header,
+												(value) => Serialize.header(header.name, value, header),
+												Serialize.headerLeftOut(header.name, "simple")
+											)
+										)
 									)
-								),
-								values: Arr.map(rule.values, formValueOf)
-							}
+							})
 						},
 						form.fault === "chosen part also a field"
 							? Option.some([name, []] as const)
@@ -864,7 +866,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 				"photo",
 				{
 					kind: "chosen",
-					contentType: Option.some("image/png"),
+					contentType: "image/png",
 					headers: [
 						{
 							name: "X-Trace",
@@ -886,7 +888,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 				"photo",
 				{
 					kind: "chosen",
-					contentType: Option.some("image/png"),
+					contentType: "image/png",
 					headers: [
 						{
 							name: "X-Trace",
