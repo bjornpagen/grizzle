@@ -166,7 +166,7 @@ const expectedOf = (
 	const p2: ReadBinding = { kind: "param", name: "p2" }
 	const own = (field: string): ReadBinding => ({
 		kind: "stored",
-		at: [{ uses: [], read: w, field }]
+		at: { uses: [], read: w, field }
 	})
 	const bound = (binding: ReadBinding): AssignedValue => ({ kind: "bound", binding })
 	const computed = (

@@ -70,7 +70,7 @@ const statementOf = (stored: boolean, storedFirst: boolean) => {
 /** What the model binds w's a to: r's a where r is read, else d's x. */
 const expected = (stored: boolean): ReadBinding =>
 	stored
-		? { kind: "stored", at: [{ uses: [], read: 2, field: "a" }] }
+		? { kind: "stored", at: { uses: [], read: 2, field: "a" } }
 		: { kind: "own", alias: "d", column: "x", rows: "many" }
 
 export const aClassBindsAStoredRowsColumnBeforeAnOwnColumnOfNoBinding = property.exhaust(

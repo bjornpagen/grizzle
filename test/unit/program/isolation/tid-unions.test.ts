@@ -3,7 +3,8 @@
  * those arms' rows or none, so it binds each field an arm's read binds to a UNION of each arm's binding of it, the
  * least the call holds of it at that read, else that field of the row the read finds (ReadBinding `stored`, at the
  * read's place), one arm's binding where they hold one (program/isolation/extract.ts identifiedBy, identifiedFields); a
- * field its own column binds too, to the least of the two, which it equals both (fields); and a read at its ctid binds
+ * field its own column binds too, to the least the call holds of the two, else to both (a class), which it equals both
+ * (fields, equalValues); and a read at its ctid binds
  * each field of its row to what the call holds of it, by that row's own columns and the row its ctid names alike, else
  * to that row's field (termOf, identifiedFields). A family's re-place (write/family/keyset.ts) deletes, by ctid, the
  * rows a GROUP BY over a UNION ALL of its deleted and its inserted groups' reads keeps, and reads its later levels at
@@ -22,7 +23,8 @@
  *
  * Oracle: a model: d binds each field a's or b's read of app.w binds to the UNION of each one's binding of it, its
  * parameter where it binds it, else the field of its row at its place in u (`read use 0 <arm>.<field>`), and, joined to
- * R, its `id` to that UNION, the call's or the arms' rows', before R's row's (`read 1.id`), which it equals too; none
+ * R, its `id` to that UNION where the call holds it, else to the class of R's row's (`read 1.id`) and that UNION, both
+ * of which it equals; none
  * of the arms' where b reads app.r, whose ctid names no row of W. e binds each field d binds to d's binding where that
  * is the call's, a parameter or a UNION of parameters, else to d's row's field (`read use 0 0.<field>`).
  */
@@ -188,7 +190,7 @@ const armBindings = (c: Case): ReadonlyArray<ReadonlyMap<string, number>> => {
 /** The field `field` of the row the read at `read` finds, in the body its reader reaches through its uses `uses`. */
 const rowField = (uses: ReadonlyArray<number>, read: number, field: string): ReadBinding => ({
 	kind: "stored",
-	at: [{ uses, read, field }]
+	at: { uses, read, field }
 })
 
 /**
@@ -224,12 +226,23 @@ const dBindings = (c: Case): ReadonlyMap<string, ReadBinding> => {
 					] as const
 			)
 		: []
+	const own = rowField([], 1, "id")
 	return new Map(
-		c.joined === "alone" || Arr.some(ofArms, ([field]) => field === "id")
+		c.joined === "alone"
 			? ofArms
-			: [...ofArms, ["id", rowField([], 1, "id")] as const]
+			: Arr.some(ofArms, ([field]) => field === "id")
+				? Arr.map(ofArms, ([field, by]) => [field, field === "id" ? besideR(own, by) : by] as const)
+				: [...ofArms, ["id", own] as const]
 	)
 }
+
+/** What d's `id`, joined to R, binds where the arms bind `by` and R's row's is `own`, both of which it equals: `by`
+ * where the call holds it, else the class of the two, R's row's first, the read's own column before the row its ctid
+ * names (extract.ts fields, equalValues). */
+const besideR = (own: ReadBinding, by: ReadBinding): ReadBinding =>
+	held(by) || own.kind !== "stored" || (by.kind !== "stored" && by.kind !== "union")
+		? by
+		: { kind: "class", members: [own, by] }
 
 /** Whether the call holds a binding: a parameter, or a UNION of them. */
 const held = (b: ReadBinding): boolean =>
@@ -319,14 +332,13 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\t\t? { kind: "stored", at: [{ uses: place.uses, read: place.read, field }] }\n',
-				replacement: '\t\t\t? { kind: "stored", at: [{ uses: place.uses, read: 0, field }] }\n',
+				original: '\t\t\t? { kind: "stored", at: { uses: place.uses, read: place.read, field } }\n',
+				replacement: '\t\t\t? { kind: "stored", at: { uses: place.uses, read: 0, field } }\n',
 				why: "A field one arm's read holds no binding of stands at the first read's row, whichever arm's it is: b's row's `id` is a's; the property fails where b reads every row or at c_a."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t: [{ field, by: leastBinding([by, ...namedAt(field)]) ?? by }]\n",
+				original: "\t\t\t\t: [{ field, by: equalValues([by, ...namedAt(field)]) ?? by }]\n",
 				replacement: "\t\t\t\t: [{ field, by }]\n",
 				why: "A field a read's own column binds stands at that column's binding alone, the row its ctid names dropped: d, joined to R, binds `id` at R's row where b reads every row or at c_a, where the call holds a's; the property fails there, read directly."
 			},

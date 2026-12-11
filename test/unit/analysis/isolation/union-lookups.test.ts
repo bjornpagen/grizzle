@@ -117,11 +117,11 @@ const otherOf = (other: Other): ReadBinding => {
 		case "param":
 			return param("other")
 		case "stored":
-			return { kind: "stored", at: [{ uses: [], read: 0, field: "person" }] }
+			return { kind: "stored", at: { uses: [], read: 0, field: "person" } }
 		case "placed":
-			return { kind: "placed", statement: 0, at: [{ uses: [], read: 0, field: "person" }] }
+			return { kind: "placed", statement: 0, at: { uses: [], read: 0, field: "person" } }
 		case "unkeyed":
-			return { kind: "stored", at: [{ uses: [], read: 3, field: "person" }] }
+			return { kind: "stored", at: { uses: [], read: 3, field: "person" } }
 	}
 }
 
@@ -140,7 +140,7 @@ const memberOf = (c: Case): MemberFacts => {
 		read("Session", [
 			{
 				field: "child",
-				by: c.chained ? { kind: "stored", at: [{ uses: [], read: 1, field: "child" }] } : union
+				by: c.chained ? { kind: "stored", at: { uses: [], read: 1, field: "child" } } : union
 			},
 			{ field: "stage", by: param("stage") }
 		]),

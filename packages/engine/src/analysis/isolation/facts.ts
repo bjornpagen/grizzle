@@ -372,35 +372,28 @@ export type SiteCore = CorePlace | "site"
  *   columns it reads) computes from `inputs`, each column it reads by what the call or its own rows bind it to, in
  *   column order: PostgreSQL holds a generation expression immutable (42P17, "generation expression is not
  *   immutable"), so the value is one wherever its inputs' values are, one for the call where every input is one;
- * - `stored`: a field of the row another read of the statement finds, each such field the column's equality class holds
- *   (`at`, StoredField, the class's anchor first, program/isolation/extract.ts bindingsOf), every one of which holds its
- *   one value, so a reader takes the first it can prove, by the field and that read's place: the query
- *   CTE uses it is reached through from the body the binding stands in (`uses`, each by its place in the `uses` of the
- *   body the one before it reaches, none for a read of that body itself), and its place in the `reads` of the body they
- *   reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
+ * - `stored`: a field of the row another read of the statement finds (`at`, StoredField), by the field and that read's
+ *   place: the query CTE uses it is reached through from the body the binding stands in (`uses`, each by its place in
+ *   the `uses` of the body the one before it reaches, none for a read of that body itself), and its place in the
+ *   `reads` of the body they reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
  *   carries such a field where it is that read's column itself, through the CTE's targets and the derived tables and
  *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none;
  * - `placed`: a `stored` field of a row a read of a statement of the member finds (`statement`, its place in the
- *   member's statements), each StoredField from that statement's own body: of an earlier statement, which a carrier
+ *   member's statements), its StoredField from that statement's own body: of an earlier statement, which a carrier
  *   setting brings to this one (program/isolation/extract.ts settingBinding), every row the carrier holds a row that
  *   statement's read found; or of this one, in a body enclosing the binding's own, a query CTE's whose WITH stands
  *   where the read's source is in scope, its query correlated to that source's column (Statement `enclosing`). Either
- *   way a key the borrow rules prove of that read holds here, where the carrier's or the CTE's own rows key nothing.
+ *   way a key the borrow rules prove of that read holds here, where the carrier's or the CTE's own rows key nothing;
+ * - `class`: the values of a column's equality class that holds no binding the call holds by itself (heldByCall) and
+ *   two or more values no binding of the call names (ClassValue), each a `stored` field, a `placed` one or a UNION's
+ *   column one of whose arms is such, in the order the class holds them, its anchor first
+ *   (program/isolation/extract.ts bindingsOf): every one holds the column's one value, so a reader reaches each and
+ *   takes whichever it can prove. No member dominates another: a stored field's read may be keyed where a UNION's arm
+ *   is not, and a UNION's arms may all be keyed where the stored fields' reads are bound only to one another.
  */
 export type ReadBinding =
 	| KeySource
-	| {
-			/**
-			 * A column of a UNION or UNION ALL every arm of which binds it, to bindings of two or more values: each row is
-			 * one arm's, and holds that arm's binding, `arms` in the arms' order, an arm that yields no row whatever the
-			 * tables hold left out, none an own column or a proposed one. `rows` names the UNION's rows (UnionRows), so two
-			 * fields bound at one UNION's rows hold, in each row, the bindings of one arm, never one arm's and another's: a
-			 * key every arm binds is bound, at each arm's key.
-			 */
-			readonly kind: "union"
-			readonly rows: UnionRows
-			readonly arms: Arms<ReadBinding>
-	  }
+	| UnionBinding
 	| {
 			readonly kind: "own"
 			readonly alias: string
@@ -414,12 +407,48 @@ export type ReadBinding =
 			readonly field: string
 			readonly inputs: ReadonlyArray<{ readonly field: string; readonly by: ReadBinding }>
 	  }
-	| { readonly kind: "stored"; readonly at: NonEmptyReadonlyArray<StoredField> }
-	| {
-			readonly kind: "placed"
-			readonly statement: number
-			readonly at: NonEmptyReadonlyArray<StoredField>
-	  }
+	| StoredBinding
+	| PlacedBinding
+	| { readonly kind: "class"; readonly members: Arms<ClassValue> }
+
+/**
+ * A column of a UNION or UNION ALL every arm of which binds it, to bindings of two or more values (ReadBinding `union`):
+ * each row is one arm's, and holds that arm's binding, `arms` in the arms' order, an arm that yields no row whatever the
+ * tables hold left out, none an own column or a proposed one. `rows` names the UNION's rows (UnionRows), so two fields
+ * bound at one UNION's rows hold, in each row, the bindings of one arm, never one arm's and another's: a key every arm
+ * binds is bound, at each arm's key.
+ */
+export interface UnionBinding {
+	readonly kind: "union"
+	readonly rows: UnionRows
+	readonly arms: Arms<ReadBinding>
+}
+
+/** A field of the row another read of the statement finds (ReadBinding `stored`). */
+export interface StoredBinding {
+	readonly kind: "stored"
+	readonly at: StoredField
+}
+
+/** A field of the row a read of a statement of the member finds, as another statement or body holds it (ReadBinding
+ * `placed`). */
+export interface PlacedBinding {
+	readonly kind: "placed"
+	readonly statement: number
+	readonly at: StoredField
+}
+
+/** One value of a class no binding of the call names (ReadBinding `class`): a stored field, a placed one, or a UNION's
+ * column one of whose arms is such. */
+export type ClassValue = StoredBinding | PlacedBinding | UnionBinding
+
+/** The stored fields a binding names itself (ReadBinding `stored`), a class's each, in its order; none for any other. */
+export const storedFields = (b: ReadBinding): ReadonlyArray<StoredField> =>
+	b.kind === "stored"
+		? [b.at]
+		: b.kind === "class"
+			? b.members.flatMap((m) => (m.kind === "stored" ? [m.at] : []))
+			: []
 
 /** A UNION's arms, two at least, in its order. */
 export type Arms<T> = readonly [T, T, ...Array<T>]
@@ -496,6 +525,7 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 		}
 		case "stored":
 		case "placed":
+		case "class":
 			return "stored"
 	}
 }
@@ -530,9 +560,9 @@ const unionTexts = (b: Extract<ReadBinding, { readonly kind: "union" }>): Readon
 	return [...new Set(b.arms.flatMap(leaves))].toSorted(compareStrings)
 }
 
-/** The fields of rows reads find, each by its uses, its read and its field, joined as one class. */
-const storedText = (at: ReadonlyArray<StoredField>): string =>
-	at.map((f) => `${[...f.uses.map((u) => `use ${u}`), f.read].join(" ")}.${f.field}`).join(" = ")
+/** The field of a row a read finds, by its uses, its read and its field. */
+const storedText = (f: StoredField): string =>
+	`${[...f.uses.map((u) => `use ${u}`), f.read].join(" ")}.${f.field}`
 
 /** Whether two bindings bind one value: the same parameter, context field, input field, own column, proposed column, or
  * field of the read at one place of one body. */
@@ -569,6 +599,132 @@ export const bindingText = (b: ReadBinding): string => {
 			return `read ${storedText(b.at)}`
 		case "placed":
 			return `statement ${b.statement} read ${storedText(b.at)}`
+		case "class":
+			return b.members.map(bindingText).join(" = ")
+	}
+}
+
+/**
+ * The shape heldByCall reads of a binding, a statement's (ReadBinding) or one a walk carries
+ * (program/isolation/extract.ts CallBinding) alike: its kind, a UNION's arms and a generation's inputs.
+ */
+type HeldShape =
+	| {
+			readonly kind:
+				| "param"
+				| "context"
+				| "input"
+				| "constant"
+				| "own"
+				| "proposed"
+				| "stored"
+				| "placed"
+				| "class"
+	  }
+	| { readonly kind: "union"; readonly arms: ReadonlyArray<HeldShape> }
+	| { readonly kind: "computed"; readonly inputs: ReadonlyArray<{ readonly by: HeldShape }> }
+
+/** Whether a binding is one the call holds by itself, whatever statement reads it: a parameter's, a context's field's,
+ * a relation input's field's, a constant, or a generation's or a UNION's over such bindings alone. */
+export const heldByCall = (by: HeldShape): boolean => {
+	switch (by.kind) {
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+			return true
+		case "union":
+			return by.arms.every(heldByCall)
+		case "computed":
+			return by.inputs.every((i) => heldByCall(i.by))
+		case "own":
+		case "proposed":
+		case "stored":
+		case "placed":
+		case "class":
+			return false
+	}
+}
+
+/** The rank of a binding's kind in the order bindings are chosen by (leastBinding): what the call holds first. */
+const bindingRank: Readonly<Record<ReadBinding["kind"], number>> = {
+	param: 0,
+	context: 1,
+	input: 2,
+	constant: 3,
+	computed: 4,
+	union: 5,
+	placed: 6,
+	own: 7,
+	proposed: 8,
+	stored: 9,
+	class: 9
+}
+
+/**
+ * The least of `bindings` by their kind's rank, then their texts (bindingText): the one a field equal to each is bound
+ * to, whichever order the statement's equalities reached them in; none of none.
+ */
+export const leastBinding = (bindings: Iterable<ReadBinding>): ReadBinding | undefined => {
+	let least: ReadBinding | undefined
+	for (const b of bindings) {
+		if (
+			least === undefined ||
+			bindingRank[b.kind] < bindingRank[least.kind] ||
+			(bindingRank[b.kind] === bindingRank[least.kind] &&
+				compareStrings(bindingText(b), bindingText(least)) < 0)
+		) {
+			least = b
+		}
+	}
+	return least
+}
+
+/**
+ * What a field equal to every one of `bindings` is bound to: the least of them the call holds by itself (heldByCall,
+ * leastBinding), which keys a lock wherever it stands; else every value among them no binding of the call names
+ * (ClassValue), a class's each, in their order, each once (bindingText), the one where it is one, else all of them as
+ * a class (ReadBinding `class`), since none of them dominates another and a reader takes whichever it can prove; else
+ * the least of the rest, an own source's column, a proposed one or a computed value of such, which names no row; none
+ * of none.
+ */
+export const equalValues = (bindings: ReadonlyArray<ReadBinding>): ReadBinding | undefined => {
+	const held = leastBinding(bindings.filter(heldByCall))
+	if (held !== undefined) {
+		return held
+	}
+	const members = new Map<string, ClassValue>()
+	for (const b of bindings) {
+		for (const m of classValues(b)) {
+			members.getOrInsert(bindingText(m), m)
+		}
+	}
+	const [one, two, ...more] = members.values()
+	return one === undefined
+		? leastBinding(bindings)
+		: two === undefined
+			? one
+			: { kind: "class", members: [one, two, ...more] }
+}
+
+/** The values a binding the call does not hold by itself names no binding of the call by (ClassValue): itself, a stored
+ * field, a placed one or a UNION's column; a class's members; none for any other. */
+const classValues = (b: ReadBinding): ReadonlyArray<ClassValue> => {
+	switch (b.kind) {
+		case "stored":
+		case "placed":
+		case "union":
+			return [b]
+		case "class":
+			return b.members
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "computed":
+			return []
 	}
 }
 

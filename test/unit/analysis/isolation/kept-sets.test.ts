@@ -97,7 +97,7 @@ const param = (name: string): ReadBinding => ({ kind: "param", name })
 
 const stored = (read: number, field: string): ReadBinding => ({
 	kind: "stored",
-	at: [{ uses: [], read, field }]
+	at: { uses: [], read, field }
 })
 
 /** The statement's one UNION's rows, each of one arm: the first's Place at :a and the second's at :t. */

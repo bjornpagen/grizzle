@@ -131,9 +131,9 @@ export const anUpdatesWriteBindsEachFieldItAssignsToWhatItsValueIsBoundTo = prop
 					v === "a parameter"
 						? binding({ kind: "param", name: "p3" })
 						: v === "a joined row's field" || v === "a joined row's field kept where equal"
-							? binding({ kind: "stored", at: [{ uses: [], read: readOf("R"), field: "b" }] })
+							? binding({ kind: "stored", at: { uses: [], read: readOf("R"), field: "b" } })
 							: v === "the target's own field"
-								? binding({ kind: "stored", at: [{ uses: [], read: readOf("W"), field: "b" }] })
+								? binding({ kind: "stored", at: { uses: [], read: readOf("W"), field: "b" } })
 								: { kind: "unbound" }
 				assert.deepEqual(
 					Arr.map(statement.writes, (w) => ({ relation: w.relation, sets: w.sets })),

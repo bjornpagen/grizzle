@@ -144,7 +144,7 @@ const memberWrite = (
 				reads: [
 					read("Member", "positive", [{ field: "owner", by: { kind: "param", name: "o" } }]),
 					read("Member", "positive", [
-						{ field: "mid", by: { kind: "stored", at: [{ uses: [], read: 1, field: "mid" }] } }
+						{ field: "mid", by: { kind: "stored", at: { uses: [], read: 1, field: "mid" } } }
 					])
 				],
 				write: write("Member", "update", 2)

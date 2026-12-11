@@ -111,7 +111,7 @@ const member: MemberFacts = {
 					probes: [],
 					columns: [],
 					bound: [
-						{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 0, field: "test" }] } }
+						{ field: "test", by: { kind: "stored", at: { uses: [], read: 0, field: "test" } } }
 					]
 				}
 			],

@@ -82,7 +82,7 @@ export const anInsertsProposedColumnCarriesTheStoredFieldItsSourceCarries = prop
 						{
 							field: "id",
 							by: column
-								? { kind: "stored", at: [{ uses: [], read: 0, field: "id" }] }
+								? { kind: "stored", at: { uses: [], read: 0, field: "id" } }
 								: { kind: "proposed", column: "c_id" }
 						}
 					],

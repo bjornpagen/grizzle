@@ -132,7 +132,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 
 const stored = (at: number, field: string): ReadBinding => ({
 	kind: "stored",
-	at: [{ uses: [], read: at, field }]
+	at: { uses: [], read: at, field }
 })
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })

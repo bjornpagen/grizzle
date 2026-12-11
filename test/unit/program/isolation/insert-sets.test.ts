@@ -107,7 +107,7 @@ export const anInsertsWriteSetsEachColumnItProposesAtWhatItsValueIsBoundTo = pro
 						: v === "a read row's field"
 							? {
 									kind: "bound",
-									binding: { kind: "stored", at: [{ uses: [], read: readOfR(), field: "id" }] }
+									binding: { kind: "stored", at: { uses: [], read: readOfR(), field: "id" } }
 								}
 							: { kind: "unbound" }
 				assert.deepEqual(

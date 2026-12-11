@@ -35,6 +35,7 @@ import type {
 	StoredField
 } from "#compiler/analysis/isolation/facts.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
@@ -96,7 +97,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 
 const stored = (at: number, field: string): ReadBinding => {
 	const one: StoredField = { uses: [], read: at, field }
-	return { kind: "stored", at: [one] }
+	return { kind: "stored", at: one }
 }
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
@@ -109,13 +110,10 @@ const memberOf = (contentFirst: boolean): MemberFacts => {
 	reads[1] = read("Valid", [
 		{
 			field: "child",
-			by: {
-				kind: "stored",
-				at: [
-					{ uses: [], read: 2, field: "child" },
-					{ uses: [], read: 0, field: "person" }
-				]
-			}
+			by: storedClass([
+				{ uses: [], read: 2, field: "child" },
+				{ uses: [], read: 0, field: "person" }
+			])
 		},
 		{ field: "number", by: param("number") }
 	])

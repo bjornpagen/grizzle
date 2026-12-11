@@ -233,7 +233,7 @@ const startOf = (c: Case): MemberFacts => ({
 							field: "package",
 							by:
 								c.source === "sitting"
-									? { kind: "stored", at: [{ uses: [], read: 0, field: "package" }] }
+									? { kind: "stored", at: { uses: [], read: 0, field: "package" } }
 									: inputField({ kind: "parameter", param: ParamId("Session") }, "package")
 						}
 					]

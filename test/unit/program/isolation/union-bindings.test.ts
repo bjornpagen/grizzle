@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import type { ReadBinding } from "#compiler/analysis/isolation/facts.ts"
+import { type ReadBinding, storedFields } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Insert, OperandSelect } from "#compiler/sql/ast.ts"
 import {
@@ -108,19 +108,21 @@ const inserting = (c: Case): Insert => {
 }
 
 /** A stored arm's first field as a place: its uses, its read and its field. */
-const placeOf = (m: ReadBinding): string =>
-	m.kind === "stored"
-		? `${Arr.join(Arr.map(m.at[0].uses, String), " ")}/${m.at[0].read}.${m.at[0].field}`
-		: m.kind
+const placeOf = (m: ReadBinding): string => {
+	const [first] = storedFields(m)
+	return first === undefined
+		? m.kind
+		: `${Arr.join(Arr.map(first.uses, String), " ")}/${first.read}.${first.field}`
+}
 
 /** A binding as the model compares it: a union by its arms' kinds and fields, and how many places they stand at. */
 const shapeOf = (by: ReadBinding | undefined): string =>
 	by?.kind === "union"
 		? `union ${Arr.join(
 				Arr.map(by.arms, (m) =>
-					m.kind === "stored"
+					m.kind === "stored" || m.kind === "class"
 						? `stored ${Arr.join(
-								Arr.map(m.at, (f) => f.field),
+								Arr.map(storedFields(m), (f) => f.field),
 								"="
 							)}`
 						: m.kind
@@ -164,9 +166,9 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
 			original:
-				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\tcase "class":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 			replacement:
-				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\tcase "class":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 			why: "A union names only bindings the call holds, as before GREEN6: the arbitration of a UNION of two stored columns binds the proposed c_id; the property fails."
 		},
 		{

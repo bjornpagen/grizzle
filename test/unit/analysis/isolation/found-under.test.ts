@@ -31,6 +31,7 @@ import type {
 } from "#compiler/analysis/isolation/facts.ts"
 import { type KeySite, siteTuples } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
@@ -96,7 +97,7 @@ const learnerRead = (relation: string, at: readonly [StoredField, ...StoredField
 	base: "positive",
 	probes: [],
 	columns: [],
-	bound: [{ field: "child", by: { kind: "stored", at } }, NUMBER]
+	bound: [{ field: "child", by: storedClass(at) }, NUMBER]
 })
 
 const memberOf = (personFirst: boolean): MemberFacts => ({
@@ -137,7 +138,7 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					probes: [],
 					columns: [],
 					bound: [
-						{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 3, field: "test" }] } }
+						{ field: "test", by: { kind: "stored", at: { uses: [], read: 3, field: "test" } } }
 					]
 				}
 			],

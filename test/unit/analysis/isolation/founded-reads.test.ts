@@ -45,6 +45,7 @@ import type {
 import type { Borrow, WrittenBy } from "#compiler/core/certificate.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 interface Case {
 	readonly sealed: boolean
@@ -191,7 +192,7 @@ const param = (field: string): FieldBinding => ({ field, by: { kind: "param", na
 /** A field bound to the field `column` of the row the statement's read `read` finds. */
 const stored = (field: string, read: number, column: string): FieldBinding => ({
 	field,
-	by: { kind: "stored", at: [{ uses: [], read, field: column }] }
+	by: { kind: "stored", at: { uses: [], read, field: column } }
 })
 
 const readOf = (
@@ -255,13 +256,10 @@ const readingStatement = (c: Case): StatementFacts => {
 				: c.source === "joined"
 					? {
 							field: "package",
-							by: {
-								kind: "stored",
-								at: [
-									{ uses: [], read: 1, field: "package" },
-									{ uses: [], read: 0, field: "package" }
-								]
-							}
+							by: storedClass([
+								{ uses: [], read: 1, field: "package" },
+								{ uses: [], read: 0, field: "package" }
+							])
 						}
 					: stored("package", 0, "package")
 	const part = readOf("Part", c.mode, [pkg, stored("path", 0, "path")])

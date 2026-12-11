@@ -142,7 +142,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					bound: [{ field: "id", by: { kind: "stored", at: [{ uses: [], read: 0, field: "id" }] } }]
+					bound: [{ field: "id", by: { kind: "stored", at: { uses: [], read: 0, field: "id" } } }]
 				}
 			],
 			probes: [],

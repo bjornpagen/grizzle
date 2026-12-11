@@ -14,6 +14,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { storedFields } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import { col, core, eq, proved, select, table, targetAs, types } from "#compiler/sql/build.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
@@ -67,7 +68,7 @@ export const aColumnWhoseClassHoldsOnlyStoredColumnsIsBoundToEachOfThem = proper
 				}))
 				assert.deepEqual(
 					Arr.map(facts.statements[0].reads, (r) =>
-						Arr.flatMap(r.bound, (b) => (b.by.kind === "stored" ? b.by.at : []))
+						Arr.flatMap(r.bound, (b) => storedFields(b.by))
 					),
 					expectedOf(order),
 					`${Arr.join(order, ", ")}: each read's a bound to the other two reads' a`

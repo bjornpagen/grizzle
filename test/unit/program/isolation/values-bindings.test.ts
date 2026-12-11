@@ -30,7 +30,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import type { ReadBinding, ReadFact } from "#compiler/analysis/isolation/facts.ts"
+import {
+	type ReadBinding,
+	type ReadFact,
+	storedFields
+} from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, natural } from "#compiler/public/fields.ts"
@@ -111,7 +115,7 @@ const expectedOf = (c: Case, s: number): ReadBinding =>
 		? { kind: "own", alias: "v", column: "x", rows: "many" }
 		: c.item === "$1"
 			? { kind: "param", name: "p1" }
-			: { kind: "stored", at: [{ uses: [], read: s, field: "id" }] }
+			: { kind: "stored", at: { uses: [], read: s, field: "id" } }
 
 export const aValuesListsColumnCarriesWhatItsOneRowsItemCarries = property.exhaust(
 	finite(caseGen),
@@ -230,9 +234,9 @@ const docBound = (reads: ReadonlyArray<ReadFact>, read: ReadFact): boolean => {
 	const by = boundAt(read, "id")
 	return (
 		by?.kind === "param" ||
-		(by?.kind === "stored" &&
+		((by?.kind === "stored" || by?.kind === "class") &&
 			Arr.every(
-				by.at,
+				storedFields(by),
 				(at) => at.uses.length === 0 && at.field === "doc" && reads[at.read]?.relation === "Note"
 			))
 	)

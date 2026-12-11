@@ -207,7 +207,7 @@ const readingStatement = (c: Case): StatementFacts =>
 				bound: [
 					{
 						field: "id",
-						by: { kind: "stored", at: [{ uses: [], read: 0, field: "enrollment" }] }
+						by: { kind: "stored", at: { uses: [], read: 0, field: "enrollment" } }
 					},
 					{ field: "term", by: { kind: "param", name: "term" } }
 				]

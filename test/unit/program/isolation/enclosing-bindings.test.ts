@@ -141,8 +141,8 @@ export const aReadAtAnEnclosingSourcesColumnIsBoundToThatSourcesRead = property.
 				const a = Option.flatMap(w, (r) => Arr.findFirst(r.bound, (b) => b.field === "a"))
 				const stored = { uses: [], read: 0, field: "a" }
 				const expected: ReadBinding = c.cte
-					? { kind: "placed", statement: 0, at: [stored] }
-					: { kind: "stored", at: [stored] }
+					? { kind: "placed", statement: 0, at: stored }
+					: { kind: "stored", at: stored }
 				assert.deepEqual(
 					a.pipe(
 						Option.map((b) => b.by),

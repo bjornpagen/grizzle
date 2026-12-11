@@ -319,6 +319,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 			kept: [
 				{
 					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.1.0.3.1.1.4.0.0.0.0.0.1.4.0.3.1.3.0.2.0.0.3.0.1.2.0.0.0.0.0.0.3.0.0.3.0.0.1.0.0.0.0.1.0.2.0.0.2.0.1.3.1.0.0.0.2.0.0.0.0.0.0.0.2.0.1.0.0.2.0.0.0.3.0.0.0.0.0.0.0.0.0.1.0.2.0.4.2.0.1.3.1.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.2.1.0.0.0.0.0.0.0.0.2.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0"
+					),
+					reason:
+						"A scalar subquery's direct read of W at c_id equal to an enclosing derived table's v, a UNION of the constant 1 and a GROUP BY's c_a of a read of W at c_id = $1, and to a stacked read's c_b: the class holds the stacked row's b and that UNION, neither of which the call holds, and the read was bound to the UNION alone, its anchor the stacked row's b dropped (rotating seed 0xa3ef393c, case 455, at 8f926915, red since ee2e934a)",
+					since: "2026-12-11"
+				},
+				{
+					token: ReplayToken(
 						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.0.0.1.2.1.0.0.0.0.0.0.0.0.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
 					),
 					reason:
@@ -377,9 +385,9 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
-						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\tcase "class":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 					replacement:
-						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\tcase "class":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 					why: "A UNION names only bindings the call holds, as before GREEN6: the arbitration of a UNION of the constant 1 and a stored row's field binds the proposed c_id (the kept case)."
 				},
 				{

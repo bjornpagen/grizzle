@@ -108,7 +108,9 @@ const shapeOf = (statement: StatementFacts, by: ReadBinding | undefined): string
 		case "param":
 			return `param ${by.name}`
 		case "stored":
-			return `stored ${statement.reads[by.at[0].read]?.relation}.${by.at[0].field}`
+			return `stored ${statement.reads[by.at.read]?.relation}.${by.at.field}`
+		case "class":
+			return shapeOf(statement, by.members[0])
 		case "union":
 			return `union [${Arr.join(
 				Arr.sort(

@@ -46,6 +46,7 @@ import {
 } from "#compiler/analysis/isolation/facts.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 interface Chain {
 	readonly shape: "class" | "union"
@@ -127,10 +128,8 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 })
 
 /** A field bound to the v of each read at `at`, any one of which holds it. */
-const storedV = (at: NonEmptyReadonlyArray<number>): ReadBinding => ({
-	kind: "stored",
-	at: mapNonEmpty(at, (read) => ({ uses: [], read, field: "v" }))
-})
+const storedV = (at: NonEmptyReadonlyArray<number>): ReadBinding =>
+	storedClass(mapNonEmpty(at, (read) => ({ uses: [], read, field: "v" })))
 
 /** The reads of level i, in order. */
 const levelReads = (chain: Chain, i: number): NonEmptyReadonlyArray<number> =>

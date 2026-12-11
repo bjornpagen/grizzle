@@ -2167,7 +2167,8 @@ export const expectedOf = (
 })
 
 /** A binding's text as the comparison reads it: a stored row's field by the relation of the read that finds it, a
- * UNION's arms each so, an arm's UNION's each, each once, sorted; any other as bindingText spells it. */
+ * UNION's arms each so, an arm's UNION's each, each once, sorted, a class by its anchor, the member the specification
+ * anchors it at; any other as bindingText spells it. */
 const boundText = (
 	by: ReadBinding,
 	body: Pick<BodyFacts<SiteCore>, "reads" | "uses">,
@@ -2178,7 +2179,9 @@ const boundText = (
 		arm.kind === "union" ? Arr.flatMap(arm.arms, leaves) : [boundText(arm, body, statement)]
 	switch (by.kind) {
 		case "stored":
-			return `stored ${Arr.getUnsafe(storedBody(body, by.at[0].uses, statement).reads, by.at[0].read).relation}.${by.at[0].field}`
+			return `stored ${Arr.getUnsafe(storedBody(body, by.at.uses, statement).reads, by.at.read).relation}.${by.at.field}`
+		case "class":
+			return boundText(by.members[0], body, statement)
 		case "union":
 			return `union [${Arr.join(Arr.sort(Arr.dedupe(leaves(by)), Order.String), ", ")}]`
 		case "param":
@@ -2381,7 +2384,7 @@ type Binds =
 			readonly kind: "call"
 			readonly text: string
 			readonly rows: "one" | "many"
-			/** Whether the call holds it by itself (extract.ts heldByCall): a placeholder's, the context's claim, a
+			/** Whether the call holds it by itself (facts.ts heldByCall): a placeholder's, the context's claim, a
 			 * constant, or what an own source's query fixes; never an own source's column itself. */
 			readonly held: boolean
 			/** Whether it names the value (extract.ts bindingsOf `naming`): any but an own source's column that carries

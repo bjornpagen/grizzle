@@ -26,6 +26,7 @@ import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/
 import type { MemberFacts, RelationFacts, StoredField } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 /** The column the class is anchored on: Open's child, whose read binds none, or Account's person, a lookup. */
 type Anchor = "anchored on Open.child" | "anchored on Account.person"
@@ -117,13 +118,11 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					bound: [
 						{
 							field: "child",
-							by: {
-								kind: "stored",
-								at:
-									anchor === "anchored on Open.child"
-										? [openChild, accountPerson]
-										: [accountPerson, openChild]
-							}
+							by: storedClass(
+								anchor === "anchored on Open.child"
+									? [openChild, accountPerson]
+									: [accountPerson, openChild]
+							)
 						},
 						{ field: "number", by: { kind: "param", name: "number" } }
 					]
@@ -177,8 +176,8 @@ export const aUnitKeyReadAtAClassHoldingALearnedLookupIsHeldThereWhicheverColumn
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tfor (const stored of at) {\n",
-				replacement: "\t\tfor (const stored of at.slice(0, 1)) {\n",
+				original: "\t\t\t\t\tvisit(body, frame, m, via)\n",
+				replacement: "\t\t\t\t\tvisit(body, frame, one.members[0], via)\n",
 				why: "A unit key follows the class's anchor alone, as before GREEN4: anchored on Open.child, whose read binds no child, Assignment faults `key` at Learner; the property fails."
 			}
 		]

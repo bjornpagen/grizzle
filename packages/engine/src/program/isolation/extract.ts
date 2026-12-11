@@ -12,6 +12,9 @@ import {
 	type ReadBinding,
 	bindingRows,
 	bindingText,
+	equalValues,
+	heldByCall,
+	leastBinding,
 	type BodyPlace,
 	type CteFacts,
 	type CorePlace,
@@ -19,6 +22,7 @@ import {
 	type FieldBinding,
 	mapArms,
 	type MemberFacts,
+	type PlacedBinding,
 	type ProbeFact,
 	type FieldAssigned,
 	type ReadFact,
@@ -31,6 +35,7 @@ import {
 	type StatementFacts,
 	sameBinding,
 	unionBinding,
+	type UnionBinding,
 	type UnionRows,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
@@ -293,9 +298,10 @@ interface OwnRows {
 /** A binding the call holds or its own rows carry, wherever it stands: any but a stored row's (ReadBinding `stored`), a
  * UNION's column among them where every arm is one, and a computed value over such. */
 type CallBinding =
-	| Exclude<ReadBinding, { readonly kind: "stored" | "union" | "computed" }>
+	| Exclude<ReadBinding, { readonly kind: "stored" | "union" | "computed" | "class" }>
 	| CallComputed
 	| CallUnion
+	| CallClass
 
 /** A stored generated column's value over inputs each bound to a CallBinding (ReadBinding `computed`). */
 interface CallComputed {
@@ -315,6 +321,16 @@ interface CallUnion {
 	readonly node: object
 	readonly via: ReadonlyArray<FromSource>
 	readonly arms: Arms<CallBinding>
+}
+
+/**
+ * A class of values no binding of the call names (ReadBinding `class`) as a later statement holds it from the carrier
+ * an earlier one filled (laterOf): each stored field as the row that statement's read found (`placed`), each UNION's
+ * column at its arms so.
+ */
+interface CallClass {
+	readonly kind: "class"
+	readonly members: Arms<PlacedBinding | CallUnion>
 }
 
 /**
@@ -349,8 +365,8 @@ interface Bound {
 /**
  * A column whose equality class holds no binding the call holds or its own rows carry, but two or more bindings of
  * stored rows' values (StoredBound), each in the order the class holds them (equalityMembers), its anchor first: every
- * one holds the column's value, so its facts name each (ReadBinding `stored` `at`) and a rule takes the first it can
- * prove.
+ * one holds the column's value, so its facts name each that the call does not hold by itself (resolved, equalValues,
+ * ReadBinding `class`) and a rule takes whichever it can prove.
  */
 interface ClassBound {
 	readonly kind: "class"
@@ -464,41 +480,9 @@ const rebasedUnion = (by: ReadBinding, uses: ReadonlyArray<number>): ReadBinding
 		case "proposed":
 		case "stored":
 		case "placed":
+		case "class":
 			return by
 	}
-}
-
-/** The rank of a binding's kind in the order bindings are chosen by (leastBinding): what the call holds first. */
-const bindingRank: Readonly<Record<ReadBinding["kind"], number>> = {
-	param: 0,
-	context: 1,
-	input: 2,
-	constant: 3,
-	computed: 4,
-	union: 5,
-	placed: 6,
-	own: 7,
-	proposed: 8,
-	stored: 9
-}
-
-/**
- * The least of `bindings` by their kind's rank, then their texts (bindingText): the one a field equal to each is bound
- * to, whichever order the statement's equalities reached them in; none of none.
- */
-const leastBinding = (bindings: Iterable<ReadBinding>): ReadBinding | undefined => {
-	let least: ReadBinding | undefined
-	for (const b of bindings) {
-		if (
-			least === undefined ||
-			bindingRank[b.kind] < bindingRank[least.kind] ||
-			(bindingRank[b.kind] === bindingRank[least.kind] &&
-				compareStrings(bindingText(b), bindingText(least)) < 0)
-		) {
-			least = b
-		}
-	}
-	return least
 }
 
 /**
@@ -1322,14 +1306,9 @@ const carrierRows = new WeakMap<FromSource, WeakMap<object, object>>()
 const atSource = (by: CallBinding, source: FromSource): CallBinding => {
 	switch (by.kind) {
 		case "union":
-			return {
-				kind: "union",
-				node: carrierRows
-					.getOrInsertComputed(source, () => new WeakMap())
-					.getOrInsertComputed(by.node, () => ({})),
-				via: by.via,
-				arms: mapArms(by.arms, (arm) => atSource(arm, source))
-			}
+			return unionAtSource(by, source)
+		case "class":
+			return classUnions(by, (u) => unionAtSource(u, source))
 		case "computed":
 			return {
 				...by,
@@ -1345,6 +1324,22 @@ const atSource = (by: CallBinding, source: FromSource): CallBinding => {
 			return by
 	}
 }
+
+/** A UNION's column a carrier's setting carries as the source `source` reading it carries it (atSource). */
+const unionAtSource = (by: CallUnion, source: FromSource): CallUnion => ({
+	kind: "union",
+	node: carrierRows
+		.getOrInsertComputed(source, () => new WeakMap())
+		.getOrInsertComputed(by.node, () => ({})),
+	via: by.via,
+	arms: mapArms(by.arms, (arm) => atSource(arm, source))
+})
+
+/** A class (CallClass) with each UNION's column among its members as `f` makes it, its placed fields as they are. */
+const classUnions = (c: CallClass, f: (u: CallUnion) => CallUnion): CallClass => ({
+	kind: "class",
+	members: mapArms(c.members, (m) => (m.kind === "union" ? f(m) : m))
+})
 
 /**
  * The binding each column of an own source carries (OwnRows `bound`), none where it carries none: a context's its
@@ -1455,6 +1450,8 @@ const carriedThrough = (by: BoundTo, source: FromSource): BoundTo => {
 				via: [source, ...by.via],
 				arms: mapArms(by.arms, (arm) => carriedThrough(arm, source))
 			}
+		case "class":
+			return classUnions(by, (u) => unionThrough(u, source))
 		case "computed":
 			return {
 				...by,
@@ -1471,17 +1468,23 @@ const carriedThrough = (by: BoundTo, source: FromSource): BoundTo => {
 	}
 }
 
+/** A UNION's column a query CTE's column carries, as the source `source` that reads the CTE carries it up
+ * (callThrough). */
+const unionThrough = (by: CallUnion, source: FromSource): CallUnion => ({
+	kind: "union",
+	node: by.node,
+	via: [source, ...by.via],
+	arms: mapArms(by.arms, (arm) => callThrough(arm, source))
+})
+
 /** A call binding a query CTE's column carries, as the source `source` that reads the CTE carries it up
  * (carriedThrough). */
 const callThrough = (by: CallBinding, source: FromSource): CallBinding => {
 	switch (by.kind) {
 		case "union":
-			return {
-				kind: "union",
-				node: by.node,
-				via: [source, ...by.via],
-				arms: mapArms(by.arms, (arm) => callThrough(arm, source))
-			}
+			return unionThrough(by, source)
+		case "class":
+			return classUnions(by, (u) => unionThrough(u, source))
 		case "computed":
 			return {
 				...by,
@@ -1947,31 +1950,6 @@ const namedAfter = (
  */
 const rowIdentity = "ctid"
 
-/** Whether a binding is one the call holds by itself, whatever statement reads it: a parameter's, a context's field's,
- * a relation input's field's, a constant, or a generation's or a UNION's over such bindings alone. */
-const heldByCall = (by: ReadBinding | CallBinding): boolean => {
-	switch (by.kind) {
-		case "param":
-		case "context":
-		case "input":
-		case "constant":
-			return true
-		case "union": {
-			const arms: ReadonlyArray<ReadBinding | CallBinding> = by.arms
-			return arms.every(heldByCall)
-		}
-		case "computed": {
-			const inputs: ReadonlyArray<{ readonly by: ReadBinding | CallBinding }> = by.inputs
-			return inputs.every((i) => heldByCall(i.by))
-		}
-		case "own":
-		case "proposed":
-		case "stored":
-		case "placed":
-			return false
-	}
-}
-
 /**
  * How many values a call binding takes for the call (facts.ts bindingRows): a UNION's column's as many as one per row
  * of its arms, or none (`stored`) where an arm is a stored row's field, a computed value's as many as the most its
@@ -1985,6 +1963,8 @@ const callRows = (b: CallBinding): "one" | "many" | "stored" => {
 			const rows = b.inputs.map((i) => callRows(i.by))
 			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
 		}
+		case "class":
+			return "stored"
 		case "param":
 		case "context":
 		case "input":
@@ -2015,6 +1995,7 @@ const unionOf = (node: object, arms: ReadonlyArray<BoundTo | undefined>): BoundT
 			case "column":
 			case "placed":
 			case "union":
+			case "class":
 				each.push(arm)
 				break
 			case "computed":
@@ -2225,6 +2206,7 @@ const settingBinding = (by: BoundTo | undefined): BoundTo | undefined => {
 		case "union":
 		case "column":
 		case "placed":
+		case "class":
 			return by
 		case "computed":
 			return heldByCall(by) ? by : undefined
@@ -2277,7 +2259,22 @@ const sameBoundTo = (a: BoundTo, b: BoundTo): boolean => {
 		case "own":
 		case "proposed":
 		case "placed":
-			return b.kind !== "union" && b.kind !== "column" && b.kind !== "computed" && sameBinding(a, b)
+			return (
+				b.kind !== "union" &&
+				b.kind !== "column" &&
+				b.kind !== "computed" &&
+				b.kind !== "class" &&
+				sameBinding(a, b)
+			)
+		case "class":
+			return (
+				b.kind === "class" &&
+				a.members.length === b.members.length &&
+				a.members.every((m, i) => {
+					const other = b.members[i]
+					return other !== undefined && sameBoundTo(m, other)
+				})
+			)
 	}
 }
 
@@ -4712,7 +4709,7 @@ const modeOf = (c: Context, arbitration: Probing["mode"] | undefined): ReadFact[
  * its arms each so, its rows a node of their own (CallUnion `node`), one for every UNION's rows the fills of the
  * carrier's settings carry (`unions`, by the carrier and the rows), since one carrier row holds one UNION row in every
  * setting its statement's fill aggregates, so two settings filled from one UNION's rows pair by arm wherever a later
- * statement reads them; a computed value's inputs each so.
+ * statement reads them; a class's members each so (CallClass); a computed value's inputs each so.
  */
 const laterOf = (
 	by: ReadBinding,
@@ -4724,11 +4721,20 @@ const laterOf = (
 		case "stored":
 			return { kind: "placed", statement: position, at: by.at }
 		case "union":
+			return unionLater(by, position, carrier, unions)
+		case "class":
 			return {
-				kind: "union",
-				node: unions.getOrInsertComputed(JSON.stringify([carrier, by.rows]), () => ({})),
-				via: [],
-				arms: mapArms(by.arms, (arm) => laterOf(arm, position, carrier, unions))
+				kind: "class",
+				members: mapArms(by.members, (m): PlacedBinding | CallUnion => {
+					switch (m.kind) {
+						case "stored":
+							return { kind: "placed", statement: position, at: m.at }
+						case "placed":
+							return m
+						case "union":
+							return unionLater(m, position, carrier, unions)
+					}
+				})
 			}
 		case "computed":
 			return {
@@ -4750,6 +4756,19 @@ const laterOf = (
 			return by
 	}
 }
+
+/** A UNION's column a statement resolved as a later statement holds it from the carrier it fills (laterOf). */
+const unionLater = (
+	by: UnionBinding,
+	position: number,
+	carrier: string,
+	unions: Map<string, object>
+): CallUnion => ({
+	kind: "union",
+	node: unions.getOrInsertComputed(JSON.stringify([carrier, by.rows]), () => ({})),
+	via: [],
+	arms: mapArms(by.arms, (arm) => laterOf(arm, position, carrier, unions))
+})
 
 /** One statement's facts (analysis/isolation/facts.ts StatementFacts). */
 /**
@@ -4949,6 +4968,10 @@ const statementFacts = (
 			case "union": {
 				const arms = mapArms(by.arms, (arm) => statedCall(body, arm))
 				return unionBinding(unionRowsOf(body, by.node, by.via), arms) ?? arms[0]
+			}
+			case "class": {
+				const members = mapArms(by.members, (m) => statedCall(body, m))
+				return equalValues(members) ?? members[0]
 			}
 			case "computed":
 				return {
@@ -5166,19 +5189,12 @@ const statementFacts = (
 	 * What a read's column is bound to as its body's facts state it (ReadBinding): a stored table's field resolved to its
 	 * source's read, among `body`'s or a query CTE's it reads, through the CTEs' sources it is carried up through
 	 * (storedPlace), as the least binding the call holds of that field (held, leastBinding) where it holds one; a class
-	 * to the least binding of its members' other than a stored field, else every stored field they are; none where no
-	 * read of the body it reaches is that source's.
+	 * to what its members' resolutions are together (equalValues): the least the call holds, else each value no binding
+	 * of the call names; none where no read of the body it reaches is that source's.
 	 */
 	const resolved = (body: Body, by: BoundTo | ClassBound): ReadBinding | undefined => {
 		if (by.kind === "class") {
-			const each = by.members.flatMap((m) => resolved(body, m) ?? [])
-			const least = leastBinding(each.filter((b) => b.kind !== "stored"))
-			const at = [
-				...new Map(
-					each.flatMap((b) => (b.kind === "stored" ? b.at : [])).map((f) => [JSON.stringify(f), f])
-				).values()
-			]
-			return least ?? (isNonEmpty(at) ? { kind: "stored", at } : undefined)
+			return equalValues(by.members.flatMap((m) => resolved(body, m) ?? []))
 		}
 		if (by.kind === "union") {
 			const each = by.arms.flatMap((arm) => resolved(body, arm) ?? [])
@@ -5197,7 +5213,7 @@ const statementFacts = (
 				: {
 						kind: "placed",
 						statement: position,
-						at: [{ uses: outer.uses, read: outer.read, field: by.field }]
+						at: { uses: outer.uses, read: outer.read, field: by.field }
 					}
 		}
 		const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
@@ -5206,7 +5222,7 @@ const statementFacts = (
 				? undefined
 				: leastBinding(held(at.body, at.found, by.field).values())
 		return least === undefined
-			? { kind: "stored", at: [{ uses: place.uses, read: place.read, field: by.field }] }
+			? { kind: "stored", at: { uses: place.uses, read: place.read, field: by.field } }
 			: rebasedUnion(least, place.uses)
 	}
 	/**
@@ -5217,9 +5233,9 @@ const statementFacts = (
 	 * law column generated from a field reads its rows at that field (analysis/isolation/borrows.ts fieldBinding), as a
 	 * selected key's check reads its rows at `CASE WHEN φ THEN f END = :v`. A read at `ctid = <another read's ctid>`
 	 * binds the fields of the row it names too (identifiedFields), the row each member of a class names alike: a field
-	 * is bound to the least (leastBinding) of its own column's binding, where one binds it, and each named row's, which
-	 * it equals all, so a field of a row a query CTE's own rows reach again stands at what the call holds of the row that
-	 * started them.
+	 * is bound to what its own column's binding, where one binds it, and each named row's, which it equals all, are
+	 * together (equalValues), so a field of a row a query CTE's own rows reach again stands at what the call holds of the
+	 * row that started them.
 	 */
 	const fields = (
 		body: Body,
@@ -5234,11 +5250,11 @@ const statementFacts = (
 			const by = resolved(body, b.by)
 			return field === undefined || by === undefined
 				? []
-				: [{ field, by: leastBinding([by, ...namedAt(field)]) ?? by }]
+				: [{ field, by: equalValues([by, ...namedAt(field)]) ?? by }]
 		})
 		const named = [...new Set(identified.map((i) => i.field))].flatMap(
 			(field): ReadonlyArray<FieldBinding> => {
-				const by = leastBinding(namedAt(field))
+				const by = equalValues(namedAt(field))
 				return by === undefined || own.some((o) => o.field === field) ? [] : [{ field, by }]
 			}
 		)
@@ -5268,7 +5284,7 @@ const statementFacts = (
 		const { body, found, place } = named.read
 		const least = leastBinding(held(body, found, field).values())
 		return least === undefined
-			? { kind: "stored", at: [{ uses: place.uses, read: place.read, field }] }
+			? { kind: "stored", at: { uses: place.uses, read: place.read, field } }
 			: rebasedUnion(least, place.uses)
 	}
 	/** The fields a read binds: its columns' fields, and those of every read its `ctid` names, each so. */

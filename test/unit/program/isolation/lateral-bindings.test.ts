@@ -85,7 +85,7 @@ export const anInnerJoinedLateralsConditionsBindTheReadsBesideIt = property.exha
 						Arr.flatMap(w?.bound ?? [], (b) =>
 							b.by.kind === "stored" ? [{ field: b.field, at: b.by.at }] : []
 						),
-						inner && !aggregate ? [{ field: "a", at: [{ uses: [], read: 1, field: "a" }] }] : [],
+						inner && !aggregate ? [{ field: "a", at: { uses: [], read: 1, field: "a" } }] : [],
 						`${inner ? "inner" : "LEFT"}, ${aggregate ? "count(*)" : "r.c_a"}: w's a bound to r's a iff inner and no aggregate`
 					)
 				}),

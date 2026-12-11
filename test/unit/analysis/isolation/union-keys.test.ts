@@ -113,7 +113,7 @@ const bindingOf = (pair: readonly [Member, Member], i: 0 | 1): ReadBinding => {
 		case "Src at a non-key column":
 			return {
 				kind: "stored",
-				at: [{ uses: [], read: i === 1 && readsSrc(pair[0]) ? 2 : 1, field: "package" }]
+				at: { uses: [], read: i === 1 && readsSrc(pair[0]) ? 2 : 1, field: "package" }
 			}
 	}
 }

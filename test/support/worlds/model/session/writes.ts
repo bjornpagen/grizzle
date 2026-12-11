@@ -764,7 +764,7 @@ interface ClassAt {
 }
 
 /**
- * The bindings a class takes before `stored`, least first (program/isolation/extract.ts leastBinding), each with when
+ * The bindings a class takes before `stored`, least first (analysis/isolation/facts.ts leastBinding), each with when
  * the class takes it: a claim, the term itself, one an equality gives or one a context's match binds; a value the
  * call gives at the row (`at`, one held through no lookup); a literal or a handle, the term itself or one an equality
  * gives.

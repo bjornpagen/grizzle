@@ -1,7 +1,7 @@
 /**
  * What a field equal to several bindings the call holds is bound to depends on the statement alone, never on the
- * order its reads or its equalities stand in: the least of them by their kind, then their texts (program/isolation/
- * extract.ts leastBinding), over the least fixpoint of the statement's equalities (statementFacts `held`). At
+ * order its reads or its equalities stand in: the least of them by their kind, then their texts (analysis/isolation/
+ * facts.ts leastBinding), over the least fixpoint of the statement's equalities (statementFacts `held`). At
  * 0a6e28ed a class was bound to its first member's binding in the order its equalities named them, found by a search
  * that cut the reads on its path, so two orders of one statement's text bound one field to different parameters.
  *
@@ -165,9 +165,9 @@ export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = pro
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\t\tconst least = leastBinding(each.filter((b) => b.kind !== "stored"))\n',
-				replacement: '\t\t\tconst least = each.find((b) => b.kind !== "stored")\n',
+				file: "packages/engine/src/analysis/isolation/facts.ts",
+				original: "\tconst held = leastBinding(bindings.filter(heldByCall))\n",
+				replacement: "\tconst held = bindings.find(heldByCall)\n",
 				why: "A class is bound to its first member's binding in the order its equalities name them, as at 0a6e28ed: under NOT EXISTS, whose clique's class is its own, an order whose first equality reaches r1 binds an s to $2, and the property fails."
 			}
 		]

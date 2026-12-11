@@ -177,13 +177,11 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 							? { kind: "param", name: "p1" }
 							: {
 									kind: "stored",
-									at: [
-										{
-											uses: [],
-											read: Option.getOrThrow(Arr.findFirstIndex(reads, (r) => r.relation === "W")),
-											field: "b"
-										}
-									]
+									at: {
+										uses: [],
+										read: Option.getOrThrow(Arr.findFirstIndex(reads, (r) => r.relation === "W")),
+										field: "b"
+									}
 								}
 					const id = Option.flatMap(
 						Arr.findFirst(reads, (r) => r.relation === "R"),

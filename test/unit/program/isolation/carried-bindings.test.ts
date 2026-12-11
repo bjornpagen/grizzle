@@ -121,7 +121,7 @@ export const aCarriersRowsBringALaterStatementTheStoredFieldItsFillCarries = pro
 						? [
 								{
 									field: "a",
-									by: { kind: "placed", statement: 0, at: [{ uses: [], read: 0, field: "a" }] }
+									by: { kind: "placed", statement: 0, at: { uses: [], read: 0, field: "a" } }
 								}
 							]
 						: [{ field: "a", by: { kind: "own", alias: "k", column: "c", rows: "many" } }],
@@ -136,9 +136,9 @@ export const aCarriersRowsBringALaterStatementTheStoredFieldItsFillCarries = pro
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\tcase "column":\n\t\tcase "placed":\n\t\t\treturn by\n',
+				original: '\t\tcase "column":\n\t\tcase "placed":\n\t\tcase "class":\n\t\t\treturn by\n',
 				replacement:
-					'\t\tcase "placed":\n\t\t\treturn by\n\t\tcase "column":\n\t\t\treturn undefined\n',
+					'\t\tcase "placed":\n\t\tcase "class":\n\t\t\treturn by\n\t\tcase "column":\n\t\t\treturn undefined\n',
 				why: "A carrier carries no stored row's field, as before GREEN5: statement 1's W binds a to the carrier's own rows alone; the property fails."
 			}
 		]

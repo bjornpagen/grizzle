@@ -206,7 +206,7 @@ export const aReadAtAClassOfCtidsBindsWhatEachMembersReadBinds = property.exhaus
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\tconst by = leastBinding(namedAt(field))\n",
+				original: "\t\t\t\tconst by = equalValues(namedAt(field))\n",
 				replacement: "\t\t\t\tconst by = namedAt(field)[0]\n",
 				why: "A field two members' reads bind stands at the first conjunct's binding: d binds id at $2 where v's conjunct comes first and both reads bind id; the property fails there."
 			}

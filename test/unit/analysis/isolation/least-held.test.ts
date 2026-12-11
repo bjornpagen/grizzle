@@ -39,6 +39,7 @@ import type {
 } from "#compiler/analysis/isolation/facts.ts"
 import { type KeySite, siteTuples } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
@@ -137,28 +138,27 @@ const memberOf = ({ needFirst, needAt }: Drawn): MemberFacts => ({
 						field: "person",
 						by: {
 							kind: "stored",
-							at: [needAt === "assignment" ? stored(2, "child") : stored(4, "person")]
+							at: needAt === "assignment" ? stored(2, "child") : stored(4, "person")
 						}
 					}
 				]),
 				readAt("Assignment", [
 					{
 						field: "child",
-						by: {
-							kind: "stored",
-							at: needFirst
+						by: storedClass(
+							needFirst
 								? [stored(1, "person"), stored(0, "person")]
 								: [stored(0, "person"), stored(1, "person")]
-						}
+						)
 					},
 					NUMBER
 				]),
-				readAt("TestContent", [{ field: "test", by: { kind: "stored", at: [stored(2, "test")] } }]),
+				readAt("TestContent", [{ field: "test", by: { kind: "stored", at: stored(2, "test") } }]),
 				readAt("Event", [
-					{ field: "child", by: { kind: "stored", at: [stored(0, "person")] } },
+					{ field: "child", by: { kind: "stored", at: stored(0, "person") } },
 					NUMBER
 				]),
-				readAt("Role", [{ field: "person", by: { kind: "stored", at: [stored(4, "person")] } }])
+				readAt("Role", [{ field: "person", by: { kind: "stored", at: stored(4, "person") } }])
 			],
 			probes: [],
 			cores: [],

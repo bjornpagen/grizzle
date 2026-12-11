@@ -128,15 +128,18 @@ const relationAt = (
 	return readsOf(statement, uses)?.[read]?.relation
 }
 
-/** A binding as the model compares it: a placeholder's by its name, a stored row's by its read's relation and field. */
+/** A binding as the model compares it: a placeholder's by its name, a stored row's by its read's relation and field, a
+ * class by its anchor. */
 const shapeOf = (statement: StatementFacts, by: ReadBinding | undefined): string =>
-	by?.kind === "param"
-		? `param ${by.name}`
-		: by?.kind === "stored"
-			? `stored ${relationAt(statement, by.at[0].uses, by.at[0].read)}.${by.at[0].field}`
-			: by?.kind === "proposed"
-				? `proposed ${by.column}`
-				: `${by?.kind}`
+	by?.kind === "class"
+		? shapeOf(statement, by.members[0])
+		: by?.kind === "param"
+			? `param ${by.name}`
+			: by?.kind === "stored"
+				? `stored ${relationAt(statement, by.at.uses, by.at.read)}.${by.at.field}`
+				: by?.kind === "proposed"
+					? `proposed ${by.column}`
+					: `${by?.kind}`
 
 /** The model's binding of W's arbitrated id. */
 const expected = (c: Case): string =>

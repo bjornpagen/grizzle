@@ -171,7 +171,7 @@ const boundAt = (read: ReadFact | undefined, field: string): ReadBinding | undef
 	Option.getOrUndefined(Arr.findFirst(read?.bound ?? [], (b) => b.field === field))?.by
 
 const storedAt = (read: number | undefined, field: string): ReadBinding | undefined =>
-	read === undefined ? undefined : { kind: "stored", at: [{ uses: [], read, field }] }
+	read === undefined ? undefined : { kind: "stored", at: { uses: [], read, field } }
 
 export const aBodyReadAtTwoPlacesBindsEachWalksOwnReads = property.exhaust(finite(caseGen), {
 	box: "R and S at R's a, directly or through a derived table, as W's policy read at two reads of W, app.f's body at two calls, or app.v's definition at two reads of the view",

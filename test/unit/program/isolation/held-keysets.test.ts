@@ -146,7 +146,7 @@ const expected = (c: Case): ReadonlyArray<string> => {
 	const by: ReadBinding = Option.match(
 		Arr.findFirst(c.all, (k) => Option.isSome(slotOf(k))),
 		{
-			onNone: () => ({ kind: "stored", at: [{ uses: [0, 0], read: 0, field: "id" }] }),
+			onNone: () => ({ kind: "stored", at: { uses: [0, 0], read: 0, field: "id" } }),
 			onSome: (k) => ({ kind: "param", name: `p${Option.getOrThrow(slotOf(k))}` })
 		}
 	)

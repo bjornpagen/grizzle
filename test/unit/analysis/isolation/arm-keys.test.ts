@@ -78,6 +78,7 @@ import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
 import { buildFill, type FillSpec } from "#test/support/families/fill.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
+import { storedClass } from "#test/support/stored-class.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /** A case of the box: the kind of site, how many UNIONs the fields are at, how many fields, how many arms. */
@@ -228,7 +229,7 @@ const memberOf = (box: Box, first: boolean): MemberFacts => {
 			? keyed(itemFields(box))
 			: Arr.map(itemFields(box), (field) => ({
 					field,
-					by: { kind: "stored", at: [storedAt(1, field)] }
+					by: { kind: "stored", at: storedAt(1, field) }
 				}))
 	)
 	return inserting(box.site === "bound" ? [item] : [item, srcRead(keyed(keyFields(box)))])
@@ -407,11 +408,17 @@ const nestMember = (nest: Nest): MemberFacts => {
 	const lookups = (from: number): ReadonlyArray<ReadBinding> =>
 		Array.from({ length: nest.arms }, (_, j): ReadBinding => ({
 			kind: "stored",
-			at: [storedAt(from + j, "p")]
+			at: storedAt(from + j, "p")
 		}))
 	const zs = 3
 	const ws = zs + nest.arms
-	const siblings: ReadBinding = { kind: "stored", at: [storedAt(1, "p"), storedAt(2, "p")] }
+	const siblings: ReadBinding = {
+		kind: "class",
+		members: [
+			{ kind: "stored", at: storedAt(1, "p") },
+			{ kind: "stored", at: storedAt(2, "p") }
+		]
+	}
 	return inserting([
 		itemRead([
 			{
@@ -425,13 +432,10 @@ const nestMember = (nest: Nest): MemberFacts => {
 			},
 			{
 				field: "q",
-				by: {
-					kind: "stored",
-					at: [
-						storedAt(zs, "q"),
-						...Array.from({ length: nest.arms - 1 }, (_, j) => storedAt(zs + 1 + j, "q"))
-					]
-				}
+				by: storedClass([
+					storedAt(zs, "q"),
+					...Array.from({ length: nest.arms - 1 }, (_, j) => storedAt(zs + 1 + j, "q"))
+				])
 			}
 		]),
 		srcRead([{ field: "p", by: unionOf(1, lookups(zs)) }]),
@@ -535,7 +539,7 @@ type NestingFeature = "UNIONs nested crossed" | "UNIONs nested alike"
  */
 const crossedMember = (nesting: Nesting): MemberFacts => {
 	const nested = (outer: number, inner: number, param: string, field: string): ReadBinding => {
-		const lookup: ReadBinding = { kind: "stored", at: [storedAt(1, field)] }
+		const lookup: ReadBinding = { kind: "stored", at: storedAt(1, field) }
 		return unionOf(outer, [unionOf(inner, [{ kind: "param", name: param }, lookup]), lookup])
 	}
 	return inserting([

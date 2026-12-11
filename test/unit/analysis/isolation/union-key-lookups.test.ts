@@ -121,9 +121,9 @@ const otherOf = (other: Other): ReadBinding => {
 		case "param":
 			return param("other")
 		case "placed":
-			return { kind: "placed", statement: 0, at: [{ uses: [], read: 0, field: "person" }] }
+			return { kind: "placed", statement: 0, at: { uses: [], read: 0, field: "person" } }
 		case "unkeyed":
-			return { kind: "stored", at: [{ uses: [], read: 2, field: "person" }] }
+			return { kind: "stored", at: { uses: [], read: 2, field: "person" } }
 	}
 }
 
@@ -136,7 +136,7 @@ const memberOf = (c: Case): MemberFacts => {
 	const reads: ReadonlyArray<ReadFact> = [
 		read("Session", [{ field: "child", by: union }]),
 		read("Item", [
-			{ field: "package", by: { kind: "stored", at: [{ uses: [], read: 0, field: "package" }] } }
+			{ field: "package", by: { kind: "stored", at: { uses: [], read: 0, field: "package" } } }
 		]),
 		...(c.other === "unkeyed" ? [read("Note", [{ field: "tag", by: param("tag") }])] : [])
 	]
@@ -250,8 +250,8 @@ export const aLookupAtAUnionKeyIsASiteAtEveryArm = property.exhaust(cases, {
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\tconst [union] = unions\n\tif (union === undefined) {\n",
-			replacement: "\tconst union = undefined\n\tif (union === undefined) {\n",
+			original: "\t\tif (choice.has(union.rows)) {\n",
+			replacement: "\t\tif (choice.has(union.rows) || union.arms.length > 0) {\n",
 			why: "A lookup's key field bound to a UNION takes no value, as before UNION-X13: no lookup of Session is a site, so the delete faults key at Package for every case; the property fails."
 		},
 		{
@@ -262,9 +262,8 @@ export const aLookupAtAUnionKeyIsASiteAtEveryArm = property.exhaust(cases, {
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original:
-				"\t\tvalues: each.every((e) => isNonEmpty(e.values)) ? each.flatMap((e) => e.values) : [],\n",
-			replacement: "\t\tvalues: each.flatMap((e) => e.values),\n",
+			original: "\t\tif (each.every((e) => isNonEmpty(e.values))) {\n",
+			replacement: "\t\tif (each.some((e) => isNonEmpty(e.values))) {\n",
 			why: "A UNION key's value is taken where any arm has one, not every: Note's person reaches no site, yet the delete borrows Package at the lookup at :child alone, leaving the Note person's Session rows' packages unlocked; the property fails."
 		}
 	]
