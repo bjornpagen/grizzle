@@ -3,7 +3,7 @@ import type { CompileCommand } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import { type ConfigFile, readsNothingGenerated, type ResolvedConfig } from "#cli/config.ts"
 import { draftKey, grizzleCheckout } from "#cli/draft-inputs.ts"
-import { type CliError, findingText } from "#cli/errors.ts"
+import { type CliError, findingText, noticeText } from "#cli/errors.ts"
 import type { SchemaCheck } from "#cli/files-check.ts"
 import {
 	chosenSchemas,
@@ -58,7 +58,7 @@ export const compileCommand = Effect.fn("compileCommand")(function* (
 			const dirty = Arr.filter(checks, (c) => c.findings.length > 0)
 			return ran(
 				dirty.length === 0 ? exitCodes.ok : exitCodes.failed,
-				renderCheck(clean),
+				[...renderCheck(clean), ...Arr.flatMap(checks, (c) => Arr.map(c.notices, noticeText))],
 				renderCheck(dirty)
 			)
 		}

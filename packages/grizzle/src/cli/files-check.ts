@@ -80,6 +80,24 @@ export type CheckFinding = FindingOf & {
 }
 
 /**
+ * What check tells of a schema beside its findings, failing nothing: a rule over a query judged by its probes whose
+ * definitions kept whole nest (engine laws/model/model.ts NestedProbe), named by its law's statement, where it is
+ * declared, and how deep they nest. Each of its probe statements reads every nested definition's unfolding at each of
+ * its occurrences, so the first schema whose rules grow such a chain is told so where it is generated and checked.
+ */
+export interface CheckNotice {
+	readonly kind: "nestedProbe"
+	/** The declared schema. */
+	readonly schema: string
+	/** Its call site, `<path>:<line>`, or the declared schema's name for a law no call site declares. */
+	readonly where: string
+	/** The law's statement as the naming door displays it. */
+	readonly rule: string
+	/** How deep its definitions kept whole nest, at least 1. */
+	readonly depth: number
+}
+
+/**
  * `grizzle check`: generated, resolved and untampered, without a database.
  *
  * The gate an AI runs before committing and CI runs on every push. For each configured schema it reads the migrations
@@ -130,6 +148,8 @@ export type CheckFinding = FindingOf & {
 export interface SchemaCheck {
 	readonly schema: string
 	readonly findings: ReadonlyArray<CheckFinding>
+	/** What the compiled installation tells beside the findings (CheckNotice), none where its plan is refused. */
+	readonly notices: ReadonlyArray<CheckNotice>
 	/** The committed snapshot's fingerprint as the check read it (CheckedSnapshot); and the number of folders. */
 	readonly snapshot: CheckedSnapshot
 	readonly folders: number

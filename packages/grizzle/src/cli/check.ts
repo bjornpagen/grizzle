@@ -16,6 +16,7 @@ import type { Committed, Installation } from "#cli/committed.ts"
 import { type CliError, cliError, fileFailure, renderedReason, TreeUnread } from "#cli/errors.ts"
 import {
 	type CheckFinding,
+	type CheckNotice,
 	checkCommitted,
 	finding,
 	type PackStatement,
@@ -48,7 +49,7 @@ import {
 } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
 import { refusalText } from "#cli/refusals.ts"
-import { LoginName, type Phases, phased } from "#compiler/plan/common.ts"
+import { LoginName, locSite, type Phases, phased, siteText } from "#compiler/plan/common.ts"
 import { installedState } from "#compiler/plan/migrate.ts"
 import {
 	accessDrift,
@@ -189,8 +190,9 @@ const extraFindings = (
 /**
  * What check keeps of a schema's plan (generate.ts SchemaPlan) as the plan ends: what it changes, its snapshot, the
  * derived facts and the report snapshot.json records, which its findings and the served files read, what the served
- * files compile over, and each literal pack of `packs` held to the planned installation (packFindings), the one thing
- * check reads of the installation. The plan (every step's statement as its tree), its advised files, what its rendering
+ * files compile over, each literal pack of `packs` held to the planned installation (packFindings), and the notice of
+ * each rule its law model judges by probes over nested definitions (`nestedNotices`), the two things check reads of the
+ * installation. The plan (every step's statement as its tree), its advised files, what its rendering
  * reads and the installation are left behind as the plan ends, never held through the served files' compile (edullm's
  * qti App at hub 5374a0575: the plan alone 217 MB of the 2.2 GB live as the served phase starts). check renders no
  * folder.
@@ -201,18 +203,44 @@ export interface CheckedPlan extends Pick<
 > {
 	readonly served: ServedBasis
 	readonly packs: ReadonlyArray<CheckFinding>
+	readonly notices: ReadonlyArray<CheckNotice>
 }
 
-/** What check keeps of a schema's plan (CheckedPlan), its literal packs `packs` held to the planned installation. */
+/**
+ * The notice of each rule `installation`'s law model judges by probes whose definitions kept whole nest (engine
+ * laws/model/model.ts NestedProbe), in law order: its law's statement, its call site spelled from the project root
+ * `root`, or the schema's name where no call site declares it, and how deep its definitions nest.
+ */
+const nestedNotices = (
+	schema: Installation,
+	installation: SchemaPlan["installation"],
+	root: string
+): ReadonlyArray<CheckNotice> =>
+	Arr.map(installation.laws.nestedProbes, (probe): CheckNotice => {
+		const site = locSite(probe.law.loc)
+		return {
+			kind: "nestedProbe",
+			schema: schema.declared,
+			where: (site.kind === "site" ? siteText(site.site, root) : undefined) ?? schema.declared,
+			rule: probe.law.named.display,
+			depth: probe.depth
+		}
+	})
+
+/**
+ * What check keeps of a schema's plan (CheckedPlan), its literal packs `packs` held to the planned installation and its
+ * notices' call sites spelled from the project root `root`.
+ */
 export const checkedPlan =
-	(schema: Installation, packs: ReadonlyArray<PackStatement>) =>
+	(schema: Installation, packs: ReadonlyArray<PackStatement>, root: string) =>
 	(plan: SchemaPlan): CheckedPlan => ({
 		change: plan.planned.change,
 		snapshot: plan.planned.snapshot,
 		derived: plan.planned.derived,
 		report: plan.planned.report,
 		served: plan.served,
-		packs: packFindings(schema, packs, { kind: "installation", installation: plan.installation })
+		packs: packFindings(schema, packs, { kind: "installation", installation: plan.installation }),
+		notices: nestedNotices(schema, plan.installation, root)
 	})
 
 /**
@@ -360,16 +388,18 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	const stated = () => packFindings(schema, committed.packs, { kind: "stated" })
 	const of = (
 		findings: ReadonlyArray<CheckFinding>,
+		notices: ReadonlyArray<CheckNotice>,
 		snapshot: SchemaCheck["snapshot"]
 	): SchemaCheck => ({
 		schema: schema.declared,
 		findings: [...committed.findings, ...findings],
+		notices,
 		folders: committed.folders,
 		snapshot
 	})
 	switch (checked.kind) {
 		case "refused":
-			return of(stated(), { kind: "refused" })
+			return of(stated(), [], { kind: "refused" })
 		case "read": {
 			const recorded = checked.committed
 			const read = { kind: "read", fingerprint: recorded.snapshot.fingerprint } as const
@@ -380,11 +410,11 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 					[],
 					noDeclarations,
 					phases,
-					checkedPlan(schema, committed.packs)
+					checkedPlan(schema, committed.packs, root)
 				)
 			)
 			if (Result.isFailure(planned)) {
-				return of([...stated(), refusedFinding(schema, planned.failure, root)], read)
+				return of([...stated(), refusedFinding(schema, planned.failure, root)], [], read)
 			}
 			const plan = planned.success
 			return of(
@@ -393,6 +423,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 					...planFindings(schema, recorded, plan),
 					...(yield* servedFindings(schema, compiled, plan, committed.logins, cwd, root, phases))
 				],
+				plan.notices,
 				read
 			)
 		}
@@ -434,6 +465,7 @@ const strayInstallations = (
 						refusalText.strayInstallation.problem
 					)
 				],
+				notices: [],
 				folders: 0,
 				snapshot: { kind: "refused" }
 			}

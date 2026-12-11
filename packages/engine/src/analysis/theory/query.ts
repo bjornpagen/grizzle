@@ -6040,3 +6040,38 @@ export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 		}
 	}
 }
+
+/**
+ * How deep a probed rule's definitions kept whole (DefinedMatch) nest: 0 where no arm of a side matches one, at any
+ * depth of its negations and of an aggregating rule's body; else one more than the deepest nesting inside the arms of
+ * its deepest such match. A probe statement reads each definition's unfolding at each of its occurrences, so a chain
+ * of definitions each matching the one below `u` times reads its leaf `u (u^depth - 1)` times: inherent to a probe
+ * without recursion.
+ */
+export const definitionDepth = (rule: ProbedRule): number => {
+	const deepest = <A>(items: ReadonlyArray<A>, depthOf: (item: A) => number): number =>
+		items.reduce((deep, item) => Math.max(deep, depthOf(item)), 0)
+	const armsDepth = (arms: ReadonlyArray<LiveArm>): number => deepest(arms, armDepth)
+	const armDepth = (arm: LiveArm): number =>
+		Math.max(
+			deepest(arm.matches, matchDepth),
+			deepest(arm.negated, (negation) => armsDepth(negation.arms))
+		)
+	const matchDepth = (match: ArmMatch): number => {
+		switch (match.kind) {
+			case "stored":
+				return 0
+			case "grouped":
+				return armsDepth(match.groups.body)
+			case "defined":
+				return 1 + armsDepth(match.arms)
+		}
+	}
+	switch (rule.kind) {
+		case "contained":
+			return Math.max(armsDepth(rule.from.arms), armsDepth(rule.to.arms))
+		case "key":
+		case "check":
+			return armsDepth(rule.side.arms)
+	}
+}

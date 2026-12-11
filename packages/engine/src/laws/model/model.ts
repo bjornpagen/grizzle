@@ -23,6 +23,7 @@ import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import type { ResolvedConjunct, ResolvedTerm, TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import {
 	coversOf,
+	definitionDepth,
 	type ProbeSide,
 	type Proofs,
 	type Proved,
@@ -488,6 +489,39 @@ export interface RuleTrigger {
 	readonly covered: ReadonlyArray<CoveredRelation>
 }
 
+/**
+ * A law judged by its probes some arm of whose sides, or of a negation in one, matches a definition kept whole
+ * (analysis/theory/query.ts DefinedMatch): its law, and how deep its definitions nest (query.ts definitionDepth), at
+ * least 1. A probe statement reads each nested definition's unfolding at each occurrence of it, so a chain of
+ * definitions each matching the one below `u` times reads its leaf `u (u^depth - 1)` times.
+ */
+export interface NestedProbe {
+	readonly law: TheoryLaw
+	readonly depth: number
+}
+
+/**
+ * The laws of `rules` judged by probes whose definitions nest (NestedProbe), each once, in law order: a law whose parts
+ * are several triggers is one rule.
+ */
+const nestedProbesOf = (rules: ReadonlyArray<RuleTrigger>): ReadonlyArray<NestedProbe> => [
+	...new Map(
+		rules.flatMap((r): ReadonlyArray<readonly [LawId, NestedProbe]> => {
+			switch (r.rule.kind) {
+				case "whole":
+				case "transition":
+					return []
+				case "contained":
+				case "key":
+				case "check": {
+					const depth = definitionDepth(r.rule)
+					return depth === 0 ? [] : [[r.law.id, { law: r.law, depth }]]
+				}
+			}
+		})
+	).values()
+]
+
 /** A rule of a law as a TupleMap key (RuleTrigger): its law and the part of it the rule judges. */
 type RuleKey = readonly [LawId, RulePart["kind"], string]
 
@@ -587,6 +621,12 @@ export interface LawModel {
 	readonly domains: ReadonlyMap<DeclaredName, DomainNative>
 	/** The rules over queries, in law order, with the triggers that discharge them at every COMMIT. */
 	readonly rules: ReadonlyArray<RuleTrigger>
+	/**
+	 * Each law of `rules` judged by its probes whose definitions kept whole nest (`NestedProbe`), in law order, once: what
+	 * `grizzle check` names as a notice, since each of its probe statements reads every nested definition's unfolding at
+	 * each of its occurrences.
+	 */
+	readonly nestedProbes: ReadonlyArray<NestedProbe>
 	/** Each ordinary relation by name, with its primary key and the unique objects its natives install (uniques.ts
 	 * relationLaws): one per primary key the model seeds, so one per ordinary relation, in the theory's order of primary
 	 * keys, level by level and by relation name within one. */
@@ -1551,6 +1591,7 @@ class Specializer {
 			rosterLaws,
 			domains,
 			rules,
+			nestedProbes: nestedProbesOf(rules),
 			relations: relationLaws(keyed, natives),
 			generations: generationBases(this.theory.relations, natives),
 			checked: this.checked,

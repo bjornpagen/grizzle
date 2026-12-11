@@ -39,7 +39,7 @@ import { tableOfSource } from "#test/support/sql.ts"
  * unfolded is the level below's rule `uses` times over. Each level is its own value (once1 to thrice3), its heading
  * typed by the level it reads.
  */
-interface Chain {
+export interface Chain {
 	readonly depth: 1 | 2 | 3
 	readonly uses: 1 | 2 | 3
 }
@@ -135,7 +135,7 @@ const thrice3 = query(Base).rule((r) => {
 })
 
 /** The chain's schema: Base, and the derived relation of its last query with a check of its kind beside it. */
-const schemaOf = (c: Chain): FixtureSchema => {
+export const chainSchemaOf = (c: Chain): FixtureSchema => {
 	switch (`${c.uses} ${c.depth}` as const) {
 		case "1 1": {
 			const Top = derived("Top", once1)
@@ -264,7 +264,7 @@ const deltaReadsOf = (
  * every emptying invalidated and the next COMMIT planned again, and no session makes one.
  */
 export const readsDeltasAsArrays = (c: Chain, note: (r: Reached) => void): void => {
-	const owned = owning(schemaOf(c))
+	const owned = owning(chainSchemaOf(c))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the check is judged")
@@ -339,7 +339,7 @@ const chainReadsOf = (c: Chain): number => c.uses * (c.uses ** c.depth - 1)
  * `uses^depth (uses^depth - 1)` reads, 702 for a chain three deep of three reads a level where 60.
  */
 export const judged = (c: Chain, note: (r: Reached) => void): void => {
-	const owned = owning(schemaOf(c))
+	const owned = owning(chainSchemaOf(c))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const statements = judgedStatementsOf(installation)
 	assert.ok(statements.length > 0, "the check is judged")
@@ -765,7 +765,7 @@ const definitionsReadsOf = (c: EveryRowCase): number => {
  * reads, 20 s planned over empty tables).
  */
 export const checkedOverEveryRow = (c: EveryRowCase, note: (r: EveryRowReached) => void): void => {
-	const owned = owning(c.box === "chain" ? schemaOf(c.chain) : unionSchemaOf(c.unions))
+	const owned = owning(c.box === "chain" ? chainSchemaOf(c.chain) : unionSchemaOf(c.unions))
 	const installation = succeeded(fixtureInstallation(owned, installOptions(owned, "pinned")))
 	const checks = lawChecks(installation).rules
 	assert.equal(checks.length, 1, "the box's one rule, checked over every row")

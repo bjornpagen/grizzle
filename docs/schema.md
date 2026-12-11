@@ -1003,6 +1003,13 @@ definition too.
   upkeep left it there included: the judge keeps every stored relation first, then judges the rules. A key or a check
   over a stored relation refuses there, at its table's UNIQUE or CHECK, and a served write refused so is
   refused (`refused`, its InvariantRejected) naming the law, as a write of the relation's holders changes the relation by its COMMIT.
+- **A probe over nested definitions is told.** A definition a rule reads that has several rules, or one rule that joins
+  and that the rule matches twice or more, stays one read of the definition, its gained facts computed once per probe.
+  Where such definitions nest, each reading the one below, a probe statement still reads each one's unfolding at each
+  of its occurrences: a chain whose levels each read the one below `u` times reads its foot `u` to the chain's length
+  over, which no probe keyed by the rows written avoids without recursion. `grizzle check` prints a notice for each
+  such rule, naming its law, where it is declared and how deep its definitions nest, and fails nothing: the first
+  schema to grow such a chain is told so where it is checked.
 - **A check the schema proves emits nothing.** Before a probe of the rows a write adds to a relation R is built, each
   occurrence of R in each arm of the rule, at any depth (a definition's rules, a fold's body, a negated query's arms),
   is put to the schema's containments, stated or composed, its keys and its closed relations. Where a stored relation

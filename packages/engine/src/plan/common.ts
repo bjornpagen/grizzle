@@ -82,6 +82,7 @@ export { flightMaxBytes, messageMaxBytes } from "#compiler/core/wire.ts"
 export { maxStringLength } from "#compiler/core/canonical.ts"
 export {
 	type LocSite,
+	locSite,
 	type ProjectPath,
 	projectPath,
 	siteText,
