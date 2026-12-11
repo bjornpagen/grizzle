@@ -32,9 +32,13 @@ type FillCase = "already of it" | "a typmod" | "a domain's CHECK" | "a collation
  * @owner lane DRIFT-FN, 2026-12-11
  * @unit the typed fill's user CPU per row over the CREATE TABLE AS fill's, the same rows in the same backend
  * @scope one fill of `rows` rows of one column per case
- * @constraint measured on PostgreSQL 19.0 aarch64, 200,000 rows a fill: the CREATE TABLE AS form 0.11 to 0.18 us a
- *   row; the typed form's ratio 1.03 already of it, 1.02 a typmod, 1.12 a domain's CHECK, 0.98 a collation; each budget
- *   about its ratio and a fifth again, a fill paying a second CHECK or coercion per value past it
+ * @constraint measured on PostgreSQL 19.0 aarch64, 200,000 rows a fill, eight runs of every case (sixteen of the
+ *   first) on a loaded machine: the CREATE TABLE AS form 0.11 to 0.18 us a row; the typed form's ratio already of it
+ *   0.955 to 1.045 (mean 0.996), a typmod 0.962 to 1.031 (1.008), a domain's CHECK 1.000 to 1.040 (1.027), a collation
+ *   0.952 to 1.071 (1.010). So the noise between two measures in one backend is about 7 percent either way, and the
+ *   structural extra work is nil but for the domain's inline CHECK, about 3 percent. Each budget is the noise's top,
+ *   1.1, the CHECK's 1.12 (its mean extra over it): a fill paying a second CHECK or a second coercion per value,
+ *   about a CHECK's worth again, passes it
  * @source this file's property
  * @verified 2026-12-11
  */
@@ -50,28 +54,28 @@ const cases: NonEmptyReadonlyArray<{
 		source: "v positive",
 		definition: "SELECT v FROM src",
 		declared: "positive",
-		budget: 1.2
+		budget: 1.1
 	},
 	{
 		name: "a typmod",
 		source: "v numeric",
 		definition: "SELECT v * 2 FROM src",
 		declared: "numeric(18,4)",
-		budget: 1.2
+		budget: 1.1
 	},
 	{
 		name: "a domain's CHECK",
 		source: "v int4",
 		definition: "SELECT v + 1 FROM src",
 		declared: "positive",
-		budget: 1.35
+		budget: 1.12
 	},
 	{
 		name: "a collation",
 		source: 'v text COLLATE "C"',
 		definition: "SELECT v FROM src",
 		declared: "text COLLATE pg_catalog.pg_c_utf8",
-		budget: 1.2
+		budget: 1.1
 	}
 ]
 
