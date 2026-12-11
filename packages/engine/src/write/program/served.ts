@@ -178,9 +178,10 @@ export interface ServableWrite {
 	 */
 	readonly plan: ReadPlan<AccessIndexRequest>
 	/**
-	 * What every statement its flight may send reaches as PostgreSQL runs it (sql/reach.ts), read off each statement's
-	 * AST before the AST goes: each statement, the read-backs' own and the admission among them, which a bound of the
-	 * queries one call plans follows into the installation (program/planned.ts).
+	 * What every statement its flight may send reaches as PostgreSQL runs it (sql/reach.ts), read off each statement as
+	 * it was bound (WriteArtifact `bound`), what PostgreSQL receives, before the AST goes: each statement, the
+	 * read-backs' own and the admission among them, which a bound of the queries one call plans, and of the relations it
+	 * locks, follows into the installation (program/planned.ts), each scan under the alias its plan names it by.
 	 */
 	readonly reach: Reach
 	/** Its flight as one function's body (write/program/flight-function.ts): its statements in order, read-backs' aside. */
@@ -239,11 +240,10 @@ const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecor
 /** `compiled` as everything past its compile reads it (ServableWrite). */
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
-	const statementAsts = artifact.statements.map((s) => s.ast)
 	const nothingRecorded = Object.freeze(nothingRecordedOf(flightSettings(artifact)))
 	const reach = new ReachOf()
-	for (const ast of statementAsts) {
-		reach.statement(ast)
+	for (const s of artifact.statements) {
+		reach.statement(s.bound)
 	}
 	return Object.freeze({
 		locks: compiled.locks,

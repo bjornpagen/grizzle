@@ -13,6 +13,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	Dml,
 	Expr,
+	FromItem,
 	Merge,
 	OperandSelect,
 	Select,
@@ -45,20 +46,40 @@ export interface Written {
 	readonly event: WriteEvent
 }
 
-/** What a statement reaches (see the header): every name in its printed form, each once. */
+/**
+ * A range-table entry of a stored relation or a view a statement scans, as the planner meets it: the relation's printed
+ * name and the alias the statement reads it under, which a plan's item of it names (sql/plan.ts PlanItem). A FROM item
+ * reading it, a probe's inner read (sql/ast.ts FromSource `probe`, under its `inner` alias), and the target of an
+ * UPDATE, a DELETE or a MERGE, which PostgreSQL scans for the rows it writes; never an INSERT's target, which it writes
+ * without scanning it.
+ */
+export interface Scanned {
+	readonly relation: string
+	readonly alias: string
+}
+
+/**
+ * What a statement reaches (see the header): every name in its printed form, each once; each relation it scans
+ * (`scans`, Scanned); and each relation an INSERT of it names an ON CONFLICT arbiter of (`arbiters`), whose every index
+ * the planner opens to infer it (REL_19_0 plancat.c infer_arbiter_indexes), an INSERT of no ON CONFLICT none.
+ */
 export interface Reach {
 	readonly calls: ReadonlySet<string>
 	readonly relations: ReadonlySet<string>
 	readonly types: ReadonlySet<string>
 	readonly writes: ReadonlyArray<Written>
+	readonly scans: ReadonlyArray<Scanned>
+	readonly arbiters: ReadonlySet<string>
 }
 
-/** What any of `reaches` reaches: their names, each once, and every write of each. */
+/** What any of `reaches` reaches: their names, each once, every write and scan of each, and their arbiters. */
 export const joinedReach = (reaches: ReadonlyArray<Reach>): Reach => ({
 	calls: new Set(reaches.flatMap((r) => [...r.calls])),
 	relations: new Set(reaches.flatMap((r) => [...r.relations])),
 	types: new Set(reaches.flatMap((r) => [...r.types])),
-	writes: reaches.flatMap((r) => r.writes)
+	writes: reaches.flatMap((r) => r.writes),
+	scans: reaches.flatMap((r) => r.scans),
+	arbiters: new Set(reaches.flatMap((r) => [...r.arbiters]))
 })
 
 /** The update event of an assignment list. */
@@ -107,6 +128,8 @@ export class ReachOf {
 	readonly #relations = new Set<string>()
 	readonly #types = new Set<string>()
 	readonly #writes: Array<Written> = []
+	readonly #scans: Array<Scanned> = []
+	readonly #arbiters = new Set<string>()
 	readonly #names = new Transform({
 		...identityHooks,
 		functionRef: (fn) => {
@@ -143,22 +166,64 @@ export class ReachOf {
 		}
 	}
 
+	/** Each FROM item the visit reaches at any depth that scans a stored relation or a view, as a scan (Scanned). */
+	readonly #from = (item: FromItem): void => {
+		switch (item.kind) {
+			case "table":
+			case "read":
+				this.#scans.push({ relation: printObjectName(item.table), alias: item.alias })
+				return
+			case "view":
+				this.#scans.push({ relation: printObjectName(item.view), alias: item.alias })
+				return
+			case "probe":
+				this.#scans.push({ relation: printObjectName(item.table), alias: item.inner })
+				return
+			case "cte":
+			case "enclosing":
+			case "transition":
+			case "context":
+			case "arrays":
+			case "derived":
+			case "function":
+			case "values":
+			case "joins":
+				return
+		}
+	}
+
+	/** The visit of a statement's parts: its data-modifying CTEs' writes and its FROM items' scans. */
+	readonly #visitor = { ...inertVisitor, with: this.#with, fromItem: this.#from }
+
+	/** A data-modifying statement's write: its events, and how it meets its target (Reach `scans`, `arbiters`). */
 	#written(s: Exclude<Dml, { readonly kind: "select" }>): void {
 		const relation = printObjectName(s.table)
 		for (const event of writeEvents(s)) {
 			this.#writes.push({ relation, event })
 		}
+		switch (s.kind) {
+			case "insert":
+				if (s.onConflict.kind !== "none") {
+					this.#arbiters.add(relation)
+				}
+				return
+			case "update":
+			case "delete":
+			case "merge":
+				this.#scans.push({ relation, alias: s.alias })
+				return
+		}
 	}
 
 	expr(e: Expr): this {
 		this.#names.expr(e)
-		visitExpr(e, { ...inertVisitor, with: this.#with })
+		visitExpr(e, this.#visitor)
 		return this
 	}
 
 	query(q: OperandSelect): this {
 		this.#names.select(q)
-		visitSelect(q, { ...inertVisitor, with: this.#with })
+		visitSelect(q, this.#visitor)
 		return this
 	}
 
@@ -172,7 +237,7 @@ export class ReachOf {
 		}
 		this.#names.dml(s)
 		this.#written(s)
-		visitDml(s, { ...inertVisitor, with: this.#with })
+		visitDml(s, this.#visitor)
 		return this
 	}
 
@@ -218,7 +283,9 @@ export class ReachOf {
 			calls: new Set(this.#calls),
 			relations: new Set(this.#relations),
 			types: new Set(this.#types),
-			writes: [...this.#writes]
+			writes: [...this.#writes],
+			scans: [...this.#scans],
+			arbiters: new Set(this.#arbiters)
 		}
 	}
 }

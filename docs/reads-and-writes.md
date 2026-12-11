@@ -570,27 +570,39 @@ a call writing n rows under them makes n of each, the work a count of entries al
 
 `lockedRelationsOf(login, snapshot, workloads)`, from `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot`
 as `compileServed` does and returns, under each role and then each member of its workload, the relations one call's
-transaction locks and keeps to its end: `{ kind: "counted", relations, total }`, `relations` each relation by its
-printed name with the number of its indexes and of its TOAST relations the call locks, `total` the relations and those
-together. It counts the table the fence locks, alone, and each table and view the call reaches from its prologue and
-its own statements, and from every function body, view, policy, row check, trigger and foreign key's check behind
-them, the rule judge, its captures and the upkeeps of stored relations among them, which run at the statement's end or
-at COMMIT, with every index of each, which PostgreSQL's planner opens as it plans a statement that scans or modifies
-the table and keeps to the transaction's end; the other end of each foreign key a write fires, the referenced table
-whose key a referencing row's check probes and the referencing table a NO ACTION check queries; and the TOAST table
-and its index of each table the call writes whose row may pass PostgreSQL's TOAST threshold, which storing or deleting
-a value out of line keeps locked. A ChangeSet member's are its variant's that locks the most. It is the most a call
-locks: every branch of every body counts, every index of every table, as a transaction that plans each statement
-locks them, and every written table's TOAST relations; a later run of a cached plan locks the indexes its plan scans
-alone, and a read of a value stored out of line locks its table's TOAST relations only while it reads it. A served call takes weak locks alone (ACCESS SHARE, ROW SHARE, ROW EXCLUSIVE), which PostgreSQL 19 keeps in a
-backend's fast-path slots: groups of 16, 8 at the default `max_locks_per_transaction` of 128, each relation hashed to
-one group by its OID, so a lock goes to the shared lock table, under the lock manager's partition lock, where its
-group already holds 16 relations, whatever the other groups hold. A write's count is held under half the slots, 64 at
-the default: 8 a group where OIDs spread evenly, which bounds the load and leaves a full group unlikely, never
-impossible. A member whose call reaches a declared function counts what grizzle compiles alone:
-`{ kind: "partial", compiled, functions }`, `compiled` the relations and total as above and `functions` each declared
-function the call reaches, whose body grizzle never reads; it runs as a role of no privilege on any table, so it locks
-none of the installation's relations, but it may read a system catalog, which no count sees.
+transaction locks and keeps to its end, counted twice: `cold`, as a transaction that plans each statement it runs
+keeps them, a session's first call of the member and a call after its plans were invalidated; and `warm`, as one that
+runs each statement's cached plan, every later call of a session. `{ kind: "counted", relations, cold, warm }` holds
+`relations`, each relation by its printed name with the indexes of it each count keeps (`{ kind: "none" }`,
+`{ kind: "some", indexes }` by their printed names, or `{ kind: "all" }`), how many indexes it stands with and how many
+of its TOAST relations the call locks, and the two counts, each the relations and those together. It counts the table
+the fence locks, alone, and each table and view the call reaches from its prologue and its own statements, and from
+every function body, view, policy, row check, trigger and foreign key's check behind them, the rule judge, its captures
+and the upkeeps of stored relations among them, which run at the statement's end or at COMMIT. Cold, a relation a
+statement scans, an UPDATE's, a DELETE's or a MERGE's target among them, keeps every index, which PostgreSQL's planner
+opens as it plans the scan and keeps to the transaction's end, and so does the target of an INSERT that names an ON
+CONFLICT arbiter, every index of which the planner opens to infer it; warm, a scan keeps the index its advice pins it
+to (`INDEX_SCAN`, `INDEX_ONLY_SCAN`), none where the advice reads it whole or at tuple ids, and every index of it where
+no advice names the index, a bitmap scan's, a scan of a view's or a policy's query, a foreign key's query and every scan
+of an installation whose `planAdvice` is `absent` among them, and an ON CONFLICT target keeps none. A table an INSERT
+writes keeps no index of it, cold or warm, since the INSERT releases each it opens at its end. The other end of each
+foreign key a write fires is counted as its check meets it: the referenced table and its key's index a referencing
+row's check probes, and the referencing and referenced tables a NO ACTION check queries, every index of each. The TOAST
+table and its index of each table the call writes whose row may pass PostgreSQL's TOAST threshold, which storing or
+deleting a value out of line keeps locked, count cold and warm alike. A ChangeSet member's are what any of its
+variants locks, each relation's indexes joined. Each count is the most a call holds at its COMMIT, every branch of
+every body counted: a statement holds more while it runs, an INSERT or an UPDATE opening every index of its target and
+releasing those it held none of before at its end, and a read of a value stored out of line locking its table's TOAST
+relations only while it reads it. A served call takes weak locks alone (ACCESS SHARE, ROW SHARE, ROW EXCLUSIVE), which
+PostgreSQL 19 keeps in a backend's fast-path slots: groups of 16, 8 at the default `max_locks_per_transaction` of 128,
+each relation hashed to one group by its OID, so a lock goes to the shared lock table, under the lock manager's
+partition lock, where its group already holds 16 relations, whatever the other groups hold. A write's warm count, a
+served session's steady state, is held under half the slots, 64 at the default: 8 a group where OIDs spread evenly,
+which bounds the load and leaves a full group unlikely, never impossible; its cold count is held to the count it
+states. A member whose call reaches a declared function counts what grizzle compiles alone:
+`{ kind: "partial", compiled, functions }`, `compiled` the relations and both counts as above and `functions` each
+declared function the call reaches, whose body grizzle never reads; it runs as a role of no privilege on any table, so it
+locks none of the installation's relations, but it may read a system catalog, which no count sees.
 
 ### A call's first plans are counted
 

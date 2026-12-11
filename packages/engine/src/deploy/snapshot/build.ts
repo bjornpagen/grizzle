@@ -118,10 +118,13 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { namedEdges, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
+	type IndexDemand,
 	type PlannedBody,
 	type PlannedGraph,
 	type PlannedHolds,
+	type PlannedLock,
 	type PlannedReach,
+	pinsOf,
 	plannedGraph
 } from "#compiler/physical/planned/graph.ts"
 import {
@@ -136,7 +139,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import type { Expr, ManifestStatement } from "#compiler/sql/ast.ts"
 import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.ts"
-import { printExpr } from "#compiler/sql/print.ts"
+import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import type { IndexColumn, IndexRows, KeyTerm } from "#compiler/sql/requests.ts"
 
 /** Entries in the code-unit order of their keys. */
@@ -864,7 +867,17 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	tables: snapshotTablesOf(installation),
 	live: liveSourceOf(installation),
 	params: installation.installedParams,
-	planned: plannedGraph(installation.statements, installation.judge, installation.relationLocks),
+	planned: plannedGraph(
+		installation.statements,
+		installation.judge,
+		installation.relationLocks,
+		new Map(
+			installation.routines.map((r) => [
+				printObjectName(r.fn),
+				pinsOf(r.plan, installation.settings.planAdvice)
+			])
+		)
+	),
 	indexSet: installation.indexSet,
 	borrows: installation.borrows,
 	roles: installation.worlds.flatMap((w) =>
@@ -1642,7 +1655,27 @@ const reachForm = (r: PlannedReach): FormRecord<PlannedReach, never> => ({
 				? { kind: w.event.kind, columns: w.event.columns }
 				: { kind: w.event.kind }
 	})),
+	locks: r.locks.map(lockForm),
 	guarded: r.guarded.map((g) => ({ when: holdsForm(g.when), reach: g.reach }))
+})
+
+/** The JSON form of the indexes a lock keeps (physical/planned/graph.ts IndexDemand), its members in their fixed order. */
+const demandForm = (d: IndexDemand): SnapshotForm => {
+	switch (d.kind) {
+		case "none":
+		case "all":
+			return { kind: d.kind }
+		case "some":
+			return { kind: d.kind, indexes: d.indexes }
+	}
+}
+
+/** The JSON form of what a lock keeps of its relation (physical/planned/graph.ts PlannedLock), its members in their
+ * fixed order. */
+const lockForm = (l: PlannedLock): FormRecord<PlannedLock, never> => ({
+	relation: l.relation,
+	cold: demandForm(l.cold),
+	warm: demandForm(l.warm)
 })
 
 /** The JSON form of a test of the judge's deltas (physical/planned/graph.ts PlannedHolds), its members in their fixed
@@ -1706,7 +1739,7 @@ const plannedForm = <S>(g: PlannedGraph, units: Units<S>): FormRecord<PlannedGra
 					fires: t.fires,
 					capture: t.capture,
 					reach: t.reach,
-					locks: t.locks,
+					locks: t.locks.map(lockForm),
 					probes: t.probes,
 					unit: t.unit,
 					body: bodyForm(t.body)

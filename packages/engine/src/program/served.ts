@@ -72,14 +72,16 @@ export const readPlans = (template: QueryTemplate): ReadonlyArray<ReadPlan<Acces
 	template.run.statement.spec.plan
 ]
 
-/** The one statement a read of `template` sends, as its builder stated it (`readPlans`). */
+/** The one statement a read of `template` sends, as it was bound (sql/ast.ts EmittedSql `bound`), what PostgreSQL
+ * receives: its probes and the aliases its plan names its scans by (`readPlans`). */
 export const readStatements = (template: QueryTemplate): NonEmptyReadonlyArray<SqlStatement> => [
-	template.run.statement.ast
+	template.run.statement.sql.bound
 ]
 
-/** The statements a page of `page` may send, every window variant's, a call sending one (`pagePlans`). */
+/** The statements a page of `page` may send, every window variant's, a call sending one, each as it was bound
+ * (`readStatements`, `pagePlans`). */
 export const pageStatements = (page: PageTemplate): NonEmptyReadonlyArray<SqlStatement> =>
-	mapNonEmpty(pageVariants, (v) => page.artifact.requests[v].program.statement.ast)
+	mapNonEmpty(pageVariants, (v) => page.artifact.requests[v].program.statement.sql.bound)
 
 /** The plans of the statements a page of `page` may send, every window variant's, one scope's (served/forms.ts
  * ServedPage). */

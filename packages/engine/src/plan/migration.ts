@@ -193,6 +193,8 @@ export {
 	type ColdPlans,
 	coldPlans,
 	type CompiledLocks,
+	demandCount,
+	eitherLocked,
 	type LockedRelation,
 	type LockedRelations,
 	lockedRelations,
@@ -206,9 +208,11 @@ export {
 	type RealizedEntries,
 	realizedQueries,
 	readCall,
+	servedPins,
 	writeCall,
 	writeReserve
 } from "#compiler/program/planned.ts"
+export type { IndexDemand } from "#compiler/physical/planned/graph.ts"
 export { pageVariants } from "#compiler/lower/shapes/page/seek.ts"
 export type { HeldContext } from "#compiler/served/variants.ts"
 export {

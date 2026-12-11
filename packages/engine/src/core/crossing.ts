@@ -1755,6 +1755,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-JUDGE made PL/pgSQL's SET CONSTRAINTS one statement of either timing (sql/ast.ts PlStatement setConstraints, `timing` deferred or immediate, its constraints all or named), which a data step's re-check states IMMEDIATE after each refill (physical/ddl/recheck.ts recheckBlock), where its kind deferConstraints was the judge's DEFERRED alone: the step names each recorded deferConstraints a setConstraints deferred",
 		step: constraintsTimed
+	},
+	{
+		pin: "b9d858f88271926a9e166404f328e4b8a34aeb10",
+		from: "14:c453db6673df2e9efdc58333f76c3aa222bc0a98c84c2228c5dacb4894777d90",
+		to: "14:0a348f07a4c64718e0e47105338217fb03685adc96ee47a16eb6b370f09b0668",
+		change:
+			"lane F-LOCKCUT-IDX recorded, of each reach of the planned queries, what its statements keep locked of each relation they scan or name an ON CONFLICT arbiter of, cold and warm (physical/planned/graph.ts PlannedReach `locks`, PlannedLock), and of each trigger's foreign key end the same (PlannedTrigger `locks`), which a call's counts of the relations it locks read (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

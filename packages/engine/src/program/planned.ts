@@ -30,19 +30,37 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  * take, a refusal's among them. A call that reaches an application's declared function, whose body grizzle never reads,
  * has no bound (`declared`).
  */
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	dedupeNonEmpty,
+	extendNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type {
-	PlannedBody,
-	PlannedGraph,
-	PlannedHolds,
-	PlannedReach,
-	PlannedReachKey,
-	PlannedTrigger
+import {
+	type IndexDemand,
+	joinDemand,
+	joinLock,
+	noIndexes,
+	noPins,
+	type PlannedBody,
+	type PlannedGraph,
+	type PlannedHolds,
+	type PlannedLock,
+	type PlannedReach,
+	type PlannedReachKey,
+	type PlannedTrigger,
+	pinsOf,
+	reachLocks,
+	type ScanPins
 } from "#compiler/physical/planned/graph.ts"
 import type { LockTable, SqlStatement } from "#compiler/sql/ast.ts"
+import type { PlanResolver } from "#compiler/sql/index-ref.ts"
+import { joinPlans, plannedPlan, type ReadPlan } from "#compiler/sql/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
+import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { transactionLocks } from "#compiler/write/borrow/function.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
 
@@ -102,7 +120,8 @@ export type PlannedQueries =
 /**
  * One call as the bound reads it: its frame, a read's or a write's, the write's last statement where it sends one
  * (runtime/write/flight.ts WriteImmediate); the texts
- * its own statements can send at most past the frame; and what those statements reach.
+ * its own statements can send at most past the frame; what those statements reach; and how their transaction's advice
+ * pins each scan of them (ScanPins, `servedPins`).
  */
 export interface PlannedCall {
 	readonly frame:
@@ -110,6 +129,7 @@ export interface PlannedCall {
 		| { readonly kind: "write"; readonly immediate: boolean }
 	readonly texts: number
 	readonly reach: Reach
+	readonly pins: ScanPins
 }
 
 /**
@@ -127,6 +147,17 @@ const utilityStatement = (statement: string): FrameStatement => ({ statement, ki
 /** How many of `frame`'s statements PostgreSQL plans (FrameStatement `query`). */
 const queriesOf = (frame: ReadonlyArray<FrameStatement>): number =>
 	frame.filter((s) => s.kind === "query").length
+
+/**
+ * The pins of a served member's statements (ScanPins): their plans, `plans`, joined as their transaction's advice
+ * joins them, each read resolved by `resolve`, the installation's, which resolved them as the member's advice was
+ * printed, under the installation's advice `advice` (physical/planned/graph.ts pinsOf).
+ */
+export const servedPins = (
+	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
+	resolve: PlanResolver,
+	advice: PlanAdvice
+): ScanPins => pinsOf(plannedPlan(joinPlans(plans), resolve), advice)
 
 /** The statements a session's first call sends at the top level as the login before its own (see the header), at the
  * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
@@ -198,26 +229,52 @@ const frameEntries = (
 
 /**
  * The reserve of a call of the served write `write` (runtime/write/flight.ts ServedWrite `reserve`): the entries of the
- * server's lock table its transaction may hold beside its borrows, which the escalating borrow function keeps the
- * call's borrows under max_locks_per_transaction less (write/borrow/function.ts): the relations a session's first call
- * locks, its seal's among them, as lockedRelations counts them (`compiledLocks`), any of which may stand in the shared
- * table rather than a fast-path slot, where its group of slots is full or a strong lock of its hash partition moved it
- * there (lock.c FastPathTransferRelationLocks), a declared function it reaches locking none of the installation's; and
- * the server's own locks of a transaction (write/borrow/function.ts transactionLocks).
+ * server's lock table its transaction may hold at once beside its borrows, which the escalating borrow function keeps
+ * the call's borrows under max_locks_per_transaction less (write/borrow/function.ts): each relation a session's first
+ * call locks, its seal's among them, with the indexes it keeps cold (lockedRelations' `cold`, `compiledLocks`), every
+ * index of a relation it writes, which an INSERT or an UPDATE opens while it runs though a plain INSERT releases them at
+ * its end (execIndexing.c ExecOpenIndices, ExecCloseIndices), and the TOAST relations of each, any of which may stand in
+ * the shared table rather than a fast-path slot, where its group of slots is full or a strong lock of its hash partition
+ * moved it there (lock.c FastPathTransferRelationLocks), a declared function it reaches locking none of the
+ * installation's; the TOAST relations of one table it reads and writes none of, which a read of a value stored out of
+ * line holds while it reads it alone, one such read at a time (detoast.c toast_fetch_datum); and the server's own locks
+ * of a transaction (write/borrow/function.ts transactionLocks). The cold
+ * demand reads no advice, so the call's scans are walked unpinned (`noPins`).
  */
 export const writeReserve = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	write: ServableWrite
-): number =>
-	compiledLocks(graph, session, walkedOf(graph, session, writeCall(write), "first", "every"))
-		.total + transactionLocks
+): number => {
+	const met = [
+		...walkedOf(graph, session, writeCall(write, noPins), "first", "every").relations
+	].map(([relation, m]) => ({
+		m,
+		planned: defined(graph.relations[relation], `${relation}, a relation the installation holds`)
+	}))
+	const kept = met.reduce(
+		(sum, { m, planned }) =>
+			sum +
+			1 +
+			(m.written ? planned.indexes : demandCount(m.lock.cold, planned.indexes)) +
+			(m.written ? planned.toast : 0),
+		0
+	)
+	/** A read of a value stored out of line, which holds its table's TOAST relations while it reads it alone. */
+	const fetched = met.reduce(
+		(most, { m, planned }) => Math.max(most, m.written ? 0 : planned.toast),
+		0
+	)
+	return kept + fetched + transactionLocks
+}
 
-/** One call of a served write (see the header): its statements and its read-backs sent behind them. */
-export const writeCall = (write: ServableWrite): PlannedCall => ({
+/** One call of a served write (see the header): its statements and its read-backs sent behind them, their scans pinned
+ * by `pins`, its plan's (`servedPins`). */
+export const writeCall = (write: ServableWrite, pins: ScanPins): PlannedCall => ({
 	frame: { kind: "write", immediate: write.immediate.kind === "set" },
 	texts: write.statements.length + write.readBacks.filter((r) => r.carried.kind === "sent").length,
-	reach: write.reach
+	reach: write.reach,
+	pins
 })
 
 /**
@@ -225,12 +282,15 @@ export const writeCall = (write: ServableWrite): PlannedCall => ({
  * window's (adapter page/execute.ts windowStatement), each its own text, so a call sends one text, and reaches what
  * any of them reaches.
  */
-export const readCall = (statements: NonEmptyReadonlyArray<SqlStatement>): PlannedCall => {
+export const readCall = (
+	statements: NonEmptyReadonlyArray<SqlStatement>,
+	pins: ScanPins
+): PlannedCall => {
 	const reach = new ReachOf()
 	for (const s of statements) {
 		reach.statement(s)
 	}
-	return { frame: { kind: "read" }, texts: 1, reach: reach.reach() }
+	return { frame: { kind: "read" }, texts: 1, reach: reach.reach(), pins }
 }
 
 /** Whether `trigger` fires for a write's `event`: its event's, and an update of a column it names, if it names any. */
@@ -245,14 +305,15 @@ const fires = (trigger: PlannedTrigger, event: WriteEvent): boolean => {
 	)
 }
 
-/** A reach of the call's own statements, as the graph's walk reads one. */
-const plannedOf = (r: Reach): PlannedReach => ({
+/** A reach of a Db's own statements, as the graph's walk reads one, their scans pinned by `pins` (ScanPins). */
+const plannedOf = (r: Reach, pins: ScanPins): PlannedReach => ({
 	queries: [],
 	raises: [],
 	calls: [...r.calls],
 	reads: [...r.relations],
 	types: [...r.types],
 	writes: r.writes,
+	locks: reachLocks(r, pins),
 	guarded: []
 })
 
@@ -281,12 +342,16 @@ const captureSteps = 3
 type Guards = "none" | "all" | number
 
 /**
- * How a walk met a relation (Walk `relations`): `written`, by a statement that inserts, updates or deletes its rows, which
- * may store a value out of line or delete one and so lock its TOAST relations (PlannedRelation `toast`); or `read` alone,
- * by a read, a lock or a foreign key's check of it, which locks none to the transaction's end (detoast.c
+ * How a walk met a relation (Walk `relations`): what its transaction keeps of the relation's indexes, cold and warm
+ * (PlannedLock), each way it met the relation joined; and whether a statement inserts, updates or deletes its rows
+ * (`written`), which may store a value out of line or delete one and so lock its TOAST relations (PlannedRelation
+ * `toast`), where a read, a lock or a foreign key's check of it locks none to the transaction's end (detoast.c
  * toast_fetch_datum closes them as it reads).
  */
-type Access = "read" | "written"
+interface Met {
+	readonly lock: PlannedLock
+	readonly written: boolean
+}
 
 class Walk {
 	readonly entries: {
@@ -320,10 +385,11 @@ class Walk {
 	/** How many rule captures the walk's writes fire (PlannedTrigger `capture`), each firing a write of a captured table. */
 	firings = 0
 	/**
-	 * Each relation a statement the walk met reads or writes, or a trigger it fired locks (PlannedTrigger `locks`), by its
-	 * printed name, with how the walk met it (Access): what the call's transaction locks (`lockedRelations`).
+	 * Each relation a statement the walk met scans, writes or names an arbiter of (PlannedReach `locks`), a trigger it
+	 * fired locks (PlannedTrigger `locks`) or the session's fence locks, by its printed name, with how the walk met it
+	 * (Met): what the call's transaction locks (`lockedRelations`).
 	 */
-	readonly relations = new Map<string, Access>()
+	readonly relations = new Map<string, Met>()
 	/**
 	 * Each body the walk runs, by what PostgreSQL compiles or caches it by (its unit): a function's name, a trigger's
 	 * (PlannedTrigger `unit`), with what its first run compiles and plans (PlannedBody, `coldPlans`).
@@ -441,8 +507,10 @@ class Walk {
 		for (const name of reach.calls) {
 			this.call(name, user)
 		}
+		for (const lock of reach.locks) {
+			this.met(lock, false)
+		}
 		for (const name of reach.reads) {
-			this.met(name, "read")
 			const relation = this.#graph.relations[name]
 			if (relation !== undefined) {
 				this.keyed(relation.read, user, false, "all")
@@ -512,16 +580,23 @@ class Walk {
 		}
 	}
 
-	/** `relation` met as `access`, which a write's met before keeps (Access). */
-	met(relation: string, access: Access): void {
-		if (this.relations.get(relation) !== "written") {
-			this.relations.set(relation, access)
-		}
+	/** `lock`'s relation met as `lock` keeps it, `written` where a statement writes its rows (Met), joined to how the walk
+	 * met it before. */
+	met(lock: PlannedLock, written: boolean): void {
+		const before = this.relations.get(lock.relation)
+		this.relations.set(
+			lock.relation,
+			before === undefined
+				? { lock, written }
+				: { lock: joinLock(before.lock, lock), written: before.written || written }
+		)
 	}
 
-	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. */
+	/** A write of `relation` at `event` by `writer`: its rows' checks as the writer, its triggers as the owner. The write
+	 * keeps none of the relation's indexes itself: an INSERT releases those it opens, and how an UPDATE, a DELETE, a MERGE
+	 * or an INSERT's arbiter meets the relation its statement's own locks state (PlannedReach `locks`). */
 	write(relation: string, event: WriteEvent, writer: PlannedUser, rows: boolean): void {
-		this.met(relation, "written")
+		this.met({ relation, cold: noIndexes, warm: noIndexes }, true)
 		if (rows) {
 			this.filled.add(eventKey(relation, event.kind))
 		}
@@ -539,7 +614,7 @@ class Walk {
 			/** A capture's firing of rows is the next of the transaction's, its place deciding its log chaining. */
 			const guards: Guards = !trigger.capture ? "all" : rows ? (this.firings += 1) : "none"
 			for (const locked of trigger.locks) {
-				this.met(locked, "read")
+				this.met(locked, false)
 			}
 			if (trigger.probes) {
 				this.probes.add(trigger.unit)
@@ -620,14 +695,20 @@ const walkedOf = (
 	): Walk => {
 		const w = new Walk(graph, holding, firings)
 		if (of === "first") {
-			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+			const sealReach = plannedOf(new ReachOf().statement(session.seal).reach(), noPins)
 			w.reach(sealReach, "login", false, sealReach, "all")
 		}
-		const prologueReach = plannedOf(new ReachOf().statement(session.prologue.admitted).reach())
+		for (const table of session.fence.tables) {
+			w.met({ relation: printObjectName(table), cold: noIndexes, warm: noIndexes }, false)
+		}
+		const prologueReach = plannedOf(
+			new ReachOf().statement(session.prologue.admitted).reach(),
+			noPins
+		)
 		w.reach(prologueReach, "role", false, prologueReach, "all")
-		w.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach()), "role")
+		w.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach(), noPins), "role")
 		/** The call's own statements: each write of them wrote rows where `wrote` says so. */
-		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
+		const callReach: PlannedReach = { ...plannedOf(call.reach, call.pins), writes: [] }
 		w.reach(callReach, "role", false, callReach, "all")
 		for (const write of call.reach.writes) {
 			w.write(
@@ -787,22 +868,42 @@ export const realizedQueries = (
 			}
 }
 
-/** A relation one call locks (LockedRelations): its printed name, how many of its indexes the call locks with it, and
- * how many of its TOAST relations, a write's (PlannedRelation `toast`). */
+/**
+ * A relation one call locks (LockedRelations): its printed name; the indexes of it the call's transaction keeps, as one
+ * that plans every statement it runs keeps them (`cold`) and as one that runs each statement's cached plan does (`warm`)
+ * (physical/planned/graph.ts PlannedLock); how many indexes it stands with (`indexes`), which `all` counts; and how many
+ * of its TOAST relations a write of it keeps (`toast`), cold and warm alike (PlannedRelation `toast`).
+ */
 export interface LockedRelation {
 	readonly relation: string
+	readonly cold: IndexDemand
+	readonly warm: IndexDemand
 	readonly indexes: number
 	readonly toast: number
 }
 
+/** How many indexes `demand` keeps of a relation that stands with `indexes` (IndexDemand). */
+export const demandCount = (demand: IndexDemand, indexes: number): number => {
+	switch (demand.kind) {
+		case "none":
+			return 0
+		case "some":
+			return demand.indexes.length
+		case "all":
+			return indexes
+	}
+}
+
 /**
  * The relations a call's own statements and every body grizzle compiles behind them lock and keep to the transaction's
- * end (`lockedRelations`): each relation, by its printed name in code point order, with its indexes and the TOAST
- * relations its write takes, and their count, tables, views, indexes and TOAST relations alike (`total`).
+ * end (`lockedRelations`): each relation, by its printed name in code point order (LockedRelation), and how many
+ * relations they keep, tables, views, indexes and TOAST relations alike, as a transaction that plans every statement it
+ * runs keeps them (`cold`) and as one that runs each statement's cached plan does (`warm`).
  */
 export interface CompiledLocks {
 	readonly relations: ReadonlyArray<LockedRelation>
-	readonly total: number
+	readonly cold: number
+	readonly warm: number
 }
 
 /**
@@ -819,31 +920,48 @@ export type LockedRelations =
 			readonly functions: NonEmptyReadonlyArray<string>
 	  }
 
+/** What `relations` lock, counted, cold and warm (CompiledLocks), by relation in code point order. */
+const compiledOf = (relations: Iterable<LockedRelation>): CompiledLocks => {
+	const sorted = [...relations].toSorted((a, b) => compareStrings(a.relation, b.relation))
+	return {
+		relations: sorted,
+		cold: sorted.reduce((sum, r) => sum + 1 + demandCount(r.cold, r.indexes) + r.toast, 0),
+		warm: sorted.reduce((sum, r) => sum + 1 + demandCount(r.warm, r.indexes) + r.toast, 0)
+	}
+}
+
+/** The locks `compiled` past the declared functions `functions` reached, none of them a closed count (LockedRelations). */
+const lockedOf = (compiled: CompiledLocks, functions: ReadonlyArray<string>): LockedRelations => {
+	const [first, ...rest] = [...new Set(functions)].toSorted(compareStrings)
+	return first === undefined
+		? { kind: "counted", ...compiled }
+		: { kind: "partial", compiled, functions: [first, ...rest] }
+}
+
 /**
  * The relations a call of `call` locks under the installation's planned queries `graph`, whose Db's own statements
  * are `session` (docs/reads-and-writes.md "A call's locked relations are counted"): every relation the walk of a
  * session's later call, the hot path, reaches from the prologue's statement and the call's own, every write of them
  * counted as one that wrote rows, and from each function body, view, policy, row check, trigger and foreign key's check
- * they reach, the judges and upkeeps a commit runs among them, with every index of each, which the planner opens as it
- * plans a statement that scans or modifies its table, and keeps (REL_19_0 plancat.c get_relation_info,
- * infer_arbiter_indexes); the other end of each foreign key a write fires (PlannedTrigger `locks`), the referenced
- * table a referencing row's check probes and the referencing table a NO ACTION check queries (ri_triggers.c); the TOAST
- * table and index of each table a statement writes whose row may pass TOAST_TUPLE_THRESHOLD (PlannedRelation `toast`),
- * which a value stored or deleted out of line keeps (toast_internals.c toast_save_datum, toast_delete_datum); and each
- * table the fence locks, alone (lockcmds.c LockTableCommand opens no index). Each relation a statement names is locked
- * to the transaction's end (AcquireRewriteLocks, AcquireExecutorLocks), each once however many statements lock it.
+ * they reach, the judges and upkeeps a commit runs among them, and each table the fence locks, alone (lockcmds.c
+ * LockTableCommand opens no index). Each relation a statement names is locked to the transaction's end
+ * (AcquireRewriteLocks, AcquireExecutorLocks), each once however many statements lock it, with what each way the walk
+ * met it keeps of its indexes (physical/planned/graph.ts PlannedLock), cold and warm apart: cold, as a transaction that
+ * plans each statement it runs, a session's first run of each and every run after an invalidation, every index of a
+ * relation a statement scans or names an arbiter of; warm, as one that runs each statement's cached plan, the indexes the
+ * scans of the plans read as their advice pins them, every index of a scan no advice pins. The other end of each foreign
+ * key a write fires (PlannedTrigger `locks`) is counted as its check meets it; and the TOAST table and index of each
+ * table a statement writes whose row may pass TOAST_TUPLE_THRESHOLD (PlannedRelation `toast`), which a value stored or
+ * deleted out of line keeps (toast_internals.c toast_save_datum, toast_delete_datum), cold and warm alike.
  *
  * A declared function the call reaches is counted past, never into: it runs as the installation's function owner, a
  * role of no privilege on any table, so its body locks none of the installation's relations, but it may read a system
  * catalog PUBLIC reads, which no count sees, so the call's count is `partial`, naming each such function.
  *
- * It is the most a call locks, the count of a transaction that plans each statement it runs, as a session's first run
- * of each does and every run after an invalidation, and writes a value out of line wherever a row may hold one: a
- * later run of a statement's cached plan locks the indexes its plan scans alone, and an INSERT with no ON CONFLICT none
- * of its table's (execIndexing.c ExecCloseIndices releases what it opened), and a foreign key's check of a referencing
- * row the referenced key's index alone, which this counts as it counts a scan's. A read of a value stored out of line
- * locks its table's TOAST relations while it reads it alone (detoast.c toast_fetch_datum), two locks at once past the
- * count, none at its end.
+ * Each count is the most a call keeps at its COMMIT, as a transaction that writes a value out of line wherever a row may
+ * hold one. A statement holds more while it runs: an INSERT or an UPDATE opens every index of its target and releases
+ * those it held none of before at its end (execIndexing.c ExecOpenIndices, ExecCloseIndices), and a read of a value
+ * stored out of line locks its table's TOAST relations while it reads it alone (detoast.c toast_fetch_datum).
  */
 export const lockedRelations = (
 	graph: PlannedGraph,
@@ -851,37 +969,66 @@ export const lockedRelations = (
 	call: PlannedCall
 ): LockedRelations => {
 	const walk = walkedOf(graph, session, call, "warm", "every")
-	const compiled = compiledLocks(graph, session, walk)
-	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
-	return first === undefined
-		? { kind: "counted", ...compiled }
-		: { kind: "partial", compiled, functions: [first, ...rest] }
+	return lockedOf(compiledLocks(graph, walk), [...walk.declared])
 }
 
 /**
- * The relations `walk` reaches with every index of each and, where it writes one, its TOAST relations, and each table
- * the fence locks, alone, with the entries of the lock table they hold (`lockedRelations`).
+ * The relations `walk` reaches, each with the indexes it keeps cold and warm and, where it writes one, its TOAST
+ * relations, the fence's tables among them, with the entries of the lock table they hold (CompiledLocks).
  */
-const compiledLocks = (graph: PlannedGraph, session: PlannedSession, walk: Walk): CompiledLocks => {
-	const reached = walk.relations
-	const relations = [
-		...[...reached].map(([relation, access]): LockedRelation => {
+const compiledLocks = (graph: PlannedGraph, walk: Walk): CompiledLocks =>
+	compiledOf(
+		[...walk.relations].map(([relation, met]): LockedRelation => {
 			const planned = defined(
 				graph.relations[relation],
 				`${relation}, a relation the installation holds`
 			)
 			return {
 				relation,
+				cold: met.lock.cold,
+				warm: met.lock.warm,
 				indexes: planned.indexes,
-				toast: access === "written" ? planned.toast : 0
+				toast: met.written ? planned.toast : 0
 			}
-		}),
-		...session.fence.tables
-			.map(printObjectName)
-			.filter((relation) => !reached.has(relation))
-			.map((relation): LockedRelation => ({ relation, indexes: 0, toast: 0 }))
-	].toSorted((a, b) => compareStrings(a.relation, b.relation))
-	return { relations, total: relations.reduce((sum, r) => sum + 1 + r.indexes + r.toast, 0) }
+		})
+	)
+
+/** What `locked` compiles, and the declared functions it reaches past it (LockedRelations). */
+const lockedParts = (
+	locked: LockedRelations
+): { readonly compiled: CompiledLocks; readonly functions: ReadonlyArray<string> } => {
+	switch (locked.kind) {
+		case "counted":
+			return { compiled: locked, functions: [] }
+		case "partial":
+			return locked
+	}
+}
+
+/**
+ * The relations a call of either of two calls locks (LockedRelations): each relation either locks, what both keep of
+ * it joined, so each count bounds a call of either, past the declared functions either reaches.
+ */
+export const eitherLocked = (a: LockedRelations, b: LockedRelations): LockedRelations => {
+	const left = lockedParts(a)
+	const right = lockedParts(b)
+	const joined = new Map(left.compiled.relations.map((r) => [r.relation, r] as const))
+	for (const r of right.compiled.relations) {
+		const before = joined.get(r.relation)
+		joined.set(
+			r.relation,
+			before === undefined
+				? r
+				: {
+						relation: r.relation,
+						cold: joinDemand(before.cold, r.cold),
+						warm: joinDemand(before.warm, r.warm),
+						indexes: r.indexes,
+						toast: Math.max(before.toast, r.toast)
+					}
+		)
+	}
+	return lockedOf(compiledOf(joined.values()), [...left.functions, ...right.functions])
 }
 
 /**

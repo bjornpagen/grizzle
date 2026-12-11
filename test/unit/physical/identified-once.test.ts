@@ -31,7 +31,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installedLocks } from "#compiler/deploy/locks/demand.ts"
 import { judgeNames, plannedCapture } from "#compiler/physical/ddl/rules.ts"
-import { type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
+import { noPins, type PlannedReachKey, plannedGraph } from "#compiler/physical/planned/graph.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
@@ -95,7 +95,12 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 								tagVariable: judgeNames.tags,
 								dispatchVariable: judgeNames.tag
 							},
-							installedLocks(statements)
+							installedLocks(statements),
+							new Map(
+								Arr.flatMap(statements, (s) =>
+									s.kind === "createFunction" ? [[printObjectName(s.name), noPins] as const] : []
+								)
+							)
 						)
 					),
 					sites

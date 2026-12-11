@@ -33,7 +33,9 @@
  * PERIOD key's; a NO ACTION check of a removed or re-keyed referenced row plans two, ri_Check_Pk_Match's and its own, a
  * PERIOD key's one.
  */
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf, unwrap } from "#compiler/core/canonical.ts"
 import { type ContentKey, contentCensus, contentDigest } from "#compiler/core/identity.ts"
@@ -63,6 +65,8 @@ import {
 	policyFilters
 } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
+import { type PlanScan, type ReadPlan, scannedItems } from "#compiler/sql/plan.ts"
 import { printedFunction } from "#compiler/sql/print-once.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { holdsSubquery } from "#compiler/sql/pull-up.ts"
@@ -88,6 +92,12 @@ export interface PlannedReach {
 	readonly reads: ReadonlyArray<string>
 	readonly types: ReadonlyArray<string>
 	readonly writes: ReadonlyArray<PlannedWrite>
+	/**
+	 * What its own statements keep locked of each relation they scan or arbitrate an INSERT on, beside the relation
+	 * itself (PlannedLock, `reachLocks`), by relation in code point order: what a call's count of the relations it locks
+	 * reads (program/planned.ts lockedRelations).
+	 */
+	readonly locks: ReadonlyArray<PlannedLock>
 	/**
 	 * What it reaches only where a test of the rule judge's deltas may hold (`when`): the body of a branch of an IF
 	 * whose every condition is such a test (`holdsOf`), the way a trigger's IF on TG_OP is decided by its event, which
@@ -153,6 +163,146 @@ export type PlannedHolds =
 	| { readonly kind: "and" | "or"; readonly of: ReadonlyArray<PlannedHolds> }
 	| { readonly kind: "not"; readonly of: PlannedHolds }
 
+/**
+ * The indexes of a relation a transaction keeps locked to its end, as one way of meeting the relation keeps them:
+ * `none`; `some`, the indexes it names, by printed name in code point order, each an index of the relation; or `all`,
+ * every index the relation stands with (PlannedRelation `indexes`). Two of one relation join as sets, `all` absorbing
+ * (`joinDemand`).
+ */
+export type IndexDemand =
+	| { readonly kind: "none" }
+	| { readonly kind: "some"; readonly indexes: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "all" }
+
+/** No index (IndexDemand `none`). */
+export const noIndexes: IndexDemand = { kind: "none" }
+
+/** Every index (IndexDemand `all`). */
+const allIndexes: IndexDemand = { kind: "all" }
+
+/** The indexes either of two demands of one relation keeps (IndexDemand). */
+export const joinDemand = (a: IndexDemand, b: IndexDemand): IndexDemand => {
+	if (a.kind === "none" || b.kind === "all") {
+		return b
+	}
+	if (b.kind === "none" || a.kind === "all") {
+		return a
+	}
+	const [first, ...rest] = [...new Set([...a.indexes, ...b.indexes])].toSorted(compareStrings)
+	return first === undefined
+		? defect("a join of two demands naming indexes names none")
+		: { kind: "some", indexes: [first, ...rest] }
+}
+
+/**
+ * What a transaction keeps locked of a relation it meets, beside the relation itself (REL_19_0): its indexes as a
+ * transaction that plans the statement meeting it keeps them (`cold`), a session's first run of the statement's or a run
+ * after its plan was invalidated, and as one that runs the statement's cached plan keeps them (`warm`), every later run
+ * under plan_cache_mode force_generic_plan:
+ *
+ * - a relation a statement scans (sql/reach.ts Scanned), a view or a table, an UPDATE's, a DELETE's and a MERGE's
+ *   target among them: `cold` every index, which the planner opens of each base relation it plans a scan of and closes
+ *   keeping its lock (plancat.c get_relation_info); `warm` the index the scan of its cached plan reads, which the scan
+ *   opens and its end closes keeping its lock (nodeIndexscan.c ExecInitIndexScan, nodeIndexonlyscan.c
+ *   ExecInitIndexOnlyScan, nodeBitmapIndexscan.c ExecInitBitmapIndexScan), as the scan's plan advice pins it
+ *   (`pinsOf`, `pinnedDemand`): none of a scan read whole or at tuple ids, the one index of a scan through an index,
+ *   and every index of a bitmap scan, whose advice names no index, and of a scan no advice pins, since the planner may
+ *   then read it through any index or a bitmap of several;
+ * - a relation an INSERT names an ON CONFLICT arbiter of: `cold` every index, which inferring the arbiter opens and keeps
+ *   (plancat.c infer_arbiter_indexes); `warm` none, its cached plan holding its arbiters and the INSERT's own opening of
+ *   the target's indexes released at its end (execIndexing.c ExecOpenIndices, ExecCloseIndices);
+ * - a relation a foreign key's check of a referencing row probes (PlannedTrigger `locks`): the referenced key's index
+ *   alone, cold and warm, which the check opens and closes keeping its lock and plans no query for (ri_triggers.c
+ *   ri_FastPathCheck); a relation a foreign key's query reads (ri_PerformCheck, ri_Check_Pk_Match), every index, cold
+ *   and warm, its saved plan reading it as the planner chose, which no advice pins.
+ *
+ * A relation an INSERT of no ON CONFLICT writes alone keeps none of its indexes, cold or warm: the planner opens none of
+ * its target's, and the INSERT releases those it opens.
+ */
+export interface PlannedLock {
+	readonly relation: string
+	readonly cold: IndexDemand
+	readonly warm: IndexDemand
+}
+
+/**
+ * How the plan of an advice scope's statements fixes the index each scan of them reads (`pinsOf`), by the scan's alias
+ * (sql/plan.ts PlanItem): what a scan of that alias keeps of its relation's indexes warm (PlannedLock `warm`). An alias
+ * it holds none of, a scan of a level no plan carries or of a statement no advice plans, keeps every index.
+ */
+export type ScanPins = ReadonlyMap<string, IndexDemand>
+
+/** The pins of statements no plan advice plans (ScanPins): every scan of them keeps every index of its relation warm. */
+export const noPins: ScanPins = new Map()
+
+/**
+ * What a scan read as `scan` keeps of its relation's indexes warm under its plan's advice (PlannedLock `warm`): the index
+ * an INDEX_SCAN or INDEX_ONLY_SCAN names, every other index of the relation disabled (pg_plan_advice
+ * pgpa_planner_apply_scan_advice); none of a SEQ_SCAN or a TID_SCAN, whose scan opens no index; and every index of a
+ * BITMAP_HEAP_SCAN, which names no index and disables none, so the planner may build its bitmap of any index with a
+ * bitmap path, one with no clause of the level among them where an index-only scan of it is possible (indxpath.c
+ * build_index_paths, get_index_paths), and of a scan the advice holds no atom of.
+ */
+const pinnedDemand = (scan: PlanScan<IndexRef>): IndexDemand => {
+	switch (scan.kind) {
+		case "index":
+			return { kind: "some", indexes: [printObjectName(scan.index.name)] }
+		case "seq":
+		case "tid":
+		case "produced":
+			return noIndexes
+		case "bitmap":
+		case "rows":
+		case "catalog":
+			return allIndexes
+	}
+}
+
+/**
+ * The pins of `plan`, an advice scope's plan resolved (ScanPins), under an installation whose advice is `advice`
+ * (core/advice.ts PlanAdvice): each item's demand by its alias, items of one alias joined (a paged read's window
+ * variants', any of which a call sends), under `pinned`; none under `absent`, where the planner chooses every scan.
+ */
+export const pinsOf = (plan: ReadPlan<IndexRef>, advice: PlanAdvice): ScanPins => {
+	switch (advice) {
+		case "pinned": {
+			const pins = new Map<string, IndexDemand>()
+			for (const item of plan.levels.flatMap(scannedItems)) {
+				pins.set(item.alias, joinDemand(pins.get(item.alias) ?? noIndexes, pinnedDemand(item.scan)))
+			}
+			return pins
+		}
+		case "absent":
+			return noPins
+	}
+}
+
+/**
+ * What `reach`'s statements keep locked of each relation they scan or name an ON CONFLICT arbiter of (PlannedLock), its
+ * scans pinned by `pins`, the plan of the advice scope they belong to, by relation in code point order.
+ */
+export const reachLocks = (reach: Reach, pins: ScanPins): ReadonlyArray<PlannedLock> => {
+	const locks = new Map<string, PlannedLock>()
+	const meet = (lock: PlannedLock): void => {
+		const met = locks.get(lock.relation)
+		locks.set(lock.relation, met === undefined ? lock : joinLock(met, lock))
+	}
+	for (const scan of reach.scans) {
+		meet({ relation: scan.relation, cold: allIndexes, warm: pins.get(scan.alias) ?? allIndexes })
+	}
+	for (const relation of reach.arbiters) {
+		meet({ relation, cold: allIndexes, warm: noIndexes })
+	}
+	return [...locks.values()].toSorted((a, b) => compareStrings(a.relation, b.relation))
+}
+
+/** What either of two locks of one relation keeps (PlannedLock), each count's demands joined. */
+export const joinLock = (a: PlannedLock, b: PlannedLock): PlannedLock => ({
+	relation: a.relation,
+	cold: joinDemand(a.cold, b.cold),
+	warm: joinDemand(a.warm, b.warm)
+})
+
 /** A write a piece makes: its relation's printed name, and the event it fires there (sql/reach.ts WriteEvent). */
 export interface PlannedWrite {
 	readonly relation: string
@@ -213,13 +363,15 @@ export interface PlannedTrigger {
 	readonly capture: boolean
 	readonly reach: PlannedReachKey
 	/**
-	 * The relations its firing locks to the transaction's end that its reach reads none of, by their printed names: a
-	 * foreign key's, the other end, which its query or probe reads as the table's owner with no row security, so no role's
-	 * read of it (PlannedRelation `read`) runs: the referenced table a written referencing row's check probes, with its
-	 * key's index (REL_19_0 ri_triggers.c ri_FastPathCheck, closing both NoLock), and the referencing table a NO ACTION
-	 * check queries, with every index its planning opens (ri_PerformCheck); none for every other trigger.
+	 * What its firing keeps locked to the transaction's end that its reach states none of (PlannedLock): a foreign key's,
+	 * which its query or probe reads as the table's owner with no row security, so no role's read of it (PlannedRelation
+	 * `read`) runs: the referenced table a written referencing row's check probes, with its key's index alone (REL_19_0
+	 * ri_triggers.c ri_FastPathCheck, closing both NoLock), a PERIOD key's check querying it (ri_PerformCheck); and the
+	 * referencing table a NO ACTION check of a removed or re-keyed referenced row queries, beside the referenced table
+	 * its search for a replacement row queries (ri_Check_Pk_Match), a PERIOD key's querying the referencing table alone;
+	 * none for every other trigger.
 	 */
-	readonly locks: ReadonlyArray<string>
+	readonly locks: ReadonlyArray<PlannedLock>
 	/**
 	 * Whether each row it checks costs a probe beside what its body plans: a descent of the referenced key's index and a
 	 * FOR KEY SHARE lock of the row it finds, a foreign key's check of a written referencing row, but for a PERIOD key's,
@@ -1141,11 +1293,13 @@ const constantBody = (c: CreateConstant, walked: Walked): PlannedBody =>
 		? { kind: "planned", plans: 1 }
 		: { kind: "plpgsql", expressions: walked.sites.length }
 
-/** A table as the graph reads it: its columns, its CHECKs, and the foreign keys it holds. */
+/** A table as the graph reads it: its columns, its CHECKs, the foreign keys it holds, and its keys' indexes, each by
+ * its name and its columns (`keys`), a PRIMARY KEY's and each UNIQUE's. */
 interface TableShape {
 	readonly columns: Array<ColumnDef>
 	readonly checks: Array<Expr>
 	readonly references: Array<ForeignKey>
+	readonly keys: Array<{ readonly index: string; readonly columns: ReadonlyArray<string> }>
 }
 
 /** A trigger the installation creates, before its function's body is walked for its events. */
@@ -1184,10 +1338,12 @@ interface WalkedTrigger {
 	readonly fires: PlannedTrigger["fires"]
 	readonly capture: boolean
 	readonly walked: Walked
-	readonly locks: ReadonlyArray<string>
+	readonly locks: ReadonlyArray<PlannedLock>
 	readonly probes: boolean
 	readonly unit: string
 	readonly body: PlannedBody
+	/** The pins of its function's plan (ScanPins), by which its reach's scans keep their indexes. */
+	readonly pins: ScanPins
 }
 
 /**
@@ -1216,7 +1372,7 @@ class Indexed {
 		if (known !== undefined) {
 			return known
 		}
-		const made: TableShape = { columns: [], checks: [], references: [] }
+		const made: TableShape = { columns: [], checks: [], references: [], keys: [] }
 		this.tables.set(key, made)
 		return made
 	}
@@ -1231,6 +1387,11 @@ class Indexed {
 				return
 			case "primaryKey":
 			case "unique":
+				this.shape(table).keys.push({
+					index: printObjectName({ schema: table.schema, name: c.name }),
+					columns: c.columns.map((k) => k.column)
+				})
+				return
 			case "exclude":
 				return
 		}
@@ -1413,15 +1574,32 @@ const assignedThrough = (
 }
 
 /**
+ * The index a foreign key's check of a referencing row probes of the referenced table `parent`, its key over
+ * `columns` (PlannedLock): the one key of `parent` over exactly those columns, the unique index PostgreSQL records as
+ * the constraint's (pg_constraint `conindid`, tablecmds.c transformFkeyCheckAttrs); every index where the graph holds no
+ * one such key.
+ */
+const keyIndex = (parent: TableShape | undefined, columns: ReadonlyArray<string>): IndexDemand => {
+	const keys = (parent?.keys ?? []).filter(
+		(k) => k.columns.length === columns.length && k.columns.every((c) => columns.includes(c))
+	)
+	const [only, ...more] = keys
+	return only === undefined || more.length > 0
+		? allIndexes
+		: { kind: "some", indexes: [only.index] }
+}
+
+/**
  * The referential actions PostgreSQL fires for foreign key `fk` of the table `child`, each on the table it fires on
  * (see the header): the check of a written referencing row, a PERIOD key's alone, and the NO ACTION check of a removed
- * or re-keyed referenced row, each with its queries' identities.
+ * or re-keyed referenced row, each with its queries' identities and what it keeps locked of the other end (PlannedTrigger
+ * `locks`), the referenced table's key `parentShape` holds probed by the check of a key with no PERIOD.
  */
 const referenceTriggers = (
 	child: string,
 	childShape: TableShape,
 	fk: ForeignKey,
-	parentColumns: ReadonlyArray<ColumnDef>
+	parentShape: TableShape | undefined
 ): ReadonlyArray<{ readonly table: string; readonly trigger: WalkedTrigger }> => {
 	const parent = printObjectName(fk.references)
 	const fkColumns = fk.columns.map((c) => c.column)
@@ -1430,7 +1608,14 @@ const referenceTriggers = (
 	const temporal = fk.columns.some((c) => c.period)
 	const fires = fk.deferrable === "INITIALLY DEFERRED" ? "deferred" : "immediate"
 	const plain = (identities: ReadonlyArray<string>): Walked =>
-		unguarded(identities, { calls: new Set(), relations: new Set(), types: new Set(), writes: [] })
+		unguarded(identities, {
+			calls: new Set(),
+			relations: new Set(),
+			types: new Set(),
+			writes: [],
+			scans: [],
+			arbiters: new Set()
+		})
 	const check = plain(temporal ? [identityOf(["ri", "check", ...sides])] : [])
 	/** The constraint, by which ri_triggers.c caches its queries' plans (ri_query_cache), whatever event fires them. */
 	const unit = `${child} ${quoteIdent(fk.name)}`
@@ -1442,6 +1627,20 @@ const referenceTriggers = (
 					identityOf(["ri", "noAction", ...sides])
 				]
 	)
+	/** A table a foreign key's query reads, every index of it, cold and warm (PlannedLock). */
+	const queried = (relation: string): PlannedLock => ({
+		relation,
+		cold: allIndexes,
+		warm: allIndexes
+	})
+	const probed = keyIndex(parentShape, pkColumns)
+	const checkLocks: ReadonlyArray<PlannedLock> = temporal
+		? [queried(parent)]
+		: [{ relation: parent, cold: probed, warm: probed }]
+	const noActionLocks: ReadonlyArray<PlannedLock> = temporal
+		? [queried(child)]
+		: [queried(child), queried(parent)]
+	const parentColumns = parentShape?.columns ?? []
 	return [
 		{
 			table: child,
@@ -1451,10 +1650,11 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: check,
-				locks: [parent],
+				locks: checkLocks,
 				probes: !temporal,
 				unit,
-				body: { kind: "planned", plans: check.identities.length }
+				body: { kind: "planned", plans: check.identities.length },
+				pins: noPins
 			}
 		},
 		{
@@ -1465,10 +1665,11 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: check,
-				locks: [parent],
+				locks: checkLocks,
 				probes: !temporal,
 				unit,
-				body: { kind: "planned", plans: check.identities.length }
+				body: { kind: "planned", plans: check.identities.length },
+				pins: noPins
 			}
 		},
 		{
@@ -1479,10 +1680,11 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: noAction,
-				locks: [child],
+				locks: noActionLocks,
 				probes: false,
 				unit,
-				body: { kind: "planned", plans: noAction.identities.length }
+				body: { kind: "planned", plans: noAction.identities.length },
+				pins: noPins
 			}
 		},
 		{
@@ -1493,10 +1695,11 @@ const referenceTriggers = (
 				fires,
 				capture: false,
 				walked: noAction,
-				locks: [child],
+				locks: noActionLocks,
 				probes: false,
 				unit,
-				body: { kind: "planned", plans: noAction.identities.length }
+				body: { kind: "planned", plans: noAction.identities.length },
+				pins: noPins
 			}
 		}
 	]
@@ -1504,11 +1707,13 @@ const referenceTriggers = (
 
 /** The planned graph of an installation's statements (see the header), what a statement over each relation locks beside
  * it as `locks` holds it, by its printed name (deploy/locks/demand.ts installedLocks), which holds every relation the
- * statements and the deployment's bookkeeping tables make. */
+ * statements and the deployment's bookkeeping tables make, and the pins of each routine's plan (ScanPins), by its
+ * printed name, every function the statements create (physical/install/compile.ts Installation `routines`). */
 export const plannedGraph = (
 	statements: ReadonlyArray<SqlStatement>,
 	judge: PlannedJudge,
-	locks: ReadonlyMap<string, RelationLocks>
+	locks: ReadonlyMap<string, RelationLocks>,
+	routines: ReadonlyMap<string, ScanPins>
 ): PlannedGraph => {
 	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
 	const parts = new Set(judge.parts)
@@ -1531,8 +1736,16 @@ export const plannedGraph = (
 	}
 	const functions = new Map<
 		string,
-		{ readonly kind: "definer" | "invoker"; readonly walked: Walked; readonly body: PlannedBody }
+		{
+			readonly kind: "definer" | "invoker"
+			readonly walked: Walked
+			readonly body: PlannedBody
+			readonly pins: ScanPins
+		}
 	>()
+	/** The pins of the routine of printed name `name` (`routines`). */
+	const routinePins = (name: string): ScanPins =>
+		defined(routines.get(name), `the plan of the routine ${name}, a function the statements create`)
 	const outlines = new Map<string, Outline>()
 	/** The functions a rule capture runs, whose test of its armed nonce its firing decides (PlannedJudge `capture`). */
 	const captured = new Set(
@@ -1554,6 +1767,7 @@ export const plannedGraph = (
 			functions.set(name, {
 				kind: "definer",
 				walked,
+				pins: routinePins(name),
 				body: { kind: "plpgsql", expressions: walked.sites.length }
 			})
 		}
@@ -1562,11 +1776,12 @@ export const plannedGraph = (
 		functions.set(name, {
 			kind: "definer",
 			walked: unguarded([], reach),
-			body: { kind: "planned", plans: 1 }
+			body: { kind: "planned", plans: 1 },
+			pins: routinePins(name)
 		})
 	}
 	for (const [name, { walked, body }] of indexed.constants) {
-		functions.set(name, { kind: "invoker", walked, body })
+		functions.set(name, { kind: "invoker", walked, body, pins: noPins })
 	}
 	const triggers = new Map<string, Array<WalkedTrigger>>()
 	const attach = (table: string, trigger: WalkedTrigger): void => {
@@ -1578,7 +1793,8 @@ export const plannedGraph = (
 		}
 	}
 	const walkedTrigger = (shape: TriggerShape): void => {
-		const outline = outlines.get(printObjectName(shape.function))
+		const name = printObjectName(shape.function)
+		const outline = outlines.get(name)
 		if (outline === undefined) {
 			return
 		}
@@ -1603,7 +1819,8 @@ export const plannedGraph = (
 				probes: false,
 				walked,
 				unit: `${shape.table} ${quoteIdent(shape.name)}`,
-				body
+				body,
+				pins: routinePins(name)
 			})
 		}
 	}
@@ -1616,7 +1833,7 @@ export const plannedGraph = (
 				child,
 				shape,
 				fk,
-				indexed.columnsOf(printObjectName(fk.references))
+				indexed.tables.get(printObjectName(fk.references))
 			)) {
 				attach(table, trigger)
 			}
@@ -1664,8 +1881,11 @@ export const plannedGraph = (
 		[...new Set(list.map(numbered))].toSorted((a, b) => a - b)
 	const reaches = new Map<PlannedReachKey, PlannedReach>()
 	const keys: Array<ContentKey> = []
-	/** What `walked` reaches, stored once in the table of reaches, by its key, its key held in the census. */
-	const planned = (walked: Walked): PlannedReachKey => {
+	/**
+	 * What `walked` reaches, its scans pinned by `pins`, its routine's plan's, stored once in the table of reaches, by its
+	 * key, its key held in the census.
+	 */
+	const planned = (walked: Walked, pins: ScanPins): PlannedReachKey => {
 		const reach: PlannedReach = {
 			queries: numbers(walked.identities),
 			raises: walked.raises.map(numbers),
@@ -1673,7 +1893,8 @@ export const plannedGraph = (
 			reads: [...walked.reach.relations].toSorted(compareStrings),
 			types: [...walked.reach.types].toSorted(compareStrings),
 			writes: uniqueWrites(walked.reach.writes),
-			guarded: walked.guarded.map((g) => ({ when: g.when, reach: planned(g.walked) }))
+			locks: reachLocks(walked.reach, pins),
+			guarded: walked.guarded.map((g) => ({ when: g.when, reach: planned(g.walked, pins) }))
 		}
 		const canonical = canonicalTextOf(["planned-reach", reach])
 		const key = reachKey(canonical)
@@ -1683,7 +1904,9 @@ export const plannedGraph = (
 		keys.push({ key, canonical, display: `the planned reach ${canonical}` })
 		return key
 	}
-	const reached = (reach: Reach): PlannedReachKey => planned(unguarded([], reach))
+	/** What a role's read, a row check or a domain's checks reach, planned as the statement that meets them is, by no
+	 * advice of their own: every scan of them keeps every index (`noPins`). */
+	const reached = (reach: Reach): PlannedReachKey => planned(unguarded([], reach), noPins)
 	const relationNames = new Set([
 		...indexed.tables.keys(),
 		...indexed.reads.keys(),
@@ -1694,7 +1917,7 @@ export const plannedGraph = (
 		[
 			...[...functions].map(([name, f]): readonly [string, PlannedFunction] => [
 				name,
-				{ kind: f.kind, reach: planned(f.walked), body: f.body }
+				{ kind: f.kind, reach: planned(f.walked, f.pins), body: f.body }
 			]),
 			...[...indexed.declared].map((name): readonly [string, PlannedFunction] => [
 				name,
@@ -1715,7 +1938,7 @@ export const plannedGraph = (
 							columns: t.columns,
 							fires: t.fires,
 							capture: t.capture,
-							reach: planned(t.walked),
+							reach: planned(t.walked, t.pins),
 							locks: t.locks,
 							probes: t.probes,
 							unit: t.unit,

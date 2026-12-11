@@ -153,9 +153,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			{
 				file: "packages/engine/src/program/planned.ts",
 				original:
-					'\t\tw.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach()), "role")\n',
+					'\t\tw.refusal(plannedOf(new ReachOf().statement(session.prologue.refusal).reach(), noPins), "role")\n',
 				replacement:
-					'\t\tconst refusalReach = plannedOf(new ReachOf().statement(session.prologue.refusal).reach())\n\t\tw.reach(refusalReach, "role", false, refusalReach, "all")\n',
+					'\t\tconst refusalReach = plannedOf(new ReachOf().statement(session.prologue.refusal).reach(), noPins)\n\t\tw.reach(refusalReach, "role", false, refusalReach, "all")\n',
 				why: "The guard's call, which the entry runs only to refuse, is walked as reached by every call: a read's first call that succeeds is counted one entry more than it made (the kept case)."
 			},
 			{
@@ -269,9 +269,9 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\treturn { frame: { kind: "read" }, texts: 1, reach: reach.reach() }\n',
+				original: '\treturn { frame: { kind: "read" }, texts: 1, reach: reach.reach(), pins }\n',
 				replacement:
-					'\treturn { frame: { kind: "read" }, texts: statements.length, reach: reach.reach() }\n',
+					'\treturn { frame: { kind: "read" }, texts: statements.length, reach: reach.reach(), pins }\n',
 				why: "A paged read charged a text for every window's statement, where a call sends one window's: its bound counts entries its call never makes, past the exact count of a read that succeeds."
 			}
 		]

@@ -14,6 +14,7 @@ import { Array as Arr, Order } from "effect"
 import type { SnapshotCompiled } from "#adapter/served/compile.ts"
 import {
 	type ServableVariants,
+	type ServableWrite,
 	servableRoles,
 	variantOn,
 	variantsEntries
@@ -23,7 +24,7 @@ import {
 	fenceQuery,
 	type ColdPlans,
 	coldPlans,
-	type CompiledLocks,
+	eitherLocked,
 	type LockedRelations,
 	lockedRelations,
 	type PlannedCall,
@@ -37,9 +38,10 @@ import {
 	realizedQueries,
 	readCall,
 	sealQuery,
+	servedPins,
 	writeCall
 } from "#compiler/plan/migration.ts"
-import { pageStatements, readStatements } from "#compiler/plan/read.ts"
+import { pagePlans, pageStatements, readPlans, readStatements } from "#compiler/plan/read.ts"
 
 export type { PlannedQueries } from "#compiler/plan/migration.ts"
 
@@ -102,11 +104,13 @@ type MemberCall =
 	| { readonly kind: "read"; readonly call: PlannedCall }
 	| { readonly kind: "change"; readonly variants: ServableVariants }
 
-/** A role of a login as the bound reads it: its name, its Db's own statements, and each member's calls by name. */
+/** A role of a login as the bound reads it: its name, its Db's own statements, each member's calls by name, and the
+ * call of one of its writes (`writeCall`), its scans pinned by its plan as the role resolves it. */
 interface RoleCalls {
 	readonly name: string
 	readonly session: PlannedSession
 	readonly members: ReadonlyArray<readonly [string, MemberCall]>
+	readonly writeCall: (write: ServableWrite) => PlannedCall
 }
 
 /** Each role of `compiled` with its members' calls (RoleCalls), in the compile's order. */
@@ -115,13 +119,28 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 	return Arr.map(compiled.roles, (role): RoleCalls => {
 		const schema = role.artifacts.names.schema
 		const variants = changes.get(role.schema.desc.name)?.members
+		const advice = compiled.snapshot.planAdvice
 		const memberCall = (form: (typeof role.workload)[number]): MemberCall => {
 			switch (form.kind) {
 				case "read":
-				case "key":
-					return { kind: "read", call: readCall(readStatements(form.read.form.compiled.template)) }
+				case "key": {
+					const template = form.read.form.compiled.template
+					return {
+						kind: "read",
+						call: readCall(
+							readStatements(template),
+							servedPins(readPlans(template), role.resolve, advice)
+						)
+					}
+				}
 				case "paged":
-					return { kind: "read", call: readCall(pageStatements(form.page.template)) }
+					return {
+						kind: "read",
+						call: readCall(
+							pageStatements(form.page.template),
+							servedPins(pagePlans(form.page.template), role.resolve, advice)
+						)
+					}
 				case "change":
 					return {
 						kind: "change",
@@ -139,7 +158,8 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 				prologue: plannedEntry(schema, compiled.snapshot.planAdvice),
 				fence: fenceQuery(schema)
 			},
-			members: Arr.map(role.workload, (form) => [form.name, memberCall(form)] as const)
+			members: Arr.map(role.workload, (form) => [form.name, memberCall(form)] as const),
+			writeCall: (write) => writeCall(write, servedPins([write.plan], role.resolve, advice))
 		}
 	})
 }
@@ -150,18 +170,18 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
  */
 export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 	const graph = compiled.snapshot.derived.planned
-	const bound = (session: PlannedSession, member: MemberCall): PlannedQueries => {
+	const bound = (role: RoleCalls, member: MemberCall): PlannedQueries => {
 		switch (member.kind) {
 			case "read":
-				return plannedQueries(graph, session, member.call)
+				return plannedQueries(graph, role.session, member.call)
 			case "change": {
 				const [first, ...rest] = variantsEntries(member.variants)
 				const head = defined(first, "a variant of a change member")
 				return Arr.reduce(
 					rest,
-					plannedQueries(graph, session, writeCall(head.compiled)),
+					plannedQueries(graph, role.session, role.writeCall(head.compiled)),
 					(greatest, entry) =>
-						greater(greatest, plannedQueries(graph, session, writeCall(entry.compiled)))
+						greater(greatest, plannedQueries(graph, role.session, role.writeCall(entry.compiled)))
 				)
 			}
 		}
@@ -169,9 +189,7 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 	return new Map(
 		Arr.map(rolesOf(compiled), (role) => [
 			role.name,
-			new Map(
-				Arr.map(role.members, ([name, member]) => [name, bound(role.session, member)] as const)
-			)
+			new Map(Arr.map(role.members, ([name, member]) => [name, bound(role, member)] as const))
 		])
 	)
 }
@@ -180,50 +198,28 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
  * (LockedRelations). */
 export type LockedLogin = ReadonlyMap<string, ReadonlyMap<string, LockedRelations>>
 
-/** What grizzle compiles of a call's locks (CompiledLocks), counted or partial alike. */
-const compiledOf = (l: LockedRelations): CompiledLocks => {
-	switch (l.kind) {
-		case "counted":
-			return l
-		case "partial":
-			return l.compiled
-	}
-}
-
-/**
- * The more of two calls' locked relations: the compiled locks of the greater total, the first of two alike, partial
- * where either is, past every declared function of both.
- */
-const moreLocked = (a: LockedRelations, b: LockedRelations): LockedRelations => {
-	const compiled = compiledOf(b).total > compiledOf(a).total ? compiledOf(b) : compiledOf(a)
-	const functions = [
-		...(a.kind === "partial" ? a.functions : []),
-		...(b.kind === "partial" ? b.functions : [])
-	]
-	const [first, ...rest] = Arr.sort(Arr.dedupe(functions), Order.String)
-	return first === undefined
-		? { kind: "counted", ...compiled }
-		: { kind: "partial", compiled, functions: [first, ...rest] }
-}
-
 /**
  * The relations one call of each program of `compiled` locks (engine program/planned.ts lockedRelations), by role and
- * member (`rolesOf`), a change member's those of its variant that locks the most (`moreLocked`).
+ * member (`rolesOf`), a change member's those any of its variants locks, joined (engine eitherLocked), so each count
+ * bounds a call of every variant.
  */
 export const lockedLogin = (compiled: SnapshotCompiled): LockedLogin => {
 	const graph = compiled.snapshot.derived.planned
-	const locked = (session: PlannedSession, member: MemberCall): LockedRelations => {
+	const locked = (role: RoleCalls, member: MemberCall): LockedRelations => {
 		switch (member.kind) {
 			case "read":
-				return lockedRelations(graph, session, member.call)
+				return lockedRelations(graph, role.session, member.call)
 			case "change": {
 				const [first, ...rest] = variantsEntries(member.variants)
 				const head = defined(first, "a variant of a change member")
 				return Arr.reduce(
 					rest,
-					lockedRelations(graph, session, writeCall(head.compiled)),
+					lockedRelations(graph, role.session, role.writeCall(head.compiled)),
 					(greatest, entry) =>
-						moreLocked(greatest, lockedRelations(graph, session, writeCall(entry.compiled)))
+						eitherLocked(
+							greatest,
+							lockedRelations(graph, role.session, role.writeCall(entry.compiled))
+						)
 				)
 			}
 		}
@@ -231,9 +227,7 @@ export const lockedLogin = (compiled: SnapshotCompiled): LockedLogin => {
 	return new Map(
 		Arr.map(rolesOf(compiled), (role) => [
 			role.name,
-			new Map(
-				Arr.map(role.members, ([name, member]) => [name, locked(role.session, member)] as const)
-			)
+			new Map(Arr.map(role.members, ([name, member]) => [name, locked(role, member)] as const))
 		])
 	)
 }
@@ -273,18 +267,18 @@ const moreCold = (a: ColdPlans, b: ColdPlans): ColdPlans => {
  */
 export const coldLogin = (compiled: SnapshotCompiled): ColdLogin => {
 	const graph = compiled.snapshot.derived.planned
-	const cold = (session: PlannedSession, member: MemberCall): ColdPlans => {
+	const cold = (role: RoleCalls, member: MemberCall): ColdPlans => {
 		switch (member.kind) {
 			case "read":
-				return coldPlans(graph, session, member.call)
+				return coldPlans(graph, role.session, member.call)
 			case "change": {
 				const [first, ...rest] = variantsEntries(member.variants)
 				const head = defined(first, "a variant of a change member")
 				return Arr.reduce(
 					rest,
-					coldPlans(graph, session, writeCall(head.compiled)),
+					coldPlans(graph, role.session, role.writeCall(head.compiled)),
 					(greatest, entry) =>
-						moreCold(greatest, coldPlans(graph, session, writeCall(entry.compiled)))
+						moreCold(greatest, coldPlans(graph, role.session, role.writeCall(entry.compiled)))
 				)
 			}
 		}
@@ -292,9 +286,7 @@ export const coldLogin = (compiled: SnapshotCompiled): ColdLogin => {
 	return new Map(
 		Arr.map(rolesOf(compiled), (role) => [
 			role.name,
-			new Map(
-				Arr.map(role.members, ([name, member]) => [name, cold(role.session, member)] as const)
-			)
+			new Map(Arr.map(role.members, ([name, member]) => [name, cold(role, member)] as const))
 		])
 	)
 }
@@ -336,7 +328,7 @@ export const realizedLogin = (compiled: SnapshotCompiled): RealizedLogin => {
 											realizedQueries(
 												graph,
 												role.session,
-												writeCall(
+												role.writeCall(
 													variantOn(member.variants, (context) => claims.has(context)).entry
 														.compiled
 												),

@@ -58,8 +58,10 @@ export { queryInput, type QueryInput } from "#compiler/program/input.ts"
 export {
 	pageAdvice,
 	pageKey,
+	pagePlans,
 	pageStatements,
 	readAdvice,
+	readPlans,
 	readStatements,
 	servedPage,
 	servedRead,
