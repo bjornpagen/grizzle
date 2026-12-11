@@ -548,6 +548,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	 */
 	const destroy = (): void => {
 		move("end")
+		close()
 		const flight = running
 		if (flight === undefined) {
 			return
@@ -555,7 +556,6 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		const from = flight.delivered.indexOf(undefined)
 		flight.owed.length = 0
 		flight.waiting = undefined
-		close()
 		flight.owed.push({
 			_tag: "end",
 			from: from < 0 ? flight.pipeline.length : from,

@@ -42,6 +42,12 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfEveryFlightOfOneSta
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
+				original: '\t\tcase "drained":\n\t\t\treturn severed\n',
+				replacement: '\t\tcase "drained":\n\t\t\treturn draining\n',
+				why: "A flight cancelled and drained keeps its connection, and a transaction's ROLLBACK is sent on a backend the CancelRequest may still reach: an alongside call or a write interrupted in its first flight sends its end alone after it; the flight properties fail on the flights' texts."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original: "\t\t\t\t\treturn Effect.as(answeredPast(sent, answered), answeredRound)",
 				replacement: "\t\t\t\t\treturn Effect.succeed(unreachedRound)",
 				why: "abandon destroys the connection after a CancelRequest that reached the server, so the answers the server made after the request never reach the client; both flight properties fail."

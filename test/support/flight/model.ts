@@ -553,12 +553,13 @@ const unsentEnd: Delivered = { answer: { _tag: "failed" }, ordinal: Number.POSIT
 /**
  * A call's answers by its layout's positions (layoutOf) over every flight it sent, and whether it sends its
  * transaction's end, as the model decides it: a read's or a rollback's one flight's, its end among them; a call over
- * two flights' (twoFlights) first flight's, then, where it sends its end (sendsEnd), its second's one answer, the end's,
- * and otherwise the end unsent (unsentEnd), which the server never made.
+ * two flights' (twoFlights) first flight's, then, where it sends its end (sendsEnd, and no interruption cancelled the
+ * first), its second's one answer, the end's, and otherwise the end unsent (unsentEnd), which the server never made.
  */
 export const callAnswers = (
 	call: Call,
-	flights: ReadonlyArray<SentFlight>
+	flights: ReadonlyArray<SentFlight>,
+	interruption: Interruption
 ): {
 	readonly delivered: ReadonlyArray<Delivered | undefined>
 	readonly made: ReadonlyArray<Answer | undefined>
@@ -568,7 +569,14 @@ export const callAnswers = (
 	if (!twoFlights(call) || first === undefined) {
 		return { delivered: first?.delivered ?? [], made: first?.made ?? [], endSent: true }
 	}
-	const endSent = sendsEnd(call, first.delivered)
+	/**
+	 * An interruption before the first flight drained cancels it (wire/batch.ts abandon), and a cancelled flight's
+	 * connection is destroyed once it drained, so its end is never sent.
+	 */
+	const cancelled =
+		interruption.at !== undefined &&
+		interruption.at < ordinalAt(first.delivered, first.delivered.length - 1)
+	const endSent = sendsEnd(call, first.delivered) && !cancelled
 	return endSent && second !== undefined
 		? {
 				delivered: [...first.delivered, ...second.delivered],

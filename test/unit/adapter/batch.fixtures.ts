@@ -156,7 +156,7 @@ const runOnce = (
 	const sent: ReadonlyArray<ReadonlyArray<Framed>> = Arr.map(session.flights(), (flight) =>
 		Arr.map(flight.pipeline, framed)
 	)
-	const answers = callAnswers(c.call, session.flights())
+	const answers = callAnswers(c.call, session.flights(), observations.interruption)
 	assert.deepEqual(
 		sent,
 		framingOf(c.call, answers.endSent, endOf(c.call, answers.delivered, observations.interruption)),

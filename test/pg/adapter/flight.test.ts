@@ -12,6 +12,7 @@ import {
 	situations,
 	space,
 	sqlOver,
+	unsettledAlone,
 	writing,
 	flightAims
 } from "#test/pg/adapter/flight.fixtures.ts"
@@ -226,19 +227,30 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 									return { blocked: false, at }
 								}
 								const serverRows = yield* onServer(c, observations.interruption)
-								const server = asSet(serverRows)
-								const difference = exact.diff(scripted, server)
+								const unsettled = unsettledAlone(
+									c,
+									callAnswers(c.call, run.session.flights(), observations.interruption).delivered,
+									observations.interruption,
+									scripted.cancelled
+								)
+								const settled = (o: Observation): Observation => ({
+									...o,
+									committed: Arr.filter(o.committed, (label) => !unsettled.has(label))
+								})
+								const server = settled(asSet(serverRows))
+								const judged = settled(scripted)
+								const difference = exact.diff(judged, server)
 								if (Option.isSome(difference)) {
 									return yield* Effect.die(
 										new Error(
-											`server disagrees with scripted: ${difference.value}\nserver ${Formatter.format(server)}, scripted ${Formatter.format(scripted)}\ninterrupted after ${k ?? "no"} answers`
+											`server disagrees with scripted: ${difference.value}\nserver ${Formatter.format(server)}, scripted ${Formatter.format(judged)}\ninterrupted after ${k ?? "no"} answers`
 										)
 									)
 								}
 								cx.note(`call ${c.call.kind} ${c.call.frame}`)
 								const point = interruptionPoint(
 									c.call,
-									callAnswers(c.call, run.session.flights()).delivered,
+									callAnswers(c.call, run.session.flights(), observations.interruption).delivered,
 									observations.interruption
 								)
 								if (point !== "none") {

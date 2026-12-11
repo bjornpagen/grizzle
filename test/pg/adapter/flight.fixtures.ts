@@ -5,15 +5,18 @@ import { constant, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { CaseSpace } from "#test/support/flight/cases.ts"
+import type { Interruption } from "#test/support/flight/drive.ts"
 import {
 	type Failure,
 	type FlightCase,
 	type FrameName,
 	frameWrites,
 	type InterruptionPoint,
+	layoutOf,
 	type Observation,
 	type Planned
 } from "#test/support/flight/model.ts"
+import type { Delivered } from "#test/support/flight/scripted.ts"
 import { testSql } from "#test/support/sql.ts"
 
 /** The kinds the server answers on demand. */
@@ -156,3 +159,28 @@ export const flightAims: ReadonlyArray<readonly [Reached<ScriptedFeature>, Gen<F
 	Arr.flatMap(flightCases, (c) =>
 		Arr.map(c.reaches, (situation) => [situation, constant(c.value)] as const)
 	)
+
+/**
+ * The statements alone of `c` whose commit no oracle can state once a CancelRequest was sent: each one the scripted run
+ * answered after its interruption. A request that reaches the backend after the statement it aimed at ended cancels
+ * whatever the backend runs next, a later statement alone among them, which commits at its own Sync or not as the
+ * request's arrival falls; a transaction's statements commit nothing after a cancelled flight either way.
+ */
+export const unsettledAlone = (
+	c: FlightCase,
+	delivered: ReadonlyArray<Delivered | undefined>,
+	interruption: Interruption,
+	cancelled: boolean
+): ReadonlySet<string> => {
+	const at = interruption.at
+	if (!cancelled || at === undefined) {
+		return new Set()
+	}
+	return new Set(
+		Arr.flatMap(layoutOf(c.call), (slot, index) =>
+			slot.role === "alone" && (delivered[index]?.ordinal ?? Number.POSITIVE_INFINITY) > at
+				? [slot.planned.label]
+				: []
+		)
+	)
+}

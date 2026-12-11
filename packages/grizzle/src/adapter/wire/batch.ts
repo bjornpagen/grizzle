@@ -788,10 +788,14 @@ const flightOutcomes = <P, F>(
  *   the round began, which starts the next round: the server ignores a request that reaches the backend while it reads
  *   a command (REL_19_0 src/backend/tcop/postgres.c 3536-3546, `if (!DoingCommandRead)`, and 4813-4823, which drops a
  *   cancel that arrived while it was idle), a statement not read yet among them, and an answer is the moment the
- *   backend has moved on to the next one. The flight's drain ends a round wherever it is.
- * - `severed`: a round's request never reached the server (CancelEnd `unreached`): the operating system or the
- *   server's TLS reports the server unreachable, so no request can stop the flight. The connection is destroyed, and
- *   what the server ran of the flight is unknown.
+ *   backend has moved on to the next one. The flight's drain ends a round wherever it is, and leads to `severed`: a
+ *   request a round sent may reach the backend only after the statement it aimed at ended, and cancel whatever the
+ *   backend runs next.
+ * - `severed`: a round sent a request, or its request never reached the server (CancelEnd `unreached`, the operating
+ *   system or the server's TLS reporting the server unreachable, so no request can stop the flight). The connection is
+ *   destroyed, so no query runs on a backend a request may still reach, the transaction's ROLLBACK among them: the
+ *   server aborts the transaction as the backend exits. Where the request never reached it, what the server ran of the
+ *   flight is unknown.
  *
  * A request the backend ignored while reading a command leaves the statement it then reads to run to its own end:
  * that statement's answer starts the next round, which stops the one after it.
@@ -863,11 +867,14 @@ const round = (session: Session, sent: Sent, answered: number): Effect.Effect<Ro
 		)
 	)
 
-/** The state after a round: drained; the next round, past every answer so far; or severed, the server unreachable. */
+/**
+ * The state after a round: the next round, past every answer so far; or severed, the flight drained after a request, or
+ * the server unreachable.
+ */
 const afterRound = (sent: Sent, end: RoundEnd): Abandoning => {
 	switch (end._tag) {
 		case "drained":
-			return draining
+			return severed
 		case "answered":
 			return { _tag: "cancelling", answered: answeredIn(sent) }
 		case "unreached":
@@ -878,8 +885,9 @@ const afterRound = (sent: Sent, end: RoundEnd): Abandoning => {
 /**
  * An interrupted flight's end (execute), run from where it stands (Abandoning) until it drained or was severed: a
  * flight that drained already, or whose session ended, sends nothing; any other is cancelled round after round until
- * the server has ended it, so the interruption ends only once the server runs nothing of the flight, or once a
- * CancelRequest could not reach the server, when the connection is destroyed, which fails every query still in flight.
+ * the server has ended it, then its connection destroyed, so the interruption ends only once the server runs nothing of
+ * the flight and nothing more runs on its backend, or once a CancelRequest could not reach the server, when the
+ * connection is destroyed at once, which fails every query still in flight.
  * No clock bounds it: it waits for the server's own answers, or for the operating system's report that the server
  * cannot be reached, and a caller that answers by a deadline states it on its own call.
  */
@@ -1308,11 +1316,13 @@ const runEntered = <P, F>(
  *   each time the server answers another query of the flight while it has not drained, it sends another, since the
  *   server ignores a CancelRequest that reaches the backend before it has read the statement. So the interruption ends
  *   only once the server has stopped the statement and runs nothing of the flight: its locks and its snapshot are
- *   released, and a COMMIT it sent has committed or not. The session is retired, never reused, and released closed,
- *   which counts it out of the pool before its permit admits another lease. No clock paces or ends it: a request the
- *   backend ignored leaves the statement it then reads to run to its own end, whose answer sends the next request.
- *   Only a connection whose CancelRequest could not reach the server, refused, timed out or reset as the operating
- *   system reports it, is destroyed, and what the server runs of the flight then is unknown. A committing transaction
+ *   released, and a COMMIT it sent has committed or not. Then its connection is destroyed: a request may reach the
+ *   backend after the statement it aimed at ended and cancel whatever it runs next, so nothing more runs on it, the
+ *   transaction's ROLLBACK among them, and the server aborts the transaction as the backend exits. The session is
+ *   retired, never reused, which counts it out of the pool before its permit admits another lease. No clock paces or
+ *   ends it: a request the backend ignored leaves the statement it then reads to run to its own end, whose answer sends
+ *   the next request. A connection whose CancelRequest could not reach the server, refused, timed out or reset as the
+ *   operating system reports it, is destroyed at once, and what the server runs of the flight then is unknown. A committing transaction
  *   (runCommitting) is interrupted as every flight of it is: one that lands before its COMMIT is written, while its
  *   statements run or between their answers and that write, commits nothing, since COMMIT is never written after it,
  *   and the transaction is rolled back; one while COMMIT is in flight cancels COMMIT, which commits or not as the

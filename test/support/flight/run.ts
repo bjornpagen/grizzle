@@ -156,7 +156,7 @@ export const observationsOf = (
 	}
 	const session = run.session
 	const interruption = driven.interruption
-	const answers = callAnswers(c.call, session.flights())
+	const answers = callAnswers(c.call, session.flights(), interruption)
 	return {
 		model: expected(c, answers.delivered, answers.made, interruption, answers.endSent),
 		run: observed(
