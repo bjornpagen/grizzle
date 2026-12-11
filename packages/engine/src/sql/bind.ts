@@ -2886,6 +2886,64 @@ const pointSplit = (
 }
 
 /**
+ * A read of `table` under `written` split around the points an earlier item of its level drives (`drives`, `before`):
+ * the column a `<>` of `conjuncts`, the read's own, excludes at a value reading an earlier item (`excludedPoint`), one a
+ * B-tree ranges past the equalities `bindings` bind (`rangeSideOf` of its gap, `btreeColumn`): the column of `range`,
+ * the one range a probe of the read takes past them (`rangedOf`), where it has one, and else the least such column by
+ * name; split at every point `conjuncts` exclude it at that is bound before its scan (`excludedPoints`), each a gap's
+ * bound, by `pointSplit`, each seek its bindings, `range`'s bounds and its gap's, so a probe of each gap's B-tree range
+ * for each driving row reads the rows the `<>`s hold of and no other. Every value of a B-tree's type is below, equal to
+ * or above any other of it, one of the three (nbtree's strategies), so `x < v` and `x > v` hold of disjoint rows whose
+ * union is exactly those `x <> v` holds of, none where `v` or `x` is NULL: O(log m + k) per driving row for its k rows,
+ * where a nested loop filtering the `<>` after joining reads every row of the read for each, Θ(nm) whatever the pairs
+ * (Law 2). None where its `=` bindings hold a unique key whole, a key probe whose one row the `<>` re-checks; where no
+ * driven `<>` so excludes a column; or where `range` ranges another column, which the read's B-tree ranges past its
+ * bindings in its place: the `<>` then a filter of the probe.
+ */
+const drivenSplit = (
+	table: BindTable,
+	written: string,
+	conjuncts: ReadonlyArray<Expr>,
+	bindings: ReadonlyArray<Binding>,
+	range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined,
+	before: (e: Expr) => boolean,
+	drives: (c: Expr) => boolean
+): Split | undefined => {
+	const equal = new Set(bindings.map((b) => b.column))
+	if (holdsKey(table, new Set(bindings.flatMap((b) => (b.op === "=" ? [b.column] : []))))) {
+		return undefined
+	}
+	const ranges = (column: string, value: Expr): boolean =>
+		btreeColumn(table, column) !== undefined &&
+		!equal.has(column) &&
+		rangeSideOf(binary("<", col(written, column), value), written, table) !== undefined
+	const columns =
+		range === undefined
+			? [...table.columns.keys()]
+			: range.key.kind === "suffix"
+				? []
+				: [range.key.column]
+	const [column] = columns
+		.filter((c) =>
+			conjuncts.some((x) => {
+				const value = excludedPoint(x, written, c, table)
+				return value !== undefined && drives(x) && before(value) && ranges(c, value)
+			})
+		)
+		.toSorted(compareStrings)
+	if (column === undefined) {
+		return undefined
+	}
+	const bounds = range?.conjuncts ?? []
+	const excluded = excludedPoints(conjuncts, written, column, table, before).filter(
+		(p) => !outsideRange(p.value, bounds, written, column)
+	)
+	return isNonEmpty(excluded)
+		? pointSplit([...bindings.map((b) => b.conjunct), ...bounds], column, excluded, written)
+		: undefined
+}
+
+/**
  * The conjuncts of `conjuncts` that bound where a walk (OneAccess `ordered`) of `table`, read under `written`, starts:
  * each an order comparison of its boundary column (OneAccess `ordered` `boundary`) and a value its level fixes (a
  * relation `enclosing` holds), the column as its range's key is (`rangedKeyOf`, through a collation or a cast
@@ -7671,6 +7729,90 @@ class Binder {
 			!isNonEmpty(restricted) || table === undefined
 				? range
 				: rangedOf(table, written, stated.flat(), owned, before, offered)
+		/**
+		 * The read split into seeks (Split), the UNION ALL of them a derived table under the read's alias, every column the
+		 * statement names of it its own: PostgreSQL's append relation of them at the read's level, LATERAL where a seek
+		 * reads an earlier item (`drives`, a driven split's, `drivenSplit`), so each seek is a probe of its range for each
+		 * driving row.
+		 */
+		const splitRead = (split: Split): BoundEntry => {
+			for (const c of split.taken) {
+				take(c)
+			}
+			/**
+			 * The take each seek states where its level orders this read's rows alone (OrderIntent `take`, `seekTake`), no
+			 * world view's reader restricting the read, and its ORDER BY reads the read and values its level fixes alone
+			 * (`seekOrders`): each seek is its own ORDER BY and LIMIT of its own (sql/ast.ts AccessTag), every condition of
+			 * the read its own beside the split's, none left above the seeks, so each seek's first k rows are those of its
+			 * part of the read and its walk stops once they are out, and the level's take merges them (PostgreSQL's Merge
+			 * Append of the seeks' Limits). None else: the seeks read every row of their parts, which the level sorts.
+			 */
+			const ownAlias = (a: string): boolean => a === written || enclosing(a)
+			const taking =
+				order?.take !== undefined &&
+				!isNonEmpty(restricted) &&
+				order.orderBy.every((item) => seekOrders(item, ownAlias))
+					? { tag: order.tag, orderBy: order.orderBy, limit: order.take }
+					: undefined
+			const rest =
+				taking === undefined ? [] : stated.flat().filter((c) => freeQualifiersOf(c).has(written))
+			for (const c of rest) {
+				take(c)
+			}
+			const delivered = isNonEmpty(delivers) ? delivers : [split.column]
+			const targets = delivered.map((c, at) => targetAs(col(written, c), `c${String(at + 1)}`))
+			this.#delivered.set(alias, {
+				kind: "generated",
+				names: new Map(delivered.map((c, at) => [c, `c${String(at + 1)}`]))
+			})
+			/**
+			 * Each seek reads the table as a source of its own, which no restriction keys: a seek is read through its
+			 * wrapper, fenced (`armed`), which PostgreSQL pushes no qual past, so a world view reader's restriction is a
+			 * filter above the seeks, never a condition of their reads.
+			 */
+			const seek = (conditions: ReadonlyArray<Expr>): SetOperand => {
+				const read = core(targets, [{ ...source }], [...conditions, ...rest])
+				return taking === undefined
+					? read
+					: {
+							...operandSelect(read),
+							orderBy: taking.orderBy,
+							limit: accessed(taking.tag, taking.limit)
+						}
+			}
+			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
+				kind: "derived",
+				query: operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek))),
+				alias: written,
+				lateral: split.seeks.some((s) => s.some(drives))
+			}
+			const on = allOf(ons)
+			return this.derivedEntry(
+				entry.join === "on" || entry.join === "left"
+					? { join: entry.join, source: seeks, on }
+					: { join: entry.join, source: seeks },
+				seeks,
+				delivered,
+				place,
+				where,
+				here,
+				outer,
+				alias
+			)
+		}
+		/**
+		 * The read split around the points its `<>`s exclude its column at, one an earlier item drives among them
+		 * (`drivenSplit`): each seek a probe of its gap's B-tree range for each driving row, never a whole read a nested
+		 * loop filters by the `<>` after joining (Law 2).
+		 */
+		const driven =
+			table === undefined || isNonEmpty(restricted)
+				? undefined
+				: drivenSplit(table, written, stated.flat(), bindings, ownRange, before, drives)
+		if (driven !== undefined) {
+			this.#ownRows.set(alias, "sought")
+			return splitRead(driven)
+		}
 		if (
 			table !== undefined &&
 			(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&
@@ -7810,69 +7952,7 @@ class Binder {
 			take(p.conjunct, ...foldedText(true, [p.conjunct]))
 		}
 		if (split !== undefined) {
-			for (const c of split.taken) {
-				take(c)
-			}
-			/**
-			 * The take each seek states where its level orders this read's rows alone (OrderIntent `take`, `seekTake`), no
-			 * world view's reader restricting the read, and its ORDER BY reads the read and values its level fixes alone
-			 * (`seekOrders`): each seek is its own ORDER BY and LIMIT of its own (sql/ast.ts AccessTag), every condition of
-			 * the read its own beside the split's, none left above the seeks, so each seek's first k rows are those of its
-			 * part of the read and its walk stops once they are out, and the level's take merges them (PostgreSQL's Merge
-			 * Append of the seeks' Limits). None else: the seeks read every row of their parts, which the level sorts.
-			 */
-			const ownAlias = (a: string): boolean => a === written || enclosing(a)
-			const taking =
-				order?.take !== undefined &&
-				!isNonEmpty(restricted) &&
-				order.orderBy.every((item) => seekOrders(item, ownAlias))
-					? { tag: order.tag, orderBy: order.orderBy, limit: order.take }
-					: undefined
-			const rest =
-				taking === undefined ? [] : stated.flat().filter((c) => freeQualifiersOf(c).has(written))
-			for (const c of rest) {
-				take(c)
-			}
-			const delivered = isNonEmpty(delivers) ? delivers : [split.column]
-			const targets = delivered.map((c, at) => targetAs(col(written, c), `c${String(at + 1)}`))
-			this.#delivered.set(alias, {
-				kind: "generated",
-				names: new Map(delivered.map((c, at) => [c, `c${String(at + 1)}`]))
-			})
-			/**
-			 * Each seek reads the table as a source of its own, which no restriction keys: a seek is read through its
-			 * wrapper, fenced (`armed`), which PostgreSQL pushes no qual past, so a world view reader's restriction is a
-			 * filter above the seeks, never a condition of their reads.
-			 */
-			const seek = (conditions: ReadonlyArray<Expr>): SetOperand => {
-				const read = core(targets, [{ ...source }], [...conditions, ...rest])
-				return taking === undefined
-					? read
-					: {
-							...operandSelect(read),
-							orderBy: taking.orderBy,
-							limit: accessed(taking.tag, taking.limit)
-						}
-			}
-			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
-				kind: "derived",
-				query: operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek))),
-				alias: written,
-				lateral: false
-			}
-			const on = allOf(ons)
-			return this.derivedEntry(
-				entry.join === "on" || entry.join === "left"
-					? { join: entry.join, source: seeks, on }
-					: { join: entry.join, source: seeks },
-				seeks,
-				delivered,
-				place,
-				where,
-				here,
-				outer,
-				alias
-			)
+			return splitRead(split)
 		}
 		if (apart !== undefined) {
 			take(apart)

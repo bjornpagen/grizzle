@@ -258,6 +258,11 @@ rules among them, is read the same way, the relation pushed into the query and s
 stored read's index, beside any equality that also joins it, never joined by a hash at the equality and filtered by
 the relation after.
 
+`Logic.ne(a, b)` joining two reads, `b` a field of the later read that a B-tree orders, reads the later read by its
+B-tree twice for each row of the earlier, at `b < a` and at `b > a`: every value is below, equal to or above any other,
+so the two ranges hold exactly the rows the inequality keeps, each once, and the read touches the rows it answers
+rather than every row of the later read for each row of the earlier.
+
 ### No outer joins
 
 Where SQL would LEFT JOIN and fill the gaps with NULL, a second rule covers the rows that have no match:
