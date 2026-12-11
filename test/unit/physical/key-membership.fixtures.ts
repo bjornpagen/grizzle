@@ -1,12 +1,14 @@
 /**
  * What key-membership.test.ts reads: its box of served reads of T(v, f, b) keyed by (v, f), v a vector of three
  * components or an int4, each holding v to a membership of one literal or of two, and what each read's served file
- * sends: the advice its transaction is planned under (sql/advice.ts) and T's primary key as an advice names it.
+ * sends: the advice its transaction is planned under (sql/advice.ts), T's primary key as an advice names it, and the
+ * alias the read's statement reads T's table under, which its advice names T's scan by.
  */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect } from "effect"
+import { regex } from "arkregex"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -74,12 +76,18 @@ const loginOf = (c: MembershipCase) => {
 	})
 }
 
-/** What a case's served file sends for its read: its advice, and T's primary key as an advice names it
- * (`<schema>.<name>`), the key of the table its installation creates for T, the one whose columns are v, f and b. */
+/** What a case's served file sends for its read: its advice, T's primary key as an advice names it
+ * (`<schema>.<name>`), the key of the table its installation creates for T, the one whose columns are v, f and b, and
+ * every alias the read's statement gives that table, `"<schema>"."<table>" AS "<alias>"`, each the target its advice
+ * names a scan of T by (a role reads a relation it holds whole from its table, physical/ddl/names.ts). */
 interface Served {
 	readonly advice: string
 	readonly key: string
+	readonly aliases: ReadonlyArray<string>
 }
+
+/** A table read in a statement's text: its quoted schema and name, and its alias. */
+const tableAlias = regex('"([^"]+)"\\."([^"]+)" AS "([^"]+)"', "g")
 
 export const servedOf = (c: MembershipCase): Served => {
 	const app = loginOf(c)
@@ -88,17 +96,25 @@ export const servedOf = (c: MembershipCase): Served => {
 	const { installation } = Effect.runSync(
 		compiledInstallation(built, owned, firstCodebook(rostersOf(owned)))
 	)
-	const keys = Arr.flatMap(installation.statements, (s) =>
+	const tables = Arr.flatMap(installation.statements, (s) =>
 		s.kind === "createTable" &&
 		Arr.every(["v", "f", "b"], (name) => Arr.some(s.columns, (col) => col.name === name))
-			? [`${s.table.schema}.${s.primaryKey.name}`]
+			? [{ table: s.table, key: `${s.table.schema}.${s.primaryKey.name}` }]
 			: []
 	)
+	const t = defined(tables[0], "T's table among the installation's statements")
 	const reads = Arr.flatMap(compiledServed(app).file.roles, (r) =>
-		Arr.flatMap(r.members, (m) => (m.kind === "read" ? [m.read.advice] : []))
+		Arr.flatMap(r.members, (m) => (m.kind === "read" ? [m.read] : []))
 	)
+	const read = defined(reads[0], "the login serves its read")
+	const sql = read.source.statement.spec.text.sql
 	return {
-		advice: defined(reads[0], "the login serves its read"),
-		key: defined(keys[0], "T's table among the installation's statements")
+		advice: read.advice,
+		key: t.key,
+		aliases: Arr.flatMap(Arr.fromIterable(Str.matchAll(tableAlias)(sql)), (match) =>
+			match[1] === t.table.schema && match[2] === t.table.name
+				? [defined(match[3], "T's alias")]
+				: []
+		)
 	}
 }
