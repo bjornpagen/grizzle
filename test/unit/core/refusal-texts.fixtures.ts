@@ -5158,6 +5158,28 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			kind: "malformation",
 			what: {
 				kind: "schema",
+				fault: { kind: "closedTransition", statement: "empty Kept", relation: "R" }
+			}
+		},
+		sentence:
+			"empty Kept over an open relation; R is closed, its facts inserted and never changed or deleted, so it has no transition: declare it mutable(R) inside a unit"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
+				fault: { kind: "rangeTransition", statement: "empty Kept", relation: "R" }
+			}
+		},
+		sentence:
+			"empty Kept over a relation keyed by scalars; R's primary key holds a range, where a put displaces the rows its range overlaps at other keys, so no row keeps its key across a change"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "schema",
 				fault: { kind: "catalogEntry", entry: { kind: "primaryKey", relation: "R" } }
 			}
 		},
