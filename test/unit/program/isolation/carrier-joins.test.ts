@@ -169,8 +169,9 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
-				replacement: "\t\t\t\t...parts.values\n",
+				original:
+					"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
+				replacement: "\t\t\t\t...parts.values.filter((v) => !(output && countsItsRows(v)))\n",
 				why: "A fill's array_agg counts the rows beneath it: the admitting service account read by admitStudent's first statement is counted, an absence outside every unit, and the fill is joined with nothing."
 			},
 			{

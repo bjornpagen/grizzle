@@ -2167,6 +2167,12 @@ const carrierFill = (value: Expr): string | undefined => {
 	return setting === undefined ? undefined : settingCarrier(setting)
 }
 
+/** Whether a value is its core's number of rows, `count(*)` with no FILTER or OVER, cast or not. */
+const countsItsRows = (value: Expr): boolean => {
+	const u = uncast(value)
+	return u.kind === "call" && u.star && u.filter === undefined && u.over === undefined
+}
+
 /** The carriers a core's values fill (carrierFill), each once, in their order. */
 const filledCarriers = (values: ReadonlyArray<Expr>): ReadonlyArray<string> => [
 	...new Set(values.flatMap((v) => carrierFill(v) ?? []))
@@ -3409,19 +3415,35 @@ export class Walk<Top extends Arrival> {
 		return core
 	}
 
+	/** Whether a core walked at `c` is the statement's own output: it stands at the statement's top, positive and
+	 * uncounted, and its rows feed no write, so only the host reads them. */
+	#output(c: Context<Top>): boolean {
+		const feeds = this.#feeds()
+		return (
+			c.core === "top" &&
+			c.polarity === "positive" &&
+			!c.counted &&
+			feeds !== "site" &&
+			!isNonEmpty(feeds)
+		)
+	}
+
 	/** `#core`, its writes and fills fed as the walk stands: a carrier's fill aggregates its core's rows into the
-	 * carrier's arrays, which carry those rows, so it counts nothing (carrierFill). */
+	 * carrier's arrays, which carry those rows, so it counts nothing (carrierFill); and the statement's own output's
+	 * count of its rows (#output, countsItsRows) is the number of the rows it reads, a function of them alone, so it
+	 * counts nothing either: its reads are its rows' reads. */
 	#coreOf(parts: CoreParts, c: Context<Top>, pushed: ReadonlyArray<Scoped>): number {
 		const sources = sourcesOf(parts.from)
 		const conditions = [...conjunctsOf(parts.where), ...innerConditions(sources)]
 		const outerConditions = sources.flatMap((s) => (s.join === "left" ? conjunctsOf(s.on) : []))
+		const output = this.#output(c)
 		const aggregates =
 			parts.grouped ||
 			[
 				...conditions,
 				...outerConditions,
 				...conjunctsOf(parts.having),
-				...parts.values.filter((v) => carrierFill(v) === undefined)
+				...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))
 			].some(holdsRows)
 		const core = this.cores.length
 		this.cores.push([])
@@ -5850,7 +5872,9 @@ const probeAt = <Core extends SiteCore>(
  *   CONFLICT, an INSERT's own arbitration and a MERGE's NOT MATCHED; else `negated` where its rows reach the
  *   statement by their absence (NOT EXISTS, NOT IN, EXCEPT's later arms, NOT) or either way (a predicate in a value or
  *   a branch, a NOT MATCHED BY SOURCE's source, a schema function no names clear); else `counted` beneath a scalar or
- *   ARRAY subquery or a core that counts; else `positive`.
+ *   ARRAY subquery or a core that counts; else `positive`. A core counts nothing by a carrier's fill (carrierFill) or
+ *   by the count(*) of the statement's own output (#output, countsItsRows): a counted insert's arm
+ *   (write/program/counted.ts) reads its rows as the arm that returned them did.
  * - A write's read of a stored table driven by its rows (a `probe` source) is a read of that table under its own
  *   conditions alone, each probed column equal to its value and the filter's conjuncts, read where it stands: a probe
  *   is a source every row of its core comes through.

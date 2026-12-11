@@ -8,7 +8,8 @@
  * package so learned); and metis's operator permission (MR-OPS-GAPS G5), a grant
  * read at the person the signed-in clerk's account holds and the constant program "assign". Each login compiles for
  * READ COMMITTED as generate compiles it, and each member's facts are read under the installation the IR alone gives
- * (program/isolation/borrows.ts borrowInstallationOf).
+ * (program/isolation/borrows.ts borrowInstallationOf). Each answer inserts a relation no other statement of it writes,
+ * so its statement returns its count (write/program/counted.ts), which reads its rows as returning them did.
  *
  * Oracle: each variant of the member proves exactly the borrows the rules restate over its case (borrow-sites.fixtures.ts
  * expectedOf), with no fault: the learner borrows Learner exclusively at its child and Package shared at its session's
@@ -24,7 +25,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	caseGen,
@@ -53,8 +54,24 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			kind: "specification",
 			name: "the borrows the rules restate over each case: Learner exclusive at the child, Package shared at the session's package held under Learner or learned, the session at the current stage the learner's Current row holds where it is read there, Learner at the buddy its Buddy row holds, none for the operator's permission"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/program/isolation/borrow-sites.test.ts#aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearnedOrHeldAndFaultsNowhere:-:0.1"
+				),
+				reason:
+					"The learner's sitting, its session outside every unit: the answer's counted insert (write/program/counted.ts) read its arm's count(*) as a count of its rows, the session's read at (child, stage) beneath it counted and negated, `direct TestSession` (red from 5433b88a to 7e2fd9b1)",
+				since: "2026-12-11"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
+				replacement: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
+				why: "A counted insert's arm, count(*) of the statement's own output, counts its reads: the session read beneath it at (child, stage), outside every unit, is a count of a relation a role writes by direct SQL, a `direct TestSession` fault, though the arm that returned the same rows was admitted (the red at 5433b88a, HEAP-PEAK)."
+			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: '\t\t\t\treturn rows\n\t\t\t}\n\t\t\tcase "function":',

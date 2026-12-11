@@ -2298,6 +2298,7 @@ export type Shape =
 	| "a group keyed through two derived tables"
 	| "a grouped count judged by its own rows"
 	| "an ungrouped count judged by the core its value lands in"
+	| "an output's count of its own rows"
 	| "a probed core reading a one-core derived table or CTE"
 	| "a probed core reading a UNION"
 	| "a probed core reading an INTERSECT or an EXCEPT"
@@ -3199,11 +3200,23 @@ class Expect {
 	): number {
 		const id = this.cores.length
 		this.cores.push([])
+		/** Whether it counts: its aggregate does, but where it is the statement's own output (at its top, positive, its
+		 * rows feeding no write) and counts its own rows, count(*), the number of the rows the host reads, a function of
+		 * those rows alone, which counts nothing. */
+		const output =
+			place.core === undefined &&
+			place.polarity === "positive" &&
+			!place.counted &&
+			!Arr.isReadonlyArrayNonEmpty(place.feeds)
+		const counting = counts(c.aggregate) && !(output && c.aggregate.kind === "countStar")
+		if (output && c.aggregate.kind === "countStar") {
+			this.shapes.add("an output's count of its own rows")
+		}
 		const entered: Place = this.opening(
 			place,
 			{
 				...place,
-				counted: place.counted || counts(c.aggregate),
+				counted: place.counted || counting,
 				core: id
 			},
 			c.aggregate.kind === "groupBy" ? id : undefined
@@ -3217,7 +3230,7 @@ class Expect {
 					? (place.closure ?? this.disjunction(place, "universal"))
 					: undefined
 		}
-		if (!place.counted && counts(c.aggregate)) {
+		if (!place.counted && counting) {
 			this.shapes.add(
 				c.aggregate.kind === "groupBy"
 					? "a grouped count judged by its own rows"
@@ -3407,7 +3420,7 @@ class Expect {
 				)
 				break
 		}
-		this.cores[id] = c.aggregate.kind === "groupBy" || !counts(c.aggregate) ? rows : []
+		this.cores[id] = c.aggregate.kind === "groupBy" || !counting ? rows : []
 		if (Arr.some(this.probes, (probe) => probe.core === id)) {
 			if (Arr.some(sources, (s) => s.kind === "probe")) {
 				this.shapes.add("a probed core reading a probe")

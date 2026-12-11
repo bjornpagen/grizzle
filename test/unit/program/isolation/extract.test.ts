@@ -20,8 +20,9 @@
  * Oracle: the extractor's specification restated over the drawn shape, never over the built statements.
  * - A read's polarity: NOT flips it, an EXCEPT arm after the first flips it, EXISTS keeps it and NOT EXISTS flips it
  *   in a condition, and in a value either is either way, `both`. Counted beneath a counting core (a GROUP BY, a
- *   HAVING, a call over many rows, an aggregate's or a window's), a scalar subquery and an ARRAY. Probe on the table
- *   sources of an EXISTS's own cores alone.
+ *   HAVING, a call over many rows, an aggregate's or a window's), a scalar subquery and an ARRAY, but a count(*) of the
+ *   statement's own output (a core at its top, positive, feeding no write), the number of the rows the host reads,
+ *   which counts nothing. Probe on the table sources of an EXISTS's own cores alone.
  * - A read's mode: arbiter for a probe of a relation its statement writes, an ON CONFLICT, and a MERGE's NOT MATCHED
  *   where it writes; else negated where not positive; else counted where counted; else positive. A probe reads its
  *   table bound by its own equalities, alone; a probe is a row source of its core.
@@ -167,6 +168,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				"a group keyed through two derived tables",
 				"a grouped count judged by its own rows",
 				"an ungrouped count judged by the core its value lands in",
+				"an output's count of its own rows",
 				"a probed core reading a one-core derived table or CTE",
 				"a probed core reading a UNION",
 				"a probed core reading an INTERSECT or an EXCEPT",
@@ -365,6 +367,13 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
+					replacement: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
+					why: "The count(*) of a statement's own output counts its core: a SELECT statement's count of its rows opens a probe outside every core and reads its sources counted, where they are the rows the host reads."
+				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
