@@ -97,7 +97,8 @@ export const outOfLocks = Object.freeze(
 		column: unsaid,
 		dataType: unsaid,
 		detail: unsaid,
-		hint: { _tag: "Said", text: 'You might need to increase "max_locks_per_transaction".' }
+		hint: { _tag: "Said", text: 'You might need to increase "max_locks_per_transaction".' },
+		where: unsaid
 	})
 )
 

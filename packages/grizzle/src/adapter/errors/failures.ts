@@ -81,6 +81,12 @@ export interface ErrorResponse {
 	readonly dataType: ReportedText
 	readonly detail: ReportedText
 	readonly hint: ReportedText
+	/**
+	 * The CONTEXT, where the server says where in a routine the error arose: a flight function's statement by its line
+	 * ("PL/pgSQL function <schema>.<name>(<args>) line N at ..."), which attributes a flight's failure to its statement
+	 * (write/program/flight-function.ts `lines`).
+	 */
+	readonly where: ReportedText
 }
 
 /** A field as the server gave it: an empty one says nothing, as an absent one does. */
@@ -118,6 +124,7 @@ export class ServerError extends Data.TaggedError("ServerError")<{
 	readonly dataType: ReportedName<DomainName>
 	readonly detail: ReportedText
 	readonly hint: ReportedText
+	readonly where: ReportedText
 }> {
 	constructor(report: ErrorResponse) {
 		super({
@@ -130,7 +137,8 @@ export class ServerError extends Data.TaggedError("ServerError")<{
 			column: named(report.column),
 			dataType: named(report.dataType),
 			detail: said(report.detail),
-			hint: said(report.hint)
+			hint: said(report.hint),
+			where: said(report.where)
 		})
 	}
 }

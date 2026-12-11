@@ -21,6 +21,9 @@ export const installedTypes = (schema: string): TypeSchema => typeSchema(schema)
 export const installationTypes = (installation: Identity<"schema">): TypeSchema =>
 	installedTypes(identifierOf(installation))
 
+/** The schema of a generation's flights (write/program/flight-function.ts), whose input composite types it holds. */
+export const flightTypes = (schema: string): TypeSchema => typeSchema(schema)
+
 /** The schema of the vector extension's types, the one the installation was given for the extension. */
 export const vectorTypes = (schema: string): TypeSchema => typeSchema(schema)
 

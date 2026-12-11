@@ -20,7 +20,7 @@ const fatalSeverities: ReadonlySet<string> = new Set(["FATAL", "PANIC"])
 
 /**
  * The driver's DatabaseError read, once, into ServerError's one constructor, as the server gave it (its SQLSTATE,
- * message, routine, DETAIL, HINT and identity fields, an empty one naming nothing), refused or terminated by its severity, or
+ * message, routine, DETAIL, HINT, CONTEXT and identity fields, an empty one naming nothing), refused or terminated by its severity, or
  * undefined when it carries no SQLSTATE. The outcome mapping (key-law map, DETAIL codec, transient failures) belongs
  * to the operation that ran the statement.
  */
@@ -39,7 +39,8 @@ export const serverFailure = (error: PgDatabaseError): ServerAnswer | undefined 
 		column: saidOf(error.column),
 		dataType: saidOf(error.dataType),
 		detail: saidOf(error.detail),
-		hint: saidOf(error.hint)
+		hint: saidOf(error.hint),
+		where: saidOf(error.where)
 	})
 	return Predicate.isString(error.severity) && fatalSeverities.has(error.severity)
 		? { _tag: "terminated", error: kept }

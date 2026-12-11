@@ -176,6 +176,7 @@ interface Report {
 	readonly dataType: string | undefined
 	readonly detail: string | undefined
 	readonly hint: string | undefined
+	readonly where: string | undefined
 }
 
 export const reportFields = [
@@ -186,7 +187,8 @@ export const reportFields = [
 	"column",
 	"dataType",
 	"detail",
-	"hint"
+	"hint",
+	"where"
 ] as const
 
 /** The SQLSTATEs the adapter branches on, by PostgreSQL's codes (errcodes.txt) and grizzle's fence's own. */
@@ -236,6 +238,7 @@ const reportOf = (code: Gen<string>): Gen<Report> =>
 			dataType: source.draw(fieldGen),
 			detail: source.draw(fieldGen),
 			hint: source.draw(fieldGen),
+			where: source.draw(fieldGen),
 			routine: source.draw(fieldGen)
 		}),
 		(r): Report => r
@@ -512,6 +515,7 @@ const databaseError = (r: Report): DatabaseError => {
 	error.dataType = r.dataType
 	error.detail = r.detail
 	error.hint = r.hint
+	error.where = r.where
 	return error
 }
 
@@ -527,7 +531,8 @@ export const publicServerError = (r: Report): Failures.ServerError => {
 		column: saidOf(r.column),
 		dataType: saidOf(r.dataType),
 		detail: saidOf(r.detail),
-		hint: saidOf(r.hint)
+		hint: saidOf(r.hint),
+		where: saidOf(r.where)
 	})
 	const sqlstate: string = built.sqlstate
 	assert.equal(sqlstate, r.code)

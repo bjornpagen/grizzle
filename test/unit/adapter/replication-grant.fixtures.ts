@@ -18,7 +18,8 @@ const serverError = (sqlstate: Sqlstate): ServerError =>
 		column: unsaid,
 		dataType: unsaid,
 		detail: unsaid,
-		hint: unsaid
+		hint: unsaid,
+		where: unsaid
 	})
 
 /** What a case's step answers: the block's refusal, its answer; or a flight's failure, the session's. */

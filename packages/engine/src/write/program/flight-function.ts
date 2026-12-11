@@ -19,9 +19,10 @@
  * hold, or a riding read-back's arms are its own: a part whose needs fail reads only inputs that hold no fact, and every
  * setting it reads is set, so it writes and returns nothing.
  *
- * Its output is the rows of every statement that returns rows, each row one record of the function's result: the
- * statement's index among the flight's statements and the row's cells as one record text (`ROW(...)::text`), each cell
- * its type's output text as PostgreSQL's output function writes it, which a row sent alone carries on the wire. A
+ * Its output is the rows of every statement that returns rows, each row one text of the function's result (RETURNS
+ * SETOF text): one record text (`ROW(...)::text`), its first cell the statement's index among the flight's statements,
+ * then the row's cells, each its type's output text as PostgreSQL's output function writes it, which a row sent alone
+ * carries on the wire (runtime/write/record.ts reads it back). A
  * statement's targets are replaced in place, so no level is added to it and the advice its plan was bound with names
  * the same relations; a statement that deduplicates its rows or orders them itself is a defect (`distinctRows`,
  * `unordered`), since records would deduplicate or order on their texts.
@@ -68,6 +69,9 @@ const flightInputName = "__in"
 export interface FlightInput {
 	readonly attribute: string
 	readonly type: string
+	/** The same type as the statement's AST states it, which the call that fills the attribute casts its value to
+	 * (runtime/write/flight-call.ts). */
+	readonly ref: TypeRef
 	readonly slot: WriteParamSlot
 }
 
@@ -123,7 +127,7 @@ class Inputs {
 		if (known !== undefined) {
 			return known
 		}
-		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, type, slot })
+		const input = Object.freeze({ attribute: `s${String(this.#bySlot.size + 1)}`, type, ref, slot })
 		this.#bySlot.set(key, input)
 		this.#caller.type(ref)
 		return input
@@ -199,19 +203,12 @@ const spelledAsInputs = (
 		return `${out}${inputRead(inputs.of(slot, p.type, ref), p.type)}${p.after}`
 	}, cut.head)
 
-/** The rows of a statement as its function returns them: its index, then its targets' cells as one record text. */
-const recordTargets = (
-	targets: ReadonlyArray<Target>,
-	index: number
-): readonly [Target, Target] => {
-	const [first, ...rest] = targets
-	return first === undefined
+/** The rows of a statement as its function returns them: one record text, its statement's index its first cell, then its
+ * targets' cells. */
+const recordTargets = (targets: ReadonlyArray<Target>, index: number): readonly [Target] =>
+	targets.length === 0
 		? defect("a statement whose rows a flight returns delivers a column")
-		: [
-				target(lit.int(index, types.integer)),
-				target(composite([first.expr, ...rest.map((t) => t.expr)], types.text))
-			]
-}
+		: [target(composite([lit.int(index, types.integer), ...targets.map((t) => t.expr)], types.text))]
 
 /** A set core delivering its rows as records. */
 const recordSetCore = (core: SetCore, index: number): SetCore =>

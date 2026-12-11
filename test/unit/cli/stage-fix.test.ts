@@ -276,7 +276,8 @@ const refused = new ServerError({
 	column: unsaid,
 	dataType: unsaid,
 	detail: unsaid,
-	hint: unsaid
+	hint: unsaid,
+	where: unsaid
 })
 
 /** The server's refusal of a statement with `sqlstate` and `detail`. */
@@ -291,7 +292,8 @@ const serverError = (sqlstate: Sqlstate, detail: string | undefined) =>
 		column: unsaid,
 		dataType: unsaid,
 		detail: detail === undefined ? unsaid : { _tag: "Said", text: detail },
-		hint: unsaid
+		hint: unsaid,
+		where: unsaid
 	})
 
 /** A connection the transport lost under a query. */

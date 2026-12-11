@@ -325,7 +325,8 @@ const lossOf = (way: LostFeature): ConnectionLost =>
 							column: unsaid,
 							dataType: unsaid,
 							detail: unsaid,
-							hint: unsaid
+							hint: unsaid,
+							where: unsaid
 						})
 					}
 	})

@@ -49,7 +49,8 @@ const refusedWith = (sqlstate: Sqlstate): StatementFailed =>
 			column: unsaid,
 			dataType: unsaid,
 			detail: unsaid,
-			hint: unsaid
+			hint: unsaid,
+			where: unsaid
 		}),
 		laws: []
 	})

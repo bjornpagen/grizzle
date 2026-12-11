@@ -55,7 +55,8 @@ const report = new ServerError({
 	column: unsaid,
 	dataType: unsaid,
 	detail: { _tag: "Said", text: "the role holds no SELECT on the ledger" },
-	hint: { _tag: "Said", text: "grant it, or connect as the schema's owner" }
+	hint: { _tag: "Said", text: "grant it, or connect as the schema's owner" },
+	where: unsaid
 })
 
 /** The server ended the session with the report: a FATAL it closes the connection after. */
