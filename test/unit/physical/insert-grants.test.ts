@@ -384,8 +384,8 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			},
 			{
 				file: "packages/engine/src/schema/entry.ts",
-				original: '\t\t? "none"\n\t\t: "rows"\n',
-				replacement: '\t\t? "rows"\n\t\t: "rows"\n',
+				original: '\troot: "none",\n',
+				replacement: '\troot: "rows",\n',
 				why: "A query entry over a family's owner deletes rows: its role holds DELETE on the owner's table, which no delete through the entry uses, against the rule's."
 			},
 			{

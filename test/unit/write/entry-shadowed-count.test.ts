@@ -101,8 +101,7 @@ export const anEntryFieldNamedAsItsImmutableOwnersCountIsRefusedWhenItsRoleIsBui
 		kills: [
 			{
 				file: "packages/engine/src/schema/entry.ts",
-				original:
-					"\t\t\t? [...head.keys()].find((headField) => family(target, headField))\n",
+				original: "\t\t\t? [...head.keys()].find((headField) => family(target, headField))\n",
 				replacement: "\t\t\t? undefined\n",
 				why: "No entry field is checked against the counts an immutable owner's slot carries: the role is built, and its slot holds the entry's `members` beside Owner's count of that name."
 			}
