@@ -7,13 +7,17 @@ import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { type WorkloadPhysical, withWorkload } from "#compiler/physical/access/extension.ts"
+import { readColumns } from "#compiler/physical/indexes/coverage.ts"
+import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
+import { identText } from "#compiler/physical/obligations/graph.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { paramValue } from "#compiler/query/build/rule.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
+import { isChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
@@ -111,7 +115,11 @@ export const wholeIdents: ReadonlySet<ManifestIdent> = new Set(
  */
 export const alone: ReadonlyMap<
 	string,
-	{ readonly access: ReadonlySet<string>; readonly asked: ReadonlySet<string> }
+	{
+		readonly access: ReadonlySet<string>
+		readonly asked: ReadonlySet<string>
+		readonly writes: Installation["borrows"]["writes"]
+	}
 > = new Map(
 	Arr.map(named, ([name, program]) => {
 		const installed = succeeded(servingWith(W.Work, { [name]: program }), `${name} installs alone`)
@@ -120,6 +128,7 @@ export const alone: ReadonlyMap<
 			name,
 			{
 				access,
+				writes: installed.borrows.writes,
 				asked: new Set([
 					...access,
 					...Arr.flatMap(installed.manifest.objects, (o) =>
@@ -130,6 +139,83 @@ export const alone: ReadonlyMap<
 		] as const
 	})
 )
+
+/** Whether an object is a table's storage parameters (physical/ddl/fill.ts addTableStorage). */
+export const isStorage = (o: Installation["manifest"]["objects"][number]): boolean =>
+	o.kind === "tableStorage"
+
+/**
+ * Whether the sub-workload `kept`'s role writes by direct SQL: a role that serves no ChangeSet writes whatever its
+ * privileges permit, as the empty workload's does, and one that serves a ChangeSet writes only what its ChangeSets
+ * state (program/isolation/borrows.ts installationWrites).
+ */
+export const writesDirectly = (kept: ReadonlyArray<(typeof named)[number]>): boolean =>
+	!Arr.some(kept, ([, program]) => isChangeSetValue(program))
+
+/**
+ * The relations the sub-workload `kept` updates in place: every relation the login's role may UPDATE where it writes
+ * by direct SQL (writesDirectly), else those each kept ChangeSet updates, as its installation alone records them.
+ */
+const updatedInPlace = (kept: ReadonlyArray<(typeof named)[number]>): ReadonlySet<string> => {
+	const changes = Arr.filter(kept, ([, program]) => isChangeSetValue(program))
+	const writes = !writesDirectly(kept)
+		? Arr.flatMap(changes, ([name]) =>
+				Arr.filter(
+					defined(alone.get(name), name).writes,
+					(w) => w.by.kind === "served" && w.by.updates
+				)
+			)
+		: Arr.filter(lawsAlone.borrows.writes, (w) => w.privileges.includes("UPDATE"))
+	return new Set(Arr.map(writes, (w) => w.relation))
+}
+
+/**
+ * The table storage objects the installation `sub` of the sub-workload `kept` holds, by ident: a second implementation
+ * of physical/ddl/fill.ts addTableStorage over what the installation states. An immutable relation's table holds its
+ * freeze age in every installation; a mutable one's holds a fill where the sub-workload updates it in place
+ * (updatedInPlace) and some field an update may write, outside its primary key, is read by none of the installation's
+ * indexes. The worked example's rows are narrow, so a page holds room for every row's new version (fill.ts heapFill
+ * reserved, never packed).
+ */
+export const storageOf = (
+	sub: Installation,
+	kept: ReadonlyArray<(typeof named)[number]>
+): ReadonlySet<string> => {
+	const updated = updatedInPlace(kept)
+	return new Set(
+		Arr.flatMap(Rec.toEntries(lawsAlone.laws.theory.relations), ([relation, stored]) => {
+			if (stored.kind !== "relation") {
+				return []
+			}
+			const ident = identText({
+				kind: "tableStorage",
+				schema: lawsAlone.names.levelOf(relation),
+				name: lawsAlone.names.relationNamed(relation)
+			})
+			if (!stored.mutable) {
+				return [ident]
+			}
+			const indexed = new Set(
+				Arr.flatMap(
+					Arr.filter(sub.indexes, (i: PlannedIndex) => i.relation === relation),
+					(i: PlannedIndex) =>
+						Arr.flatMap(i.keys, (k) =>
+							Arr.flatMap(readColumns(k.column), (c) => (c.kind === "field" ? [c.field] : []))
+						)
+				)
+			)
+			const key = new Set(Arr.map(stored.primary.fields, (f) => f.name))
+			const hot = Arr.some(
+				stored.fields,
+				(f) => !key.has(f.name) && updatable.has(f.writing.kind) && !indexed.has(f.name)
+			)
+			return updated.has(relation) && hot ? [ident] : []
+		})
+	)
+}
+
+/** The writings of a field an update may write: its caller's payload, or a value grizzle draws, accumulates or places. */
+const updatable: ReadonlySet<string> = new Set(["caller", "drawn", "accumulated", "place"])
 
 /**
  * A sub-workload of the worked example: some of its programs, in their order. The empty workload most sub-workloads
@@ -146,6 +232,7 @@ export type SubFeature =
 	| "a key or law object a kept program asks for too"
 	| "an index a kept program asks for alone"
 	| "a law's own index, where the whole workload's is wider for a dropped program"
+	| "a sub-workload of queries alone, whose role writes by direct SQL"
 	| "the empty workload"
 
 /** Board's programs, which a workload over Board draws from. */
