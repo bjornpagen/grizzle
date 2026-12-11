@@ -20,6 +20,7 @@ import type { PhysicalKind } from "#compiler/ir/products.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { type OwnedLogin, ownLogin } from "#compiler/schema/own.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
@@ -161,8 +162,13 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	ruleRows: { after: ["schema", "rowType"], justified: "any reason" },
 	lawFunction: onTable("a law or a program"),
 	lawTrigger: { after: ["schema", "table", "lawFunction"], justified: "a law or a program" },
-	immutableGuard: onTable("any reason"),
-	immutableTrigger: { after: ["schema", "table", "immutableGuard"], justified: "any reason" },
+	/** A guard is a PL/pgSQL trigger function of no argument returning trigger, declaring no type of the schema: PostgreSQL
+	 * resolves its body's statements at its call, so its CREATE needs its schema alone, and the TRUNCATE guard stands in
+	 * Setup, before every table (physical/ddl/immutable.ts). */
+	immutableGuard: inSchema,
+	/** A guard's trigger needs its own table and its own guard function, never every one: a table's TRUNCATE trigger
+	 * stands beside its table, a closed relation's row guards in Validate (triggersAfterTheirNeeds). */
+	immutableTrigger: inSchema,
 	founding: onTable("a law or a program"),
 	role: { after: [], justified: "any reason" },
 	decoder: { after: [], justified: "any reason" },
@@ -365,3 +371,61 @@ export const namesGen: Gen<Names> = (source) => ({
 		])
 	)
 })
+
+/** A name a statement creates or a trigger needs, one key per object: its kind, schema and name, joined by NUL, which no
+ * PostgreSQL identifier holds, so no two objects share a key. */
+const objectKey = (kind: "table" | "function", schema: string, name: string): string =>
+	`${kind}\u0000${schema}\u0000${name}`
+
+/** The object a trigger's DDL reads, by the name its CREATE states: a table, or the function it executes. */
+const createdName = (statement: SqlStatement): ReadonlyArray<string> =>
+	statement.kind === "createTable"
+		? [objectKey("table", statement.table.schema, statement.table.name)]
+		: statement.kind === "createStoredTable"
+			? [objectKey("table", statement.name.schema, statement.name.name)]
+			: statement.kind === "createFunction" || statement.kind === "createDeclaredFunction"
+				? [objectKey("function", statement.name.schema, statement.name.name)]
+				: []
+
+/** The table a trigger is on and the function it executes, each by the name its CREATE states; none for no trigger. */
+const triggerNeeds = (statement: SqlStatement): ReadonlyArray<string> =>
+	statement.kind === "createImmutableGuardTrigger" ||
+	statement.kind === "createConstraintTrigger" ||
+	statement.kind === "createTransitionTrigger"
+		? [
+				objectKey("table", statement.table.schema, statement.table.name),
+				objectKey("function", statement.function.schema, statement.function.name)
+			]
+		: []
+
+/**
+ * Every trigger of `objects` after the statement that first creates the table it is on and the one that first creates
+ * the function it executes, in the order the installation runs its statements (each object's DDL in turn), read off
+ * the DDL, never off the manifest's own edges: what PostgreSQL needs of a CREATE TRIGGER. A trigger whose table or
+ * function no statement of the installation creates is a violation too. Each violation as a line.
+ */
+export const triggersAfterTheirNeeds = (
+	objects: ReadonlyArray<{ readonly ident: string; readonly ddl: ReadonlyArray<SqlStatement> }>
+): ReadonlyArray<string> => {
+	const statements = Arr.flatMap(objects, (o) =>
+		Arr.map(o.ddl, (statement) => ({ ident: o.ident, statement }))
+	)
+	const creator = new Map<string, number>()
+	for (const [step, { statement }] of statements.entries()) {
+		for (const name of createdName(statement)) {
+			if (!creator.has(name)) {
+				creator.set(name, step)
+			}
+		}
+	}
+	return Arr.flatMap(statements, ({ ident, statement }, step) =>
+		Arr.flatMap(triggerNeeds(statement), (need: string) => {
+			const at = creator.get(need)
+			return at === undefined
+				? [`${ident} needs ${need}, which no statement creates`]
+				: at >= step
+					? [`${ident} before its ${need}`]
+					: []
+		})
+	)
+}

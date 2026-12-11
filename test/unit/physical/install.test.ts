@@ -3,7 +3,8 @@
  * included, with the one login whose full role writes every relation (`oracleLogin`):
  *
  * - **Install order:** the manifest is the install order: phases in order, every edge from an earlier object to a later
- *   one, and each object kind after the kinds PostgreSQL needs before it, as the model of object kinds states them (the
+ *   one, every trigger after its own table and the function it executes, read off its DDL, and each object kind after
+ *   the kinds PostgreSQL needs before it, as the model of object kinds states them (the
  *   namespace before what it holds, types before tables, tables before what refers to or is built on them, a role
  *   before its memberships, its policies and its privileges, a schema of views before its views); every
  *   object needed and justified, and every constraint or index justified by a law or a program, but for the CHECKs
@@ -55,6 +56,7 @@ import {
 	type Slot,
 	spell,
 	type Spelling,
+	triggersAfterTheirNeeds,
 	typeChecks
 } from "#test/support/unit/physical/install.fixtures.ts"
 
@@ -110,6 +112,11 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 						assert.ok(lastOf(before) < k, `every ${before} before ${o.ident}`)
 					}
 				}
+				assert.deepEqual(
+					triggersAfterTheirNeeds(objects),
+					[],
+					"every trigger after its own table and the function it executes"
+				)
 				if (creates("foreignKey")) {
 					c.note("a foreign key")
 				}
@@ -160,6 +167,22 @@ export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEv
 				original: "\tif (first === undefined) {\n\t\treturn out\n\t}\n",
 				replacement: "",
 				why: "An installation that declares no function holds the function owner, a role and its grants no function needs, so a schema without fn drafts what it did not."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/immutable.ts",
+				original:
+					'\t\t\tphase: "setup"\n\t\t},\n\t\t[]\n\t)\n\tfor (const table of b.graph.nodes()) {\n\t\tif (judgedTables.has(table.kind)) {\n\t\t\tb.addBeside(table, guardTrigger("truncate", table, fn, reasons), [fnNode])\n',
+				replacement:
+					'\t\t\tphase: "validate"\n\t\t},\n\t\t[]\n\t)\n\tfor (const table of b.graph.nodes()) {\n\t\tif (judgedTables.has(table.kind)) {\n\t\t\tb.addBeside(table, guardTrigger("truncate", table, fn, reasons), [fnNode].slice(1))\n',
+				why: "A table's TRUNCATE trigger is created before the guard function it executes, the function in Validate and no edge from it to the trigger, so the manifest's own edges hold and only the trigger's DDL tells: CREATE TRIGGER would name a function that does not yet exist."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/immutable.ts",
+				original:
+					'\t\t\tb.addBeside(table, guardTrigger("truncate", table, fn, reasons), [fnNode])\n',
+				replacement:
+					'\t\t\tb.add({ ...guardTrigger("truncate", table, fn, reasons), phase: "setup" }, [fnNode])\n',
+				why: "A table's TRUNCATE trigger is created in Setup, before the table it is on, with no edge from it, so only the trigger's DDL tells: CREATE TRIGGER would name a table that does not yet exist."
 			}
 		]
 	})
