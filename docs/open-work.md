@@ -155,6 +155,19 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   encodedInputs; (f) a hidden occupant's diagnosis resends every statement, where those up to the refused one decide
   it; (g) the host's witness judgement is O(N) over the call's rows before it chooses one (runtime/write/witness.ts).
 
+- **FRAME-RESIDUE.** A Db transaction's frame, per transaction, beside its program's statements (own PG 19.0 cluster,
+  fsync on, one client, backend CPU; research/agent-raw/f-frame, verdicts.md): BEGIN/COMMIT
+  +7 us; the fence, its own LOCK ... NOWAIT statement, +8.3 us; the entry, ~20 us: its admission a read of the
+  ledger head (physical/ddl/ledger.ts snapshotAdmission, +3.6 us, the fingerprint sent as hex text and decoded each
+  time where a bytea parameter would compare it as it is), the claims entry (+22 us alone; lane F-CLAIMS), the role
+  (+10.6 us) and the advice setting; the borrow (lane F-BORROW); SET CONSTRAINTS ... IMMEDIATE +7 us, kept only because
+  foreign keys are DEFERRABLE INITIALLY DEFERRED (F-JUDGE decides). Each further cut is A1's (item A1-CALL-COST): one
+  autocommit call of the flight's SECURITY DEFINER function, its first statement a static LOCK ... NOWAIT of an empty
+  per-snapshot relation (a plan-level lock would queue behind a waiting migrate at Bind, and DROP FUNCTION takes no lock
+  a running call holds), no SET clause on the function, the borrow one lock expression where its cardinality is static;
+  reads keep the ledger fence, and the same per-snapshot relation would drop their head read. A beacon's extend as one
+  autocommit statement needs six compile-time proofs (research/agent-raw/f-frame/r1/d5-onestmt; N-PM's p7-s t2a
+  item 7).
 - **DRIVEN-WRITE-TARGET.** An UPDATE ... FROM or DELETE ... USING whose target another item of its statement binds at a
   key (a count's upkeep taking its changed groups out, `physical/ddl/rules.ts` `countedCalls`; served deletes and
   recounts at held keys, `write/probe.ts` `joinedAtKey`) binds the target as the inner of a nested loop through its key

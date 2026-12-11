@@ -1,0 +1,6 @@
+- Stock PostgreSQL 19.0 only, no patches; no PostgreSQL or planner settings tuned (no lock_timeout, statement_timeout, plan_cache_mode); hard assume C.UTF-8.
+- Every write is READ COMMITTED; deadlock freedom comes from the borrow's single (rank, id) lock order.
+- Direct SQL writers outside compiled flights stay allowed; laws are judged in the database at COMMIT.
+- No nullable or optional values in grizzle's language; one implementation per concept; no flags, modes, or compatibility paths; no migration converters (an installation of another format is dropped and regenerated).
+- A migration never runs concurrently with a Db transaction's statements against a catalog other than the one the Db was admitted at: a Db transaction either runs wholly before a migration's first change or is refused; today a migration in progress refuses Db transactions at once (no wait of the application's) and the operator's migration command waits for in-flight Db transactions.
+- Under a later, already-adopted change ("A1"), every compiled write flight becomes one SECURITY DEFINER plpgsql function per flight owned by a NOLOGIN writer role, called in one message; that change is not in the subject and is built by another lane after this one; findings may say what belongs there.
