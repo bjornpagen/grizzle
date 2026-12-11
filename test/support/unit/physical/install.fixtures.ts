@@ -135,6 +135,7 @@ export const kindModel: { readonly [K in PhysicalKind]: KindModel } = {
 	table: { after: ["schema", "constant", "domain"], justified: "any reason" },
 	liveSecret: inSchema,
 	replicaIdentity: onTable("any reason"),
+	heapFill: onTable("any reason"),
 	lawColumn: onTable("a law or a program"),
 	primaryKey: onTable("a law or a program"),
 	unique: onTable("a law or a program"),

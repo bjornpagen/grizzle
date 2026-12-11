@@ -3344,6 +3344,7 @@ class Model {
 				case "enableRowSecurity":
 				case "disableRowSecurity":
 				case "replicaIdentity":
+				case "fillfactor":
 					this.#table(s.table)
 					break
 			}

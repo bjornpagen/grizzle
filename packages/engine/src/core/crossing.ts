@@ -1110,6 +1110,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-LOCKS recorded how many indexes each relation of the planned queries stands with (physical/planned/graph.ts PlannedRelation `indexes`), which a call's count of the relations it locks reads (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "bf35958b1c0cb0055621b472a3df96ba03420a90",
+		from: "14:3b194f3670398b4c0e472b131ce51c9d9fc72b7cda7cebfc7cbc283def39af33",
+		to: "14:f4b36ffc0b65ceda9bdd9879b7a8e1b80b065cb269aa7c342d534be9dfb6d22d",
+		change:
+			"lane F-PUT-2 derived each mutable relation's heap fill (physical/ddl/fill.ts): a table some served write updates in place, where an update may change no column an index reads, holds an object of a new kind, heapFill, ALTER TABLE ... SET (fillfactor = <n>), which moved the record's type and no record: no record of an earlier format holds one, and generate derives them again",
+		step: unchanged
 	}
 ]
 

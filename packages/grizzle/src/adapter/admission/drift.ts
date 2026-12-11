@@ -843,10 +843,10 @@ const relationsOf = (relationArms: NonEmptyReadonlyArray<C.PinnedArm>): C.Catalo
  * A statistics object's columns by name: PostgreSQL keeps them in column order (stxkeys), which differs between a
  * migrated table, whose retyped column was added last, and a fresh one.
  *
- * A relation's replica identity and its row security are facts of their own, `replica identity <s>.<t>` of a table's
- * or materialized view's and `row security <s>.<t>` of a table's, never parts of the relation's: an object of the
- * manifest sets each (`replicaIdentity:`, `rowSecurity:`), the table's other facts are its own, and so every fact is
- * one object's.
+ * A relation's replica identity, its row security and a table's storage options are facts of their own, `replica
+ * identity <s>.<t>` of a table's or materialized view's, `row security <s>.<t>` and `heap fill <s>.<t>` of a table's,
+ * never parts of the relation's: an object of the manifest sets each (`replicaIdentity:`, `rowSecurity:`, `heapFill:`,
+ * the fillfactor physical/ddl/fill.ts derives), the table's other facts are its own, and so every fact is one object's.
  *
  * Every object is read by index probes keyed by the schema's oid and the objects' own (relationsOf,
  * sql/catalog.ts namespaceMemberCte), so a description reads blocks in proportion to its schema's objects, never to the
@@ -1090,7 +1090,12 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 							{ when: C.letter("u"), result: C.text("unlogged") },
 							{ when: C.letter("t"), result: C.text("temporary") }
 						]),
-						labelled("options ", C.asText(c.col("reloptions"))),
+						C.caseWhenOrNull([
+							{
+								when: C.not(C.inList(c.col("relkind"), C.letters(["r", "p"]))),
+								result: labelled("options ", C.asText(c.col("reloptions")))
+							}
+						]),
 						C.caseWhenOrNull([
 							{
 								when: C.inList(c.col("relkind"), C.letters(["m", "v"])),
@@ -1124,6 +1129,19 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				],
 				[relations],
 				[C.inList(c.col("relkind"), C.letters(["r", "p", "m"])), c.col("own")]
+			),
+			C.plan(["c"], [])
+		),
+		C.pinned(
+			C.catalogCore(
+				[
+					keyOf("heap fill", [c.col("relname")]),
+					identOf("heapFill", [c.col("relname")]),
+					containerIdent(c),
+					labelled("options ", C.coalesce([C.asText(c.col("reloptions")), C.text("none")]))
+				],
+				[relations],
+				[C.inList(c.col("relkind"), C.letters(["r", "p"])), c.col("own")]
 			),
 			C.plan(["c"], [])
 		),
@@ -2160,6 +2178,7 @@ const describedKind: { readonly [K in GraphIdent["kind"]]: boolean } = {
 	function: true,
 	rowSecurity: true,
 	replicaIdentity: true,
+	heapFill: true,
 	column: true,
 	constraint: true,
 	trigger: true,

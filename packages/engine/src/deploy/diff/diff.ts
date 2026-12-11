@@ -350,6 +350,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	uniqueIndex: 5,
 	rowSecurity: 5,
 	replicaIdentity: 5,
+	heapFill: 5,
 	role: 6,
 	decoder: 6,
 	publication: 6,
@@ -2472,6 +2473,11 @@ class Differ {
 					this.sql(this.storedNext(v.table) ? "structure.views" : "structure", o.ddl)
 				}
 				return
+			case "heapFill":
+				if (before === "anew" || !sameRecord(before, o)) {
+					this.sql(this.storedNext(v.table) ? "structure.views" : "structure", o.ddl)
+				}
+				return
 			case "publication":
 				if (before !== "anew" && !sameRecord(before, o)) {
 					this.sql("structure.drop", [{ kind: "dropPublication", name: v.create.name }])
@@ -4160,6 +4166,14 @@ class Differ {
 					actionOf(alterationStatement(v.table, [{ kind: "replicaIdentity", identity: "default" }]))
 				)
 				return
+			case "heapFill":
+				drop(
+					v.kind,
+					actionOf(
+						alterationStatement(v.table, [{ kind: "fillfactor", fillfactor: { kind: "reset" } }])
+					)
+				)
+				return
 			case "publication":
 				this.sql("structure.drop", [
 					{ kind: "dropPublication", name: v.create.name },
@@ -5279,6 +5293,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "liveSecret":
 		case "publication":
 		case "decoder":

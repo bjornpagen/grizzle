@@ -1967,6 +1967,7 @@ const withColumns = (
 				return { ...a, column: nameIn(into)(a.column) }
 			case "enableRowSecurity":
 			case "replicaIdentity":
+			case "fillfactor":
 				return a
 		}
 	}

@@ -2073,6 +2073,17 @@ export type AlterTableAction =
 	  }
 	| {
 			/**
+			 * SET (fillfactor = <n>) or RESET (fillfactor): the room an insert leaves free on each page of the table for the
+			 * new versions of the rows it holds, or PostgreSQL's own, a page packed full (physical/ddl/fill.ts). It changes
+			 * no stored page: an insert after it reads it.
+			 */
+			readonly kind: "fillfactor"
+			readonly fillfactor:
+				| { readonly kind: "set"; readonly percent: number }
+				| { readonly kind: "reset" }
+	  }
+	| {
+			/**
 			 * ALTER COLUMN <column> SET EXPRESSION AS (...): a generated column's generation replaced by another STORED
 			 * one, which rewrites the table once for every column the statement re-expresses, and rebuilds the indexes and
 			 * constraints over the columns it re-expresses in that rewrite, checking each CHECK, key and foreign key over
@@ -2104,6 +2115,7 @@ export const addedColumn = (a: AlterTableAction): ColumnDef | undefined => {
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
+		case "fillfactor":
 		case "setExpression":
 			return undefined
 	}
@@ -3384,6 +3396,7 @@ export type ManifestAlterTableAction = Extract<
 			| "setNotNull"
 			| "enableRowSecurity"
 			| "replicaIdentity"
+			| "fillfactor"
 	}
 >
 

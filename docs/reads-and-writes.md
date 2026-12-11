@@ -753,6 +753,17 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   from its rows on the host. Its owner may be written through a query entry
   ([Writing through a role](access.md#writing-through-a-role)).
 
+### A table a put updates keeps room for its rows' new versions
+
+A put of an existing key updates its row in place, a heap-only tuple with no new index entry where no index reads a
+column it changes, and PostgreSQL keeps the new version on the old one's page only where the page has room for it. So
+each table of a mutable relation some served write updates in place, where an update may change a field no index
+reads, is installed with a fillfactor derived from its row: room on each page for one new version of every row it
+holds at its widest (`ALTER TABLE ... SET (fillfactor = <n>)`; a row of three `int8` fields keeps 48). A closed
+relation's table, a table whose every updated field an index reads, and one whose rows are too wide for two versions
+of one to share a page keep PostgreSQL's own fill, 100. The fill is the installation's, derived again by every
+`grizzle generate` and set or reset by the migration it drafts.
+
 ### A relation's rows are a set
 
 Identical rows are one row. Two rows one stratum adds to one relation that share a

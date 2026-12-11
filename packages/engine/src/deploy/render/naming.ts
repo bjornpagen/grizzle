@@ -61,6 +61,7 @@ const kindRank: Readonly<Record<GraphIdent["kind"], number>> = {
 	policy: 13,
 	rowSecurity: 14,
 	replicaIdentity: 15,
+	heapFill: 15,
 	publication: 16,
 	privileges: 17,
 	extension: 18,
@@ -97,6 +98,7 @@ const wordsOf = (ident: GraphIdent): ReadonlyArray<string> => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 			return [ident.name]
 		case "column":
 		case "constraint":
@@ -142,6 +144,7 @@ const ofRelation = (inner: GraphIdent, schema: string, relation: string): boolea
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "other":
 			return false
 	}
@@ -159,6 +162,7 @@ const ofSchema = (inner: GraphIdent, schema: string): boolean => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "column":
 		case "constraint":
 		case "trigger":
@@ -199,6 +203,7 @@ const inside = (inner: GraphIdent, outer: GraphIdent): boolean => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "column":
 		case "constraint":
 		case "trigger":

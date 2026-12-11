@@ -810,6 +810,7 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 						case "enableRowSecurity":
 						case "disableRowSecurity":
 						case "replicaIdentity":
+						case "fillfactor":
 						case "setExpression":
 							return []
 					}

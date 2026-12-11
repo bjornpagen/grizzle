@@ -720,6 +720,7 @@ const keyIndexOf = (
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "liveSecret":
 		case "publication":
 		case "decoder":

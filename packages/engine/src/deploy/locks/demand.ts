@@ -1073,6 +1073,7 @@ const addAlterationAction = (
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
+		case "fillfactor":
 		case "setExpression":
 			return []
 	}
@@ -2011,6 +2012,16 @@ class Locks {
 	}
 
 	/**
+	 * A table whose storage options an ALTER TABLE sets or resets (sql/ast.ts AlterTableAction `fillfactor`): its TOAST
+	 * table where it may hold one, which tablecmds.c ATExecSetRelOptions opens under the statement's lock to set the same
+	 * options on it ("repeat the whole exercise for the toast table"), its TOAST index untouched.
+	 */
+	relOptions(table: ObjectName): void {
+		const key = named(table)
+		this.add(relationToast(this.#catalog, key).held === "none" ? [] : [target("toast", key)])
+	}
+
+	/**
 	 * A table whose Phase 3 computes a value for every row, or rewrites them (PhaseThree): its row type and its array type
 	 * locked, as ATRewriteTables locks them before it reads a row (find_composite_type_dependencies).
 	 */
@@ -2440,6 +2451,9 @@ const alterationLocks = (locks: Locks, table: ObjectName, a: AlterTableAction): 
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
+			return "keeps"
+		case "fillfactor":
+			locks.relOptions(table)
 			return "keeps"
 		case "dropColumn":
 			locks.droppedColumn(table, a.column)

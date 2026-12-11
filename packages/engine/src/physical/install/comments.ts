@@ -70,6 +70,7 @@ const actionCreated = (table: ObjectName, a: AlterTableAction): ReadonlyArray<Cr
 		case "enableRowSecurity":
 		case "disableRowSecurity":
 		case "replicaIdentity":
+		case "fillfactor":
 			return []
 	}
 }

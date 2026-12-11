@@ -2206,6 +2206,10 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 			return "DISABLE ROW LEVEL SECURITY"
 		case "replicaIdentity":
 			return action.identity === "full" ? "REPLICA IDENTITY FULL" : "REPLICA IDENTITY DEFAULT"
+		case "fillfactor":
+			return action.fillfactor.kind === "set"
+				? `SET (fillfactor = ${String(action.fillfactor.percent)})`
+				: "RESET (fillfactor)"
 		case "setExpression":
 			return `ALTER COLUMN ${quoteIdent(action.column)} SET EXPRESSION AS (${printStoredGeneration(action.generation)})`
 	}

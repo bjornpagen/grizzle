@@ -712,6 +712,7 @@ const alterationTouches = (
 			case "enableRowSecurity":
 			case "disableRowSecurity":
 			case "replicaIdentity":
+			case "fillfactor":
 				break
 		}
 	}

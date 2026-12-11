@@ -547,6 +547,7 @@ export const physicalKinds = [
 	"table",
 	"liveSecret",
 	"replicaIdentity",
+	"heapFill",
 	"lawColumn",
 	"primaryKey",
 	"unique",

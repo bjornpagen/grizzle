@@ -158,6 +158,12 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly table: ObjectName
 	  }
 	| {
+			readonly kind: "heapFill"
+			readonly object: O
+			readonly table: ObjectName
+			readonly fillfactor: number
+	  }
+	| {
 			readonly kind: "liveSecret"
 			readonly object: O
 			readonly create: CreateLiveSecret
@@ -458,6 +464,15 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, table: s.table }
 				: malformed("exactly one ALTER TABLE ... REPLICA IDENTITY FULL")
 		}
+		case "heapFill": {
+			const [action, ...more] = s?.kind === "alterTable" && o.ddl.length === 1 ? s.actions : []
+			return s?.kind === "alterTable" &&
+				action?.kind === "fillfactor" &&
+				action.fillfactor.kind === "set" &&
+				more.length === 0
+				? { kind: o.kind, object: o, table: s.table, fillfactor: action.fillfactor.percent }
+				: malformed("exactly one ALTER TABLE ... SET (fillfactor = <n>)")
+		}
 		case "liveSecret":
 			return s?.kind === "createLiveSecret" && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s }
@@ -619,6 +634,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "lawColumn":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 			return v.table
 		case "policy":
 		case "liveSecret":
@@ -772,6 +788,7 @@ export const builtOver = <O extends AnyObject>(
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "liveSecret":
 		case "publication":
 		case "decoder":
@@ -886,6 +903,7 @@ const objectParts = <O extends AnyObject>(
 		case "policy":
 		case "rowSecurity":
 		case "replicaIdentity":
+		case "heapFill":
 		case "liveSecret":
 		case "publication":
 		case "decoder":
