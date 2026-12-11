@@ -62,7 +62,8 @@ import type {
 	FromItem,
 	FunctionParam,
 	JoinStep,
-	OperandSelect
+	OperandSelect,
+	ReturnsTable
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -130,6 +131,32 @@ export const stampParams = (
 		return { name: `__children_${at + 1}`, type: array }
 	})
 
+/** The column of a stamp function's result that holds its `i`th key field's value (stampOutput). */
+const stampedKeyColumn = (i: number): string => `__stamped_${i + 1}`
+
+/** The column of a stamp function's result that holds each key's stamp (stampOutput). */
+const stampColumn = "__stamp"
+
+/**
+ * What a head's stamp function returns, a row a key it stamped: the key's fields, `__stamped_1` the first, then its
+ * stamp, `__stamp`, and nothing else of the head, so a caller learns of a key only the stamp it takes there, never who
+ * stamped it last (physical/ddl/stamps.ts). The columns are named apart from the head's, every one starting `__`, which
+ * no declared name does, so no PL/pgSQL variable they make shadows a column the function's body reads.
+ */
+export const stampOutput = (
+	head: Head,
+	columnType: (field: LawField) => TypeRef,
+	stampType: TypeRef
+): ReturnsTable => ({
+	table: [
+		...mapNonEmpty(headKey(head), (field, i): FunctionParam => ({
+			name: stampedKeyColumn(i),
+			type: columnType(field)
+		})),
+		{ name: stampColumn, type: stampType }
+	]
+})
+
 /**
  * The CTE `names` of `head`'s stamps at each key `children` holds, one row a key, its columns in the head's key order
  * (see the module's header): the rows the head's stamp function returns (physical/ddl/stamps.ts), called once with the
@@ -172,8 +199,8 @@ export const headStampsCte = (
 				provedCore(
 					"keyed",
 					[
-						...mapNonEmpty(headKey(head), (f) => target(col(stamped, f.column))),
-						target(written(w, col(stamped, value.column), value.type))
+						...mapNonEmpty(headKey(head), (_, i) => target(col(stamped, stampedKeyColumn(i)))),
+						target(written(w, col(stamped, stampColumn), value.type))
 					],
 					[
 						derived(

@@ -22,6 +22,7 @@ import {
 	type AlterDomainAction,
 	type AlterTableAction,
 	type ColumnDef,
+	type CreateFunction,
 	type DomainConstraint,
 	type DropIndex,
 	type Expr,
@@ -2536,11 +2537,7 @@ const insertedNames = (s: Insert): Names => {
 const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void => {
 	switch (s.kind) {
 		case "recordedFunction":
-			locks.function(
-				s.header.name,
-				s.header.params,
-				typeof s.header.returns === "string" ? [] : [s.header.returns.setOf]
-			)
+			locks.function(s.header.name, s.header.params, returnedTypes(s.header.returns))
 			locks.add([target("language", "plpgsql")])
 			return
 		case "recordedDeclaredFunction":
@@ -2762,7 +2759,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.droppedTrigger(s.table, s.name)
 			return
 		case "createFunction":
-			locks.function(s.name, s.params, typeof s.returns === "string" ? [] : [s.returns.setOf])
+			locks.function(s.name, s.params, returnedTypes(s.returns))
 			switch (s.language) {
 				case "plpgsql":
 					locks.add([target("language", "plpgsql")])
@@ -3260,3 +3257,11 @@ export const replayLocks = (
 		snapshot.manifest.objects.flatMap((o) => (replayed(o.ident) ? o.ddl.map(statementStep) : [])),
 		lockCatalog([])
 	).size
+
+/** The types a function's result names beyond the catalog's own: a set's row type, or each column of its table. */
+const returnedTypes = (returns: CreateFunction["returns"]): ReadonlyArray<TypeRef> =>
+	typeof returns === "string"
+		? []
+		: "table" in returns
+			? returns.table.map((c) => c.type)
+			: [returns.setOf]

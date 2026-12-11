@@ -225,12 +225,12 @@ const statementsOf = (installed: Installed, op: Op): ReadonlyArray<string> => {
 		case "snap":
 			return [
 				...sitting,
-				`INSERT INTO ${names.table(Snap)} (s, k, n, at) SELECT 1, ${op.k}, ${op.n}, st.__instant FROM ${stamped(Snap)} ON CONFLICT DO NOTHING`
+				`INSERT INTO ${names.table(Snap)} (s, k, n, at) SELECT 1, ${op.k}, ${op.n}, st.__stamp FROM ${stamped(Snap)} ON CONFLICT DO NOTHING`
 			]
 		case "end":
 			return [
 				...sitting,
-				`INSERT INTO ${names.table(End)} (s, k, why, at) SELECT 1, ${op.k}, ${op.why}, st.__instant FROM ${stamped(End)} ON CONFLICT DO NOTHING`
+				`INSERT INTO ${names.table(End)} (s, k, why, at) SELECT 1, ${op.k}, ${op.why}, st.__stamp FROM ${stamped(End)} ON CONFLICT DO NOTHING`
 			]
 	}
 }

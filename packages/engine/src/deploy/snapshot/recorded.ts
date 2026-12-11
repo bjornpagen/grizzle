@@ -1,4 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -493,7 +494,15 @@ const transformedHeader = (h: FunctionHeader, t: Transform): FunctionHeader => {
 	}
 	const params = h.params.map((p) => t.functionParam(p))
 	if (typeof h.returns !== "string") {
-		return { ...h, name, params, returns: { ...h.returns, setOf: t.type(h.returns.setOf) } }
+		return {
+			...h,
+			name,
+			params,
+			returns:
+				"table" in h.returns
+					? { table: mapNonEmpty(h.returns.table, (c) => t.functionParam(c)) }
+					: { ...h.returns, setOf: t.type(h.returns.setOf) }
+		}
 	}
 	if (h.returns === "boolean") {
 		return { ...h, name, params, returns: h.returns }

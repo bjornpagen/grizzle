@@ -3192,7 +3192,7 @@ export type CreateFunction =
 					readonly returns: "uuid" | "text" | "bigint"
 					readonly params: ReadonlyArray<FunctionParam>
 			  }
-			| { readonly returns: SetOf; readonly params: ReadonlyArray<FunctionParam> }
+			| { readonly returns: SetOf | ReturnsTable; readonly params: ReadonlyArray<FunctionParam> }
 	  ))
 	| {
 			readonly kind: "createFunction"
@@ -3249,6 +3249,16 @@ export const deltaTextSettings = [
 export interface SetOf {
 	readonly setOf: TypeRef
 	readonly rows: { readonly kind: "planner" } | { readonly kind: "declared"; readonly rows: number }
+}
+
+/**
+ * RETURNS TABLE(<column> <type>, …): a set-returning function's rows, each of `columns`, which its RETURN QUERY appends
+ * by position: a head's stamp function's, the keys it stamped and each one's stamp, and nothing else of the head
+ * (physical/ddl/stamps.ts). PL/pgSQL declares each column a variable of the body, so a column is named apart from every
+ * column the body reads.
+ */
+export interface ReturnsTable {
+	readonly table: NonEmptyReadonlyArray<FunctionParam>
 }
 
 /** A PL/pgSQL function, and an SQL one. */

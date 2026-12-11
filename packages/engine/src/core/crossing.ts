@@ -1511,6 +1511,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-JUDGE gave PL/pgSQL a statement of its own, SET CONSTRAINTS <constraints> DEFERRED (sql/ast.ts PlStatement deferConstraints), which the rule judge states where it fires nested inside a capture (physical/ddl/rules.ts judgeRun): a member the record's type gained and no recorded statement holds, so every record reads as it stands, and the draft from it replaces the judge's function as an ordinary change",
 		step: unchanged
+	},
+	{
+		pin: "383dcc400678b23e066278243dac1caedc4469f2",
+		from: "14:b187dc908e0629aefcc7db29e1dde8f75f0da6ccf6681532f4e02d532fa96e14",
+		to: "14:f004276161375b672de0e640eff23e5d3a7537fb9de74ba55f3e6376f44373e0",
+		change:
+			"lane NC-HEAD-GRANT (STAMP-REACH) made a head's stamp function return its keys and its stamp alone, RETURNS TABLE (sql/ast.ts ReturnsTable, write/insert/stamp.ts stampOutput), where it returned its head's rows, the stamper among them, which moved the record's type and no record: a recorded stamp's header returns its head's rows, a shape the format holds still, and the migration that reaches the format drops each stamp and creates it again (deploy/diff/diff.ts headStamp), its definition changed",
+		step: unchanged
 	}
 ]
 

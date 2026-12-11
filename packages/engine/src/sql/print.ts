@@ -2938,7 +2938,11 @@ const writeStubConstant = (out: Lines, statement: StubConstant): void => {
 
 /** What a function returns, as its RETURNS clause spells it: a catalog type, or a set of one type's values. */
 const printReturns = (returns: CreateFunction["returns"]): string =>
-	typeof returns === "string" ? printCatalogType(returns) : `SETOF ${printType(returns.setOf)}`
+	typeof returns === "string"
+		? printCatalogType(returns)
+		: "table" in returns
+			? `TABLE(${returns.table.map((c) => `${quoteIdent(c.name)} ${printType(c.type)}`).join(", ")})`
+			: `SETOF ${printType(returns.setOf)}`
 
 /** A function's estimate of its rows as its clause, after its volatility: ROWS where it declares one, else none. */
 const rowsClause = (

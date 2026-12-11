@@ -17,7 +17,8 @@
  *
  * Properties, per case: a later statement of student's transaction stamps its own learner 5 at the instant its first
  * row there took; the stamp function takes the key arrays alone, a call that states a clock refused (42883), int8's
- * greatest instant among them; the plan of a statement reading the clock calls no `__now`; a clock moved to the instant whose reading is int8's greatest is refused (22008) for a
+ * greatest instant among them; the stamp returns its key and its stamp alone (write/insert/stamp.ts stampOutput), never
+ * the head's stamper, which at grizzle 29776142 told student whether learner 2 was ever stamped and by which transaction; the plan of a statement reading the clock calls no `__now`; a clock moved to the instant whose reading is int8's greatest is refused (22008) for a
  * mover and ignored for any other session, so no head reaches a value whose successor overflows;
  * student's call answers the moved instant where its login may move the clock and it moved it, else an instant of the
  * database's clock, at or before the moment it committed; learner 2's head is as filer's visit left it, its instant and
@@ -159,13 +160,22 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									[]
 								)
 								const atBound = yield* Effect.result(
-									student.values(`SELECT __instant::text FROM ${stampFn}(ARRAY[3])`, [])
+									student.values(`SELECT __stamp::text FROM ${stampFn}(ARRAY[3])`, [])
 								)
 								yield* student.query("ROLLBACK", [])
 								assert.equal(
 									Result.isFailure(atBound),
 									reach.mover,
 									"a mover's clock moved to int8's bound is refused, so no head reaches it; a non-mover's is ignored"
+								)
+								const returned = yield* student.values(
+									`SELECT pg_catalog.array_to_string(ARRAY(SELECT pg_catalog.jsonb_object_keys(pg_catalog.to_jsonb(s)) ORDER BY 1), ',') FROM ${stampFn}(ARRAY[2]) AS s`,
+									[]
+								)
+								assert.deepEqual(
+									Arr.map(returned, (r) => String(r[0])),
+									["__stamp,__stamped_1"],
+									"the stamp returns its key and its stamp alone, nothing of who stamped learner 2's head"
 								)
 								yield* student.query("BEGIN", [])
 								if (reach.moved) {
@@ -175,7 +185,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									)
 								}
 								const stamped = yield* student.values(
-									`SELECT __instant::text FROM ${stampFn}(ARRAY[2])`,
+									`SELECT __stamp::text FROM ${stampFn}(ARRAY[2])`,
 									[]
 								)
 								yield* student.query("COMMIT", [])
@@ -201,7 +211,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 								)
 								yield* student.query("BEGIN", [])
 								const ownFirst = yield* student.values(
-									`SELECT __instant::text FROM ${stampFn}(ARRAY[5])`,
+									`SELECT __stamp::text FROM ${stampFn}(ARRAY[5])`,
 									[]
 								)
 								const ownAt = String(ownFirst[0]?.[0])
@@ -210,7 +220,7 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 									[]
 								)
 								const ownAgain = yield* student.values(
-									`SELECT __instant::text FROM ${stampFn}(ARRAY[5])`,
+									`SELECT __stamp::text FROM ${stampFn}(ARRAY[5])`,
 									[]
 								)
 								yield* student.query("COMMIT", [])
@@ -257,6 +267,13 @@ export const aFilteredWriterNeitherReachesAnotherKeysClockNorStatesItsInstant = 
 				original: "\t\t\t\t\t\t\tcondition: and([mover, movedStated]),\n",
 				replacement: "\t\t\t\t\t\t\tcondition: movedStated,\n",
 				why: "The clock moves for any session that sets it: student, no mover, stamps at the year it states, and so would every production login."
+			},
+			{
+				file: "packages/engine/src/write/insert/stamp.ts",
+				original: "\t\t{ name: stampColumn, type: stampType }\n",
+				replacement:
+					'\t\t{ name: stampColumn, type: stampType },\n\t\t{ name: "__stamper", type: { kind: "builtin", name: "xid8", array: false } }\n',
+				why: "The stamp returns its head's stamper beside its stamp: a role calling it at another learner's key learns whether that key was ever stamped, and by which transaction."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

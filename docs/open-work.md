@@ -706,6 +706,20 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   application value reaches this, but a row evaluated on the host pays it. Fix: the whole automaton within the
   analysis's bounds where the pattern is admitted, as an application's pattern is matched, or counting-set automata.
 
+### Security
+
+- **STAMP-REACH.** Every role that inserts into a relation with a clock or a place holds EXECUTE on its head's stamp,
+  `<schema>.__stamp_*` (physical/ddl/roles.ts), a SECURITY DEFINER its served insert calls with key arrays, so a
+  role calls it directly at keys of its choosing. It forges nothing: it sets no stamped head, its unstamped heads read as
+  none, and its row locks reach no further than the unit's advisory borrow, which every role takes. Its result holds a
+  key and its stamp alone (write/insert/stamp.ts stampOutput), never the head's stamper. Two residues stand:
+  - a place's stamp is one past its group's greatest place, so a role learns the size of another tenant's group;
+  - a call inserts unstamped head rows at any key, without bound.
+  The fix is lane F-A1's step 2a. Under it, each program's NOLOGIN writer, through its definer flight function, holds
+  the only EXECUTE on the stamps, and no login or theory role holds any. The witness lands with 2a: red at main, green
+  there. For a clock scope, a place group and both, a theory role and a login calling a `__stamp_*` directly get 42501,
+  and no served call observes another key's stamper or another group's greatest place.
+
 ### Open soundness questions (no failing case)
 
 - **STORAGE-TOAST-DRIFT.** The drift check reads a table's storage parameters as one fact, `storage <s>.<t>`

@@ -66,10 +66,12 @@ import type {
 	QualifiedFunctionRef,
 	RaiseOption,
 	RenameObject,
+	ReturnsTable,
 	SeekBinding,
 	Select,
 	SelectCore,
 	SetArm,
+	SetOf,
 	SetOperand,
 	SetOperation,
 	SqlStatement,
@@ -1458,6 +1460,16 @@ export class Transform {
 		return type === p.type ? p : { ...p, type }
 	}
 
+	/** A set-returning function's result with its row type, or each column's type, rebuilt. */
+	returnsSet(r: SetOf | ReturnsTable): SetOf | ReturnsTable {
+		if ("table" in r) {
+			const table = mapNonEmptyKept(r.table, (c) => this.functionParam(c))
+			return table === r.table ? r : { table }
+		}
+		const setOf = this.type(r.setOf)
+		return setOf === r.setOf ? r : { ...r, setOf }
+	}
+
 	createFunction(s: CreateFunction): CreateFunction {
 		const name = this.name(s.name, "function")
 		switch (s.language) {
@@ -1468,13 +1480,10 @@ export class Transform {
 				}
 				const params = mapList(s.params, (p) => this.functionParam(p))
 				if (typeof s.returns !== "string") {
-					const setOf = this.type(s.returns.setOf)
-					return name === s.name &&
-						params === s.params &&
-						body === s.body &&
-						setOf === s.returns.setOf
+					const returns = this.returnsSet(s.returns)
+					return name === s.name && params === s.params && body === s.body && returns === s.returns
 						? s
-						: { ...s, name, params, body, returns: { ...s.returns, setOf } }
+						: { ...s, name, params, body, returns }
 				}
 				return name === s.name && params === s.params && body === s.body
 					? s

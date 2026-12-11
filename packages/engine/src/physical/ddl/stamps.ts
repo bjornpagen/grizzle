@@ -11,13 +11,14 @@
  *     CONSTRAINT "<head key>" PRIMARY KEY ("<k1>", …))
  *   REVOKE ALL ON TABLE "<schema>"."<head>" FROM PUBLIC
  *   CREATE OR REPLACE FUNCTION "<schema>"."<stamp>"("__children_1" <type 1>[], …)
- *     RETURNS SETOF "<schema>"."<head>" LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+ *     RETURNS TABLE("__stamped_1" <type 1>, …, "__stamp" <type>) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
  *     AS $$ BEGIN
  *       INSERT INTO "<schema>"."<head>" AS "r2" ("<k1>", …, "<at>", "__stamper")
  *       SELECT DISTINCT "r3"."c1", "__children_2"["r3"."c2"], …, <"<schema>"."__now"() | 0>, '0'::xid8
  *       FROM unnest("__children_1") WITH ORDINALITY AS "r3"("c1", "c2") ORDER BY "r3"."c1", "__children_2"["r3"."c2"], …
  *       ON CONFLICT ("<k1>", …) DO UPDATE SET "__stamper" = "r2"."__stamper" WHERE FALSE;
- *       RETURN QUERY WITH "r1" AS (<the stamp: a clock's read, a place's advance>) SELECT "r1"."c1", … FROM "r1";
+ *       RETURN QUERY WITH "r1" AS (<the stamp: a clock's read, a place's advance>) SELECT "r1"."c1", …, "r1"."c<n>"
+ *         FROM "r1";
  *     END $$
  *   REVOKE EXECUTE ON FUNCTION "<schema>"."<stamp>"(…) FROM PUBLIC
  *
@@ -92,7 +93,10 @@
  * (physical/ddl/roles.ts), and no role holds any privilege on a head's table. Called at keys of its caller's choosing
  * and a clock of its own, it sets nothing another transaction reads: a clock's stamp writes no head, a place's is its
  * group's rows', and the head it inserts unstamped reads as none; it holds its keys' locks until its transaction ends,
- * as a borrow does. No relation, law, judge, capture or
+ * as a borrow does. It returns each key and its stamp alone (write/insert/stamp.ts stampOutput), never the head's
+ * stamper, so a call learns nothing of who stamped a key. A place's stamp is one past its group's greatest place, which
+ * a caller at another tenant's group learns: only a caller that holds no EXECUTE on any stamp closes that
+ * (STAMP-REACH, docs/open-work.md). No relation, law, judge, capture or
  * publication names the table, and certification reads the call as one that reads no relation's table
  * (program/isolation/certification.ts): a place's read of its group is of rows only a call that held the group's head
  * stored.
@@ -158,7 +162,6 @@ import {
 	functionNameOf,
 	grouped,
 	lit,
-	namedType,
 	operandSelect,
 	operandUnionAll,
 	provedSelect,
@@ -170,8 +173,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { headValue, stampParams } from "#compiler/write/insert/stamp.ts"
+import { headValue, stampOutput, stampParams } from "#compiler/write/insert/stamp.ts"
 
 /** A head's stamp function as a grant names it and orders after it: its object, and its name with its parameters'
  * types. */
@@ -563,6 +565,13 @@ const stampFunction = (
 			}
 		}
 	})()
+	/** What the function returns (write/insert/stamp.ts stampOutput), each of its columns the one of the stamp's rows at
+	 * its place, its keys then its stamp. */
+	const output = stampOutput(
+		head,
+		(f) => fieldColumnType(names, f.type).type,
+		fieldColumnType(names, headValue(head).type).type
+	)
 	return {
 		kind: "createFunction",
 		advice: noAdvice,
@@ -570,10 +579,7 @@ const stampFunction = (
 		runsUnder: "closedPath",
 		name,
 		params,
-		returns: {
-			setOf: namedType(installedTypes(tableName.schema), tableName.name, []),
-			rows: { kind: "planner" }
-		},
+		returns: output,
 		volatility: "VOLATILE",
 		parallel: "UNSAFE",
 		security: "DEFINER",
@@ -586,7 +592,7 @@ const stampFunction = (
 					query: {
 						...provedSelect(
 							"keyed",
-							columns.map((_, i) => target(col(stamped, childColumn(i)))),
+							mapNonEmpty(output.table, (_, i) => target(col(stamped, childColumn(i)))),
 							[cteRef(stamped)],
 							[]
 						),
