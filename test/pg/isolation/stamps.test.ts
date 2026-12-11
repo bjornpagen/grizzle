@@ -121,12 +121,12 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 /**
  * The served Mark's probes of Kid's head in its transaction, one statement inserting a Mark and an Event at kid 0, as
  * PostgreSQL counts the index scans of the head the transaction began (pg_stat_xact_user_tables idx_scan): each
- * relation's stamp, its lock of the head at the key and its read of it there, 2 and 2, and each relation's guard, its
- * lock, its setting and its test of the head there, 3 and 3 (physical/ddl/clocked.ts settled), measured at 10 with no
- * sequential scan; 4 before the guards set the head, the stamp writing none (neon-cutover mig-roles-ddl#own-2), 2
- * before the guards.
+ * relation's stamp, its lock of the head at the key and its read of it there, 2 and 2; the first relation's guard, its
+ * probe for a head its own transaction stamped, its lock, its setting and its test of the head there, 4; the second's,
+ * its probe, which finds the head the first set, so it locks nothing, its setting and its test, 3
+ * (physical/ddl/clocked.ts settled), measured at 11 with no sequential scan.
  */
-const servedHeadProbes = 10n
+const servedHeadProbes = 11n
 
 /** The features a direct write reaches: its writer, what it states, and how the installation answers it. */
 type DirectFeature =
