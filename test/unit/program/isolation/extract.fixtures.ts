@@ -886,8 +886,19 @@ type Env = ReadonlyArray<
 			readonly path: string
 			readonly query: QuerySpec
 	  }
-	| { readonly kind: "returning"; readonly name: string }
+	| { readonly kind: "returning"; readonly name: string; readonly rows: InsertedRows | undefined }
 >
+
+/**
+ * The rows a plain INSERT's RETURNING yields, as a reader reads them (extract.ts insertedRows): its source query's,
+ * walked as a query CTE's are, where its source names and the path it was built at; none for any other writing CTE
+ * (ON CONFLICT, a VALUES source, an UPDATE, a DELETE, a MERGE), whose rows are the call's own.
+ */
+interface InsertedRows {
+	readonly query: QuerySpec
+	readonly path: string
+	readonly env: Env
+}
 
 /** A source as its core places it: under its alias, an own CTE source resolved to the CTE it names, or VALUES where the
  * statement defines none. */
@@ -912,7 +923,12 @@ type PlacedSource =
 			readonly alias: string
 			readonly own: "arrays" | "values" | "function" | "context"
 	  }
-	| { readonly kind: "returning"; readonly alias: string; readonly name: string }
+	| {
+			readonly kind: "returning"
+			readonly alias: string
+			readonly name: string
+			readonly rows: InsertedRows | undefined
+	  }
 	| { readonly kind: "derived"; readonly alias: string; readonly query: QuerySpec }
 	| {
 			readonly kind: "probe"
@@ -984,7 +1000,7 @@ const placed = (c: CoreSpec, path: string, env: Env): Arr.NonEmptyReadonlyArray<
 						}
 						switch (named.kind) {
 							case "returning":
-								return { kind: "returning", alias, name: named.name }
+								return { kind: "returning", alias, name: named.name, rows: named.rows }
 							case "query":
 								return {
 									kind: "cte",
@@ -2096,15 +2112,35 @@ const proposalOf = (
 }
 
 /** A statement's CTEs as its sources may name them: none where it defines none. */
-const envOf = (ctes: ReadonlyArray<CteSpec>): Env =>
-	Arr.map(ctes, (c, i): Env[number] => {
+const envOf = (ctes: ReadonlyArray<CteSpec>): Env => {
+	const named = Arr.map(ctes, (c, i): Env[number] => {
 		switch (c.kind) {
 			case "query":
 				return { kind: "query", name: `c${i}`, path: `c${i}q`, query: c.query }
 			case "dml":
-				return { kind: "returning", name: `c${i}` }
+				return { kind: "returning", name: `c${i}`, rows: undefined }
 		}
 	})
+	return Arr.map(named, (e, i): Env[number] => {
+		const c = Arr.getUnsafe(ctes, i)
+		return e.kind === "returning" && c.kind === "dml"
+			? { ...e, rows: insertedRowsOf(c.dml, e.name, named) }
+			: e
+	})
+}
+
+/** A writing CTE's rows as its readers read them (InsertedRows), by the source buildDml gives it at `path`. */
+const insertedRowsOf = (d: Dml, path: string, statement: Env): InsertedRows | undefined => {
+	if (d.kind !== "insert" || d.conflict.kind !== "none") {
+		return undefined
+	}
+	const proposal = proposalOf(d, statement)
+	return proposal !== undefined
+		? { query: proposal.query, path: `${path}i`, env: [proposal.cte] }
+		: d.source === undefined
+			? undefined
+			: { query: d.source, path: `${path}i`, env: [] }
+}
 
 export const buildStatement = (s: StatementSpec): SqlStatement => {
 	switch (s.kind) {
@@ -3396,6 +3432,17 @@ class Expect {
 					break
 				case "returning":
 					this.shapes.add("a writing CTE's RETURNING read as the call's own rows")
+					if (s.rows !== undefined) {
+						this.ctes.add(s.rows.path)
+						for (const r of this.query(
+							s.rows.query,
+							s.rows.path,
+							{ ...beneath, scope: [] },
+							s.rows.env
+						)) {
+							rows.push(r)
+						}
+					}
 					break
 				case "plain":
 					break

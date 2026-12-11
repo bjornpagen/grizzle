@@ -34,9 +34,9 @@ type Schema = ReturnType<typeof build>
 
 /** The bytes a row an insert of Ref's references stores in its statements' tuplestores: its requests, its held
  * requests, its INSERT's RETURNING and its verdicts, each a CTE PostgreSQL stores as it reads it, past work_mem on disk
- * (qti-pie's 69k-reference publish spilled ~235 MB so): measured at 291.8 bytes a row of 800, a ratchet that only
- * falls. */
-const storedBytesPerRow = 292
+ * (qti-pie's 69k-reference publish spilled ~235 MB so): measured at 275.2 bytes a row of 800 (291.8 before a plain
+ * INSERT's verdict read its RETURNING alone), a ratchet that only falls. */
+const storedBytesPerRow = 276
 
 /** The documents of one reference each stored beside the case's, so Ref fills pages a scan of it reads whole. */
 const storedDocuments = 20_000

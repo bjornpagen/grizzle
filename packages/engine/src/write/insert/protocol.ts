@@ -260,6 +260,23 @@ const storedRepeat = (
  * statement reads the relation at its requested keys once and never after its INSERT: each request's value read off
  * it (`request`), and each field of the stored row (`stored`).
  */
+/**
+ * What an insert's INSERT returns beside each row, by its arbitration (statement.ts Arbitration): `inserted`, under a
+ * plain INSERT, which meets no row, so every row it returns is one it inserted and the verdict reads it alone; or
+ * `insertedOrMet`, under ON CONFLICT DO SELECT, each row inserted or met, told apart by `marked`, so the verdict reads
+ * each beside its request.
+ */
+type Returned =
+	| {
+			readonly kind: "inserted"
+			readonly onConflict: Extract<OnConflict, { readonly kind: "none" }>
+	  }
+	| {
+			readonly kind: "insertedOrMet"
+			readonly onConflict: Extract<OnConflict, { readonly kind: "columns" }>
+			readonly marked: Expr
+	  }
+
 type Withholding =
 	| { readonly kind: "unrepeated" }
 	| {
@@ -691,29 +708,31 @@ export const buildInsert = <T extends StatementText>(
 		 * arbiter key selects every one; a plain one proposes no fact a visible stored row holds the key of (Proposal
 		 * `unstored`), so a row the borrow does not hold off, committed after the snapshot, raises 23505 or 23P01, an
 		 * unseen occupant. */
-		const onConflict: OnConflict =
-			arbitrationOf(relation) === "plain"
-				? { kind: "none" }
-				: {
-						kind: "columns",
-						columns: mapNonEmpty(pk, column),
-						action: { kind: "doSelect", where: [] }
-					}
-		/** Whether OLD is a stored row: `old.k = new.k` over the arbiter key's first field, which no key leaves NULL, is
-		 * NULL on a row the INSERT inserted, whose OLD is all NULL, and true on one its DO SELECT met; a plain INSERT
-		 * meets no row, so every row it returns is one it inserted. */
 		const [firstKey] = pk
-		const metMarked: Expr =
-			onConflict.kind === "none"
-				? lit.bool(false)
+		/** What the INSERT returns besides each row (Returned): under a speculative arbitration, whether OLD is a stored
+		 * row, `old.k = new.k` over the arbiter key's first field, which no key leaves NULL, NULL on a row the INSERT
+		 * inserted, whose OLD is all NULL, and true on one its DO SELECT met; under a plain one nothing, since it meets no
+		 * row, so every row it returns is one it inserted. */
+		const answers: Returned =
+			arbitrationOf(relation) === "plain"
+				? { kind: "inserted", onConflict: { kind: "none" } }
 				: {
-						kind: "isTrue",
-						expr: same(
-							firstKey,
-							{ kind: "returning", side: "old", column: column(firstKey) },
-							{ kind: "returning", side: "new", column: column(firstKey) }
-						)
+						kind: "insertedOrMet",
+						onConflict: {
+							kind: "columns",
+							columns: mapNonEmpty(pk, column),
+							action: { kind: "doSelect", where: [] }
+						},
+						marked: {
+							kind: "isTrue",
+							expr: same(
+								firstKey,
+								{ kind: "returning", side: "old", column: column(firstKey) },
+								{ kind: "returning", side: "new", column: column(firstKey) }
+							)
+						}
 					}
+		const onConflict: OnConflict = answers.onConflict
 		const insert: Insert = {
 			kind: "insert",
 			with: { kind: "none" },
@@ -724,7 +743,7 @@ export const buildInsert = <T extends StatementText>(
 			onConflict,
 			returning: [
 				...all.map((f) => targetAs(col(r3, column(f)), retCol(f))),
-				targetAs(metMarked, metMark)
+				...(answers.kind === "inserted" ? [] : [targetAs(answers.marked, metMark)])
 			]
 		}
 		ctes.push(cte(r2, insert))
@@ -868,32 +887,53 @@ export const buildInsert = <T extends StatementText>(
 		 * same-key pair's gate). Then the withheld stored facts and the same-key pair.
 		 */
 		const returnedBody = (cv: string, mark: string): Select["body"] => {
-			const left: SetCore = provedCore(
-				"keyed",
-				[
-					...factOf(r2, retCol),
-					targetAs(
-						metClass(
-							(f) => col(r2, retCol(f)),
-							inCol,
-							[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }],
-							payload
-						),
-						cv
-					),
-					...notPaired,
-					...zero,
-					...keyRequested(requested)
-				],
-				[
-					join(
-						cteRef(r2),
-						cteRef(r1),
-						and(mapNonEmpty(pk, (f) => same(f, inCol(f), col(r2, retCol(f)))))
-					)
-				],
-				[]
-			)
+			/** The rows the INSERT returned, each a verdict row: under a plain arbitration each one it inserted, read alone,
+			 * its requested key its own; under a speculative one each beside its request, inserted where OLD is all NULL,
+			 * else classed against the request. */
+			const left = ((): SetCore => {
+				switch (answers.kind) {
+					case "inserted":
+						return provedCore(
+							"keyed",
+							[
+								...factOf(r2, retCol),
+								targetAs(integer(verdictClass.inserted), cv),
+								...notPaired,
+								...zero,
+								...keyRequested((f) => col(r2, retCol(f)))
+							],
+							[cteRef(r2)],
+							[]
+						)
+					case "insertedOrMet":
+						return provedCore(
+							"keyed",
+							[
+								...factOf(r2, retCol),
+								targetAs(
+									metClass(
+										(f) => col(r2, retCol(f)),
+										inCol,
+										[{ when: not(col(r2, mark)), result: integer(verdictClass.inserted) }],
+										payload
+									),
+									cv
+								),
+								...notPaired,
+								...zero,
+								...keyRequested(requested)
+							],
+							[
+								join(
+									cteRef(r2),
+									cteRef(r1),
+									and(mapNonEmpty(pk, (f) => same(f, inCol(f), col(r2, retCol(f)))))
+								)
+							],
+							[]
+						)
+				}
+			})()
 			return unionAll("disjoint", [left, ...withheld(cv), ...paired(cv)])
 		}
 		const verdicts = returnedBody(cV, metMark)

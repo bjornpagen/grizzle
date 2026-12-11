@@ -210,8 +210,9 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: '\tif (body.kind !== "delete" && body.kind !== "update") {\n',
-					replacement: '\tif (body.kind !== "delete") {\n',
+					original: '\t\tcase "delete":\n\t\tcase "update": {\n\t\t\tconst stored = storedAt(',
+					replacement:
+						'\t\tcase "update":\n\t\t\treturn new Map()\n\t\tcase "delete": {\n\t\t\tconst stored = storedAt(',
 					why: "An UPDATE's RETURNING carries nothing, as before: the copy write of a put of fin/copy-cost's Owner faults `key` at Family, owner unbound; the property fails at every UPDATE's found column."
 				},
 				{

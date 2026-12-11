@@ -38,6 +38,12 @@ export const aReadBackOfAPlainInsertsRowsAtTheirKeyBindsTheRequestsKeyWhichTheUn
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: '\t\t\tif (body.onConflict.kind !== "none") {\n',
+				replacement: "\t\t\tif (true) {\n",
+				why: "A plain INSERT's RETURNING carries no binding, as before: the verdict, which reads the INSERT's rows alone, holds a key no borrow proves, and the read-back of the visit at it is refused BorrowRefused at TestSession."
+			},
+			{
 				file: "packages/engine/src/write/insert/protocol.ts",
 				original:
 					"\t\t\t\t\tconst out = (f: LawField): Expr => (keyed(f) ? request(f) : stored(f))\n",

@@ -68,6 +68,13 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
+					'\t\tconst rows = ref.kind === "write" ? insertedRows(ref) : ref.kind === "query" ? ref : undefined\n',
+				replacement: '\t\tconst rows = ref.kind === "query" ? ref : undefined\n',
+				why: "A plain INSERT's rows are no reader's row source, as before: the counted verdict that reads the answer's inserted Attempt rows alone reaches no positive read of TestSession, so the gate's NOT EXISTS over the held requests composes a negated read of it and the sitting outside every unit faults `direct TestSession`."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
 					"\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined && !(output && countsItsRows(v)))\n",
 				replacement: "\t\t\t\t...parts.values.filter((v) => carrierFill(v) === undefined)\n",
 				why: "A counted insert's arm, count(*) of the statement's own output, counts its reads: the session read beneath it at (child, stage), outside every unit, is a count of a relation a role writes by direct SQL, a `direct TestSession` fault, though the arm that returned the same rows was admitted (the red at 5433b88a, HEAP-PEAK)."

@@ -8,8 +8,10 @@
  * CONFLICT DO SELECT, its inserters racing at its key with no borrow, the first holding it met on the first try.
  *
  * The budget, per case: into Note (under the unit Child) no ON CONFLICT among the statements and no HEAP_CONFIRM at its
- * table, one heap INSERT record per new row; into Tag (under no unit) one ON CONFLICT and one CONFIRM per new row; each
- * read as stored (pg_walinspect, the records whose block reference names the table's relfilenode), never a clock.
+ * table, one heap INSERT record per new row, and no join reading the INSERT's RETURNING (each row it returns is one it
+ * inserted, so its verdict reads it alone); into Tag (under no unit) one ON CONFLICT and one CONFIRM per new row, and one
+ * join of its RETURNING with its requests, which classes each met row; each read as stored (pg_walinspect, the records
+ * whose block reference names the table's relfilenode) or off the statements' text, never a clock.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -53,6 +55,13 @@ export const anInsertIntoARelationUnderAUnitIsAPlainInsertWritingNoHeapConfirmPe
 					'\trelation.unit.length > 0 || relation.primary.kind === "range" ? "plain" : "speculative"\n',
 				replacement: '\trelation.primary.kind === "range" ? "plain" : "speculative"\n',
 				why: "Every scalar-key insert speculative again, as before: ON CONFLICT DO SELECT and a HEAP_CONFIRM for every row inserted under a unit, whose borrow already holds off every served writer at the key."
+			},
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: "\t\t\t\t\t\t\t[cteRef(r2)],\n\t\t\t\t\t\t\t[]\n",
+				replacement:
+					"\t\t\t\t\t\t\t[join(cteRef(r2), cteRef(r1), and(mapNonEmpty(pk, (f) => same(f, inCol(f), col(r2, retCol(f))))))],\n\t\t\t\t\t\t\t[]\n",
+				why: "A plain INSERT's verdict joins every row it returned to its request again, as before: a hash of the call's requests per relation for a class every returned row already has, inserted."
 			}
 		]
 	})

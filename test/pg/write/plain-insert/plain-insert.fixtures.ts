@@ -3,6 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
 	attemptLabel,
@@ -121,10 +122,29 @@ export const runPlain = (c: PlainCase, noteReached: (f: PlainFeature) => void) =
 			const byType = new Map(Arr.map(records, (r) => [String(r[0]), String(r[1])] as const))
 			const texts = Arr.map(observed.statements, (s) => s.sql)
 			const conflicts = Arr.filter(texts, Str.includes("ON CONFLICT")).length
+			/** The joins that read an INSERT's RETURNING CTE: its name, from `"<name>"(...) AS (INSERT INTO`, read
+			 * `FROM "<name>" AS "<alias>" JOIN`. */
+			const returningJoins = Arr.reduce(texts, 0, (sum, text) =>
+				Arr.reduce(
+					Arr.map(
+						Arr.fromIterable(
+							Str.matchAll(regex('"(r\\d+)"\\([^)]*\\) AS \\(\\s*INSERT INTO', "g"))(text)
+						),
+						(m) => String(m[1])
+					),
+					sum,
+					(n, name) =>
+						n +
+						Arr.filter(Arr.drop(Str.split(`FROM "${name}" AS `)(text), 1), (rest) =>
+							regex('^"r\\d+" JOIN').test(rest)
+						).length
+				)
+			)
 			const plain = c.into === "Note"
 			assert.deepEqual(
 				{
 					conflicts,
+					returningJoins,
 					inserted: String(
 						Number(byType.get("INSERT") ?? 0) + Number(byType.get("INSERT+INIT") ?? 0)
 					),
@@ -132,6 +152,7 @@ export const runPlain = (c: PlainCase, noteReached: (f: PlainFeature) => void) =
 				},
 				{
 					conflicts: plain ? 0 : 1,
+					returningJoins: plain ? 0 : 1,
 					inserted: String(c.n),
 					confirmed: plain ? "0" : String(c.n)
 				},

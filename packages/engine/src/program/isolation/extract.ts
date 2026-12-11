@@ -54,6 +54,7 @@ import {
 	type FromSource,
 	type FunctionCall,
 	type Insert,
+	insertName,
 	type JoinStep,
 	type Merge,
 	type MergeWhen,
@@ -528,6 +529,9 @@ type CteRef =
 			readonly kind: "write"
 			readonly body: Exclude<CteBody, { readonly kind: "select" }>
 			readonly columns: ReadonlyArray<string>
+			readonly scope: Scope
+			readonly ctes: Ctes
+			readonly reader: Reader
 	  }
 	| { readonly kind: "own" }
 
@@ -553,7 +557,7 @@ const scopeCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => 
 						ctes,
 						reader
 					}
-				: { kind: "write", body: cte.query, columns: cteColumns(cte) }
+				: { kind: "write", body: cte.query, columns: cteColumns(cte), scope, ctes, reader }
 		)
 	}
 	return ctes
@@ -1564,28 +1568,87 @@ const foundColumn = (body: Update | Delete, e: Expr, names: ExtractNames): strin
  * RETURNING target that is a column of its target holding the value its target's read found (foundColumn), the field
  * of the row that read found (BoundTo `column`), so the column holds what that read binds the field to: a copy write's
  * UPDATE of an owner's members at the keys its owner's UPDATE returns is bound at the owner's key that UPDATE is
- * (write/family/copies.ts). None of any other target, and none of an INSERT's or a MERGE's, whose RETURNING holds the
- * row as it wrote it.
+ * (write/family/copies.ts). Of a plain INSERT (no ON CONFLICT), which returns only rows it inserted, each RETURNING
+ * target that is a column it writes, what its source carries into that column (insertValues), the row as it wrote it:
+ * so a verdict that reads such an INSERT's rows alone binds a read at their key to the request's values, as one joining
+ * them back to the requests did. None of an INSERT's under ON CONFLICT, whose DO SELECT returns stored rows it met, nor
+ * a MERGE's.
  */
 const returnedColumns = (
 	ref: Extract<CteRef, { readonly kind: "write" }>,
 	statement: Statement
 ): ReadonlyMap<string, BoundTo> => {
 	const body = ref.body
-	if (body.kind !== "delete" && body.kind !== "update") {
-		return new Map()
+	switch (body.kind) {
+		case "insert": {
+			if (body.onConflict.kind !== "none") {
+				return new Map()
+			}
+			const values = insertValues(body, ref.ctes, statement)
+			const name = insertName(body)
+			return new Map(
+				body.returning.flatMap((t, i): ReadonlyArray<readonly [string, BoundTo]> => {
+					const column = ref.columns[i]
+					const e = uncast(t.expr)
+					const written =
+						(e.kind === "column" && e.table === name) ||
+						(e.kind === "returning" && e.side === "new")
+							? values.get(e.column)
+							: undefined
+					return column === undefined || written === undefined ? [] : [[column, written]]
+				})
+			)
+		}
+		case "merge":
+			return new Map()
+		case "delete":
+		case "update": {
+			const stored = storedAt(writeTarget(body), body.table, undefined, statement.names)
+			return new Map(
+				body.returning.flatMap((t, i): ReadonlyArray<readonly [string, BoundTo]> => {
+					const column = ref.columns[i]
+					const own = foundColumn(body, uncast(t.expr), statement.names)
+					const field = own === undefined ? undefined : storedField(stored, own)
+					return column === undefined || field === undefined
+						? []
+						: [[column, { kind: "column", of: stored, field, via: [] }]]
+				})
+			)
+		}
 	}
-	const stored = storedAt(writeTarget(body), body.table, undefined, statement.names)
-	return new Map(
-		body.returning.flatMap((t, i): ReadonlyArray<readonly [string, BoundTo]> => {
-			const column = ref.columns[i]
-			const own = foundColumn(body, uncast(t.expr), statement.names)
-			const field = own === undefined ? undefined : storedField(stored, own)
-			return column === undefined || field === undefined
-				? []
-				: [[column, { kind: "column", of: stored, field, via: [] }]]
-		})
-	)
+}
+
+/**
+ * The rows a plain INSERT's RETURNING yields, read as its source query's rows (CteRef `query`): each row one the INSERT
+ * inserted, a row of its source, which a plain INSERT (no ON CONFLICT) writes exactly, raising rather than returning
+ * where a row meets an occupant (PostgreSQL 19 nodeModifyTable.c ExecInsert, ExecProcessReturning; every grizzle
+ * primary key is NOT DEFERRABLE, so its unique check runs inline). A reader of the INSERT's rows so reads through its
+ * source's reads, as it read through a join of the rows with the requests before: each row it counts or filters comes
+ * through the source's positive reads (analysis/isolation/seals.ts rowPathOf), derived from the statement's lineage,
+ * never from a join's shape; the columns it reads are bound by returnedColumns. None for an INSERT under ON CONFLICT,
+ * whose DO SELECT returns stored rows it met, for one of a VALUES source, and for any other write.
+ */
+const insertedRowQueries = new WeakMap<
+	Extract<CteRef, { readonly kind: "write" }>,
+	Extract<CteRef, { readonly kind: "query" }> | "none"
+>()
+const insertedRows = (
+	ref: Extract<CteRef, { readonly kind: "write" }>
+): Extract<CteRef, { readonly kind: "query" }> | undefined => {
+	const made = insertedRowQueries.getOrInsertComputed(ref, () => {
+		const body = ref.body
+		return body.kind !== "insert" || body.onConflict.kind !== "none" || body.source.kind !== "query"
+			? "none"
+			: {
+					kind: "query",
+					query: body.source.query,
+					columns: selectColumns(body.source.query),
+					scope: ref.scope,
+					ctes: ref.ctes,
+					reader: ref.reader
+				}
+	})
+	return made === "none" ? undefined : made
 }
 
 /** The names of a body's columns as its targets give them: its first core's aliases, which name a set operation's. */
@@ -3773,15 +3836,16 @@ export class Walk<Top extends Arrival> {
 		if (ref === undefined) {
 			defect(`a source names the CTE ${name}, which no WITH around it defines`)
 		}
-		if (ref.kind !== "query") {
+		const rows = ref.kind === "write" ? insertedRows(ref) : ref.kind === "query" ? ref : undefined
+		if (rows === undefined) {
 			return []
 		}
 		const feeds = this.#feeds()
 		this.uses.push({
 			cte:
 				this.#arrival === "site" || feeds === "site"
-					? this.#statement.nested(name, ref, c.polarity, c.counted, feeds)
-					: this.#statement.instance(name, ref, c.polarity, c.counted, feeds),
+					? this.#statement.nested(name, rows, c.polarity, c.counted, feeds)
+					: this.#statement.instance(name, rows, c.polarity, c.counted, feeds),
 			probes: c.probes,
 			core: siteCore(c.core),
 			at: this.found.length
