@@ -119,9 +119,10 @@ export const fetchWebSocket =
 				dispatch("open", {})
 			}
 		}
+		const invokeFetch = options.fetch
 		const upgrade = Effect.tryPromise({
 			try: (): Promise<Response> =>
-				options.fetch(httpUrlOf(url), {
+				invokeFetch(httpUrlOf(url), {
 					headers: {
 						...options.headers,
 						upgrade: "websocket"

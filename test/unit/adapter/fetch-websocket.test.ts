@@ -85,7 +85,10 @@ const acceptingRuntime = (
 		Object.defineProperty(new Response(null), "status", { value: 101 }),
 		{ webSocket: socket }
 	)
-	const stub: typeof globalThis.fetch = (input, init) => {
+	const stub: typeof globalThis.fetch = function (this: unknown, input, init) {
+		if (this !== undefined && this !== globalThis) {
+			throw new TypeError("Illegal invocation: fetch called with invalid receiver")
+		}
 		recorded.url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
 		const headers = new Headers(init?.headers)
 		recorded.upgrade = headers.get("upgrade")
@@ -235,6 +238,12 @@ export const fetchWebSocketDeliversArrayBuffersAndForwardsHeaders = property.exp
 			original: "\t\t\t\t\t\t...options.headers,",
 			replacement: "",
 			why: "Caller headers are dropped from the upgrade request."
+		},
+		{
+			file: "packages/grizzle/src/adapter/wire/fetch-websocket.ts",
+			original: "\t\t\t\tinvokeFetch(httpUrlOf(url), {",
+			replacement: "\t\t\t\toptions.fetch(httpUrlOf(url), {",
+			why: "Calling fetch as a method on options passes options as `this`, which throws TypeError: Illegal invocation in WebIDL runtimes like Cloudflare Workers."
 		}
 	]
 })
