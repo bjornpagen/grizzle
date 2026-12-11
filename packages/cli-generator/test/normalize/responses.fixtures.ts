@@ -21,6 +21,7 @@ import {
 	String as Str
 } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { dispatchOrder, normalizeResponses, precedenceOrder } from "#normalize/responses.ts"
 import { slotKey } from "#test/support/alternative.ts"
@@ -275,7 +276,7 @@ export const responsesSpace: Gen<ResponsesSketch> = (source) => {
 }
 
 /** The Responses Object's pointer. */
-const responsesPointer = "/paths/~1a/get/responses"
+const responsesPointer = formatPointer(["paths", "/a", "get", "responses"])
 
 /** The component a referenced response or header is written under, named by its key or header name. */
 const componentName = (

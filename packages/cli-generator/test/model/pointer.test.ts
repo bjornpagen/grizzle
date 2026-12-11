@@ -6,7 +6,8 @@
  * hash), parses and evaluates as a reference evaluator written from the RFC says, its Result and Effect forms agreeing,
  * each failure naming the pointer through the token that failed; the JsonPointer brand admits exactly the texts that
  * parse, and formatting the parsed tokens gives the pointer text back. A pointer is within an ancestor exactly when its
- * tokens extend the ancestor's; a `#/$defs/` reference names the key the store wrote it from, escaped as a token and
+ * tokens extend the ancestor's, and the generator's pointers are built only by the module's constructors, each the
+ * RFC's text of its tokens; a `#/$defs/` reference names the key the store wrote it from, escaped as a token and
  * percent-encoded as a fragment; a member name is a specification extension exactly when it begins `x-`.
  */
 import { assert } from "@bjornpagen/testing/assert"
@@ -105,9 +106,13 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 })
 
 /**
- * Drawn pointer pairs and member names read as the model says. Its budget replaces 8 example cases (pointer's 2
- * isPointerWithin, defs-ref's 5, extension's 1): 8 independent cases, and up to 20 steered while one of its 10
- * situations is unreached, each reached by its own aimed arm.
+ * Drawn pointer pairs and member names read as the model says, the pointer algebra among them: a pointer built child
+ * by child from the root is RFC 6901's text of its tokens, each escaped; its tokens read back as built; its ancestors
+ * are its prefixes' pointers, nearest first, the root last; and it is read from another node instead of its ancestor
+ * exactly when it lies within that ancestor; a pointer appended below another holds the other's tokens, then its own.
+ * A text is no pointer the algebra takes, which the type checker decides.
+ * Its budget replaces 8 example cases (pointer's 2 isPointerWithin, defs-ref's 5, extension's 1): 8 independent cases,
+ * and up to 20 steered while one of its 10 situations is unreached, each reached by its own aimed arm.
  */
 export const pointerNames = property.explore(nameSpace, {
 	needs: {},
@@ -135,6 +140,42 @@ export const pointerNames = property.explore(nameSpace, {
 	kept: [],
 	budget: { floor: 2, steered: 20 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: `builtPointer(\`\${pointer}/\${escapeToken(token)}\`)`,
+			replacement: `builtPointer(\`\${pointer}/\${token}\`)`,
+			why: "A child's token goes in unescaped, so a member named `a/b` reads as two steps and a `~` as an escape; the pointer built child by child differs from RFC 6901's text and its tokens read back differ."
+		},
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: "(token) => JsonPointer.unescapeToken(token)",
+			replacement: "(token) => token",
+			why: "A pointer's tokens read back escaped, so a token holding `/` or `~` is not the one it was built from; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: 'Option.map(Str.lastIndexOf("/")(pointer)',
+			replacement: 'Option.map(Str.indexOf("/")(pointer)',
+			why: "A pointer's parent is cut at its first `/`, so every pointer's parent is the root and the nodes between are left out of its ancestors; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: "onSome: (parent) => [parent, ...ancestorPointers(parent)]",
+			replacement: "onSome: (parent) => [parent]",
+			why: "A pointer's ancestors stop at its parent, so the root and every node between are left out; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: `builtPointer(\`\${pointer}\${below}\`)`,
+			replacement: `builtPointer(\`\${below}\${pointer}\`)`,
+			why: "A pointer appended below another goes before it, so the tokens come in the wrong order; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/pointer.ts",
+			original: "isPointerWithin(home, to)\n",
+			replacement: "true\n",
+			why: "A pointer outside its home is rebased all the same, its text cut at the home's length; the property fails on a pointer above or beside its ancestor."
+		},
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
 			original: "pointer === ancestor || Str.startsWith(",

@@ -70,8 +70,8 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: '(pointer) => pointer !== "" || resolution.fragments.has(document)',
-			replacement: '(pointer) => pointer !== "" || true',
+			original: "(pointer) => pointer !== rootPointer || resolution.fragments.has(document)",
+			replacement: "(pointer) => pointer !== rootPointer || true",
 			why: "An OpenAPI document's root is taken for a schema, so a mapping naming the entry whole resolves and DSC-03 or DSC-04 is lost; the property fails."
 		},
 		{

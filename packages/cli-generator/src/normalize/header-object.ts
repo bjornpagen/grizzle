@@ -1,8 +1,8 @@
 import { Effect, Option, Record } from "effect"
+import type { Origin } from "#model/entities.ts"
 import { isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 
 /**
@@ -27,10 +27,7 @@ const isMarked = (header: JsonObject, mark: keyof HeaderMarks): boolean =>
  * or an encoding part header), read where its `$ref` leads. An absent mark is false, and a site
  * that is no object has neither mark.
  */
-export const headerMarks = (
-	resolution: Resolution,
-	site: CanonicalKey
-): Effect.Effect<HeaderMarks> =>
+export const headerMarks = (resolution: Resolution, site: Origin): Effect.Effect<HeaderMarks> =>
 	Effect.sync(() =>
 		nodeOption(resolution, follow(resolution, site)).pipe(
 			Option.filter(isObject),

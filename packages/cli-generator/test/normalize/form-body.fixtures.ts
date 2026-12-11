@@ -14,6 +14,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -468,7 +469,7 @@ const bodyJson = (sketch: FormSketch): Json => ({
 	}
 })
 
-const bodyPointer = "/paths/~1a/post/requestBody"
+const bodyPointer = formatPointer(["paths", "/a", "post", "requestBody"])
 
 const documentOf = (sketch: FormSketch): Json =>
 	documentAt(sketch.line, {

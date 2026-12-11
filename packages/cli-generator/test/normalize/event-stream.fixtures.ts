@@ -17,6 +17,7 @@ import { fixedDocumentUri } from "#model/brands.ts"
 import { scopeName } from "#model/diagnostic.ts"
 import type { EventContract } from "#model/entities.ts"
 import { childPointer, formatPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSchemas } from "#normalize/schemas.ts"
 import { resolve } from "#resolve/index.ts"
@@ -170,7 +171,15 @@ export const itemSpace: Steered<ItemSchema, ReadingFeature> = steeredAt(itemSche
 	"event named twice alike": twiceAlike
 })
 
-const mediaPointer = "/paths/~1a/get/responses/200/content/text~1event-stream"
+const mediaPointer = formatPointer([
+	"paths",
+	"/a",
+	"get",
+	"responses",
+	"200",
+	"content",
+	"text/event-stream"
+])
 
 /** The `x-stream` value a role writes, if any. */
 const roleValue = (value: Role): Option.Option<Json> => {
@@ -291,9 +300,9 @@ const documentOf = (schema: ItemSchema): Json => {
 }
 
 /** Where a branch of the item schema stands once its reference is followed. */
-const branchPointer = (schema: ItemSchema, written: Branch, index: number): string => {
+const branchPointer = (schema: ItemSchema, written: Branch, index: number): JsonPointer => {
 	if (written.placement === "reference") {
-		return `/components/schemas/${componentName(index)}`
+		return formatPointer(["components", "schemas", componentName(index)])
 	}
 	const item = childPointer(mediaPointer, "itemSchema")
 	return schema.union === "single"
@@ -313,13 +322,13 @@ const nameOf = (written: Branch): Option.Option<string> =>
  * Where branch `index`'s `data` property's `contentSchema` stands, and so its store key (resolve/canonical.ts defsKey,
  * the pointer of a site in the entry document): in the union where the branch is inline, else in its component.
  */
-const contentSchemaPointer = (schema: ItemSchema, written: Branch, index: number): string =>
+const contentSchemaPointer = (schema: ItemSchema, written: Branch, index: number): JsonPointer =>
 	childPointer(
 		childPointer(
 			childPointer(
 				written.placement === "inline"
 					? branchPointer(schema, written, index)
-					: `/components/schemas/${componentName(index)}`,
+					: formatPointer(["components", "schemas", componentName(index)]),
 				"properties"
 			),
 			"data"
@@ -509,7 +518,7 @@ export const actualOf = (schema: ItemSchema) =>
 		const resolution = yield* resolutionOf(schema)
 		const normalized = yield* normalizeResponses(
 			resolution,
-			"/paths/~1a/get/responses",
+			formatPointer(["paths", "/a", "get", "responses"]),
 			routedOperation("GET", "/a")
 		)
 		const refusal = Arr.findFirst(

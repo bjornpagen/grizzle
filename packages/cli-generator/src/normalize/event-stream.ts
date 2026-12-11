@@ -1,12 +1,12 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import type { EventContract, EventData, RetryWhen, StreamEvent } from "#model/entities.ts"
+import type { Origin } from "#model/entities.ts"
 import { isObject } from "#model/json-tree.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 import { flattenSchema, propertySchemas } from "#model/schema-graph.ts"
 import { childKey, nodeOption, schemaGraphOf, settle } from "#normalize/document-set.ts"
 import { holdsJsonContentSchema, schemaKeyAt } from "#normalize/schemas.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import {
 	anything,
@@ -31,10 +31,10 @@ import { isJsonFamily } from "#runtime/sequential.ts"
  * named by two branches that say different things of it.
  */
 type EventStreamFinding =
-	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-role-invalid" }>
-	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-role-unnamed" }>
-	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-retry-not-json" }>
-	| Readonly<{ at: CanonicalKey; code: "MED-18/stream-event-twice" }>
+	| Readonly<{ at: Origin; code: "MED-18/stream-role-invalid" }>
+	| Readonly<{ at: Origin; code: "MED-18/stream-role-unnamed" }>
+	| Readonly<{ at: Origin; code: "MED-18/stream-retry-not-json" }>
+	| Readonly<{ at: Origin; code: "MED-18/stream-event-twice" }>
 
 /**
  * A schema node read by `read` when it is an object: none where it is no object or `read` refuses one of the members it
@@ -174,7 +174,7 @@ const sameRow = (left: StreamEvent, right: StreamEvent): boolean => {
  * The branches of an `itemSchema`: the members of its `oneOf`, else of its `anyOf`, each after its references; a
  * schema with neither is its own one branch.
  */
-const branchesOf = (resolution: Resolution, root: CanonicalKey): ReadonlyArray<CanonicalKey> => {
+const branchesOf = (resolution: Resolution, root: Origin): ReadonlyArray<Origin> => {
 	const listed = nodeOption(resolution, root).pipe(
 		Option.flatMap(readUnion),
 		Option.flatMap((found) =>
@@ -205,11 +205,7 @@ const branchesOf = (resolution: Resolution, root: CanonicalKey): ReadonlyArray<C
  * through `$ref` and `allOf` by the walk bodies and parameters read theirs by (model/schema-graph.ts flattenSchema),
  * after its references.
  */
-const propertyOf = (
-	resolution: Resolution,
-	branch: CanonicalKey,
-	name: string
-): Option.Option<CanonicalKey> =>
+const propertyOf = (resolution: Resolution, branch: Origin, name: string): Option.Option<Origin> =>
 	Arr.findFirst(flattenSchema(schemaGraphOf(resolution), branch).nodes, ({ keywords }) =>
 		Rec.has(propertySchemas(keywords), name)
 	).pipe(Option.map(({ at }) => settle(resolution, childKey(at, "properties", name))))
@@ -236,7 +232,7 @@ const constantOf = (node: Json): Option.Option<string> =>
  * against its `contentSchema` where the data holds one (schemas.ts holdsJsonContentSchema), named by the store key of
  * its site (schemas.ts schemaKeyAt, which normalize stores as a root of its own), else JSON no schema checks.
  */
-const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
+const dataOf = (resolution: Resolution, branch: Origin): EventData =>
 	propertyOf(resolution, branch, "data").pipe(
 		Option.flatMap((at) =>
 			nodeOption(resolution, at).pipe(
@@ -262,8 +258,8 @@ type PlainRole = Exclude<StreamRole, { readonly _tag: "RetriedError" }>
  * at all); or no event, only how its data prints, which takes no role.
  */
 type BranchReading =
-	| Readonly<{ _tag: "Named"; at: CanonicalKey; row: StreamEvent }>
-	| Readonly<{ _tag: "Unnamed"; at: CanonicalKey; data: EventData }>
+	| Readonly<{ _tag: "Named"; at: Origin; row: StreamEvent }>
+	| Readonly<{ _tag: "Unnamed"; at: Origin; data: EventData }>
 
 /** The contract's row of a branch that names the event `name`, its data `data` and its plain role `role`. */
 const plainRow = (name: string, data: EventData, role: PlainRole): StreamEvent =>
@@ -273,7 +269,7 @@ const plainRow = (name: string, data: EventData, role: PlainRole): StreamEvent =
 
 const readBranch = (
 	resolution: Resolution,
-	branch: CanonicalKey
+	branch: Origin
 ): Result.Result<BranchReading, EventStreamFinding> => {
 	const annotation = nodeOption(resolution, branch).pipe(
 		Option.flatMap(readAnnotation),
@@ -330,7 +326,7 @@ const readBranch = (
  */
 export const readEventContract = (
 	resolution: Resolution,
-	site: CanonicalKey
+	site: Origin
 ): Result.Result<Option.Option<EventContract>, EventStreamFinding> => {
 	const read = Result.all(
 		Arr.map(branchesOf(resolution, settle(resolution, site)), (branch) =>

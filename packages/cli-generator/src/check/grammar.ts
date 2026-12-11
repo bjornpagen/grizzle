@@ -23,11 +23,14 @@ import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { advised } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
+import type { Origin } from "#model/entities.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { childPointer, formatPointer } from "#model/pointer.ts"
-import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
+import { childPointer, formatPointer, rootPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
+import { keyOf } from "#resolve/canonical.ts"
+
 import { allOfReferrers, mappingTarget, securitySchemeKey } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
 
@@ -282,7 +285,7 @@ type Walk = (
 	resolution: Resolution,
 	search: Search,
 	node: Json,
-	pointer: string
+	pointer: JsonPointer
 ) => readonly Finding[]
 
 /**
@@ -294,7 +297,7 @@ const inMember = (
 	search: Search,
 	object: JsonObject,
 	name: string,
-	pointer: string,
+	pointer: JsonPointer,
 	walk: Walk
 ): readonly Finding[] =>
 	Option.match(Record.get(object, name), {
@@ -311,12 +314,12 @@ const isTrue = (node: JsonObject, name: string): boolean =>
 const compilesWithU = (source: string): boolean =>
 	Result.isSuccess(Result.try(() => regex.as(source, "u")))
 
-const at = (code: Code, pointer: string): Finding => findingAt(rules, code, pointer)
+const at = (code: Code, pointer: JsonPointer): Finding => findingAt(rules, code, pointer)
 
 /**
  * The node at `key`, read from its own document of the set.
  */
-const nodeOfKey = (resolution: Resolution, key: CanonicalKey): Option.Option<Json> =>
+const nodeOfKey = (resolution: Resolution, key: Origin): Option.Option<Json> =>
 	Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(key.document)), (document) =>
 		nodeAt(document, key.pointer)
 	)
@@ -572,7 +575,7 @@ const schemaFindings: Walk = (resolution, search, node, pointer) => {
 const memberDiscriminatorFindings = (
 	resolution: Resolution,
 	search: Search
-): ReadonlyArray<Readonly<{ document: CanonicalKey["document"]; findings: readonly Finding[] }>> =>
+): ReadonlyArray<Readonly<{ document: Origin["document"]; findings: readonly Finding[] }>> =>
 	Arr.flatMap(resolution.discriminators, (key) =>
 		nodeOfKey(resolution, key).pipe(
 			Option.filter(isObject),
@@ -604,7 +607,7 @@ type HeaderCode = "HDR-01/invalid-header-name" | "RSP-09/invalid-header-name"
 const headerFieldFindings = (
 	resolution: Resolution,
 	node: Json,
-	pointer: string
+	pointer: JsonPointer
 ): readonly Finding[] =>
 	resolution.line === "3.0" && isOwnObject(node)
 		? Arr.map(
@@ -624,7 +627,7 @@ interface Media {
 		resolution: Resolution,
 		search: Search,
 		headers: Json,
-		pointer: string,
+		pointer: JsonPointer,
 		code: HeaderCode
 	) => readonly Finding[]
 	readonly mediaType: Walk
@@ -765,7 +768,7 @@ interface Items {
  */
 interface OperationMember {
 	readonly node: Json
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 const items: Items = {
@@ -830,7 +833,7 @@ const items: Items = {
 const componentFindings = (resolution: Resolution, search: Search): readonly Finding[] => {
 	const each = (section: string, walk: Walk): readonly Finding[] =>
 		Arr.flatMap(componentEntries(resolution, section), ([name, member]) =>
-			walk(resolution, search, member, childPointer(childPointer("/components", section), name))
+			walk(resolution, search, member, childPointer(formatPointer(["components", section]), name))
 		)
 
 	return [
@@ -848,7 +851,7 @@ const componentFindings = (resolution: Resolution, search: Search): readonly Fin
 const elementFindings = (resolution: Resolution, search: Search): readonly Finding[] => {
 	const under = (member: string): readonly Finding[] =>
 		Arr.flatMap(entriesAt(resolution.value, member), ([key, item]) =>
-			items.pathItem(resolution, search, item, childPointer(childPointer("", member), key))
+			items.pathItem(resolution, search, item, childPointer(childPointer(rootPointer, member), key))
 		)
 
 	return [
@@ -861,7 +864,7 @@ const elementFindings = (resolution: Resolution, search: Search): readonly Findi
 const serverFindings = (
 	resolution: Resolution,
 	server: Json,
-	pointer: string
+	pointer: JsonPointer
 ): readonly Finding[] => {
 	if (!isObject(server)) {
 		return []
@@ -906,7 +909,7 @@ const serverFindings = (
  * A `servers` list and the pointer of the object that holds it.
  */
 interface ServerList {
-	readonly owner: string
+	readonly owner: JsonPointer
 	readonly servers: readonly Json[]
 }
 
@@ -919,14 +922,14 @@ const ownServers = ({ owner, value }: Member): Option.Option<ServerList> =>
 const serversOf = (resolution: Resolution, operation: ItemOperation): ServerList =>
 	Option.flatMap(ownMember(operation.node, operation.tokens, "servers"), ownServers).pipe(
 		Option.orElse(() => Option.flatMap(itemMember(operation.item, "servers"), ownServers)),
-		Option.getOrElse(() => ({ owner: "", servers: listAt(resolution.value, "servers") }))
+		Option.getOrElse(() => ({ owner: rootPointer, servers: listAt(resolution.value, "servers") }))
 	)
 
 /**
  * One server of an effective list, with its pointer.
  */
 interface ServerAt {
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly server: Json
 }
 
@@ -1005,7 +1008,7 @@ const scopesFinding = (
 	resolution: Resolution,
 	scheme: JsonObject,
 	scopes: Json,
-	pointer: string
+	pointer: JsonPointer
 ): readonly Finding[] => {
 	const kind = stringMember(scheme, "type")
 	const takesScopes = kind === "oauth2" || kind === "openIdConnect"
@@ -1018,7 +1021,7 @@ const scopesFinding = (
 const requirementFindings = (
 	resolution: Resolution,
 	alternative: Json,
-	pointer: string
+	pointer: JsonPointer
 ): Requirement => {
 	const code = resolution.line === "3.2" ? "SEC-10/unresolved-scheme" : "SEC-09/unresolved-scheme"
 	const names = Arr.map(entriesOf(alternative), ([name, scopes]): Requirement => {
@@ -1051,7 +1054,7 @@ interface SecurityList {
 const securityList = (
 	resolution: Resolution,
 	list: readonly Json[],
-	pointer: string
+	pointer: JsonPointer
 ): SecurityList => {
 	const requirements = Arr.map(list, (alternative, index) =>
 		requirementFindings(resolution, alternative, childPointer(pointer, `${index}`))
@@ -1103,7 +1106,7 @@ const rootSecurity = (
 		Option.match({
 			onNone: () => [],
 			onSome: (list) => {
-				const found = securityList(resolution, list, "/security")
+				const found = securityList(resolution, list, formatPointer(["security"]))
 				const inheriting = Arr.filter(operations, (operation) =>
 					Option.isNone(securityOf(operation.node))
 				)

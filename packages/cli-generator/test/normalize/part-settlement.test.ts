@@ -55,9 +55,8 @@ export const partSettlement = property.exhaust(finite(settlementSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				'const parts = yield* formParts(ctx, media, (): Requirement => ({ kind: "every" }))',
-			replacement: "const parts = yield* formParts(ctx, media, requirementOf)",
+			original: 'const parts = formParts(ctx, media, (): Requirement => ({ kind: "every" }))',
+			replacement: "const parts = formParts(ctx, media, requirementOf)",
 			why: "A querystring entry reads its schema's required list, so an optional property's refusal keeps the entry; the property fails."
 		},
 		{

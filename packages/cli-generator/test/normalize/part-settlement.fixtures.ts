@@ -7,6 +7,7 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import { scopeName } from "#model/diagnostic.ts"
 import type { EncodingRule } from "#model/entities.ts"
 import { strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { FormContentOutcome, formContentRules, normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -61,7 +62,15 @@ const mediaKey = (carrier: Carrier): string =>
 
 const mediaOf = (sketch: SettlementSketch): string =>
 	sketch.carrier === "querystring"
-		? "/paths/~1a/get/parameters/0/content/application~1x-www-form-urlencoded"
+		? formatPointer([
+				"paths",
+				"/a",
+				"get",
+				"parameters",
+				"0",
+				"content",
+				"application/x-www-form-urlencoded"
+			])
 		: `/paths/~1a/post/requestBody/content/${Str.replace("/", "~1")(mediaKey(sketch.carrier))}`
 
 const faultJson = (carrier: Carrier, fault: Exclude<Fault, "none">): Json => {
@@ -198,7 +207,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 					owner: pathItemOwner,
 					nonStandard: strict,
 					openapi: openapiOf[sketch.line],
-					pointer: "/paths/~1a/get/parameters/0"
+					pointer: formatPointer(["paths", "/a", "get", "parameters", "0"])
 				},
 				mediaKey("querystring")
 			)
@@ -215,7 +224,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
-			pointer: "/paths/~1a/post/requestBody"
+			pointer: formatPointer(["paths", "/a", "post", "requestBody"])
 		})
 		const alternative =
 			outcome._tag === "Implemented" ? Arr.head(outcome.body.alternatives) : Option.none()

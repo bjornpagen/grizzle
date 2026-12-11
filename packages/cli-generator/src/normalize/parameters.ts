@@ -25,6 +25,7 @@ import {
 	styleNames,
 	undocumented
 } from "#model/entities.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import {
 	anyValue,
 	constrainedValues,
@@ -38,10 +39,9 @@ import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
 import type { UseSite } from "#normalize/docs.ts"
-import { childKey, follow, nodeOption, originOf, schemaGraphOf } from "#normalize/document-set.ts"
+import { childKey, follow, nodeOption, schemaGraphOf } from "#normalize/document-set.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import {
 	anything,
@@ -85,7 +85,7 @@ export interface ParameterSite {
 	readonly nonStandard: NonStandard
 	readonly openapi: string
 	readonly owner: SiteOwner
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -108,7 +108,7 @@ export const ParameterOutcome = Data.taggedEnum<ParameterOutcome>()
  * or the structure checks should have stopped it.
  */
 export class ParameterNotReadable extends Data.TaggedError("ParameterNotReadable")<{
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly reason:
 		| "content-entry-count"
 		| "line-mismatch"
@@ -256,11 +256,7 @@ const readParameter: Reader<ParameterNode> = (value) =>
  * The node at `key` as `reader` reads it: none where the document set holds no node there, or one
  * `reader` refuses.
  */
-const readAt = <A>(
-	resolution: Resolution,
-	key: CanonicalKey,
-	reader: Reader<A>
-): Option.Option<A> =>
+const readAt = <A>(resolution: Resolution, key: Origin, reader: Reader<A>): Option.Option<A> =>
 	Option.flatMap(nodeOption(resolution, key), (node) => Result.getSuccess(reader(node)))
 
 const ignoredHeaders: ReadonlySet<string> = new Set(["accept", "authorization", "content-type"])
@@ -1030,11 +1026,7 @@ const contractReason = (
 /**
  * A content entry's media type object, which 3.2 lets be a reference: its schema key.
  */
-const mediaContent = (
-	resolution: Resolution,
-	mediaType: string,
-	mediaSite: CanonicalKey
-): Media => {
+const mediaContent = (resolution: Resolution, mediaType: string, mediaSite: Origin): Media => {
 	const home = follow(resolution, mediaSite)
 	const declared = Option.exists(readAt(resolution, home, members), (media) =>
 		Record.has(media, "schema")
@@ -1047,7 +1039,7 @@ const mediaContent = (
 
 interface Related {
 	readonly document: string
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -1099,7 +1091,7 @@ const sorted = (rows: readonly RowId[]): readonly RowId[] =>
 interface Source {
 	readonly node: ParameterNode
 	readonly related: readonly Related[]
-	readonly target: CanonicalKey
+	readonly target: Origin
 	readonly useSite: UseSite
 }
 
@@ -1129,7 +1121,7 @@ const read = (
  * schema objects it is the conjunction of through every `$ref` of its chain and its `allOf`, the
  * places the walk stopped at, and the type names it declares, a 3.0 `nullable: true` among them.
  */
-const flatAt = (resolution: Resolution, key: CanonicalKey): FlattenedSchema<CanonicalKey> =>
+const flatAt = (resolution: Resolution, key: Origin): FlattenedSchema<Origin> =>
 	flattenSchema(schemaGraphOf(resolution), key)
 
 /**
@@ -1150,7 +1142,7 @@ const carriesMultiple = (resolution: Resolution, source: Source): boolean =>
  * The property and `additionalProperties` member sites a flattened schema's objects declare, each
  * object's in that order, an `additionalProperties` only where it is a schema object.
  */
-const memberSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
+const memberSites = (flat: FlattenedSchema<Origin>): readonly Origin[] =>
 	Arr.flatMap(flat.nodes, ({ at, keywords }) => [
 		...Arr.map(Record.keys(propertySchemas(keywords)), (name) => childKey(at, "properties", name)),
 		...(keywords.additionalProperties._tag === "Schema"
@@ -1163,10 +1155,7 @@ const memberSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey
  * property or `additionalProperties` schema whose type is or includes object or array. An untyped
  * member is not nested. Query parameters and form Encoding entries share it.
  */
-export const isNested = (
-	graph: SchemaGraph<CanonicalKey>,
-	flat: FlattenedSchema<CanonicalKey>
-): boolean =>
+export const isNested = (graph: SchemaGraph<Origin>, flat: FlattenedSchema<Origin>): boolean =>
 	Arr.contains(flat.types, "array") ||
 	Arr.some(memberSites(flat), (site) => compound(flattenSchema(graph, site).types))
 
@@ -1188,7 +1177,7 @@ const nestsDeeply = (resolution: Resolution, source: Source): boolean => {
  * The sites of the `anyOf` subschemas, then of the `oneOf` ones, a flattened schema's objects
  * declare; an `anyOf` or `oneOf` that is no array declares none.
  */
-const unionSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
+const unionSites = (flat: FlattenedSchema<Origin>): readonly Origin[] =>
 	Arr.flatMap(flat.nodes, ({ at, keywords }) =>
 		Arr.flatMap(["anyOf", "oneOf"] as const, (name) =>
 			Arr.map(keywords[name], (_, index) => childKey(at, name, String(index)))
@@ -1198,7 +1187,7 @@ const unionSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[
 /**
  * Whether a flattened schema's objects declare `properties`.
  */
-const declaresProperties = (flat: FlattenedSchema<CanonicalKey>): boolean =>
+const declaresProperties = (flat: FlattenedSchema<Origin>): boolean =>
 	Arr.some(flat.nodes, ({ keywords }) => keywords.properties._tag === "Shaped")
 
 /**
@@ -1221,7 +1210,7 @@ const walkOf = (arrays: boolean): ObjectWalk => ({ arrays, memo: new Map(), path
  * declares `properties`, except that its anyOf and oneOf members, when it has any, decide with it.
  * A result reached through a cycle is false, so memoizing it is sound.
  */
-const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk): boolean => {
+const objectOnly = (resolution: Resolution, key: Origin, walk: ObjectWalk): boolean => {
 	const id = keyOf(key)
 	const known = walk.memo.get(id)
 	if (known !== undefined) {
@@ -1259,7 +1248,7 @@ const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk)
  */
 const valueTraits = (
 	resolution: Resolution,
-	schema: ValueSchema<CanonicalKey>,
+	schema: ValueSchema<Origin>,
 	deepObject: boolean
 ): Pick<Traits, "nonObject" | "primitive"> => {
 	if (schema._tag === "AnyValue") {
@@ -1275,7 +1264,7 @@ const valueTraits = (
 /**
  * A parameter's own schema site, or the `true` schema for a `content` parameter, which states none of its own.
  */
-const schemaOf = (source: Source): ValueSchema<CanonicalKey> =>
+const schemaOf = (source: Source): ValueSchema<Origin> =>
 	holds(source.node, "schema") ? schemaAt(childKey(source.target, "schema")) : anyValue
 
 /**
@@ -1325,12 +1314,12 @@ const scalarTypes: ReadonlySet<string> = new Set(["boolean", "integer", "number"
 interface OwnBranches {
 	readonly kinds: readonly Branch[]
 	readonly object: ObjectBranch
-	readonly union: readonly CanonicalKey[]
+	readonly union: readonly Origin[]
 }
 
 /** Whether a schema has an object branch, and its members' sites where it has. */
 type ObjectBranch =
-	| Readonly<{ _tag: "Object"; members: readonly CanonicalKey[] }>
+	| Readonly<{ _tag: "Object"; members: readonly Origin[] }>
 	| Readonly<{ _tag: "NoObject" }>
 
 const settled = (kinds: readonly Branch[]): OwnBranches => ({
@@ -1343,7 +1332,7 @@ const settled = (kinds: readonly Branch[]): OwnBranches => ({
  * The branches of a `type` list, `null` among them (`other`), the object branch's members read
  * once for `object`.
  */
-const typedBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
+const typedBranches = (flat: FlattenedSchema<Origin>): OwnBranches => {
 	const { types } = flat
 	const kinds: Branch[] = []
 	if (types.length === 0 && !declaresProperties(flat)) {
@@ -1371,7 +1360,7 @@ const typedBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
  * `properties` it fails closed); an `enum` or `const` of strings, numbers and booleans is a scalar
  * branch; then the `type` list, or an untyped schema with `properties` (an object).
  */
-const ownBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
+const ownBranches = (flat: FlattenedSchema<Origin>): OwnBranches => {
 	if (flat.stops.length > 0) {
 		return settled(["other"])
 	}
@@ -1399,7 +1388,7 @@ const ownBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
  * the strict nested test reads it), it is an anyOf or oneOf union (`union`, walked), or neither
  * (`flat`: an untyped member is scalar, as it is today).
  */
-const memberNesting = (flat: FlattenedSchema<CanonicalKey>): "flat" | "nested" | "union" => {
+const memberNesting = (flat: FlattenedSchema<Origin>): "flat" | "nested" | "union" => {
 	if (compound(flat.types)) {
 		return "nested"
 	}
@@ -1435,11 +1424,7 @@ const objectBranch = (nestings: readonly Branch[]): Branch => {
  * The branches the schema at `key` admits. A cycle is `other`, which refuses the entry, so
  * memoizing a result reached through one is sound.
  */
-const branchesOf = (
-	resolution: Resolution,
-	key: CanonicalKey,
-	walk: BranchWalk
-): ReadonlySet<Branch> => {
+const branchesOf = (resolution: Resolution, key: Origin, walk: BranchWalk): ReadonlySet<Branch> => {
 	const id = keyOf(key)
 	const known = walk.memo.get(id)
 	if (known !== undefined) {
@@ -1483,7 +1468,7 @@ const branchesOf = (
  */
 export const scalarCover = (
 	resolution: Resolution,
-	schema: CanonicalKey,
+	schema: Origin,
 	switches: NonStandard
 ): ScalarCover => {
 	if (!switches.deepObjectScalars) {
@@ -1527,7 +1512,7 @@ const scalarsOf = (resolution: Resolution, site: ParameterSite, source: Source):
  */
 export const formStyleRefusal = (
 	resolution: Resolution,
-	schema: ValueSchema<CanonicalKey>,
+	schema: ValueSchema<Origin>,
 	given: PartStyle
 ): Option.Option<Finding> => {
 	const { allowReserved, explode, style } = given
@@ -1593,21 +1578,21 @@ const parameterRows = (node: ParameterNode, plan: ContentPlan | StylePlan): read
  */
 const planSchemaKey = (
 	resolution: Resolution,
-	target: CanonicalKey,
+	target: Origin,
 	plan: ContentPlan | StylePlan
 ): string =>
 	plan.kind === "content" ? plan.schemaKey : schemaKeyAt(resolution, childKey(target, "schema"))
 
-const build = Effect.fnUntraced(function* build(
+const build = (
 	resolution: Resolution,
 	site: ParameterSite,
 	source: Source,
 	named: Named,
 	sensitive: boolean
-): Effect.fn.Return<Parameter> {
+): Parameter => {
 	const { node, target, useSite } = source
 	const { plan, wireName } = named
-	const origin = yield* originOf({ document: resolution.document, pointer: site.pointer })
+	const origin: Origin = { document: resolution.document, pointer: site.pointer }
 	const objectValue = plan.kind === "style" && objectValued(resolution, source)
 
 	return {
@@ -1622,12 +1607,12 @@ const build = Effect.fnUntraced(function* build(
 		serialization: serializationOf(node, plan, origin, objectValue),
 		wireName
 	}
-})
+}
 
 /**
  * The schema sites a parameter carries: its `schema`, or its one content entry's `schema`.
  */
-const schemaSitesOf = (resolution: Resolution, source: Source): readonly CanonicalKey[] => {
+const schemaSitesOf = (resolution: Resolution, source: Source): readonly Origin[] => {
 	const { node, target } = source
 	if (holds(node, "schema")) {
 		return [childKey(target, "schema")]
@@ -1664,7 +1649,7 @@ const markedKeywords = (value: unknown) =>
  * member and each `anyOf` or `oneOf` branch. A node already on the walk is not read twice, so a
  * cycle ends. An unreadable node is not marked.
  */
-const schemaMarked = (resolution: Resolution, key: CanonicalKey, seen: Set<string>): boolean => {
+const schemaMarked = (resolution: Resolution, key: Origin, seen: Set<string>): boolean => {
 	const id = keyOf(key)
 	if (seen.has(id)) {
 		return false
@@ -1751,13 +1736,7 @@ export const normalizeParameter = Effect.fnUntraced(function* normalizeParameter
 	}
 
 	const implemented = yield* diagnostics(decision.findings)
-	const parameter = yield* build(
-		resolution,
-		site,
-		source,
-		decision,
-		sensitiveOf(resolution, source)
-	)
+	const parameter = build(resolution, site, source, decision, sensitiveOf(resolution, source))
 
 	return ParameterOutcome.Implemented({ diagnostics: implemented, parameter })
 })
@@ -1788,13 +1767,12 @@ const unsupported = (reason: string): PartHeaderOutcome => PartHeaderOutcome.Uns
  * rules of header parameters (PRM-19, PRM-21) govern the operation's own headers and do not apply
  * to a part's. A style or content the header parameter path refuses, a dynamic keyword in its
  * schema, or a Header Object with neither or both of `schema` and `content` is `Unsupported`. The
- * notices a header parameter would carry are not repeated here. `origin` is the header's pointer.
+ * notices a header parameter would carry are not repeated here.
  */
 export const partHeader = (
 	resolution: Resolution,
-	site: CanonicalKey,
-	name: string,
-	origin: Origin
+	site: Origin,
+	name: string
 ): PartHeaderOutcome => {
 	const target = follow(resolution, site)
 	const decoded = readAt(resolution, target, readHeader)
@@ -1834,6 +1812,6 @@ export const partHeader = (
 	return PartHeaderOutcome.Typed({
 		schema: { key: planSchemaKey(resolution, target, plan) },
 		sensitive: sensitiveOf(resolution, source),
-		serialization: serializationOf(node, plan, origin, objectValue)
+		serialization: serializationOf(node, plan, site, objectValue)
 	})
 }

@@ -22,8 +22,12 @@ import {
 import { Array as Arr, Effect, Option, Order, Record } from "effect"
 import { type DocumentUri, fixedDocumentUri } from "#model/brands.ts"
 import { scopeName } from "#model/diagnostic.ts"
+import type { Origin } from "#model/entities.ts"
+import { formatPointer, rootPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
+import { keyOf } from "#resolve/canonical.ts"
+
 import {
 	type Resolution,
 	type ResolveMember,
@@ -88,7 +92,7 @@ const openapiOf = (line: SpecLine, members: Readonly<Record<string, Json>>): Jso
 })
 
 /** The use site every chain starts from: the one parameter of the entry's one operation. */
-const SITE = "/paths/~1a/get/parameters/0"
+const SITE = formatPointer(["paths", "/a", "get", "parameters", "0"])
 
 /** The paths of an entry whose one operation's one parameter is a Reference Object to `ref`. */
 const usingParameter = (ref: string): Readonly<Record<string, Json>> => ({
@@ -214,9 +218,9 @@ const chains: Gen<Chain> = (s) => {
 }
 
 /** The key a hop reaches: its member's `/P<index>`. */
-const hopKey = (chain: Chain, index: number): CanonicalKey => ({
+const hopKey = (chain: Chain, index: number): Origin => ({
 	document: Arr.getUnsafe(MEMBERS[chain.home], Arr.getUnsafe(chain.hops, index).member),
-	pointer: `/P${String(index)}`
+	pointer: formatPointer([`P${String(index)}`])
 })
 
 /** The text of a reference from `holder` to `member`'s `pointer`, spelled as drawn. */
@@ -237,7 +241,7 @@ const OUTSIDE: Readonly<Record<"relative" | "absolute", string>> = {
 }
 
 /** The pointer a missing end names, which no member holds. */
-const ABSENT = "/Absent"
+const ABSENT = formatPointer(["Absent"])
 
 /** The reference the chain's last node holds, or the parameter it is. */
 const endNode = (chain: Chain): Json => {
@@ -317,16 +321,16 @@ const membersOf = (chain: Chain): ReadonlyArray<ResolveMember> =>
 type Refused = Readonly<{
 	code: string
 	scope: string
-	at: CanonicalKey
-	related: ReadonlyArray<CanonicalKey>
+	at: Origin
+	related: ReadonlyArray<Origin>
 }>
 
 /** A chain's resolution: the use site's target and the Reference Objects between, with the set's documents; or a refusal. */
 type ChainOutcome =
 	| Readonly<{
 			kind: "resolved"
-			target: Option.Option<CanonicalKey>
-			via: ReadonlyArray<CanonicalKey>
+			target: Option.Option<Origin>
+			via: ReadonlyArray<Origin>
 			documents: ReadonlyArray<DocumentUri>
 	  }>
 	| Readonly<{ kind: "refused"; refused: Refused }>
@@ -382,9 +386,9 @@ const inSet = (chain: Chain, holder: Holder, spelling: Spelling): boolean =>
 	spelling !== "relative" || directoryOf(chain, holder) === DIRECTORY[chain.home]
 
 /** The use site every chain's refusal is stated at. */
-const SITE_KEY: CanonicalKey = { document: ENTRY, pointer: SITE }
+const SITE_KEY: Origin = { document: ENTRY, pointer: SITE }
 
-const refusal = (code: string, related: ReadonlyArray<CanonicalKey>): ChainOutcome => ({
+const refusal = (code: string, related: ReadonlyArray<Origin>): ChainOutcome => ({
 	kind: "refused",
 	refused: { code, scope: "document", at: SITE_KEY, related }
 })
@@ -435,7 +439,7 @@ export const expectedChain = (chain: Chain): ChainOutcome => {
 				target: Option.some(
 					Arr.isReadonlyArrayNonEmpty(chain.hops)
 						? hopKey(chain, chain.hops.length - 1)
-						: { document: ENTRY, pointer: "/components/parameters/P" }
+						: { document: ENTRY, pointer: formatPointer(["components", "parameters", "P"]) }
 				),
 				via: Arr.map(Arr.take(chain.hops, Math.max(chain.hops.length - 1, 0)), (_, index) =>
 					hopKey(chain, index)
@@ -707,7 +711,7 @@ export const expectedCycle = (cycle: SchemaCycle): CycleOutcome => {
 			Array.from({ length: reached }, (_, step) =>
 				keyOf({
 					document: step % 2 === 0 ? first : second,
-					pointer: `/S${String(step % cycle.levels)}`
+					pointer: formatPointer([`S${String(step % cycle.levels)}`])
 				})
 			),
 			Order.String
@@ -767,12 +771,12 @@ export const indexedSpace: FiniteSpace<Indexed> = finite((s) => {
 /** The member's value and the pointer of what it declares, with the reference that names it. */
 const declared = (
 	indexed: Indexed
-): Readonly<{ value: Json; pointer: string; ref: string; line: Option.Option<SpecLine> }> => {
+): Readonly<{ value: Json; pointer: JsonPointer; ref: string; line: Option.Option<SpecLine> }> => {
 	switch (indexed.declaration) {
 		case "a fragment's $id":
 			return {
 				value: { $defs: { Pet: { $id: ID, type: "object" } } },
-				pointer: "/$defs/Pet",
+				pointer: formatPointer(["$defs", "Pet"]),
 				ref: ID,
 				line: Option.none()
 			}
@@ -781,14 +785,14 @@ const declared = (
 				value: openapiOf(indexed.line, {
 					components: { schemas: { Pet: { $id: ID, type: "object" } } }
 				}),
-				pointer: "/components/schemas/Pet",
+				pointer: formatPointer(["components", "schemas", "Pet"]),
 				ref: ID,
 				line: Option.some(indexed.line)
 			}
 		case "an $anchor under its root $id":
 			return {
 				value: { $defs: { Pet: { $anchor: "pet" } }, $id: ANCHORED },
-				pointer: "/$defs/Pet",
+				pointer: formatPointer(["$defs", "Pet"]),
 				ref: `${ANCHORED}#pet`,
 				line: Option.none()
 			}
@@ -796,7 +800,7 @@ const declared = (
 }
 
 /** The use site of the entry's one schema reference. */
-const ROOT: CanonicalKey = { document: ENTRY, pointer: "/components/schemas/Root" }
+const ROOT: Origin = { document: ENTRY, pointer: formatPointer(["components", "schemas", "Root"]) }
 
 /** Resolves an unreached member's declaration from the entry's one schema reference to it: its target, or the refusal. */
 export const indexedResolved = (indexed: Indexed) => {
@@ -839,7 +843,7 @@ export const indexedResolved = (indexed: Indexed) => {
 }
 
 type IndexedOutcome =
-	| Readonly<{ kind: "resolved"; target: Option.Option<CanonicalKey> }>
+	| Readonly<{ kind: "resolved"; target: Option.Option<Origin> }>
 	| Readonly<{ kind: "refused"; refused: Refused }>
 
 /**
@@ -849,7 +853,7 @@ type IndexedOutcome =
  * REF-14, stated at the member's declaration.
  */
 export const expectedIndexed = (indexed: Indexed): IndexedOutcome => {
-	const at: CanonicalKey = {
+	const at: Origin = {
 		document: Arr.getUnsafe(MEMBERS[indexed.home], 0),
 		pointer: declared(indexed).pointer
 	}
@@ -897,7 +901,7 @@ const MEMBER_OPERATION = "inMember"
 
 /** What a resolution connects implicitly: the scheme by name, the operationIds recorded, and where `/a` resolves. */
 type Connected = Readonly<{
-	scheme: Option.Option<CanonicalKey>
+	scheme: Option.Option<Origin>
 	operationIds: ReadonlyArray<string>
 	path: Option.Option<DocumentUri>
 }>
@@ -945,7 +949,7 @@ export const connectionsResolved = (connections: Connections) => {
 			scheme: securitySchemeKey(resolution, SCHEME),
 			operationIds: Arr.sort(Arr.fromIterable(resolution.operationIds.keys()), Order.String),
 			path: Option.map(
-				Option.fromNullishOr(referenceAt(resolution, "/paths/~1a")),
+				Option.fromNullishOr(referenceAt(resolution, formatPointer(["paths", "/a"]))),
 				(reference) => reference.target.document
 			)
 		}))
@@ -959,7 +963,10 @@ export const connectionsResolved = (connections: Connections) => {
  */
 export const expectedConnections = (connections: Connections): Connected => ({
 	scheme: connections.entryScheme
-		? Option.some({ document: ENTRY, pointer: `/components/securitySchemes/${SCHEME}` })
+		? Option.some({
+				document: ENTRY,
+				pointer: formatPointer(["components", "securitySchemes", SCHEME])
+			})
 		: Option.none(),
 	operationIds: connections.entryOperation ? [ENTRY_OPERATION] : [],
 	path: Option.some(Arr.getUnsafe(MEMBERS[connections.home], 0))
@@ -1034,7 +1041,7 @@ export const expectedCollision = (collision: Collision): Refused => ({
 	scope: "document",
 	at:
 		collision.named === "a member after it"
-			? { document: Arr.getUnsafe(MEMBERS[collision.home], 1), pointer: "" }
-			: { document: Arr.getUnsafe(MEMBERS[collision.home], 1), pointer: "/$self" },
+			? { document: Arr.getUnsafe(MEMBERS[collision.home], 1), pointer: rootPointer }
+			: { document: Arr.getUnsafe(MEMBERS[collision.home], 1), pointer: formatPointer(["$self"]) },
 	related: []
 })

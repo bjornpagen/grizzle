@@ -1,24 +1,25 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Option, Predicate, Record, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Record, String as Str } from "effect"
 import { documentScope, elementScope, makeDiagnostic } from "#model/diagnostic.ts"
 import type { Advice, Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
+import type { Origin } from "#model/entities.ts"
 import { isArray, isObject, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { formatPointer, isPointerWithin, parsePointerResult } from "#model/pointer.ts"
+import { formatPointer, isPointerWithin, pointerTokens } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { patchVersion, specSectionUrl } from "#model/spec-section.ts"
 import { keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 
 /**
  * An object and where it sits: the document of the set that holds it, and its pointer there.
  */
 export interface Place {
-	readonly document: CanonicalKey["document"]
+	readonly document: Origin["document"]
 	readonly node: JsonObject
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -40,9 +41,9 @@ export interface Member {
 export interface PathItem {
 	readonly key: string
 	readonly members: ReadonlyMap<string, Member>
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly tokens: ReadonlyArray<string>
-	readonly use: string
+	readonly use: JsonPointer
 }
 
 /**
@@ -54,7 +55,7 @@ export interface ItemOperation {
 	readonly item: PathItem
 	readonly method: string
 	readonly node: JsonObject
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly tokens: ReadonlyArray<string>
 }
 
@@ -123,7 +124,7 @@ export const componentEntries = (
 /**
  * Construct the canonical key of `pointer` in the entry document.
  */
-export const site = (resolution: Resolution, pointer: string): CanonicalKey => ({
+export const site = (resolution: Resolution, pointer: JsonPointer): Origin => ({
 	document: resolution.document,
 	pointer
 })
@@ -133,11 +134,7 @@ export const site = (resolution: Resolution, pointer: string): CanonicalKey => (
  * the document of the set that holds it. A site with no reference is `node` itself; a target that
  * is not an object is `None`.
  */
-export const locate = (
-	resolution: Resolution,
-	at: CanonicalKey,
-	node: Json
-): Option.Option<Place> => {
+export const locate = (resolution: Resolution, at: Origin, node: Json): Option.Option<Place> => {
 	const target = resolution.references.get(keyOf(at))?.target ?? at
 	const value =
 		target === at
@@ -186,28 +183,24 @@ const pathItemAt = (resolution: Resolution, key: string, value: Json): Option.Op
 
 	return locate(resolution, site(resolution, use), value).pipe(
 		Option.filter((located) => located.document === resolution.document),
-		Option.flatMap((located) =>
-			parsePointerResult(located.pointer).pipe(
-				Result.getSuccess,
-				Option.map((tokens): PathItem => {
-					const own = membersAt(located.node, tokens)
-					const beside =
-						located.pointer === use || !isObject(value)
-							? []
-							: Arr.filter(
-									membersAt(value, useTokens),
-									([name]) => name !== "$ref" && !Record.has(located.node, name)
-								)
-					return {
-						key,
-						members: new Map([...own, ...beside]),
-						pointer: located.pointer,
-						tokens,
-						use
-					}
-				})
-			)
-		)
+		Option.map((located): PathItem => {
+			const tokens = pointerTokens(located.pointer)
+			const own = membersAt(located.node, tokens)
+			const beside =
+				located.pointer === use || !isObject(value)
+					? []
+					: Arr.filter(
+							membersAt(value, useTokens),
+							([name]) => name !== "$ref" && !Record.has(located.node, name)
+						)
+			return {
+				key,
+				members: new Map([...own, ...beside]),
+				pointer: located.pointer,
+				tokens,
+				use
+			}
+		})
 	)
 }
 
@@ -286,8 +279,8 @@ export interface CheckRule {
  */
 interface FindingFacts<Code extends string> {
 	readonly code: Code
-	readonly pointer: string
-	readonly related: ReadonlyArray<string>
+	readonly pointer: JsonPointer
+	readonly related: ReadonlyArray<JsonPointer>
 	readonly scope: CheckRule["scope"]
 	readonly severity: CheckRule["severity"]
 }
@@ -304,7 +297,7 @@ export type CheckFinding<Code extends string> =
 export const findingAt = <Code extends string>(
 	rules: Readonly<Record<Code, CheckRule>>,
 	code: Code,
-	pointer: string
+	pointer: JsonPointer
 ): CheckFinding<Code> => ({
 	_tag: "outside",
 	code,
@@ -342,7 +335,7 @@ const operationOf = (operation: ItemOperation): DiagnosticOperation => {
  * its pointer and the target's pointer is related (design 3.3). A member written beside the `$ref`
  * sits at the use site already.
  */
-const underReference = (operation: ItemOperation, pointer: string): boolean =>
+const underReference = (operation: ItemOperation, pointer: JsonPointer): boolean =>
 	operation.item.use !== operation.item.pointer && isPointerWithin(operation.item.pointer, pointer)
 
 /**
@@ -354,7 +347,7 @@ const underReference = (operation: ItemOperation, pointer: string): boolean =>
 const placedOf = <Code extends string>(
 	finding: CheckFinding<Code>
 ): Effect.Effect<
-	Readonly<{ pointer: string; related: ReadonlyArray<string>; scope: DiagnosticScope }>
+	Readonly<{ pointer: JsonPointer; related: ReadonlyArray<JsonPointer>; scope: DiagnosticScope }>
 > => {
 	switch (finding._tag) {
 		case "outside":
@@ -400,7 +393,7 @@ const placedOf = <Code extends string>(
  */
 export const toDiagnostic = <Code extends string>(
 	resolution: Resolution,
-	document: CanonicalKey["document"],
+	document: Origin["document"],
 	rule: CheckRule,
 	finding: CheckFinding<Code>
 ): Effect.Effect<Diagnostic> =>

@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Option, Record } from "effect"
 import { checkSpecText } from "#check/index.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import { compositionKeyword, strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -281,7 +282,7 @@ export const mappingActual = (sketch: MappingSketch) =>
 			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
-			pointer: "/paths/~1a/post/requestBody"
+			pointer: formatPointer(["paths", "/a", "post", "requestBody"])
 		})
 		const hint =
 			outcome._tag === "Implemented"

@@ -18,6 +18,7 @@ import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } fro
 import { Digest } from "effect/crypto"
 import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -521,7 +522,7 @@ const entryJson = (value: Entry): Json => ({
 	})
 })
 
-const bodyPointer = "/paths/~1a/post/requestBody"
+const bodyPointer = formatPointer(["paths", "/a", "post", "requestBody"])
 
 const media = `${bodyPointer}/content/multipart~1form-data`
 

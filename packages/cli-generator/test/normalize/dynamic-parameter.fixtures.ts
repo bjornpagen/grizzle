@@ -4,6 +4,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import { normalizeParameter, pathItemOwner } from "#normalize/parameters.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -139,7 +140,7 @@ export const actualOf = (sketch: DynamicSketch) =>
 			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
-			pointer: "/paths/~1a~1{id}/get/parameters/0"
+			pointer: formatPointer(["paths", "/a/{id}", "get", "parameters", "0"])
 		})
 		switch (outcome._tag) {
 			case "Implemented":

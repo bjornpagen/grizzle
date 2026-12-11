@@ -1,4 +1,3 @@
-import { regex } from "arkregex"
 import {
 	Array as Arr,
 	Data,
@@ -51,7 +50,8 @@ import {
 	undiscriminated,
 	unnested
 } from "#model/entities.ts"
-import { childPointer, isPointerWithin } from "#model/pointer.ts"
+import { childPointer, isPointerWithin, parentPointer, rebasedPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import {
 	anyValue,
 	constrainedValues,
@@ -74,7 +74,6 @@ import {
 	follow,
 	nodeIn,
 	nodeOption,
-	originOf,
 	schemaGraphOf,
 	settle
 } from "#normalize/document-set.ts"
@@ -94,7 +93,6 @@ import {
 import type { ScalarCover, SiteOwner } from "#normalize/parameters.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import { allOfReferrers, mappingTarget } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime-src/runtime/read.ts"
@@ -109,7 +107,7 @@ export interface BodySite {
 	readonly nonStandard: NonStandard
 	readonly openapi: string
 	readonly owner: SiteOwner
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -136,7 +134,7 @@ export const BodyOutcome = Data.taggedEnum<BodyOutcome>()
  * resolution should have stopped it.
  */
 export class BodyNotReadable extends Data.TaggedError("BodyNotReadable")<{
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly reason: "media-type-not-an-object" | "not-a-request-body"
 }> {}
 
@@ -419,11 +417,11 @@ const codecOf = (base: string): Codec => {
  */
 interface FindingText {
 	readonly anchor: string
-	readonly at: CanonicalKey
+	readonly at: Origin
 	readonly code: string
 	readonly element: string
 	readonly message: string
-	readonly related: readonly CanonicalKey[]
+	readonly related: readonly Origin[]
 }
 
 /**
@@ -456,7 +454,7 @@ const refusal = (
 	anchor: string,
 	element: string,
 	message: string,
-	at: CanonicalKey,
+	at: Origin,
 	hint: string
 ): RefusalText => ({
 	advice: advised(hint),
@@ -476,7 +474,7 @@ const plainRefusal = (
 	anchor: string,
 	element: string,
 	message: string,
-	at: CanonicalKey
+	at: Origin
 ): RefusalText => ({ advice: plainAdvice, anchor, at, code, element, message, related: [] })
 
 const notice = (
@@ -484,14 +482,14 @@ const notice = (
 	anchor: string,
 	element: string,
 	message: string,
-	at: CanonicalKey
+	at: Origin
 ): Finding => Finding.Notice({ anchor, at, code, element, message, related: [] })
 
 /**
  * A refusal reported at `place`: away from its own keyword, it names that keyword first in
  * `related`.
  */
-const placedAt = (place: CanonicalKey, cause: RefusalText): RefusalText => ({
+const placedAt = (place: Origin, cause: RefusalText): RefusalText => ({
 	...cause,
 	at: place,
 	related: keyOf(place) === keyOf(cause.at) ? cause.related : [cause.at, ...cause.related]
@@ -501,14 +499,14 @@ const placedAt = (place: CanonicalKey, cause: RefusalText): RefusalText => ({
  * A refusal that drops its whole media alternative is reported at that media type, so the report
  * names what was dropped and coverage credits it.
  */
-const dropAt = (home: CanonicalKey, cause: RefusalText): Finding =>
+const dropAt = (home: Origin, cause: RefusalText): Finding =>
 	Finding.ElementRefusal(placedAt(home, cause))
 
 /**
  * A refusal of an optional property whose alternative stays is refused at `field` scope, anchored
  * at the property's Encoding entry (design 8.5 rule 4), and names the property by `wire`.
  */
-const fieldAt = (entry: CanonicalKey, cause: RefusalText, wire: WireName): Finding =>
+const fieldAt = (entry: Origin, cause: RefusalText, wire: WireName): Finding =>
 	Finding.FieldRefusal({ ...placedAt(entry, cause), wire })
 
 /**
@@ -572,17 +570,17 @@ const sorted = (rows: ReadonlyArray<RowId>): ReadonlyArray<RowId> =>
  * no `items` or `items: false` (which admits no later position, so none is read against it).
  */
 interface Members {
-	readonly items: ValueSchema<CanonicalKey>
-	readonly prefixItems: readonly CanonicalKey[]
-	readonly properties: ReadonlyMap<string, CanonicalKey>
+	readonly items: ValueSchema<Origin>
+	readonly prefixItems: readonly Origin[]
+	readonly properties: ReadonlyMap<string, Origin>
 }
 
 /** The schema of the array position `index`: its `prefixItems` entry, else the `true` schema. */
-const positionSchema = (members: Members, index: number): ValueSchema<CanonicalKey> =>
+const positionSchema = (members: Members, index: number): ValueSchema<Origin> =>
 	Option.match(Arr.get(members.prefixItems, index), { onNone: () => anyValue, onSome: schemaAt })
 
-const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
-	const properties = new Map<string, CanonicalKey>()
+const membersOf = (flat: FlattenedSchema<Origin>): Members => {
+	const properties = new Map<string, Origin>()
 	for (const { at, keywords } of flat.nodes) {
 		for (const name of Record.keys(propertySchemas(keywords))) {
 			if (!properties.has(name)) {
@@ -600,12 +598,12 @@ const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
 		items: items.pipe(
 			Option.filter(({ value }) => value !== false),
 			Option.match({
-				onNone: (): ValueSchema<CanonicalKey> => anyValue,
+				onNone: (): ValueSchema<Origin> => anyValue,
 				onSome: ({ at }) => schemaAt(childKey(at, "items"))
 			})
 		),
 		prefixItems: Option.match(prefix, {
-			onNone: (): readonly CanonicalKey[] => [],
+			onNone: (): readonly Origin[] => [],
 			onSome: ({ at, value }) =>
 				Arr.map(value, (_, index) => childKey(at, "prefixItems", String(index)))
 		}),
@@ -623,7 +621,7 @@ type Requirement =
 	| { readonly kind: "every" }
 	| { readonly kind: "listed"; readonly names: ReadonlySet<string> }
 
-const requirementOf = (flat: FlattenedSchema<CanonicalKey>): Requirement =>
+const requirementOf = (flat: FlattenedSchema<Origin>): Requirement =>
 	Arr.isReadonlyArrayNonEmpty(flat.stops) ||
 	Arr.some(flat.nodes, ({ keywords }) => keywords.unfollowed)
 		? { kind: "every" }
@@ -649,7 +647,7 @@ const isRequired = (requirement: Requirement, name: string): boolean => {
 type StringForm =
 	| { readonly _tag: "Binary" }
 	| { readonly _tag: "Byte" }
-	| { readonly _tag: "Encoded"; readonly at: CanonicalKey; readonly value: string }
+	| { readonly _tag: "Encoded"; readonly at: Origin; readonly value: string }
 	| { readonly _tag: "Text" }
 
 const textForm: StringForm = { _tag: "Text" }
@@ -675,7 +673,7 @@ const noFacts: ScalarFacts = { form: textForm, type: [] }
 /**
  * The one place the line decides how a string's bytes are stated (`StringForm`).
  */
-const stringFormOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): StringForm => {
+const stringFormOf = (line: SpecLine, flat: FlattenedSchema<Origin>): StringForm => {
 	if (line === "3.0") {
 		const format = firstLocated(flat.nodes, formatOf)
 
@@ -696,15 +694,15 @@ const stringFormOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): Stri
 	})
 }
 
-const scalarFactsOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
+const scalarFactsOf = (line: SpecLine, flat: FlattenedSchema<Origin>): ScalarFacts => ({
 	form: stringFormOf(line, flat),
 	type: flat.types
 })
 
 const factsOf = (
 	line: SpecLine,
-	graph: SchemaGraph<CanonicalKey>,
-	flat: FlattenedSchema<CanonicalKey>
+	graph: SchemaGraph<Origin>,
+	flat: FlattenedSchema<Origin>
 ): Facts => {
 	const items = firstLocated(flat.nodes, itemSchemaOf)
 
@@ -845,9 +843,9 @@ interface PlainRule extends PlainNested {
  * Encoding Object it has, if any, its schema (the `true` schema where none describes it) and what the rule applies to.
  */
 interface PartInput {
-	readonly actual: CanonicalKey
+	readonly actual: Origin
 	readonly node: EncodingNode
-	readonly schema: ValueSchema<CanonicalKey>
+	readonly schema: ValueSchema<Origin>
 	readonly target: Target
 }
 
@@ -871,7 +869,7 @@ const multipartKindOf = (base: string): MultipartKind =>
 	multipartKinds.get(base) ?? (Str.endsWith("/*")(base) ? "range" : "other")
 
 interface Context {
-	readonly graph: SchemaGraph<CanonicalKey>
+	readonly graph: SchemaGraph<Origin>
 	readonly line: SpecLine
 	readonly resolution: Resolution
 	readonly site: BodySite
@@ -944,7 +942,7 @@ const unsupportedNestedStyle = (input: PartInput): RefusalText =>
 		`The nested part ${quoted(targetLabel(input.target))} uses a style that joins its values into one, which is not supported; the part that nests it has no flag.`
 	)
 
-const styleIgnored = (actual: CanonicalKey): Finding =>
+const styleIgnored = (actual: Origin): Finding =>
 	notice(
 		"ENC-12/style-ignored",
 		"encoding-style",
@@ -953,7 +951,7 @@ const styleIgnored = (actual: CanonicalKey): Finding =>
 		actual
 	)
 
-const contentTypeIgnored = (actual: CanonicalKey): Finding =>
+const contentTypeIgnored = (actual: Origin): Finding =>
 	notice(
 		"ENC-13/content-type-ignored",
 		"fixed-fields-for-rfc6570-style-serialization",
@@ -991,7 +989,7 @@ const isXmlType = (range: string): boolean => codecOf(mediaEssence(range)) === "
  * Whether the part's schema is an object: typed `object`, or untyped with declared properties,
  * found through `$ref` and `allOf`.
  */
-const isObjectPart = (flat: FlattenedSchema<CanonicalKey>, facts: Facts): boolean =>
+const isObjectPart = (flat: FlattenedSchema<Origin>, facts: Facts): boolean =>
 	Arr.contains(facts.type, "object") ||
 	(facts.type.length === 0 && membersOf(flat).properties.size > 0)
 
@@ -1048,7 +1046,7 @@ const partContentTyping = (
 	line: SpecLine,
 	input: PartInput,
 	node: EncodingNode,
-	flat: FlattenedSchema<CanonicalKey>,
+	flat: FlattenedSchema<Origin>,
 	facts: Facts,
 	byName: boolean
 ): Result.Result<ContentTyping, RefusalText> =>
@@ -1064,7 +1062,7 @@ const partContentTyping = (
  */
 const typingOf = (
 	node: EncodingNode,
-	actual: CanonicalKey,
+	actual: Origin,
 	honorsStyle: boolean,
 	typed: () => Result.Result<ContentTyping, RefusalText>
 ): Step<PartTyping> => {
@@ -1177,8 +1175,7 @@ const headersOf = Effect.fnUntraced(function* headersOf(
 			continue
 		}
 
-		const origin = yield* originOf(at)
-		const typed = partHeader(resolution, at, name, origin)
+		const typed = partHeader(resolution, at, name)
 		if (PartHeaderOutcome.$is("Unsupported")(typed)) {
 			return Step.Refused({
 				cause: refusal(
@@ -1213,7 +1210,7 @@ const headersOf = Effect.fnUntraced(function* headersOf(
  * encoding key that is no wire name (empty, or holding a control character; validation refuses a
  * lone surrogate) names nothing the body can send, and its alternative is refused.
  */
-const invalidPartName = (name: string, at: CanonicalKey): RefusalText =>
+const invalidPartName = (name: string, at: Origin): RefusalText =>
 	plainRefusal(
 		"ENC-41/invalid-part-name",
 		"media-type-encoding",
@@ -1226,14 +1223,14 @@ const invalidPartName = (name: string, at: CanonicalKey): RefusalText =>
  * The target of the rule of the property `name`, whose rule sits at `at`: ENC-41 when the name is
  * no wire name.
  */
-const namedTarget = (name: string, at: CanonicalKey): Result.Result<PropertyTarget, RefusalText> =>
+const namedTarget = (name: string, at: Origin): Result.Result<PropertyTarget, RefusalText> =>
 	isWireName(name)
 		? Result.succeed({ kind: "property", name })
 		: Result.fail(invalidPartName(name, at))
 
 const positionalEntries = (
 	node: EncodingNode,
-	actual: CanonicalKey,
+	actual: Origin,
 	members: Members
 ): readonly PartInput[] =>
 	Arr.map(node.prefixEncoding, (child, index): PartInput => ({
@@ -1250,7 +1247,7 @@ const positionalEntries = (
  */
 const nestedEntries = (
 	node: EncodingNode,
-	actual: CanonicalKey,
+	actual: Origin,
 	members: Members
 ): Result.Result<ReadonlyArray<PartInput>, RefusalText> => {
 	const byName = node.encoding
@@ -1376,7 +1373,7 @@ const declaredTransfer = (
 const encodedTransfer = (
 	line: SpecLine,
 	label: string,
-	declared: { readonly at: CanonicalKey; readonly value: string }
+	declared: { readonly at: Origin; readonly value: string }
 ): Transfer => {
 	if (isBase64(declared.value)) {
 		return Transfer.Base64({ row: "ENC-37" })
@@ -1489,9 +1486,9 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 const nestingOf = Effect.fnUntraced(function* nestingOf(
 	ctx: Context,
 	styled: boolean,
-	actual: CanonicalKey,
+	actual: Origin,
 	node: EncodingNode,
-	flat: FlattenedSchema<CanonicalKey>
+	flat: FlattenedSchema<Origin>
 ): Effect.fn.Return<Step<Result.Result<Nesting, RefusalText>>> {
 	const members = membersOf(flat)
 	const entries = nestedEntries(node, actual, members)
@@ -1686,7 +1683,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		contentType: content.contentType,
 		headers: headers.value.headers,
 		nonStandard: strict,
-		origin: yield* originOf(input.actual),
+		origin: input.actual,
 		rows: sorted([
 			...content.rows,
 			...rows,
@@ -1720,7 +1717,7 @@ const stopAlternative = (findings: readonly Finding[]): AlternativeResult => ({
 /**
  * Every line reports `SCH-13`, 3.0 included: reporting `S30-24` for 3.0 would change its diagnostics.
  */
-const extraFieldsRefusal = (at: CanonicalKey): Finding =>
+const extraFieldsRefusal = (at: Origin): Finding =>
 	Finding.ElementRefusal(
 		refusal(
 			"SCH-13/multipart-extra-fields",
@@ -1732,7 +1729,7 @@ const extraFieldsRefusal = (at: CanonicalKey): Finding =>
 		)
 	)
 
-const encodingIgnored = (line: SpecLine, at: CanonicalKey): Finding =>
+const encodingIgnored = (line: SpecLine, at: Origin): Finding =>
 	line === "3.2"
 		? notice(
 				"MED-14/encoding-ignored",
@@ -1752,7 +1749,7 @@ const encodingIgnored = (line: SpecLine, at: CanonicalKey): Finding =>
 /**
  * D-OC5: a Media Type description has no use in a generated CLI, so it is ignored.
  */
-const descriptionIgnored = (at: CanonicalKey): Finding =>
+const descriptionIgnored = (at: Origin): Finding =>
 	notice(
 		"MED-09/description-ignored",
 		"media-type-object",
@@ -1765,7 +1762,7 @@ const descriptionIgnored = (at: CanonicalKey): Finding =>
  * MED-26: a form-data body is a set of named parts, so an array of name/value objects has no part
  * flags to fill and every run would fail.
  */
-const arrayFormData = (at: CanonicalKey): RefusalText =>
+const arrayFormData = (at: Origin): RefusalText =>
 	refusal(
 		"MED-26/array-form-data",
 		"encoding-multipart-media-types",
@@ -1779,7 +1776,7 @@ const arrayFormData = (at: CanonicalKey): RefusalText =>
  * MED-25: a multipart type other than form-data sends unnamed ordered parts, and correlating them
  * with an object's properties by a Content-Disposition name is a MAY this generator does not offer.
  */
-const unnamedParts = (line: SpecLine, at: CanonicalKey): RefusalText =>
+const unnamedParts = (line: SpecLine, at: Origin): RefusalText =>
 	refusal(
 		"MED-25/unnamed-parts",
 		line === "3.2" ? "additional-encoding-approaches" : "encoding-multipart-media-types",
@@ -1792,13 +1789,13 @@ const unnamedParts = (line: SpecLine, at: CanonicalKey): RefusalText =>
 	)
 
 interface Media {
-	readonly home: CanonicalKey
+	readonly home: Origin
 	readonly node: MediaNode
 }
 
 const readMedia = (
 	resolution: Resolution,
-	mediaSite: CanonicalKey
+	mediaSite: Origin
 ): Effect.Effect<Media, BodyNotReadable> => {
 	const home = follow(resolution, mediaSite)
 
@@ -1817,7 +1814,7 @@ const readMedia = (
  * opaque, so its schema is never consulted (design 6.3, D-SCH3).
  */
 interface SchemaSite {
-	readonly at: CanonicalKey
+	readonly at: Origin
 	readonly field: "itemSchema" | "schema"
 }
 
@@ -1886,13 +1883,13 @@ const droppedParts = (findings: readonly Finding[]): Parts =>
 /**
  * The alternative of the media type `home` dropped by `cause`, after `findings`.
  */
-const dropped = (home: CanonicalKey, findings: readonly Finding[], cause: RefusalText): Parts =>
+const dropped = (home: Origin, findings: readonly Finding[], cause: RefusalText): Parts =>
 	droppedParts([...findings, dropAt(home, cause)])
 
 /**
  * The schema-valued additionalProperties of a multipart root, found through `$ref` and `allOf`.
  */
-const extraFields = (flat: FlattenedSchema<CanonicalKey>): readonly Finding[] => {
+const extraFields = (flat: FlattenedSchema<Origin>): readonly Finding[] => {
 	const found = Arr.findFirst(
 		flat.nodes,
 		({ keywords }) => keywords.additionalProperties._tag === "Schema"
@@ -2069,7 +2066,7 @@ const partInputs = (
 /**
  * An array root: typed array, or item schemas with no declared properties.
  */
-const isArrayBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
+const isArrayBody = (flat: FlattenedSchema<Origin>, members: Members): boolean =>
 	(members.properties.size === 0 &&
 		(members.items._tag === "At" || members.prefixItems.length > 0)) ||
 	Arr.contains(flat.types, "array")
@@ -2077,7 +2074,7 @@ const isArrayBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boo
 /**
  * An object root: not an array body, and typed object or with declared properties.
  */
-const isObjectBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
+const isObjectBody = (flat: FlattenedSchema<Origin>, members: Members): boolean =>
 	!isArrayBody(flat, members) && (members.properties.size > 0 || Arr.contains(flat.types, "object"))
 
 /**
@@ -2117,7 +2114,7 @@ interface SettledParts {
  * otherwise each refused property is refused at `field` scope and the alternative keeps the rest.
  */
 const settleParts = (
-	home: CanonicalKey,
+	home: Origin,
 	requirement: Requirement,
 	outcomes: readonly PartOutcome[]
 ): Result.Result<SettledParts, readonly Finding[]> => {
@@ -2238,7 +2235,7 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 	})
 })
 
-const multipartOnly = (code: string, anchor: string, field: string, at: CanonicalKey): Finding =>
+const multipartOnly = (code: string, anchor: string, field: string, at: Origin): Finding =>
 	notice(
 		code,
 		anchor,
@@ -2251,7 +2248,7 @@ const multipartOnly = (code: string, anchor: string, field: string, at: Canonica
  * Fields a form value has no use for, in pointer order: part headers (ENC-11) and nested encoding
  * (ENC-07 to ENC-09).
  */
-const formIgnored = (node: EncodingNode, actual: CanonicalKey): readonly Finding[] =>
+const formIgnored = (node: EncodingNode, actual: Origin): readonly Finding[] =>
 	Arr.flatMap(
 		[
 			["encoding", "ENC-07/nested-encoding-ignored", "encoding-encoding"],
@@ -2338,7 +2335,7 @@ const styleRefusalOf = (
 const deepObjectExplode = (
 	line: SpecLine,
 	serialization: PartStyle,
-	actual: CanonicalKey
+	actual: Origin
 ): readonly Finding[] =>
 	line !== "3.2" && serialization.style === "deepObject" && !serialization.explode
 		? [
@@ -2360,7 +2357,7 @@ type DeepObjectAction = "mark" | "none" | "refuse"
 
 const deepObjectOf = (
 	ctx: Context,
-	flat: FlattenedSchema<CanonicalKey>,
+	flat: FlattenedSchema<Origin>,
 	serialization: PartStyle
 ): DeepObjectAction => {
 	if (serialization.style !== "deepObject" || !isNested(ctx.graph, flat)) {
@@ -2377,7 +2374,7 @@ const deepObjectOf = (
  */
 const coveredDeepObject = (
 	ctx: Context,
-	flat: FlattenedSchema<CanonicalKey>,
+	flat: FlattenedSchema<Origin>,
 	serialization: PartStyle,
 	cover: ScalarCover
 ): DeepObjectAction => {
@@ -2427,10 +2424,7 @@ const formContentTyping = (
  * not applicable refuse the alternative (STY-17 to STY-24, PRM-27), and a deepObject over a nested
  * value refuses it unless the author config opts into brackets (PRM-27).
  */
-const formRule = Effect.fnUntraced(function* formRule(
-	ctx: Context,
-	input: NamedInput
-): Effect.fn.Return<Step<PlainRule>> {
+const formRule = (ctx: Context, input: NamedInput): Step<PlainRule> => {
 	const { node } = input
 	const flat = flattenValue(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
@@ -2454,7 +2448,7 @@ const formRule = Effect.fnUntraced(function* formRule(
 				headers: [],
 				nesting: unnested,
 				nonStandard: strict,
-				origin: yield* originOf(input.actual),
+				origin: input.actual,
 				rows: sorted([...rows, ...lineRows]),
 				sending: byType,
 				target: input.target
@@ -2496,13 +2490,13 @@ const formRule = Effect.fnUntraced(function* formRule(
 			headers: [],
 			nesting: unnested,
 			nonStandard: { deepObjectBrackets: marked, deepObjectScalars: covered },
-			origin: yield* originOf(input.actual),
+			origin: input.actual,
 			rows: sorted([...rows, "ENC-12", ...lineRows]),
 			sending: { _tag: "ByStyle", style: serialization },
 			target: input.target
 		}
 	})
-})
+}
 
 /**
  * Positional encoding applies to multipart only (MED-07, MED-08), so a form alternative ignores it.
@@ -2534,11 +2528,11 @@ const formOutcome = (input: NamedInput, step: Step<PlainRule>): PartOutcome =>
  * `field` scope and the alternative stays; in a `querystring` content entry, none (design 6.1), so
  * any property whose rule refuses counts as required and refuses the entry.
  */
-const formParts = Effect.fnUntraced(function* formParts(
+const formParts = (
 	ctx: Context,
 	media: Media,
-	requirementIn: (flat: FlattenedSchema<CanonicalKey>) => Requirement
-): Effect.fn.Return<Parts> {
+	requirementIn: (flat: FlattenedSchema<Origin>) => Requirement
+): Parts => {
 	const { home } = media
 	const flat = flattenValue(
 		ctx.graph,
@@ -2556,9 +2550,7 @@ const formParts = Effect.fnUntraced(function* formParts(
 		return dropped(home, before, inputs.failure)
 	}
 
-	const outcomes = yield* Effect.forEach(inputs.success, (input) =>
-		Effect.map(formRule(ctx, input), (step) => formOutcome(input, step))
-	)
+	const outcomes = Arr.map(inputs.success, (input) => formOutcome(input, formRule(ctx, input)))
 	const settled = settleParts(home, requirementIn(flat), outcomes)
 	if (Result.isFailure(settled)) {
 		return droppedParts([...before, ...settled.failure])
@@ -2571,7 +2563,7 @@ const formParts = Effect.fnUntraced(function* formParts(
 		prefixEncoding: [],
 		refusedFields: settled.success.refusedFields
 	})
-})
+}
 
 /**
  * The Media Type Object fields that hold Encoding Objects (MED-06 to MED-08), the one list a request body's and a
@@ -2602,13 +2594,13 @@ const partsOf = (ctx: Context, media: Media, base: string, codec: Codec): Effect
 	}
 
 	return codec === "form"
-		? formParts(ctx, media, requirementOf)
+		? Effect.succeed(formParts(ctx, media, requirementOf))
 		: Effect.succeed(ignoredParts(ctx.line, media))
 }
 
 const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 	ctx: Context,
-	body: CanonicalKey,
+	body: Origin,
 	key: string
 ): Effect.fn.Return<AlternativeResult, BodyNotReadable> {
 	const { line, resolution } = ctx
@@ -2647,7 +2639,7 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 		later: parts.item,
 		itemSchema: slotOf("itemSchema"),
 		mediaType: key,
-		origin: yield* originOf(home),
+		origin: home,
 		prefixEncoding: parts.prefixEncoding,
 		refusedFields: parts.refusedFields,
 		rows: alternativeRows(line, codec, node, sites),
@@ -2669,19 +2661,17 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
  */
 const underMediaSite = (
 	resolution: Resolution,
-	mediaSite: CanonicalKey,
-	at: CanonicalKey
-): Option.Option<CanonicalKey> => {
+	mediaSite: Origin,
+	at: Origin
+): Option.Option<Origin> => {
 	const home = follow(resolution, mediaSite)
-	const below = isPointerWithin(home.pointer, at.pointer)
-	if (keyOf(home) === keyOf(mediaSite) || at.document !== home.document || !below) {
-		return Option.none()
-	}
 
-	return Option.some({
-		document: mediaSite.document,
-		pointer: `${mediaSite.pointer}${Str.slice(home.pointer.length)(at.pointer)}`
-	})
+	return keyOf(home) === keyOf(mediaSite) || at.document !== home.document
+		? Option.none()
+		: Option.map(
+				rebasedPointer(mediaSite.pointer, home.pointer, at.pointer),
+				(pointer): Origin => ({ document: mediaSite.document, pointer })
+			)
 }
 
 /**
@@ -2725,7 +2715,7 @@ const reportOf = (site: BodySite) =>
 /**
  * Where a body's findings stand: on the body as a whole, or under one of its content entries, `site`.
  */
-type Placement = { readonly kind: "body" } | { readonly kind: "media"; readonly site: CanonicalKey }
+type Placement = { readonly kind: "body" } | { readonly kind: "media"; readonly site: Origin }
 
 /**
  * The use site is the operation's request body; when it is a reference, the element's own
@@ -2768,7 +2758,7 @@ const toDiagnostics = (
 		})
 	}).pipe(Effect.orDie)
 
-const emptyContent = (line: SpecLine, at: CanonicalKey): Finding =>
+const emptyContent = (line: SpecLine, at: Origin): Finding =>
 	Finding.ElementRefusal(
 		plainRefusal(
 			"RQB-07/empty-content",
@@ -2845,7 +2835,7 @@ const compositionTag = { allOf: "AllOf", anyOf: "AnyOf", oneOf: "OneOf" } as con
  * Whether an element-scope refusal of check names the Discriminator Object of `root`: DSC-03,
  * 04, 05, 09 and 10 all sit at or below it, so none is listed by code.
  */
-const discriminatorRefused = (findings: readonly Diagnostic[], root: CanonicalKey): boolean => {
+const discriminatorRefused = (findings: readonly Diagnostic[], root: Origin): boolean => {
 	const at = childPointer(root.pointer, "discriminator")
 
 	return Arr.some(
@@ -2859,18 +2849,18 @@ const discriminatorRefused = (findings: readonly Diagnostic[], root: CanonicalKe
 }
 
 /**
- * The `/allOf/<i>` step that ends a referring site's pointer.
- */
-const allOfMember = regex("/allOf/\\d+$", "u")
-
-/**
  * The entry components whose own `allOf[<i>]` references `root` directly (DSC-11), in document key
  * order.
  */
-const allOfChildren = (resolution: Resolution, root: CanonicalKey): readonly CanonicalKey[] => {
+const allOfChildren = (resolution: Resolution, root: Origin): readonly Origin[] => {
 	const parents = new Set(
-		Arr.map(allOfReferrers(resolution).get(keyOf(root)) ?? [], (site) =>
-			keyOf({ document: site.document, pointer: Str.replace(allOfMember, "")(site.pointer) })
+		Arr.flatMap(allOfReferrers(resolution).get(keyOf(root)) ?? [], (site) =>
+			Option.toArray(
+				parentPointer(site.pointer).pipe(
+					Option.flatMap(parentPointer),
+					Option.map((pointer) => keyOf({ document: site.document, pointer }))
+				)
+			)
 		)
 	)
 
@@ -2906,7 +2896,7 @@ const listedComposition = (node: Discriminated): Option.Option<Listed> =>
  */
 const hintAt = (
 	resolution: Resolution,
-	site: CanonicalKey,
+	site: Origin,
 	checkFindings: readonly Diagnostic[]
 ): DiscriminatorHint => {
 	const root = settle(resolution, site)
@@ -3040,7 +3030,7 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 	const body: Body = {
 		alternatives,
 		docs: docsOfUse(useSite, node.docs),
-		origin: yield* originOf(use),
+		origin: use,
 		rows: ["RQB-01", "RQB-03", "RQB-04"]
 	}
 
@@ -3090,7 +3080,7 @@ export const formContentRules = Effect.fnUntraced(function* formContentRules(
 	}
 	const mediaSite = childKey(follow(resolution, use), "content", mediaType)
 	const media = yield* readMedia(resolution, mediaSite)
-	const parts = yield* formParts(ctx, media, (): Requirement => ({ kind: "every" }))
+	const parts = formParts(ctx, media, (): Requirement => ({ kind: "every" }))
 	const diagnostics = yield* toDiagnostics(ctx, parts.findings, { kind: "media", site: mediaSite })
 	if (Parts.$is("Dropped")(parts)) {
 		return FormContentOutcome.Refused({ diagnostics })

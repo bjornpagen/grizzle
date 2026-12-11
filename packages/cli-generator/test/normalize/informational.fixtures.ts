@@ -453,7 +453,7 @@ export const actualOf = (sketch: InformationalSketch) =>
 	Effect.gen(function* () {
 		const [document] = documentOf(sketch)
 		const resolution = yield* resolvedAt(sketch.line, document, [])
-		const collected = yield* collectInformational(resolution)
+		const collected = collectInformational(resolution)
 		const records = Arr.map(collected, (record): Accounted => [
 			record.row,
 			String(record.origin.pointer)

@@ -5,6 +5,7 @@ import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
 import { strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -40,9 +41,16 @@ export const walkSpace: Gen<WalkSketch> = (source) => {
 	}
 }
 
-const media = "/paths/~1a/post/requestBody/content/application~1x-www-form-urlencoded"
+const media = formatPointer([
+	"paths",
+	"/a",
+	"post",
+	"requestBody",
+	"content",
+	"application/x-www-form-urlencoded"
+])
 
-const bodyPointer = "/paths/~1a/post/requestBody"
+const bodyPointer = formatPointer(["paths", "/a", "post", "requestBody"])
 
 const documentOf = (sketch: WalkSketch): Json => {
 	const closed: Readonly<Record<string, Json>> = { allOf: [false] }

@@ -103,7 +103,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	const assembly = yield* assembleOperations(resolution, schemes, servers, context.checkFindings)
 	const policy = yield* normalizeSecurityPolicy(resolution, schemes, { kind: "root" })
 	const rootLevel = rootServers(resolution.value, servers)
-	const informational = yield* collectInformational(resolution)
+	const informational = collectInformational(resolution)
 	const tags = member("tags").pipe(
 		Option.filter(isArray),
 		Option.match({ onNone: () => [], onSome: (entries) => Arr.flatMap(entries, tagOf) })

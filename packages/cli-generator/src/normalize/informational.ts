@@ -1,13 +1,14 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Option, Order, Predicate, Record } from "effect"
+import { Array as Arr, Option, Order, Predicate, Record } from "effect"
 import { stripUnsafeText } from "#model/brands.ts"
 import type { Informational } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import { isObject, isArray } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { childPointer, ownPointer } from "#model/pointer.ts"
+import { childPointer, formatPointer, rootPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import type { Resolution } from "#resolve/index.ts"
 
 const reasons = {
@@ -28,7 +29,7 @@ const reasons = {
 type Row = keyof typeof reasons
 
 interface Finding {
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly row: Row
 }
 
@@ -169,7 +170,7 @@ const atMember = (node: JsonObject, name: string, read: (value: Json) => Finding
 const membersOf = (node: JsonObject): readonly (readonly [string, Json])[] =>
 	Arr.filter(Record.toEntries(node), ([key]) => !isSpecificationExtension(key))
 
-const extensionsOf = (node: JsonObject, pointer: string): Findings =>
+const extensionsOf = (node: JsonObject, pointer: JsonPointer): Findings =>
 	Arr.map(Arr.filter(Record.keys(node), isSpecificationExtension), (key): Finding => ({
 		pointer: childPointer(pointer, key),
 		row: reservedExtension.test(key) ? "EXT-02" : "EXT-01"
@@ -179,7 +180,7 @@ const extensionsOf = (node: JsonObject, pointer: string): Findings =>
  * A map of names to elements of one informational kind: one record per entry, or one record at the
  * map when it is empty, so a declared but empty map is still accounted for.
  */
-const informativeMap = (row: Row, value: Json, pointer: string): Findings => {
+const informativeMap = (row: Row, value: Json, pointer: JsonPointer): Findings => {
 	if (!isObject(value)) {
 		return []
 	}
@@ -191,7 +192,7 @@ const informativeMap = (row: Row, value: Json, pointer: string): Findings => {
 		: [{ pointer, row }]
 }
 
-const follow = (edge: Edge, node: JsonObject, pointer: string): Findings => {
+const follow = (edge: Edge, node: JsonObject, pointer: JsonPointer): Findings => {
 	const [how, name, target] = edge
 	const site = childPointer(pointer, name)
 
@@ -224,7 +225,7 @@ const follow = (edge: Edge, node: JsonObject, pointer: string): Findings => {
  * The findings of one walked Object. A Reference Object's other members are ignored (REF rows), so
  * nothing below it is read here.
  */
-const visit = (kind: Walked, value: Json, pointer: string): Findings => {
+const visit = (kind: Walked, value: Json, pointer: JsonPointer): Findings => {
 	if (!isObject(value) || isReference(value)) {
 		return []
 	}
@@ -252,14 +253,14 @@ const visit = (kind: Walked, value: Json, pointer: string): Findings => {
 const infoOf = (value: Json): Findings =>
 	isObject(value)
 		? [
-				{ pointer: "/info", row: "INF-01" },
-				...extensionsOf(value, "/info"),
+				{ pointer: formatPointer(["info"]), row: "INF-01" },
+				...extensionsOf(value, formatPointer(["info"])),
 				...Arr.flatMap(infoParts, ([name, row]) =>
 					atMember(value, name, (part) =>
 						isObject(part)
 							? [
-									{ pointer: childPointer("/info", name), row },
-									...extensionsOf(part, childPointer("/info", name))
+									{ pointer: formatPointer(["info", name]), row },
+									...extensionsOf(part, formatPointer(["info", name]))
 								]
 							: []
 					)
@@ -274,7 +275,7 @@ const tagsOf = (value: Json): Findings =>
 					return []
 				}
 
-				const pointer = childPointer("/tags", String(index))
+				const pointer = formatPointer(["tags", String(index)])
 
 				return [
 					{ pointer, row: "TAG-01" },
@@ -288,19 +289,19 @@ const pathsOf = (value: Json): Findings =>
 	isObject(value)
 		? [
 				...Arr.flatMap(membersOf(value), ([key, item]) =>
-					visit("pathItem", item, childPointer("/paths", key))
+					visit("pathItem", item, formatPointer(["paths", key]))
 				),
-				...extensionsOf(value, "/paths")
+				...extensionsOf(value, formatPointer(["paths"]))
 			]
 		: []
 
 const componentsOf = (value: Json): Findings =>
 	isObject(value)
 		? [
-				...extensionsOf(value, "/components"),
+				...extensionsOf(value, formatPointer(["components"])),
 				...Arr.flatMap(Record.toEntries(componentSections), ([section, kind]) =>
 					atMember(value, section, (map) => {
-						const pointer = childPointer("/components", section)
+						const pointer = formatPointer(["components", section])
 						if (!isObject(map)) {
 							return []
 						}
@@ -317,11 +318,13 @@ const componentsOf = (value: Json): Findings =>
 
 const findings = (root: JsonObject): Findings => [
 	...atMember(root, "info", infoOf),
-	...extensionsOf(root, ""),
-	...follow(["one", "externalDocs", "externalDocs"], root, ""),
+	...extensionsOf(root, rootPointer),
+	...follow(["one", "externalDocs", "externalDocs"], root, rootPointer),
 	...atMember(root, "tags", tagsOf),
-	...follow(["list", "servers", "server"], root, ""),
-	...atMember(root, "webhooks", (value) => informativeMap("DOC-08", value, "/webhooks")),
+	...follow(["list", "servers", "server"], root, rootPointer),
+	...atMember(root, "webhooks", (value) =>
+		informativeMap("DOC-08", value, formatPointer(["webhooks"]))
+	),
 	...atMember(root, "paths", pathsOf),
 	...atMember(root, "components", componentsOf)
 ]
@@ -336,15 +339,11 @@ const findings = (root: JsonObject): Findings => [
  * Reference Object is recorded or skipped at its use site and never followed, and schemas are not
  * walked here (their annotations belong to the schema stage).
  */
-export const collectInformational = (
-	resolution: Resolution
-): Effect.Effect<readonly Informational[]> =>
+export const collectInformational = (resolution: Resolution): readonly Informational[] =>
 	isObject(resolution.value)
-		? Effect.forEach(findings(resolution.value), (finding) =>
-				Effect.map(ownPointer(finding.pointer), (pointer): Informational => ({
-					origin: { document: resolution.document, pointer },
-					reason: stripUnsafeText(reasons[finding.row]),
-					row: finding.row
-				}))
-			)
-		: Effect.succeed([])
+		? Arr.map(findings(resolution.value), (finding): Informational => ({
+				origin: { document: resolution.document, pointer: finding.pointer },
+				reason: stripUnsafeText(reasons[finding.row]),
+				row: finding.row
+			}))
+		: []

@@ -232,8 +232,8 @@ export const selfCollisions = property.exhaust(collisionSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: 'pointer: resource === retrieval ? "" : "/$self"',
-			replacement: 'pointer: resource === retrieval ? "/$self" : ""',
+			original: "pointer: resource === retrieval ? rootPointer : selfPointer",
+			replacement: "pointer: resource === retrieval ? selfPointer : rootPointer",
 			why: "A repeated URI is stated at the wrong place, a $self's at the member's root and a retrieval URI's at its $self; the property fails."
 		}
 	]

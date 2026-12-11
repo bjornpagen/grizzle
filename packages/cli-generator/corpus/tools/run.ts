@@ -468,7 +468,7 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 		const loaded = yield* loadBytes(specBytes, { document })
 		const { line, openapi } = yield* versionOf(loaded.value)
 		const resolution = yield* resolve({ document, line, members: [], value: loaded.value })
-		const informational = (yield* collectInformational(resolution)).length
+		const informational = collectInformational(resolution).length
 		const elements = yield* walk(resolution)
 		const total = Arr.filter(elements, (element) => element.kind === "operation").length
 

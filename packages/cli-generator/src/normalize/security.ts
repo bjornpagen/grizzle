@@ -23,14 +23,14 @@ import {
 import type { Advice, Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
 import { flowUrlFields, oauthFlowKinds } from "#model/entities.ts"
 import type { OAuthMetadata, RowId, SecurityPolicy, SecurityScheme } from "#model/entities.ts"
+import type { Origin } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
-import { childPointer, formatPointer, parsePointerResult, rootPointer } from "#model/pointer.ts"
+import { childPointer, formatPointer, pointerTokens, rootPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
 import { keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import { securitySchemeKey } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
@@ -47,7 +47,7 @@ export interface SchemeNormalization {
 	 * (`reachedSchemes`).
 	 */
 	readonly byUri: ReadonlyMap<string, string>
-	readonly checkRefused: ReadonlySet<string>
+	readonly checkRefused: ReadonlySet<JsonPointer>
 	readonly diagnostics: readonly Diagnostic[]
 	readonly schemes: readonly SecurityScheme[]
 	/**
@@ -86,11 +86,11 @@ interface RuleFinding {
 	readonly code: string
 	readonly element: string
 	readonly message: string
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	/** Each related site, in the document it points into; none when it concerns no other place. */
 	readonly related: readonly {
 		readonly document: DocumentUri
-		readonly pointer: string
+		readonly pointer: JsonPointer
 	}[]
 }
 
@@ -238,7 +238,7 @@ const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<D
 	})
 }
 
-const invalidScheme = (pointer: string): Built<RuleFinding> => ({
+const invalidScheme = (pointer: JsonPointer): Built<RuleFinding> => ({
 	_tag: "Unmodelled",
 	findings: [
 		{
@@ -253,7 +253,10 @@ const invalidScheme = (pointer: string): Built<RuleFinding> => ({
 	]
 })
 
-const acquisitionFindings = (fields: SchemeFields, pointer: string): readonly RuleFinding[] => {
+const acquisitionFindings = (
+	fields: SchemeFields,
+	pointer: JsonPointer
+): readonly RuleFinding[] => {
 	if (fields.type === "openIdConnect") {
 		return [
 			{
@@ -358,14 +361,14 @@ type Modelling = Result.Result<Modelled, readonly RuleFinding[]>
 /**
  * The refusal of a scheme node that is not a scheme normalize can model.
  */
-const malformed = (pointer: string): Modelling => Result.fail(invalidScheme(pointer).findings)
+const malformed = (pointer: JsonPointer): Modelling => Result.fail(invalidScheme(pointer).findings)
 
 /**
  * The `apiKey` locations normalize sends, each modelling a scheme's name there: a cookie or header name must be a
  * token, refused with its own finding when it is not, and a query name a wire name.
  */
 const apiKeyLocations = {
-	cookie: (name: string, pointer: string): Modelling =>
+	cookie: (name: string, pointer: JsonPointer): Modelling =>
 		isCookieName(name)
 			? Result.succeed({ kind: { in: "cookie", name, type: "apiKey" }, row: "SSC-14" })
 			: Result.fail([
@@ -381,7 +384,7 @@ const apiKeyLocations = {
 						related: []
 					}
 				]),
-	header: (name: string, pointer: string): Modelling =>
+	header: (name: string, pointer: JsonPointer): Modelling =>
 		isHeaderName(name)
 			? Result.succeed({ kind: { in: "header", name, type: "apiKey" }, row: "SSC-12" })
 			: Result.fail([
@@ -397,7 +400,7 @@ const apiKeyLocations = {
 						related: []
 					}
 				]),
-	query: (name: string, pointer: string): Modelling =>
+	query: (name: string, pointer: JsonPointer): Modelling =>
 		isWireName(name)
 			? Result.succeed({ kind: { in: "query", name, type: "apiKey" }, row: "SSC-13" })
 			: malformed(pointer)
@@ -421,7 +424,7 @@ const isHttpScheme = (scheme: string): scheme is HttpScheme =>
 /**
  * An `http` scheme: basic or bearer; any other is refused as unsupported.
  */
-const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
+const httpOf = (fields: SchemeFields, pointer: JsonPointer): Modelling =>
 	Option.fromUndefinedOr(fields.texts.get("scheme")).pipe(
 		Option.map(Str.toLowerCase),
 		Option.filter(isHttpScheme),
@@ -447,7 +450,7 @@ const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
  * unknown, an `apiKey` has no name or another location, an `oauth2` flow is malformed or an `openIdConnect` scheme has
  * no discovery URL. `oauth2MetadataUrl` is a 3.2 field and is recorded only on 3.2.
  */
-const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modelling => {
+const kindOf = (fields: SchemeFields, line: SpecLine, pointer: JsonPointer): Modelling => {
 	if (fields.type === "apiKey") {
 		return Option.match(
 			Option.all({
@@ -587,11 +590,11 @@ interface Reached {
 }
 
 /** The `<name>` of a key at `/components/securitySchemes/<name>` of its document. */
-const componentToken = (key: CanonicalKey): string | undefined => {
-	const tokens = Result.getOrUndefined(parsePointerResult(key.pointer))
+const componentToken = (key: Origin): string | undefined => {
+	const [components, securitySchemes, name, ...rest] = pointerTokens(key.pointer)
 
-	return tokens?.length === 3 && tokens[0] === "components" && tokens[1] === "securitySchemes"
-		? tokens[2]
+	return components === "components" && securitySchemes === "securitySchemes" && rest.length === 0
+		? name
 		: undefined
 }
 
@@ -634,10 +637,7 @@ const reachedSchemes = (
 	const byUri = new Map<string, string>()
 	for (const name of written) {
 		const key = securitySchemeKey(resolution, name)
-		const tokens = Option.flatMap(key, (found) =>
-			Result.getSuccess(parsePointerResult(found.pointer))
-		)
-		if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens)) {
+		if (taken.has(name) || Option.isNone(key)) {
 			continue
 		}
 
@@ -653,7 +653,7 @@ const reachedSchemes = (
 		byKey.set(keyOf(key.value), {
 			document: key.value.document,
 			name: chosen,
-			pointer: formatPointer(tokens.value)
+			pointer: key.value.pointer
 		})
 		byUri.set(name, chosen)
 	}
@@ -745,7 +745,10 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 	author: AuthorConfigSource,
 	checkFindings: readonly Diagnostic[]
 ): Effect.fn.Return<SchemeNormalization> {
-	const schemes = { document: resolution.document, pointer: "/components/securitySchemes" }
+	const schemes = {
+		document: resolution.document,
+		pointer: formatPointer(["components", "securitySchemes"])
+	}
 	const names = nodeOption(resolution, schemes).pipe(
 		Option.filter(isObject),
 		Option.match({ onNone: (): string[] => [], onSome: (map) => Record.keys(map) })
@@ -968,9 +971,9 @@ type Judged =
 	| Readonly<{ _tag: "Refused"; findings: readonly RuleFinding[] }>
 
 interface Named {
-	readonly checkRefused: ReadonlySet<string>
+	readonly checkRefused: ReadonlySet<JsonPointer>
 	readonly name: string
-	readonly pointer: string
+	readonly pointer: JsonPointer
 	readonly resolved: string
 	/**
 	 * The entries come from the author config, which check never reads.
@@ -1032,7 +1035,7 @@ const setsAuthorization = ({ kind }: SecurityScheme): boolean => {
  */
 const conflictRefusal = (
 	schemes: ReadonlyMap<string, SecurityScheme>,
-	pointer: string
+	pointer: JsonPointer
 ): RuleFinding | undefined => {
 	const writers = Arr.filter([...schemes.values()], setsAuthorization)
 
@@ -1063,7 +1066,7 @@ const judge = (
 	schemes: SchemeNormalization,
 	lookup: Lookup,
 	entries: readonly (readonly [string, readonly string[]])[],
-	pointer: string,
+	pointer: JsonPointer,
 	supplied: boolean
 ): Judged => {
 	const findings: RuleFinding[] = []

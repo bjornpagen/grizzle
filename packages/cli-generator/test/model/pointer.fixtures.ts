@@ -22,8 +22,12 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Exit, Option, Record, Result, String as Str } from "effect"
 import { defsKeyOf } from "#model/defs-ref.ts"
+import type { Origin } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import {
+	ancestorPointers,
+	appendPointer,
+	childPointer,
 	evaluateFragment,
 	evaluateFragmentResult,
 	evaluatePointer,
@@ -39,9 +43,13 @@ import {
 	parseFragment,
 	parseFragmentResult,
 	parsePointer,
+	parentPointer,
 	parsePointerResult,
 	type PointerEvalError,
+	pointerTokens,
 	PointerSyntaxError,
+	rebasedPointer,
+	rootPointer,
 	unescapeToken,
 	unescapeTokenResult
 } from "#model/pointer.ts"
@@ -690,11 +698,82 @@ const storeRef = (key: string): string =>
 /** Whether a key's token holds a character a fragment percent-encodes. */
 const percentEncodes = (key: string): boolean => storeRef(key) !== `#/$defs/${escapedToken(key)}`
 
-/** What the name readers answer. */
-type Names = Readonly<{ within: boolean; key: Option.Option<string>; extension: boolean }>
+/**
+ * What the name readers answer, and the pointer algebra's readings of the pair: the pointer built child by child from
+ * the root, its tokens read back, its ancestors nearest first, and the pointer read from `/r` instead of the ancestor.
+ */
+type Names = Readonly<{
+	within: boolean
+	built: string
+	appended: string
+	tokens: ReadonlyArray<string>
+	ancestors: ReadonlyArray<string>
+	rebased: Option.Option<string>
+	key: Option.Option<string>
+	extension: boolean
+	textIsNoPointer: boolean
+}>
+
+/** Every pointer the algebra takes, and an Origin's. */
+type TakenPointers = readonly [
+	Parameters<typeof childPointer>[0],
+	Parameters<typeof parentPointer>[0],
+	Parameters<typeof ancestorPointers>[0],
+	Parameters<typeof pointerTokens>[0],
+	Parameters<typeof appendPointer>[0],
+	Parameters<typeof appendPointer>[1],
+	Parameters<typeof isPointerWithin>[0],
+	Parameters<typeof isPointerWithin>[1],
+	Parameters<typeof rebasedPointer>[0],
+	Parameters<typeof rebasedPointer>[1],
+	Parameters<typeof rebasedPointer>[2],
+	Origin["pointer"]
+]
+
+/** Whether a pointer type refuses a text, the unescaped literal `/components` (true), or takes it (false). */
+type RefusesText<P> = ["/components"] extends [P] ? false : true
+
+/** Each pointer type's RefusesText, in turn. */
+type Refusals<Pointers extends ReadonlyArray<unknown>> = {
+	readonly [K in keyof Pointers]: RefusesText<Pointers[K]>
+}
+
+/**
+ * Whether a text is refused wherever the algebra takes a pointer, decided by the type checker: each is a JsonPointer,
+ * so no text, an unescaped `/components` among them, is one. Where any took a text, or a template of texts such as
+ * `` `/${string}` ``, this would not typecheck.
+ */
+const refusals: Refusals<TakenPointers> = [
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true,
+	true
+]
+const textIsNoPointer = Arr.every(refusals, (refused) => refused)
+
+/** The pointer the reader rebases a drawn pair onto. */
+const rebaseTokens = ["r"] as const
 
 export const namesOf = (c: NameCase): Names => ({
 	within: isPointerWithin(formatPointer(c.ancestor), formatPointer(c.pointer)),
+	built: Arr.reduce(c.pointer, rootPointer, childPointer),
+	appended: appendPointer(formatPointer(c.ancestor), formatPointer(c.pointer)),
+	tokens: pointerTokens(formatPointer(c.pointer)),
+	ancestors: ancestorPointers(formatPointer(c.pointer)),
+	rebased: rebasedPointer(
+		formatPointer(rebaseTokens),
+		formatPointer(c.ancestor),
+		formatPointer(c.pointer)
+	),
+	textIsNoPointer,
 	key: Option.fromUndefinedOr(
 		defsKeyOf(c.prefixed ? storeRef(c.key) : `#/components/schemas/${escapedToken(c.key)}`)
 	),
@@ -706,13 +785,34 @@ export const namesOf = (c: NameCase): Names => ({
  * wrote it from, whatever it escapes or percent-encodes, and any other reference names none; an extension name begins
  * `x-`.
  */
-export const expectedNamesOf = (c: NameCase): Names => ({
-	within:
+export const expectedNamesOf = (c: NameCase): Names => {
+	const within =
 		c.pointer.length >= c.ancestor.length &&
-		Arr.every(c.ancestor, (token, index) => Arr.get(c.pointer, index).pipe(Option.contains(token))),
-	key: c.prefixed ? Option.some(c.key) : Option.none(),
-	extension: Str.startsWith("x-")(c.key)
-})
+		Arr.every(c.ancestor, (token, index) => Arr.get(c.pointer, index).pipe(Option.contains(token)))
+
+	return {
+		within,
+		built: referencePointer(c.pointer),
+		appended: referencePointer([...c.ancestor, ...c.pointer]),
+		tokens: c.pointer,
+		ancestors: Arr.map(Arr.reverse(Arr.map(c.pointer, (_, index) => index)), (length) =>
+			referencePointer(Arr.take(c.pointer, length))
+		),
+		rebased: within
+			? Option.some(referencePointer([...rebaseTokens, ...Arr.drop(c.pointer, c.ancestor.length)]))
+			: Option.none(),
+		textIsNoPointer: true,
+		key: c.prefixed ? Option.some(c.key) : Option.none(),
+		extension: Str.startsWith("x-")(c.key)
+	}
+}
+
+/** RFC 6901's pointer text for tokens (section 3): each token escaped after a `/`, the root none. */
+const referencePointer = (tokens: ReadonlyArray<string>): string =>
+	Arr.join(
+		Arr.map(tokens, (token) => `/${escapedToken(token)}`),
+		""
+	)
 
 export const nameFeaturesOf = (c: NameCase): ReadonlyArray<NameFeature> => {
 	const ancestorText = formatPointer(c.ancestor)

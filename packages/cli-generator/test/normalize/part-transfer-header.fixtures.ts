@@ -5,6 +5,7 @@ import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
 import { strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -96,7 +97,7 @@ const shapeJson = (shape: TransferShape): Json => {
 	}
 }
 
-const bodyPointer = "/paths/~1a/post/requestBody"
+const bodyPointer = formatPointer(["paths", "/a", "post", "requestBody"])
 
 const media = `${bodyPointer}/content/multipart~1form-data`
 

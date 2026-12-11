@@ -145,31 +145,58 @@ export const isJsonPointer = (text: string): text is JsonPointer => pointerPatte
 /** A pointer this module builds from escaped tokens, which is one by construction. */
 const builtPointer = Brand.nominal<JsonPointer>()
 
+/** The unescaped tokens of a pointer, which parses by construction. */
+export const pointerTokens = (pointer: JsonPointer): readonly string[] =>
+	Str.isEmpty(pointer)
+		? []
+		: Arr.map(Str.split(Str.slice(1)(pointer), "/"), (token) => JsonPointer.unescapeToken(token))
+
 /** The pointer to a document's root. */
 export const rootPointer: JsonPointer = builtPointer("")
 
 /**
- * A pointer text the generator built itself, as a JsonPointer: refused, it is a defect (the parser's own
- * PointerSyntaxError), never a failure a caller handles. It stands where a pointer the code built is still held as text,
- * until that text is typed where it is built.
+ * The pointer to member or index `token` of the node at `pointer`: the token escaped, so the pointer names exactly that
+ * member whatever `/` or `~` it holds.
  */
-export const ownPointer = (text: string): Effect.Effect<JsonPointer> =>
-	Result.match(parsePointerResult(text), {
-		onFailure: (error) => Effect.die(error),
-		onSuccess: () => Effect.succeed(builtPointer(text))
-	})
+export const childPointer = (pointer: JsonPointer, token: string): JsonPointer =>
+	builtPointer(`${pointer}/${escapeToken(token)}`)
 
 /**
- * The pointer to member or index `token` of the node at `pointer`.
+ * The pointer of the node that holds the node at `pointer`, none for the root. A pointer cut before its last `/` is a
+ * pointer.
  */
-export const childPointer = (pointer: string, token: string): string =>
-	`${pointer}/${escapeToken(token)}`
+export const parentPointer = (pointer: JsonPointer): Option.Option<JsonPointer> =>
+	Option.map(Str.lastIndexOf("/")(pointer), (index) => builtPointer(Str.slice(0, index)(pointer)))
+
+/** The pointers of the nodes that hold the node at `pointer`, nearest first, the root last; none for the root. */
+export const ancestorPointers = (pointer: JsonPointer): readonly JsonPointer[] =>
+	Option.match(parentPointer(pointer), {
+		onNone: () => [],
+		onSome: (parent) => [parent, ...ancestorPointers(parent)]
+	})
+
+/** The pointer `below` names under the node at `pointer`: their tokens in turn. */
+export const appendPointer = (pointer: JsonPointer, below: JsonPointer): JsonPointer =>
+	builtPointer(`${pointer}${below}`)
 
 /**
  * Whether `pointer` is `ancestor` or lies below it, by string prefix at a `/` boundary.
  */
-export const isPointerWithin = (ancestor: string, pointer: string): boolean =>
+export const isPointerWithin = (ancestor: JsonPointer, pointer: JsonPointer): boolean =>
 	pointer === ancestor || Str.startsWith(`${ancestor}/`)(pointer)
+
+/**
+ * The pointer at `to` read from `from` instead of `home`, when `to` is `home` or lies below it: its tokens past `home`'s
+ * appended to `from`. None when `to` lies outside `home`.
+ */
+export const rebasedPointer = (
+	from: JsonPointer,
+	home: JsonPointer,
+	to: JsonPointer
+): Option.Option<JsonPointer> =>
+	isPointerWithin(home, to)
+		? Option.some(builtPointer(`${from}${Str.slice(home.length)(to)}`))
+		: Option.none()
 
 /**
  * Formats tokens as a pointer string.

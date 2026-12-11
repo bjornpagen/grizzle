@@ -17,21 +17,26 @@ import { documentScope, elementScope, makeDiagnostic, plainAdvice } from "#model
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { docsAt, nearer, undocumented } from "#model/entities.ts"
 import type { Docs } from "#model/entities.ts"
+import type { Origin } from "#model/entities.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
 import {
-	parseFragmentResult,
-	parsePointerResult,
+	appendPointer,
+	childPointer,
 	formatPointer,
-	childPointer
+	ancestorPointers,
+	isPointerWithin,
+	parseFragmentResult,
+	pointerTokens,
+	rootPointer
 } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { resolveUri, retrievalBase, splitFragment, stripFragment } from "#model/uri.ts"
 import { documentBase, schemaBase } from "#resolve/base-uri.ts"
 import { defsKey, keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 
 /**
  * A document of the set other than the entry, under its retrieval URI: an OpenAPI document, whose base URIs follow the
@@ -73,9 +78,9 @@ interface ChainReference {
 	/** The use-site overrides of `summary` and `description`, nearest first. */
 	readonly docs: Docs
 	readonly kind: Exclude<ReferenceKind, "schema">
-	readonly site: CanonicalKey
-	readonly target: CanonicalKey
-	readonly via: readonly CanonicalKey[]
+	readonly site: Origin
+	readonly target: Origin
+	readonly via: readonly Origin[]
 }
 
 /**
@@ -83,7 +88,7 @@ interface ChainReference {
  * OpenAPI document, which is no schema (D-AD12), so nothing is lifted and normalization refuses the site (REF-02,
  * SCH-03). A schema site has no use-site overrides.
  */
-type SchemaReference = Readonly<{ kind: "schema"; site: CanonicalKey; target: CanonicalKey }> &
+type SchemaReference = Readonly<{ kind: "schema"; site: Origin; target: Origin }> &
 	(Readonly<{ defsKey: string; lift: "defs" }> | Readonly<{ lift: "documentRoot" }>)
 
 /** One resolved use site: a non-schema chain, or a schema reference. */
@@ -106,7 +111,7 @@ interface Settled {
  * One of the entry document's component schemas: its place and its name.
  */
 interface ComponentSchema {
-	readonly key: CanonicalKey
+	readonly key: Origin
 	readonly name: string
 }
 
@@ -122,12 +127,12 @@ interface ComponentSchema {
  * `keyOf` of their place, in document key order.
  */
 export interface Resolution {
-	readonly allOfReferrers: ReadonlyMap<string, readonly CanonicalKey[]>
+	readonly allOfReferrers: ReadonlyMap<string, readonly Origin[]>
 	/**
 	 * Each Path Item under the entry's `paths` whose reference ends in another document of the set (PTH-10), as the
 	 * walk met it there: Path Items are read from the entry document only.
 	 */
-	readonly pathItemsElsewhere: ReadonlyArray<Readonly<{ site: CanonicalKey; target: CanonicalKey }>>
+	readonly pathItemsElsewhere: ReadonlyArray<Readonly<{ site: Origin; target: Origin }>>
 	readonly bases: ReadonlyMap<DocumentUri, string>
 	readonly componentSchemas: ReadonlyMap<string, ComponentSchema>
 	readonly defs: ReadonlyMap<string, string>
@@ -136,7 +141,7 @@ export interface Resolution {
 	 * The schemas outside the entry that the walk reached holding a Discriminator Object, in walk order: check reads
 	 * them here (DSC-03, DSC-04), the entry's by position.
 	 */
-	readonly discriminators: ReadonlyArray<CanonicalKey>
+	readonly discriminators: ReadonlyArray<Origin>
 	readonly document: DocumentUri
 	readonly documents: ReadonlyMap<DocumentUri, Json>
 	/**
@@ -151,7 +156,7 @@ export interface Resolution {
 	 * declares none, which only a caller that chose the line itself hands in. Every normalize diagnostic cites it.
 	 */
 	readonly openapi: string
-	readonly operationIds: ReadonlyMap<string, CanonicalKey>
+	readonly operationIds: ReadonlyMap<string, Origin>
 	readonly references: ReadonlyMap<string, ResolvedReference>
 	readonly resources: ReadonlyMap<string, DocumentUri>
 	readonly value: Json
@@ -327,14 +332,14 @@ interface Holder {
 }
 
 /** Where a finding stands: the document that holds it and its pointer there. */
-type At = Readonly<{ member: Holder; pointer: string }>
+type At = Readonly<{ member: Holder; pointer: JsonPointer }>
 
 /** A finding at its place: the document that holds it is part of it, so its diagnostic never looks one up. */
 interface Finding {
 	readonly at: At
 	readonly code: Code
 	/** The other places the finding concerns, none when it is empty. */
-	readonly related: ReadonlyArray<CanonicalKey>
+	readonly related: ReadonlyArray<Origin>
 }
 
 interface Failure {
@@ -346,7 +351,7 @@ const failure = (code: DocumentCode, at: At): Failure => ({ finding: { at, code,
 /**
  * A failure at `at` that also names the other place it concerns.
  */
-const relatedFailure = (code: DocumentCode, at: At, related: CanonicalKey): Failure => ({
+const relatedFailure = (code: DocumentCode, at: At, related: Origin): Failure => ({
 	finding: { at, code, related: [related] }
 })
 
@@ -513,14 +518,14 @@ const isReferenceKind = (kind: Kind): kind is ReferenceKind => referenceKinds.ha
 /**
  * A reference with a scheme or an authority names a remote URI (REF-16), else a relative file (REF-15).
  */
+/** Where a document states its own URI, `$self`. */
+const selfPointer = formatPointer(["$self"])
+
 const remoteUri = regex("^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)", "u")
 
 const uriSyntax = regex("[:/?#]", "u")
 
-const tokensOf = (pointer: string): readonly string[] | undefined =>
-	Result.getOrUndefined(parsePointerResult(pointer))
-
-const fragmentPointer = (fragment: string): string | undefined => {
+const fragmentPointer = (fragment: string): JsonPointer | undefined => {
 	const tokens = Result.getOrUndefined(parseFragmentResult(`#${fragment}`))
 
 	return tokens === undefined ? undefined : formatPointer(tokens)
@@ -578,36 +583,25 @@ const nextStep = (line: SpecLine, step: Step, token: string): Step => {
 
 interface Edge {
 	readonly site: Place
-	readonly target: CanonicalKey
+	readonly target: Origin
 	readonly to: string
 }
 
-const rootKey = (document: DocumentUri): string => keyOf({ document, pointer: "" })
-
-/**
- * The pointer of the node that holds the node at `pointer`; the root holds itself.
- */
-const parentPointer = (pointer: string): string =>
-	Str.slice(
-		0,
-		Option.getOrElse(Str.lastIndexOf("/")(pointer), () => 0)
-	)(pointer)
+const rootKey = (document: DocumentUri): string => keyOf({ document, pointer: rootPointer })
 
 /**
  * The nearest target in the same document that physically contains `key`, else that document's root.
  */
-const ownerOf = (key: CanonicalKey, targets: ReadonlySet<string>): string => {
-	let prefix = key.pointer
-	while (prefix !== "") {
-		prefix = parentPointer(prefix)
-		const owner = keyOf({ document: key.document, pointer: prefix })
-		if (targets.has(owner)) {
-			return owner
-		}
-	}
-
-	return rootKey(key.document)
-}
+const ownerOf = (key: Origin, targets: ReadonlySet<string>): string =>
+	Option.getOrElse(
+		Arr.findFirst(
+			Arr.map(ancestorPointers(key.pointer), (pointer) =>
+				keyOf({ document: key.document, pointer })
+			),
+			(owner) => targets.has(owner)
+		),
+		() => rootKey(key.document)
+	)
 
 /**
  * One document of the set as the resolver walks it. `openapi` is true when the root is an OpenAPI
@@ -623,7 +617,7 @@ interface Member extends Holder {
  */
 interface Place {
 	readonly member: Member
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -683,7 +677,7 @@ const pushInOrder = (stack: Visit[], items: readonly Visit[]): void => {
 	}
 }
 
-const keyAt = (place: Place): CanonicalKey => ({
+const keyAt = (place: Place): Origin => ({
 	document: place.member.document,
 	pointer: place.pointer
 })
@@ -698,7 +692,7 @@ const samePlace = (left: Place, right: Place): boolean =>
 type Missing =
 	| Readonly<{ missing: "outside" }>
 	| Readonly<{ missing: "unresolvable" }>
-	| Readonly<{ missing: "unfit"; target: CanonicalKey }>
+	| Readonly<{ missing: "unfit"; target: Origin }>
 
 /** A schema site waiting on a resource, in the order it was found, and why it is unresolved so far. */
 interface Waiting {
@@ -716,7 +710,7 @@ const byOrder = Order.mapInput(Order.Number, (entry: Waiting) => entry.order)
  */
 type Lookup =
 	| Readonly<{ found: Located; kind: "found" }>
-	| Readonly<{ crosses: CanonicalKey; found: Located; kind: "crossed" }>
+	| Readonly<{ crosses: Origin; found: Located; kind: "crossed" }>
 	| Readonly<{ kind: "missing"; missing: Missing }>
 	| Readonly<{ kind: "waiting"; missing: Missing; on: string }>
 
@@ -743,7 +737,8 @@ const lookupFailure = (site: Site, outcome: Missing): Failure => {
 /**
  * The root of an OpenAPI document is no object a reference may stand for (D-AD12).
  */
-const isDocumentRoot = (found: Place): boolean => found.pointer === "" && found.member.openapi
+const isDocumentRoot = (found: Place): boolean =>
+	found.pointer === rootPointer && found.member.openapi
 
 const rootCode = (line: SpecLine): "REF-02/non-schema-target" | "SCH-03/non-schema-target" =>
 	line === "3.0" ? "REF-02/non-schema-target" : "SCH-03/non-schema-target"
@@ -757,7 +752,7 @@ const enclosingBase = (found: Place): string => {
 	let node: Option.Option<Json> = Option.some(found.member.value)
 	let state: Step = { at: "node", kind: found.member.openapi ? "root" : "schema" }
 	let { base } = found.member
-	for (const token of tokensOf(found.pointer) ?? []) {
+	for (const token of pointerTokens(found.pointer)) {
 		if (Option.isNone(node)) {
 			break
 		}
@@ -782,7 +777,7 @@ const childrenOf = (place: Place, kind: Kind, node: JsonObject, base: string): V
 	const members = memberKinds.get(kind)
 	const childBase = kind === "schema" ? base : member.base
 	const queued: Visit[] = []
-	const enqueue = (childKind: Kind, value: Json, at: string, position: Position): void => {
+	const enqueue = (childKind: Kind, value: Json, at: JsonPointer, position: Position): void => {
 		queued.push({
 			base: childBase,
 			kind: childKind,
@@ -826,12 +821,12 @@ class Resolver {
 	readonly added = new Set<string>()
 	readonly all: readonly Member[]
 	/** Each schema reference at an `allOf` member, by its site and target, in the order resolved. */
-	readonly allOf: { readonly site: CanonicalKey; readonly target: CanonicalKey }[] = []
+	readonly allOf: { readonly site: Origin; readonly target: Origin }[] = []
 	/** Each Path Item of the entry's `paths` whose chain ends in another document, in the order resolved. */
-	readonly elsewhere: { readonly site: CanonicalKey; readonly target: CanonicalKey }[] = []
+	readonly elsewhere: { readonly site: Origin; readonly target: Origin }[] = []
 	readonly anchors = new Map<string, Place>()
 	readonly defs = new Map<string, string>()
-	readonly discriminators: CanonicalKey[] = []
+	readonly discriminators: Origin[] = []
 	/**
 	 * Every resource URI a member is known by (its retrieval URI and its base) to that member.
 	 */
@@ -843,7 +838,7 @@ class Resolver {
 	 * Every node the index has read, so a node reached twice while indexing is read once.
 	 */
 	readonly indexed = new Set<string>()
-	readonly operationIds = new Map<string, CanonicalKey>()
+	readonly operationIds = new Map<string, Origin>()
 	/** Every resolved use site by `keyOf` of its place: the reference, and its site and target as places of the set. */
 	readonly references = new Map<string, Settled>()
 	/**
@@ -981,9 +976,9 @@ class Resolver {
 					kind: member.openapi ? "root" : "schema",
 					member,
 					node: member.value,
-					pointer: "",
+					pointer: rootPointer,
 					position: "other",
-					via: { member, pointer: "" }
+					via: { member, pointer: rootPointer }
 				}
 			]
 			let item = stack.pop()
@@ -1203,7 +1198,7 @@ class Resolver {
 	resourceRoot(resource: string, isSchema: boolean): Place | undefined {
 		const member = this.documents.get(resource)
 		if (member !== undefined) {
-			return { member, pointer: "" }
+			return { member, pointer: rootPointer }
 		}
 
 		return isSchema ? this.ids.get(resource) : undefined
@@ -1271,7 +1266,7 @@ class Resolver {
 
 			return pointer === undefined
 				? undefined
-				: { member: root.member, pointer: `${root.pointer}${pointer}` }
+				: { member: root.member, pointer: appendPointer(root.pointer, pointer) }
 		}
 
 		return isSchema && line !== "3.0" ? this.anchors.get(`${resource}#${fragment}`) : undefined
@@ -1290,17 +1285,16 @@ class Resolver {
 	/**
 	 * The innermost schema with its own $id strictly between a pointer's resource and its target.
 	 */
-	crossedId(root: Place, target: Place): CanonicalKey | undefined {
-		let { pointer } = target
-		while (pointer.length > root.pointer.length) {
-			pointer = parentPointer(pointer)
-			const key = { document: target.member.document, pointer }
-			if (pointer.length > root.pointer.length && this.resources.has(keyOf(key))) {
-				return key
-			}
-		}
+	crossedId(root: Place, target: Place): Origin | undefined {
+		const between = Arr.takeWhile(
+			ancestorPointers(target.pointer),
+			(pointer) => pointer !== root.pointer && isPointerWithin(root.pointer, pointer)
+		)
 
-		return undefined
+		return Arr.findFirst(
+			Arr.map(between, (pointer): Origin => ({ document: target.member.document, pointer })),
+			(key) => this.resources.has(keyOf(key))
+		).pipe(Option.getOrUndefined)
 	}
 
 	/**
@@ -1374,7 +1368,7 @@ class Resolver {
 	chainSite(site: ChainSite): SiteOutcome {
 		const siteKey = keyAt(site)
 		const onChain = new Set([keyOf(siteKey)])
-		const via: CanonicalKey[] = []
+		const via: Origin[] = []
 		const overrides = site.member.line !== "3.0" && site.kind !== "pathItem"
 		let docs = overrides ? docsOfNode(site.node) : undocumented
 		let { member, ref } = site
@@ -1428,7 +1422,7 @@ class Resolver {
 		}
 	}
 
-	settle(site: ChainSite, target: Located, via: readonly CanonicalKey[], docs: Docs): void {
+	settle(site: ChainSite, target: Located, via: readonly Origin[], docs: Docs): void {
 		const siteKey = keyAt(site)
 		this.references.set(keyOf(siteKey), {
 			reference: { docs, kind: site.kind, site: siteKey, target: keyAt(target), via },
@@ -1476,7 +1470,7 @@ class Resolver {
 			const key = keyAt(target)
 			const owner = ownerOf(key, names)
 
-			return key.pointer !== "" && owner !== rootKey(key.document)
+			return key.pointer !== rootPointer && owner !== rootKey(key.document)
 				? [{ edge: { site: target, target: key, to: name }, owner }]
 				: []
 		})
@@ -1531,7 +1525,7 @@ class Resolver {
 			if (known !== undefined && known !== member) {
 				return failure("REF-14/duplicate-id", {
 					member,
-					pointer: resource === retrieval ? "" : "/$self"
+					pointer: resource === retrieval ? rootPointer : selfPointer
 				})
 			}
 
@@ -1566,9 +1560,9 @@ class Resolver {
 			kind: "root",
 			member: this.entry,
 			node: this.entry.value,
-			pointer: "",
+			pointer: rootPointer,
 			position: "other",
-			via: { member: this.entry, pointer: "" }
+			via: { member: this.entry, pointer: rootPointer }
 		})
 
 		/**
@@ -1674,7 +1668,7 @@ const prepare = (
 
 	return Option.match(base, {
 		onNone: () =>
-			Result.fail(failure("REF-12/invalid-base", { member: holder, pointer: "/$self" })),
+			Result.fail(failure("REF-12/invalid-base", { member: holder, pointer: selfPointer })),
 		onSome: (own) => Result.succeed({ ...holder, base: own, openapi })
 	})
 }
@@ -1704,15 +1698,15 @@ const componentSchemasOf = (
 
 /** Each target's `allOf` member use sites, in the order they were resolved. */
 const referrersOf = (
-	allOf: ReadonlyArray<Readonly<{ site: CanonicalKey; target: CanonicalKey }>>
-): ReadonlyMap<string, readonly CanonicalKey[]> => {
+	allOf: ReadonlyArray<Readonly<{ site: Origin; target: Origin }>>
+): ReadonlyMap<string, readonly Origin[]> => {
 	/**
 	 * Target keys hold `#`, never an integer-like key, so the record keeps insertion order.
 	 */
 	const grouped = Arr.groupBy(allOf, (member) => keyOf(member.target))
 
 	return new Map(
-		Arr.map(Record.toEntries(grouped), ([key, list]): [string, readonly CanonicalKey[]] => [
+		Arr.map(Record.toEntries(grouped), ([key, list]): [string, readonly Origin[]] => [
 			key,
 			Arr.map(list, (member) => member.site)
 		])
@@ -1790,7 +1784,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
  */
 export const referenceAt = (
 	resolution: Resolution,
-	pointer: string
+	pointer: JsonPointer
 ): ResolvedReference | undefined =>
 	resolution.references.get(keyOf({ document: resolution.document, pointer }))
 
@@ -1805,7 +1799,7 @@ const componentByUri = (
 	resolution: Resolution,
 	within: DocumentUri,
 	name: string
-): Option.Option<CanonicalKey> =>
+): Option.Option<Origin> =>
 	Option.fromUndefinedOr(resolution.bases.get(within)).pipe(
 		Option.flatMap((base) => Option.map(resolveUri(name, base), splitFragment)),
 		Option.flatMap(([resource, fragment]) =>
@@ -1814,7 +1808,7 @@ const componentByUri = (
 					Option.getOrElse(() => ""),
 					fragmentPointer,
 					Option.fromUndefinedOr,
-					Option.filter((pointer) => pointer !== "" || resolution.fragments.has(document)),
+					Option.filter((pointer) => pointer !== rootPointer || resolution.fragments.has(document)),
 					Option.flatMap((pointer) =>
 						Option.fromUndefinedOr(resolution.documents.get(document)).pipe(
 							Option.flatMap((value) => nodeAt(value, pointer)),
@@ -1834,7 +1828,7 @@ const componentNamed = (
 	resolution: Resolution,
 	section: "schemas" | "securitySchemes",
 	name: string
-): Option.Option<CanonicalKey> => {
+): Option.Option<Origin> => {
 	const pointer = formatPointer(["components", section, name])
 
 	return Option.as(nodeAt(resolution.value, pointer), { document: resolution.document, pointer })
@@ -1849,7 +1843,7 @@ export const mappingTarget = (
 	resolution: Resolution,
 	within: DocumentUri,
 	value: string
-): Option.Option<CanonicalKey> =>
+): Option.Option<Origin> =>
 	Option.orElse(componentNamed(resolution, "schemas", value), () =>
 		componentByUri(resolution, within, value)
 	)
@@ -1861,10 +1855,7 @@ export const mappingTarget = (
  * under a Path Item of the entry (a Path Item elsewhere is PTH-10), and the author config's
  * requirement names the spec's schemes as the entry's own requirement would.
  */
-export const securitySchemeKey = (
-	resolution: Resolution,
-	name: string
-): Option.Option<CanonicalKey> =>
+export const securitySchemeKey = (resolution: Resolution, name: string): Option.Option<Origin> =>
 	Option.orElse(componentNamed(resolution, "securitySchemes", name), () =>
 		resolution.line === "3.2"
 			? componentByUri(resolution, resolution.document, name)
@@ -1877,6 +1868,5 @@ export const securitySchemeKey = (
  * not. These are the children of the allOf discriminator pattern (DSC-05, DSC-11). Built once,
  * when the set is resolved.
  */
-export const allOfReferrers = (
-	resolution: Resolution
-): ReadonlyMap<string, readonly CanonicalKey[]> => resolution.allOfReferrers
+export const allOfReferrers = (resolution: Resolution): ReadonlyMap<string, readonly Origin[]> =>
+	resolution.allOfReferrers

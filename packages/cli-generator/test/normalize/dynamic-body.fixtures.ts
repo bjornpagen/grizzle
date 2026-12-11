@@ -5,6 +5,7 @@ import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { strict } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -129,7 +130,7 @@ export const dynamicBodyActual = (sketch: DynamicBodySketch) =>
 			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
-			pointer: "/paths/~1a/post/requestBody"
+			pointer: formatPointer(["paths", "/a", "post", "requestBody"])
 		})
 		const model: DynamicBodyModel = {
 			kept:

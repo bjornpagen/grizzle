@@ -8,6 +8,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import { boolean, finite, type FiniteSpace } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Sink, Stdio, Stream, String as Str } from "effect"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { formatPointer } from "#model/pointer.ts"
 import { normalizeResponses } from "#normalize/responses.ts"
 import { resolve } from "#resolve/index.ts"
 import { Force, OutputPath, writeResponse } from "#runtime-src/runtime/output.ts"
@@ -52,7 +53,7 @@ export const generatorCodec = (mediaType: string) =>
 		})
 		const { responses } = yield* normalizeResponses(
 			resolution,
-			"/paths/~1a/get/responses",
+			formatPointer(["paths", "/a", "get", "responses"]),
 			routedOperation("GET", "/a")
 		)
 		return Option.flatMap(

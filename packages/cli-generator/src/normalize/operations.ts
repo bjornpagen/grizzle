@@ -165,7 +165,7 @@ const rootServersOf = (value: Json): Option.Option<Json> =>
  */
 interface PathItem {
 	readonly item: ItemReading
-	readonly parameters: Readonly<{ list: ReadonlyArray<unknown>; owner: string }>
+	readonly parameters: Readonly<{ list: ReadonlyArray<unknown>; owner: JsonPointer }>
 }
 
 /**
@@ -344,18 +344,20 @@ const rawOperations = (resolution: Resolution): readonly RawOperation[] => {
  * A parameter's identity: its `in` and name (a header name lowercased), or, for an entry that
  * cannot be read, its own pointer. Compared structurally with `Equal.equals`.
  */
-type ParameterKey = { readonly in: string; readonly name: string } | { readonly unreadable: string }
+type ParameterKey =
+	| { readonly in: string; readonly name: string }
+	| { readonly unreadable: JsonPointer }
 
 interface ParameterEntry {
 	readonly key: ParameterKey
 	readonly level: Level
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
  * A parameter's identity, read from the document of the set its reference chain ends in.
  */
-const parameterKey = (resolution: Resolution, pointer: string): ParameterKey => {
+const parameterKey = (resolution: Resolution, pointer: JsonPointer): ParameterKey => {
 	const target = follow(resolution, { document: resolution.document, pointer })
 	const identity = nodeOption(resolution, target).pipe(
 		Option.flatMap((node) => Result.getSuccess(parameterIdentity(node)))
@@ -375,7 +377,7 @@ const parameterKey = (resolution: Resolution, pointer: string): ParameterKey => 
  */
 const entriesOf = (
 	resolution: Resolution,
-	owner: string,
+	owner: JsonPointer,
 	list: ReadonlyArray<unknown>,
 	level: Level
 ): readonly ParameterEntry[] =>
@@ -425,7 +427,7 @@ const mergeEntries = (
 interface Assembled {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly parameters: readonly Parameter[]
-	readonly refusedRequired: readonly string[]
+	readonly refusedRequired: readonly JsonPointer[]
 }
 
 interface Shared {
@@ -576,13 +578,13 @@ type BodyResult =
  */
 interface RelatedSite {
 	readonly document: string
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 const diagnose = (
 	shared: Shared,
 	code: Code,
-	site: { readonly operation: DiagnosticOperation; readonly pointer: string },
+	site: { readonly operation: DiagnosticOperation; readonly pointer: JsonPointer },
 	related: readonly RelatedSite[]
 ): Effect.Effect<Diagnostic> => {
 	const rule: Rule = rules[code]
@@ -708,7 +710,7 @@ type NamingCode = "EXT-01/alias-unnamed" | "EXT-01/naming-invalid"
 
 interface NamingNotice {
 	readonly code: NamingCode
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 /**
@@ -755,7 +757,7 @@ const methodName: Read.Reader<string> = Read.refine(
 	"a non-empty string"
 )
 
-const invalid = (pointer: string): NamingNotice => ({ code: "EXT-01/naming-invalid", pointer })
+const invalid = (pointer: JsonPointer): NamingNotice => ({ code: "EXT-01/naming-invalid", pointer })
 
 /** The usable naming keys of the object at `pointer`, beside the notices of the keys it holds with unusable values. */
 interface KeysRead {

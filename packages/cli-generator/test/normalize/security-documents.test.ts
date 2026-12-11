@@ -36,9 +36,9 @@ export const securityDocuments = property.exhaust(finite(schemeSpace), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original: "if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens)) {",
+			original: "if (taken.has(name) || Option.isNone(key)) {",
 			replacement:
-				"if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens) || (key.value.document === resolution.document && componentToken(key.value) === undefined)) {",
+				"if (taken.has(name) || Option.isNone(key) || (key.value.document === resolution.document && componentToken(key.value) === undefined)) {",
 			why: "A URI to a scheme of the entry outside its components is left unmodelled, as before, so normalize refuses it SEC-10/undeclared-scheme and drops its alternative; the property fails."
 		},
 		{

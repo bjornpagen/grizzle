@@ -29,7 +29,11 @@ const rowIdPattern = regex("^[A-Z][A-Z0-9]*-[0-9]+$", "u")
 /** Whether text is a row id: the one reading of a row out of text, such as a diagnostic code's prefix. */
 export const isRowId = (text: string): text is RowId => rowIdPattern.test(text)
 
-/** Where an entity came from: a document of the set and the RFC 6901 pointer of its use site. */
+/**
+ * A node of the document set by its canonical identity: a document of the set and the RFC 6901 pointer of the node
+ * there (design 3.3). Every `$ref` target and use site is named this way, never by the reference text, and an entity's
+ * origin is its use site's.
+ */
 export type Origin = Readonly<{ document: DocumentUri; pointer: JsonPointer }>
 
 /** Help text for an element: the document states its description, its summary, both or neither. */

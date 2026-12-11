@@ -21,6 +21,7 @@ import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { scopeName } from "#model/diagnostic.ts"
 import { compositionKeyword, strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
@@ -399,7 +400,7 @@ const bodyJson = (sketch: BodySketch): Json => ({
 })
 
 /** The use site of the body: the one operation's request body. */
-const bodyPointer = "/paths/~1a/post/requestBody"
+const bodyPointer = formatPointer(["paths", "/a", "post", "requestBody"])
 
 /** The body's own place: the use site, or the component it refers to. */
 const homeOf = (sketch: BodySketch): string =>

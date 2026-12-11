@@ -12,8 +12,10 @@ import {
 	String as Str
 } from "effect"
 import { fixedDocumentUri } from "#model/brands.ts"
+import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
+import { formatPointer, rootPointer } from "#model/pointer.ts"
 import { nodeOption } from "#normalize/document-set.ts"
 import { normalize } from "#normalize/index.ts"
 import type { ResolveMember } from "#resolve/index.ts"
@@ -203,6 +205,8 @@ const meaningOf = (api: Api): Json => {
 /** A located diagnostic: its code, its document and its pointer. */
 type Located = readonly [code: string, document: string, pointer: string]
 
+const locatedOf = (each: Diagnostic): Located => [each.code, each.document, String(each.pointer)]
+
 /** One normalization of the set, as the properties compare it. */
 type SetReading = Readonly<{
 	meaning: Json
@@ -257,7 +261,7 @@ export const expectedOf = (
 		[entryText, "/paths/~1pets/get/parameters/0"],
 		"/components/parameters/Limit"
 	)
-	const pet = homeOf(sketch.pet, bodySchema, "/components/schemas/Pet")
+	const pet = homeOf(sketch.pet, bodySchema, formatPointer(["components", "schemas", "Pet"]))
 	const petSites: ReadonlyArray<readonly [string, string]> =
 		sketch.pet === "inline" ? [bodySchema, okSchema] : [pet]
 	const contentType: readonly [string, string] = [ok[0], `${ok[1]}/headers/Content-Type`]
@@ -304,11 +308,7 @@ export const readingOf = (sketch: SetSketch) =>
 			config,
 			configDocument
 		})
-		const located = Arr.map(diagnostics, (each): Located => [
-			each.code,
-			each.document,
-			String(each.pointer)
-		])
+		const located = Arr.map(diagnostics, locatedOf)
 		const reading: SetReading = {
 			meaning: meaningOf(api),
 			keys: Arr.sort(Rec.keys(api.schemas.defs), Order.String),
@@ -320,26 +320,35 @@ export const readingOf = (sketch: SetSketch) =>
 					([code, document, pointer]: Located) => `${document}#${pointer} ${code}`
 				)
 			),
-			unread: Arr.filter(located, ([, document, pointer]) =>
-				Option.isNone(
-					nodeOption(resolution, {
-						document: document === entryText ? resolution.document : memberUri,
-						pointer
-					})
-				)
+			unread: Arr.map(
+				Arr.filter(diagnostics, (each) =>
+					Option.isNone(
+						nodeOption(resolution, {
+							document: each.document === entryText ? resolution.document : memberUri,
+							pointer: each.pointer
+						})
+					)
+				),
+				locatedOf
 			),
 			absent: [
 				Option.isNone(
 					nodeOption(resolution, {
 						document: fixedDocumentUri("file:///spec/absent.json"),
-						pointer: ""
+						pointer: rootPointer
 					})
 				),
 				Option.isNone(
-					nodeOption(resolution, { document: resolution.document, pointer: "/components/missing" })
+					nodeOption(resolution, {
+						document: resolution.document,
+						pointer: formatPointer(["components", "missing"])
+					})
 				),
 				Option.isSome(
-					nodeOption(resolution, { document: resolution.document, pointer: "/info/title" })
+					nodeOption(resolution, {
+						document: resolution.document,
+						pointer: formatPointer(["info", "title"])
+					})
 				)
 			]
 		}

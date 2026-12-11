@@ -5,6 +5,7 @@ import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
+import { formatPointer } from "#model/pointer.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
@@ -79,7 +80,14 @@ const nestingField: Readonly<Record<Nesting, (entry: Json) => Readonly<Record<st
 	item: (entry) => ({ itemEncoding: entry })
 }
 
-const media = "/paths/~1a/post/requestBody/content/multipart~1form-data"
+const media = formatPointer([
+	"paths",
+	"/a",
+	"post",
+	"requestBody",
+	"content",
+	"multipart/form-data"
+])
 
 const parentEntry = `${media}/encoding/batch`
 
@@ -207,7 +215,7 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf["3.2"],
-			pointer: "/paths/~1a/post/requestBody"
+			pointer: formatPointer(["paths", "/a", "post", "requestBody"])
 		})
 		const model: NestedStyleModel = {
 			alternative:

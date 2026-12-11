@@ -19,16 +19,23 @@ import type { DocumentUri } from "#model/brands.ts"
 import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
 import { elementScope, makeDiagnostic, plainAdvice, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticInput } from "#model/diagnostic.ts"
+import type { Origin } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import { isArray, isJson, isObject, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { evaluatePointerResult, formatPointer, parsePointerResult } from "#model/pointer.ts"
+import {
+	childPointer,
+	evaluateTokensResult,
+	formatPointer,
+	pointerTokens,
+	rootPointer
+} from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { nodeIn, nodeOption, referenceIn } from "#normalize/document-set.ts"
 import { defsKey, keyOf } from "#resolve/canonical.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { ReferenceKind, Resolution } from "#resolve/index.ts"
 import { isJsonFamily } from "#runtime-src/runtime/sequential.ts"
 
@@ -122,8 +129,12 @@ const byString = Order.String
 const sortedKeys = (map: ReadonlyMap<string, unknown>): readonly string[] =>
 	Arr.sort([...map.keys()], byString)
 
-const tokensOf = (pointer: string): readonly string[] | undefined =>
-	Result.getOrUndefined(parsePointerResult(pointer))
+/** A map's entries in the order of their keys. */
+const sortedEntries = <A>(map: ReadonlyMap<string, A>): ReadonlyArray<readonly [string, A]> =>
+	Arr.sort(
+		[...map],
+		Order.mapInput(byString, ([key]: readonly [string, A]) => key)
+	)
 
 const childAt = (node: Json, token: string): Option.Option<Json> => {
 	if (isObject(node)) {
@@ -309,18 +320,20 @@ const layoutFields: ReadonlyMap<Kind, readonly Field[]> = new Map<Kind, readonly
 ])
 
 interface Layout {
-	readonly roots: string[]
-	readonly structural: Set<string>
+	readonly roots: JsonPointer[]
+	readonly structural: Set<JsonPointer>
 }
-
-const childPointer = (pointer: string, ...tokens: readonly string[]): string =>
-	`${pointer}${formatPointer(tokens)}`
 
 /**
  * Walks the OpenAPI objects that hold schemas. Every object and container on the way is recorded as
  * structural (not a schema), and every Schema Object position as a root.
  */
-const walkLayout = (layout: Layout, kind: Kind | "schema", node: Json, pointer: string): void => {
+const walkLayout = (
+	layout: Layout,
+	kind: Kind | "schema",
+	node: Json,
+	pointer: JsonPointer
+): void => {
 	if (kind === "schema") {
 		layout.roots.push(pointer)
 
@@ -366,7 +379,7 @@ const walkLayout = (layout: Layout, kind: Kind | "schema", node: Json, pointer: 
 
 const layoutOf = (value: Json): Layout => {
 	const layout: Layout = { roots: [], structural: new Set() }
-	walkLayout(layout, "root", value, "")
+	walkLayout(layout, "root", value, rootPointer)
 
 	return layout
 }
@@ -401,7 +414,7 @@ const memberLayouts = (resolution: Resolution): ReadonlyMap<DocumentUri, Layout>
 			roots: [],
 			structural: new Set()
 		}))
-		const node = Result.getSuccess(evaluatePointerResult(value, target.pointer))
+		const node = Result.getSuccess(evaluateTokensResult(value, pointerTokens(target.pointer)))
 		if (Option.isSome(node)) {
 			walkLayout(layout, start, node.value, target.pointer)
 		}
@@ -421,14 +434,9 @@ const messageOf = (cause: unknown): string =>
  * `$id`s set, so once every `$ref` names a stored key no reference reads a base URI, and an
  * embedded resource is flattened into the store's `$defs`, where every reader of the store finds it.
  */
-const rewriteReferences = (resolution: Resolution, node: Json, at: CanonicalKey): Json => {
+const rewriteReferences = (resolution: Resolution, node: Json, at: Origin): Json => {
 	const where = resolution.line === "3.0" ? positions30 : positions2020
-	const tokens = tokensOf(at.pointer)
-	if (tokens === undefined) {
-		return node
-	}
-
-	return transformSchema(node, tokens, where, (current, path) => {
+	return transformSchema(node, pointerTokens(at.pointer), where, (current, path) => {
 		const site = { document: at.document, pointer: formatPointer(path) }
 		const flattened = Record.filter(current, (_, key) => key !== "$id")
 		const reference =
@@ -509,9 +517,9 @@ export const holdsJsonContentSchema = (node: JsonObject): boolean => {
  * the schema carries as a string, such as an SSE event's data, which the runtime checks that text against. sitesOf
  * decides which of them are roots of the store.
  */
-const jsonContentSites = (node: Json, at: CanonicalKey): ReadonlyArray<CanonicalKey> => {
-	const found: Array<CanonicalKey> = []
-	const start = Result.getOrElse(parsePointerResult(at.pointer), (): readonly string[] => [])
+const jsonContentSites = (node: Json, at: Origin): ReadonlyArray<Origin> => {
+	const found: Array<Origin> = []
+	const start = pointerTokens(at.pointer)
 	forEachSchema(
 		node,
 		copyPositions,
@@ -535,19 +543,17 @@ const jsonContentSites = (node: Json, at: CanonicalKey): ReadonlyArray<Canonical
  * or later `$ref` with an asserting sibling. A bare `$ref` is its target's key, which the targets
  * above already store.
  */
-const sitesOf = (resolution: Resolution): ReadonlyMap<string, CanonicalKey> => {
+const sitesOf = (resolution: Resolution): ReadonlyMap<string, Origin> => {
 	const entry: DocumentUri = resolution.document
 	const layout = layoutOf(resolution.value)
 	const members = memberLayouts(resolution)
 	const roots = [
-		...Arr.map(layout.roots, (pointer): CanonicalKey => ({ document: entry, pointer })),
+		...Arr.map(layout.roots, (pointer): Origin => ({ document: entry, pointer })),
 		...Arr.flatMap([...members], ([document, found]) =>
-			Arr.map(found.roots, (pointer): CanonicalKey => ({ document, pointer }))
+			Arr.map(found.roots, (pointer): Origin => ({ document, pointer }))
 		)
 	]
-	const sites = new Map(
-		Arr.map(roots, (root): [string, CanonicalKey] => [defsKey(entry, root), root])
-	)
+	const sites = new Map(Arr.map(roots, (root): [string, Origin] => [defsKey(entry, root), root]))
 	for (const reference of resolution.references.values()) {
 		const { target } = reference
 		const structural =
@@ -577,19 +583,17 @@ const sitesOf = (resolution: Resolution): ReadonlyMap<string, CanonicalKey> => {
 
 const storeFrom = (
 	resolution: Resolution,
-	sites: ReadonlyMap<string, CanonicalKey>
+	sites: ReadonlyMap<string, Origin>
 ): Effect.Effect<ReadonlyMap<string, Json>, SchemaImportDefect> =>
-	Effect.forEach(sortedKeys(sites), (key) => {
-		const at = sites.get(key) ?? { document: resolution.document, pointer: "" }
-
-		return Effect.option(nodeIn(resolution, at)).pipe(
+	Effect.forEach(sortedEntries(sites), ([key, at]) =>
+		Effect.option(nodeIn(resolution, at)).pipe(
 			Effect.map(Option.getOrElse((): Json => ({}))),
 			Effect.flatMap((node) =>
 				convert(resolution.line, key, rewriteReferences(resolution, node, at))
 			),
 			Effect.map((converted): [string, Json] => [key, converted])
 		)
-	}).pipe(Effect.map((entries): ReadonlyMap<string, Json> => new Map(entries)))
+	).pipe(Effect.map((entries): ReadonlyMap<string, Json> => new Map(entries)))
 
 /**
  * Keywords beside a `$ref` that assert nothing: annotations, extensions and location keywords.
@@ -621,7 +625,7 @@ const asserts = (keyword: string): boolean =>
  * beside it that asserts, such as `maximum`: then the use site's own key, whose stored definition
  * keeps both. A 3.0 `$ref` ignores its siblings. A site without a `$ref` is its own key.
  */
-export const schemaKeyAt = (resolution: Resolution, site: CanonicalKey): string => {
+export const schemaKeyAt = (resolution: Resolution, site: Origin): string => {
 	const own = defsKey(resolution.document, site)
 	const reference = referenceIn(resolution, site)
 	if (reference?.kind !== "schema" || reference.lift === "documentRoot") {
@@ -722,15 +726,14 @@ const refusedCode = (line: SpecLine, keyword: string): SchemaCode | undefined =>
  */
 const refusedInSource = (
 	resolution: Resolution,
-	sites: ReadonlyMap<string, CanonicalKey>
-): readonly (readonly [code: SchemaCode, at: CanonicalKey])[] => {
+	sites: ReadonlyMap<string, Origin>
+): readonly (readonly [code: SchemaCode, at: Origin])[] => {
 	const where = resolution.line === "3.0" ? positions30 : positions2020
-	const found: [SchemaCode, CanonicalKey][] = []
-	for (const key of sortedKeys(sites)) {
-		const site = sites.get(key) ?? { document: resolution.document, pointer: "" }
-		const tokens = tokensOf(site.pointer)
+	const found: [SchemaCode, Origin][] = []
+	for (const [, site] of sortedEntries(sites)) {
+		const tokens = pointerTokens(site.pointer)
 		const node = Option.getOrUndefined(nodeOption(resolution, site))
-		if (tokens === undefined || node === undefined) {
+		if (node === undefined) {
 			continue
 		}
 
@@ -750,22 +753,22 @@ const refusedInSource = (
 
 interface DynamicScan {
 	readonly found: boolean
-	readonly targets: readonly CanonicalKey[]
+	readonly targets: readonly Origin[]
 }
 
 /**
  * Whether the schema at `at` holds a dynamic or recursive keyword in place (subschemas included,
  * nested `$defs` not), with the targets of its `$ref`s in visit order.
  */
-const holdsDynamicKeyword = (resolution: Resolution, at: CanonicalKey): DynamicScan => {
-	const tokens = tokensOf(at.pointer)
+const holdsDynamicKeyword = (resolution: Resolution, at: Origin): DynamicScan => {
+	const tokens = pointerTokens(at.pointer)
 	const node = Option.getOrUndefined(nodeOption(resolution, at))
-	if (tokens === undefined || node === undefined) {
+	if (node === undefined) {
 		return { found: false, targets: [] }
 	}
 
 	const where = resolution.line === "3.0" ? positions30 : copyPositions
-	const targets: CanonicalKey[] = []
+	const targets: Origin[] = []
 	let found = false
 	forEachSchema(
 		node,
@@ -794,7 +797,7 @@ const holdsDynamicKeyword = (resolution: Resolution, at: CanonicalKey): DynamicS
  * `$defs` member applies only through a reference. A body schema that does cannot be checked, so
  * it is refused like any other refused body schema, and a required one raises to operation scope.
  */
-export const appliesDynamicKeyword = (resolution: Resolution, site: CanonicalKey): boolean => {
+export const appliesDynamicKeyword = (resolution: Resolution, site: Origin): boolean => {
 	const seen = new Set<string>()
 	const pending = [site]
 	for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
@@ -1417,13 +1420,9 @@ const ruleOf = (code: SchemaCode): Rule =>
 /**
  * The deepest existing node of the source document on the edit's path, as an RFC 6901 pointer.
  */
-const sourcePointer = (value: Json, base: string, path: readonly string[]): string => {
-	const tokens = tokensOf(base)
-	if (tokens === undefined) {
-		return ""
-	}
-
-	let current = Result.getSuccess(evaluatePointerResult(value, base))
+const sourcePointer = (value: Json, base: JsonPointer, path: readonly string[]): JsonPointer => {
+	const tokens = pointerTokens(base)
+	let current = Result.getSuccess(evaluateTokensResult(value, tokens))
 	let consumed = 0
 	for (const token of path) {
 		current = Option.flatMap(current, (node) => childAt(node, token))
@@ -1450,15 +1449,15 @@ const reportedPath = (edit: SchemaEdit, rule: Rule): readonly string[] => {
 
 const diagnosticsOf = (
 	resolution: Resolution,
-	sites: ReadonlyMap<string, CanonicalKey>,
+	sites: ReadonlyMap<string, Origin>,
 	edits: readonly SchemaEdit[],
-	refused: readonly (readonly [code: SchemaCode, at: CanonicalKey])[]
+	refused: readonly (readonly [code: SchemaCode, at: Origin])[]
 ): Effect.Effect<readonly Diagnostic[]> => {
 	const { openapi } = resolution
 	/**
 	 * A diagnostic's identity for deduplication: its code at its document and pointer.
 	 */
-	let seen = HashSet.fromIterable<readonly [code: string, document: string, pointer: string]>(
+	let seen = HashSet.fromIterable<readonly [code: string, document: string, pointer: JsonPointer]>(
 		Arr.map(resolution.diagnostics, (diagnostic) => [
 			diagnostic.code,
 			diagnostic.document,
@@ -1466,7 +1465,7 @@ const diagnosticsOf = (
 		])
 	)
 	const records: DiagnosticInput[] = []
-	const report = (code: SchemaCode, at: CanonicalKey): void => {
+	const report = (code: SchemaCode, at: Origin): void => {
 		const text = codeText(code)
 		const rule = ruleOf(code)
 		const identity = [text, at.document, at.pointer] as const
@@ -1493,7 +1492,7 @@ const diagnosticsOf = (
 			continue
 		}
 
-		const site = sites.get(edit.key) ?? { document: resolution.document, pointer: "" }
+		const site = sites.get(edit.key) ?? { document: resolution.document, pointer: rootPointer }
 		const value = resolution.documents.get(site.document) ?? null
 		const pointer = sourcePointer(value, site.pointer, reportedPath(edit, ruleOf(edit.report)))
 		report(edit.report, { document: site.document, pointer })

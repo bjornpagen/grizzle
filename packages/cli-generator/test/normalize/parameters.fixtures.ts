@@ -14,6 +14,8 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
+import { formatPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeParameter, pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
@@ -866,11 +868,9 @@ const parameterJson = (sketch: ParameterSketch): Json => {
 /** The operation's path: a template holding the path parameter's name, or a plain path. */
 const pathOf = (sketch: ParameterSketch): string => (sketch.location === "path" ? "/a/{id}" : "/a")
 
-/** The pointer of the operation, and of its one parameter. */
-const operationPointer = (sketch: ParameterSketch): string => `/paths/${token(pathOf(sketch))}/get`
-
-const parameterPointer = (sketch: ParameterSketch): string =>
-	`${operationPointer(sketch)}/parameters/0`
+/** The pointer of the operation's one parameter. */
+const parameterPointer = (sketch: ParameterSketch): JsonPointer =>
+	formatPointer(["paths", pathOf(sketch), "get", "parameters", "0"])
 
 /** The document holding the parameter on its one operation, in place or behind a `$ref`. */
 const documentOf = (sketch: ParameterSketch): Json =>

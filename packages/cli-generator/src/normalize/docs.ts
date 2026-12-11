@@ -1,8 +1,8 @@
 import { stripUnsafeText } from "#model/brands.ts"
 import { nearer, undocumented } from "#model/entities.ts"
 import type { Docs } from "#model/entities.ts"
+import type { Origin } from "#model/entities.ts"
 import { referenceIn } from "#normalize/document-set.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 
 /** The help text of an object that states a description alone, as a Parameter or Header Object does. */
@@ -15,7 +15,7 @@ export const describedAt = (description: string): Docs => ({
 export type UseSite = Readonly<{ _tag: "Inline" }> | Readonly<{ _tag: "Referenced"; docs: Docs }>
 
 /** The use site at `site`: by reference where a resolved reference stands there, else inline. */
-export const useSiteOf = (resolution: Resolution, site: CanonicalKey): UseSite => {
+export const useSiteOf = (resolution: Resolution, site: Origin): UseSite => {
 	const reference = referenceIn(resolution, site)
 
 	if (reference === undefined) {

@@ -27,6 +27,7 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import { isObject, stringMember } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
 import { childPointer, formatPointer } from "#model/pointer.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 
@@ -143,7 +144,7 @@ type Finding = CheckFinding<Code>
 interface Parameter {
 	readonly in: string
 	readonly name: string
-	readonly pointer: string
+	readonly pointer: JsonPointer
 }
 
 const sections30 = [
@@ -242,7 +243,7 @@ const normalizedTemplate = (key: string): string => Str.replaceAll(expression, "
  */
 const refSiblingFindings = (resolution: Resolution): readonly Finding[] =>
 	Arr.flatMap(entriesAt(resolution.value, "paths"), ([key, value]) => {
-		const use = childPointer("/paths", key)
+		const use = formatPointer(["paths", key])
 		const target = resolution.references.has(keyOf(site(resolution, use)))
 			? locate(resolution, site(resolution, use), value)
 			: Option.none()
@@ -273,7 +274,7 @@ const componentFindings = (resolution: Resolution): readonly Finding[] =>
 				findingAt(
 					rules,
 					"CMP-13/invalid-key",
-					childPointer(childPointer("/components", section), name)
+					childPointer(formatPointer(["components", section]), name)
 				)
 		)
 	)
@@ -283,7 +284,7 @@ const componentFindings = (resolution: Resolution): readonly Finding[] =>
  * give [4th, 3rd] for today's [3rd, 4th]); only checkStructure's unsorted output could see it.
  */
 const duplicateIdFindings = (operations: readonly ItemOperation[]): readonly Finding[] => {
-	const first = new Map<string, string>()
+	const first = new Map<string, JsonPointer>()
 	const found: Finding[] = []
 	for (const operation of operations) {
 		const operationId = stringMember(operation.node, "operationId")
@@ -322,10 +323,10 @@ const additionalKeyFindings = (operation: ItemOperation): readonly Finding[] => 
 const templateFindings = (
 	operation: ItemOperation,
 	parameters: readonly Parameter[],
-	twins: readonly string[]
+	twins: readonly JsonPointer[]
 ): readonly Finding[] => {
 	const { key } = operation.item
-	const at = (code: Code, pointer: string, related: readonly string[]): Finding => ({
+	const at = (code: Code, pointer: JsonPointer, related: readonly JsonPointer[]): Finding => ({
 		...withinOperation(findingAt(rules, code, pointer), operation),
 		related
 	})
@@ -391,7 +392,7 @@ const querystringFindings = (
 const operationFindings = (
 	resolution: Resolution,
 	operation: ItemOperation,
-	twins: readonly string[]
+	twins: readonly JsonPointer[]
 ): readonly Finding[] => {
 	const parameters = effectiveParameters(resolution, operation)
 
@@ -408,7 +409,7 @@ const findingsOf = (resolution: Resolution): readonly Finding[] => {
 	const byTemplate = Arr.groupBy(items, (item) => normalizedTemplate(item.key))
 
 	const operations = Arr.flatMap(items, (item) => operationsOf(resolution, item))
-	const twinsOf = (item: PathItem): readonly string[] =>
+	const twinsOf = (item: PathItem): readonly JsonPointer[] =>
 		Record.get(byTemplate, normalizedTemplate(item.key)).pipe(
 			Option.getOrElse((): readonly PathItem[] => []),
 			Arr.filter((other) => other.use !== item.use),

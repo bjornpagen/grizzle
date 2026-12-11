@@ -11,18 +11,19 @@ import type {
 	SchemaSlot,
 	StatusClass
 } from "#model/entities.ts"
+import type { Origin } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import type { JsonObject } from "#model/json-tree.ts"
+import type { JsonPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import { encodingFields } from "#normalize/bodies.ts"
 import { docsOfUse, useSiteOf } from "#normalize/docs.ts"
 import type { UseSite } from "#normalize/docs.ts"
-import { childKey, follow, memberNamesAt, objectIn, originOf } from "#normalize/document-set.ts"
+import { childKey, follow, memberNamesAt, objectIn } from "#normalize/document-set.ts"
 import { readEventContract } from "#normalize/event-stream.ts"
 import { headerMarks } from "#normalize/header-object.ts"
 import { headerPercentEncoding } from "#normalize/parameters.ts"
 import { schemaKeyAt } from "#normalize/schemas.ts"
-import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import { mediaEssence, sequentialCodecOf } from "#runtime-src/runtime/sequential.ts"
 
@@ -158,7 +159,7 @@ type Code = keyof typeof rules
  * A finding at its own location, in whichever document of the set holds it.
  */
 interface Finding {
-	readonly at: CanonicalKey
+	readonly at: Origin
 	readonly code: Code
 }
 
@@ -292,7 +293,7 @@ const placeOf = (key: ResponseCase["key"]): Place => {
  */
 const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 	resolution: Resolution,
-	response: CanonicalKey,
+	response: Origin,
 	mediaType: string
 ): Effect.fn.Return<Built<Option.Option<MediaAlternative>>> {
 	const site = childKey(response, "content", mediaType)
@@ -322,7 +323,7 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 		later: defaultRule,
 		itemSchema: slotOf("itemSchema"),
 		mediaType,
-		origin: yield* originOf(home),
+		origin: home,
 		prefixEncoding: [],
 		refusedFields: [],
 		rows: ["RSP-05"],
@@ -355,12 +356,12 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
  * Whether the header at `at` is serialized by a schema: a 3.0 such header carries the D-OC9
  * notice, and a content-based one never was percent-encoded.
  */
-const serializedBySchema = (resolution: Resolution, at: CanonicalKey): Effect.Effect<boolean> =>
+const serializedBySchema = (resolution: Resolution, at: Origin): Effect.Effect<boolean> =>
 	Effect.map(objectIn(resolution, follow(resolution, at)), (header) => Record.has(header, "schema"))
 
 const headerOf = Effect.fnUntraced(function* headerOf(
 	resolution: Resolution,
-	response: CanonicalKey,
+	response: Origin,
 	name: string
 ): Effect.fn.Return<Built<Option.Option<ResponseCase["headers"][number]>>> {
 	const at = childKey(response, "headers", name)
@@ -384,7 +385,7 @@ const headerOf = Effect.fnUntraced(function* headerOf(
 const headersOf = Effect.fnUntraced(function* headersOf(
 	resolution: Resolution,
 	headers: readonly string[],
-	response: CanonicalKey
+	response: Origin
 ): Effect.fn.Return<Built<ResponseCase["headers"]>> {
 	const built = yield* Effect.forEach(headers, (name) => headerOf(resolution, response, name))
 
@@ -408,7 +409,7 @@ const caseDocsOf = (response: JsonObject, use: UseSite): ResponseCase["docs"] =>
  */
 const caseOf = Effect.fnUntraced(function* caseOf(
 	resolution: Resolution,
-	responses: CanonicalKey,
+	responses: Origin,
 	text: string,
 	key: ResponseCase["key"]
 ): Effect.fn.Return<Built<ResponseCase>> {
@@ -439,7 +440,7 @@ const caseOf = Effect.fnUntraced(function* caseOf(
 			docs: caseDocsOf(response, useSiteOf(resolution, site)),
 			headers: headers.value,
 			key,
-			origin: yield* originOf(site),
+			origin: site,
 			rows
 		}
 	}
@@ -476,7 +477,7 @@ const toDiagnostic = (
  */
 const entryOf = Effect.fnUntraced(function* entryOf(
 	resolution: Resolution,
-	responses: CanonicalKey,
+	responses: Origin,
 	text: string
 ): Effect.fn.Return<Built<Option.Option<ResponseCase>>> {
 	const member = classifyKey(text)
@@ -513,7 +514,7 @@ const entryOf = Effect.fnUntraced(function* entryOf(
  */
 export const normalizeResponses = Effect.fnUntraced(function* normalizeResponses(
 	resolution: Resolution,
-	pointer: string,
+	pointer: JsonPointer,
 	operation: DiagnosticOperation
 ): Effect.fn.Return<NormalizedResponses> {
 	const responses = { document: resolution.document, pointer }
