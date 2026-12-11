@@ -18,9 +18,9 @@
  *   (T1), reading each row once; the primary key itself is (r, start), the identity and the document order at once
  *   (T1), as the installed catalog shows;
  * - **descendants** of a row, `start > n.start AND start < n.end`: a range scan of such an index reading exactly them;
- * - **an ordered family's members**, `WHERE g = $1 ORDER BY at`: a scan of the family key UNIQUE (g, at), or of its
- *   successor key UNIQUE (g, ‹p›), each led by the group, reading exactly its members, whether the planner sorts them
- *   after a bitmap scan or reads them in order.
+ * - **an ordered family's members**, `WHERE g = $1 ORDER BY at`: a scan of an index led by (g, at), the family key
+ *   UNIQUE (g, at) or the member superkey the axes reference, reading exactly its members, whether the planner sorts
+ *   them after a bitmap scan or reads them in order.
  *
  * - **the holding reference's reverse index** over a closed owner, where the reference is a foreign key of the group
  *   into the owner's key (plans.fixtures.ts closedMemberReverseIndexes): over the group alone, the law model's plan;
@@ -53,7 +53,7 @@ import {
 import { nativesOf, RELATIONS } from "#test/pg/fin/tree.ts"
 import { descendantsOf } from "#test/support/families/tree.ts"
 import { constraintOf as familyConstraintOf, familySeatIn } from "#test/support/pg/fin/family.ts"
-import { type Catalogued, sameRoles, seatIn } from "#test/support/pg/fin/installed.ts"
+import { type Catalogued, seatIn } from "#test/support/pg/fin/installed.ts"
 import { pickFrom } from "#test/support/pick.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -103,26 +103,17 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 							),
 							(c) => c.name
 						)
-						const key = Option.getOrThrow(
-							Arr.findFirst(f.constraints, (c: Catalogued) =>
-								Option.contains(familyConstraintOf(family, c), "key")
-							)
-						).name
-						/** The indexes a family's members are read by: its key (g, at), and its successor key (g, ‹p›),
-						 * which the predecessor axis's reverse probe reads, both led by the group. */
-						const byGroup = [
-							key,
-							...Arr.map(
-								Arr.filter(
-									f.constraints,
-									(c: Catalogued) =>
-										c.kind === "unique" &&
-										c.relation === "Member" &&
-										sameRoles(c.columns, ["g", "‹gen at›"])
-								),
-								(c) => c.name
-							)
-						]
+						/** The indexes a family's members are read by in their order: each led by the group, then the index,
+						 * the family key (g, at) among them, as is the member superkey (g, at, ‹s›, …) the axes reference. */
+						const byGroup = Arr.map(
+							Arr.filter(
+								f.constraints,
+								(c: Catalogued) =>
+									Option.contains(familyConstraintOf(family, c), "key") ||
+									(c.relation === "Member" && c.columns[0] === "g" && c.columns[1] === "at")
+							),
+							(c) => c.name
+						)
 						assertThat(
 							closedMemberReverseIndexes,
 							containsElement(elementsAre(["g"])),

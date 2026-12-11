@@ -252,8 +252,8 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 	]
 }
 
-/** The primary key, the family key, its successor key (doc, ‹parent₀›, ‹p›), each node the predecessor of at most one
- * sibling, and the superkeys the axes reference: where the tree is immutable the owner axis's (doc, start, copies…) and
+/** The primary key, the family key, which alone holds each node the predecessor of at most one sibling, ‹p› being its
+ * index's injective pred, and the superkeys the axes reference: where the tree is immutable the owner axis's (doc, start, copies…) and
  * the holding reference's, a parent's (‹doc⁺›, start) where it has a child, a mutable tree's judged (`judgedInto`);
  * and the member superkey (doc, ‹parent₀›, at, ‹s›, end) the predecessor and last axes share. */
 const expectedKeys = (s: Shape): ReadonlyArray<string> =>
@@ -261,7 +261,6 @@ const expectedKeys = (s: Shape): ReadonlyArray<string> =>
 		...new Set([
 			setText(["doc", "start"]),
 			setText(["doc", parent0, "at"]),
-			setText(["doc", parent0, "‹generated at›"]),
 			...(judgedInto(s)
 				? []
 				: [
@@ -410,14 +409,14 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 	}
 }
 
-/** Each native axis's reverse index, over its referencing columns that pair with its target's key, as a set: the
- * owner axis's (doc, ‹parent₀›) from the guarded parent where the tree is immutable, a mutable tree's judged
- * (`judgedInto`), the predecessor's (doc, ‹parent₀›, ‹p›) and the last's (doc, start, ‹pn›); never over a copy an axis
- * carries. */
+/** Each native axis's reverse index, as a set: the owner axis's (doc, ‹parent₀›) from the guarded parent where the tree
+ * is immutable, over its referencing columns that pair with its target's key, a mutable tree's judged (`judgedInto`),
+ * the predecessor's the node's own family key (doc, ‹parent₀›, at), one row, and the last's (doc, start, ‹pn›); never
+ * over a copy an axis carries. */
 const expectedReverse = (s: Shape): ReadonlyArray<string> =>
 	sortText([
 		...(judgedInto(s) ? [] : [setText(["doc", parent0])]),
-		setText(["doc", parent0, "‹generated at›"]),
+		setText(["doc", parent0, "at"]),
 		setText(["doc", "start", "‹generated children›"])
 	])
 

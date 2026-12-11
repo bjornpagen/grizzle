@@ -11,7 +11,7 @@
  *   successor is its slot, immediate when ordered and deferred when counted;
  * - **last:** Owner(k…, ‹pn›, ‹pn›, carried…) → Member(g…, i, ‹s›, carried…), the owner's last member one whose
  *   successor is its own slot, deferred (the owner ↔ family cycle);
- * - **keys:** `UNIQUE (g…, i)`, the successor key (g…, ‹p›), a member superkey (g…, i, ‹s›) per distinct carried set,
+ * - **keys:** `UNIQUE (g…, i)`, which with ‹p› injective holds each member the predecessor of at most one, a member superkey (g…, i, ‹s›) per distinct carried set,
  *   the owner's (k…) beside its carried set and its (‹k⁺›, k…), and no other;
  * - **merging:** every containment that rides an axis has no native of its own: its pairs are the axis's, its law is
  *   among the axis's laws after the family's, and its lowering lists the axis's foreign key;
@@ -110,6 +110,13 @@ export const aFamilysNativesAre21sThreeAxesEveryFamilyOfGroupWidth1Or2OrderedOrC
 				original: "\t\tconst copies = isNonEmpty(carried.owner)\n",
 				replacement: "\t\tconst copies = carried.owner.length >= 0\n",
 				why: "An owner axis that carries no copy installs a foreign key of its own into the owner's bare key beside its holding reference, which proves all it would (laws/model/plan.ts #familyPlan); every shape with no owner copy holds one foreign key more, and the axis table fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\t\t\t\t{ relation: member, base: predecessorBase, keyed: familyKeyColumns },\n",
+				replacement:
+					"\t\t\t\t{ relation: member, base: predecessorBase, keyed: predecessorSlot },\n",
+				why: "The predecessor axis's reverse probe indexed by (g…, ‹p›), the columns that pair with the family key, where the probe binds the member's own family key (g…, i), whose UNIQUE serves it at one row (laws/model/plan.ts #familyPlan): every family installs an index over (g…, ‹p›) no law needs, and the reverse indexes' table fails."
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",

@@ -650,7 +650,7 @@ export type NativePlan =
  * member, so a statement deleting n rows reads n times as many. The law model installs the index wherever the
  * referencing relation is an ordinary one (`reverseIndexOf`); the index engine serves the probe by it (physical/indexes/engine.ts
  * reverseRequests): by an index whose leading columns are the referencing ones, or by a unique one all of whose columns
- * are among them, such as the key a family states of each member's one successor, or else creates the index.
+ * are among them, or else creates the index.
  */
 export type Reversed = Extract<NativePlan, { readonly kind: "ForeignKey" | "PeriodForeignKey" }>
 
@@ -3205,9 +3205,9 @@ export class Recognizer {
 	 *   per side is exact: MATCH SIMPLE and UNIQUE NULLS DISTINCT both pass over a row with any null column;
 	 * - its key, `UNIQUE (g…, i)` over its planned group, with `CHECK (‹i› >= 0)` for a counted index, which as a law
 	 *   column has no natural domain to keep it there;
-	 * - its successor key, `UNIQUE (g…, ‹p›)`: each member is the predecessor of at most one, as its key implies, ‹p›
-	 *   being the index's pred, NULL at slot 0. It states that law, and its index serves the predecessor axis's reverse
-	 *   probe, which binds its every column;
+	 * - no successor key: each member is the predecessor of at most one because its key is unique and ‹p›, the index's
+	 *   pred, NULL at slot 0, is injective, so `UNIQUE (g…, ‹p›)` would state nothing the key does not; and the
+	 *   predecessor axis's reverse probe binds the member's own key, (g…, i), which the key's index serves, one row;
 	 * - its three axes (`#axis`), each carrying its pairs: the former's (a tree's interval copies, a fold's
 	 *   accumulators) and every containment's that rides it. The owner axis is its holding reference
 	 *   (`#holdingReference`), (g…) into (‹k⁺›, k…), deferred, which holds every member's owner to one with a member, its
@@ -3377,13 +3377,13 @@ class FamilyPlanner {
 			selection: { conjuncts: [] }
 		})
 		const familyKeyColumns = appendNonEmpty(group, index)
-		const successorKey = appendNonEmpty(group, pred)
+		const predecessorSlot = appendNonEmpty(group, pred)
 		const lastBase = appendNonEmpty(ownerKey, lastPred)
 		const ownerTargets = ownerKey
 		/** Each member at its slot and its successor, which the predecessor axis references by the member after it, its
 		 * successor's slot its index, and the last axis by the owner's last slot, its successor that slot again. */
 		const successors = appendNonEmpty(familyKeyColumns, next)
-		const predecessorBase = appendNonEmpty(successorKey, index)
+		const predecessorBase = appendNonEmpty(predecessorSlot, index)
 		const lastSlots = appendNonEmpty(lastBase, lastPred)
 		const carried = {
 			owner: this.#carried("owner", f.axes.owner, group, ownerTargets),
@@ -3424,7 +3424,7 @@ class FamilyPlanner {
 			predecessor: this.#axis(
 				"predecessor",
 				carried.predecessor,
-				{ relation: member, base: predecessorBase, keyed: successorKey },
+				{ relation: member, base: predecessorBase, keyed: familyKeyColumns },
 				{ relation: member, base: successors },
 				index.kind === "field" && !this.#recognizer.refillDeferred("predecessor", f)
 					? "immediate"
@@ -3461,13 +3461,6 @@ class FamilyPlanner {
 				member,
 				familyKeyColumns,
 				{ kind: "numbering", relation: member.name, family: familySubject(this.#shape()) },
-				this.#loc
-			),
-			judgedUnique(
-				this.#keys,
-				member,
-				successorKey,
-				{ kind: "successor", relation: member.name, family: familySubject(this.#shape()) },
 				this.#loc
 			),
 			...holding.natives,
@@ -4002,9 +3995,9 @@ class FamilyPlanner {
 	 * a key like any declared one, so INDEX_MAX_KEYS bounds its columns and its B-tree entry must be representable for
 	 * every value they admit (`plannedEntry`), or the axis is UnrepresentableKey, a column past INDEX_MAX_KEYS among its
 	 * faults, naming the one fold whose accumulator alone overfills it (`#unboundedFold`), else the UNIQUE; PostgreSQL would refuse the write that outgrows it (54000). The foreign key carries the index of its
-	 * reverse probe (`Reversed`), as every foreign key does, over its base's columns that pair with its target's key
-	 * (`keyed`): the rows equal there reference one target row, and every column it carries beyond them is a copy of that
-	 * row's, equal on all of them, so an index over the copies too would narrow nothing and could outgrow a B-tree entry.
+	 * reverse probe (`Reversed`), as every foreign key does, over its base's columns `keyed`: the rows equal there
+	 * reference one target row, or are one row, and every column it carries beyond them is a copy of that row's, equal on
+	 * all of them, so an index over the copies too would narrow nothing and could outgrow a B-tree entry.
 	 * Deleting a family's members probes the predecessor axis once per member, and a tree's nodes the owner axis, each
 	 * probe reading every member of the family, or node of the tree, without that index.
 	 */
@@ -4015,8 +4008,11 @@ class FamilyPlanner {
 			readonly relation: RelationInfo
 			readonly base: NonEmptyReadonlyArray<PlannedColumn>
 			/**
-			 * The columns of its base that pair with a key of its target, the owner's primary key or the family key, so
-			 * that the rows equal at them are exactly the rows that reference one target row: its reverse probe's index.
+			 * The columns of its base its reverse probe's index holds, which the probe binds: those that pair with a key
+			 * of its target, the owner's primary key or the family key, so that the rows equal at them are exactly the
+			 * rows that reference one target row; or, on the predecessor axis, the member's own family key, (g…, i), its
+			 * i paired with the target's successor, so that one row is equal at them and the family key's index serves
+			 * the probe.
 			 */
 			readonly keyed: NonEmptyReadonlyArray<PlannedColumn>
 		},

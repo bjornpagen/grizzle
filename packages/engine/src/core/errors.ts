@@ -572,7 +572,6 @@ export interface CarriedSubject {
  * - `containmentIndex`: the index over the columns that containment references from;
  * - `coverageIndex`: the GiST index over the columns the coverage of `from` in `to` references from;
  * - `numbering`: the UNIQUE a family numbers its members by;
- * - `successor`: the UNIQUE that holds each member of a family the predecessor of at most one;
  * - `holdingUnique`: the UNIQUE of the owner a family's members name an owner of a member by;
  * - `holdingIndex`: the index over the group a family's members name an owner of a member by;
  * - `axisUnique`: the UNIQUE of an axis's target, `axis` the family's axis, with the accumulators it carries;
@@ -587,7 +586,7 @@ export type LawIndexSubject =
 			readonly to: SideSubject
 	  }
 	| {
-			readonly kind: "numbering" | "successor" | "holdingUnique" | "holdingIndex"
+			readonly kind: "numbering" | "holdingUnique" | "holdingIndex"
 			readonly relation: string
 			readonly family: FamilySubject
 	  }
@@ -743,8 +742,6 @@ export const lawIndexSubjectText = (index: LawIndexSubject): string => {
 			return `the index of ${index.relation} over the columns the coverage of ${sideSubjectText(index.from)} in ${sideSubjectText(index.to)} references from`
 		case "numbering":
 			return `the UNIQUE of ${index.relation} that ${familySubjectText(index.family)} numbers its members by`
-		case "successor":
-			return `the UNIQUE of ${index.relation} that holds each member of ${familySubjectText(index.family)} the predecessor of at most one`
 		case "holdingUnique":
 			return `the UNIQUE of ${index.relation} that ${familySubjectText(index.family)}'s members name an owner of a member by`
 		case "holdingIndex":

@@ -10,9 +10,10 @@
  * SHARE OF x`, binding every referencing column by equality. The rows equal at the columns that pair with a key of the
  * target reference at most one target row, so an index led by exactly those columns finds only rows that reference the
  * one row probed, and a unique index within the referencing columns finds at most one row; PostgreSQL rechecks the
- * rest on the rows it finds. An index led by only some of those columns, such as a family's key (g, at) for its
- * predecessor axis (g, ‹p›), which pairs with the family key (g, at), finds every row the shorter prefix selects, each
- * probe reading a whole family, so deleting a family of n members reads n² rows.
+ * rest on the rows it finds: a family's predecessor axis (g, ‹p›, at), whose (g, ‹p›) pairs with the family key, is
+ * served by the member's own family key (g, at), unique within it. An index led by only some of those columns, such as
+ * the group (g) alone, finds every row the shorter prefix selects, each probe reading a whole family, so deleting a
+ * family of n members reads n² rows.
  *
  * A column generated as one constant is left out of a reference's columns: binding it narrows no probe. A column
  * generated as another column under a guard, `CASE WHEN φ THEN c END`, stands for `c` in a key of its target, where it

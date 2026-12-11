@@ -244,9 +244,9 @@ const setText = (xs: ReadonlyArray<string>): string => Arr.join(sortText(xs), ",
 /** The generated pred of a shape's index, ‹p›: of `at` when ordered, of the count's ‹i› when counted. */
 const predOf = (s: Shape): string => (s.order === "ordered" ? "‹generated at›" : "‹generated n›")
 
-/** §2.1's keys for a shape: the primary keys, the family key, its successor key (g…, ‹p›), each member the predecessor
- * of at most one, one member superkey (g…, i, ‹next›) per distinct carried set, the owner's key beside its copies, and
- * the owner's key where it holds a member. */
+/** §2.1's keys for a shape: the primary keys, the family key, which alone holds each member the predecessor of at most
+ * one, ‹p› being its index's injective pred, one member superkey (g…, i, ‹next›) per distinct carried set, the owner's
+ * key beside its copies, and the owner's key where it holds a member. */
 const expectedKeys = (s: Shape) => {
 	const i = s.order === "ordered" ? "at" : "‹index›"
 	const familyKey = [...group(s), i]
@@ -256,7 +256,6 @@ const expectedKeys = (s: Shape) => {
 			...new Set([
 				"id",
 				setText(familyKey),
-				setText([...group(s), predOf(s)]),
 				setText([...successors, ...Arr.map(named("pred", s.predecessor), (c) => c.to)]),
 				setText([...successors, ...Arr.map(named("last", s.last), (c) => c.to)])
 			])
@@ -408,11 +407,15 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 	}
 }
 
-/** Each axis's reverse index for a shape, over its referencing columns that pair with its target's key, as a set: the
- * owner axis's (g…) and the predecessor's (g…, ‹p›) on the member, the last axis's (k…, ‹pn›) on the owner; never
- * over a copy an axis carries, which every row referencing one target row holds alike. */
+/** Each axis's reverse index for a shape, as a set: the owner axis's (g…) on the member, over its referencing columns
+ * that pair with the owner's key, the predecessor's the member's own family key (g…, i), its i paired with the
+ * target's successor, so one row, and the last axis's (k…, ‹pn›) on the owner; never over a copy an axis carries,
+ * which every row referencing one target row holds alike. */
 const expectedReverse = (s: Shape) => ({
-	Member: sortText([setText(group(s)), setText([...group(s), predOf(s)])]),
+	Member: sortText([
+		setText(group(s)),
+		setText([...group(s), s.order === "ordered" ? "at" : "‹index›"])
+	]),
 	Owner: [setText([...keys(s), "‹generated n›"])]
 })
 

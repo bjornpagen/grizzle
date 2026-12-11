@@ -324,8 +324,8 @@ export const theNativeConstraintsGrizzleInstallsHoldGrizzlesOwnFamiliesOrderedAn
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\tconst predecessorBase = appendNonEmpty(successorKey, index)\n",
-				replacement: "\t\tconst predecessorBase = appendNonEmpty(successorKey, next)\n",
+				original: "\t\tconst predecessorBase = appendNonEmpty(predecessorSlot, index)\n",
+				replacement: "\t\tconst predecessorBase = appendNonEmpty(predecessorSlot, next)\n",
 				why: "The predecessor axis pairs each member's own successor with its predecessor's, not its index (laws/model/plan.ts): the member at slot 1 of three names the one at 0 with successor 2, which holds 1, so a lawful family of three is refused; the family box fails."
 			}
 		]

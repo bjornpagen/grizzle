@@ -131,9 +131,9 @@ export const anAppendToAStoredFamilyOfNReadsAtMostCTimesLogNPagesAndUpdatesOneSt
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(successorKey, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)\n",
+					"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(predecessorSlot, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)\n",
 				replacement:
-					"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = successorKey\n\t\tconst lastSlots = lastBase\n",
+					"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = predecessorSlot\n\t\tconst lastSlots = lastBase\n",
 				why: "The predecessor and last axes pair no successor, so nothing holds the last member to be followed by none: a direct writer's member past the last slot, at n + 1 behind the member at n, commits, where the family's foreign keys must refuse it; the property fails at every size."
 			}
 		]

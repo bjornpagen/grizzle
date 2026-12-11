@@ -8,9 +8,9 @@
  * member's primary key is `identity`, UNIQUE (g, i) is `key`, the owner axis (g) → (‹id⁺›), the owner's key where its
  * count is above 0, is `owner`, the last axis (id, ‹pn›, ‹pn›) → (g, i, ‹s›) is `last`, and the predecessor axis (g,
  * ‹p›, i) → (g, i, ‹s›) is `closure`, with i the index (`at` or ‹i›) and ‹s› the member's successor. The owner's own
- * keys, the successor key UNIQUE (g, ‹p›) and the member superkey UNIQUE (g, i, ‹s›) the two axes reference are no
- * constraint of the model: the model never writes two owners of one key, and the family key refuses every row either
- * superkey would, before them, since a row at its slot's key meets the family key first.
+ * keys and the member superkey UNIQUE (g, i, ‹s›) the two axes reference are no constraint of the model: the model
+ * never writes two owners of one key, and the family key refuses every row the superkey would, before it, since a row
+ * at its slot's key meets the family key first.
  */
 import { deepEquals, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Data, Effect, Formatter, Option, type Scope } from "effect"

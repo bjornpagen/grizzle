@@ -150,9 +150,9 @@ export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.
 		{
 			file: "packages/engine/src/laws/model/plan.ts",
 			original:
-				"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(successorKey, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)",
+				"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(predecessorSlot, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)",
 			replacement:
-				"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = successorKey\n\t\tconst lastSlots = lastBase",
+				"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = predecessorSlot\n\t\tconst lastSlots = lastBase",
 			why: "Within dropped: the predecessor and last axes reference the slots alone, no successor beside them, so a row at the slot past its owner's last names that last member its predecessor and commits, and a state the families theorem fails is committed."
 		},
 		{
@@ -241,9 +241,9 @@ export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRes
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(successorKey, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)",
+					"\t\tconst successors = appendNonEmpty(familyKeyColumns, next)\n\t\tconst predecessorBase = appendNonEmpty(predecessorSlot, index)\n\t\tconst lastSlots = appendNonEmpty(lastBase, lastPred)",
 				replacement:
-					"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = successorKey\n\t\tconst lastSlots = lastBase",
+					"\t\tconst successors = familyKeyColumns\n\t\tconst predecessorBase = predecessorSlot\n\t\tconst lastSlots = lastBase",
 				why: "Within dropped: the predecessor and last axes reference the slots alone, no successor beside them, so a row inserted past its owner's last, or a count lowered under a row it leaves past the last, commits where the model refuses it."
 			},
 			{
